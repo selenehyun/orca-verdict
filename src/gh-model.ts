@@ -5,6 +5,7 @@ import type { AgentChecks } from './checks'
 import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, paramsOf } from './i18n'
+import { commentLink } from './markdown'
 import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
@@ -425,7 +426,6 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
 
 const inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g
 const commentCodeBlock = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*(?=\n|$)|(?![\s\S]))/gm
-const commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g
 const commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, 'g')
 function commentSentences(text: string): string[] {
   // Keep offsets while skipping sentence punctuation inside code and link targets.
@@ -773,7 +773,7 @@ function spotsOf(f: Finding): Spot[] {
 /** What a place goes by: a carry, or (its file's lines not read yet) its own line for now, marked when they may be others. */
 type Way = { c?: Carry; waited: boolean; state: 'sure' | 'unsure' }
 /** Everything else of a finding that names a line: its explanation's places and its exact edits. */
-function moveDetails(f: Finding, from: (kind: string, path: string, line: number) => Way): Finding {
+function moveDetails(f: Finding, from: (kind: string, path: string, line: number) => Way, stale: boolean): Finding {
   const status = (r: Review, path: string) => r.files.filter((x) => x.path === path).map(fileStatus)[0]
   // The push deleted the file: its old lines, still shown, take a finding or a note, but no edit or step about the new code.
   const at = (path: string, ref: CodePlace['ref'], line: number, end: number, kind: string = ref) => {
@@ -783,10 +783,13 @@ function moveDetails(f: Finding, from: (kind: string, path: string, line: number
   }
   const code = <T extends CodePlace>(p: T) => movePlace(p, at(p.path, p.ref, p.line, p.endLine ?? p.line))
   const step = (s: Step): Step => (s.kind === 'code' ? code(s) : s.kind === 'trace' ? { ...s, hops: s.hops.map(code) } : s)
+  // Exact steps can be carried; prose has no verified map back to its line numbers.
+  const citations = stale ? { citationsStale: true as const } : {}
   return {
     ...f,
+    ...(stale ? { thread: f.thread.map((entry) => entry.from === 'agent' ? { ...entry, ...citations } : entry) } : {}),
     ...(f.edits ? { edits: f.edits.map((e) => movePlace(e, at(e.path, 'head', e.line, e.line + e.before.split('\n').length - 1, 'edit'))) } : {}),
-    ...(f.explain ? { explain: { ...f.explain, steps: f.explain.steps.map(step), ...(f.explain.answers ? { answers: f.explain.answers.map((a) => ({ ...a, steps: a.steps.map(step) })) } : {}) } } : {})
+    ...(f.explain ? { explain: { ...f.explain, steps: f.explain.steps.map(step), requests: stale ? f.explain.requests.map((q) => ({ ...q, ...citations })) : f.explain.requests, ...(f.explain.answers ? { answers: f.explain.answers.map((a) => ({ ...a, ...citations, steps: a.steps.map(step) })) } : {}) } } : {})
   }
 }
 
@@ -867,7 +870,9 @@ export function carryReview(now: Review, fresh: Review, maps: Maps = {}, held?: 
     const p = place(c, path, sideOf(c, path), line, end)
     return p.state === 'sure' && deleted(c.old, path) && !deleted(fresh, path) ? { ...p, state: 'unsure' as const } : p
   }
-  const details = old.findings.map((f) => moveDetails(f, from(`f ${f.id}`)))
+  const staleCitations = headOf(old) !== headOf(fresh) || by(old).rebased ||
+    (!!(old.repo?.readAt || fresh.repo?.readAt) && by(old).moved.size > 0)
+  const details = old.findings.map((f) => moveDetails(f, from(`f ${f.id}`), staleCitations))
   const findings = details.map((f) => {
     const { c, waited, state } = from(`f ${f.id}`)('at', f.file, f.line)
     const stays = () => movePlace(f, { line: f.line, state, waited })
@@ -965,98 +970,4 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   return at?.sure ? { ...a, line: at.at + a.line - from, ...(a.startLine !== undefined ? { startLine: at.at } : {}) } : undefined
 }
 
-// ---------- markdown ----------
-/** GitHub comment Markdown as plain data, so the frame builds it from text nodes only: raw HTML stays
- *  text, and only https links are links. A small subset (paragraphs, headings, lists, quotes, fences,
- *  code, bold, italic, links); anything else shows as its source text. Pure. */
-export type Inline = { t: 'text' | 'code' | 'b' | 'i'; text: string } | { t: 'link'; text: string; href: string }
-export type Block =
-  | { kind: 'p' | 'h' | 'quote'; inline: Inline[] }
-  | { kind: 'list'; ordered: boolean; items: Inline[][] }
-  | { kind: 'code'; lang: string; text: string }
-
-/** An https URL GitHub could link to; anything else (javascript:, http:, data:, relative) is not a link. */
-export function safeHref(raw: string): string | undefined {
-  try {
-    const u = new URL(raw)
-    return u.protocol === 'https:' && !u.username && !u.password ? u.href : undefined
-  } catch {
-    return undefined
-  }
-}
-
-export function inline(s: string): Inline[] {
-  const out: Inline[] = []
-  const push = (x: Inline) => {
-    const last = out[out.length - 1]
-    if (x.t === 'text' && last?.t === 'text') last.text += x.text
-    else if (x.text) out.push(x)
-  }
-  // A link's text stops at another `[` and its address at an unpaired `(`: scanning on from each one took seconds on a comment full of them.
-  const styles = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*/
-  const bareLink = /(https:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/
-  const re = new RegExp(`${styles.source}|${commentLink.source}|${bareLink.source}`, 'g')
-  let at = 0
-  for (const m of s.matchAll(re)) {
-    push({ t: 'text', text: s.slice(at, m.index) })
-    at = m.index! + m[0].length
-    if (m[1] !== undefined) push({ t: 'code', text: m[1] })
-    else if (m[2] !== undefined || m[3] !== undefined) push({ t: 'b', text: (m[2] ?? m[3])! })
-    else if (m[4] !== undefined) push({ t: 'i', text: m[4] })
-    else if (m[5] !== undefined) {
-      const href = safeHref(m[6])
-      push(href ? { t: 'link', text: m[5], href } : { t: 'text', text: m[0] })
-    } else {
-      // A refused address (credentials, a bad port) stays as its text, as a refused [text](url) does.
-      const href = safeHref(m[7])
-      push(href ? { t: 'link', text: m[7], href } : { t: 'text', text: m[7] })
-    }
-  }
-  push({ t: 'text', text: s.slice(at) })
-  return out
-}
-
-export function parseMarkdown(src: string): Block[] {
-  const lines = src.replace(/\r\n?/g, '\n').split('\n')
-  const blocks: Block[] = []
-  let para: string[] = []
-  const flush = () => {
-    if (para.length) blocks.push({ kind: 'p', inline: inline(para.join('\n')) })
-    para = []
-  }
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i]
-    const fence = /^\s*(```+|~~~+)\s*([\w+-]*)/.exec(l)
-    if (fence) {
-      flush()
-      const body: string[] = []
-      for (i++; i < lines.length && !lines[i].trimStart().startsWith(fence[1]); i++) body.push(lines[i])
-      blocks.push({ kind: 'code', lang: fence[2], text: body.join('\n') })
-      continue
-    }
-    const head = /^#{1,6}\s+(.*)$/.exec(l)
-    const item = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(l)
-    if (!l.trim()) flush()
-    else if (head) flush(), blocks.push({ kind: 'h', inline: inline(head[1]) })
-    else if (l.startsWith('>')) {
-      flush()
-      const q: string[] = []
-      for (; i < lines.length && lines[i].startsWith('>'); i++) q.push(lines[i].replace(/^>\s?/, ''))
-      i--
-      blocks.push({ kind: 'quote', inline: inline(q.join('\n')) })
-    } else if (item) {
-      flush()
-      const ordered = !item[1]
-      const items: Inline[][] = []
-      for (; i < lines.length; i++) {
-        const m = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(lines[i])
-        if (!m || !m[1] !== ordered) break
-        items.push(inline(m[3]))
-      }
-      i--
-      blocks.push({ kind: 'list', ordered, items })
-    } else para.push(l)
-  }
-  flush()
-  return blocks
-}
+export { inline, parseMarkdown, safeHref, type Block, type Inline } from './markdown'

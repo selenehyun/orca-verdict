@@ -6,20 +6,22 @@ import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } 
 import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
-import { instantFor, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
+import { instantFor, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep } from '../../src/cursor/rules'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
 import { codeLines, prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { findingState, progress } from '../../src/decisions'
-import { claimOf, type Stop } from '../../src/explain'
+import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
 import { isTreePath, levelOf, selectionMarkKey } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { Finding, GithubSource, Review, ReviewFile, SelectionExplanation } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
+import { hasMermaidFence } from '../../src/markdown'
+import { answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'
@@ -36,7 +38,7 @@ export type CursorHost = AnchorHost & {
   cost(): string
   current(): Finding | undefined
   walking(): boolean
-  walk(): { finding: Finding; at: number; total: number; stop: Stop } | undefined
+  walk(): { finding: Finding; at: number; total: number; stop: Stop; source?: Review } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
   blocked(): boolean
   /** A key mode (comment, ask, dismiss) or a comment box is open: in PR mode no remark steps in. */
@@ -168,6 +170,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** The commit the review shows. */
   const headOf = selectionHead
   const headNow = () => ((r) => (r ? headOf(r) : ''))(host.review())
+  const selectionReview = () => host.walk()?.source ?? host.review()
   /** Browsing: hunk `index` of `path` as the director and the rules see it. */
   function prHunk(path: string, index: number) {
     const r = host.review()
@@ -287,7 +290,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -315,6 +318,19 @@ export function mountCursor(host: CursorHost): CursorApi {
   card.append(stale, meaning, actions, details)
   document.body.append(card)
   details.addEventListener('toggle', placeSelection)
+  const diagramSize = new ResizeObserver(placeSelection)
+  const showMeaning = (text: string, saved?: SelectionExplanation) => {
+    diagramSize.disconnect()
+    if (hasMermaidFence(text)) {
+      const current = host.review()
+      // A saved diagram can outlive its line numbers. A live answer still has its original review.
+      const source = saved
+        ? current && (saved.side === 'new' || saved.baseRevision) && !selectionChanged(current, saved) ? current : null
+        : answer?.source ?? current
+      meaning.replaceChildren(answerMarkdown(text, undefined, source, answer?.origin))
+      diagramSize.observe(meaning)
+    } else meaning.textContent = text
+  }
   retry.onclick = () => {
     if (answer?.phase === 'done' && !holdBack()) {
       answer.phase = 'queued'
@@ -331,7 +347,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   onFrame('cursor.selectionAnswer', ({ id, text }) => {
     if (answer?.id !== id || card.hidden || holdBack()) return
-    meaning.textContent = text
+    answer.streamed = text
+    showMeaning(text)
     meaning.setAttribute('aria-busy', 'false')
     placeSelection()
     saveSelection(answer, text)
@@ -410,30 +427,35 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (sel.where !== 'code' || !isTreePath(path) || !side || !line || !endLine || !col || !endCol || (line === endLine && endCol <= col)) return
     const range = { path, side, line, endLine, col, endCol }
     const code = rangeCode(r.files.find((f) => f.path === path), range)
-    if (code) return { ...range, head: selectionHead(r), code }
+    const baseRevision = side === 'old' ? selectionBase(r) : undefined
+    if (code) return { ...range, head: selectionHead(r), ...(baseRevision ? { baseRevision } : {}), code }
   }
   function showSelection(e: Extract<CursorEvent, { kind: 'select' }>, saved?: SelectionExplanation, fallback?: HTMLElement) {
     const { sel } = e
-    const r = host.review()
+    const stop = host.walk()?.stop
+    const r = selectionReview()
     const f = r?.files.find((f) => f.path === sel.path)
     const mark = !saved && r && selectionMark(sel, r)
     if (mark) saved = r?.selectionExplanations?.find((x) => selectionMarkKey(x) === selectionMarkKey(mark))
     const old = sel.side === 'old'
-    const head = headNow()
+    const picked = old ? sel : !sel.side && stop?.ref === 'base' ? stop : undefined
+    const origin = picked?.path && picked.line ? { path: picked.path, ref: 'base' as const, line: picked.line, endLine: picked.endLine } : undefined
+    const head = r ? headOf(r) : ''
     const busy = renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk())
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
-    const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback }
+    const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
     stale.hidden = !saved || !r || !selectionChanged(r, saved)
     stale.textContent = t('selectionMarks.changed')
     question.textContent = t('select.ask')
+    question.hidden = !!host.walk()?.source
     retry.textContent = t(saved ? 'select.explainAgain' : 'select.retry')
     summary.textContent = t('select.trace')
     details.open = false
     details.hidden = !sel.path || !sel.side || !sel.line
     history.textContent = t('select.reading')
     if (saved) {
-      meaning.textContent = saved.text
+      showMeaning(saved.text, saved)
       meaning.setAttribute('aria-busy', 'false')
       retry.hidden = !stale.hidden
       placeSelection()
@@ -476,7 +498,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   function selectionFallback(a: SelectionAnswer) {
     const near = a.event.near
-    const finding = near?.overlaps ? host.review()?.findings.find((f) => f.id === near.id) : undefined
+    const finding = near?.overlaps ? a.source?.findings.find((f) => f.id === near.id) : undefined
     const hunk = studied(a.event)
     meaning.textContent = finding?.title || (hunk && summaries.get(hunk.key)) || t('select.noAnswer')
     meaning.setAttribute('aria-busy', 'false')
@@ -486,6 +508,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   async function explainSelection(a: SelectionAnswer) {
     if (answer !== a || a.phase !== 'queued') return
     const waiting = t('select.reading')
+    a.streamed = undefined
     meaning.textContent = waiting
     meaning.setAttribute('aria-busy', 'true')
     retry.hidden = true
@@ -495,7 +518,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     a.phase = 'running'
     const s = screen(a.event)
     const sel = a.event.sel
-    a.source = host.review()
     const file = a.source?.files.find((f) => f.path === sel.path)
     const nearby = file && sel.side && sel.line ? sideLines(file, sel.side) : undefined
     const lines = sel.line && nearby ? [...nearby].filter(([n]) => n >= sel.line! - 5 && n <= Math.min(sel.endLine ?? sel.line!, sel.line! + 12) + 5).map(([n, text]) => `${n} ${text}`) : []
@@ -510,11 +532,12 @@ export function mountCursor(host: CursorHost): CursorApi {
       renderControls()
     }
     const text = result?.cues.find((c) => c.form === 'label')?.text
-    if (text) meaning.textContent = text
-    else if (meaning.textContent === waiting) return selectionFallback(a)
+    const finalText = text || a.streamed
+    if (!finalText) return selectionFallback(a)
+    if (text) showMeaning(text)
     meaning.setAttribute('aria-busy', 'false')
     placeSelection()
-    saveSelection(a, meaning.textContent ?? '')
+    saveSelection(a, finalText)
     if (a.saved) retry.hidden = false
   }
   function saveSelection(a: SelectionAnswer, text: string) {
@@ -538,8 +561,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** A settled selection: the instant answer now (no model), the director's meaning a moment later. */
   function onSelect(e: Extract<CursorEvent, { kind: 'select' }>, explain = false): typeof e {
     const t0 = performance.now()
-    const r = host.review()
     const w = host.walk()
+    const r = w?.source ?? host.review()
     const sel: Selected = e.sel.where === 'step' && w ? { ...e.sel, findingId: w.finding.id } : e.sel
     const again = sel.how === 'copy' && selKey(sel) === lastSel
     lastSel = selKey(sel)
@@ -552,7 +575,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!explain && !again) engine.changeScreen(true)
     if (!explain && inst.cues.length) engine.offer(inst.cues, 'rule')
     // Code in the diff has the inline box (its selection button and gutter "+"); the offer is for the rest.
-    if (level !== 'off' && (host.current() || w) && sel.where !== 'code') showOffer()
+    if (level !== 'off' && (host.current() || w) && !w?.source && sel.where !== 'code') showOffer()
     const shown = [inst.occurrences.length > 1 ? `${inst.occurrences.length} uses highlighted${inst.definition ? `, definition at ${inst.definition.path}:${inst.definition.line}` : ''}` : '', ...(explain ? [] : inst.cues.map((c) => c.text ?? ''))].filter(Boolean).join('; ')
     log({ ev: 'instant', kind: inst.kind, how: sel.how, uses: inst.occurrences.length, cues: inst.cues.map((c) => `${c.form}:${anchorKey(c.target)}`), tookMs: Math.round((performance.now() - t0) * 10) / 10 })
     return { ...e, sel, ...(near ? { near: { id: near.finding.id, overlaps: near.overlaps } } : {}), ...(shown ? { shown } : {}) }
@@ -996,16 +1019,18 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   // ---- the director ----
   function screen(e: CursorEvent): ScreenState {
-    const r = host.review()
-    const f = host.current()
     const w = host.walk()
+    const r = w?.source ?? host.review()
+    const f = w?.finding ?? host.current()
     const h = studied(e)
     const hunk = h && { key: h.key, path: h.path, header: h.header, index: h.index, diff: h.diff }
     const p = r ? progress(r) : { decided: 0, total: 0, blockingLeft: 0 }
     const step = engine.current()?.source === 'tutorial' ? tutorialStep(engine.current()!.id) : 0
-    const head = headNow()
+    const head = r ? headOf(r) : ''
+    const revision = r && e.kind === 'select' ? citationRevision(r, (e.sel.side ?? (w?.stop.ref === 'base' ? 'old' : 'new')) === 'old' ? 'base' : 'head') : undefined
     return {
       ...(head ? { head } : {}),
+      ...(revision ? { selectionRevision: revision } : {}),
       event: e,
       level,
       ...(f ? { finding: { id: f.id, title: f.title, severity: r ? levelOf(r, f.severity).label : f.severity, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}), state: findingState(f) } } : {}),
@@ -1541,7 +1566,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     },
     refresh() {
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
-      if (answer && (answer.head !== headNow() || holdBack())) closeSelectionAnswer()
+      const source = answer && selectionReview()
+      if (answer && (answer.head !== (source ? headOf(source) : '') || holdBack())) closeSelectionAnswer()
       if (opened && told !== codeNow()) {
         closeSelectionAnswer()
         lastStudied = undefined

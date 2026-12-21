@@ -39,7 +39,7 @@ export type Decision = {
 /** A human entry is a comment (question or note: the agent tells which). `handoff: false` = left for the
  *  agent to read; true or absent (older files, where every human entry was a question) = handed over, the
  *  finding waits on the agent until it replies. */
-export type ThreadEntry = { id: string; from: 'human' | 'agent'; text: string; at: string; handoff?: boolean; requestId?: string }
+export type ThreadEntry = { id: string; from: 'human' | 'agent'; text: string; at: string; handoff?: boolean; requestId?: string; citationsStale?: true }
 /** A fix the agent attached: a commit, or (no `commit`) the working tree's diff against `base` (HEAD's sha), not committed yet. */
 export type Fix = {
   commit?: string
@@ -65,6 +65,7 @@ export type FixNote = { findingId?: string; reason?: string }
 export type FixVerdict = 'ok' | 'reopened'
 /** One place in the code, as the agent believes it is: `snippet` is the exact text it expects there. */
 export type CodePlace = { path: string; ref: CodeRef; line: number; endLine?: number; note: string; snippet?: string; unconfirmed?: true }
+export type CitationOrigin = Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLine'>
 export type Hop = CodePlace & { id?: string; symbol?: string }
 /** An explanation step, from a fixed catalog the editor knows how to draw. `live`: written by the
  *  editor's on-the-spot explainer (a model answering "이해 안 됨"), not by the review agent. */
@@ -76,7 +77,7 @@ export type Step = (
 /** Written by the editor when the human wants more; the agent marks it answered when it adds steps.
  *  `walkOrigin`: transient coordinates, removed when the request and its hop id are saved together.
  *  `answeredLive`: when the editor's on-the-spot explainer answered it (live steps); the agent still sees it. */
-export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string; stepIds?: string[]; retryOf?: string; walkStop?: string; walkOrigin?: string; agent?: true; error?: string }
+export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string; stepIds?: string[]; retryOf?: string; walkStop?: string; walkOrigin?: string; agent?: true; error?: string; origin?: CitationOrigin; citationsStale?: true }
 export type AnswerChoice = 'why' | 'path' | 'fix' | 'more'
 export type Verdict = 'confirmed' | 'refuted' | 'unknown'
 /** An on-the-spot answer to one "이해 안 됨" question: its own short track of steps beside the main
@@ -90,6 +91,7 @@ export type Answer = {
   question?: string
   at: string
   answer?: string
+  citationsStale?: true
   steps: Step[]
   stepId?: string
   mode?: 'investigate'
@@ -178,6 +180,7 @@ export type SelectionExplanation = {
   col: number
   endCol: number
   head: string
+  baseRevision?: string
   code: string
   summary: string
   text: string
@@ -575,14 +578,14 @@ export function parseReview(text: string): ParseResult {
   if (data.selectionExplanations !== undefined && !Array.isArray(data.selectionExplanations)) err('$.selectionExplanations: expected an array')
   else for (const entry of data.selectionExplanations ?? []) {
     if (!isObj(entry)) { err('$.selectionExplanations: expected an object'); continue }
-    const { id, path, side, line, endLine, col, endCol, head, code, summary, text } = entry
+    const { id, path, side, line, endLine, col, endCol, head, baseRevision, code, summary, text } = entry
     if (typeof id !== 'string' || !id || selectionExplanations.has(id) || !isTreePath(path) || (side !== 'old' && side !== 'new') ||
       !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || (line === endLine && endCol <= col) ||
       typeof head !== 'string' || typeof code !== 'string' || typeof summary !== 'string' || !summary || typeof text !== 'string' || !text) {
       err('$.selectionExplanations: invalid entry')
       continue
     }
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, code, summary, text })
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text })
   }
 
   const opt = (o: Obj, k: string) => (typeof o[k] === 'string' && (o[k] as string).trim() ? { [k]: o[k] as string } : {})
@@ -785,7 +788,7 @@ function parseThread(raw: unknown, at: string, err: (m: string) => void): Thread
     const id = typeof e.id === 'string' && e.id ? e.id : `${e.from}-${e.at}-${i}`
     if (e.handoff !== undefined && typeof e.handoff !== 'boolean') return err(`${eat}.handoff: expected a boolean`)
     if (e.requestId !== undefined && typeof e.requestId !== 'string') return err(`${eat}.requestId: expected a string`)
-    out.push({ id, ...(typeof e.requestId === 'string' ? { requestId: e.requestId } : {}), from: e.from, text: e.text, at: e.at, ...(typeof e.handoff === 'boolean' ? { handoff: e.handoff } : {}) })
+    out.push({ id, ...(typeof e.requestId === 'string' ? { requestId: e.requestId } : {}), from: e.from, text: e.text, at: e.at, ...(typeof e.handoff === 'boolean' ? { handoff: e.handoff } : {}), ...(e.citationsStale === true ? { citationsStale: true } : {}) })
   })
   return out
 }
@@ -863,6 +866,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     const opt = (k: 'requestId' | 'question' | 'answer' | 'stepId') => (typeof a[k] === 'string' && (a[k] as string).trim() ? { [k]: a[k] as string } : {})
     const next: Answer = {
       id, ...opt('requestId'), choice: a.choice, ...opt('question'), at: a.at, ...opt('answer'), steps: asteps, ...opt('stepId'),
+      ...(a.citationsStale === true ? { citationsStale: true } : {}),
       ...(a.mode === 'investigate' ? { mode: 'investigate' as const } : {}), ...(a.verdict ? { verdict: a.verdict as Verdict } : {}), ...(evidence.length ? { evidence } : {})
     }
     const k = answers.findIndex((x) => x.id === id)
@@ -886,6 +890,13 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     if (q.agent !== undefined && q.agent !== true) return err(`${qat}.agent: expected true`)
     if (q.error !== undefined && typeof q.error !== 'string') return err(`${qat}.error: expected a string`)
     const next: ExplainRequest = { id, ...(Array.isArray(q.stepIds) ? { stepIds: q.stepIds as string[] } : {}), ...(typeof q.retryOf === 'string' ? { retryOf: q.retryOf } : {}), ...(typeof q.walkStop === 'string' ? { walkStop: q.walkStop } : {}), ...(q.agent === true ? { agent: true } : {}), ...(typeof q.error === 'string' ? { error: q.error } : {}), kind: q.kind, ...(typeof q.text === 'string' && q.text ? { text: q.text } : {}), at: q.at, ...(typeof q.answeredAt === 'string' ? { answeredAt: q.answeredAt } : {}), ...(typeof q.answeredLive === 'string' ? { answeredLive: q.answeredLive } : {}) }
+    if (isObj(q.origin)) {
+      const { path, line, endLine, ref } = q.origin
+      if (isRepoPath(path) && isLineNo(line) && (ref === 'base' || ref === 'head') && (endLine === undefined || (isLineNo(endLine) && endLine >= line))) {
+        next.origin = { path, line, ref, ...(typeof endLine === 'number' ? { endLine } : {}) }
+      }
+    }
+    if (q.citationsStale === true) next.citationsStale = true
     const k = requests.findIndex((x) => x.id === id)
     if (k < 0) return requests.push(next)
     // The same request written twice: one copy, with every mark either copy has (answeredLive, answeredAt).

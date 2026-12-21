@@ -41,7 +41,7 @@ const handlers = {
     return ((window.__opens = (window.__opens ?? 0) + 1), q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on', ...(brief.pr ? { prWarm: { start: [{ path: 'src/cart.ts', reason: '핵심 변경 · 스레드 2개' }, { path: 'src/checkout.ts', reason: 'cart를 호출하는 새 파일' }, { path: 'src/text.ts', reason: '금액 표시 형식' }], summaries: { 'src/cart.ts#0': '할인 금액에 하한을 두고 VIP 할인을 추가해요' } } } : {}) })
   },
   'director.plan': async ({ screen, selectionId, key }) => {
-    window.__log.push({ plan: screen.event.kind, at: performance.now(), sel: screen.event.sel, near: screen.event.near, shown: screen.event.shown, key, selectionId })
+    window.__log.push({ plan: screen.event.kind, at: performance.now(), sel: screen.event.sel, near: screen.event.near, shown: screen.event.shown, head: screen.head, key, selectionId })
     const e = screen.event
     // A canned refinement, delayed like the measured Haiku median, only to show where it lands.
     if (e.kind !== 'select' || q.get('director') === 'off') return { cues: [], dropped: [], source: 'director', ms: 5 }
@@ -54,6 +54,7 @@ const handlers = {
       selectionTimedOut = true
       return { cues: [], dropped: [], source: 'fallback', reason: 'timeout', ms: 1300 }
     }
+    if (selectionId && q.get('answerBox')) return { cues: [{ form: 'label', text: '```mermaid\nflowchart LR\n A["other.ts:3"] --> B[Return]\n```' }], dropped: [], source: 'director', ms: 1300 }
     if (selectionId) return { cues: [{ form: 'label', text: '수량을 0 이상으로 제한해요. 음수 수량으로 장바구니 소계가 줄지 않도록 한 거예요.' }], dropped: [], source: 'director', ms: 1300 }
     if (q.get('pr')) return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: '⚠ 경계값 · TEN 할인 후 금액을 0 이상으로 유지해요', durationMs: 6000, priority: 40, kind: 'risk', hunk: `${sel.path}#0`, detail: { basis: "+  if (code === 'TEN') return Math.max(0, total - 10)", reason: 'VIP 분기(total * 0.8)에는 같은 하한을 적용하지 않아요. 이 PR에 그 경로를 다루는 테스트 변경도 없어요.' } }], dropped: [], source: 'director', ms: 1300 }
     return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: q.get('say') ?? '이 값이 지적 8의 근거예요', durationMs: 4000, priority: 40 }], dropped: [], source: 'director', ms: 1300 }
@@ -124,7 +125,13 @@ if (q.get('gh')) {
   const { head } = await import('./gh-stub.js?' + Date.now())
   // A checkout review whose diff is the PR's: pinned to its head.
   const r = JSON.parse(text)
-  if (!panel && q.get('gh') === 'checkout' && r.repo) text = JSON.stringify({ ...r, repo: { headSha: head, ...r.repo } })
+  if (q.get('answerSelf')) {
+    r.repo = { base: r.github.baseSha, head: r.github.headSha }
+    delete r.github
+    text = JSON.stringify(r)
+    handlers['gh.load'] = async () => { throw new Error('No PR for this checkout') }
+  }
+  if (!panel && !q.get('answerSelf') && q.get('gh') === 'checkout' && r.repo) text = JSON.stringify({ ...r, repo: { headSha: head, ...r.repo } })
 }
 // ?live=<port>: gh.* go to scripts/shots/live.ts, the worker's real requests against GitHub (a sandbox PR).
 if (q.get('live'))
@@ -148,7 +155,7 @@ if (panel) {
 }
 globalThis.orca = {
   locale: q.get('locale') ?? 'ko',
-  on: () => disposable,
+  on: (event, handle) => ((window.__on ??= {})[event] ??= []).push(handle) && disposable,
   // ?wrap=on: Orca's editor typography with word wrap on (the owner's setting), through the real host call.
   host: { has: (n) => n === 'editor.readTypography' && (q.get('wrap') === 'on' || Boolean(q.get('explainLineHeight'))), call: async () => ({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: Number(q.get('explainLineHeight')) || 20, fontLigatures: false, wordWrap: q.get('wrap') === 'on' ? 'on' : 'off' }) },
   storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },

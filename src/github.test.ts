@@ -1,6 +1,6 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, repoOf, buildRemoteReview, diffTexts, fetchAvatar, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
+import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -23,6 +23,20 @@ function fake(route: (c: Call) => string | { code?: number; stdout?: string; std
 }
 const noSleep = async () => {}
 const ref = { owner: 'o', repo: 'r', number: 7 }
+test('remote citations skip an exact directory and resolve a unique file at the reviewed commit', async () => {
+  const sha = 'a'.repeat(40)
+  const repo = 'repos/o/r'
+  const { exec } = fake(({ path }) => {
+    if (path === `${repo}/git/commits/${sha}`) return http(200, { tree: { sha: 'b'.repeat(40) } })
+    if (path === `${repo}/git/trees/${'b'.repeat(40)}?recursive=1`) return http(200, { truncated: false, tree: [{ path: 'src/cart.ts', type: 'blob' }] })
+    if (path === `${repo}/contents/src/cart.ts?ref=${sha}`) return http(200, 'reviewed cart')
+    if (path === `${repo}/contents/cart.ts?ref=${sha}`) return http(200, { type: 'dir', entries: [] })
+    return { stdout: http(404, { message: 'Not Found' }) }
+  })
+  assert.deepEqual(await citedFileAt(new GitHub(exec), ref, 'cart.ts', sha, true), { path: 'src/cart.ts', text: 'reviewed cart' })
+  await assert.rejects(citedFileAt(new GitHub(exec), ref, 'cart.ts', sha, false), /git\.notFile.*cart\.ts/)
+})
+
 const comment = (id: string, body = id, author = 'me', createdAt = '2026-12-18T00:00:00Z') => ({ id, body, createdAt, url: `https://github.com/o/r/pull/7#${id}`, state: 'SUBMITTED', viewerCanUpdate: true, viewerCanDelete: true, diffHunk: '@@ -1 +1 @@', author: { login: author } })
 const threadNode = (id: string, comments: unknown[], hasNext = false, extra = {}) => ({ id, path: 'a.ts', subjectType: 'LINE', line: 2, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 2, originalStartLine: null, isResolved: false, isOutdated: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: false, comments: { nodes: comments, pageInfo: { hasNextPage: hasNext, endCursor: hasNext ? `${id}-c1` : null } }, ...extra })
 const pr: PrMeta = { id: 'PR_1', owner: 'o', repo: 'r', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: 'OPEN', isDraft: true, reviewDecision: null, baseSha: 'b'.repeat(40), headSha: 'a'.repeat(40), viewer: 'me' }

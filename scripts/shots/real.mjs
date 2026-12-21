@@ -248,7 +248,7 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
 if (process.argv[5] === 'explanation-toggle-copy') {
   const assert = (await import('node:assert/strict')).default
@@ -820,7 +820,7 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     const widths = await ev(`(() => {
       const card = document.querySelector('#card-delivery')
       const question = card.querySelector('[data-question="why"]')
-      if (!question?.querySelector('button') || !question.textContent.includes(${JSON.stringify(inlineCode)}) ||
+      if (!question?.querySelector('button') || question.querySelector('.answer-text code')?.textContent !== ${JSON.stringify(inlineCode.slice(1, -1))} ||
         !card.textContent.includes(${JSON.stringify(longPath)})) return null
       const body = card.querySelector('.card-body')
       body.scrollTop = body.scrollHeight
@@ -999,6 +999,21 @@ if (process.argv[5] === 'self-review-github') {
   process.exit(0)
 }
 if (process.argv[5] === 'step-selection') {
+  if (process.env.ANSWER_BOX) {
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      const f = review.findings[0]
+      review.repo.headSha = 'a'.repeat(40)
+      review.repo.mergeBase = 'b'.repeat(40)
+      f.explain.steps = [{ id: 'base-step', kind: 'code', path: f.file, ref: 'base', line: f.line, note: 'Previous implementation' }]
+      window.__handlers['file.read'] = async ({ path, ref }) => {
+        (window.__reads ??= []).push({ path, ref })
+        return { text: Array(40).fill('Old code').join('\\n') }
+      }
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(500)
+  }
   await key('e', 'KeyE')
   await sleep(2200)
   const selectedAt = await ev(`(() => {
@@ -1013,6 +1028,15 @@ if (process.argv[5] === 'step-selection') {
   for (let i = 0; i < 80; i++) {
     if (await ev("!!document.querySelector('.ac-selection [aria-busy=false]')")) break
     await sleep(200)
+  }
+  if (process.env.ANSWER_BOX) {
+    const assert = (await import('node:assert/strict')).default
+    await sleep(1200)
+    assert.equal(await ev("!!document.querySelector('.ac-selection .diagram-image svg')"), true, 'Selection explanation renders its Mermaid diagram')
+    await ev(`document.querySelector('.ac-selection .diagram-ref').dispatchEvent(new MouseEvent('click', { bubbles: true }))`)
+    await sleep(500)
+    assert.ok(await ev(`window.__reads.some(x => x.path === 'other.ts' && x.ref.startsWith('b'.repeat(40)))`), 'A diagram explained from a base walkthrough note jumps using that base')
+    process.exit(0)
   }
   const proof = await ev(`({
     ready: window.__log.find(e => e.directorReady)?.directorReady,
@@ -1591,7 +1615,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
       const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
-      const hop = { path: f.file, line: f.line, ref: 'head', note: '처음 선택한 코드를 확인합니다.' }
+      const hop = { path: f.file, line: f.line, ref: 'base', note: '처음 선택한 코드를 확인합니다.' }
       f.explain.steps.push({ id: 'local-trace', kind: 'trace', hops: [hop] })
       window.__replace(JSON.stringify(doc))
       let first = true
@@ -1612,6 +1636,9 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     await cdp('Input.insertText', { text: '이 홉의 의미는 무엇인가요?' })
     await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
     await until(`!!document.querySelector('.walk .live-error button.btn')`, 'the failed local question did not offer Retry')
+    if (await ev(`JSON.parse(window.__ackBuffer()).findings.find((f) => f.id === 'sleep-already-aborted').explain.requests.at(-1).origin?.ref`) !== 'base') {
+      throw new Error('A question on a base hop keeps the base without a code selection')
+    }
     await ev(`(() => {
       const doc = JSON.parse(window.__ackBuffer())
       const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
@@ -1852,12 +1879,16 @@ if (process.argv[5] === 'finding-answers') {
   requests[3].stepIds = ['fix-step']
   requests[4].stepIds = ['missing-step']
   requests[5].stepIds = ['new-step']
-  f.thread = [{ id: 'why-answer', requestId: 'why', from: 'agent', at: answeredAt, text: 'POST가 성공한 뒤 응답이 끊기면 같은 작업이 반복됩니다.' }]
+  const diagram = '\n\n```mermaid\nflowchart LR\n A[POST] --> B[Retry]\n```'
+  f.thread = [{ id: 'why-answer', requestId: 'why', from: 'agent', at: answeredAt, text: 'POST가 성공한 뒤 응답이 끊기면 같은 작업이 반복됩니다.' + diagram }]
+  f.explain.answers = [{ id: 'live-diagram', choice: 'more', at: answeredAt, steps: [], answer: '이해 안 됨 답변' + diagram }]
   await replace()
   await ev(`document.querySelector('[data-question="retry"]').previousElementSibling.scrollIntoView({ block: 'start' })`)
   await sleep(250)
   await shot('answer-card')
   if (!baseline) {
+    assert.equal(await ev("!!document.querySelector('[data-question=why] .diagram-image svg')"), true, 'Finding reply renders Mermaid')
+    assert.equal(await ev("!!document.querySelector('.answer-row .diagram-image svg')"), true, 'Explanation answer renders Mermaid')
     assert.deepEqual(await ev("[...document.querySelectorAll('.question-response')].map((row) => row.dataset.question)"), ['retry', 'why', 'more', 'missing', 'trace'])
     for (const [id, text] of [['retry', 'post → fetch → retry'], ['why', '같은 작업이 반복됩니다'], ['more', '같은 멱등성 키'], ['missing', '표시할 수 없어요'], ['trace', 'send → timeout']]) {
       const content = await ev(`document.querySelector('[data-question="${id}"]').textContent`)
@@ -1870,6 +1901,71 @@ if (process.argv[5] === 'finding-answers') {
     assert.ok(await ev("document.querySelector('.walk-note')?.textContent.includes('첫 POST는 성공했지만')"))
     assert.ok(await ev(`!document.querySelector('[data-anchor="row.post-not-idempotent"] .badge.answered, #card-post-not-idempotent .badge.answered, .question-new')`), 'following clears the unread mark')
     await shot('answer-walkthrough')
+    await key('Escape', 'Escape')
+    f.kind = 'decide'
+    f.options = ['Keep current behavior', 'Change retry behavior']
+    f.explain.answers[0].answer = 'See `src/api/client.ts:8` then `src/api/retry.ts:10`.'
+    await replace()
+    const answerOpened = await ev(`(() => {
+      const button = [...document.querySelectorAll('.answer-row button')].find((b) => b.textContent === '따라가기')
+      button?.click()
+      return !!button
+    })()`)
+    assert.ok(answerOpened, 'a cited answer can start a walkthrough')
+    await sleep(600)
+    assert.equal(await ev("document.querySelector('.walk').hidden"), false)
+    await key('1', 'Digit1')
+    assert.equal(await ev("window.__doc?.review.findings.find(f => f.id === 'post-not-idempotent')?.decision?.state ?? null"), null,
+      'A choice key in an answer walkthrough never decides the hidden finding')
+    await key('Escape', 'Escape')
+    f.explain.answers[0].steps = [{ id: 'unconfirmed-line', kind: 'code', ...place, line: 8, unconfirmed: true }]
+    await replace()
+    await ev(`document.querySelector('.answer-row .answer-ref').click()`)
+    await sleep(700)
+    assert.ok(await ev(`!!document.querySelector('.walk:not([hidden]) .walk-note.unverified')`), 'An unconfirmed citation shows the walkthrough warning')
+    await key('Escape', 'Escape')
+    f.explain.answers[0].steps[0] = { id: 'snippet-mismatch', kind: 'code', ...place, line: 7, endLine: 8, snippet: 'previous content\nsecond line' }
+    await replace()
+    const warning = () => ev(`document.querySelector('.walk:not([hidden]) .unverified-why')?.textContent`)
+    await ev(`document.querySelector('.answer-row .answer-ref').click()`)
+    await sleep(700)
+    const citationWarning = await warning()
+    assert.match(citationWarning, /7행/, 'A citation checks the matching step’s original snippet and range')
+    assert.match(await ev(`document.querySelector('.walk-location').textContent`), /client\.ts:8/, 'The warning walkthrough still opens the cited line')
+    await key('Escape', 'Escape')
+    await ev(`[...document.querySelectorAll('.answer-row button')].find(b => b.textContent === '따라가기').click()`)
+    await sleep(700)
+    assert.equal(await warning(), citationWarning, 'The citation and Follow show the same snippet warning')
+    await key('Escape', 'Escape')
+    const why = f.explain.requests.find(q => q.id === 'why')
+    why.origin = { path: f.file, ref: 'base', line: 8 }
+    const mergeBase = 'a'.repeat(40)
+    file.repo.mergeBase = mergeBase
+    f.thread.find(m => m.requestId === why.id).text = 'See `before.ts:4` and `caller.ts:6`.'
+    await ev(`window.__handlers['file.read'] = async ({ path, ref }) => {
+      (window.__baseAnswerReads ??= []).push({ path, ref })
+      return { text: Array(20).fill('seeded base code').join('\\n') }
+    }`)
+    await replace()
+    await ev(`document.querySelector('[data-question=why] .answer-ref').click()`)
+    await sleep(700)
+    assert.ok(await ev(`window.__baseAnswerReads.some(x => x.path === 'before.ts' && x.ref === ${JSON.stringify(mergeBase)})`), 'A finding answer citation follows the pinned base side')
+    await key('Escape', 'Escape')
+    await ev(`[...document.querySelectorAll('[data-question=why] button')].find(b => b.textContent === '따라가기').click()`)
+    await sleep(700)
+    assert.ok(await ev(`window.__baseAnswerReads.some(x => x.path === 'caller.ts' && x.ref === ${JSON.stringify(mergeBase)})`), 'Inferred finding walkthrough hops keep the same base')
+    await key('Escape', 'Escape')
+    delete file.repo
+    f.explain.answers[0].steps = []
+    f.explain.answers[0].answer = 'Read `client.ts:8` and `retry.ts:10`.'
+    await replace()
+    await ev(`[...document.querySelectorAll('.answer-row button')].find(b => b.textContent === '따라가기').click()`)
+    await sleep(700)
+    assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/api\/client\.ts:8/, 'Follow resolves an embedded file without a checkout')
+    await key('ArrowRight', 'ArrowRight')
+    await sleep(700)
+    assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/api\/retry\.ts:10/, 'The next suffix resolves to its own embedded file')
+    assert.ok(await ev(`[...document.querySelectorAll('.walk-host .view-line')].some(row => row.textContent.includes('setTimeout'))`), 'The next hop displays retry.ts code')
   }
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
@@ -2280,6 +2376,7 @@ if (process.argv[5] === 'gh') {
     process.exit(0)
   }
   if (scene === 'selection' || scene === 'selection-marks') {
+    const savedDiagram = '```mermaid\nflowchart LR\n A["src/cart.ts:5"] --> B[Return]\n```'
     const line = 'item.price * Math.max'
     await scrollTo('.editor.modified .view-line', 'Math.max')
     await sleep(450)
@@ -2296,10 +2393,10 @@ if (process.argv[5] === 'gh') {
       window.__handlers['director.plan'] = (input) => {
         if (!input.selectionId) return original(input)
         return new Promise((resolve) => {
-          window.__finishSelectionPlan = () => resolve({ cues: [{ form: 'label', text: 'Streamed selection explanation' }], dropped: [], source: 'director', ms: 30 })
+          window.__finishSelectionPlan = () => resolve({ cues: [{ form: 'label', text: ${JSON.stringify(savedDiagram)} }], dropped: [], source: 'director', ms: 30 })
           setTimeout(() => {
             for (const handle of window.__pon['cursor.selectionAnswer'] ?? []) {
-              handle({ id: input.selectionId, text: 'Streamed selection explanation', verdictFrame: input.verdictFrame })
+              handle({ id: input.selectionId, text: ${JSON.stringify(savedDiagram)}, verdictFrame: input.verdictFrame })
             }
           }, 900)
         })
@@ -2331,11 +2428,15 @@ if (process.argv[5] === 'gh') {
       const saved = '.ac-selection:not([hidden]) [role=status]'
       const has = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`
       const text = (sel) => `document.querySelector(${JSON.stringify(sel)})?.textContent.trim()`
-      const answer = await ev(text(saved))
+      const diagram = `${saved} .diagram-image svg`
+      await until(`${has(dot)} && ${has(diagram)}`, 3000)
+      await ev('window.__finishSelectionPlan()')
+      await sleep(250)
+      await until(has(diagram), 3000)
+      const persisted = await ev(`JSON.parse(window.__ackBuffer()).selectionExplanations?.[0]?.text`)
+      if (persisted !== savedDiagram) throw new Error('Saved explanation must contain the original Mermaid Markdown: ' + persisted)
       await key('Escape', 'Escape')
       await until(`${has(dot)} && !${has(ink)}`, 3000)
-      if (answer !== 'Streamed selection explanation') throw new Error('The streamed explanation was not shown')
-      await ev('window.__finishSelectionPlan()')
       await shot('selection-marks-dot')
       await key('m', 'KeyM')
       await until(`${has(ink)} && ${text('.selection-marks-mode')} === '설명: 형광펜'`, 3000)
@@ -2353,11 +2454,12 @@ if (process.argv[5] === 'gh') {
       const calls = () => ev('window.__log.filter(e => e.selectionId).length')
       const reopen = async (sel) => {
         await press(sel)
-        await until(`${text(saved)} === ${JSON.stringify(answer)}`, 3000)
+        await until(has(diagram), 3000)
         await sleep(550)
         if (await calls()) throw new Error('Reopening a saved explanation requested a model answer')
       }
       await reopen(dot)
+      await until(has(`${diagram} .diagram-ref`), 3000)
       await key('Escape', 'Escape')
       await reopen(ink)
       await key('Escape', 'Escape')
@@ -2371,8 +2473,32 @@ if (process.argv[5] === 'gh') {
       if (!edited) throw new Error('Seeded text change was not applied')
       await until(`document.querySelector('${dot}')?.title.startsWith('코드 변경 · ')`, 3000)
       await reopen(dot)
-      await until(`${text('.ac-selection-stale:not([hidden])')} === '코드 변경'`, 3000)
+      await until(has('.ac-selection-stale:not([hidden])'), 3000)
+      if (await ev(has(`${diagram} .diagram-ref`))) throw new Error('A stale diagram must not open a line in the current review')
       await shot('selection-marks-changed')
+      await key('Escape', 'Escape')
+      await ev(`(() => {
+        const r = JSON.parse(window.__ackBuffer())
+        const head = r.github.headSha
+        r.selectionExplanations = [{ id: 'old-selection', path: 'src/cart.ts', side: 'old', line: 5, endLine: 5, col: 3, endCol: 6, head, baseRevision: r.github.baseSha + '...' + head, code: 'for', summary: 'Old summary', text: ${JSON.stringify(savedDiagram)} }]
+        r.github.mergeBase = 'f'.repeat(40)
+        window.__replace(JSON.stringify(r))
+      })()`)
+      const oldMark = '.selection-mark-dot[data-line="5"]'
+      await until(has(oldMark), 3000)
+      await reopen(oldMark)
+      if (await ev(has(`${diagram} .diagram-ref`))) throw new Error('An unchanged saved selection cannot link to a different merge base')
+      await key('Escape', 'Escape')
+      await ev(`(() => {
+        const r = JSON.parse(window.__ackBuffer())
+        delete r.selectionExplanations[0].baseRevision
+        window.__replace(JSON.stringify(r))
+        window.__handlers['director.plan'] = async () => ({ cues: [{ form: 'label', text: ${JSON.stringify(savedDiagram)} }], dropped: [], source: 'director', ms: 30 })
+      })()`)
+      await reopen(oldMark)
+      if (await ev(has(`${diagram} .diagram-ref`))) throw new Error('A saved base diagram with no revision stays unlinked')
+      await press('.ac-selection-actions button', '다시 설명받기')
+      await until(has(`${diagram} .diagram-ref`), 3000)
       console.log('PASS selection-marks: kept before plan settles, default, highlight, off, reload, model-free reopening, changed code')
       process.exit(0)
     }
@@ -2447,18 +2573,257 @@ if (process.argv[5] === 'gh') {
   }
   // Ask in place (gh asked): select, 질문, the card waits (spinner, elapsed); the stubbed review_reply answers it
   // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
-  if (scene === 'asked') {
+  if (scene === 'asked' || scene === 'line-answers') {
+    const test = process.env.ANSWER_TEST
+    if (scene === 'line-answers') {
+      await ev(`(() => {
+        const next = JSON.parse(window.__text)
+        next.files.push({ ...next.files.find(f => f.path === 'src/legacy.ts'), path: 'old/cart.ts' })
+        if (${test === 'edited'}) {
+          next.repo.readAt = next.repo.head
+          for (const h of next.files.find(f => f.path === 'src/cart.ts').hunks) {
+            h.header = h.header.replace(/\\+(\\d+)/, (_, n) => '+' + (Number(n) + 1))
+            for (const line of h.lines) if (line.newNo) line.newNo++
+          }
+        }
+        if (${test === 'unpinned'}) next.repo = { base: 'main', head: 'topic' }
+        window.__replace(JSON.stringify(next))
+      })()`)
+      await sleep(500)
+    }
     const ask = async (ta, tb, q) => {
       await scrollTo('.editor.modified .view-line', ta.replace(/ /g, '\u00a0')); await ev(`document.querySelector('.diff').scrollBy(0, -200)`); await sleep(500)
       const a = await at(ta, ta.trim().split(' ')[0]), b = await at(tb, tb.trim().split(' ').pop(), true)
       if (!a || !b) throw new Error('lines not on screen ' + JSON.stringify([a, b]))
       await drag(a, b); await sleep(600)
       await key('?', 'Slash', 8); await sleep(600)
+      await press('.gh-compose textarea')
       await type(q); await press('.gh-compose button', '질문'); await sleep(100)
     }
     const show = async (t) => { await ev(`(() => { const c = [...document.querySelectorAll('.gh-asked')].find(e => e.textContent.includes(${JSON.stringify(t)})); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 260) })()`); await sleep(700) }
     const cards = () => ev(`[...document.querySelectorAll('.gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 160))`)
     await ask('export function discount', "'VIP'", '이 세 줄은 왜 이렇게 바뀌었나요?')
+    if (scene === 'line-answers') {
+      const assert = (await import('node:assert/strict')).default
+      const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
+      if (test === 'edited' || test === 'unpinned') {
+        assert.doesNotMatch(await ev('window.__asked.at(-1)'), /Use commit [a-f0-9]{40}/, 'A pre-edit commit does not identify uncommitted lines')
+        await ev(`window.__replies = { ${JSON.stringify(id)}: 'See src/cart.ts:10 and outside.ts:100.' };
+          window.__handlers['file.read'] = async () => ((window.__floatingRead = true), { text: Array(100).fill('Unrelated new line').join('\\n') })`)
+        await sleep(1600)
+        await show('이 세 줄')
+        await press('.gh-asked .answer-ref', 'src/cart.ts:10')
+        assert.equal(await ev(`document.querySelector('.walk').hidden`), true, 'A shown uncommitted line opens in the attached diff')
+        await show('이 세 줄')
+        await press('.gh-asked .answer-ref', 'outside.ts:100')
+        assert.ok(await ev(`!!document.querySelector('.walk:not([hidden]) .hintbar:not([hidden])')`), 'An unattached line without a pinned revision shows a warning')
+        assert.equal(await ev('!!window.__floatingRead'), false, 'An unattached line never reads from a mutable branch')
+        process.exit(0)
+      }
+      const answer = test === 'sequence' ? '시각은 12:30, 비율은 1:1.\n\n```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n Note over A: Read src/audit.ts:2\n B-->>A: src/cart.ts:10\n```' : '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
+      assert.equal(await ev(`performance.getEntriesByType('resource').some(e => e.name.includes('/vendor/mermaid/'))`), false, 'Mermaid waits for an answer')
+      await ev(`window.__handlers['file.read'] = async ({ path, ref, resolveSuffix }) => {
+        (window.__reads ??= []).push({ path, ref, resolveSuffix })
+        if (path === 'missing.ts' && !resolveSuffix) throw new Error('Missing at the exact path')
+        if (path === 'src/my file.ts' && window.__citationTimedOut) throw new Error('Timed out reading the candidate path')
+        if ((path === 'cart.ts' && !resolveSuffix) || path.startsWith('src/api.ts calls ') || path === 'Read src/audit.ts') throw new Error('\u2063i18n:git.noPath{}')
+        if (path === 'config') throw new Error('\u2063i18n:git.notFile{}')
+        const canonical = path === 'cart.ts' ? 'src/cart.ts' : path === 'missing.ts' ? 'src/missing.ts' : path
+        const line = path === 'legacy.ts' ? 'root legacy code' : path === 'old/cart.ts' ? 'deleted cart code' : 'seeded code'
+        return { ...(resolveSuffix ? { path: canonical } : {}), text: Array(15).fill(line).join('\\n') }
+      }`)
+      if (test === 'sequence') {
+        const steps = [
+          { id: 'message', kind: 'code', path: 'src/my file.ts', ref: 'head', line: 4, note: 'Message' },
+          { id: 'note', kind: 'code', path: 'Read src/audit.ts', ref: 'base', line: 2, note: 'Tentative', unconfirmed: true }
+        ]
+        await ev(`window.__handlers['ask.replies'] = async ({ ids }) => ({ replies: ids.includes(${JSON.stringify(id)})
+          ? { ${JSON.stringify(id)}: { text: ${JSON.stringify(answer)}, steps: ${JSON.stringify(steps)}, at: new Date().toISOString() } } : {} })`)
+      } else await ev(`window.__replies = { ${JSON.stringify(id)}: ${JSON.stringify(answer)} }`)
+      for (let i = 0; i < 50 && !(await ev(`!!document.querySelector('.gh-asked .diagram-image svg')`)); i++) await sleep(100)
+      await show('이 세 줄')
+      await shot('line-answer-before-actions')
+      if (test === 'sequence') {
+        const location = () => ev(`document.querySelector('.walk-location')?.textContent`)
+        assert.equal(await ev(`document.querySelectorAll('.gh-asked p .answer-ref').length`), 0, 'A time and ratio in prose do not become links')
+        await press('.gh-asked .diagram-ref', 'src/my file.ts:4')
+        assert.match(await location(), /src\/my file\.ts:4/, 'The sequence picture opens the spaced path')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked .diagram-ref', 'Read src/audit.ts:2')
+        assert.match(await location(), /· src\/audit\.ts:2/, 'A missing unconfirmed hint falls back to the cited file')
+        assert.ok(await ev(`window.__reads.some(read => read.path === 'src/audit.ts')`), 'The fallback file is read')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked .answer-diagram button', '소스 보기')
+        await press('.gh-asked .answer-diagram .answer-ref', 'src/my file.ts:4')
+        assert.match(await location(), /src\/my file\.ts:4/, 'The sequence source opens the same spaced path')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked button', '따라가기')
+        assert.match(await location(), /src\/my file\.ts:4/, 'Follow starts on the same sequence citation')
+        process.exit(0)
+      }
+      if (!test || test === 'diagram') {
+        assert.equal(await ev(`document.querySelectorAll('.gh-asked .diagram-image svg').length`), 1, 'Mermaid renders SVG inline')
+        assert.match(await ev(`document.querySelector('.gh-asked figcaption:not([hidden])')?.textContent ?? ''`), /표시할 수 없어요/, 'Invalid Mermaid shows its source and an error')
+        const fill = () => ev(`getComputedStyle(document.querySelector('.gh-asked .diagram-image .node rect')).fill`)
+        const originalTheme = await fill()
+        await press('.gh-asked .answer-diagram button', '소스 보기')
+        assert.equal(await ev(`document.querySelector('.gh-asked .answer-diagram pre').hidden`), false, 'Mermaid toggles to source')
+        const switchTheme = () => ev(`document.documentElement.classList.toggle('dark'); for (const handle of window.__on.theme) handle()`)
+        await switchTheme()
+        for (let i = 0; i < 20 && await fill() === originalTheme; i++) await sleep(100)
+        assert.notEqual(await fill(), originalTheme, 'An open diagram follows a live editor theme change')
+        assert.equal(await ev(`document.querySelector('.gh-asked .answer-diagram pre').hidden`), false, 'Changing theme preserves the source toggle')
+        await switchTheme()
+        for (let i = 0; i < 20 && await fill() !== originalTheme; i++) await sleep(100)
+        await press('.gh-asked .answer-diagram button', '다이어그램 보기')
+        assert.equal(await ev(`document.querySelector('.gh-asked .answer-diagram pre').hidden`), true, 'Mermaid toggles back to SVG')
+        await ev('window.__citationTimedOut = true')
+        await press('.gh-asked .diagram-ref', 'src/my file.ts:4')
+        const failedRead = () => ev(`document.querySelector('.walk .hintbar:not([hidden])')?.textContent ?? ''`)
+        for (let i = 0; i < 30 && !(await failedRead()).includes('Timed out reading'); i++) await sleep(100)
+        assert.match(await failedRead(), /Timed out reading the candidate path/, 'A failed preferred read displays its error')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /(?:^|\s)file\.ts:4/, 'An unread candidate does not replace the citation path')
+        await ev('window.__citationTimedOut = false')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked .diagram-ref', 'src/api.ts calls')
+        assert.equal(await ev(`document.querySelector('.walk').hidden`), true, 'A Mermaid node opens its file in the diff')
+        await show('이 세 줄')
+        await press('.gh-asked .diagram-ref', 'src/my file.ts:4')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/my file.ts:4/, 'A diagram node keeps the full path outside the diff')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked .answer-diagram button', '소스 보기')
+        await press('.gh-asked .answer-diagram pre .answer-ref', 'src/my file.ts:4')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/my file.ts:4/, 'The diagram source links to the same spaced filename as the picture')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        if (await ev(`!document.querySelector('.gh-asked .answer-diagram pre').hidden`)) await press('.gh-asked .answer-diagram button', '다이어그램 보기')
+        await press('.gh-asked .diagram-ref', 'src/one.ts:2')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/one.ts:2/, 'The first citation in a label has its own click target')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await ev(`[...document.querySelectorAll('.gh-asked .diagram-ref')].find(e => e.textContent === 'src/two.ts:3').focus()`)
+        await key('Enter', 'Enter')
+        await sleep(500)
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/two.ts:3/, 'The second citation in that label opens from the keyboard')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked .diagram-ref', 'my dir/file.ts:5')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /my dir\/file.ts:5/, 'A full Mermaid label preserves spaces before the slash')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+      }
+      if (!test || test === 'ref') {
+        assert.deepEqual(await ev(`[...document.querySelectorAll('.gh-asked .answer-ref')].filter(e => !e.closest('.answer-diagram') && e.textContent.includes('my file')).map(e => e.textContent)`), ['src/[id]/my file.ts:4'], 'A quoted path with brackets and spaces keeps its full name')
+        assert.equal(await ev(`document.querySelector('.gh-asked .md a[href="https://example.com/old"]')?.textContent`), 'src/cart.ts:8', 'An explicit Markdown link keeps its destination')
+        await press('.gh-asked .answer-ref', 'src/checkout.ts:3')
+        assert.equal(await ev(`document.querySelector('.walk').hidden`), true, 'A text citation opens its file in the diff')
+        await show('이 세 줄')
+        await press('.gh-asked .answer-ref', 'legacy.ts:2')
+        assert.match(await ev(`document.querySelector('.walk-host .view-lines')?.textContent.replace(/\\s+/g, ' ') ?? ''`), /root legacy code/, 'An unchanged exact head file wins over a deleted nested file')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked .answer-ref', './missing.ts:5')
+        assert.match(await ev(`document.querySelector('.walk .hintbar:not([hidden])')?.textContent ?? ''`), /Missing at the exact path/, 'An explicit relative path refuses a suffix match')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+      }
+      if (!process.env.ANSWER_SELF && !test) {
+        const title = await ev(`document.querySelector('.gh-asked .gh-where').textContent`)
+        const context = await ev(`window.__asked[0].split('Context:\\n')[1]`)
+        await ev(`(() => {
+          const next = JSON.parse(window.__text)
+          next.github.headSha = '9'.repeat(40)
+          for (const h of next.files.find(f => f.path === 'src/cart.ts').hunks) {
+            h.header = h.header.replace(/\\+(\\d+)/, (_, n) => '+' + (Number(n) + 1))
+            for (const line of h.lines) if (line.newNo) line.newNo++
+          }
+          window.__replace(JSON.stringify(next))
+        })()`)
+        await sleep(500)
+        await show('이 세 줄')
+        assert.notEqual(await ev(`document.querySelector('.gh-asked .gh-where').textContent`), title, 'The card follows its shifted code range')
+        const ref = JSON.parse(readFileSync(join(here, `sandbox-pr1${REVIEW_EXT}`), 'utf8')).github.headSha
+        assert.ok(await ev(`(() => { const input = document.querySelector('.gh-asked textarea'); input?.focus(); return document.activeElement === input })()`), 'The follow-up input stays available after the range moves')
+        await type('앞 답변의 cart.ts:10은 왜 필요한가요?')
+        await press('.gh-asked .gh-ask button[data-send]', '질문')
+        const latest = await ev(`window.__asked.at(-1)`)
+        assert.ok(latest.includes(`Use commit ${ref}`), 'A follow-up prompt pins the earlier answer’s revision')
+        assert.ok(latest.includes(`Context:\n${context}\n\nEarlier questions here:`), 'A follow-up retains the first question’s original code range')
+        const followup = /review_reply \{ id: "([^"]+)"/.exec(latest)[1]
+        await ev(`(() => {
+          const original = window.__handlers['ask.replies']
+          window.__handlers['ask.replies'] = ({ ids }) => ids.includes(${JSON.stringify(followup)})
+            ? { replies: { ${JSON.stringify(followup)}: { text: 'See follow-up.ts:9 and config:5.', at: new Date().toISOString(), steps: [{ id: 'nested-read', kind: 'code', path: 'src/follow-up.ts', line: 9, ref: 'head', note: 'Nested path' }, { id: 'config-read', kind: 'code', path: 'src/config', line: 5, ref: 'head', note: 'Config file' }] } } }
+            : original({ ids })
+        })()`)
+        await sleep(1600)
+        await show('이 세 줄')
+        await press('.gh-asked .answer-ref', 'follow-up.ts:9')
+        assert.ok((await ev('window.__reads')).some(x => x.path === 'follow-up.ts' && x.ref === ref), 'The follow-up link reads the original PR commit')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /(?:^|\s)follow-up\.ts:9/, 'The exact root citation wins over the structured nested path')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked .answer-ref', 'config:5')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/config:5/, 'An exact directory does not block the cited file')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+      }
+      if (!test || test === 'follow') {
+        const seeded = JSON.parse(readFileSync(join(here, `sandbox-pr1-finding${REVIEW_EXT}`), 'utf8')).findings[0]
+        await ev(`(() => {
+          const next = JSON.parse(window.__text)
+          next.findings = [${JSON.stringify({ ...seeded, file: 'src/text.ts', line: 2, endLine: 2 })}]
+          window.__replace(JSON.stringify(next))
+        })()`)
+        await sleep(600)
+        await ev(`document.querySelector('[data-anchor="row.${seeded.id}"]').click()`)
+        await show('이 세 줄')
+        await ev(`(() => {
+          const button = [...document.querySelectorAll('.gh-asked button')].find(e => e.textContent === '따라가기')
+          button.addEventListener('click', () => { window.__fromAnswer = document.querySelector('.diff').scrollTop }, { capture: true, once: true })
+        })()`)
+        await press('.gh-asked button', '따라가기')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /cart.ts:10/, 'Follow starts at the first citation')
+        assert.match(await ev(`document.querySelector('.walk-host .view-lines')?.textContent.replace(/\\s+/g, ' ') ?? ''`), /seeded code/, 'The unique head suffix wins over a deleted file')
+        if (level === 'quiet') {
+          const logged = await ev('window.__log.length')
+          const word = await ev(`(() => {
+            const host = document.querySelector('.walk-host')
+            const view = host.getBoundingClientRect()
+            const line = [...host.querySelectorAll('.view-line')].find(line => {
+              const b = line.getBoundingClientRect(); return b.top >= view.top + 12 && b.bottom <= view.bottom - 12
+            })
+            const node = document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode()
+            const r = document.createRange(); r.setStart(node, 0); r.setEnd(node, 6)
+            const b = r.getBoundingClientRect()
+            return [b.left + 1, b.right - 1, b.top + b.height / 2]
+          })()`)
+          await drag([word[0], word[2]], [word[1], word[2]])
+          const chosen = `window.__log.slice(${logged}).find(e => e.selectionId && e.sel?.path === 'src/cart.ts')`
+          for (let i = 0; i < 50 && !(await ev(`!!(${chosen})`)); i++) await sleep(100)
+          const selected = await ev(chosen)
+          const original = JSON.parse(readFileSync(join(here, `sandbox-pr1${REVIEW_EXT}`), 'utf8')).github.headSha
+          assert.equal(selected?.head, original, 'The cursor explains the resolved path in the walkthrough’s original revision')
+          assert.ok(await ev(`document.querySelector('.ac-selection:not([hidden]) .ac-selection-actions button.primary')?.hidden`), 'An answer walkthrough selection offers no unused ask button')
+        }
+        await press('.walk [data-anchor="walk.next"]')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/checkout.ts:3/, 'Follow preserves citation order across files')
+        const ref = JSON.parse(readFileSync(join(here, `sandbox-pr1${REVIEW_EXT}`), 'utf8')).github.headSha
+        assert.ok((await ev('window.__reads')).some(x => x.path === 'src/checkout.ts' && x.ref === ref), `Walk reads cited files at the frame’s review ref (${ref})`)
+        await shot('line-answer-walk')
+        await press('.walk [data-anchor="walk.next"]')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/my file.ts:4/, 'Follow uses the same spaced file path as the diagram node')
+        await key('Escape', 'Escape')
+        await sleep(400)
+        assert.ok(await ev(`Math.abs(document.querySelector('.diff').scrollTop - window.__fromAnswer) < 8`), 'Closing Follow returns to the answer’s scroll position instead of the selected finding')
+      }
+      process.exit(0)
+    }
     console.log('ASKED loading', JSON.stringify(await cards())); await sleep(1500); await shot('asked-loading')
     const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
     await ask('return Math.max(0, total', 'return Math.max(0, total', 'clamp 위치가 맞나요?')
@@ -2476,12 +2841,20 @@ if (process.argv[5] === 'gh') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
     await press('.gh-thread button', '질문'); await type('이 스레드가 가리키는 TEN 분기는 최신 커밋에서 어디로 옮겨졌나요?')
     await press('.gh-ask button.primary'); await sleep(1500); await show()
+    if (!(await ev(`window.__asked.at(-1).includes('@@ -1,16 +1,14 @@')`))) throw new Error('A placed thread uses the current patch, including its current line numbers')
     console.log('THREAD loading', JSON.stringify(await card())); await shot('threadask-loading')
     const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
     await ev(`window.__replies = { ${JSON.stringify(id)}: 'TEN 분기는 \`cart.ts:10\` 으로 옮겨졌고, 이제 \`Math.max(0, total - 10)\` 로 0 아래로 내려가지 않아요.' }`)
     await sleep(1600); await show(); console.log('THREAD answered', JSON.stringify(await card())); await shot('threadask-answered')
+    await ev(`(() => {
+      const thread = window.__gh.threads().find(x => x.comments.some(c => c.body.startsWith('kept range')))
+      thread.comments.push({ ...thread.comments[0], id: 'incoming-comment', body: 'A teammate added this after the first answer' })
+    })()`)
+    await press('.gh-pr button[aria-label="GitHub에서 새로고침"]')
+    await show()
     await ev(`document.querySelector('.gh-thread .gh-asked textarea').focus()`); await type('HALF 분기도 같은가요?')
     await press('.gh-thread .gh-asked button.primary'); await sleep(300)
+    if (!(await ev(`window.__asked.at(-1).includes('A teammate added this after the first answer')`))) throw new Error('A thread follow-up includes the new GitHub comment')
     await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(2000); await show()
     console.log('THREAD late', JSON.stringify(await card())); await shot('threadask-late')
   }
@@ -2797,6 +3170,87 @@ if (process.argv[5] === 'gh') {
   if (scene === 'finding') {
     await shot('findings-tab')
     await press('[data-anchor="btn.toPr"]'); await sleep(600); await shot('finding-to-pr')
+  }
+  if (scene === 'narrow-deleted-citation') {
+    const assert = (await import('node:assert/strict')).default
+    const deletedLine = "if (code === 'TEN') return total - 10"
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      const finding = review.findings.find(f => f.id === 'negative-total')
+      const file = review.files.find(f => f.path === 'src/cart.ts')
+      file.content = { base: ${JSON.stringify('\n'.repeat(12) + deletedLine)} }
+      finding.explain = {
+        steps: [],
+        requests: [{ id: 'base-citation', kind: 'question', at: '2026-12-21T08:00:00Z',
+          origin: { path: 'src/cart.ts', ref: 'base', line: 13 } }],
+        answers: [{ id: 'base-reply', requestId: 'base-citation', choice: 'why',
+          at: '2026-12-21T08:00:01Z', answer: 'See src/cart.ts:13.', steps: [] }]
+      }
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await press('[data-anchor="row.negative-total"]')
+    const layout = await ev(`({
+      width: document.querySelector('.diff').offsetWidth,
+      editor: !!document.querySelector('.monaco-diff-editor'),
+      split: !!document.querySelector('.monaco-diff-editor.side-by-side')
+    })`)
+    assert.ok(layout.width > 0 && layout.width < 720 && layout.editor && !layout.split, JSON.stringify(layout))
+    await press('.answer-row .answer-ref', 'src/cart.ts:13')
+    const visible = `!document.querySelector('.walk').hidden && [...document.querySelectorAll('.walk-host .view-line')]
+      .some(line => line.textContent.replace(/\\s+/g, ' ').includes(${JSON.stringify(deletedLine)}))`
+    for (let i = 0; i < 50 && !await ev(visible); i++) await sleep(100)
+    assert.equal(await ev(visible), true, 'The cited deletion is not visible in the base walkthrough')
+    assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/cart\.ts:13/)
+    console.log('PASS narrow deleted citation opens the base walkthrough at src/cart.ts:13')
+    process.exit(0)
+  }
+  if (scene === 'finding-answer-refresh') {
+    const assert = (await import('node:assert/strict')).default
+    const waitFor = async (expr) => {
+      for (let i = 0; i < 50; i++) {
+        const got = await ev(expr)
+        if (got) return got
+        await sleep(100)
+      }
+      assert.fail(expr)
+    }
+    const insert = (side) => ev(`(() => {
+      const review = JSON.parse(window.__text)
+      const hunk = review.files.find(f => f.path === 'src/cart.ts').hunks[0]
+      const side = ${JSON.stringify(side)}
+      if (side === 'oldNo') review.github.mergeBase = review.github.baseSha = 'a'.repeat(40)
+      else review.github.headSha = 'b'.repeat(40)
+      hunk.header = hunk.header.replace(side === 'oldNo' ? /-1,/ : /\\+1,/, side === 'oldNo' ? '-2,' : '+2,')
+      for (const row of hunk.lines) if (row[side]) row[side]++
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await press('[data-anchor="row.negative-total"]')
+    const oldLine = "if (code === 'TEN') return total - 10"
+    await scrollTo('.editor.original .view-line', oldLine.replace(/ /g, '\u00a0'))
+    await ev(`document.querySelector('.diff').scrollBy(0, -130)`)
+    await sleep(450)
+    const a = await at(oldLine, 'if', false, 'original'), b = await at(oldLine, '10', true, 'original')
+    assert.ok(a && b, 'the selected base line is visible')
+    await drag(a, b)
+    await sleep(450)
+    await key('?', 'Slash', 8)
+    await waitFor(`document.querySelector('.gh-compose textarea')?.dataset.key`)
+    await type('이 줄은 왜 문제가 되나요?')
+    await insert('oldNo')
+    await waitFor(`document.querySelector('.gh-compose textarea')?.dataset.key.endsWith('LEFT-14')`)
+    await ev(`window.__handlers['explain.ask'] = ({ ask }) => new Promise((resolve) => {
+      window.__refreshQuote = ask.quote
+      window.__finishAnswer = () => resolve({ answer: '이전 답변: src/cart.ts:10, src/checkout.ts:3.', steps: [] })
+    })`)
+    await press('.gh-compose button', '질문')
+    const quote = await waitFor('window.__refreshQuote')
+    assert.deepEqual(quote.origin, { path: 'src/cart.ts', ref: 'base', line: 14, endLine: 14 }, 'The carried quote uses the relocated base line')
+    await insert('newNo')
+    await sleep(500)
+    await ev('window.__finishAnswer()')
+    await waitFor(`document.querySelector('.answer-row .answer-text')?.textContent.includes('이전 답변')`)
+    assert.equal(await ev(`document.querySelectorAll('.answer-row .answer-ref').length`), 0, 'A delayed answer cannot open old lines in the refreshed diff')
+    process.exit(0)
   }
   if (scene === 'finding-ghost') {
     const assert = (await import('node:assert/strict')).default

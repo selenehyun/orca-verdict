@@ -5,7 +5,7 @@ import { promptReview } from '../src/merge'
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
+import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
@@ -804,8 +804,14 @@ async function reviewAnswer(args: Obj, ctx: Context) {
 async function reviewReply(args: Obj, ctx: Context) {
   const id = text(args, 'id', { max: 80 })!
   if (!ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)')
+  let steps: Step[] | undefined
+  if (args.steps !== undefined) {
+    if (!Array.isArray(args.steps) || args.steps.length > 50 || JSON.stringify(args.steps).length > 200_000) fail('steps: expected up to 50 code or trace steps')
+    steps = parseExplain({ steps: args.steps }, 'reply', fail)?.steps
+    if (steps?.some((step) => step.kind === 'claim')) fail('steps: use code or trace steps')
+  }
   // The same ~ the MCP launcher (orca-plugin.json) and the worker read (homedir() follows HOME, USERPROFILE on Windows).
-  await writeReply(homedir(), id, { text: text(args, 'text')!, at: new Date().toISOString() })
+  await writeReply(homedir(), id, { text: text(args, 'text')!, at: new Date().toISOString(), ...(steps?.length ? { steps } : {}) })
   return { id, delivered: true }
 }
 
@@ -1325,7 +1331,7 @@ export const TOOLS = [
   {
     name: 'review_reply',
     description: 'Answer a question the reviewer asked from Verdict\'s inline box (the prompt gives its id). Markdown, brief, in the reviewer\'s language, citing file:line. It shows at once under the code they selected in Orca.',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] }
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, steps: { type: 'array', items: STEP, description: 'Optional ordered code or trace steps for the walkthrough. Use repository-relative paths.' } }, required: ['id', 'text'] }
   },
   {
     name: 'review_attach_fix',

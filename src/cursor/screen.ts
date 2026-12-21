@@ -42,6 +42,7 @@ export type CursorEvent =
 export type ScreenState = {
   /** The commit the review shows: a plan is for its code only. */
   head?: string
+  selectionRevision?: string
   event: CursorEvent
   level: Level
   finding?: { id: string; title: string; severity: string; claim: string; file: string; line: number; endLine?: number; state: string }
@@ -67,7 +68,7 @@ export function screenKey(s: ScreenState): string {
   const e = s.event
   const ev =
     e.kind === 'rest' ? `rest:${e.target}${e.at ? `@${e.at.path}` : ''}` : e.kind === 'dwell' ? `dwell:${e.seconds}` : e.kind === 'hunk-dwell' ? `hunk-dwell:${e.seconds}` : e.kind === 'idle' ? `idle:${e.seconds}:${e.since}` : e.kind === 'evidence-offscreen' ? `off:${e.edge}` : e.kind === 'walk-step' ? `walk:${e.at}` : e.kind === 'decision' ? `decision:${e.remaining}` : e.kind === 'select' ? `select:${e.sel.how === 'copy' ? 'copy:' : ''}${selKey(e.sel)}` : e.kind
-  return [s.level, s.finding?.id ?? '-', s.finding?.state ?? '-', ev, s.walk ? `w${s.walk.at}` : '', s.tutorial ? `t${s.tutorial.step}` : '', s.hunk?.key ?? '', s.head ?? ''].join('|')
+  return [s.level, s.finding?.id ?? '-', s.finding?.state ?? '-', ev, s.walk ? `w${s.walk.at}` : '', s.tutorial ? `t${s.tutorial.step}` : '', s.hunk?.key ?? '', s.head ?? '', s.selectionRevision ?? ''].join('|')
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)

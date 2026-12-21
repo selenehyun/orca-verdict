@@ -2,9 +2,10 @@
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
 import { hopOrigin, hopStopKey, readHead } from '../src/format'
-import { answerOf, answersOf, type Check, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
+import { answerOf, answersOf, type Check, type CitationPlace, citationRef, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
+import { diffSource } from '../src/gh-model'
 import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { type Quote, withQuote } from '../src/cursor/interact'
@@ -14,15 +15,15 @@ import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pe
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { act, bound, boundIn, endBatch, current, currentId, cursor, diffEl, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
+import { act, bound, boundIn, cancelAnswerJump, endBatch, current, currentId, cursor, diffEl, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
-import { LONG } from './github'
+import { LONG, answerMarkdown } from './github'
 
 // ---- explanations: whole files, checks, the walkthrough ----
-type FileText = { text?: string; error?: string }
+type FileText = { text?: string; error?: string; path?: string; ref?: CodeRef; preferred?: true }
 /** Whole-file text read from git per (workspace, actual ref, path), for this editor session only; a failed
  *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
 const fileCache = new Map<string, Promise<FileText>>()
@@ -44,17 +45,24 @@ function sourceOf(ref: CodeRef, path: string, r = review!) {
 const contentIds = new WeakMap<object, number>()
 let contentCount = 0
 /** `sourceOf` as a key: embedded text by its object (a review written again gets new ones: checked again, never stale). */
-function sourceKey(ref: CodeRef, path: string): string {
-  const { content, where } = sourceOf(ref, path)
-  if (!content) return JSON.stringify(where ?? null)
+function sourceKey(ref: CodeRef, path: string, source?: Review): string {
+  const { content, where } = sourceOf(ref, path, source)
+  if (!content) return JSON.stringify(where ?? [path, ref])
   if (!contentIds.has(content)) contentIds.set(content, ++contentCount)
   return `embedded ${contentIds.get(content)} ${ref}`
 }
-function fileText(ref: CodeRef, path: string): Promise<FileText> {
-  const { text, where } = sourceOf(ref, path)
+function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Review): Promise<FileText> {
+  const { text, where } = sourceOf(ref, path, source)
   if (text !== undefined) return Promise.resolve({ text })
-  if (!where) return Promise.resolve({ error: coded('error.noSource') })
-  const key = JSON.stringify(where)
+  const at = source ? citationRef(source, ref) : where?.ref
+  if (!where || !at) {
+    const files = source?.files ?? []
+    const matches = resolveSuffix && !files.some((file) => file.path === path) ? files.filter((file) => file.path.endsWith('/' + path)) : []
+    const match = matches.length === 1 ? matches[0] : undefined
+    const embedded = match?.content?.[ref]
+    return Promise.resolve(match && embedded !== undefined ? { path: match.path, text: embedded } : { error: coded('error.noSource') })
+  }
+  const key = JSON.stringify([{ ...where, ref: at }, resolveSuffix])
   let got = fileCache.get(key)
   if (!got) {
     const limit = new AbortController()
@@ -66,9 +74,8 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
         limit.abort()
       }, 30_000)
     })
-    const { ref, path } = where
-    got = Promise.race([whole('file.read', { ref, path, ...('github' in where ? { github: where.github } : {}) }, { signal: limit.signal }), deadline])
-      .then(({ text }) => ({ text }), (e: unknown) => (fileCache.delete(key), { error: why(e) }))
+    got = Promise.race([whole('file.read', { ref: at, path: where.path, ...(resolveSuffix ? { resolveSuffix } : {}), ...('github' in where && where.github ? { github: where.github } : {}) }, { signal: limit.signal }), deadline])
+      .then((file) => file, (e: unknown) => (fileCache.delete(key), { error: why(e) }))
       .finally(() => clearTimeout(timer))
     fileCache.set(key, got)
   }
@@ -80,7 +87,24 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
 export const checks = new Map<string, Check | 'pending'>()
 // Cleared when the workspace or commits change, so old keys do not pile up.
 let checksFor = ''
-const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.path), f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed])
+function missingFile(found: FileText) {
+  const key = codeOf(found.error)
+  return key === 'git.noPath' || key === 'gh.err.notFound' || key === 'git.notFile' || key === 'error.noSource'
+}
+export async function readCitation({ path, ref, resolveSuffix, deletedFallback, preferred }: Pick<CitationPlace, 'path' | 'ref' | 'resolveSuffix' | 'deletedFallback' | 'preferred'>, source: Review): Promise<FileText> {
+  for (const exact of preferred ?? []) {
+    const found = await fileText(exact.ref, exact.path, false, source)
+    if (found.text !== undefined) return { ...found, ...exact, preferred: true }
+    if (!missingFile(found)) return found
+  }
+  const found = await fileText(ref, path, resolveSuffix, source)
+  if (!deletedFallback || !missingFile(found)) return found
+  const deleted = await fileText('base', deletedFallback, false, source)
+  return deleted.text === undefined ? found : { ...deleted, path: deletedFallback, ref: 'base' }
+}
+const sourceOfWalk = (f: Finding) => walk?.answer?.finding === f ? walk.answer.review : undefined
+const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.path, sourceOfWalk(f)), f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed, s.resolveSuffix, s.deletedFallback, s.verification, s.preferred])
+const verifyStop = (s: Stop, found: FileText) => verifyPlace(found.preferred ? { path: found.path ?? s.path, ref: found.ref ?? s.ref, line: s.line } : { ...s, ...s.verification }, found.text)
 export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(checkKey(f, s)))
 const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()
 /** A step or hop by its answer, its id and what it says where: written again by the agent, it is another one (its line may move with the diff).
@@ -117,18 +141,20 @@ export function checkStops(f: Finding) {
     const key = checkKey(f, s)
     if (s.kind === 'claim' || checks.has(key)) continue
     checks.set(key, 'pending')
-    void fileText(s.ref, s.path).then((ft) => {
+    const source = sourceOfWalk(f)
+    void (source ? readCitation(s, source) : fileText(s.ref, s.path)).then((ft) => {
       // Read from a source the review no longer has, or cleared since: dropped.
       if (checks.get(key) !== 'pending' || !review || checkKey(f, s) !== key) return
-      checks.set(key, verifyPlace(s, ft.text))
+      checks.set(key, verifyStop(s, ft))
       renderSoon()
     })
   }
 }
 export const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
 const stopLabel = (s: Stop) => (s.kind === 'claim' ? t('step.claim') : `${s.path.split('/').pop()}:${s.line}`)
+const stopWhere = (at: number, n: number, s: Stop, path = s.path) => t('walk.where', { at: at + 1, n, place: `${path}:${s.line}${s.endLine && s.endLine !== s.line ? `–${s.endLine}` : ''}` })
 /** `① 주장 → ② client.ts:20 → …`; every stop opens the walkthrough there. */
-export function stopStrip(f: Finding, stops: Stop[], at?: number, track?: string) {
+export function stopStrip(f: Finding, stops: Stop[], at?: number, track?: string, select = (i: number) => openWalk(f.id, i, track)) {
   return h(
     'ol',
     { class: 'steps', 'aria-label': t('steps.aria') },
@@ -139,14 +165,14 @@ export function stopStrip(f: Finding, stops: Stop[], at?: number, track?: string
         'li',
         {},
         i ? h('span', { class: 'arrow', 'aria-hidden': 'true' }, '→') : null,
-        button([`${CIRCLED[i] ?? `${i + 1}.`} `, stopLabel(s)], { class: `step${bad ? ' unverified' : ''}`, 'aria-current': String(i === at), title: bad ? t('check.failed', { reason: textOf(c.reason) }) : s.note }, () => openWalk(f.id, i, track))
+        button([`${CIRCLED[i] ?? `${i + 1}.`} `, stopLabel(s)], { class: `step${bad ? ' unverified' : ''}`, 'aria-current': String(i === at), title: bad ? t('check.failed', { reason: textOf(c.reason) }) : s.note }, () => select(i))
       )
     })
   )
 }
 
 /** `track`: an on-the-spot answer's id; the walkthrough then runs on that answer's steps only. */
-export let walk: { id: string; at: number; track?: string } | undefined
+export let walk: { id: string; at: number; track?: string; answer?: { finding: Finding; review: Review; scrollTop: number } } | undefined
 export let walkStop: Stop | undefined // the stop the walk editor shows (for the cursor)
 export let walkEditor: (monaco.editor.ICodeEditor & monaco.IDisposable) | undefined
 let walkDeco: monaco.editor.IEditorDecorationsCollection | undefined
@@ -190,18 +216,39 @@ function clearWalkMotion() {
 const walkWait = h('p', { class: 'hintbar', role: 'status' })
 const walkPatch = h('div', { class: 'walk-patch', hidden: true })
 /** The step whose code the editor shows. */
-let walkShown = ''
+let walkShown: { track?: string; at: number; key: string } | undefined
 let walkSource = ''
+let walkResolved: Pick<FileText, 'path' | 'ref' | 'preferred'> = {}
 let walkFailed: { key: string; error: string } | undefined
 let lastWalkStop: Stop | undefined
 
 export function openWalk(id: string, at = 0, track?: string) {
   const f = review?.findings.find((x) => x.id === id)
   if (!f || !walkStops(f, track).length) return
+  cancelAnswerJump()
   if (currentId !== id) focusFinding(id, false)
   walk = { id, at, ...(track ? { track } : {}) }
   endBatch()
   render()
+}
+/** The line-question track lives in this frame and never becomes a review finding. */
+export function openAnswerWalk(id: string, title: string, steps: Step[], source = review, error?: string) {
+  if (!source || !shows(source) || !steps.length) return
+  cancelAnswerJump()
+  const first = steps[0]
+  const path = first.kind === 'trace' ? first.hops[0].path : first.kind === 'code' ? first.path : ''
+  const finding: Finding = { id, file: path, line: 1, severity: 'info', title, message: '', thread: [], explain: { steps, requests: [] } }
+  walk = { id, at: 0, answer: { finding, review: source, scrollTop: walk?.answer?.scrollTop ?? diffEl.scrollTop } }
+  if (error !== undefined) {
+    const key = checkKey(finding, walkStops(finding)[0])
+    walkFailed = { key: JSON.stringify({ at: 0, key }), error }
+  }
+  endBatch()
+  render()
+}
+export function walkFinding() {
+  if (walk?.answer) return shows(walk.answer.review) ? walk.answer.finding : undefined
+  return walk && review?.findings.find((x) => x.id === walk!.id)
 }
 /** Another step, or none: what was selected in this one's code or text is not on screen any more, so no question quotes it. */
 function dropSelection() {
@@ -216,7 +263,9 @@ function endWalk() {
   fileChip.hidden = true
   walk = undefined
   walkStop = lastWalkStop = undefined
-  walkPlace = walkShown = walkSource = ''
+  walkPlace = walkSource = ''
+  walkShown = undefined
+  walkResolved = {}
   walkFailed = undefined
   walkToken++ // a step whose file is still being read is not shown any more
 }
@@ -227,19 +276,30 @@ export function leaveWalk() {
   cursor?.signal({ kind: 'walk-closed' })
 }
 export function closeWalk(understood = false) {
+  const from = walk?.answer
   leaveWalk()
   if (understood) flash(t('walk.done'), 2000, false)
   render()
-  requestAnimationFrame(() => scrollToCurrent('auto'))
+  requestAnimationFrame(() => {
+    if (from) {
+      if (shows(from.review) && !walk) diffEl.scrollTop = from.scrollTop
+    } else scrollToCurrent('auto')
+  })
 }
 /** The step on screen now, by the walkthrough's state (walkStop follows once its file is read). */
 export const stopNow = (): Stop | undefined => {
-  const f = walk && review?.findings.find((x) => x.id === walk!.id)
+  const f = walkFinding()
   const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   return stops[Math.min(walk?.at ?? 0, stops.length - 1)]
 }
+
+/** Compare the requested stop with the one displayed, before path resolution. */
+export function walkAtShownStop() {
+  const f = walkFinding(), stop = stopNow()
+  return !!f && !!stop && walkShown?.track === walk!.track && walkShown?.key === checkKey(f, stop)
+}
 export function walkStep(delta: number) {
-  const f = walk && review?.findings.find((x) => x.id === walk!.id)
+  const f = walkFinding()
   if (!f) return
   const n = walkStops(f, walk!.track).length
   if (walk!.at + delta >= n) return closeWalk(true)
@@ -289,7 +349,7 @@ export function sendMore(choice: ExplainChoice = 'more') {
 export function retryLive(f: Finding, l: Live) {
   if (discarded.has(l.requestId) || !shows(l.asked)) return
   const source = f.explain?.requests.find((q) => q.id === l.requestId) ?? l.request
-  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin })
+  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin, origin: source.origin })
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
@@ -338,7 +398,7 @@ export function leaveReview(was: Review) {
   gh = undefined
   clearTimeout(checksTimer)
 }
-export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin'>, retry?: ExplainRequest) {
+export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin' | 'origin'>, retry?: ExplainRequest) {
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
@@ -356,7 +416,10 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   const walkOrigin = priorOrigin?.walkOrigin ?? (freshHop ? key : undefined)
   const walkStop = priorOrigin?.walkStop ?? (freshHop ? hopStopKey({ ...freshHop, id: requestId }, freshHop.stepId, walk?.track) : key)
   if (walkStop && walk?.id === f.id) walkEl.querySelector('.thread')?.scrollTo(0, 0)
-  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(walkOrigin ? { walkOrigin } : {}), ...(said ? { text: said } : {}), at: now() }
+  const citationOrigin = quote?.origin ?? priorOrigin?.origin ?? questionOrigin(retry, review?.files) ?? (stop && stop.kind !== 'claim'
+    ? { path: stop.path, ref: stop.ref, line: stop.line, ...(stop.endLine ? { endLine: stop.endLine } : {}) }
+    : undefined)
+  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(walkOrigin ? { walkOrigin } : {}), ...(said ? { text: said } : {}), ...(citationOrigin ? { origin: citationOrigin } : {}), ...(retry?.citationsStale ? { citationsStale: true } : {}), at: now() }
   live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()
   cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
@@ -480,6 +543,7 @@ function checkQuestion(l: Live) {
 
 /** The question as the card shows it: the words with the code they quoted. */
 export const questionOf = (l: Live) => withQuote(l.text, l.quote)
+const staleCitations = (l: Live) => review && diffSource(l.asked) !== diffSource(review) ? { citationsStale: true as const } : {}
 const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId, choice: l.choice, ...(questionOf(l) ? { question: questionOf(l) } : {}), at: now(), steps: [], ...(l.stepId ? { stepId: l.stepId } : {}), ...(l.investigate ? { mode: 'investigate' as const } : {}) })
 
 /** 확인을 맡기기: the worker checks in the review's workspace; progress lines show in the answer row
@@ -510,7 +574,7 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       record(l)
       return render()
     }
-    const answer: Answer = { ...newAnswer(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
+    const answer: Answer = { ...newAnswer(l), ...staleCitations(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
     const request = { ...l.request, answeredLive: now() }
     if (shown) live = undefined // before setReview, which draws
     setReview({
@@ -591,11 +655,12 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     const shown = l === live
     const first = !l.got
     const firstStep = !!step && !had?.steps.length
+    const prose = piece.answer ? { answer: piece.answer, ...staleCitations(l) } : {}
     l.got++
     const update = (x: Finding): Finding => {
       const answers = answersOf(x)
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
-      const next = { ...cur, ...(piece.answer ? { answer: piece.answer } : {}), steps: step ? [...cur.steps, step] : cur.steps }
+      const next = { ...cur, ...prose, steps: step ? [...cur.steps, step] : cur.steps }
       // The person got an answer: the finding stays theirs (the agent still sees the request).
       const request = { ...l.request, answeredLive: now() }
       const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests.map((q) => (q.id === requestId ? { ...q, answeredLive: request.answeredLive } : q)) : [...(x.explain?.requests ?? []), request]
@@ -612,16 +677,17 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
 /** The walkthrough's first line: the finding's claim, or on an answer track the question and its answer. */
 function walkHeadline(f: Finding, track?: string) {
   const a = track ? answerOf(f, track) : undefined
+  const request = a?.requestId ? f.explain?.requests.find((q) => q.id === a.requestId) : undefined
   return h(
     'div',
     { class: 'claim-line', 'data-anchor': 'walk.claim' },
     h('span', { class: 'dot', 'aria-hidden': 'true' }),
-    ...(a ? [h('span', { class: 'track-q' }, questionLabel(a)), ' ', a.answer ?? ''] : [claimOf(f)?.text ?? f.title])
+    ...(a ? [h('span', { class: 'track-q' }, questionLabel(a)), ' ', a.answer ? answerMarkdown(a.answer, a.steps, a.citationsStale || request?.citationsStale ? null : review, questionOrigin(request ?? { text: a.question }, review?.files)) : ''] : [claimOf(f)?.text ?? f.title])
   )
 }
 
 export function renderWalk() {
-  const f = walk && review?.findings.find((x) => x.id === walk!.id)
+  const f = walkFinding()
   const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   if (!f || !stops.length) {
     endWalk()
@@ -648,12 +714,12 @@ export function renderWalk() {
     (buttons().includes(active) || active.matches('.narration [data-question][tabindex="-1"]')) ? active : undefined
   const parts = [
     walkHeadline(f, walk!.track),
-    stopStrip(f, stops, at, walk!.track),
+    stopStrip(f, stops, at, walk!.track, (i) => walkStep(i - at)),
     h(
       'div',
       { class: 'nav', 'data-anchor': 'walk.nav' },
       h('span', { class: 'walk-location' },
-        h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, t('walk.where', { at: at + 1, n: stops.length, place: `${stop.path}:${stop.line}${stop.endLine && stop.endLine !== stop.line ? `–${stop.endLine}` : ''}` })),
+        h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, stopWhere(at, stops.length, stop)),
         fileChip
       ),
       h('span', { class: 'spacer' }),
@@ -661,10 +727,10 @@ export function renderWalk() {
       last
         ? button(t('walk.close'), { class: 'btn primary', 'aria-keyshortcuts': 'Space' }, () => closeWalk(true))
         : button(t('walk.next'), { class: 'btn primary', 'aria-keyshortcuts': 'Space ArrowRight', 'data-anchor': 'walk.next' }, () => walkStep(1)),
-      button([h('kbd', {}, '?'), ` ${t('ask.button')}`], { class: 'btn', 'aria-keyshortcuts': '?' }, () => requestMore()),
+      walk!.answer ? null : button([h('kbd', {}, '?'), ` ${t('ask.button')}`], { class: 'btn', 'aria-keyshortcuts': '?' }, () => requestMore()),
       button([h('kbd', {}, 'Esc'), ` ${t('walk.back')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape' }, () => closeWalk())
     ),
-    ...stepAsk(f, stop)
+    ...(walk!.answer ? [] : stepAsk(f, stop))
   ]
   // The code and an open ask box stay where they are: taken out of the page, even to be put back, they lose the focus and
   // what is being composed.
@@ -718,7 +784,7 @@ function showCode(on: boolean) {
 }
 /** The review already has the changed lines while git is reading the whole file. */
 function previewStop(stop: Stop) {
-  const file = review?.files.find((f) => f.path === stop.path)
+  const file = (walk?.answer?.review ?? review)?.files.find((f) => f.path === stop.path)
   const line = stop.ref === 'base' ? 'oldNo' : 'newNo'
   for (const hunk of file?.hunks ?? []) {
     const at = hunk.lines.findIndex((row) => row[line] === stop.line)
@@ -727,24 +793,27 @@ function previewStop(stop: Stop) {
 }
 async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const token = ++walkToken
-  const source = sourceKey(stop.ref, stop.path)
+  const pinned = sourceOfWalk(f)
+  const source = JSON.stringify([sourceKey(stop.ref, stop.path, pinned), !!pinned, stop.resolveSuffix, stop.deletedFallback, stop.preferred])
   const active = walkEditor?.getModel()
   const onScreen = active && source === walkSource ? walkTexts.get(active) : undefined
   const key = checkKey(f, stop)
-  const shown = JSON.stringify([walk!.track, at, key])
+  const step = { track: walk!.track, at, key }
+  const shown = JSON.stringify(step)
+  const alreadyShown = walkShown?.key === key && walkShown?.at === at && walkShown?.track === step.track
   if (walkFailed?.key !== shown) walkFailed = undefined
-  if (shown !== walkShown && onScreen === undefined) {
+  if (!alreadyShown && onScreen === undefined) {
     // Another step's code, note and lines are not this one's: gone until its file is read.
     walkStop = undefined
-    walkShown = ''
+    walkShown = undefined
     showCode(false)
-    const patch = previewStop(stop)
+    const patch = !stop.preferred && previewStop(stop)
     walkPatch.replaceChildren(...(patch ? [patch] : []))
     walkPatch.hidden = !patch
   }
-  if (shown !== walkShown) dropSelection()
+  if (!alreadyShown) dropSelection()
   // Moving within the already displayed source keeps both the Monaco view and the cursor on screen.
-  const ft: FileText = walkFailed ?? (onScreen === undefined ? await fileText(stop.ref, stop.path) : { text: onScreen })
+  const ft: FileText = walkFailed ?? (onScreen === undefined ? await (pinned ? readCitation(stop, pinned) : fileText(stop.ref, stop.path)) : { text: onScreen, ...walkResolved })
   if (token !== walkToken) return
   if (ft.error !== undefined) {
     walkFailed = { key: shown, error: ft.error }
@@ -756,8 +825,9 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   }
   walkPatch.hidden = true
   walkPatch.replaceChildren()
-  walkShown = shown
+  walkShown = step
   walkSource = source
+  walkResolved = { path: ft.path, ref: ft.ref, preferred: ft.preferred }
   showCode(true)
   if (!walkEditor) {
     walkEditor = monaco.editor.create(walkHost, { ...typography, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })
@@ -765,9 +835,13 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     walkMotion = walkEditor.createDecorationsCollection()
   }
   const ed = walkEditor
-  const uri = monaco.Uri.parse(`walk-${stop.ref}:/${encodeURI(stop.path)}`)
+  const path = ft.path ?? stop.path
+  const location = walkEl.querySelector('.walk-location .where')
+  if (location && path !== stop.path) location.textContent = stopWhere(at, total, stop, path)
+  const ref = ft.ref ?? stop.ref
+  const uri = monaco.Uri.parse(`walk-${ref}:/${path.split('/').map(encodeURIComponent).join('/')}`)
   const text = ft.text ?? ''
-  const ext = stop.path.slice(stop.path.lastIndexOf('.'))
+  const ext = path.slice(path.lastIndexOf('.'))
   const language = monaco.languages.getLanguages().find((l) => l.extensions?.includes(ext))?.id
   const had = monaco.editor.getModel(uri)
   const model = had ?? monaco.editor.createModel(text, language, uri)
@@ -776,7 +850,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   if (reread) model.setValue(text)
   walkTexts.set(model, text)
   // Read again after a failed check: the strip drawn before this read shows the new verdict too.
-  const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyPlace(stop, ft.text) : undefined
+  const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyStop(stop, ft) : undefined
   if (check && review && checkKey(f, stop) === key && JSON.stringify(check) !== JSON.stringify(checks.get(key))) (checks.set(key, check), renderSoon())
   const prev = ed.getModel()
   const left = lastWalkStop
@@ -804,7 +878,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const note = h(
     'div',
     { class: `walk-note${c && c !== 'pending' && !c.ok ? ' unverified' : ''}`, style: sevVar(f), 'data-anchor': 'walk.note' },
-    h('div', { class: 'walk-note-head' }, h('span', { class: 'sev' }, `${CIRCLED[at] ?? at + 1} ${kind}`), isLive ? h('span', { class: 'live-tag', title: t('walk.liveTagTitle') }, t('walk.liveTag')) : null, stop.symbol ? h('code', {}, stop.symbol) : null, h('span', { class: 'loc' }, `${t(stop.ref === 'base' ? 'side.base' : 'side.head')} · ${at + 1}/${total}`)),
+    h('div', { class: 'walk-note-head' }, h('span', { class: 'sev' }, `${CIRCLED[at] ?? at + 1} ${kind}`), isLive ? h('span', { class: 'live-tag', title: t('walk.liveTagTitle') }, t('walk.liveTag')) : null, stop.symbol ? h('code', {}, stop.symbol) : null, h('span', { class: 'loc' }, `${t(ref === 'base' ? 'side.base' : 'side.head')} · ${at + 1}/${total}`)),
     h('p', {}, stop.note),
     c && c !== 'pending' && !c.ok ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: textOf(c.reason) })) : null,
     stop.kind === 'claim' && claimOf(f)?.suggestion ? h('p', { class: 'suggestion' }, claimOf(f)!.suggestion!) : null
@@ -819,7 +893,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
       ed.changeViewZones((acc) => acc.layoutZone(id))
     }
   } else ed.changeViewZones((acc) => { walkZone = addZone(ed, acc, to, [note], 96) })
-  walkStop = lastWalkStop = stop
+  walkStop = lastWalkStop = { ...stop, path, ref }
   fileCount.textContent = `${at + 1}/${total}`
   const paintMotion = (leftLine: number) => {
     const line = Math.min(leftLine, count)
@@ -862,15 +936,15 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   } else {
     ed.revealLinesInCenter(from, to, 1)
   }
-  if (left?.path !== stop.path) {
-    const row = selectWalkFile(stop.path)
+  if (left?.path !== path) {
+    const row = selectWalkFile(path)
     if (left) {
       clearTimeout(chipTimer)
       const name = (path: string) => path.split('/').at(-1)
-      const ambiguous = name(left.path) === name(stop.path)
+      const ambiguous = name(left.path) === name(path)
       fileFrom.textContent = ambiguous ? left.path : name(left.path) ?? left.path
-      fileTo.textContent = ambiguous ? stop.path : name(stop.path) ?? stop.path
-      fileChip.title = `${left.path} → ${stop.path}`
+      fileTo.textContent = ambiguous ? path : name(path) ?? path
+      fileChip.title = `${left.path} → ${path}`
       fileChip.hidden = false
       chipTimer = window.setTimeout(() => (fileChip.hidden = true), 1500)
       if (smooth) {

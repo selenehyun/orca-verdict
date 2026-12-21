@@ -153,6 +153,9 @@ var en = {
   "answer.choice": "Answer: {choice}",
   "answer.check": "Check: \u201C{q}\u201D",
   "answer.step": "Step {n} \xB7 ",
+  "diagram.source": "Show source",
+  "diagram.picture": "Show diagram",
+  "diagram.error": "Could not render diagram",
   "answer.follow": "Follow walkthrough",
   "answer.missing": "The answer was recorded but could not be shown.",
   "answer.steps": "{n, plural, one {# step} other {# steps}}",
@@ -710,6 +713,7 @@ var en = {
   "skills.status.failed": "Failed",
   "skills.status.cancelled": "Cancelled",
   "git.noPath": "{path} is not in {ref}",
+  "git.notFile": "Cannot read {path} as a file",
   "agent.ask": "Ask",
   "agent.askTitle": "Ask the agent session about this thread",
   "agent.askPlaceholder": "Your question (the thread and its code go with it)",
@@ -870,6 +874,9 @@ var es = {
   "answer.choice": "Respuesta: {choice}",
   "answer.check": "Comprobaci\xF3n: \xAB{q}\xBB",
   "answer.step": "Paso {n} \xB7 ",
+  "diagram.source": "Mostrar c\xF3digo fuente",
+  "diagram.picture": "Mostrar diagrama",
+  "diagram.error": "No se pudo mostrar el diagrama",
   "answer.follow": "Seguir recorrido",
   "answer.missing": "La respuesta se registr\xF3, pero no se pudo mostrar.",
   "answer.steps": "{n, plural, one {# paso} other {# pasos}}",
@@ -1421,6 +1428,7 @@ var es = {
   "skills.status.failed": "Fall\xF3",
   "skills.status.cancelled": "Cancelado",
   "git.noPath": "{path} no est\xE1 en {ref}",
+  "git.notFile": "No se puede leer {path} como archivo",
   "agent.ask": "Preguntar",
   "agent.askTitle": "Preguntar a la sesi\xF3n de agente sobre este hilo",
   "agent.askPlaceholder": "Tu pregunta (el hilo y su c\xF3digo van con ella)",
@@ -1581,6 +1589,9 @@ var fr = {
   "answer.choice": "R\xE9ponse : {choice}",
   "answer.check": "V\xE9rification : \xAB {q} \xBB",
   "answer.step": "\xC9tape {n} \xB7 ",
+  "diagram.source": "Afficher la source",
+  "diagram.picture": "Afficher le diagramme",
+  "diagram.error": "Impossible d\u2019afficher le diagramme",
   "answer.follow": "Suivre le parcours",
   "answer.missing": "La r\xE9ponse a \xE9t\xE9 enregistr\xE9e, mais elle ne peut pas \xEAtre affich\xE9e.",
   "answer.steps": "{n, plural, one {# \xE9tape} other {# \xE9tapes}}",
@@ -2132,6 +2143,7 @@ var fr = {
   "skills.status.failed": "\xC9chec",
   "skills.status.cancelled": "Annul\xE9",
   "git.noPath": "{path} n'est pas dans {ref}",
+  "git.notFile": "Impossible de lire {path} comme fichier",
   "agent.ask": "Demander",
   "agent.askTitle": "Interroger la session d'agent sur ce fil",
   "agent.askPlaceholder": "Votre question (le fil et son code sont joints)",
@@ -2292,6 +2304,9 @@ var ja = {
   "answer.choice": "\u56DE\u7B54: {choice}",
   "answer.check": "\u78BA\u8A8D\u7D50\u679C: \u300C{q}\u300D",
   "answer.step": "\u30B9\u30C6\u30C3\u30D7 {n} \xB7 ",
+  "diagram.source": "\u30BD\u30FC\u30B9\u3092\u8868\u793A",
+  "diagram.picture": "\u56F3\u3092\u8868\u793A",
+  "diagram.error": "\u56F3\u3092\u8868\u793A\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F",
   "answer.follow": "\u624B\u9806\u3092\u305F\u3069\u308B",
   "answer.missing": "\u56DE\u7B54\u306F\u8A18\u9332\u3055\u308C\u307E\u3057\u305F\u304C\u3001\u8868\u793A\u3067\u304D\u307E\u305B\u3093\u3002",
   "answer.steps": "{n} \u30B9\u30C6\u30C3\u30D7",
@@ -2843,6 +2858,7 @@ var ja = {
   "skills.status.failed": "\u5931\u6557",
   "skills.status.cancelled": "\u53D6\u308A\u6D88\u3057\u6E08\u307F",
   "git.noPath": "{path} \u306F {ref} \u306B\u3042\u308A\u307E\u305B\u3093",
+  "git.notFile": "{path} \u3092\u30D5\u30A1\u30A4\u30EB\u3068\u3057\u3066\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093",
   "agent.ask": "\u8CEA\u554F",
   "agent.askTitle": "\u3053\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u306B\u8CEA\u554F",
   "agent.askPlaceholder": "\u8CEA\u554F (\u30B9\u30EC\u30C3\u30C9\u3068\u30B3\u30FC\u30C9\u3082\u4E00\u7DD2\u306B\u9001\u3089\u308C\u307E\u3059)",
@@ -3003,6 +3019,9 @@ var ko = {
   "answer.choice": "\uB2F5\uBCC0: {choice}",
   "answer.check": "\uD655\uC778 \uACB0\uACFC: \u201C{q}\u201D",
   "answer.step": "{n}\uB2E8\uACC4 \xB7 ",
+  "diagram.source": "\uC18C\uC2A4 \uBCF4\uAE30",
+  "diagram.picture": "\uB2E4\uC774\uC5B4\uADF8\uB7A8 \uBCF4\uAE30",
+  "diagram.error": "\uB2E4\uC774\uC5B4\uADF8\uB7A8\uC744 \uD45C\uC2DC\uD560 \uC218 \uC5C6\uC5B4\uC694",
   "answer.follow": "\uB530\uB77C\uAC00\uAE30",
   "answer.missing": "\uB2F5\uBCC0\uC744 \uAE30\uB85D\uD588\uC9C0\uB9CC \uD45C\uC2DC\uD560 \uC218 \uC5C6\uC5B4\uC694.",
   "answer.steps": "{n}\uB2E8\uACC4",
@@ -3554,6 +3573,7 @@ var ko = {
   "skills.status.failed": "\uC2E4\uD328",
   "skills.status.cancelled": "\uCDE8\uC18C",
   "git.noPath": "{path}\uC774(\uAC00) {ref}\uC5D0 \uC5C6\uC5B4\uC694",
+  "git.notFile": "{path}\uC744(\uB97C) \uD30C\uC77C\uB85C \uC77D\uC744 \uC218 \uC5C6\uC5B4\uC694",
   "agent.ask": "\uC9C8\uBB38",
   "agent.askTitle": "\uC774 \uC2A4\uB808\uB4DC\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC5D0 \uC9C8\uBB38",
   "agent.askPlaceholder": "\uC9C8\uBB38 (\uC2A4\uB808\uB4DC\uC640 \uCF54\uB4DC\uB3C4 \uD568\uAED8 \uBCF4\uB0B4\uC694)",
@@ -3714,6 +3734,9 @@ var pt = {
   "answer.choice": "Resposta: {choice}",
   "answer.check": 'Verifica\xE7\xE3o: "{q}"',
   "answer.step": "Etapa {n} \xB7 ",
+  "diagram.source": "Mostrar c\xF3digo-fonte",
+  "diagram.picture": "Mostrar diagrama",
+  "diagram.error": "N\xE3o foi poss\xEDvel mostrar o diagrama",
   "answer.follow": "Seguir percurso",
   "answer.missing": "A resposta foi registrada, mas n\xE3o p\xF4de ser exibida.",
   "answer.steps": "{n, plural, one {# etapa} other {# etapas}}",
@@ -4265,6 +4288,7 @@ var pt = {
   "skills.status.failed": "Falhou",
   "skills.status.cancelled": "Cancelado",
   "git.noPath": "{path} n\xE3o est\xE1 em {ref}",
+  "git.notFile": "N\xE3o foi poss\xEDvel ler {path} como arquivo",
   "agent.ask": "Perguntar",
   "agent.askTitle": "Perguntar \xE0 sess\xE3o de agente sobre esta thread",
   "agent.askPlaceholder": "Sua pergunta (a thread e o c\xF3digo v\xE3o junto)",
@@ -4425,6 +4449,9 @@ var zh = {
   "answer.choice": "\u56DE\u7B54\uFF1A{choice}",
   "answer.check": "\u6838\u5B9E\u7ED3\u679C\uFF1A\u201C{q}\u201D",
   "answer.step": "\u6B65\u9AA4 {n} \xB7 ",
+  "diagram.source": "\u67E5\u770B\u6E90\u7801",
+  "diagram.picture": "\u67E5\u770B\u56FE\u8868",
+  "diagram.error": "\u65E0\u6CD5\u663E\u793A\u56FE\u8868",
   "answer.follow": "\u8DDF\u968F\u8BB2\u89E3",
   "answer.missing": "\u56DE\u7B54\u5DF2\u8BB0\u5F55\uFF0C\u4F46\u65E0\u6CD5\u663E\u793A\u3002",
   "answer.steps": "{n} \u6B65",
@@ -4976,6 +5003,7 @@ var zh = {
   "skills.status.failed": "\u5931\u8D25",
   "skills.status.cancelled": "\u5DF2\u53D6\u6D88",
   "git.noPath": "{ref} \u4E2D\u6CA1\u6709 {path}",
+  "git.notFile": "\u65E0\u6CD5\u5C06 {path} \u4F5C\u4E3A\u6587\u4EF6\u8BFB\u53D6",
   "agent.ask": "\u63D0\u95EE",
   "agent.askTitle": "\u5C31\u6B64\u8BA8\u8BBA\u8BE2\u95EE\u667A\u80FD\u4F53\u4F1A\u8BDD",
   "agent.askPlaceholder": "\u4F60\u7684\u95EE\u9898\uFF08\u8BA8\u8BBA\u53CA\u5176\u4EE3\u7801\u4F1A\u4E00\u8D77\u53D1\u9001\uFF09",
@@ -5117,6 +5145,9 @@ function checksOf(v) {
   }
   return out;
 }
+
+// src/markdown.ts
+var commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 
 // src/explain.ts
 var CHOICES = [{ choice: "why" }, { choice: "path" }, { choice: "fix" }];
@@ -5523,12 +5554,12 @@ function parseReview(text2) {
       err("$.selectionExplanations: expected an object");
       continue;
     }
-    const { id, path, side, line, endLine, col, endCol, head: head2, code, summary: summary2, text: text3 } = entry;
+    const { id, path, side, line, endLine, col, endCol, head: head2, baseRevision, code, summary: summary2, text: text3 } = entry;
     if (typeof id !== "string" || !id || selectionExplanations.has(id) || !isTreePath(path) || side !== "old" && side !== "new" || !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || line === endLine && endCol <= col || typeof head2 !== "string" || typeof code !== "string" || typeof summary2 !== "string" || !summary2 || typeof text3 !== "string" || !text3) {
       err("$.selectionExplanations: invalid entry");
       continue;
     }
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, code, summary: summary2, text: text3 });
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3 });
   }
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
@@ -5716,7 +5747,7 @@ function parseThread(raw, at2, err) {
     const id = typeof e.id === "string" && e.id ? e.id : `${e.from}-${e.at}-${i}`;
     if (e.handoff !== void 0 && typeof e.handoff !== "boolean") return err(`${eat}.handoff: expected a boolean`);
     if (e.requestId !== void 0 && typeof e.requestId !== "string") return err(`${eat}.requestId: expected a string`);
-    out.push({ id, ...typeof e.requestId === "string" ? { requestId: e.requestId } : {}, from: e.from, text: e.text, at: e.at, ...typeof e.handoff === "boolean" ? { handoff: e.handoff } : {} });
+    out.push({ id, ...typeof e.requestId === "string" ? { requestId: e.requestId } : {}, from: e.from, text: e.text, at: e.at, ...typeof e.handoff === "boolean" ? { handoff: e.handoff } : {}, ...e.citationsStale === true ? { citationsStale: true } : {} });
   });
   return out;
 }
@@ -5795,6 +5826,7 @@ function parseExplain(raw, at2, err, fix = () => {
       ...opt("answer"),
       steps: asteps,
       ...opt("stepId"),
+      ...a.citationsStale === true ? { citationsStale: true } : {},
       ...a.mode === "investigate" ? { mode: "investigate" } : {},
       ...a.verdict ? { verdict: a.verdict } : {},
       ...evidence.length ? { evidence } : {}
@@ -5820,6 +5852,13 @@ function parseExplain(raw, at2, err, fix = () => {
     if (q.agent !== void 0 && q.agent !== true) return err(`${qat}.agent: expected true`);
     if (q.error !== void 0 && typeof q.error !== "string") return err(`${qat}.error: expected a string`);
     const next = { id, ...Array.isArray(q.stepIds) ? { stepIds: q.stepIds } : {}, ...typeof q.retryOf === "string" ? { retryOf: q.retryOf } : {}, ...typeof q.walkStop === "string" ? { walkStop: q.walkStop } : {}, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
+    if (isObj3(q.origin)) {
+      const { path, line, endLine, ref } = q.origin;
+      if (isRepoPath(path) && isLineNo(line) && (ref === "base" || ref === "head") && (endLine === void 0 || isLineNo(endLine) && endLine >= line)) {
+        next.origin = { path, line, ref, ...typeof endLine === "number" ? { endLine } : {} };
+      }
+    }
+    if (q.citationsStale === true) next.citationsStale = true;
     const k = requests.findIndex((x) => x.id === id);
     if (k < 0) return requests.push(next);
     fix(`${qat}.id: "${id}" was used twice; merged into the first`);
@@ -6031,7 +6070,6 @@ var repoOfRemote = (url) => {
   return at2 && (at2.ssh ? ["github.com", "ssh.github.com"] : ["github.com", "www.github.com"]).includes(at2.host.toLowerCase()) ? at2.repo : void 0;
 };
 var inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
-var commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 var commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, "g");
 var reviewExtension = REVIEW_EXT8.replace(/^\.dev/, ".");
 var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
@@ -6268,15 +6306,27 @@ function parseUnifiedDiff(diff) {
   }
   return one.filter((f) => f.path).map(bothSides);
 }
-async function gitShow(cwd, ref, path) {
+var gitShow = (cwd, ref, path, resolveSuffix = false) => gitFileAt(cwd, ref, path, resolveSuffix).then((file) => file.text);
+async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
   const refs = ref.split("...");
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error("ref must be a plain git ref");
   if (!isTreePath(path)) throw new Error("path must be inside the repository");
   const at2 = refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
-  const { error, text: text2 } = await new Promise((resolve3) => execProgram("git", ["-C", cwd, "show", `${at2}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error2, text3) => resolve3({ error: error2, text: text3 })));
-  if (!error) return text2;
-  const listed = await run(cwd, ["ls-tree", "--name-only", at2, "--", literal2(path)]).catch(() => void 0);
-  throw new Error(listed?.trim() === "" ? coded("git.noPath", { path, ref }) : `git show failed: ${error.message}`);
+  const { error, text: text2 } = await new Promise((resolve3) => execProgram("git", ["-C", cwd, "cat-file", "blob", `${at2}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error2, text3) => resolve3({ error: error2, text: text3 })));
+  if (!error) return { path, text: text2 };
+  const listed = await run(cwd, ["ls-tree", "-z", at2, "--", literal2(path)]).catch(() => void 0);
+  const isDir = listed?.startsWith("040000 tree ");
+  if (resolveSuffix && (listed === "" || isDir)) {
+    const tree = await run(cwd, ["ls-tree", "-r", "-z", "--full-tree", at2]);
+    const matches = tree.split("\0").flatMap((item) => {
+      const tab = item.indexOf("	");
+      return /^\d+ blob /.test(item) && item.endsWith("/" + path) ? [item.slice(tab + 1)] : [];
+    });
+    if (matches.length === 1) return gitFileAt(cwd, at2, matches[0]);
+    if (matches.length > 1) throw new Error(`More than one file matches ${path}`);
+  }
+  if (isDir && !resolveSuffix) throw new Error(coded("git.notFile", { path }));
+  throw new Error(listed === "" || isDir ? coded("git.noPath", { path, ref }) : `git cat-file failed: ${error.message}`);
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
@@ -7603,7 +7653,13 @@ async function reviewAnswer(args, ctx) {
 async function reviewReply(args, ctx) {
   const id = text(args, "id", { max: 80 });
   if (!ASK_ID_RE.test(id)) fail('id: letters, digits, "-" and "_" only (max 80)');
-  await writeReply(homedir2(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString() });
+  let steps;
+  if (args.steps !== void 0) {
+    if (!Array.isArray(args.steps) || args.steps.length > 50 || JSON.stringify(args.steps).length > 2e5) fail("steps: expected up to 50 code or trace steps");
+    steps = parseExplain({ steps: args.steps }, "reply", fail)?.steps;
+    if (steps?.some((step) => step.kind === "claim")) fail("steps: use code or trace steps");
+  }
+  await writeReply(homedir2(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString(), ...steps?.length ? { steps } : {} });
   return { id, delivered: true };
 }
 async function commitFiles(root, commit) {
@@ -8055,7 +8111,7 @@ var TOOLS = [
   {
     name: "review_reply",
     description: "Answer a question the reviewer asked from Verdict's inline box (the prompt gives its id). Markdown, brief, in the reviewer's language, citing file:line. It shows at once under the code they selected in Orca.",
-    inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" } }, required: ["id", "text"] }
+    inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, steps: { type: "array", items: STEP, description: "Optional ordered code or trace steps for the walkthrough. Use repository-relative paths." } }, required: ["id", "text"] }
   },
   {
     name: "review_attach_fix",

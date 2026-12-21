@@ -52,6 +52,16 @@ test('changedFiles sees dropped files', () => {
   assert.deepEqual(carryReview(old, { ...fresh, files: [old.files[0]!] } as Review).changed, ['b.ts'])
 })
 
+test('refresh marks prose citations stale when the uncommitted diff moves under the same commit', () => {
+  const local: Review = {
+    ...old, github: undefined, repo: { base: 'main', head: 'feature', readAt: '1'.repeat(40) },
+    findings: [finding({ quote: 'bad()', thread: [{ id: 'reply', from: 'agent', at: 't', text: 'See a.ts:2.' }] })],
+  }
+  const next = { ...local, files: [file('a.ts', ['new', 'x', 'bad()']), local.files[1]!] }
+  const { review } = carryReview(local, next)
+  assert.equal(review.findings[0]!.thread[0]!.citationsStale, true)
+})
+
 test('a note follows its line like a finding; a range follows only when every line of it is still there', () => {
   const withNote = { ...old, notes: [{ id: 'n2', file: 'a.ts', line: 2, text: 'here', at: 't' }] } as Review
   assert.deepEqual(carryReview(withNote, fresh).review.notes.map((n) => n.line), [3])
@@ -88,12 +98,16 @@ test('an explanation and an exact edit move with the code they name; where it ch
     code('changed', 1)
   ]
   // On another file than the finding's: each place follows its own.
-  const f = finding({ file: 'b.ts', line: 1, quote: 'same', edits: [{ path: 'a.ts', line: 2, before: 'bad()', after: 'good()' }, { path: 'a.ts', line: 1, before: 'x', after: 'y' }], explain: { steps, requests: [], answers: [{ id: 'a1', choice: 'why', at: 't', steps: [code('live', 2)] }] } })
+  const f = finding({ file: 'b.ts', line: 1, quote: 'same', edits: [{ path: 'a.ts', line: 2, before: 'bad()', after: 'good()' }, { path: 'a.ts', line: 1, before: 'x', after: 'y' }], explain: { steps, requests: [], answers: [{ id: 'a1', choice: 'why', at: 't', answer: 'Read `a.ts:2`', steps: [code('live', 2)] }] } })
   const next = { ...fresh, files: [file('a.ts', ['new', 'X', 'bad()']), file('b.ts', ['same'])] } as Review
   // `bad()`'s line above changed with it here, so its place is taken from a diff that keeps both.
-  const kept = carryReview({ ...old, findings: [f] }, fresh).review.findings[0]!
+  const carried = parseReview(serializeReview(carryReview({ ...old, findings: [f] }, fresh).review))
+  if (!carried.ok) throw new Error(carried.errors.join('\n'))
+  const kept = carried.review.findings[0]!
   assert.deepEqual(kept.explain!.steps.map((s) => (s.kind === 'code' ? s.line : s.kind === 'trace' ? s.hops.map((h) => [h.line, h.endLine]) : 0)), [3, [[3, undefined], [201, 203], [2, undefined], [2, undefined]], 2])
   assert.equal((kept.explain!.answers![0]!.steps[0] as { line: number }).line, 3)
+  assert.equal(kept.explain!.answers![0]!.citationsStale, true)
+  assert.equal(kept.explain!.answers![0]!.answer, 'Read `a.ts:2`')
   assert.deepEqual(kept.edits!.map((e) => e.line), [3, 2])
   const gone = carryReview({ ...old, findings: [f] }, next).review.findings[0]!
   assert.deepEqual(gone.edits!.map((e) => [e.line, e.unconfirmed]), [[2, true], [1, true]])

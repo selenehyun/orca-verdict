@@ -5,7 +5,7 @@
 import { PRIORITY, type AnchorRef, type Cue, type Side } from './cue'
 import { atLeast, shorten } from './rules'
 import type { Level } from './screen'
-import { readHead, type Review, type ReviewFile, type SelectionExplanation } from '../format'
+import { type CitationOrigin, readHead, type Review, type ReviewFile, type SelectionExplanation } from '../format'
 import { t } from '../i18n'
 import { promptPath } from '../pr-digest'
 
@@ -68,7 +68,7 @@ export class Settle {
 }
 
 /** The selection as the ask box quotes it: its lines kept (the common indent removed), clipped, and where. */
-export type Quote = { text: string; where?: string }
+export type Quote = { text: string; where?: string; origin?: CitationOrigin }
 export function quoteOf(s: Selected, max = 1200): Quote {
   const lines = s.text.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '').split('\n')
   // A drag usually starts mid-line: the first line has no indent of its own, so it does not count.
@@ -77,7 +77,8 @@ export function quoteOf(s: Selected, max = 1200): Quote {
   let text = [lines[0].trimStart(), ...lines.slice(1).map((l) => l.slice(indent))].join('\n')
   if (text.length > max) text = text.slice(0, max - 1) + '…'
   const where = s.path && s.line ? `${promptPath(s.path)}:${s.line}${s.endLine && s.endLine !== s.line ? `-${s.endLine}` : ''}${s.side === 'old' ? ' base' : ''}` : undefined
-  return where ? { text, where } : { text }
+  const origin: CitationOrigin | undefined = s.side && s.path && s.line ? { path: s.path, ref: s.side === 'old' ? 'base' : 'head', line: s.line, ...(s.endLine ? { endLine: s.endLine } : {}) } : undefined
+  return { text, ...(where ? { where } : {}), ...(origin ? { origin } : {}) }
 }
 /** What the request says: the person's words, then the quoted code as a fenced block. */
 export const withQuote = (said: string, q?: Quote) => (q ? [said, `${q.where ?? ''}\n\`\`\`\n${q.text}\n\`\`\``.trim()].filter(Boolean).join('\n\n') : said)
@@ -102,6 +103,7 @@ export function sideLines(file: ReviewFile, side: Side): Map<number, string> {
 }
 
 export const selectionHead = (r: Review) => r.github?.headSha ?? readHead(r.repo) ?? ''
+export const selectionBase = (r: Review) => r.github?.mergeBase ?? r.repo?.mergeBase ?? (r.github ? `${r.github.baseSha}...${r.github.headSha}` : undefined)
 
 export function rangeCode(file: ReviewFile | undefined, range: Pick<SelectionExplanation, 'side' | 'line' | 'endLine' | 'col' | 'endCol'>): string | undefined {
   if (!file) return
@@ -113,7 +115,8 @@ export function rangeCode(file: ReviewFile | undefined, range: Pick<SelectionExp
 }
 
 export const selectionChanged = (r: Review, x: SelectionExplanation) =>
-  selectionHead(r) !== x.head || rangeCode(r.files.find((f) => f.path === x.path), x)  !== x.code
+  selectionHead(r) !== x.head || (x.side === 'old' && !!x.baseRevision && selectionBase(r) !== x.baseRevision) ||
+  rangeCode(r.files.find((f) => f.path === x.path), x) !== x.code
 
 /** The changed line paired with this one on the other side: the i-th removed line of a change block
  *  with its i-th added line. Context and unpaired lines have none. */

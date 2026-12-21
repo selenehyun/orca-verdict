@@ -522,6 +522,13 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { background: none; padding: 0; white-space: pre; }
 .md pre.suggestion .lang { display: block; font-size: 11px; color: var(--orca-muted-foreground); margin-bottom: 4px; }
 .md a { color: var(--focus); }
+.md .answer-ref { display: inline; min-height: 0; padding: 0; font: inherit; color: var(--focus); text-decoration: underline; }
+.answer-diagram { margin: 8px 0; }
+.answer-diagram > [hidden] { display: none; }
+.diagram-image { overflow: auto; }
+.diagram-image svg { display: block; max-width: 100%; height: auto; }
+.diagram-ref { cursor: pointer; text-decoration: underline; }
+.diagram-ref:focus-visible { outline: 2px solid var(--focus); }
 .gh-input { display: block; min-height: 56px; resize: vertical; margin: 6px 0; }
 .gh-hint { font-size: 11px; color: var(--orca-muted-foreground); }
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */

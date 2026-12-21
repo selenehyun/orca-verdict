@@ -641,8 +641,35 @@ export async function diffTexts(base: string, head: string) {
 }
 
 /** A file's text at a commit, from GitHub. */
+const contentsAt = (ref: PrRef, path: string, sha: string) => `repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`
 export const fileAt = (gh: GitHub, ref: PrRef, path: string, sha: string) =>
-  gh.request(`repos/${ref.owner}/${ref.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, { accept: 'application/vnd.github.raw' }).then((r) => r.body)
+  gh.request(contentsAt(ref, path, sha), { accept: 'application/vnd.github.raw' }).then((r) => r.body)
+
+/** Read the exact path first. Resolve a suffix only against a complete tree at the same commit. */
+export async function citedFileAt(gh: GitHub, ref: PrRef, path: string, sha: string, resolveSuffix: boolean) {
+  try {
+    const entry = await gh.rest<{ type?: string; encoding?: string; content?: string; submodule_git_url?: string }>(contentsAt(ref, path, sha), { accept: 'application/vnd.github.object+json' })
+    if (entry?.type !== 'file' || entry.submodule_git_url) {
+      if (resolveSuffix) throw new GhError('notFound', `${path} is not a file`)
+      throw new Error(coded('git.notFile', { path }))
+    }
+    const text = entry.encoding === 'base64' && typeof entry.content === 'string'
+      ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(Uint8Array.from(atob(entry.content), (c) => c.charCodeAt(0)))
+      : await fileAt(gh, ref, path, sha)
+    return { path, text }
+  } catch (e) {
+    if (!resolveSuffix || !(e instanceof GhError) || e.code !== 'notFound') throw e
+    const repo = `repos/${ref.owner}/${ref.repo}/git`
+    const commit = await gh.rest<{ tree: { sha: string } }>(`${repo}/commits/${sha}`)
+    const tree = await gh.rest<{ truncated: boolean; tree: { path: string; type: string }[] }>(`${repo}/trees/${encodeURIComponent(commit.tree.sha)}?recursive=1`)
+    const matches = tree.tree.filter((item) => item.type === 'blob' && item.path.endsWith('/' + path))
+    if (matches.length > 1) throw new GhError('invalid', `More than one file matches ${path}`)
+    if (tree.truncated) throw new GhError('invalid', 'The repository tree is incomplete')
+    if (!matches.length) throw e
+    const at = matches[0].path
+    return { path: at, text: await fileAt(gh, ref, at, sha) }
+  }
+}
 
 /** A failure about the whole account, not one read: the build stops. */
 const stopsAll = (e: unknown) => e instanceof GhError && ['auth', 'sso', 'rateLimited'].includes(e.code)

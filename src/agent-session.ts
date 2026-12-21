@@ -30,7 +30,7 @@ import { execProgram, isSafeRef, onEnd, outside, spawnCli } from './git'
 import { nearbyDecisions } from './ledger-io'
 import { reduce } from './decisions'
 import { GhError, ghExec, prOfHead } from './github'
-import { isPrBranch, repoOfRemote, samePr } from './gh-model'
+import { isPrBranch, partsOf, repoOfRemote, samePr } from './gh-model'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = {
@@ -282,7 +282,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     if (!a?.sessionId || a.agent !== 'claude') return {}
     return { stale: (await sessionHasReply(homedir(), a.sessionId)) !== true }
   })
-  orca.panels.handle('ask.replies', async ({ ids }) => ({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : []) }))
+  orca.panels.handle('ask.replies', async ({ ids }) => partsOf({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : []) }))
   // 리뷰 스킬: the review file the session reports into.
   const reviewOf = ({ github, review }: SkillsWhere, panel: string) => locate(panel, review, github)
   /** Orca types into terminals of the focused workspace only. It comes forward right after a press and at no other time. */

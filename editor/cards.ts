@@ -1,7 +1,7 @@
 // The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
-import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
+import { answerPlaces, answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
 import { unread } from '../src/gh-model'
@@ -11,11 +11,11 @@ import { type Named, nameOf, sameReview } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
-import { busyBtn, elapsed, failNote, LONG } from './github'
+import { answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
+import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
@@ -593,13 +593,17 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at || q.walkOrigin === at))
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
-    h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
+    h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.from === 'agent' ? answerMarkdown(m.text, [], m.citationsStale ? null : review) : m.text)
   return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
     ...[
       ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
       ...questions.map((q) => {
-        const answer = answers.get(q.id)?.text.trim()
+        const reply = answers.get(q.id)
+        const answer = reply?.text.trim()
         const steps = requestSteps(f, q)
+        const source = q.citationsStale || reply?.citationsStale ? null : review
+        const origin = questionOrigin(q, review?.files)
+        const cited = source && answer && !steps.length ? answerPlaces(answer, source.files, [], origin) : []
         const step = q.kind === 'trace' ? steps.find((s) => s.kind === 'trace') ?? steps[0] : steps[0]
         const sending = waitingForAgent(q) && pending.some(({ request, sending }) => sending && request.id === q.id)
         const waiting = sending || waitingForAgent(q)
@@ -619,15 +623,16 @@ ${step.hops[0].note}`
           h('div', { class: 'msg agent question-response', 'data-question': q.id, 'data-retry-of': q.retryOf, tabindex: at === undefined ? undefined : '-1' },
             h('span', { class: 'who' }, t('who.agent')),
             unreadReply(f.id, q) ? h('span', { class: 'badge answered' }, t('row.answered')) : null,
-            answer || summary ? h('div', { class: 'answer-text' }, answer, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null)
+            answer || summary ? h('div', { class: 'answer-text' }, answer ? answerMarkdown(answer, steps, source, origin) : null, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null)
               : waiting ? h('span', { class: 'question-progress' }, t(sending ? 'handoff.sending' : 'ask.waitingReply'), ' · ',
                   h('span', { class: 'question-elapsed', 'data-since': String(since) }, elapsed(since)), ' · ',
                   button(t('action.cancel'), { class: 'link' }, () => cancelAgentQuestion(f.id, q.id)))
               : h('span', { class: 'question-progress' }, error ? textOf(error) : t('answer.missing'), ' · ',
                   button(t('action.retry'), { class: 'link' }, retry)),
-            followAt >= 0 ? button(t('answer.follow'), { class: 'btn sm' }, () => {
+            followAt >= 0 || cited.length >= 2 ? button(t('answer.follow'), { class: 'btn sm' }, () => {
               lookAt({ kind: 'finding', id: f.id })
-              openWalk(f.id, followAt)
+              if (followAt >= 0) openWalk(f.id, followAt)
+              else openAnswerWalk(q.id, q.text ?? '', cited)
             }) : null)
         ] }
       })
@@ -786,6 +791,10 @@ function stepLabel(f: Finding, stepId?: string) {
 
 function answerRow(f: Finding, a: Answer) {
   const stops = walkStops(f, a.id)
+  const request = a.requestId ? f.explain?.requests.find((q) => q.id === a.requestId) : undefined
+  const source = a.citationsStale || request?.citationsStale ? null : review
+  const origin = questionOrigin(request ?? { text: a.question }, review?.files)
+  const cited = stops.length || !source ? [] : answerPlaces(a.answer ?? '', source.files, [], origin)
   const l = live?.answerId === a.id ? live : undefined
   const head = a.mode === 'investigate' ? t('answer.check', { q: a.question ?? '' }) : questionLabel(a)
   return h(
@@ -797,7 +806,7 @@ function answerRow(f: Finding, a: Answer) {
       `${stepLabel(f, a.stepId)}${head}${stops.length ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`,
       l?.state === 'thinking' ? h('span', { class: 'more-coming' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` ${t('answer.coming')}`) : null
     ),
-    a.answer || a.verdict ? h('div', { class: 'answer-text' }, a.verdict ? h('span', { class: `verdict v-${a.verdict}` }, verdictLabel(a.verdict)) : null, a.verdict ? ' ' : null, a.answer ?? '') : null,
+    a.answer || a.verdict ? h('div', { class: 'answer-text' }, a.verdict ? h('span', { class: `verdict v-${a.verdict}` }, verdictLabel(a.verdict)) : null, a.verdict ? ' ' : null, a.answer ? answerMarkdown(a.answer, a.steps, source, origin) : null) : null,
     a.evidence?.length
       ? h(
           'ul',
@@ -816,6 +825,10 @@ function answerRow(f: Finding, a: Answer) {
           button(t('action.close'), { class: 'link' }, () => (setLive(undefined), render()))
         )
       : null,
+    stops.length || cited.length >= 2 ? button(t('answer.follow'), { class: 'btn sm' }, () => {
+      if (stops.length) openWalk(f.id, 0, a.id)
+      else openAnswerWalk(a.id, head, cited)
+    }) : null,
     stops.length ? stopStrip(f, stops, walk?.id === f.id && walk.track === a.id ? walk.at : undefined, a.id) : null
   )
 }
@@ -1106,6 +1119,7 @@ export function bindKeys() {
     // Space on a button presses it, as everywhere.
     if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()
+    if (walk?.answer && kind === 'none' && !typing && /^[adcrux?1-9]$/i.test(e.key)) return
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
