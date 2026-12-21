@@ -7,6 +7,7 @@ import { distanceTo, isSettled, SHAPE_KEYS, springOf, stepSpring, type Rect, typ
 import { t } from '../../src/i18n'
 
 export type ShowOptions = {
+  target?: Rect
   text?: string
   /** Small trailing text in a label, e.g. `2/5`. */
   aside?: string
@@ -25,6 +26,8 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
 export class CursorRenderer {
   readonly el = document.createElement('div')
+  private target?: Rect
+  private tip = document.createElement('div')
   private txt = document.createElement('span')
   private dimEl = document.createElement('div')
   private tagEl = document.createElement('div')
@@ -53,13 +56,16 @@ export class CursorRenderer {
     this.el.setAttribute('aria-hidden', 'true')
     this.el.hidden = true
     this.el.append(this.txt)
+    this.tip.className = 'ac-tip'
+    this.tip.hidden = true
+    this.tip.setAttribute('aria-hidden', 'true')
     this.dimEl.className = 'ac-dim'
     this.tagEl.className = 'ac-tag'
     this.tagEl.textContent = t('cursor.tag')
     this.tagEl.hidden = true
     this.capEl.className = 'ac-cap'
     this.detEl.className = 'ac-det'
-    document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl)
+    document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl, this.tip)
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
     // Gone from the frame: no pointer to step aside for.
@@ -87,6 +93,7 @@ export class CursorRenderer {
   /** Morphs to a form. `shape` comes from geometry.shapeFor. */
   show(form: Form, shape: Shape, o: ShowOptions = {}) {
     this.clearTimers()
+    this.target = form === 'pointer' || form === 'label' ? o.target : undefined
     const wasLabel = (this.form === 'label' || this.form === 'scroll-hint') && this.txt.className.includes('ac-txt')
     const apply = () => {
       if (form !== 'idle' && form !== 'pointer') this.answerWidth = 0
@@ -129,9 +136,10 @@ export class CursorRenderer {
   }
 
   /** The interactive card takes the same shape and springs as a passive cursor label. */
-  selection(shape: Shape, dot: Shape, from?: Rect) {
+  selection(shape: Shape, dot: Shape, target: Rect, from?: Rect) {
     const fresh = !this.selectionTarget
     this.selectionTarget = shape
+    this.target = target
     this.answerWidth = shape.w
     if (fresh) {
       this.clearTimers()
@@ -168,8 +176,10 @@ export class CursorRenderer {
   }
 
   /** Content follows the shape scrolling with the page: no spring lag, the cursor stays on its target. */
-  shift(dx: number, dy: number) {
-    if (!this.shown || (!dx && !dy)) return
+  shift(dx: number, dy: number, target?: Rect) {
+    if (!this.shown) return
+    if (this.target && target) this.target = target
+    if (!dx && !dy) return this.draw()
     if (this.pendingShape) {
       this.pendingShape.x += dx
       this.pendingShape.y += dy
@@ -231,6 +241,8 @@ export class CursorRenderer {
     if (!this.shown) return
     this.shown = false
     this.form = null
+    this.target = undefined
+    this.tip.hidden = true
     this.txt.classList.remove('in')
     this.tagEl.classList.remove('in')
     this.caption(null)
@@ -330,7 +342,29 @@ export class CursorRenderer {
   private draw() {
     const v = (k: (typeof SHAPE_KEYS)[number]) => this.s[k].v
     const st = this.el.style
-    st.transform = `translate(${v('x')}px, ${v('y')}px)`
+    const { x, y, w, h } = this.box()
+    const cx = x + w / 2
+    const cy = y + h / 2
+    const t = this.target
+    // Aim at the near edge of a span, rather than the midpoint of a whole code line.
+    let dx = t ? Math.max(t.x, Math.min(cx, t.x + t.w)) - cx : 0
+    let dy = t ? Math.max(t.y, Math.min(cy, t.y + t.h)) - cy : 0
+    if (t && !dx && !dy) {
+      dx = t.x + t.w / 2 - cx
+      dy = t.y + t.h / 2 - cy
+    }
+    const drop = this.form === 'pointer' || ((!!this.selectionTarget || this.answerWidth > 0) && w < 42)
+    const angle = drop && (dx || dy) ? Math.atan2(dy, dx) * 180 / Math.PI + 135 : 0
+    st.transform = `translate(${x}px, ${y}px) rotate(${angle}deg)`
+    this.tip.hidden = !this.shown || !t || (!dx && !dy) || (this.selectionTarget ? w < 100 : this.form !== 'label')
+    if (!this.tip.hidden) {
+      const horizontal = Math.abs(dx) * h > Math.abs(dy) * w
+      const side = horizontal ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top')
+      const tx = horizontal ? (dx > 0 ? x + w : x) : Math.max(x + 13, Math.min(cx + dx, x + w - 13))
+      const ty = horizontal ? Math.max(y + 10, Math.min(cy + dy, y + h - 10)) : (dy > 0 ? y + h : y)
+      this.tip.dataset.side = side
+      this.tip.style.transform = `translate(${tx - 6}px, ${ty - 6}px) rotate(${{ top: 0, right: 90, bottom: 180, left: 270 }[side]}deg)`
+    }
     st.width = `${Math.max(0, v('w'))}px`
     st.height = `${Math.max(0, v('h'))}px`
     st.borderRadius = `${Math.max(0, v('r1'))}px ${Math.max(0, v('r2'))}px ${Math.max(0, v('r3'))}px ${Math.max(0, v('r4'))}px`
@@ -339,6 +373,8 @@ export class CursorRenderer {
     st.background = this.answerWidth
       ? `color-mix(in srgb, var(--orca-popover) ${88 * open}%, rgb(var(--agent)))`
       : `rgba(var(--agent), ${Math.max(0, Math.min(1, v('fill')))})`
+    this.tip.style.background = st.background
+    this.tip.style.opacity = st.opacity
     if (this.selectionTarget) st.setProperty('--answer-open', String(open))
     st.opacity = String(Math.max(0, Math.min(1, v('op'))) * this.near())
     this.tagEl.style.transform = `translate(${v('x')}px, ${v('y') - 14}px)`

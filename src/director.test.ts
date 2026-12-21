@@ -132,6 +132,18 @@ test('past the deadline: the cues already streamed play, the late answer fills t
   assert.deepEqual([again.source, again.cues.map((c) => c.form)], ['cache', ['highlight', 'label']])
 })
 
+test('a walkthrough explanation waits for a busy director before spending its deadline', async () => {
+  const { d, log } = await make('slow', 10)
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const previous = d.plan(screen({ kind: 'dwell', seconds: 8 }), 'previous', true)
+  const explain = d.plan(screen({ kind: 'select', sel: { where: 'step', how: 'drag', text: 'Math.max' } }), 'selection', false, undefined, { onText() {} })
+  mock.timers.tick(9000)
+  assert.equal(await Promise.race([explain.then(() => 'answered'), tick().then(() => 'waiting')]), 'waiting')
+  await writeFile(`${log}.go`, '')
+  await previous
+  assert.equal((await explain).cues[0]?.form, 'label')
+})
+
 test('nothing streamed by the deadline: a fallback with no cues (the rules stay)', async () => {
   const { d } = await make('ok', 400, { turnTimeoutMs: 100 })
   const s = screen({ kind: 'dwell', seconds: 8 })

@@ -283,7 +283,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; pending: boolean; warmWait?: number }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done' }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -310,8 +310,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   document.body.append(card)
   details.addEventListener('toggle', placeSelection)
   retry.onclick = () => {
-    if (answer && !holdBack()) {
-      if (director && !director.available && codeOf(director.reason) !== 'cursor.preparing') reopenDirector()
+    if (answer?.phase === 'done' && !holdBack()) {
+      answer.phase = 'queued'
+      if (director && !director.available) reopenDirector()
       void explainSelection(answer)
     }
   }
@@ -347,7 +348,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     e.stopImmediatePropagation()
   }, true)
   function closeSelectionAnswer() {
-    clearTimeout(answer?.warmWait)
     answer = undefined
     card.hidden = true
     if (answerRenderer) {
@@ -375,26 +375,28 @@ export function mountCursor(host: CursorHost): CursorApi {
     const pos = placeBeside({ ...at, avoid }, w, h, view)
     const dot = shapeFor('pointer', { ...pos, w: 0, h: 6 }, windowRect())
     answerDot = dot
-    answerRenderer.selection({ ...pos, w, h, r1: 3, r2: 12, r3: 12, r4: 12, fill: 1, op: 1 }, dot, answerRenderer === fork && renderer.visible ? renderer.box() : undefined)
+    const end = signals.selectionEnd()
+    const target = end ? { ...end, w: 0 } : at.text
+    answerRenderer.selection({ ...pos, w, h, r1: 3, r2: 12, r3: 12, r4: 12, fill: 1, op: 1 }, dot, target, answerRenderer === fork && renderer.visible ? renderer.box() : undefined)
   }
   function showSelection(e: Extract<CursorEvent, { kind: 'select' }>) {
     const { sel } = e
-    if (!sel.path || !sel.side || !sel.line) return
     const r = host.review()
     const f = r?.files.find((f) => f.path === sel.path)
     const old = sel.side === 'old'
     const head = headNow()
-    clearTimeout(answer?.warmWait)
     const busy = renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk())
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
-    const a = answer = { event: e, id: newId(), head, pending: false }
+    const a = answer = { event: e, id: newId(), head, phase: 'queued' }
     question.textContent = t('select.ask')
     retry.textContent = t('select.retry')
     summary.textContent = t('select.trace')
     details.open = false
+    details.hidden = !sel.path || !sel.side || !sel.line
     history.textContent = t('select.reading')
     void explainSelection(a)
+    if (!sel.path || !sel.side || !sel.line) return
     const mergeBase = r?.github?.mergeBase ?? r?.repo?.mergeBase
     const base = old && !mergeBase ? r?.github?.baseSha ?? r?.repo?.base : undefined
     const ref = old ? mergeBase || (base ? head : '') : r?.repo?.readAt && !r.repo.headSha && !r.github ? '' : head
@@ -440,28 +442,25 @@ export function mountCursor(host: CursorHost): CursorApi {
     placeSelection()
   }
   async function explainSelection(a: SelectionAnswer) {
-    if (a.pending) return
+    if (answer !== a || a.phase !== 'queued') return
     const waiting = t('select.reading')
     meaning.textContent = waiting
     meaning.setAttribute('aria-busy', 'true')
     retry.hidden = true
     placeSelection()
-    clearTimeout(a.warmWait)
-    if (codeOf(director?.reason) === 'cursor.preparing') {
-      a.warmWait = window.setTimeout(() => selectionFallback(a), 9000)
-      return
-    }
-    a.pending = true
+    if (!director) void openDirector()
+    if (codeOf(director?.reason) === 'cursor.preparing') return
+    a.phase = 'running'
     const s = screen(a.event)
     const sel = a.event.sel
     const file = host.review()?.files.find((f) => f.path === sel.path)
     const nearby = file && sel.side && sel.line ? sideLines(file, sel.side) : undefined
     const lines = sel.line && nearby ? [...nearby].filter(([n]) => n >= sel.line! - 5 && n <= Math.min(sel.endLine ?? sel.line!, sel.line! + 12) + 5).map(([n, text]) => `${n} ${text}`) : []
     const context = lines.length ? codeLines(lines.join('\n')) : undefined
-    const key = `explain:${screenKey(s)}`
     a.id = newId()
-    const result = director?.available ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), turn: [frame, opening], cost: host.cost() }, { timeoutMs: 10_000, signal: sending.signal }).catch(() => null) : null
-    a.pending = false
+    const key = `explain:${a.id}:${screenKey(s)}`
+    const result = director?.available ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), turn: [frame, opening], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }).catch(() => null) : null
+    a.phase = 'done'
     if (answer !== a) return
     if (director && (codeOf(result?.reason)?.startsWith('cli.') || result?.reason === 'director not open')) {
       director = { ...director, available: false, reason: result?.reason }
@@ -709,6 +708,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     renderer.show(form, held ? { ...shape, op: 0 } : shape, {
       text: words?.text,
+      target: rect,
       aside: words?.aside,
       arrow: edge === 'top' ? 'up' : 'down',
       tag,
@@ -805,7 +805,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       present(shown.cue, now.form, now.rect, edge, words)
       return true
     }
-    renderer.shift(at.x - shown.at.x, at.y - shown.at.y)
+    renderer.shift(at.x - shown.at.x, at.y - shown.at.y, now.rect)
     shown.at = { x: at.x, y: at.y }
     if (shown.cue?.dim) renderer.dim(anchors.rect(shown.cue.dim))
     shown.rect = now.rect
@@ -828,7 +828,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (answer && selKey(answer.event.sel) === selKey(e.sel)) {
         return
       }
-      const explain = e.sel.where === 'code' && e.sel.how !== 'click' && !!e.sel.text.trim()
+      const explain = e.sel.where !== 'card' && e.sel.how !== 'click' && !!e.sel.text.trim()
       if (!explain) closeSelectionAnswer()
       e = onSelect(e, explain)
       if (explain) {
@@ -1004,7 +1004,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
       window.setTimeout(() => {
         // `gen`: never a director opened since, also for the same card and screen.
-        if (gen !== opening || lastKey !== key || !director?.available || atOff()) return
+        if (answer || gen !== opening || lastKey !== key || !director?.available || atOff()) return
         void plan(next, screenKey(next), gen, true).catch(() => null)
       }, PREFETCH_AFTER_MS)
     }
@@ -1042,7 +1042,7 @@ export function mountCursor(host: CursorHost): CursorApi {
    *  cold), so the remark at 8 s comes from the cache. */
   function prefetchHunk(h: HunkInView): boolean {
     const e: CursorEvent = { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds: DWELL_S[0] }
-    if (!director?.available || !prWorthAsking(e)) return false
+    if (answer || !director?.available || !prWorthAsking(e)) return false
     const s = screen(e)
     void plan(s, screenKey(s), opening, true).catch(() => null)
     return true
@@ -1087,7 +1087,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     summaries = new Map(
       r.files.flatMap((f) => (f.hunks ?? []).flatMap((h, i) => ((text) => (text ? [[hunkKey(headOf(r), f.path, h), text] as const] : []))(next.prWarm?.summaries[`${f.path}#${i}`])))
     )
-    if (answer && !answer.pending && meaning.getAttribute('aria-busy') === 'true') void explainSelection(answer)
+    if (answer?.phase === 'queued') void explainSelection(answer)
   }
   async function openDirector() {
     const r = host.review()
