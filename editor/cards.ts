@@ -904,7 +904,7 @@ export function renderSummary(r: Review) {
     { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sum-title' },
     h(
       'div',
-      { class: 'summary' },
+      { class: 'summary', tabindex: '-1' },
       h('h2', { id: 'sum-title' }, t('finish')),
       h('div', { class: 'summary-counts' },
         h('span', { class: 'summary-dot', 'aria-hidden': 'true' }),
@@ -972,6 +972,7 @@ export function bindKeys() {
       if (kind === 'none' && !selected.size) return
       once(kind === 'none' ? clearSelected : cancel)
     } else if (modKey(e) && e.key === 'Enter') {
+      if (kind === 'finish' && !t.closest('.summary')) return
       once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))
     } else if (typing) {
       if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => mode.kind === 'dismiss' && dismiss(mode.reason, draft))
@@ -983,8 +984,8 @@ export function bindKeys() {
     // With a question box on screen a number is its choice, never the card's: in one nobody is in, it does nothing.
     else if (mode.kind === 'more' && /^[123]$/.test(e.key)) once(() => kind === 'more' && sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') {
-      if (e.key !== 'Enter' || (t.closest('button, a, summary') && !t.matches('.summary .primary'))) return
-      once(() => document.querySelector<HTMLButtonElement>('.summary .primary')?.click())
+      if (e.key !== 'Enter' || !t.matches('.summary .primary')) return
+      once(() => t.click())
     }
     else {
       const key = e.key

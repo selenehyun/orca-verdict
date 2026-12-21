@@ -381,12 +381,12 @@ if (process.argv[5] === 'finish-dialog') {
   }
   const close = () => until("!document.querySelector('.summary')")
   await open()
-  const ready = async () => {
+  const ready = async (keepFiles = false) => {
     await key('Escape', 'Escape')
     await close()
     await ev(`(() => {
       const review = JSON.parse(window.__text)
-      review.files = review.files.filter(f => !f.path.startsWith('src/fixtures/'))
+      if (!${keepFiles}) review.files = review.files.filter(f => !f.path.startsWith('src/fixtures/'))
       for (const f of review.findings) f.decision ??= { state: 'accepted', at: '2026-12-18T10:00:00Z' }
       window.__replace(JSON.stringify(review))
     })()`)
@@ -407,6 +407,11 @@ if (process.argv[5] === 'finish-dialog') {
       document.activeElement.textContent === ${JSON.stringify(primary)} &&
       (dialog.innerText.match(/판정 전/g) ?? []).length === ${undecided} &&
       bounds.top >= 0 && bounds.bottom <= innerHeight && dialog.scrollWidth === dialog.clientWidth
+  })()`)
+  const jumped = (path) => until(`(() => {
+    const file = document.querySelector(${JSON.stringify(`.file[aria-label="${path}"]:not(.collapsed)`)})
+    const y = file?.getBoundingClientRect().top
+    return y >= 0 && y < innerHeight / 2
   })()`)
   if (!scenario || scenario === 'files') {
     assert.equal(await layout('첫 지적으로 이동', 1), true, 'one focused next action and one undecided label')
@@ -429,11 +434,6 @@ if (process.argv[5] === 'finish-dialog') {
     await shot('expanded')
     await press('.summary details button')
     await close()
-    const jumped = (path) => until(`(() => {
-      const file = document.querySelector(${JSON.stringify(`.file[aria-label="${path}"]:not(.collapsed)`)})
-      const y = file?.getBoundingClientRect().top
-      return y >= 0 && y < innerHeight / 2
-    })()`)
     await jumped('src/fixtures/client/case-1.ts')
     await press('[data-anchor="bar.nextUnchecked"]')
     await jumped('src/fixtures/client/case-2.ts')
@@ -505,9 +505,31 @@ if (process.argv[5] === 'finish-dialog') {
     console.log('PASS: Sending submits unsaved decisions, save failure is shown, retry persists before delivery')
   }
   if (scenario === 'ready') {
+    await ready(true)
+    assert.equal(await layout('다음 미확인 파일', 0), true)
+    await key('Enter', 'Enter')
+    await close()
+    await jumped('src/fixtures/client/case-1.ts')
+    await open()
     await ready()
     assert.equal(await layout('에이전트에게 전달', 0), true)
+    await ev(`(() => {
+      const cancel = document.querySelector('.summary .actions button')
+      cancel.focus()
+      window.__previousCancel = cancel
+      const review = JSON.parse(window.__text)
+      review.whatItDoes = 'A seeded frame update'
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await until("!window.__previousCancel.isConnected")
+    assert.equal(await ev("document.activeElement.textContent === '취소'"), true, 'a redraw keeps focus on Cancel')
     await ev("window.__handlers['review.handoff'] = async () => { window.__readySent = true; return {} }")
+    await ev('document.activeElement.blur()')
+    await key('Enter', 'Enter')
+    assert.equal(await ev("window.__doc.review.status"), 'open', 'Enter outside the dialog cannot send the review')
+    await key('Escape', 'Escape')
+    await close()
+    await open()
     await key('Enter', 'Enter')
     await until('window.__readySent')
   }
