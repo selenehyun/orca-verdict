@@ -18,6 +18,8 @@
 .codicon-unfold { --verdict-icon: '↕'; }
 .codicon-light-bulb { --verdict-icon: '⋯'; }
 .codicon-check { --verdict-icon: '✓'; }
+.codicon-index-zero { --verdict-icon: '0'; }
+.codicon-quick-input-back { --verdict-icon: '←'; }
 .codicon-settings-gear { --verdict-icon: '⚙︎'; }
 .codicon-info { --verdict-icon: 'ⓘ'; }
 .codicon-warning { --verdict-icon: '⚠︎'; }

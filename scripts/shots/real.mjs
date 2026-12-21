@@ -365,8 +365,16 @@ if (process.argv[5] === 'monaco-icons') {
   await sleep(500)
   const find = await read(['.find-widget .codicon-case-sensitive', '.find-widget .codicon-whole-word', '.find-widget .codicon-regex', '.find-widget .codicon-find-previous-match', '.find-widget .codicon-find-next-match', '.find-widget .codicon-widget-close'])
   await shot('find')
-  const actual = JSON.stringify({ markers, find })
-  if (actual !== JSON.stringify({ markers: ['+', '−'], find: ['Aa', 'ab', '.*', '↑', '↓', '×'] })) throw new Error(actual)
+  await click(...line)
+  for (const type of ['rawKeyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key: 'g', code: 'KeyG', modifiers: 2, windowsVirtualKeyCode: 71 })
+  }
+  await cdp('Input.insertText', { text: ':' })
+  await sleep(300)
+  const offset = await read(['.quick-input-widget .codicon-index-zero'])
+  await shot('offset')
+  const actual = JSON.stringify({ markers, find, offset })
+  if (actual !== JSON.stringify({ markers: ['+', '−'], find: ['Aa', 'ab', '.*', '↑', '↓', '×'], offset: ['0'] })) throw new Error(actual)
   process.exit(0)
 }
 if (process.argv[5] === 'self-review-github') {
