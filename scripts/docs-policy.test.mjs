@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -23,7 +23,7 @@ test('README exceptions and screenshot skip use the committed diff', (t) => {
   const refresh = (head, base) => execFileSync('sh',
     [join(import.meta.dirname, 'shots/needs-refresh.sh'), head, base], { cwd, encoding: 'utf8' }).trim()
 
-  git('init', '-q')
+  git('init', '-q', '-b', 'main')
   put('README.md', '# Example')
   put('orca-plugin.json', '{"contributes":{"commands":[]}}')
   put('editor/example.ts', 'export const label = "Old"')
@@ -51,4 +51,38 @@ test('README exceptions and screenshot skip use the committed diff', (t) => {
   assert.equal(refresh(sample, ui), 'true')
   git('update-ref', 'refs/remotes/origin/bot/readme-images-checked', sample)
   assert.equal(execFileSync('sh', [join(import.meta.dirname, 'shots/needs-refresh.sh')], { cwd, encoding: 'utf8' }).trim(), 'false')
+
+  git('config', 'commit.gpgsign', 'false')
+  git('init', '-q', '--bare', 'origin.git')
+  git('remote', 'add', 'origin', join(cwd, 'origin.git'))
+  git('push', '-q', 'origin', 'main')
+  const png = readFileSync(join(import.meta.dirname, '../assets/icon.png'))
+  for (const image of ['screenshot-dark', 'screenshot-light', 'pr-dark', 'pr-light']) put(`assets/${image}.png`, png)
+  put('assets/shots.sha', sample)
+  put('bin/gh', `#!/bin/sh
+case "$1 $2" in
+  'pr list') printf '%s\n' 27 ;;
+  'pr merge')
+    printf '%s\n' "$*" >> "$MERGE_LOG"
+    if [ "$4" = --auto ]; then printf '%s\n' "$MERGE_ERROR" >&2; exit 1; fi ;;
+  *) exit 2 ;;
+esac
+`)
+  chmodSync(join(cwd, 'bin/gh'), 0o755)
+  const mergeLog = join(cwd, 'merge.log')
+  const publish = (error) => spawnSync('sh', [join(import.meta.dirname, 'shots/publish-refresh.sh')], {
+    cwd, encoding: 'utf8', env: { ...process.env, IMAGES_CHANGED: 'true', PATH: `${join(cwd, 'bin')}:${process.env.PATH}`, MERGE_ERROR: error, MERGE_LOG: mergeLog }
+  })
+  const unprotected = 'GraphQL: Pull request Protected branch rules not configured for this branch (enablePullRequestAutoMerge)'
+  const result = publish(unprotected)
+  assert.equal(result.status, 0, result.stderr)
+  const candidate = git('rev-parse', 'origin/bot/refresh-readme-images')
+  assert.equal(git('show', `${candidate}:assets/shots.sha`), sample)
+  assert.deepEqual(readFileSync(mergeLog, 'utf8').trim().split('\n'), [
+    `pr merge 27 --auto --merge --match-head-commit ${candidate}`,
+    `pr merge 27 --merge --match-head-commit ${candidate}`,
+  ])
+  writeFileSync(mergeLog, '')
+  assert.equal(publish(`${unprotected}\nGraphQL: the head commit changed`).status, 1)
+  assert.equal(readFileSync(mergeLog, 'utf8').trim(), `pr merge 27 --auto --merge --match-head-commit ${candidate}`)
 })

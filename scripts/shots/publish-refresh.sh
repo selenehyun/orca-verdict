@@ -42,8 +42,9 @@ else
   git config user.name 'github-actions[bot]'
   git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
   commit=$(git commit-tree "$tree" "$@" -m 'Refresh README images')
-  git push origin "$commit:refs/heads/$branch"
 fi
+node "$(dirname "$0")/../catalog-files.mjs" "$commit"
+if [ "$commit" != "$previous" ]; then git push origin "$commit:refs/heads/$branch"; fi
 if [ -z "$pr" ]; then
   body=$(mktemp)
   trap 'rm -f "$body"' EXIT
@@ -61,7 +62,7 @@ if result=$(gh pr merge "$pr" --auto --merge --match-head-commit "$commit" 2>&1)
 else
   printf '%s\n' "$result" >&2
   case "$result" in
-    *'Protected branch rules not configured for this branch'*)
+    'GraphQL: Pull request Protected branch rules not configured for this branch (enablePullRequestAutoMerge)')
       gh pr merge "$pr" --merge --match-head-commit "$commit"
       ;;
     *) exit 1 ;;
