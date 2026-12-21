@@ -52,6 +52,8 @@ async function answer(n, user) {
   // PR mode's warm-up: a start order and hunk summaries, one of each invented (the director drops those).
   const plan = warm && user.includes('fill "start"')
     ? { cues: [], start: [{ path: 'src/api/client.ts', reason: '핵심 변경' }, { path: 'src/nope.ts', reason: '없는 파일' }, { path: 'src/api/client.test.ts', reason: '그 테스트' }], summaries: [{ hunk: 'src/api/client.ts#0', text: '재시도 횟수를 설정값으로 바꿔요' }, { hunk: 'src/nope.ts#0', text: 'x' }] }
+    : user.startsWith('Explicit code explanation request.')
+    ? { cues: [{ form: 'label', target: 'L5', text: '수량을 0 이상으로 제한해요. 음수 수량 때문에 소계가 줄어들지 않아요.', durationMs: 4000, until: 'time', arrive: '', kind: '', basis: '', reason: '' }] }
     : user.includes('hunk lines:')
     ? // PR mode: one risk remark quoting the hunk, one quoting a line it does not have.
       { cues: [{ form: 'label', target: 'L2', text: '에러 · catch가 에러를 삼켜요', durationMs: 4000, until: 'time', arrive: '', kind: 'risk', basis: '} catch { return null }', reason: '실패가 null로 바뀌는지 보세요' }, { form: 'label', target: 'L3', text: '보안 · 지어낸 근거', durationMs: 4000, until: 'time', arrive: '', kind: 'risk', basis: 'eval(userInput) // not in the hunk', reason: 'x' }] }
@@ -79,7 +81,7 @@ async function answer(n, user) {
 }
 
 async function explain(user) {
-  const answer = '5xx 응답도 fetch에서는 성공으로 끝나서 재시도 조건에 걸리지 않아요.'
+  const answer = user.includes('Math.max') ? 'Math.max가 없으면 음수 수량이 장바구니 소계에서 차감돼요.' : '5xx 응답도 fetch에서는 성공으로 끝나서 재시도 조건에 걸리지 않아요.'
   const steps = [
     { kind: 'claim', text: '답 안에 claim은 쓰면 안 돼요.' },
     { kind: 'code', path: 'src/api/client.ts', ref: 'head', line: 8, note: 'ok가 아닌 응답을 여기서 그대로 돌려줘요.', snippet: 'return res' },

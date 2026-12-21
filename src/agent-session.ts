@@ -19,13 +19,14 @@ import { type PrWarm, validateWarm } from './pr-prompt'
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
-import type { DirectorStatus, PrWhere, SkillsWhere } from './protocol'
-import { parseReview, type Review, textTag } from './format'
+import type { DirectorStatus, PrWhere, SelectionTrace, SkillsWhere } from './protocol'
+import { isLineNo, isTreePath, parseReview, type Review, textTag } from './format'
 import { AGENT_WAIT_S } from './explain'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, t } from './i18n'
-import { execProgram, onEnd, outside, spawnCli } from './git'
+import { execProgram, isSafeRef, onEnd, outside, spawnCli } from './git'
+import { nearbyDecisions } from './ledger-io'
 import { reduce } from './decisions'
 import { GhError, ghExec, prOfHead } from './github'
 import { isPrBranch, repoOfRemote, samePr } from './gh-model'
@@ -667,12 +668,17 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   })
 
   orca.panels.handle('director.plan', async (input, { panel }) => {
-    const { screen, key, prefetch, turn, cost } = unpack(input, panel.id, 'director.plan')
+    const { screen, key, prefetch, turn, cost, selectionId, context } = unpack(input, panel.id, 'director.plan')
     const s = sessions.get(panel.id)
     if (!s) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
     if (s.turn?.[0] !== turn?.[0] || s.turn?.[1] !== turn?.[1]) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'superseded' }
     s.used = Date.now()
-    const r = await s.director.plan(screen, key, prefetch === true, costTo(orca, cost, s.source))
+    let streamed = ''
+    const r = await s.director.plan(screen, key, prefetch === true, costTo(orca, cost, s.source), selectionId ? { context: typeof context === 'string' ? context.slice(0, 4000) : undefined, onText(text) {
+      if (streamed === text || sessions.get(panel.id) !== s) return
+      streamed = text
+      orca.panels.post('cursor.selectionAnswer', { id: selectionId, text }, { panel: panel.id })
+    } } : undefined)
     if (r.dropped.length) orca.log(`director cues dropped (${key}): ${r.dropped.join('; ')}`)
     if (r.reason && r.source === 'fallback' && r.reason !== 'superseded') orca.log(`director fallback (${key}): ${r.reason}`)
     if (s.trace) {
@@ -682,6 +688,55 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     if (r.source === 'fallback' && s.director.unavailable) s.status = { ...s.status, available: false, reason: s.director.unavailable }
     const { raw: _raw, ...out } = r
     return s.director.unavailable ? { ...out, reason: s.director.unavailable } : out
+  })
+
+  const selectionHistory = new Map<string, Promise<Omit<SelectionTrace, 'decisions'>>>()
+  orca.panels.handle('cursor.selectionTrace', async ({ path, side, line, endLine, ref, base }, { panel }): Promise<SelectionTrace> => {
+    const empty: SelectionTrace = { commits: [], notes: [], decisions: [] }
+    if (!isTreePath(path) || !isLineNo(line) || !isLineNo(endLine) || endLine < line || !['old', 'new'].includes(side)) return empty
+    const { path: cwd } = await deps.tabWs(panel.id)
+    const git = (...args: string[]) => new Promise<string>((resolve) =>
+      execProgram('git', ['-C', cwd, ...args], { timeout: 2000, maxBuffer: 4 * 1024 * 1024 }, (error, out) => resolve(error ? '' : out.trimEnd())))
+    const end = Math.min(endLine, line + 99)
+    const decisions = nearbyDecisions(cwd, path, line, end).catch(() => [])
+    if (!isSafeRef(ref) || (base !== undefined && !isSafeRef(base))) return { ...empty, decisions: await decisions }
+    const sha = (base ? await git('merge-base', base, ref) : await git('rev-parse', '--verify', `${ref}^{commit}`)).trim()
+    if (!/^[a-f0-9]{40,64}$/.test(sha)) return { ...empty, decisions: await decisions }
+    const key = JSON.stringify([cwd, sha, path, line, end])
+    let history = selectionHistory.get(key)
+    if (!history) {
+      history = (async () => {
+        const [blame, blob, remote] = await Promise.all([
+          git('blame', '--no-textconv', '--porcelain', '-L', `${line},${end}`, sha, '--', path),
+          git('cat-file', 'blob', `${sha}:${path}`),
+          git('remote', 'get-url', 'origin')
+        ])
+        const notes = blob.split('\n').slice(Math.max(0, line - 5), end + 4).flatMap((text, i) =>
+          (text.trim() && /\.(?:md|mdx|rst|adoc)$/i.test(path)) || /^\s*(?:\/\/|\/\*|\*\s|#\s|--\s|<!--)/.test(text) ? [{ line: Math.max(1, line - 4) + i, text: text.trim().slice(0, 300) }] : []).slice(0, 8)
+        const hashes = [...new Set([...blame.matchAll(/^([a-f0-9]{40,64}) \d+ \d+(?: \d+)?$/gm)].map((m) => m[1]!))].slice(0, 8)
+        const repo = repoOfRemote(remote)
+        const gh = ghExec(cwd, 2200)
+        const commits = (await Promise.all(hashes.map(async (hash) => {
+          const [meta, pulls] = await Promise.all([
+            git('show', '-s', '--format=%an%x00%as%x00%s', hash),
+            repo && /^[\w.-]+\/[\w.-]+$/.test(repo) ? gh(['api', '--hostname', 'github.com', '--method', 'GET', `repos/${repo}/commits/${hash}/pulls`, '--jq', '[.[] | select(.merged_at != null) | {number,title,url:.html_url}]']).catch(() => undefined) : undefined
+          ])
+          const [author, date, subject = ''] = meta.split('\0')
+          if (!author || !date) return []
+          let pull: SelectionTrace['commits'][number]['pull']
+          try {
+            const p = JSON.parse(pulls?.stdout ?? '[]')?.[0]
+            if (Number.isSafeInteger(p?.number) && typeof p.title === 'string' && typeof p.url === 'string' && p.url.toLowerCase() === `https://github.com/${repo}/pull/${p.number}`) pull = { number: p.number, title: p.title.slice(0, 300), url: p.url }
+          } catch { /* GitHub history is optional. */ }
+          return [{ sha: hash, author: author.slice(0, 120), date, subject: subject.slice(0, 300), ...(pull ? { pull } : {}) }]
+        }))).flat()
+        return { commits, notes }
+      })()
+      selectionHistory.set(key, history)
+      if (selectionHistory.size > 64) selectionHistory.delete(selectionHistory.keys().next().value!)
+    }
+    const [found, recorded] = await Promise.all([history, decisions])
+    return { ...found, decisions: recorded }
   })
 
   orca.panels.handle('cursor.debug', ({ reason }) => {

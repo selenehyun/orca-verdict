@@ -3,7 +3,7 @@
 import type { AnchorRef } from '../../src/cursor/cue'
 import type { UserKind } from '../../src/cursor/engine'
 import type { CursorEvent } from '../../src/cursor/screen'
-import { Settle, type Selected } from '../../src/cursor/interact'
+import { selKey, Settle, type Selected } from '../../src/cursor/interact'
 import { modKey } from '../../src/cursor/geometry'
 import { PrClock, type HunkInView } from '../../src/cursor/pr-signals'
 import { fileLine, type Anchors, type CodeView } from './anchors'
@@ -214,6 +214,12 @@ export class Signals {
     this.changed({ how: this.clicks >= 2 && !/\s/.test(text) ? 'double' : 'drag', text, where: card ? 'card' : 'step', ...(card ? { findingId: card.id.replace(/^card-/, '') } : {}) })
   }
 
+  dismissSelection() {
+    clearTimeout(this.settleTimer)
+    this.seen = null
+    this.settle.change(null, now())
+  }
+
   /** The end of the current selection on screen, for the ask offer beside it. */
   selectionEnd() {
     return this.seen ? (this.endAt?.() ?? null) : null
@@ -233,7 +239,7 @@ export class Signals {
     const was = this.seen
     this.seen = sel
     this.settle.change(sel, now())
-    if (was && (!sel || sel.text !== was.text)) this.host.selectionCleared(!sel)
+    if (was && (!sel || selKey(sel) !== selKey(was))) this.host.selectionCleared(!sel)
     this.arm()
   }
 

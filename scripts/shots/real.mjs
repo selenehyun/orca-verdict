@@ -61,6 +61,24 @@ async function realDirector() {
     }
   }
 }
+// Selection proof: the seeded review is shown in Chrome, but trace and optional model requests
+// go through the real worker handlers, scoped to a local verdict-sandbox checkout.
+const sandbox = process.env.SELECTION_SANDBOX
+const selectionRequests = new Map()
+if (sandbox) {
+  const remote = execFileSync('git', ['-C', sandbox, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim()
+  if (!/^(?:git@github\.com:|https:\/\/github\.com\/)selenehyun\/verdict-sandbox(?:\.git)?$/.test(remote)) throw new Error('Selection shots require the verdict-sandbox checkout')
+  bundle('src/agent-session.ts')
+  const { directorRequests } = await import(join(OUT, 'rd', 'agent-session.mjs'))
+  const storage = new Map()
+  directorRequests({
+    panels: { handle: (name, fn) => selectionRequests.set(name, fn), post: (name, data) => selectionEvents?.(name, data) },
+    settings: { get: async (key) => key.endsWith('CliPath') ? process.env.SHOT_CLAUDE : undefined },
+    storage: { get: async (key) => storage.get(key), set: async (key, value) => { storage.set(key, value); if (key.startsWith('cost:')) selectionEvents?.('storage', { key, value }) } },
+    log: (message) => console.log('WORKER', message)
+  }, { tabWs: async () => ({ path: sandbox, name: 'verdict-sandbox' }) })
+}
+let selectionEvents
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
 // (.git, .env, src) stays unserved, and the Host check refuses DNS-rebound pages that resolve to 127.0.0.1.
 const SERVED = [...['scripts/shots', 'vendor', 'examples'].map((d) => join(root, d) + sep), OUT + sep]
@@ -75,6 +93,28 @@ const server = createServer(async (req, res) => {
     const name = req.url.slice('/director/'.length)
     const out = await Promise.resolve().then(() => real[name](JSON.parse(input))).catch((e) => ({ error: String(e) }))
     return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out))
+  }
+  const selectionName = req.url?.slice('/selection/'.length)
+  const trace = selectionName === 'cursor.selectionTrace'
+  const models = process.env.SELECTION_LIVE && ['director.open', 'director.plan', 'explain.warm', 'explain.ask'].includes(selectionName)
+  if (sandbox && req.method === 'POST' && req.url.startsWith('/selection/') && (trace || models)) {
+    if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
+    let input = ''
+    for await (const c of req) {
+      input += c
+      if (input.length > 64_000) return res.writeHead(413).end()
+    }
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' })
+    if (models) selectionEvents = (name, data) => res.write(JSON.stringify({ name, data }) + '\n')
+    try {
+      const output = await selectionRequests.get(selectionName)(JSON.parse(input), { panel: { id: 'shot' } })
+      res.end(JSON.stringify({ output }) + '\n')
+    } catch (e) {
+      res.end(JSON.stringify({ error: String(e) }) + '\n')
+    } finally {
+      if (models) selectionEvents = undefined
+    }
+    return
   }
   let body, path
   try {
@@ -161,7 +201,7 @@ if (process.argv[5] === 'readme') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{ const D = Date, at = D.parse('2026-12-18T09:00:00Z'); globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now()) } }; D.now = Date.now = () => at + Math.floor(performance.now())
     addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important }' }))) }` })
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
 if (process.env.DEBUG) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(join(OUT, 'rt-debug.png'), Buffer.from(s.data, 'base64')); console.log(logs.join('\n')); process.exit(0) }
 const results = {}
@@ -473,6 +513,54 @@ if (process.argv[5] === 'gh') {
         console.log('PLUS shift', JSON.stringify(await box())); await shot('plus-shift') } }
     await key('Escape', 'Escape'); await sleep(500)
     console.log('PLUS esc', JSON.stringify(await box()))
+  }
+  if (scene === 'selection') {
+    const line = 'item.price * Math.max'
+    await scrollTo('.editor.modified .view-line', 'Math.max')
+    await sleep(450)
+    const a = await at(line, 'Math')
+    const b = await at(line, 'max', true)
+    if (!a || !b) throw new Error('No cart line visible')
+    await drag(a, b)
+    const started = await ev('performance.now()')
+    const until = async (predicate, ms) => {
+      const start = Date.now()
+      while (Date.now() - start < ms) {
+        if (await ev(predicate)) return
+        await sleep(18)
+      }
+      throw new Error('Timed out: ' + predicate + '\n' + JSON.stringify(await ev("[document.querySelector('.ac-selection')?.outerHTML,window.__log.slice(-5)]")) + '\n' + logs.slice(-15).join('\n'))
+    }
+    await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=true]')", 320)
+    console.log('SELECTION loading in', Math.round(await ev('performance.now()') - started), 'ms after release')
+    await shot('selection-reading')
+    await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
+    if (process.env.DIRECTOR === 'timeout') {
+      await until("document.querySelector('.ac-selection [role=status]').innerText === '설명을 가져오지 못했어요.' && [...document.querySelectorAll('.ac-selection button:not([hidden])')].some(b => b.innerText === '다시 시도')", 1000)
+      await shot('selection-timeout')
+      await press('.ac-selection button', '다시 시도')
+      await until("document.querySelector('.ac-selection [role=status]').innerText.startsWith('수량을 0 이상으로')", 3000)
+    }
+    await press('.ac-selection summary')
+    await until("document.querySelector('.ac-selection details').innerText.includes('Ignore negative quantities') && document.querySelector('.ac-selection details').innerText.includes('Quantities below zero count as zero')", 9000)
+    console.log('SELECTION history', await ev("document.querySelector('.ac-selection').innerText"))
+    await shot('selection-history')
+    if (process.env.SELECTION_LIVE && !(await ev("window.__log.some(e => e.name === 'cursor.selectionAnswer')"))) throw new Error('The real director did not stream an answer')
+    await key('Escape', 'Escape')
+    if (!(await ev("document.querySelector('.ac-selection').hidden"))) throw new Error('Esc did not close the selection card')
+    await drag(a, b)
+    await until("!!document.querySelector('.ac-selection:not([hidden])')", 320)
+    await press('.ac-selection button', '선택한 코드로 질문')
+    await until("!!document.querySelector('.ask-more textarea')", 2000)
+    await until("document.querySelector('.ask-more').innerText.includes('Math.max')", 2000)
+    await type('이 줄에서 Math.max가 없으면 어떻게 되나요?')
+    await shot('selection-question')
+    if (process.env.SELECTION_LIVE) {
+      await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+      await until("window.__log.some(e => e.name === 'explain.live' && (e.data.answer || e.data.step))", 30_000)
+      await until("!document.querySelector('[data-anchor=\"bar.cost\"] button').innerText.includes('$0.000')", 2000)
+      await shot('selection-answer')
+    }
   }
   // Select-to-ask (gh ask [focus]): select code with the mouse, press the selection's button: the one inline box
   // opens under the last selected line, focused, with the range header; ? does the same from the keyboard.

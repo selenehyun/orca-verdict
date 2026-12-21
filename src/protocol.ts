@@ -26,6 +26,12 @@ export type PrWhere = { owner: string; repo: string; headRef?: string; number?: 
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
 export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
 
+export type SelectionTrace = {
+  commits: { sha: string; author: string; date: string; subject: string; pull?: { number: number; title: string; url: string } }[]
+  decisions: { title: string; state: 'accepted' | 'dismissed'; line: number; date: string; reason?: import('./format').DismissReason; text?: string }[]
+  notes: { line: number; text: string }[]
+}
+
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
 
@@ -53,8 +59,12 @@ declare module 'orca' {
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
     'director.open': { input: { brief: ReviewBrief; /** The tab's frame and the cursor's generation in it: an older one is refused. */ turn?: [string, number]; /** The review's ledger key: what the call costs is booked there. */ cost?: string }; output: DirectorStatus }
     /** A cue plan for the screen within the turn deadline; `fallback` (no cues) when there is none. */
+    'cursor.selectionTrace': {
+      input: { path: string; side: 'old' | 'new'; line: number; endLine: number; ref: string; base?: string }
+      output: SelectionTrace
+    }
     'director.plan': {
-      input: { screen: ScreenState; key: string; prefetch?: boolean; turn?: [string, number]; cost?: string }
+      input: { screen: ScreenState; key: string; prefetch?: boolean; selectionId?: string; context?: string; turn?: [string, number]; cost?: string }
       output: { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string }
     }
     /** Starts this editor's explainer process early (the person opened the "이해 안 됨" question). */
@@ -152,6 +162,7 @@ declare module 'orca' {
     'review.reloadDisk': Record<string, never>
     /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
      *  passed the format and no-repeat checks. */
+    'cursor.selectionAnswer': { id: string; text: string }
     'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }
     /** How an investigation ended: a verdict with evidence, or why there is none. */
     'explain.done': { requestId: string; result: InvestigateResult }

@@ -9,12 +9,14 @@ let text = await (await fetch('./' + file)).text()
 // =norepo: no repo either, so nothing can read them.
 if (q.get('nohunks')) text = JSON.stringify({ ...JSON.parse(text), files: JSON.parse(text).files.map(({ hunks, ...f }) => f), ...(q.get('nohunks') === 'norepo' ? { repo: undefined } : {}) })
 let diffReads = 0
+let selectionTimedOut = false
 // ?persist=1: storage outlives a reload, as orca.storage outlives an editor tab Orca tore down (scene tabswitch).
 const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
 // ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
 if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경의 정확성 버그를 찾아요' }, { name: 'simplify', description: '재사용·단순화 관점의 정리 제안' }] } }
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
 const disposable = { dispose() {} }
+const stored = []
 const SKILLS = [
     { name: 'code-review', description: '변경의 정확성 버그를 찾아요' },
     { name: 'security-review', description: '보안 취약점을 검토해요' },
@@ -26,7 +28,7 @@ window.__log = []
 const handlers = {
   // PR mode: a fixture warm-up (start order and one summary for the recorded sandbox PR).
   'director.open': async ({ brief }) => ((window.__opens = (window.__opens ?? 0) + 1), q.get('director') === 'off' ? { available: false, model: '', effort: '', reason: 'harness' } : { available: true, model: 'stub', effort: 'low', trace: 'on', ...(brief.pr ? { prWarm: { start: [{ path: 'src/cart.ts', reason: '핵심 변경, 스레드 2' }, { path: 'src/checkout.ts', reason: 'cart 호출부 (새 파일)' }, { path: 'src/text.ts', reason: '금액 표시 형식' }], summaries: { 'src/cart.ts#0': '할인 코드에 하한과 VIP를 더해요' } } } : {}) }),
-  'director.plan': async ({ screen }) => {
+  'director.plan': async ({ screen, selectionId }) => {
     window.__log.push({ plan: screen.event.kind, at: performance.now(), sel: screen.event.sel, near: screen.event.near, shown: screen.event.shown })
     const e = screen.event
     // A canned refinement, delayed like the measured Haiku median, only to show where it lands.
@@ -36,6 +38,11 @@ const handlers = {
     if (sel.where !== 'code') return { cues: [], dropped: [], source: 'director', ms: 1300 }
     const lines = { kind: 'lines', path: sel.path, side: sel.side, line: sel.line, endLine: sel.endLine }
     // ?pr=1: a PR-mode risk remark with its detail (Tab), as validatePlan would pass it.
+    if (selectionId && q.get('director') === 'timeout' && !selectionTimedOut) {
+      selectionTimedOut = true
+      return { cues: [], dropped: [], source: 'fallback', reason: 'timeout', ms: 1300 }
+    }
+    if (selectionId) return { cues: [{ form: 'label', text: '수량을 0 이상으로 제한해요. 음수 수량으로 장바구니 소계가 줄지 않도록 한 거예요.' }], dropped: [], source: 'director', ms: 1300 }
     if (q.get('pr')) return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: '⚠ 경계값 · TEN 할인이 0 아래로 못 내려가게 바뀜', durationMs: 6000, priority: 40, kind: 'risk', hunk: `${sel.path}#0`, detail: { basis: "+  if (code === 'TEN') return Math.max(0, total - 10)", reason: 'VIP 분기(total * 0.8)에는 같은 clamp가 없어요. 이 PR에 그 경로를 다루는 테스트 변경도 없어요.' } }], dropped: [], source: 'director', ms: 1300 }
     return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: q.get('say') ?? '이 값이 지적 8의 근거예요', durationMs: 4000, priority: 40 }], dropped: [], source: 'director', ms: 1300 }
   },
@@ -73,6 +80,29 @@ const handlers = {
 }
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
+if (q.get('selection')) {
+  const names = ['cursor.selectionTrace', ...(q.get('selection') === 'live' ? ['director.open', 'director.plan', 'explain.warm', 'explain.ask'] : [])]
+  for (const name of names) handlers[name] = async (input) => {
+    const response = await fetch(`/selection/${name}`, { method: 'POST', body: JSON.stringify(input) })
+    let pending = ''
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      pending += chunk
+      const lines = pending.split('\n')
+      pending = lines.pop()
+      for (const line of lines) {
+        const item = JSON.parse(line)
+        if (item.error) throw new Error(item.error)
+        if (!item.name) return item.output
+        window.__log.push(item)
+        if (item.name === 'storage') {
+          mem[item.data.key] = item.data.value
+          for (const handle of stored) handle({ key: item.data.key })
+        }
+        for (const handle of window.__pon?.[item.name] ?? []) handle(item.data)
+      }
+    }
+  }
+}
 window.__handlers = handlers
 if (q.get('gh')) {
   const { head } = await import('./gh-stub.js?' + Date.now())
@@ -93,7 +123,7 @@ globalThis.orca = {
   on: () => disposable,
   // ?wrap=on: Orca's editor typography with word wrap on (the owner's setting), through the real host call.
   host: { has: (n) => n === 'editor.readTypography' && q.get('wrap') === 'on', call: async () => ({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: 'on' }) },
-  storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), onDidChange: () => disposable },
+  storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: { get: async (k) => settings[k], set: async (k, v) => void (settings[k] = v), onDidChange: () => disposable },
   plugin: { request: async (name, input) => (handlers[name] ? handlers[name](input) : null), on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable) },
   document: {

@@ -142,6 +142,28 @@ async function reviewCopies(root: string): Promise<Review[]> {
   })
   return (await Promise.all(read)).flat()
 }
+/** Nearby decisions as recorded on disk. This reader never syncs or migrates ledgers. */
+export async function nearbyDecisions(root: string, path: string, line: number, end: number) {
+  const dir = reviewsDirOf(root)
+  const files = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  const nearby = (f: { file: string; line: number; endLine?: number }) => f.file === path && (f.endLine ?? f.line) >= line - 5 && f.line <= end + 5
+  const [copies, ledgers] = await Promise.all([
+    reviewCopies(root),
+    Promise.all(files.filter((f) => f.isFile() && f.name.startsWith(LEDGER_PREFIX) && f.name.endsWith('.decisions.json')).map((f) => ledgerFile(join(dir, f.name)).catch(() => undefined)))
+  ])
+  const fromReviews = copies.flatMap((r) => r.findings.filter(nearby).flatMap((f) => {
+    const d = f.decision
+    return d ? [{ id: entryId(r, f), title: f.title, state: d.state, line: f.line, date: d.at, ...(d.reason ? { reason: d.reason } : {}), ...(d.text || d.choice ? { text: d.text || d.choice! } : {}) }] : []
+  }))
+  const fromLedgers = ledgers.flatMap((l) => (l?.entries ?? []).filter(nearby).map((e) => ({
+    id: e.id, title: e.title, state: e.state === 'chosen' ? 'accepted' as const : 'dismissed' as const, line: e.line, date: e.at,
+    ...(e.reason ? { reason: e.reason } : {}), ...(e.text || e.choice ? { text: e.text || e.choice! } : {})
+  })))
+  const records = [...fromReviews, ...fromLedgers].sort((a, b) => time(b.date) - time(a.date))
+  return [...new Map(records.slice().reverse().map((d) => [d.id, d])).values()].reverse().slice(0, 8)
+    .map(({ id: _id, title, text, ...rest }) => ({ ...rest, title: title.slice(0, 300), ...(text ? { text: text.slice(0, 500) } : {}) }))
+}
+
 /** Brings the branch's ledger up to date with what reviews hold (`entries`, `settled`) by addEntries' rule, and writes it when that
  *  changes it. Only the changes go to the write, made on the ledger as it is on disk then: entries another writer added since the
  *  first read stay, and one it dropped stays dropped. */
