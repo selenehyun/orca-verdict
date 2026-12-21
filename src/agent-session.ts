@@ -138,7 +138,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const ws = await place(panel, github, at.ws)
     const r = parseReview(at.text)
     if (!r.ok) throw new Error(coded('handoff.unreadable'))
-    const { id } = r.review.id ? r.review : await updateReview(at.file, (now) => (sameReview(r.review, now) ? now : coded('handoff.otherReview')), at.ws.path)
+    const { id } = r.review.id ? r.review : await deps.sessionWrite(at.file, (now) => (sameReview(r.review, now) ? now : coded('handoff.otherReview')), at.ws.path)
     return { ws, file: at.file, text: at.text, workspace: at.ws.path !== ws.path ? at.ws.path : undefined, read: { ...r.review, id } }
   }
   // The agent waits for an answer in its terminal (typing there would answer its prompt): the person is taken there.

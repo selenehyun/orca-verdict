@@ -233,7 +233,7 @@ export const onBranch = (r: Pick<Review, 'repo' | 'github'>) => !!r.repo || !r.g
 /** A review without a pinned head or named branch is recorded at hand-off instead. */
 export const ledgerHead = (r: Pick<Review, 'repo' | 'status'>) => r.status === 'open' || r.repo?.head === 'HEAD' ? undefined : r.repo?.head
 
-/** A detached ref belongs to a branch for an explicit write only when it identifies one local tip. */
+/** A detached ref can use a unique local tip, else a unique containing branch. */
 export async function handoffLedgerBranch(root: string, head?: string): Promise<string | undefined> {
   if (!head || head === 'HEAD') return ledgerBranch(root)
   if (!isSafeRef(head)) return
@@ -241,8 +241,12 @@ export async function handoffLedgerBranch(root: string, head?: string): Promise<
   if (branch) return branch
   const commit = (await git(root, ['rev-parse', '--verify', `${head}^{commit}`]).catch(() => '')).trim()
   if (!/^[a-f0-9]{40,64}$/.test(commit)) return
-  const branches = (await git(root, ['for-each-ref', '--format=%(refname:strip=2)', `--points-at=${commit}`, 'refs/heads']).catch(() => '')).trim().split('\n').filter(Boolean)
-  if (branches.length === 1) return branches[0]
+  const branches = async (which: '--points-at' | '--contains') => (await git(root, ['for-each-ref', '--format=%(refname:strip=2)', `${which}=${commit}`, 'refs/heads']).catch(() => '')).trim().split('\n').filter(Boolean)
+  const tips = await branches('--points-at')
+  if (tips.length === 1) return tips[0]
+  if (tips.length) return
+  const containing = await branches('--contains')
+  if (containing.length === 1) return containing[0]
 }
 
 export async function scansLedgerHead(root: string, head: string, branch: string, tip: string): Promise<boolean | undefined> {
@@ -251,9 +255,9 @@ export async function scansLedgerHead(root: string, head: string, branch: string
 
 /** Adds a submitted review's dismissals and choices to its branch's ledger, and drops its entries for findings
  *  the person since accepted or undecided (settledOf). */
-export async function recordDecisions(root: string, review: Review, target?: string): Promise<{ branch: string; added: number }> {
-  const branch = target ?? await ledgerBranch(root, { head: review.repo?.head })
-  if (!onBranch(review)) return { branch, added: 0 }
+export async function recordDecisions(root: string, review: Review, target?: string): Promise<{ branch: string | undefined; added: number }> {
+  const branch = target ?? await handoffLedgerBranch(root, review.repo?.head)
+  if (!branch || !onBranch(review)) return { branch, added: 0 }
   return { branch, added: (await fold(root, branch, entriesOf(review, pinned(review)), settledOf(review), [review])).added }
 }
 
@@ -285,7 +289,8 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
       const r = { ...parsed.review, id: parsed.review.id ?? name.slice(0, -REVIEW_EXT.length) }
       const h = ledgerHead(r)
       // undefined: git could not say (not kept, so the next sync asks again).
-      const mine = !h ? false : await scansLedgerHead(root, h, branch, tip)
+      let mine = !h ? false : await scansLedgerHead(root, h, branch, tip)
+      if (mine === false && h) mine = await handoffLedgerBranch(root, h) === branch
       if (mine === undefined) continue
       say = mine ? { entries: entriesOf(r, pinned(r)), settled: settledOf(r), ...(r.ledgerFrom ? { alias: { id: r.id, ledgerFrom: r.ledgerFrom } } : {}) } : { entries: [], settled: [] }
     }

@@ -12,7 +12,7 @@ import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, textTag, type Review } from './format'
 import { deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, typeInto, WORKER_GEN, writeSubmitted } from './handoff'
 import { nameOf, sameReview } from './merge'
-import { recordDecisions, syncedLedger } from './ledger-io'
+import { readLedger, recordDecisions, syncedLedger } from './ledger-io'
 import { makeRepo, strict, tagsOf, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
@@ -540,7 +540,12 @@ test('a submitted dismissal for a tagged branch tip reaches its ledger when laun
     results: { 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'agent.launch': () => { throw new Error('cannot launch this agent') } }
   })
   await assert.rejects(handOff(await orcaOn(host), ws, file, { ...opts, of: sent, record: (r, branch) => recordDecisions(root, r, branch) }), /handoff\.unknown/)
-  assert.deepEqual((await syncedLedger(root, 'feature')).entries.map((e) => [e.id, e.state]), [['r1/caps', 'dismissed']])
+  assert.deepEqual((await readLedger(root, 'feature')).entries.map((e) => [e.id, e.state]), [['r1/caps', 'dismissed']])
+  await git('checkout', 'main')
+  await callTool('review_get_decisions', { path: file }, { cwd: root })
+  assert.deepEqual((await readLedger(root, 'main')).entries, [])
+  await writeFile(file, serializeReview({ ...sent, findings: sent.findings.map((f) => ({ ...f, decision: undefined, undoneAt: later })) }))
+  assert.deepEqual((await syncedLedger(root, 'feature')).entries, [])
 })
 
 test('a question from the card: its request is written, the prompt names it, and review_answer with it marks it answered', async () => {
@@ -1262,6 +1267,11 @@ test('a first write without a workspace carries the prior decision for a legacy 
   const draft = reduce(submitted, { type: 'accept', ids: ['caps'], at: later }).review
   await writeFile(legacy, serializeReview(draft))
   assert.deepEqual((await updateReview(legacy, (r) => r)).ledgerFrom?.marks.caps, ['2026-12-17T11:00:00Z', '2026-12-17T10:00:00Z'])
+  const examples = join(root, 'app', 'examples')
+  await mkdir(examples, { recursive: true })
+  const loose = join(examples, `legacy review${REVIEW_EXT}`)
+  await writeFile(loose, serializeReview(draft))
+  assert.deepEqual((await updateReview(loose, (r) => r)).ledgerFrom?.marks.caps, ['2026-12-17T11:00:00Z'])
   const undone = { ...submitted, findings: submitted.findings.map((f) => ({ ...f, decision: undefined, undoneAt: later })) }
   await writeFile(legacy, serializeReview(undone))
   await updateReview(legacy, (r) => r)

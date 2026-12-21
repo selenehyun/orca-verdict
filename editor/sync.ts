@@ -140,7 +140,8 @@ export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text
       : undefined
     return { ...f, thread, explain }
   })
-  if (!clean && sorted({ ...outside, findings }) !== sorted(base)) return
+  const { id, ledgerFrom } = base
+  if (!clean && sorted({ ...outside, ...(!id && outside.id ? { id, ledgerFrom } : {}), findings }) !== sorted(base)) return
   const disk = decodeText(text)
   const previousRefusal = refused
   const from = beforeRefusal(base)
