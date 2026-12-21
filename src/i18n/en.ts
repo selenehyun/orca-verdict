@@ -389,6 +389,7 @@ export const en = {
   'cue.ref': 'Mentioned: {place}',
   'select.explanation': 'Selection explanation',
   'select.reading': 'Reading…',
+  'select.explainAgain': 'Explain again',
   'select.retry': 'Retry',
   'select.trace': 'Code history',
   'select.noHistory': 'No history found',

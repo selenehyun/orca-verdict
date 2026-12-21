@@ -386,6 +386,7 @@ var en = {
   "cue.ref": "Mentioned: {place}",
   "select.explanation": "Selection explanation",
   "select.reading": "Reading\u2026",
+  "select.explainAgain": "Explain again",
   "select.retry": "Retry",
   "select.trace": "Code history",
   "select.noHistory": "No history found",
@@ -1092,6 +1093,7 @@ var es = {
   "cue.ref": "Mencionado: {place}",
   "select.explanation": "Explicaci\xF3n de la selecci\xF3n",
   "select.reading": "Leyendo\u2026",
+  "select.explainAgain": "Otra explicaci\xF3n",
   "select.retry": "Reintentar",
   "select.trace": "\xBFPor qu\xE9 est\xE1 aqu\xED?",
   "select.noHistory": "No se encontr\xF3 historial",
@@ -1797,6 +1799,7 @@ var fr = {
   "cue.ref": "Mentionn\xE9 : {place}",
   "select.explanation": "Explication de la s\xE9lection",
   "select.reading": "Lecture\u2026",
+  "select.explainAgain": "R\xE9expliquer",
   "select.retry": "R\xE9essayer",
   "select.trace": "Pourquoi ce code est-il ici ?",
   "select.noHistory": "Aucun historique trouv\xE9",
@@ -2502,6 +2505,7 @@ var ja = {
   "cue.ref": "\u8A00\u53CA\u7B87\u6240: {place}",
   "select.explanation": "\u9078\u629E\u7BC4\u56F2\u306E\u8AAC\u660E",
   "select.reading": "\u8AAD\u307F\u53D6\u308A\u4E2D\u2026",
+  "select.explainAgain": "\u3082\u3046\u4E00\u5EA6\u8AAC\u660E",
   "select.retry": "\u518D\u8A66\u884C",
   "select.trace": "\u306A\u305C\u3053\u3053\u306B\u3042\u308B\uFF1F",
   "select.noHistory": "\u5C65\u6B74\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3067\u3057\u305F",
@@ -3207,6 +3211,7 @@ var ko = {
   "cue.ref": "\uC5B8\uAE09\uD55C \uACF3: {place}",
   "select.explanation": "\uC120\uD0DD\uD55C \uCF54\uB4DC \uC124\uBA85",
   "select.reading": "\uC77D\uB294 \uC911\u2026",
+  "select.explainAgain": "\uB2E4\uC2DC \uC124\uBA85\uBC1B\uAE30",
   "select.retry": "\uB2E4\uC2DC \uC2DC\uB3C4",
   "select.trace": "\uC774 \uCF54\uB4DC\uC758 \uC774\uB825",
   "select.noHistory": "\uBCC0\uACBD \uC774\uB825\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694.",
@@ -3912,6 +3917,7 @@ var pt = {
   "cue.ref": "Mencionado: {place}",
   "select.explanation": "Explica\xE7\xE3o da sele\xE7\xE3o",
   "select.reading": "Lendo\u2026",
+  "select.explainAgain": "Explicar de novo",
   "select.retry": "Tentar novamente",
   "select.trace": "Por que est\xE1 aqui?",
   "select.noHistory": "Nenhum hist\xF3rico encontrado",
@@ -4617,6 +4623,7 @@ var zh = {
   "cue.ref": "\u63D0\u5230\u7684\u4F4D\u7F6E\uFF1A{place}",
   "select.explanation": "\u9009\u533A\u8BF4\u660E",
   "select.reading": "\u8BFB\u53D6\u4E2D\u2026",
+  "select.explainAgain": "\u91CD\u65B0\u89E3\u91CA",
   "select.retry": "\u91CD\u8BD5",
   "select.trace": "\u4E3A\u4EC0\u4E48\u5728\u8FD9\u91CC\uFF1F",
   "select.noHistory": "\u672A\u627E\u5230\u5386\u53F2\u8BB0\u5F55",
@@ -5172,6 +5179,8 @@ var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
 var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed", "emptied"];
 var VERDICTS = ["confirmed", "refuted", "unknown"];
 var readHead = (r) => r?.headSha ?? r?.readAt;
+var selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code }) => JSON.stringify([path, side, line, endLine, col, endCol, head, code]);
+var uniqueSelectionMarks = (entries) => [...new Map(entries.map((entry) => [selectionMarkKey(entry), entry])).values()];
 var SENDS = 10;
 var FORMAT_VERSION = 4;
 var DISMISS_REASONS = ["false-positive", "intended", "out-of-scope"];
@@ -5538,7 +5547,7 @@ function parseReview(text2) {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: [...selectionExplanations.values()] } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...sends.length ? { sends } : {}, ...rid ? { id: rid } : {}, ...ledgerFrom ? { ledgerFrom } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...sends.length ? { sends } : {}, ...rid ? { id: rid } : {}, ...ledgerFrom ? { ledgerFrom } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
     ...repaired.length ? { repaired } : {}
   };
 }

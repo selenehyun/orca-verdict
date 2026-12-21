@@ -15,7 +15,7 @@ import { asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, t
 import { findingState, progress } from '../../src/decisions'
 import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
-import { isTreePath, levelOf } from '../../src/format'
+import { isTreePath, levelOf, selectionMarkKey } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { Finding, GithubSource, Review, ReviewFile, SelectionExplanation } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
@@ -405,10 +405,19 @@ export function mountCursor(host: CursorHost): CursorApi {
     const shape = { x, y, w, h, r1: !above && !right ? 0 : 12, r2: !above && right ? 0 : 12, r3: above && right ? 0 : 12, r4: above && !right ? 0 : 12, fill: 1, op: 1 }
     answerRenderer.selection(shape, dot, { x: tx, y: ty, w: 0, h: 0 }, answerRenderer === fork && renderer.visible ? renderer.box() : undefined)
   }
+  function selectionMark(sel: Selected, r: Review) {
+    const { path, side, line, endLine = line, col, endCol } = sel
+    if (sel.where !== 'code' || !isTreePath(path) || !side || !line || !endLine || !col || !endCol || (line === endLine && endCol <= col)) return
+    const range = { path, side, line, endLine, col, endCol }
+    const code = rangeCode(r.files.find((f) => f.path === path), range)
+    if (code) return { ...range, head: selectionHead(r), code }
+  }
   function showSelection(e: Extract<CursorEvent, { kind: 'select' }>, saved?: SelectionExplanation, fallback?: HTMLElement) {
     const { sel } = e
     const r = host.review()
     const f = r?.files.find((f) => f.path === sel.path)
+    const mark = !saved && r && selectionMark(sel, r)
+    if (mark) saved = r?.selectionExplanations?.find((x) => selectionMarkKey(x) === selectionMarkKey(mark))
     const old = sel.side === 'old'
     const head = headNow()
     const busy = renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk())
@@ -418,7 +427,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     stale.hidden = !saved || !r || !selectionChanged(r, saved)
     stale.textContent = t('selectionMarks.changed')
     question.textContent = t('select.ask')
-    retry.textContent = t('select.retry')
+    retry.textContent = t(saved ? 'select.explainAgain' : 'select.retry')
     summary.textContent = t('select.trace')
     details.open = false
     details.hidden = !sel.path || !sel.side || !sel.line
@@ -426,7 +435,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (saved) {
       meaning.textContent = saved.text
       meaning.setAttribute('aria-busy', 'false')
-      retry.hidden = true
+      retry.hidden = !stale.hidden
       placeSelection()
     } else void explainSelection(a)
     if (!sel.path || !sel.side || !sel.line) return
@@ -506,18 +515,16 @@ export function mountCursor(host: CursorHost): CursorApi {
     meaning.setAttribute('aria-busy', 'false')
     placeSelection()
     saveSelection(a, meaning.textContent ?? '')
+    if (a.saved) retry.hidden = false
   }
   function saveSelection(a: SelectionAnswer, text: string) {
     const { source, event: { sel } } = a
-    const { path, side, line, endLine = line, col, endCol } = sel
+    const mark = source && selectionMark(sel, source)
     const explained = text.trim()
-    if (!source || !explained || sel.where !== 'code' || !isTreePath(path) || !side || !line || !endLine || !col || !endCol) return
-    const range = { path, side, line, endLine, col, endCol }
-    const code = rangeCode(source.files.find((f) => f.path === path), range)
-    if (!code || (line === endLine && endCol <= col)) return
+    if (!source || !mark || !explained) return
     const short = explained.replace(/\s+/g, ' ')
     const summary = short.length > 140 ? short.slice(0, 139) + '…' : short
-    host.saveExplanation({ ...range, id: a.id, head: a.head, code, summary, text: explained }, source)
+    host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained }, source)
   }
   function clearSelection() {
     closeSelectionAnswer()

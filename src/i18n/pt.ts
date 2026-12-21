@@ -379,6 +379,7 @@ export const pt: Catalog = {
   'cue.ref': 'Mencionado: {place}',
   'select.explanation': 'Explicação da seleção',
   'select.reading': 'Lendo…',
+  'select.explainAgain': 'Explicar de novo',
   'select.retry': 'Tentar novamente',
   'select.trace': 'Por que está aqui?',
   'select.noHistory': 'Nenhum histórico encontrado',

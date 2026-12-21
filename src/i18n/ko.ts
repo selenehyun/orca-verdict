@@ -379,6 +379,7 @@ export const ko: Catalog = {
   'cue.ref': '언급한 곳: {place}',
   'select.explanation': '선택한 코드 설명',
   'select.reading': '읽는 중…',
+  'select.explainAgain': '다시 설명받기',
   'select.retry': '다시 시도',
   'select.trace': '이 코드의 이력',
   'select.noHistory': '변경 이력을 찾지 못했어요.',

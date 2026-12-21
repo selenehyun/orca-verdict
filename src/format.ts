@@ -180,6 +180,12 @@ export type SelectionExplanation = {
   text: string
 }
 
+export const selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code }: Omit<SelectionExplanation, 'id' | 'summary' | 'text'>) =>
+  JSON.stringify([path, side, line, endLine, col, endCol, head, code])
+
+export const uniqueSelectionMarks = (entries: SelectionExplanation[]) =>
+  [...new Map(entries.map((entry) => [selectionMarkKey(entry), entry])).values()]
+
 export const SENDS = 10
 export type Review = {
   version: 4
@@ -637,7 +643,7 @@ export function parseReview(text: string): ParseResult {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: [...selectionExplanations.values()] } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(sends.length ? { sends } : {}), ...(rid ? { id: rid } : {}), ...(ledgerFrom ? { ledgerFrom } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(sends.length ? { sends } : {}), ...(rid ? { id: rid } : {}), ...(ledgerFrom ? { ledgerFrom } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }

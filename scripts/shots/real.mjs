@@ -1457,7 +1457,7 @@ if (process.argv[5] === 'gh') {
     console.log('PASS: selection corners meet all five selection edges with no notch')
     process.exit(0)
   }
-  if (scene === 'selection' || scene === 'selection-marks') {
+  if (scene === 'selection' || scene === 'selection-marks' || scene === 'selection-mark-group') {
     const line = 'item.price * Math.max'
     await scrollTo('.editor.modified .view-line', 'Math.max')
     await sleep(450)
@@ -1469,6 +1469,16 @@ if (process.argv[5] === 'gh') {
       await key('h', 'KeyH')
       await sleep(1000)
     }
+    if (scene === 'selection-mark-group') await ev(`(() => {
+      const original = window.__handlers['director.plan']
+      window.__handlers['director.plan'] = async (input) => {
+        if (!input.selectionId) return original(input)
+        const code = input.screen.event.sel.text
+        const call = (window.__markCalls = (window.__markCalls ?? 0) + 1)
+        await new Promise(resolve => setTimeout(resolve, 700))
+        return { cues: [{ form: 'label', text: 'Explanation ' + call + ': ' + code }], dropped: [], source: 'director', ms: 700 }
+      }
+    })()`)
     if (scene === 'selection-marks') await ev(`(() => {
       const original = window.__handlers['director.plan']
       window.__handlers['director.plan'] = (input) => {
@@ -1503,6 +1513,55 @@ if (process.argv[5] === 'gh') {
     await sleep(140)
     await shot('selection-reading')
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
+    if (scene === 'selection-mark-group') {
+      const card = '.ac-selection:not([hidden]) [aria-busy=false]'
+      const entries = () => ev('JSON.parse(window.__ackBuffer()).selectionExplanations ?? []')
+      const select = async (start, end) => {
+        await key('Escape', 'Escape')
+        await drag(await at(line, start), await at(line, end, true))
+        await until(`document.querySelector('${card}')?.textContent.includes(${JSON.stringify(end)})`, 4500)
+      }
+      const test = process.env.MARK_TEST ?? 'both'
+      if (test !== 'row') {
+        const original = (await entries())[0]
+        await select('Math', 'max')
+        if ((await entries()).length !== 1 || await ev('window.__markCalls') !== 1) throw new Error('The same code range must reopen one saved mark without a model call')
+        await press('.ac-selection button', '다시 설명받기')
+        await until(`document.querySelector('${card}')?.textContent === 'Explanation 2: Math.max'`, 4500)
+        const saved = await entries()
+        if (saved.length !== 1 || saved[0].id !== original?.id || saved[0].text !== 'Explanation 2: Math.max') throw new Error('Explaining again must replace the same saved mark')
+        console.log('PASS selection-mark-reuse')
+      }
+      if (test !== 'reuse') {
+        await select('qty', 'qty')
+        await key('Escape', 'Escape')
+        const dots = '.selection-mark-gutter .selection-mark-dot'
+        const count = '.selection-mark-count[data-line="5"]'
+        const marks = await entries()
+        if (marks.length !== 2 || marks.some(x => x.line !== 5) || await ev(`document.querySelectorAll('${dots}').length`) !== 1 ||
+          await ev(`document.querySelector('${count}')?.textContent`) !== '2') throw new Error('Two different ranges on line 5 must share one gutter marker anchored there')
+        const buttonCenter = await rectOf(count)
+        const codeCenter = await at(line, 'Math')
+        if (!buttonCenter || !codeCenter || Math.abs(buttonCenter[1] - codeCenter[1]) > 2) throw new Error('The count button must align with line 5')
+        await press(count)
+        const choices = '.selection-mark-picker:popover-open .selection-mark-choice'
+        const choicesText = await ev(`[...document.querySelectorAll('${choices} code')].map(x => x.textContent)`)
+        if (choicesText?.join('|') !== 'Math.max|qty') throw new Error('The line picker must offer both selected ranges: ' + JSON.stringify(choicesText))
+        await press(choices + ':first-child')
+        await until(`document.querySelector('${card}')?.textContent.includes('Math.max')`, 3000)
+        await key('Escape', 'Escape')
+        await press(count)
+        await press(choices + ':nth-child(2)')
+        await until(`document.querySelector('${card}')?.textContent.includes('qty')`, 3000)
+        await key('Escape', 'Escape')
+        await key('m', 'KeyM')
+        await until(`[0, 1].map(i => [...document.querySelectorAll('.selection-mark-' + i)].map(x => x.textContent).join('')).join('|') === 'Math.max|qty'`, 3000)
+        await press(count)
+        await shot('selection-mark-group')
+        console.log('PASS selection-mark-same-line')
+      }
+      process.exit(0)
+    }
     if (scene === 'selection-marks') {
       const dot = '.selection-mark-gutter .selection-mark-dot[data-line="5"]'
       const ink = '.selection-mark-ink'

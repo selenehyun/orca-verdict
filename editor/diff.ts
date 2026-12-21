@@ -607,7 +607,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   for (const { editor, widget } of s.marks ?? []) editor.removeGlyphMarginWidget(widget)
   s.marks = []
   if (ghFile && explanationMarks !== 'off') {
-    const groups = new Map<string, { old: boolean; line: number; buttons: HTMLButtonElement[] }>()
+    const groups = new Map<string, { old: boolean; line: number; marks: SelectionExplanation[] }>()
     for (const [i, x] of (r.selectionExplanations ?? []).filter((x) => x.path === path).entries()) {
       const changed = selectionChanged(r, x) ? ' changed' : ''
       const rows = markRows(sides, ghFile, s.split, x)
@@ -616,8 +616,8 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
       if (first) {
         const line = first[1]
         const key = `${old}:${line}`
-        const group = groups.get(key) ?? { old, line, buttons: [] }
-        group.buttons.push(markButton(r, x))
+        const group = groups.get(key) ?? { old, line, marks: [] }
+        group.marks.push(x)
         groups.set(key, group)
       }
       if (explanationMarks === 'highlight') {
@@ -632,9 +632,9 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
         }
       }
     }
-    for (const [key, { old, line, buttons }] of groups) {
+    for (const [key, { old, line, marks }] of groups) {
       const editor = old ? s.editor!.getOriginalEditor() : s.editor!.getModifiedEditor()
-      const node = h('div', { class: 'selection-mark-gutter' }, ...buttons)
+      const node = h('div', { class: 'selection-mark-gutter' }, marks.length === 1 ? markButton(r, marks[0]!) : markPicker(r, marks))
       const widget = {
         getId: () => `selection-mark-${key}`,
         getDomNode: () => node,
@@ -668,6 +668,34 @@ function markButton(r: Review, x: SelectionExplanation, fallback = false) {
   }, () => cursor?.reopenExplanation(x, b))
   b.addEventListener('mousedown', (e) => e.stopPropagation())
   return b
+}
+function markPicker(r: Review, marks: SelectionExplanation[]) {
+  const title = `${t('select.explanation')} (${marks.length})`
+  const picker = h('div', { class: 'selection-mark-picker', popover: 'auto', role: 'dialog', 'aria-label': title })
+  const opener = button(String(marks.length), {
+    class: 'selection-mark-dot selection-mark-count', title, 'aria-label': title, 'aria-haspopup': 'dialog',
+    'aria-expanded': 'false', 'data-line': String(marks[0]!.line)
+  }, () => {
+    if (picker.matches(':popover-open')) return picker.hidePopover()
+    const at = opener.getBoundingClientRect()
+    picker.showPopover()
+    picker.style.left = `${Math.max(8, Math.min(at.right + 4, innerWidth - picker.offsetWidth - 8))}px`
+    picker.style.top = `${Math.max(8, Math.min(at.top, innerHeight - picker.offsetHeight - 8))}px`
+    picker.querySelector('button')?.focus()
+  })
+  picker.addEventListener('toggle', () => opener.setAttribute('aria-expanded', String(picker.matches(':popover-open'))))
+  for (const x of marks) {
+    const text = markTitle(r, x)
+    picker.append(button([h('span', {}, text), h('code', {}, x.code)], {
+      class: 'selection-mark-choice', title: text, 'data-line': String(x.line)
+    }, () => {
+      picker.hidePopover()
+      cursor?.reopenExplanation(x, opener)
+    }))
+  }
+  const wrap = h('div', { class: 'selection-mark-group' }, opener, picker)
+  opener.addEventListener('mousedown', (e) => e.stopPropagation())
+  return wrap
 }
 function inlineMark(target: Element, path: string) {
   const token = [...target.classList].find((cls) => /^selection-mark-\d+$/.test(cls))

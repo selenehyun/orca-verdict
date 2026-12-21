@@ -31,7 +31,7 @@ export const SETTLE_MS = 250
 /** A click on a word may be the first half of a double-click (macOS' default interval is ~500 ms):
  *  it waits this long, so one double-click yields one answer, not a click's and then a double's. */
 export const DOUBLE_MS = 450
-export const selKey = (s: Selected) => `${s.where}|${s.path ?? ''}|${s.side ?? ''}|${s.line ?? ''}-${s.endLine ?? ''}${s.col ? `:${s.col}` : ''}|${s.text}`
+export const selKey = (s: Selected) => `${s.where}|${s.path ?? ''}|${s.side ?? ''}|${s.line ?? ''}-${s.endLine ?? ''}${s.col ? `:${s.col}` : ''}:${s.endCol ?? ''}|${s.text}`
 
 /** The debounce: a selection counts once it has not changed for SETTLE_MS (a click: DOUBLE_MS) with the
  *  pointer up, and only when it differs from the last one that counted. Clearing it lets the same one
