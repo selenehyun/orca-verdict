@@ -173,7 +173,7 @@ export function closeWalk(understood = false) {
 /** The step on screen now, by the walkthrough's state (walkStop follows once its file is read). */
 export const stopNow = (): Stop | undefined => {
   const f = walk && review?.findings.find((x) => x.id === walk!.id)
-  const stops = f ? walkStops(f, walk!.track) : []
+  const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   return stops[Math.min(walk?.at ?? 0, stops.length - 1)]
 }
 export function walkStep(delta: number) {
@@ -573,6 +573,9 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   // Replacing the model text drops its decorations. Keep the clock on the host, including during a reload.
   if (place === walkPlace) {
     if (reread && trailLine !== undefined) paintMotion(trailLine)
+    if (left?.line !== stop.line || left?.endLine !== stop.endLine) {
+      cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept: true })
+    } else cursor?.refresh()
     return
   }
   walkPlace = place
@@ -580,6 +583,8 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   ed.updateOptions({ smoothScrolling: smooth })
   clearWalkMotion()
   ed.setScrollTop(ed.getScrollTop())
+  // The walkthrough shows the whole file, including lines collapsed in a saved view.
+  ed.setHiddenAreas([])
   ed.setPosition({ lineNumber: from, column: 1 })
   const swept = !!left && prev === model
   if (swept) {
@@ -610,6 +615,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
       if (smooth) {
         const offset = at < shownAt ? '-8px' : '8px'
         fileMotion = walkHost.animate([{ opacity: 0.65, translate: `${offset} 0` }, { opacity: 1, translate: '0 0' }], { duration: 170, easing: 'ease-out' })
+        void fileMotion.finished.then(() => cursor?.refresh(), () => {})
         rowMotion = row?.animate([{ boxShadow: 'inset 3px 0 var(--focus)' }, { boxShadow: 'inset 0 0 transparent' }], { duration: 450, easing: 'ease-out' })
       }
     }

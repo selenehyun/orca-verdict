@@ -1078,10 +1078,18 @@ new ResizeObserver(() => {
   })
 }).observe(document.body)
 
+/** The requested step can change before its file has been read into the walkthrough editor. */
+function walkAtShownStop() {
+  const stop = stopNow()
+  return stop && walkStop && stop.key === walkStop.key && stop.path === walkStop.path && stop.ref === walkStop.ref &&
+    stop.line === walkStop.line && stop.endLine === walkStop.endLine
+}
+
 /** What the cursor may point at in code: each file's diff sides, or the walkthrough's file. */
 function codeViews(): CodeView[] {
   const views: CodeView[] = []
-  if (walk && walkEditor && walkStop) {
+  if (walk) {
+    if (!walkEditor || !walkStop || !walkAtShownStop()) return views
     const lines = walkEditor.getModel()?.getLineCount() ?? 0
     const id = (n: number) => (n <= lines ? n : undefined) // a file that could not be read shows a message instead of its lines
     views.push({ path: walkStop.path, side: walkStop.ref === 'base' ? 'old' : 'new', editor: walkEditor, toModel: id, fromModel: id })
@@ -1140,9 +1148,10 @@ cursor = mountCursor({
   review: () => review,
   cost: () => costKey,
   current,
+  walking: () => !!walk,
   walk: () => {
     const f = walk && review?.findings.find((x) => x.id === walk!.id)
-    return f && walkStop ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop } : undefined
+    return f && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop } : undefined
   },
   blocked: () => mode.kind === 'finish',
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.

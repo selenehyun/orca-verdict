@@ -224,6 +224,8 @@ export class Anchors {
       this.watched.add(cv.editor)
       cv.editor.onDidScrollChange(() => this.schedule())
       cv.editor.onDidLayoutChange(() => this.schedule())
+      cv.editor.onDidChangeViewZones(() => this.schedule())
+      cv.editor.onDidChangeHiddenAreas(() => this.schedule())
     }
   }
 }

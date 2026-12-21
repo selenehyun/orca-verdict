@@ -33,6 +33,7 @@ export type CursorHost = AnchorHost & {
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
   current(): Finding | undefined
+  walking(): boolean
   walk(): { finding: Finding; at: number; total: number; stop: Stop } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
   blocked(): boolean
@@ -524,13 +525,16 @@ export function mountCursor(host: CursorHost): CursorApi {
     return step ? step[1] : undefined
   }
 
-  /** The idle dot's home: the open card's top-left margin (or the walkthrough's note). */
+  /** The idle dot's home: the open card's margin or the current walkthrough line. */
   function home(): Rect | null {
-    for (const id of ['card', 'walk.note', 'walk.claim'] as const) {
-      const r = anchors.rect({ kind: 'element', id })
-      if (r && !anchors.offscreen({ kind: 'element', id })) return r
+    if (host.walking()) {
+      const step = host.walk()?.stop
+      if (!step) return null
+      const r = anchors.rect({ kind: 'lines', path: step.path, side: step.ref === 'base' ? 'old' : 'new', line: step.line, endLine: step.line })
+      return r && !edgeOf(r, anchors.view()) ? r : null
     }
-    return null
+    const r = anchors.rect({ kind: 'element', id: 'card' })
+    return r && !edgeOf(r, anchors.view()) ? r : null
   }
 
   function draw() {
@@ -588,10 +592,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   const offscreenLines = (c: Planned) => {
-    if (c.target.kind !== 'lines' || c.form === 'idle' || c.form === 'scroll-hint') return false
+    if (c.source === 'walk' || c.target.kind !== 'lines' || c.form === 'idle' || c.form === 'scroll-hint') return false
     const r = anchors.rect(c.target)
-    // The tutorial's and walkthrough's own lines are laid out a frame late: they wait, not guide.
-    return r ? !!edgeOf(r, anchors.view()) : c.source !== 'tutorial' && c.source !== 'walk'
+    // A tutorial target with no layout yet waits for the editor.
+    return r ? !!edgeOf(r, anchors.view()) : c.source !== 'tutorial'
   }
 
   type Words = { text: string; aside?: string }
@@ -605,7 +609,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       return { form: 'scroll-hint', rect: anchors.view(), edge }
     }
     const rect = anchors.rect(cue.target)
-    return rect ? { form: cue.form === 'label' && !fresh(cue) ? 'pointer' : cue.form, rect } : null
+    return rect && (cue.source !== 'walk' || !edgeOf(rect, anchors.view())) ? { form: cue.form === 'label' && !fresh(cue) ? 'pointer' : cue.form, rect } : null
   }
 
   /** A guide on screen (src/cursor/geometry.ts); its target is asked to be built once, and what stands
@@ -834,6 +838,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         break
       case 'walk-step':
         // The walkthrough's editor is built after the render that refreshed the cursor: hook it now.
+        anchors.refresh()
         signals.watch(host.codeViews())
         engine.cancel('walk')
         engine.changeScreen()

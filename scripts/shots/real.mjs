@@ -338,6 +338,78 @@ if (process.argv[5] === 'decision-autosave') {
 ${logs.join(' ')}`)
   process.exit(0)
 }
+// Use the external-Monaco build above: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample unified walk-anchor
+if (process.argv[5] === 'walk-anchor') {
+  const fs = await import('node:fs')
+  const shot = async (name) => fs.writeFileSync(join(OUT, 'walk-anchor-' + name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await ev(`(async () => {
+    const { editor, Range } = await import('/vendor/monaco/monaco.js')
+    window.walkEd = () => editor.getEditors().find(e => e.getDomNode().closest('.walk-host'))
+    window.hideWalkLines = () => walkEd().setHiddenAreas([new Range(44, 1, 60, 1)])
+    const r = JSON.parse(window.__text)
+    const f = r.findings.find(f => f.id === 'post-not-idempotent')
+    const retry = r.files.find(x => x.path === 'src/api/retry.ts')
+    for (const file of [r.files.find(x => x.path === f.file), retry]) {
+      file.content.head += Array.from({length: 110}, (_, i) => 'export const delay' + i + ' = ' + i + '\\n').join('')
+    }
+    f.explain.steps = [
+      { id: 'claim', kind: 'claim', text: 'Trace the retry call.' },
+      ...[[f.file, 26], [retry.path, 8], [retry.path, 54], [f.file, 68]].map(([path, line], i) =>
+        ({ id: 'step-' + i, kind: 'code', ref: 'head', path, line, note: 'Follow the retry path.' }))
+    ]
+    window.__replace(JSON.stringify(r))
+    document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
+    document.activeElement.blur()
+  })()`)
+  await key('e', 'KeyE')
+  await sleep(2400)
+  await shot('claim')
+  const check = (line, file) => ev(`(() => {
+    const ed = walkEd()
+    const base = ed.getDomNode().getBoundingClientRect()
+    const pos = ed.getScrolledVisiblePosition({lineNumber: ${line}, column: 1})
+    const hit = ed.getTargetAtClientPoint(base.x + ed.getLayoutInfo().contentLeft + 12, base.y + pos.top + 3)?.position?.lineNumber
+    const cursor = document.querySelector('.ac')
+    const box = cursor.getBoundingClientRect()
+    return { file: ed.getModel().uri.path.endsWith('/' + ${JSON.stringify(file)}), hit, line: ${line}, y: Math.round(box.top - base.top - pos.top), opacity: +getComputedStyle(cursor).opacity }
+  })()`)
+  const positions = []
+  await key('ArrowRight', 'ArrowRight')
+  await ev(`setTimeout(() => walkEd().changeViewZones(a => a.addZone({afterLineNumber: 4, heightInPx: 110, domNode: document.createElement('div')})), 45)`)
+  await sleep(510)
+  positions.push(await check(26, 'client.ts'))
+  await shot('relayout')
+  await key('ArrowLeft', 'ArrowLeft')
+  for (let i = 0; i < 2; i++) await key('ArrowRight', 'ArrowRight')
+  await sleep(430)
+  positions.push(await check(8, 'retry.ts'))
+  await shot('rapid-cross-file')
+  await ev('hideWalkLines()')
+  await key('ArrowRight', 'ArrowRight')
+  await sleep(470)
+  positions.push(await check(54, 'retry.ts'))
+  await shot('collapsed')
+  await key('ArrowRight', 'ArrowRight')
+  await ev(`setTimeout(() => {
+    const r = JSON.parse(window.__text)
+    const f = r.findings.find(f => f.id === 'post-not-idempotent')
+    r.files.find(x => x.path === f.file).content.head += '// Reloaded\\n'
+    f.explain.steps.at(-1).note = 'Reloaded on the last step.'
+    window.__handlers['review.reload'] = async () => ({text: JSON.stringify(r)})
+    window.__pon['review.reloadDisk'].forEach(f => f({}))
+  }, 35)`)
+  await sleep(430)
+  positions.push(await check(68, 'client.ts'))
+  const reloaded = await ev(`document.querySelector('.walk-note')?.textContent.includes('Reloaded on the last step')`)
+  await shot('reload')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1100, height: 830, deviceScaleFactor: 1, mobile: false })
+  await ev('walkEd().setScrollTop(walkEd().getScrollTop() - 32)')
+  await sleep(8500)
+  positions.push(await check(68, 'client.ts'))
+  await shot('settled')
+  console.log(JSON.stringify({ positions, reloaded }))
+  process.exit(logs.some(l => l.startsWith('EXC')) || !reloaded || positions.some(p => !p?.file || p.hit !== p.line || !p.opacity || p.y < -22 || p.y > 28) ? 1 : 0)
+}
 if (process.argv[5] === 'answer-recovery') {
   await ev(`(() => {
     const r = JSON.parse(window.__text)
