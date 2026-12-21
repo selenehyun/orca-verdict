@@ -99,20 +99,19 @@ export function failNote(p: Pending, key: string, retry: () => void): HTMLElemen
 
 // ---- Markdown, built from text nodes only (src/gh-model.ts): no raw HTML; links open outside, https only ----
 type Jump = (path: string, line: number, pathHint?: string) => void
-function refNodes(text: string, jump?: Jump, code = false, refs?: ReturnType<typeof diagramRefs>): (Node | string)[] {
+function refNodes(text: string, jump: Jump | undefined, refs: ReturnType<typeof diagramRefs>): (Node | string)[] {
   if (!jump) return [text]
   const nodes: (Node | string)[] = []
   let at = 0
-  const citations: ReturnType<typeof diagramRefs> = refs ?? answerRefs(text, code)
-  for (const ref of citations) {
+  for (const ref of refs) {
     nodes.push(text.slice(at, ref.at), btn(ref.text, { class: 'link answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
     at = ref.at + ref.text.length
   }
   return [...nodes, text.slice(at)]
 }
-function inlineNodes(parts: Inline[], jump?: Jump): (Node | string)[] {
+function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>): (Node | string)[] {
   return parts.flatMap((p): (Node | string)[] => {
-    const contents = refNodes(p.text, p.t === 'link' ? undefined : jump, p.t === 'code')
+    const contents = jump && p.t !== 'link' ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
     if (p.t === 'text') return contents
     if (p.t === 'code') return [h('code', {}, ...contents)]
     if (p.t === 'b') return [h('strong', {}, ...contents)]
@@ -126,18 +125,18 @@ function inlineNodes(parts: Inline[], jump?: Jump): (Node | string)[] {
     return [a]
   })
 }
-export function markdown(src: string, jump?: Jump, diagrams = false): HTMLElement {
+export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>): HTMLElement {
   const box = h('div', { class: 'md' })
   for (const b of parseMarkdown(src)) {
-    if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) box.append(renderDiagram(b.text, jump))
-    else if (b.kind === 'code') box.append(h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...refNodes(b.text, jump))))
-    else if (b.kind === 'list') box.append(h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it, jump)))))
-    else box.append(h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline, jump)))
+    if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) box.append(renderDiagram(b.text, jump, paths))
+    else if (b.kind === 'code') box.append(h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))))
+    else if (b.kind === 'list') box.append(h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it, jump, paths)))))
+    else box.append(h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline, jump, paths)))
   }
   return box
 }
 export function answerMarkdown(src: string, steps: Step[] = [], source: Review | null | undefined = r(), origin?: CitationOrigin) {
-  return markdown(src, source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined, true)
+  return markdown(src, source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined, true, source ? new Set(source.files.map((file) => file.path)) : undefined)
 }
 
 let nextId = 0
@@ -147,8 +146,8 @@ orca.on('theme', () => {
   for (const figure of document.querySelectorAll<HTMLElement>('.answer-diagram')) redrawDiagrams.get(figure)?.()
 })
 
-function renderDiagram(source: string, jump?: Jump) {
-  const code = h('pre', {}, h('code', {}, ...refNodes(source, jump, false, mermaidSourceRefs(source))))
+function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>) {
+  const code = h('pre', {}, h('code', {}, ...(jump ? refNodes(source, jump, mermaidSourceRefs(source, paths)) : [source])))
   const image = h('div', { class: 'diagram-image', hidden: true })
   const toggle = h('button', { type: 'button', class: 'btn sm', hidden: true }, t('diagram.source'))
   const box = h('figure', { class: 'answer-diagram' }, image, code, toggle)
@@ -194,7 +193,7 @@ function renderDiagram(source: string, jump?: Jump) {
       }
       for (const label of graphic.querySelectorAll('.node text, text.nodeLabel, text.messageText, text.actor, .label text')) {
         const rows = [...label.querySelectorAll('tspan.text-outer-tspan')]
-        const cited = (rows.length ? rows : [label]).map((row) => ({ row, refs: diagramRefs(row.textContent ?? '') }))
+        const cited = (rows.length ? rows : [label]).map((row) => ({ row, refs: diagramRefs(row.textContent ?? '', paths) }))
         const refs = cited.flatMap((entry) => entry.refs)
         if (refs.length === 1) link(label, refs[0])
         else if (refs.length > 1) for (const { row, refs } of cited) {

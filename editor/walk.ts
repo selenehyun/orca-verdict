@@ -2,7 +2,7 @@
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
 import { hopOrigin, hopStopKey, readHead } from '../src/format'
-import { answerOf, answersOf, type Check, type CitationPlace, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
+import { answerOf, answersOf, type Check, type CitationPlace, citationRef, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
 import { diffSource } from '../src/gh-model'
@@ -51,17 +51,18 @@ function sourceKey(ref: CodeRef, path: string, source?: Review): string {
   if (!contentIds.has(content)) contentIds.set(content, ++contentCount)
   return `embedded ${contentIds.get(content)} ${ref}`
 }
-function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Review, attachedOnly = false): Promise<FileText> {
+function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Review): Promise<FileText> {
   const { text, where } = sourceOf(ref, path, source)
   if (text !== undefined) return Promise.resolve({ text })
-  if (!where || attachedOnly) {
+  const at = source ? citationRef(source, ref) : where?.ref
+  if (!where || !at) {
     const files = source?.files ?? []
     const matches = resolveSuffix && !files.some((file) => file.path === path) ? files.filter((file) => file.path.endsWith('/' + path)) : []
     const match = matches.length === 1 ? matches[0] : undefined
     const embedded = match?.content?.[ref]
     return Promise.resolve(match && embedded !== undefined ? { path: match.path, text: embedded } : { error: coded('error.noSource') })
   }
-  const key = JSON.stringify([where, resolveSuffix])
+  const key = JSON.stringify([{ ...where, ref: at }, resolveSuffix])
   let got = fileCache.get(key)
   if (!got) {
     const limit = new AbortController()
@@ -73,7 +74,7 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
         limit.abort()
       }, 30_000)
     })
-    got = Promise.race([whole('file.read', { ref: where.ref, path: where.path, ...(resolveSuffix ? { resolveSuffix } : {}), ...('github' in where && where.github ? { github: where.github } : {}) }, { signal: limit.signal }), deadline])
+    got = Promise.race([whole('file.read', { ref: at, path: where.path, ...(resolveSuffix ? { resolveSuffix } : {}), ...('github' in where && where.github ? { github: where.github } : {}) }, { signal: limit.signal }), deadline])
       .then((file) => file, (e: unknown) => (fileCache.delete(key), { error: why(e) }))
       .finally(() => clearTimeout(timer))
     fileCache.set(key, got)
@@ -91,13 +92,12 @@ function missingFile(found: FileText) {
   return key === 'git.noPath' || key === 'gh.err.notFound' || key === 'git.notFile' || key === 'error.noSource'
 }
 export async function readCitation({ path, ref, resolveSuffix, deletedFallback, preferred }: Pick<CitationPlace, 'path' | 'ref' | 'resolveSuffix' | 'deletedFallback' | 'preferred'>, source: Review): Promise<FileText> {
-  const attachedOnly = (at: CodeRef) => !!(at === 'head' && source.repo?.readAt && !source.repo.headSha)
   for (const exact of preferred ?? []) {
-    const found = await fileText(exact.ref, exact.path, false, source, attachedOnly(exact.ref))
+    const found = await fileText(exact.ref, exact.path, false, source)
     if (found.text !== undefined) return { ...found, ...exact, preferred: true }
     if (!missingFile(found)) return found
   }
-  const found = await fileText(ref, path, resolveSuffix, source, attachedOnly(ref))
+  const found = await fileText(ref, path, resolveSuffix, source)
   if (!deletedFallback || !missingFile(found)) return found
   const deleted = await fileText('base', deletedFallback, false, source)
   return deleted.text === undefined ? found : { ...deleted, path: deletedFallback, ref: 'base' }

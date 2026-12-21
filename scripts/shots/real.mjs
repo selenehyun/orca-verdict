@@ -1936,6 +1936,8 @@ if (process.argv[5] === 'finding-answers') {
     await key('Escape', 'Escape')
     const why = f.explain.requests.find(q => q.id === 'why')
     why.origin = { path: f.file, ref: 'base', line: 8 }
+    const mergeBase = 'a'.repeat(40)
+    file.repo.mergeBase = mergeBase
     f.thread.find(m => m.requestId === why.id).text = 'See `before.ts:4` and `caller.ts:6`.'
     await ev(`window.__handlers['file.read'] = async ({ path, ref }) => {
       (window.__baseAnswerReads ??= []).push({ path, ref })
@@ -1944,11 +1946,11 @@ if (process.argv[5] === 'finding-answers') {
     await replace()
     await ev(`document.querySelector('[data-question=why] .answer-ref').click()`)
     await sleep(700)
-    assert.ok(await ev(`window.__baseAnswerReads.some(x => x.path === 'before.ts' && x.ref === 'main...feature/api-retry')`), 'A finding answer citation follows the selected base side')
+    assert.ok(await ev(`window.__baseAnswerReads.some(x => x.path === 'before.ts' && x.ref === ${JSON.stringify(mergeBase)})`), 'A finding answer citation follows the pinned base side')
     await key('Escape', 'Escape')
     await ev(`[...document.querySelectorAll('[data-question=why] button')].find(b => b.textContent === '따라가기').click()`)
     await sleep(700)
-    assert.ok(await ev(`window.__baseAnswerReads.some(x => x.path === 'caller.ts' && x.ref === 'main...feature/api-retry')`), 'Inferred finding walkthrough hops keep the same base')
+    assert.ok(await ev(`window.__baseAnswerReads.some(x => x.path === 'caller.ts' && x.ref === ${JSON.stringify(mergeBase)})`), 'Inferred finding walkthrough hops keep the same base')
     await key('Escape', 'Escape')
     delete file.repo
     f.explain.answers[0].steps = []
@@ -2566,6 +2568,7 @@ if (process.argv[5] === 'gh') {
             for (const line of h.lines) if (line.newNo) line.newNo++
           }
         }
+        if (${test === 'unpinned'}) next.repo = { base: 'main', head: 'topic' }
         window.__replace(JSON.stringify(next))
       })()`)
       await sleep(500)
@@ -2585,19 +2588,21 @@ if (process.argv[5] === 'gh') {
     if (scene === 'line-answers') {
       const assert = (await import('node:assert/strict')).default
       const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
-      if (test === 'edited') {
+      if (test === 'edited' || test === 'unpinned') {
         assert.doesNotMatch(await ev('window.__asked.at(-1)'), /Use commit [a-f0-9]{40}/, 'A pre-edit commit does not identify uncommitted lines')
-        await ev(`window.__replies = { ${JSON.stringify(id)}: 'See src/cart.ts:10 and src/cart.ts:100.' }`)
+        await ev(`window.__replies = { ${JSON.stringify(id)}: 'See src/cart.ts:10 and outside.ts:100.' };
+          window.__handlers['file.read'] = async () => ((window.__floatingRead = true), { text: Array(100).fill('Unrelated new line').join('\\n') })`)
         await sleep(1600)
         await show('이 세 줄')
         await press('.gh-asked .answer-ref', 'src/cart.ts:10')
         assert.equal(await ev(`document.querySelector('.walk').hidden`), true, 'A shown uncommitted line opens in the attached diff')
         await show('이 세 줄')
-        await press('.gh-asked .answer-ref', 'src/cart.ts:100')
-        assert.ok(await ev(`!!document.querySelector('.walk:not([hidden]) .hintbar:not([hidden])')`), 'An unattached line does not open the pre-edit commit')
+        await press('.gh-asked .answer-ref', 'outside.ts:100')
+        assert.ok(await ev(`!!document.querySelector('.walk:not([hidden]) .hintbar:not([hidden])')`), 'An unattached line without a pinned revision shows a warning')
+        assert.equal(await ev('!!window.__floatingRead'), false, 'An unattached line never reads from a mutable branch')
         process.exit(0)
       }
-      const answer = '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
+      const answer = test === 'sequence' ? '시각은 12:30, 비율은 1:1.\n\n```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n B-->>A: src/cart.ts:10\n```' : '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
       assert.equal(await ev(`performance.getEntriesByType('resource').some(e => e.name.includes('/vendor/mermaid/'))`), false, 'Mermaid waits for an answer')
       await ev(`window.__handlers['file.read'] = async ({ path, ref, resolveSuffix }) => {
         (window.__reads ??= []).push({ path, ref, resolveSuffix })
@@ -2613,6 +2618,22 @@ if (process.argv[5] === 'gh') {
       for (let i = 0; i < 50 && !(await ev(`!!document.querySelector('.gh-asked .diagram-image svg')`)); i++) await sleep(100)
       await show('이 세 줄')
       await shot('line-answer-before-actions')
+      if (test === 'sequence') {
+        const location = () => ev(`document.querySelector('.walk-location')?.textContent`)
+        assert.equal(await ev(`document.querySelectorAll('.gh-asked p .answer-ref').length`), 0, 'A time and ratio in prose do not become links')
+        await press('.gh-asked .diagram-ref', 'src/my file.ts:4')
+        assert.match(await location(), /src\/my file\.ts:4/, 'The sequence picture opens the spaced path')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked .answer-diagram button', '소스 보기')
+        await press('.gh-asked .answer-diagram .answer-ref', 'src/my file.ts:4')
+        assert.match(await location(), /src\/my file\.ts:4/, 'The sequence source opens the same spaced path')
+        await key('Escape', 'Escape')
+        await show('이 세 줄')
+        await press('.gh-asked button', '따라가기')
+        assert.match(await location(), /src\/my file\.ts:4/, 'Follow starts on the same sequence citation')
+        process.exit(0)
+      }
       if (!test || test === 'diagram') {
         assert.equal(await ev(`document.querySelectorAll('.gh-asked .diagram-image svg').length`), 1, 'Mermaid renders SVG inline')
         assert.match(await ev(`document.querySelector('.gh-asked figcaption:not([hidden])')?.textContent ?? ''`), /표시할 수 없어요/, 'Invalid Mermaid shows its source and an error')

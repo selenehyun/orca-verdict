@@ -51,6 +51,18 @@ test('a commit recorded before uncommitted edits is not the head of the shown di
   assert.equal(citationRevision({ ...review, repo: { base: 'main', head: 'topic', readAt: 'a'.repeat(40) } }, 'head'), undefined)
 })
 
+test('branch names alone do not pin either side of a citation', () => {
+  const source = { ...review, repo: { base: 'main', head: 'topic' } }
+  assert.equal(citationRevision(source, 'head'), undefined)
+  assert.equal(citationRevision(source, 'base'), undefined)
+  assert.equal(citationRevision({ ...source, repo: { ...source.repo, headSha: 'a'.repeat(40) } }, 'base'), undefined)
+})
+
+test('times and ratios are not inferred as files in plain prose', () => {
+  assert.deepEqual(answerPlaces('At 12:30, the ratio is 1:1.', []), [])
+  assert.deepEqual(answerPlaces('Diff `12:30` against 1:1.', [{ path: '1' }]).map((s) => s.id), ['head:12:30', 'head:1:1'])
+})
+
 test('a base citation can use the selected renamed file’s previous path', () => {
   assert.deepEqual(citationPlace('src/old.ts', 10, [{ path: 'src/new.ts', previousPath: 'src/old.ts' }], [],
     { path: 'src/new.ts', ref: 'base', line: 9, endLine: 11 }), {
@@ -68,6 +80,11 @@ test('diagram citations keep spaces within the same path used in the walkthrough
 test('diagram labels with a shared suffix keep both full paths in order', () => {
   const text = '```mermaid\nflowchart LR\n A["src/my dir/file.ts:5"] --> B["src/other dir/file.ts:5"]\n```'
   assert.deepEqual(answerPlaces(text, []).map((step) => step.id), ['head:src/my dir/file.ts:5', 'head:src/other dir/file.ts:5'])
+})
+
+test('unquoted sequence messages provide complete paths to the walkthrough', () => {
+  const text = '```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n B-->>A: src/cart.ts:10\n```'
+  assert.deepEqual(answerPlaces(text, []).map((s) => s.id), ['head:src/my file.ts:4', 'head:src/cart.ts:10'])
 })
 
 test('a unique short citation of a deleted file tries the exact head path before the deleted base path', () => {
