@@ -108,7 +108,7 @@ declare module 'orca' {
      *  whether the review's diff is the PR's. */
     'gh.load': { input: { github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoad }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
-    'gh.checkChoice': { input: { key: string }; output: { ok: true } }
+    'gh.checkChoice': { input: { key: string; hold?: true; release?: number }; output: { ok: true; lease?: { id: number; until: number } } }
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
@@ -117,9 +117,9 @@ declare module 'orca' {
     'gh.mutate': { input: Seen & { key: string; id: string; again?: true; mutation: Mutation }; output: Applied }
     /** 새로고침: the PR's review built from GitHub at its current head; nothing written. `checkout` (a checkout review): its
      *  clone gets the head too, since the review then reads code there at that commit; refused when it cannot. */
-    'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; /** Read the commits in the tab's checkout. */ checkout?: true; /** The files something of the person's or the agent's is on: their lines are the last to be left out. */ keep?: string[] }; output: { review: Review } | Parts }
+    'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; /** Read the commits in the tab's checkout. */ checkout?: true; /** The files something of the person's or the agent's is on: their lines are the last to be left out. */ keep?: string[]; key?: string }; output: { review: Review; key?: string } | Parts }
     /** 새로고침: the diffs of single files between the two commits, where the PR's two diffs cannot tell a place; one that cannot be read is missing. */
-    'gh.lines': { input: { github: { owner: string; repo: string; number: number }; checkout?: true; asks: Record<string, Versions> }; output: { maps: Maps } | Parts }
+    'gh.lines': { input: { github: { owner: string; repo: string; number: number }; checkout?: true; asks: Record<string, Versions>; key?: string }; output: { maps: Maps; key?: string } | Parts }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
     'gh.openPr': { input: { url: string; /** The standalone form: in the focused workspace. Otherwise the tab's file's workspace. */ focused?: true; /** One of those the branch fits: kept as its pick. */ picked?: true; /** The workspace that supplied those choices. */ workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */

@@ -5897,7 +5897,7 @@ function* programs(name, path, more, tops) {
 }
 var unstartable = (e) => !!e && !!e.syscall?.startsWith("spawn") && !["EAGAIN", "EMFILE", "ENFILE", "ENOMEM", "E2BIG"].includes(String(e.code));
 var pathOr = (path) => path ?? (WIN ? "" : "/usr/bin:/bin");
-function execProgram(name, args, options, done, stdin) {
+function execProgram(name, args, options, done, stdin, beforeStart) {
   const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
   const tops = checkoutsOf(avoid);
   const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops);
@@ -5905,6 +5905,11 @@ function execProgram(name, args, options, done, stdin) {
   const start = (failed) => {
     const file = files.next().value;
     if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
+    try {
+      beforeStart?.();
+    } catch (e) {
+      return void done(e, "", "");
+    }
     let child;
     try {
       child = execFile(file, args, { ...options, env }, (e, out, err) => unstartable(e) ? start(failed ?? e) : done(e, out, err));

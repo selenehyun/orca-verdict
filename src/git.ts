@@ -112,7 +112,7 @@ export const pathOr = (path: string | undefined) => path ?? (WIN ? '' : '/usr/bi
  *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. Looked up on each call (a few stats),
  *  so a PATH folder that gains the program wins at once; one that cannot start (a script whose interpreter is gone, a binary
  *  for another machine) gives way to the next, as execvp does; none starts: why the first did not. A full path given (gh's Homebrew ones) passes the same rule. `stdin` goes to each. */
-export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3], stdin?: string) {
+export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3], stdin?: string, beforeStart?: () => void) {
   const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
   const tops = checkoutsOf(avoid)
   const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops)
@@ -120,6 +120,11 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
   const start = (failed?: Error): ReturnType<typeof execFile> | undefined => {
     const file = files.next().value
     if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
+    try {
+      beforeStart?.()
+    } catch (e) {
+      return void done(e as Error, '', '')
+    }
     let child: ReturnType<typeof execFile>
     try {
       child = execFile(file, args, { ...options, env }, (e, out, err) => (unstartable(e) ? start(failed ?? e) : done(e, out, err)))

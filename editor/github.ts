@@ -543,42 +543,51 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
   const same = () => here() && (!key || key === load?.key) && diffSource(r()!) === diffSource(review)
   // A failed read counts by the same test: one made for a diff no longer shown says nothing of this one.
   const late = (e: unknown) => (same() ? Promise.reject(e) : undefined)
-  const fresh = (await whole('gh.fresh', { ...of, keep: [...new Set([...usedPaths(review), ...boxPaths()])] }, LONG).catch(late))?.review
-  if (!fresh || !same()) return false
-  await checkChoice()
-  if (!same()) return false
+  const answer = await whole('gh.fresh', { ...of, key, keep: [...new Set([...usedPaths(review), ...boxPaths()])] }, LONG).catch(late)
+  if (!answer || !same() || answer.key !== key) return false
+  const fresh = answer.review
   const { asks } = carryReview(r()!, fresh, {}, held)
   // Unread, those places are marked unconfirmed instead.
-  const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
+  const lines = Object.keys(asks).length ? await whole('gh.lines', { ...of, key, asks }, LONG).catch((e: unknown) => {
+    if (codeOf(why(e)) === 'gh.err.changed') throw e
+    console.warn('places not read', e)
+    return { maps: {}, key }
+  }) : { maps: {}, key }
+  if (lines.key !== key) return false
   while (true) {
     // A write on its way was checked against the diff it was pressed on: the new one goes in once it is done.
     while (busy) await sending
     if (!same()) return false
     const now = r()!
     const boxes = boxPaths()
-    const { review: carried, changed, lost } = carryReview(now, fresh, maps, held)
+    const { review: carried, changed, lost } = carryReview(now, fresh, lines.maps, held)
     const next = fitted(carried, boxes)
     const fits = next && parseReview(serializeReview(next)).ok
     const nextDiff = fits && next ? diffSource(next) : ''
-    if (key) {
-      await checkChoice()
-      if (!here() || key !== load?.key) return false
-      // A note, decision or open box can change without changing the diff.
-      if (busy || r() !== now || JSON.stringify(boxes) !== JSON.stringify(boxPaths())) continue
+    const lease = key ? (await orca.plugin.request('gh.checkChoice', { key, hold: true })).lease : undefined
+    try {
+      if (key) {
+        if (!here() || key !== load?.key) return false
+        // A note, decision or open box can change without changing the diff.
+        if (busy || r() !== now || JSON.stringify(boxes) !== JSON.stringify(boxPaths())) continue
+        if (!lease || Date.now() >= lease.until) throw new Error(coded('gh.err.changed', { detail: 'the branch PR choice' }))
+      }
+      if (!next && !lost) throw new Error(coded('gh.refreshedBig'))
+      // A round whose finding lost its line opens separately, leaving this one readable.
+      if (lost || !next || !fits) {
+        const apart = await tab('gh.openPr', { url: fresh.github!.url }, LONG).catch(late)
+        return !!apart && (host.flash(t('gh.refreshedApart')), true)
+      }
+      freshened = nextDiff // before adopted runs: this swap is not another tab's
+      host.replace(next, changed) // the boxes follow it too (adopted)
+      snapshotHead = next.github!.headSha
+      sync(next)
+      const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
+      host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
+      return true
+    } finally {
+      if (key && lease) void orca.plugin.request('gh.checkChoice', { key, release: lease.id }).catch(() => undefined)
     }
-    if (!next && !lost) throw new Error(coded('gh.refreshedBig'))
-    // A round whose finding lost its line opens separately, leaving this one readable.
-    if (lost || !next || !fits) {
-      const apart = await tab('gh.openPr', { url: fresh.github!.url }, LONG).catch(late)
-      return !!apart && (host.flash(t('gh.refreshedApart')), true)
-    }
-    freshened = nextDiff // before adopted runs: this swap is not another tab's
-    host.replace(next, changed) // the boxes follow it too (adopted)
-    snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
-    sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
-    const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
-    host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
-    return true
   }
 }
 
@@ -796,6 +805,9 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation }) as HTMLTextAreaElement
   ta.value = on.drafts.get(key) ?? ''
+  let history: { text: string; sent: string }[] = []
+  let cursor = 0
+  let tracking: Desk['inflight']
   let edit: { start: number; end: number; type: string } | undefined
   ta.addEventListener('beforeinput', (e) => {
     edit = { start: ta.selectionStart, end: ta.selectionEnd, type: e.inputType }
@@ -811,7 +823,24 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
         else if (removed > 0 && /^delete(Content|Word|SoftLine|HardLine)Backward$/.test(type)) range = [start - removed, end]
         else if (removed > 0 && /^delete(Content|Word|SoftLine|HardLine)Forward$/.test(type)) range = [start, end + removed]
       }
-      on.inflight.sent = followSent(was, ta.value, on.inflight.sent, range)
+      if (tracking !== on.inflight) {
+        tracking = on.inflight
+        history = [{ text: was, sent: tracking.sent }]
+        cursor = 0
+      }
+      const type = edit?.type
+      const value = ta.value
+      const restored = type === 'historyUndo' && cursor > 0 ? history.map((step) => step.text).lastIndexOf(value, cursor - 1)
+        : type === 'historyRedo' ? history.findIndex((step, i) => i > cursor && step.text === value) : -1
+      if (restored >= 0) {
+        cursor = restored
+        tracking.sent = history[cursor]!.sent
+      } else {
+        tracking.sent = followSent(was, value, tracking.sent, range)
+        const step = { text: value, sent: tracking.sent }
+        if (type === 'historyUndo') history.splice(cursor, 0, step)
+        else history.splice(++cursor, history.length, step)
+      }
     }
     edit = undefined
     on.drafts.set(key, ta.value)

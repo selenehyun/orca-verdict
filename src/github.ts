@@ -12,7 +12,7 @@ import { bothSides, type Review, type ReviewFile } from './format'
 import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrChoice, type PrMeta, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
-export type Exec = (args: string[], stdin?: string) => Promise<ExecResult>
+export type Exec = (args: string[], stdin?: string, write?: boolean) => Promise<ExecResult>
 export type Http = { status: number; headers: Record<string, string>; body: string }
 
 export class GhError extends Error {
@@ -24,20 +24,21 @@ export class GhError extends Error {
 
 const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
-export function ghExec(cwd?: string, timeout = 60_000): Exec {
-  const once = (bin: string, args: string[], stdin?: string) =>
-    new Promise<ExecResult & { failed?: string }>((resolve) => {
+export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void): Exec {
+  const once = (bin: string, args: string[], stdin: string | undefined, write: boolean | undefined) =>
+    new Promise<ExecResult & { failed?: string }>((resolve, reject) => {
       execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+        if (error instanceof GhError) return reject(error)
         const code = (error as { code?: unknown } | null)?.code
         const failed = (error as { syscall?: string } | null)?.syscall?.startsWith('spawn') ? error!.message : undefined // gh is there and did not start
         resolve({ code: typeof code === 'number' ? code : error ? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(code === 'ENOENT' && !failed ? { missing: true } : {}), ...(failed ? { failed } : {}) })
-      }, stdin ?? '')
+      }, stdin ?? '', write ? beforeWrite : undefined)
     })
   // PATH first on every call (no cache): a gh put on PATH later wins over Homebrew's at once.
-  return async (args, stdin) => {
+  return async (args, stdin, write) => {
     let failed: string | undefined
     for (const bin of GH_PATHS) {
-      const r = await once(bin, args, stdin)
+      const r = await once(bin, args, stdin, write)
       if (!r.missing && !r.failed) return r
       failed ??= r.failed
     }
@@ -127,7 +128,7 @@ export class GitHub {
   async request(path: string, o: Opts = {}): Promise<Http> {
     for (let attempt = 0; ; attempt++) {
       const args = ['api', '--include', '-H', 'X-GitHub-Api-Version: 2022-11-28', ...(o.accept ? ['-H', `Accept: ${o.accept}`] : []), ...(o.method ? ['-X', o.method] : []), ...(o.body !== undefined ? ['--input', '-'] : []), path]
-      const res = await this.exec(args, o.body !== undefined ? JSON.stringify(o.body) : undefined)
+      const res = await this.exec(args, o.body !== undefined ? JSON.stringify(o.body) : undefined, o.write)
       if (res.missing) throw new GhError('noGh', 'gh')
       const http = parseIncluded(res.stdout)
       if (!http) {
@@ -453,7 +454,7 @@ export type Applied = { reconciled?: boolean; pendingId?: string }
 /** Runs one write from what the person saw, once GitHub reads the same (readNow, changedSince). On an unknown outcome it reads
  *  GitHub back once: done counts as done, not done says so (the draft stays with the person), and when even
  *  that read fails the outcome stays unknown. Never sends the write a second time. */
-export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation, beforeWrite?: () => void): Promise<Applied> {
+export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): Promise<Applied> {
   const checked = async (as: Seen, op: Mutation) => {
     const now = await readNow(gh, ref, as, op)
     const changed = changedSince(as, now, op)
@@ -480,7 +481,6 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation, be
   /** Opens a draft at the head shown. A lost answer is never taken for a draft found afterwards: that one may be the person's own from the web. */
   const openDraft = async (): Promise<string> => {
     try {
-      beforeWrite?.()
       const d = await gh.graphql<{ addPullRequestReview: { pullRequestReview: { id: string } } }>(M.addReview, { pr: pr.id, commit: seen.expectedHead }, { write: true })
       return (created = d.addPullRequestReview.pullRequestReview.id)
     } catch (e) {
@@ -578,7 +578,6 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation, be
   }
   try {
     // shortcut: the account is checked in the last read, a separate gh process; a `gh auth switch` in the moment between that read and this write still writes as the new account. Pin one identity per write if gh ever offers one without handling its token.
-    beforeWrite?.()
     await run()
     return review ? { pendingId: review } : {}
   } catch (e) {
@@ -767,7 +766,20 @@ async function prsIn(exec: Exec, repo: string, args: string[]): Promise<Listed[]
 /** Per checkout and branch, the PR the person picked where more than one fits (gh.load). For the worker's life. */
 const picks = new Map<string, { ref: PrRef; order: number }>()
 let pickOrder = 0
-export type PrChoiceGuard = { version: number; check(): void }
+const choiceHolds = new Map<string, { id: number; until: number }>()
+let holdId = 0
+export type PrChoiceGuard = {
+  version: number
+  check(): void
+  hold(): { id: number; until: number }
+  release(id: number): void
+}
+function heldChoice(key: string) {
+  const hold = choiceHolds.get(key)
+  if (hold && Date.now() < hold.until) return true
+  choiceHolds.delete(key)
+  return false
+}
 /** The PR of a branch: `head` (a checkout review's), else the checked-out one. The only lookup of a PR by branch or by the
  *  number its config pulls, by one rule for every caller; none is a `noPr` error. The branch's remote is read first and its
  *  repo named in every question: an equal name, number or commit in another repo is another PR.
@@ -903,14 +915,29 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
     throw new GhError('whichPr', failed instanceof Error ? (failed instanceof GhError ? failed.detail : failed.message) : '', { prs, ...(failed ? { failed } : {}), ...(gone ? { gone } : {}), ...(crowded ? { full: crowded } : {}) })
   }
   const { owner, repo, number } = told
-  if (o.pick && samePr(o.pick, told) && order > (picks.get(key)?.order ?? 0)) picks.set(key, { ref: { owner, repo, number }, order })
+  if (o.pick && samePr(o.pick, told) && order > (picks.get(key)?.order ?? 0)) {
+    if (heldChoice(key)) throw new GhError('busy', 'applying the branch PR refresh')
+    picks.set(key, { ref: { owner, repo, number }, order })
+  }
   if (o.guard) {
     if (o.pick ? picks.get(key)?.order !== order : picks.get(key) !== remembered) throw new GhError('changed', 'the branch PR choice')
     const version = picks.get(key)?.order ?? 0
+    const check = () => {
+      if ((picks.get(key)?.order ?? 0) !== version) throw new GhError('changed', 'the branch PR choice')
+    }
     o.guard({
       version,
-      check() {
-        if ((picks.get(key)?.order ?? 0) !== version) throw new GhError('changed', 'the branch PR choice')
+      check,
+      hold() {
+        check()
+        if (heldChoice(key)) throw new GhError('busy', 'applying the branch PR refresh')
+        // The frame can close before releasing its hold.
+        const hold = { id: ++holdId, until: Date.now() + 5000 }
+        choiceHolds.set(key, hold)
+        return hold
+      },
+      release(id) {
+        if (choiceHolds.get(key)?.id === id) choiceHolds.delete(key)
       }
     })
   }

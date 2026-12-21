@@ -258,9 +258,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (e.cwd) await prOfHead(e.cwd, e.head, { expected: e.ref, ...(e.pinned ? { about: e.ref } : { guard: (guard) => (choice = guard) }) })
     return choice
   }
-  orca.panels.handle('gh.checkChoice', ({ key }) => {
+  orca.panels.handle('gh.checkChoice', ({ key, hold, release }) => {
     try {
-      entry(key).choice?.check()
+      const choice = entry(key).choice
+      if (release !== undefined) choice?.release(release)
+      else if (hold && choice) return { ok: true as const, lease: choice.hold() }
+      else choice?.check()
       return { ok: true as const }
     } catch (e) {
       throw toError(e)
@@ -323,7 +326,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     writing.add(lock)
     try {
       const choice = await recheck(e)
-      return await mutate(new GitHub(ghExec(e.cwd)), e.ref, { expectedHead, diff, pending, viewer }, mutation, choice?.check)
+      return await mutate(new GitHub(ghExec(e.cwd, undefined, choice?.check)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
     } catch (err) {
       throw toError(err)
     } finally {
@@ -345,14 +348,31 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   })
 
+  const refreshChoice = (key: string | undefined, ref: PrRef) => {
+    if (!key) return undefined
+    const e = entry(key)
+    if (!samePr(e.ref, ref)) throw toError(new GhError('changed', 'the branch PR choice'))
+    const check = () => {
+      try { e.choice?.check() } catch (err) { throw toError(err) }
+    }
+    check()
+    return check
+  }
+
   // 새로고침: the PR's review built from GitHub at its current head, for the editor to carry its state into.
   orca.panels.handle('gh.fresh', async (input, { panel }) => {
     try {
-      const { github, checkout, keep } = unpack(input, panel.id, 'gh.fresh')
+      const { github, checkout, keep, key } = unpack(input, panel.id, 'gh.fresh')
       const ref = { owner: github.owner, repo: github.repo, number: github.number }
+      const check = refreshChoice(key, ref)
       const review = await buildRemoteReview(new GitHub(ghExec()), ref, keep)
-      if (checkout) await ensureCommits((await deps.tabWs(panel.id)).path, ref, [review.github!.headSha, review.github!.mergeBase])
-      return partsOf({ review })
+      if (checkout) {
+        const { path } = await deps.tabWs(panel.id)
+        check?.()
+        await ensureCommits(path, ref, [review.github!.headSha, review.github!.mergeBase])
+      }
+      check?.()
+      return partsOf({ review, key })
     } catch (e) {
       throw toError(e)
     }
@@ -361,7 +381,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   // What the PR's two diffs cannot say of a place (src/gh-model.ts place): the file's own diff between the two commits, from the
   // clone, else from GitHub (a review opened by URL; a pin the clone lost). One that cannot be read is left out: it stays unconfirmed.
   orca.panels.handle('gh.lines', async (input, { panel }) => {
-    const { github, checkout, asks } = unpack(input, panel.id, 'gh.lines')
+    const { github, checkout, asks, key } = unpack(input, panel.id, 'gh.lines')
+    const check = refreshChoice(key, github)
     const gh = new GitHub(ghExec())
     const cwd = checkout && (await deps.tabWs(panel.id)).path
     const read = ({ sha, path }: Versions['from']) => {
@@ -379,8 +400,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
     // Six at a time: each is up to two GitHub reads and a git diff.
     const all = Object.entries(asks)
-    for (let i = 0; i < all.length; i += 6) await Promise.all(all.slice(i, i + 6).map(one))
-    return partsOf({ maps })
+    for (let i = 0; i < all.length; i += 6) {
+      check?.()
+      await Promise.all(all.slice(i, i + 6).map(one))
+    }
+    check?.()
+    return partsOf({ maps, key })
   })
 
   // The open dialog (no review, no tab binding): what the input is (title, branch, matching projects), then the local

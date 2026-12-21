@@ -34,9 +34,11 @@ const prNow = (p: PrMeta, comment?: unknown) => http(200, { data: { viewer: { lo
 
 test('a superseded branch choice prevents opening a pending review for a new comment', async () => {
   const { exec, calls } = fake((c) => c.query?.includes('reviewThreads') ? threadList([]) : prNow(pr))
-  const send = () => mutate(new GitHub(exec), ref, { viewer: pr.viewer, expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: null }, { op: 'thread', path: 'a.ts', body: 'review note' }, () => {
-    throw new GhError('changed', 'the branch PR choice')
+  const gh = new GitHub((args, stdin, write) => {
+    if (write) throw new GhError('changed', 'the branch PR choice')
+    return exec(args, stdin)
   })
+  const send = () => mutate(gh, ref, { viewer: pr.viewer, expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: null }, { op: 'thread', path: 'a.ts', body: 'review note' })
   await assert.rejects(send, /gh.err.changed/)
   assert.deepEqual(calls.filter((c) => c.query?.startsWith('mutation')), [])
 })
