@@ -55,7 +55,7 @@ export async function flowHost(root, temp, out) {
     assert.ok(prompt.includes(receiving), 'agent prompt did not name its own tab file: ' + receiving)
     if (unavailable) return { unavailable }
     const instructions = phase === 'handoff'
-      ? 'Call review_get_decisions with the path above and return only a JSON array of the decision.state values in finding order. Do not apply findings or edit files.'
+      ? 'Call review_get_decisions with the path above and confirm in one short sentence. Do not apply findings or edit files.'
       : phase === 'trace'
         ? 'Read the request with review_get_explain_requests, then answer this trace using only review_add_explain_steps. Pass the request ID in answers and one trace step with these hops in order: ' + JSON.stringify(steps) + '. Add one short note to each hop. Start the first note with FLOW-TRACE. Do not run shell commands.'
         : 'Use review_get_explain_requests as asked, then review_answer with one short sentence starting with FLOW-ANSWER. Do not run shell commands.'
@@ -79,10 +79,12 @@ export async function flowHost(root, temp, out) {
       const { stdout } = await child
       const events = stdout.trim().split('\n').map((line) => JSON.parse(line))
       usage.push(...events.filter((e) => e.type === 'turn.completed').map((e) => e.usage))
-      const tools = events.filter((e) => e.type === 'item.completed' && e.item.type === 'mcp_tool_call' && e.item.server === MCP_NAME && e.item.status === 'completed' && !e.item.error).map((e) => e.item.tool)
-      const answer = events.findLast((e) => e.type === 'item.completed' && e.item.type === 'agent_message')?.item.text
+      const calls = events.filter((e) => e.type === 'item.completed' && e.item.type === 'mcp_tool_call' && e.item.server === MCP_NAME && e.item.status === 'completed' && !e.item.error).map((e) => e.item)
+      const result = calls.findLast((call) => call.tool === 'review_get_decisions')?.result
+      const decisions = result?.structured_content ?? result?.structuredContent
+        ?? JSON.parse(result?.content?.find((part) => part.type === 'text')?.text ?? 'null')
       const rejected = events.filter((e) => e.type === 'item.completed' && e.item.type === 'mcp_tool_call' && e.item.status === 'failed').map((e) => e.item.tool)
-      return { tools, answer, rejected }
+      return { tools: calls.map((call) => call.tool), decisions, rejected }
     } catch (e) {
       const output = (e.stderr ?? '') + '\n' + (e.stdout ?? '')
       const stderr = (e.stderr ?? '').split(/\r?\n/).filter(Boolean).map((line) =>

@@ -214,7 +214,8 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
     if (answer.unavailable) return 'not run: ' + answer.unavailable
     assert.ok(!answer.error, answer.error)
     assert.ok(answer.tools.includes('review_get_decisions'), 'agent did not read the decisions through MCP')
-    assert.deepEqual(JSON.parse(answer.answer), expected, 'agent read different decisions')
+    assert.ok(Array.isArray(answer.decisions?.findings), 'Verdict MCP did not return structured findings')
+    assert.deepEqual(answer.decisions.findings.map((f) => f.decision?.state ?? null), expected, 'agent read different decisions')
     await until(() => { const r = flow.read('reopened'); return r.handoff && !r.delivering }, 'the worker did not persist handoff completion')
     await sameDecisions()
   })
