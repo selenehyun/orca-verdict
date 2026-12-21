@@ -2321,6 +2321,7 @@ if (process.argv[5] === 'gh') {
     await key('Tab', 'Tab')
     assert.equal(await value(), '갱신된 제안\n', 'Tab accepts the suggestion at the new line')
     await clear()
+    await type('교체된 줄의 초안')
     await ev(`(() => {
       const review = JSON.parse(window.__text)
       review.github.headSha = '2'.repeat(40)
@@ -2336,6 +2337,8 @@ if (process.argv[5] === 'gh') {
     })()`)
     await sleep(450)
     assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:file', 'a replaced line does not follow the finding to different code')
+    assert.equal(await value(), '교체된 줄의 초안', 'the open composer and its draft keep the same fallback target')
+    await clear()
     assert.equal(await ev(`${box}.hasAttribute('data-suggestion')`), false, 'a lost line suggestion does not move into a file comment')
     await press('[data-anchor="btn.toPr"]')
     assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT-13', 'explicitly reopening uses the current confirmed line')

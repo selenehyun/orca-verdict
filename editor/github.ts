@@ -122,7 +122,7 @@ export function markdown(src: string): HTMLElement {
 // ---- state ----
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
-type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string; anchor?: LineAnchor; quote?: { text: string; where?: string } }
+type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: { text: string; where?: string } }
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -732,24 +732,31 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     const moved = move(box)
     if (!box.gh || !box.anchor || moved === box) return moved
     const id = box.finding ?? box.suggestedFinding
+    if (!id) return moved
+    const stale = { ...moved, suggestionPlace: null }
     const finding = next.findings.find((f) => f.id === id && f.file === moved.path)
-    if (!finding) return moved
+    if (!finding) return stale
     const file = next.files.find((f) => f.path === finding.file)
     const anchor = file && findingAnchor(file, finding)
-    if (!anchor) return moved
+    if (!anchor) return stale
     const before = was.findings.find((f) => f.id === id && f.file === box.path)
     const oldFile = was.files.find((f) => f.path === box.path)
-    if (!before || !oldFile || (box.suggestionPlace && box.suggestionPlace !== suggestionPlace(before))) return moved
+    if (!before || !oldFile || (box.suggestionPlace !== undefined && box.suggestionPlace !== suggestionPlace(before))) return stale
     const oldAnchor = findingAnchor(oldFile, before)
-    const carried = oldAnchor && move({ path: box.path, anchor: oldAnchor }).anchor
-    if (!carried || carried.side !== anchor.side || carried.line !== anchor.line || carried.startLine !== anchor.startLine) return moved
-    return moved.anchor || box.finding ? { ...moved, anchor: moved.anchor ?? anchor, suggestionPlace: suggestionPlace(finding) } : moved
+    if (!oldAnchor || box.anchor.side !== oldAnchor.side || (oldAnchor.startLine ?? oldAnchor.line) > box.anchor.line || oldAnchor.line < (box.anchor.startLine ?? box.anchor.line)) return stale
+    const carried = move({ path: box.path, anchor: oldAnchor }).anchor
+    if (!carried || carried.side !== anchor.side || carried.line !== anchor.line || carried.startLine !== anchor.startLine) return stale
+    return moved.anchor || box.finding ? { ...moved, anchor: moved.anchor ?? anchor, suggestionPlace: suggestionPlace(finding) } : stale
   }
+  const open = desk.composer
+  const openKey = open && composerKey(open)
+  const movedOpen = open && moveBox(open)
   const moved = [...desk.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
     if (!box || !changed.includes(box.path)) return []
     const recorded = boxOf(desk.findingLocations.get(key) ?? '')
-    return [{ key, into: composerKey(moveBox(box)), text, recorded: recorded && composerKey(move(recorded)) }]
+    const into = key === openKey && movedOpen ? movedOpen : moveBox(box)
+    return [{ key, into: composerKey(into), text, recorded: recorded && composerKey(move(recorded)) }]
   })
   // All out before any goes in: one box's new lines may be another's old ones.
   for (const x of moved) {
@@ -768,13 +775,11 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     const box = boxOf(key)
     if (box) pending!.set(send, composerKey(move(box)))
   }
-  if (desk.composer) {
-    const to = moveBox(desk.composer)
-    const key = composerKey(desk.composer)
-    if (focusKey === key) focusKey = composerKey(to)
+  if (open && movedOpen) {
+    if (focusKey === openKey) focusKey = composerKey(movedOpen)
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
-    if (to !== desk.composer) Object.assign(desk.composer, to, to.quote ? { quote: { text: to.quote.text, where: placeOf(to) } } : {})
-    if (gone(to.path)) desk.composer = undefined
+    if (movedOpen !== open) Object.assign(open, movedOpen, movedOpen.quote ? { quote: { text: movedOpen.quote.text, where: placeOf(movedOpen) } } : {})
+    if (gone(movedOpen.path)) desk.composer = undefined
   }
   for (const a of desk.asked) {
     if (!sameReview(was, next) || !sameReview(a.review, next)) continue
