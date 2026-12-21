@@ -9,18 +9,10 @@ export const css = String.raw`
 .selection-mark-gutter .selection-mark-dot { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; }
 .selection-mark-point { pointer-events: none; display: block; height: min(11px, 100%); aspect-ratio: 1; border-radius: 50%; background: currentColor; }
 .selection-mark-group { width: 100%; height: 100%; }
-.selection-mark-points { pointer-events: none; position: relative; width: 100%; height: 100%; container-type: size; }
-.selection-mark-points .selection-mark-point { position: absolute; top: 50%; left: 50%; translate: -50% calc(-50% + var(--offset, -1.5px)); box-sizing: border-box; z-index: 3; }
-.selection-mark-points .selection-mark-point + .selection-mark-point { --offset: 1.5px; z-index: 2; border: 1px solid var(--orca-background); background: color-mix(in srgb, currentColor 80%, var(--orca-background)); }
-.selection-mark-points:has(.selection-mark-point:nth-child(3)) .selection-mark-point:first-child { --offset: -3px; }
-.selection-mark-points:has(.selection-mark-point:nth-child(3)) .selection-mark-point:nth-child(2) { --offset: 0px; }
-.selection-mark-points .selection-mark-point:nth-child(3) { --offset: 3px; z-index: 1; background: color-mix(in srgb, currentColor 60%, var(--orca-background)); }
-@container (height < 17px) {
-  .selection-mark-points .selection-mark-point { top: max(0px, calc((100% - 14px) / 2)); translate: -50% 0; }
-  .selection-mark-points .selection-mark-point:nth-child(2) { margin-top: clamp(0px, calc(100cqh - 11px), 3px); }
-  .selection-mark-points:has(.selection-mark-point:nth-child(3)) .selection-mark-point:nth-child(2) { border-width: 2px; }
-  .selection-mark-points .selection-mark-point:nth-child(3) { display: none; }
-}
+.selection-mark-points { --intervals: 1; pointer-events: none; display: flex; align-items: center; justify-content: center; direction: ltr; width: 100%; height: 100%; container-type: size; }
+.selection-mark-points:has(.selection-mark-point:nth-child(3)) { --intervals: 2; }
+.selection-mark-points .selection-mark-point { --point-size: min(11px, 100cqw, 100cqh); flex: none; width: var(--point-size); height: var(--point-size); box-sizing: border-box; border: 1px solid var(--orca-background); }
+.selection-mark-points .selection-mark-point + .selection-mark-point { margin-left: calc(min(4.4px, (100cqw - var(--point-size)) / var(--intervals)) - var(--point-size)); }
 .selection-mark-picker { position: fixed; inset: auto; margin: 0; max-width: min(360px, calc(100vw - 16px)); max-height: min(320px, calc(100vh - 16px)); overflow: auto; padding: 4px; border: 1px solid var(--orca-border); border-radius: 6px; color: var(--orca-popover-foreground); background: var(--orca-popover); }
 .selection-mark-picker > strong { display: block; padding: 4px 6px; }
 .selection-mark-choice { display: grid; gap: 3px; width: 100%; text-align: start; padding: 6px; background: transparent; border: 0; color: inherit; cursor: pointer; }

@@ -276,7 +276,8 @@ if (process.argv[5] === 'explanation-toggle-copy') {
 if (process.argv[5] === 'explanation-dot-stack') {
   const assert = (await import('node:assert/strict')).default
   const { writeFileSync } = await import('node:fs')
-  const mark = '.editor.modified .selection-mark-gutter .selection-mark-dot[data-line="5"]'
+  const editor = '.file[aria-label="src/cart.ts"] .editor.modified'
+  const mark = `${editor} .selection-mark-gutter .selection-mark-dot[data-line="5"]`
   const until = async (expr) => {
     for (let i = 0; i < 60; i++) {
       const result = await ev(expr)
@@ -285,12 +286,18 @@ if (process.argv[5] === 'explanation-dot-stack') {
     }
     assert.fail(expr)
   }
-  const number = `[...document.querySelectorAll('.file[aria-label="src/cart.ts"] .editor.modified .line-numbers')]
+  const number = `[...document.querySelectorAll('${editor} .line-numbers')]
     .find(el => el.textContent.trim() === '5' && el.getBoundingClientRect().height)`
-  await until(`!!(${number})`)
-  const numberLeft = await ev(`(${number}).getBoundingClientRect().left`)
-  let center
+  const layout = `(() => {
+    const number = (${number})
+    const editor = number?.closest('.editor')
+    const gutter = editor?.querySelector('.glyph-margin')?.getBoundingClientRect()
+    const code = editor?.querySelector('.view-lines')?.getBoundingClientRect()
+    return gutter?.width && code?.width && [gutter.width, number.getBoundingClientRect().left, code.left]
+  })()`
+  const unmarked = await until(layout)
   for (const count of [1, 2, 4]) {
+    const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explain' : 'explains'}` : `설명 ${count}개`
     await ev(`(() => {
       const review = JSON.parse(window.__text)
       const path = 'src/cart.ts'
@@ -301,12 +308,15 @@ if (process.argv[5] === 'explanation-dot-stack') {
       }))
       window.__replace(JSON.stringify(review))
     })()`)
-    await until(`document.querySelectorAll('${mark}').length === 1`)
+    await until(`(() => {
+      const buttons = document.querySelectorAll('${mark}')
+      return buttons.length === 1 && buttons[0].getAttribute('aria-label')?.startsWith(${JSON.stringify(label)})
+    })()`)
     await ev(`document.querySelector('${mark}').scrollIntoView({ block: 'center' })`)
     await until(`(() => {
       const b = document.querySelector('${mark}')
       const r = b?.getBoundingClientRect()
-      return r?.width > 0 && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      return r?.width > 0 && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) && ${layout}
     })()`)
     const actual = await ev(`(() => {
       const b = document.querySelector('${mark}')
@@ -314,33 +324,32 @@ if (process.argv[5] === 'explanation-dot-stack') {
       const dots = [...b.querySelectorAll('.selection-mark-point')]
         .map(dot => dot.getBoundingClientRect()).filter(rect => rect.width)
       const row = (${number}).getBoundingClientRect()
+      const gutter = b.closest('.editor').querySelector('.glyph-margin').getBoundingClientRect()
       return {
         count: dots.length, label: b.getAttribute('aria-label'), title: b.title, text: b.textContent,
         centers: dots.map(d => d.x + d.width / 2),
-        tops: dots.map(d => d.top),
+        ys: dots.map(d => d.y + d.height / 2),
+        rowCenter: row.y + row.height / 2,
         diameters: dots.map(d => Math.min(d.width, d.height)),
-        fits: dots.every(d => d.left >= r.left && d.right <= r.right && d.top >= row.top && d.bottom <= row.bottom),
-        numberLeft: row.left,
+        fits: dots.every(d => d.left >= gutter.left && d.right <= gutter.right && d.left >= r.left && d.right <= r.right && d.top >= row.top && d.bottom <= row.bottom),
+        layout: ${layout},
         point: [r.x + r.width / 2, r.y + r.height / 2],
         hittable: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
         clip: { x: r.x - 12, y: r.y - 36, width: 240, height: r.height + 72, scale: 1 }
       }
     })()`)
-    const limit = process.env.EXPLAIN_LINE_HEIGHT ? 2 : 3
-    assert.equal(actual.count, Math.min(count, limit))
-    const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explain' : 'explains'}` : `설명 ${count}개`
+    assert.equal(actual.count, Math.min(count, 3))
     if (count === 1) assert.ok(actual.label.startsWith(label + ' · '), actual.label)
     else assert.equal(actual.label, label)
     assert.equal(actual.text, '')
     assert.ok(actual.diameters.every(d => d >= 10), 'all dot diameters are at least 10px: ' + actual.diameters)
-    center ??= actual.centers[0]
-    assert.ok(actual.centers.every(x => Math.abs(x - center) <= 0.5), 'the single dot and every layer share the same x center')
-    assert.ok(actual.tops.every((y, i) => i === 0 || y > actual.tops[i - 1]), 'rear layers sit lower')
+    assert.ok(actual.ys.every(y => Math.abs(y - actual.rowCenter) <= 0.5), 'all dots share the line center y')
+    assert.ok(actual.centers.every((x, i) => !i || x > actual.centers[i - 1]), 'dots overlap from left to right')
     assert.ok(actual.fits, 'the stack fits inside its line and lane')
     assert.ok(actual.hittable, 'the gutter button is reachable by pointer: ' + JSON.stringify(actual))
-    assert.equal(actual.numberLeft, numberLeft, 'stacking does not move the line numbers')
+    assert.deepEqual(actual.layout, unmarked, 'stacking does not change the gutter width, line numbers or code start')
     const shot = await cdp('Page.captureScreenshot', { clip: actual.clip })
-    writeFileSync(join(OUT, `explanation-dots-${count}-${mode}-${process.env.THEME ?? 'dark'}${limit === 2 ? '-compact' : ''}.png`), Buffer.from(shot.data, 'base64'))
+    writeFileSync(join(OUT, `explanation-dots-${count}-${mode}-${process.env.THEME ?? 'dark'}${process.env.EXPLAIN_LINE_HEIGHT ? '-compact' : ''}.png`), Buffer.from(shot.data, 'base64'))
     if (count > 1) {
       assert.equal(actual.title, label)
       await click(...actual.point)
