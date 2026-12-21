@@ -262,6 +262,12 @@ test('GitHub suggestions use code context and exclude private review references'
   const technical = 'This blocking read stalls the worker when the filesystem is slow. Could we use the async API?'
   assert.equal(findingDraft({ ...f, commentDraft: technical }), technical)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'The blocking read stalls in the U.S. region.', consequence: undefined, suggestion: undefined }), 'The blocking read stalls in the U.S. region. Could we handle this case too?')
+  for (const internal of ['단계별 설명을 보면 원인을 알 수 있습니다.', '리뷰 요약에 적은 재시도 문제입니다.', '[차단] 서버가 실패합니다.', '차단: 서버가 실패합니다.', '[리뷰 기록](./_workspace/notes.md)을 확인해 주세요.']) {
+    assert.equal(findingDraft({ ...f, commentDraft: internal }, [f.id], ['차단']), expected)
+  }
+  const authorComment = '첫 응답으로 재시도 여부를 결정하면 늦게 도착한 성공 응답도 무시됩니다. [문서의 예시](./README.md#retry)처럼 모든 응답을 확인하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: authorComment }), authorComment)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 토큰이면 [문서의 예시](./README.md)와 달리 요청이 실패합니다.', consequence: undefined }), '빈 토큰이면 [문서의 예시](./README.md)와 달리 요청이 실패합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {

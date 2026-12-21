@@ -437,9 +437,10 @@ function commentSentences(text: string): string[] {
   }
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
-const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|codex|claude\s+code|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4])\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
-const severityLabel = /\[(?:blocking|critical|major|minor|nit)\]|^\s*(?:blocking|critical|major|minor|nit)\s*(?:[:—]|$)/im
-const privateCommentSource = /\bverdict\b|\.orca\/reviews\/|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(/i
+const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|codex|claude\s+code|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4])\b|지적|심각도|에이전트|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const privateCommentArtifact = /\bverdict\b|\.orca\/reviews\/|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+/i
+const privateCommentLink = /https?:\/\/|\]\(/i
+const repoDocLink = /\[[^\]\n]+\]\((?:\.\/)?([\w./-]+\.(?:md|mdx|rst|txt))(?:#[\w.-]+)?\)/gi
 const reviewExtension = REVIEW_EXT.replace(/^\.dev/, '.')
 const patchLine = /^[ \t]*[+-](?!\d)[ \t]*\S/m
 const rawCodeSuggestion = /^(?:[\w$]+(?:(?:\.|\?\.)[\w$]+)*\s*\(|(?:const|let|var)\s+[\w$]+\s*=)/
@@ -447,10 +448,16 @@ const commentLimit = 320
 const commentQuestion = '이 경우도 처리할 수 있을까요?'
 
 /** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
-export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id]): string {
+export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id], severityLabels: readonly string[] = []): string {
   const quotedIdentifiers = new Set(f.quote?.match(/[\w$]+/g))
   const isReviewId = (word: string) => findingIds.includes(word) && !quotedIdentifiers.has(word)
-  const privateSource = (text: string) => privateCommentSource.test(text) || text.toLowerCase().includes(reviewExtension) || text.toLowerCase().includes(`.dev${reviewExtension.slice(1)}`)
+  const labels = new Set(['blocking', 'critical', 'major', 'minor', 'nit', f.severity, ...severityLabels].map((label) => label.trim().toLowerCase()))
+  const privateSource = (text: string) => {
+    const withUnsafeLinks = text.replace(repoDocLink, (link, path: string) =>
+      isRepoPath(path) && !path.split('/').some((segment) => segment.startsWith('.') || segment === '_workspace') ? '' : link)
+    const lower = text.toLowerCase()
+    return privateCommentArtifact.test(text) || privateCommentLink.test(withUnsafeLinks) || lower.includes(reviewExtension) || lower.includes(`.dev${reviewExtension.slice(1)}`)
+  }
   const publicText = (text: string) => {
     if (patchLine.test(text) || /^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateSource(text)) return false
     // Code identifiers can contain words such as agent or decision.
@@ -461,7 +468,9 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id])
         return source && !(identifier.match(/[\w-]+/g) ?? []).some(isReviewId) ? ' '.repeat(code.length) : code
       })
       .replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at, source) => source[at - 1] === '/' || isReviewId(token) ? token : ' ')
-    return !privateCommentContext.test(prose) && !severityLabel.test(prose) && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
+    const label = [...prose.matchAll(/\[([^\]\n]+)\]|^[ \t]*([^:\n—]+?)[ \t]*(?=[:—]|$)/gm)]
+      .some((match) => labels.has((match[1] ?? match[2] ?? '').trim().toLowerCase()))
+    return !privateCommentContext.test(prose) && !label && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
   }
   const draft = f.commentDraft
   if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
