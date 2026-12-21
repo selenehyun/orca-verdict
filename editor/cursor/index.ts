@@ -17,7 +17,7 @@ import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
 import { levelOf, readHead } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
-import type { Finding, Review, ReviewFile } from '../../src/format'
+import type { Finding, GithubSource, Review, ReviewFile } from '../../src/format'
 import type { DirectorStatus } from '../../src/protocol'
 import { newId } from '../diff'
 import { paced, sent, tab } from '../pending'
@@ -39,7 +39,7 @@ export type CursorHost = AnchorHost & {
   /** A key mode (comment, ask, dismiss) or a comment box is open: in PR mode no remark steps in. */
   composing(): boolean
   /** PR mode: what GitHub says beyond the diff (description, Viewed boxes, threads), once it answered. */
-  pr(): PrFacts | undefined
+  pr(github: GithubSource): PrFacts | undefined
   /** Makes a target renderable (opens its collapsed file, unfolds hidden unchanged lines; editors are
    *  built lazily) and returns the element that stands for it until it is: its file's section. */
   ensure(ref: AnchorRef): HTMLElement | null
@@ -841,9 +841,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     let pr
     if (signals.prMode && r.github) {
       // The description and Viewed boxes come with GitHub's load (at once from its cache on a revisit).
-      for (const t0 = performance.now(); !host.pr() && performance.now() - t0 < PR_FACTS_WAIT_MS; ) await new Promise((ok) => setTimeout(ok, 200))
+      const github = r.github
+      let facts = host.pr(github)
+      for (const t0 = performance.now(); !facts && gen === opening && performance.now() - t0 < PR_FACTS_WAIT_MS; facts = host.pr(github)) {
+        await new Promise((ok) => setTimeout(ok, 200))
+      }
       if (gen !== opening) return
-      pr = prBriefOf(r.github, r.files, host.pr() ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
+      pr = prBriefOf(github, r.files, facts ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
     }
     const brief = {
       title: r.title,

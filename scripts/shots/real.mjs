@@ -1189,7 +1189,7 @@ if (process.argv[5] === 'popup') {
     window.__lists = []
     H['skills.scan'] = async () => ({ list: [] })
     H['skills.list'] = () => new Promise((ok) => window.__lists.push((name) => ok({ agent: 'claude', list: [{ name, description: '' }] })))
-    window.__bindTo = (ws) => { H['review.bind'] = async () => ({ workspacePath: ws, file: ws + '/r.orcareview' }); window.__pon['review.rebind'].forEach((f) => f()) }
+    window.__bindTo = (ws) => { H['review.bind'] = async () => ({ workspacePath: ws, file: ws + '/r${REVIEW_EXT}' }); window.__pon['review.rebind'].forEach((f) => f()) }
   })()`)
   // A skill pressed before the tab's first bind has found its file goes to that file: it is the same review.
   await ev(`(async () => {
@@ -1278,7 +1278,7 @@ if (process.argv[5] === 'popup') {
     window.__pon['review.rebind'].forEach((f) => f())
   })()`)
   await sleep(1000)
-  await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws/b', file: '/ws/b/r.orcareview' }); window.__replace(JSON.stringify({ ...r, id: 'other-review-3', title: 'Other 3', repo: { ...r.repo, headSha: 'f'.repeat(40) } })); document.activeElement.blur() })()`)
+  await ev(`(() => { const r = JSON.parse(window.__text); window.__costs.length = 0; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws/b', file: '/ws/b/r${REVIEW_EXT}' }); window.__replace(JSON.stringify({ ...r, id: 'other-review-3', title: 'Other 3', repo: { ...r.repo, headSha: 'f'.repeat(40) } })); document.activeElement.blur() })()`)
   // The level changed while the new review still waits for storage opens its director; the draw after it opens no second one.
   await key('l', 'KeyL')
   await sleep(10_000) // its brief crosses in pieces
@@ -1289,18 +1289,39 @@ if (process.argv[5] === 'popup') {
   // Another review takes a PR's tab while its director waits for GitHub's facts, and storage is slow: the first one's never opens.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
     Object.defineProperty(window, 'orca', { value: v, writable: true })
-    const H = window.__handlers, get = v.storage.get
+    const H = window.__handlers, get = v.storage.get, load = H['gh.load']
     window.__opened = []
-    H['gh.load'] = () => new Promise(() => {})
-    H['director.open'] = async ({ brief, cost }) => (window.__opened.push(brief.title + ' ' + cost), { available: true, model: 'stub', effort: 'low' })
+    const facts = new Promise((ok) => (window.__releaseFacts = ok))
+    H['gh.load'] = async (input) => {
+      await facts
+      const answer = await load(input)
+      answer.pr.body = 'Original PR description'
+      answer.first.viewed.items = [['src/cart.ts', 'VIEWED']]
+      return answer
+    }
+    H['director.open'] = async ({ brief, cost }) => (window.__opened.push(brief.title + ' ' + cost), window.__prBrief = brief.pr, { available: true, model: 'stub', effort: 'low' })
     v.storage.get = async (k) => (k === 'cost:swapped' && (await new Promise((ok) => setTimeout(ok, 5000))), get(k))
   } })` })
-  await cdp('Page.navigate', { url: `${site}/index.html?file=sandbox-pr1.orcareview&level=normal&mode=unified&gh=remote` })
+  await cdp('Page.navigate', { url: `${site}/index.html?file=sandbox-pr1${REVIEW_EXT}&level=normal&mode=unified&gh=remote` })
   for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[data-anchor="header.level"]')`).catch(() => false)); i++) await sleep(250)
   await sleep(1000)
   await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'swapped', title: 'Swapped' }))`)
   await sleep(13_000)
   check((await ev('window.__opened.join()')) === 'Swapped cost:swapped', `only the review there now gets a director, on its own ledger: ${await ev('window.__opened.join()')}`)
+  await ev('window.__releaseFacts()')
+  for (let i = 0; i < 20 && !(await ev(`!!document.querySelector('[data-anchor="header.github"]')`)); i++) await sleep(250)
+  check(await ev(`!!document.querySelector('[data-anchor="header.github"]')`), 'the original PR facts are on screen')
+  const originalPr = await ev('JSON.parse(window.__text).github')
+  await ev(`window.__handlers['gh.load'] = () => new Promise(() => {})`)
+  for (const [id, github] of [
+    ['new-head', { ...originalPr, headSha: 'a'.repeat(40) }],
+    ['new-pr', { ...originalPr, number: 2, url: originalPr.url.replace(/1$/, '2') }]
+  ]) {
+    await ev(`window.__prBrief = null; window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: ${JSON.stringify(id)}, github: ${JSON.stringify(github)} }))`)
+    for (let i = 0; i < 32 && !(await ev('window.__prBrief')); i++) await sleep(250)
+    const brief = await ev('window.__prBrief')
+    check(brief?.url === github.url && brief.headSha === github.headSha && !brief.body && brief.files.every((f) => !f.viewed && f.threads === 0), `${id} opens without facts from the old snapshot`)
+  }
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's

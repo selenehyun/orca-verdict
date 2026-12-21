@@ -1102,7 +1102,7 @@ cursor = mountCursor({
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
   // A focused text box counts too: a thread reply or any box the person is writing in.
   composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
-  pr: () => (hub.active() ? { body: hub.prBody(), viewed: (p) => hub.viewedOf(p) === 'VIEWED', threads: hub.threadCount } : undefined),
+  pr: hub.prFacts,
   ensure: ensureTarget,
   reveal: revealTarget,
   ask: (text) => requestMore(text),

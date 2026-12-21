@@ -4,7 +4,7 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import { MCP_NAME } from '../src/build.mjs'
-import type { ExplainRequest, Finding, Review, ReviewFile } from '../src/format'
+import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile } from '../src/format'
 import { anchorLine, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { parseMarkdown, type Inline } from '../src/gh-model'
@@ -153,7 +153,7 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, adopted, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), openFailed: () => (pending.busy('agent.open') ? undefined : pending.error('agent.open')), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prBody: () => load?.pr.body, composing: () => !!composer || !!editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, adopted, active, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy('agent.open'), openFailed: () => (pending.busy('agent.open') ? undefined : pending.error('agent.open')), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, composing: () => !!composer || !!editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, canComment, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
 }
 
 const r = () => host.review()
@@ -876,6 +876,10 @@ function lostTexts(): HTMLElement[] {
 /** Open threads on a file (the files tab's count). */
 const threadCount = (path: string) => threads.filter((x) => x.path === path && !x.isResolved).length
 const viewedOf = (path: string): ViewedState | undefined => (active() ? viewed[path] : undefined)
+const prFacts = (github: GithubSource) =>
+  active() && load && samePr(github, load.pr) && github.headSha === load.pr.headSha
+    ? { body: load.pr.body, viewed: (path: string) => viewedOf(path) === 'VIEWED', threads: threadCount }
+    : undefined
 /** V or the files tab's checkbox: the explicit check that sets GitHub's Viewed. */
 function toggleViewed(path: string) {
   if (!active() || !viewed[path]) return
