@@ -25,7 +25,7 @@ import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, r
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { againBusy, againButton, bindKeys, listenHandoff, loadCardHeight, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
+import { againBusy, againButton, bindKeys, cardHeights, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
 const style = document.createElement('style')
@@ -1287,7 +1287,7 @@ async function open(r: Review, another = false) {
   documentPending = true
   const no = ++opens
   await naming
-  await Promise.all([loadPrefs(r, () => no === opens), loadCost(r), loadCardHeight()])
+  await Promise.all([loadPrefs(r, () => no === opens), loadCost(r)])
   const ready = () => {
     if (no !== opens || !review) return
     documentPending = false
@@ -1297,6 +1297,7 @@ async function open(r: Review, another = false) {
 }
 function drawOpen(another: boolean) {
   if (!review) return
+  if (another) cardHeights.clear()
   drawn = true
   if (leftBox) {
     ;({ mode, draft } = leftBox)

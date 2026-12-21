@@ -481,41 +481,19 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
     cardFoot(f),
     handle
   )
-  resizeFindingCard(card, body, handle)
+  resizeFindingCard(f.id, card, body, handle)
   return card
 }
 
-const CARD_HEIGHT_KEY = 'findingCardHeight'
-let chosenCardHeight = 0
-let heightWrite = Promise.resolve()
-let heightRevision = 0
-let savingHeight = false
+export const cardHeights = new Map<string, number>()
 
-function applyCardHeight(value: unknown) {
-  chosenCardHeight = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0
-  const style = document.documentElement.style
-  if (chosenCardHeight) style.setProperty('--finding-card-height', `${chosenCardHeight}px`)
-  else style.removeProperty('--finding-card-height')
-  document.documentElement.classList.toggle('finding-height-set', !!chosenCardHeight)
-}
-
-export async function loadCardHeight() {
-  if (savingHeight) return
-  const revision = heightRevision
-  const value = await orca.settings.get(CARD_HEIGHT_KEY).catch(() => undefined)
-  if (revision === heightRevision) applyCardHeight(value)
-}
-
-function saveCardHeight() {
-  const height = chosenCardHeight
-  const revision = ++heightRevision
-  savingHeight = true
-  heightWrite = heightWrite.then(() => orca.settings.set(CARD_HEIGHT_KEY, height))
-    .catch((error: unknown) => console.warn('finding card height not saved', error))
-    .finally(() => { if (revision === heightRevision) savingHeight = false })
-}
-
-function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
+function resizeFindingCard(id: string, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
+  const applyHeight = (height: number) => {
+    if (height) card.style.setProperty('--finding-card-height', `${height}px`)
+    else card.style.removeProperty('--finding-card-height')
+    card.classList.toggle('finding-height-set', !!height)
+  }
+  applyHeight(cardHeights.get(id) ?? 0)
   // Measure to the handle even if the card is already clipping its controls.
   const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
     + card.offsetHeight - card.clientHeight - card.clientTop
@@ -541,34 +519,31 @@ function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLEle
   }
   const resize = (height: number) => {
     endRestore()
-    applyCardHeight(height)
+    if (height) cardHeights.set(id, height)
+    else cardHeights.delete(id)
+    applyHeight(height)
     sync()
     card.dispatchEvent(new Event('finding-card-resize', { bubbles: true }))
   }
   let drag: { pointer: number; y: number; height: number; previous: number } | undefined
-  const finishDrag = (e: PointerEvent) => {
-    if (drag?.pointer !== e.pointerId) return
-    if (chosenCardHeight !== drag.previous) saveCardHeight()
-    drag = undefined
-    document.removeEventListener('lostpointercapture', finishDrag, true)
-  }
+  handle.addEventListener('lostpointercapture', (e) => {
+    if (drag?.pointer === e.pointerId) drag = undefined
+  })
   handle.addEventListener('pointerdown', (e) => {
     if (drag || !e.isPrimary || e.button !== 0) return
     e.preventDefault()
     handle.focus({ preventScroll: true })
     handle.setPointerCapture(e.pointerId)
-    drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: chosenCardHeight }
-    // A card redrawn during the drag loses capture on the document.
-    document.addEventListener('lostpointercapture', finishDrag, true)
+    drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: cardHeights.get(id) ?? 0 }
   })
   handle.addEventListener('pointermove', (e) => {
     if (drag?.pointer !== e.pointerId) return
     const delta = e.clientY - drag.y
     const height = clamp(drag.height + delta)
-    if (!delta && drag.previous !== chosenCardHeight) resize(drag.previous)
+    if (!delta && drag.previous !== (cardHeights.get(id) ?? 0)) resize(drag.previous)
     else if (delta && height !== card.offsetHeight) resize(height)
   })
-  const reset = () => { resize(0); saveCardHeight() }
+  const reset = () => resize(0)
   handle.addEventListener('dblclick', reset)
   handle.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'Enter') return
@@ -578,7 +553,6 @@ function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLEle
     const height = clamp(card.offsetHeight + (e.key === 'ArrowDown' ? 24 : -24))
     if (height === card.offsetHeight) return
     resize(height)
-    saveCardHeight()
   })
 }
 
@@ -1085,7 +1059,6 @@ export function renderSummary(r: Review) {
 // One capturing listener on the frame, so these keys win over Monaco's bindings. Monaco's own input area
 // (focused when the person clicks into code) is read-only and is not typing; its find box is.
 export function bindKeys() {
-  orca.settings.onDidChange(({ key }) => { if (key === CARD_HEIGHT_KEY) void loadCardHeight() })
   document.addEventListener('keydown', (e) => {
     const t = e.target as HTMLElement
     // A held Enter presses a button once (the browser would press it again and again), in the Open PR form too.

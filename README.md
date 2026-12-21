@@ -46,7 +46,7 @@ Start it with a prompt like this:
 3. Press `⌘↵` to see the review summary. Press Enter to go to the first undecided finding, open the next unchecked file, or send when ready. Verdict saves your decisions before it sends them. After a successful handoff, the finish dialog stays open if Verdict couldn't keep your dismissals or choices for the next review. It warns that dismissed findings can appear again.
 4. The agent fixes the accepted findings and calls `review_attach_fix`, explaining every changed hunk, or saying in one line why a finding needs no change. Its answer shows up in the same review for you to confirm or send back. If the agent stops part way, the send button asks it again.
 
-Drag the bottom edge of a finding card to set its height for all findings. Double-click it to return to automatic height.
+Drag a finding card's bottom edge to resize that card while the review is open. Double-click the edge to restore automatic height.
 
 Save with `⌘S` while you review and the agent can answer your comments, in the card, before you finish. If you are elsewhere in Orca when it answers, attaches a fix or finishes a new review round, you get a desktop notification, as you do when a skill run waits for you to open its workspace.
 
@@ -108,7 +108,6 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Setting | Default | Values |
 | --- | --- | --- |
 | Default diff layout | `unified` | `unified`, `split` |
-| Finding card height | `0` | integer |
 | Agent cursor: how often it steps in | `active` | `off`, `quiet`, `normal`, `active` |
 | Agent cursor: colour | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
 | Agent for the plugin's own calls | `auto` | `auto`, `claude`, `codex` |

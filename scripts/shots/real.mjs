@@ -653,6 +653,7 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
       const range = [...document.querySelectorAll('.editor.modified .zone-link')].find(el => el.getBoundingClientRect().height)
       return {
         height: card.offsetHeight, content: card.offsetHeight + body.scrollHeight - body.clientHeight,
+        otherHeight: document.querySelector('#card-delivery-brief.card')?.offsetHeight,
         viewport: innerHeight, top: card.getBoundingClientRect().top,
         zone: card.closest('.zone-inner')?.offsetHeight,
         next: next?.getBoundingClientRect().top,
@@ -673,51 +674,85 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
       })()`)
       await sleep(200)
     }
+    // The UI expands one finding at a time. Keep a second real card in this zone
+    // so the drag check also covers reflow from a card above the handle.
+    await ev(`document.querySelector('[data-anchor="row.delivery-brief"]').click()`)
+    await sleep(500)
+    await ev(`window.__otherCard = document.querySelector('#card-delivery-brief.card')`)
+    await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
+    await sleep(500)
+    const alone = await read()
+    near(alone.link + 8, alone.top)
+    await ev(`document.querySelector('#card-delivery').before(window.__otherCard)`)
     await position()
     const initial = await read()
     assert.equal(await ev("!!document.querySelector('.monaco-diff-editor.side-by-side')"), mode === 'split')
     const reviewText = await ev('window.__text')
     near(initial.height, Math.min(initial.content, initial.viewport * .6))
     assert.ok(initial.handle, 'the open finding has a resize handle')
-    near(initial.link + 8, initial.top)
     await shot('default')
-    const resize = async (delta) => {
+    const resize = async (delta, scroll = 0) => {
       const { handle } = await read()
       const x = handle.left + handle.width / 2, y = handle.top + handle.height / 2
+      assert.equal(await ev(`document.elementFromPoint(${x}, ${y})?.closest('.card-resize')?.closest('.card')?.id`), 'card-delivery', `resize handle is reachable at ${x}, ${y}`)
       await click(x, y)
       await mouse('mousePressed', x, y)
       await mouse('mouseMoved', x, y + delta / 2)
       await sleep(150)
       const halfway = await read()
+      const midwayGrip = halfway.handle.top + halfway.handle.height / 2 - (y + delta / 2)
+      if (scroll) {
+        const scrolled = await ev(`(() => {
+          const diff = document.querySelector('.diff')
+          const before = diff.scrollTop
+          diff.scrollTop += ${scroll}
+          return diff.scrollTop - before
+        })()`)
+        near(scrolled, scroll)
+      }
       await mouse('mouseMoved', x, y + delta)
       await mouse('mouseReleased', x, y + delta, 1, 0)
       await sleep(150)
-      return halfway
+      const after = await read()
+      return { halfway, after, midwayGrip, grip: after.handle.top + after.handle.height / 2 - (y + delta) + scroll }
     }
-    const halfway = await resize(200)
-    near(halfway.height - initial.height, 100)
-    near(halfway.zone - initial.zone, 100)
-    near(halfway.next - initial.next, 100)
-    const grown = await read()
-    near(grown.height - initial.height, 200)
-    near(grown.zone - initial.zone, 200)
-    near(grown.next - initial.next, 200)
-    near(grown.link, initial.link)
+    const grow = await resize(120)
+    const { halfway, after: grown } = grow
     await shot('enlarged')
-    await resize(-260)
-    near((await read()).height, initial.height - 60)
+    await position()
+    const shrink = await resize(-80, 32)
     await shot('shrunk')
+    const measured = [
+      { drag: 120, height: grown.height - initial.height, other: grown.otherHeight - initial.otherHeight, midwayGrip: grow.midwayGrip, grip: grow.grip },
+      { drag: -80, height: shrink.after.height - grown.height, other: shrink.after.otherHeight - grown.otherHeight, midwayGrip: shrink.midwayGrip, grip: shrink.grip }
+    ]
+    console.log(`${mode} finding resize: ${JSON.stringify(measured)}`)
+    for (const { drag, height, other, midwayGrip, grip } of measured) {
+      assert.ok(Math.abs(height - drag) <= 2, `drag ${drag}: height changed by ${height}`)
+      assert.equal(other, 0, 'the other finding keeps its height')
+      assert.ok(Math.abs(midwayGrip) <= 2, `drag ${drag}: handle drifted by ${midwayGrip} at midpoint`)
+      assert.ok(Math.abs(grip) <= 2, `drag ${drag}: handle drifted by ${grip}`)
+    }
+    near(halfway.height - initial.height, 60)
+    near(halfway.zone - initial.zone, 60)
+    near(halfway.next - initial.next, 60)
+    near(grown.height - initial.height, 120)
+    near(grown.zone - initial.zone, 120)
+    near(grown.next - initial.next, 120)
+    near(grown.link, initial.link)
     assert.equal(await ev('window.__text'), reviewText)
-    const openedAt = await ev("sessionStorage.setItem('review-document', window.__text); performance.timeOrigin")
-    await cdp('Page.reload')
-    const reopenedRow = `performance.timeOrigin !== ${openedAt} && !!document.querySelector('[data-anchor="row.delivery"]')`
-    for (let i = 0; i < 80 && !await ev(reopenedRow); i++) await sleep(50)
-    assert.ok(await ev(reopenedRow), logs.join('\n'))
-    await ev(`if (!document.querySelector('#card-delivery.card')) document.querySelector('[data-anchor="row.delivery"]').click()`)
+    await ev(`document.querySelector('[data-anchor="row.delivery-brief"]').click()`)
+    await sleep(500)
+    const briefHeight = () => ev(`document.querySelector('#card-delivery-brief.card').offsetHeight`)
+    near(await briefHeight(), initial.otherHeight)
+    await ev(`document.querySelector('#card-delivery-brief .card-resize').focus({ preventScroll: true })`)
+    await key('ArrowDown', 'ArrowDown')
+    near(await briefHeight(), initial.otherHeight + 24)
+    await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
     await sleep(500)
     await position()
     const reopened = await read()
-    near(reopened.height, initial.height - 60)
+    near(reopened.height, initial.height + 40)
     await click(reopened.handle.left + reopened.handle.width / 2, reopened.handle.top + reopened.handle.height / 2, 2)
     await sleep(150)
     near((await read()).height, initial.height)
@@ -733,13 +768,12 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
       const handle = card.querySelector('[data-anchor="card.resize"]').getBoundingClientRect()
       return { height: card.offsetHeight, bottom: card.getBoundingClientRect().bottom, handle: handle.toJSON() }
     })()`)
-    near(brief.height, initial.height)
+    near(brief.height, initial.otherHeight + 24)
     near(brief.bottom - brief.handle.bottom, 1)
     // Give this card a one-line body to exercise automatic height below the manual minimum.
     await ev(`document.querySelector('#card-delivery-brief [data-anchor="card.steps"]').remove()`)
     await ev(`document.querySelector('#card-delivery-brief [data-anchor="card.resize"]').focus()`)
     await key('Enter', 'Enter')
-    const briefHeight = () => ev(`document.querySelector('#card-delivery-brief.card').offsetHeight`)
     const automaticBrief = await briefHeight()
     assert.ok(await ev(`document.querySelector('#card-delivery-brief .card-body').clientHeight < 48`))
     await key('ArrowDown', 'ArrowDown')
@@ -775,12 +809,11 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     assert.equal(await ev('window.__oldResizeHandle.isConnected'), false)
     await mouse('mouseReleased', x, y + 100, 1, 0)
     await sleep(150)
-    near(await ev("Number(sessionStorage.getItem('findingCardHeight'))"), interrupted.height)
-
-    await ev(`orca.settings.set('findingCardHeight', 860)`)
-    const openedBeforeClamp = await ev("sessionStorage.setItem('review-document', window.__text); performance.timeOrigin")
-    await cdp('Page.reload')
-    for (let i = 0; i < 80 && !await ev(`performance.timeOrigin !== ${openedBeforeClamp} && !!document.querySelector('#card-delivery.card')`); i++) await sleep(50)
+    near((await read()).height, interrupted.height)
+    await ev(`document.querySelector('#card-delivery .card-resize').focus({ preventScroll: true })`)
+    for (let i = 0; i < 40; i++) await key('ArrowDown', 'ArrowDown')
+    const tall = await read()
+    near(tall.height, 935)
     await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 701, deviceScaleFactor: 1, mobile: false })
     await position()
     assert.equal((await read()).height, 596)
@@ -788,17 +821,18 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     await key('ArrowDown', 'ArrowDown')
     await ev(`(() => {
       const bottom = document.querySelector('#card-delivery').getBoundingClientRect().bottom
-      document.querySelector('.diff').scrollTop += Math.max(0, bottom - innerHeight + 40)
+      document.querySelector('.diff').scrollTop += Math.max(0, bottom - innerHeight + 100)
     })()`)
     await sleep(150)
     const capped = await read()
     assert.ok(capped.handle.bottom < 701, `the handle can be dragged at the viewport cap: ${capped.handle.bottom}`)
     await resize(30)
-    near(await ev("Number(sessionStorage.getItem('findingCardHeight'))"), 860)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 1100, deviceScaleFactor: 1, mobile: false })
+    near((await read()).height, tall.height)
     await ev(`document.querySelector('#card-delivery .card-resize').focus({ preventScroll: true })`)
     await key('Enter', 'Enter')
     await sleep(150)
-    assert.equal(await ev("sessionStorage.getItem('findingCardHeight')"), '0')
+    near((await read()).height, initial.height)
     await cdp('Emulation.setDeviceMetricsOverride', { width: 900, height: 140, deviceScaleFactor: 1, mobile: false })
     await sleep(200)
     const checkCompact = async () => {
