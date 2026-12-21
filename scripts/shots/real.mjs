@@ -536,7 +536,7 @@ if (process.argv[5] === 'gh') {
     await shot('selection-reading')
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
     if (process.env.DIRECTOR === 'timeout') {
-      await until("document.querySelector('.ac-selection [role=status]').innerText === '설명을 가져오지 못했어요.' && [...document.querySelectorAll('.ac-selection button:not([hidden])')].some(b => b.innerText === '다시 시도')", 1000)
+      await until("document.querySelector('.ac-selection [role=status]').innerText === '할인 코드에 하한과 VIP를 더해요' && [...document.querySelectorAll('.ac-selection button:not([hidden])')].some(b => b.innerText === '다시 시도')", 1000)
       await shot('selection-timeout')
       await press('.ac-selection button', '다시 시도')
       await until("document.querySelector('.ac-selection [role=status]').innerText.startsWith('수량을 0 이상으로')", 3000)
