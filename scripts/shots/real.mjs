@@ -2243,6 +2243,29 @@ if (process.argv[5] === 'gh') {
     await key('Escape', 'Escape')
     await press('[data-anchor="btn.toPr"]')
     assert.equal(await value(), '', 'a finding comment is separate from a gutter draft on the same line')
+    await plusAt("if (code === 'TEN') return Math.max", 8)
+    assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT10-11', 'submitting starts with an extended finding range')
+    await type('전송이 거절된 댓글')
+    await ev(`(() => {
+      const mutate = window.__handlers['gh.mutate']
+      window.__handlers['gh.mutate'] = ({ mutation }) => new Promise((_, reject) => {
+        window.__rejectedAnchor = mutation.anchor
+        window.__rejectComment = () => {
+          window.__handlers['gh.mutate'] = mutate
+          reject(new Error('\u2063i18n:gh.err.stale{"detail":"c0ffee"}'))
+        }
+      })
+    })()`)
+    await key('Enter', 'Enter', 4)
+    await plusAt("if (code === 'HALF')", 8)
+    assert.deepEqual(await ev('window.__rejectedAnchor'), { startLine: 10, startSide: 'RIGHT', line: 11, side: 'RIGHT' }, 'the request carries the original range')
+    assert.equal(await value(), '', 'extending while sending opens an independent range')
+    await ev('window.__rejectComment()')
+    await sleep(450)
+    assert.equal(await ev('window.__gh.writes.length'), 0, 'a refused request is not sent again')
+    await press('[data-anchor="btn.toPr"]')
+    assert.deepEqual([await ev(`${box}.dataset.key`), await value()], ['finding:second-comment:new:src/cart.ts:RIGHT10-11', '전송이 거절된 댓글'], 'a refused write keeps the original range and draft')
+    await clear()
     await key('Escape', 'Escape')
     await key('Escape', 'Escape')
     const nextDraft = '갱신된 제안\r\n'

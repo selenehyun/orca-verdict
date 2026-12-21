@@ -1338,7 +1338,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
     const recorded = desk.findingLocations.get(was)
     if (recorded) {
       desk.findingLocations.set(key, recorded)
-      desk.findingLocations.delete(was)
+      if (before || !desk.drafts.get(was)) desk.findingLocations.delete(was)
     }
   }
   desk.composer = next
