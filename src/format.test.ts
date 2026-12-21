@@ -21,6 +21,15 @@ test('loads a v1 file as v4: open, undecided, empty threads and notes', () => {
   if (again.ok) assert.deepEqual(again.review, r.review)
 })
 
+test('a saved explanation on a Git path starting with a backslash survives reload', () => {
+  const path = '\\example.ts'
+  const saved = { id: 'saved', path, side: 'new', line: 1, endLine: 1, col: 1, endCol: 2, head: '', code: 'x', summary: 'Explains x', text: 'This is x.' }
+  const result = parseReview(JSON.stringify({ version: 4, title: 'Review', status: 'open',
+    files: [{ path, hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }],
+    findings: [], notes: [], selectionExplanations: [saved] }))
+  assert.deepEqual(result.ok && result.review.selectionExplanations, [saved])
+})
+
 test('parses the v4 sample: 8 findings (one seen outside the change), 3 files, decisions, an answered thread, a fix and a note', () => {
   const r = parseReview(sample)
   assert.ok(r.ok, JSON.stringify(!r.ok && r.errors))

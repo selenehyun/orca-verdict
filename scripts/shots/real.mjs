@@ -1180,6 +1180,20 @@ if (process.argv[5] === 'gh') {
       await key('h', 'KeyH')
       await sleep(1000)
     }
+    if (scene === 'selection-marks') await ev(`(() => {
+      const original = window.__handlers['director.plan']
+      window.__handlers['director.plan'] = (input) => {
+        if (!input.selectionId) return original(input)
+        return new Promise((resolve) => {
+          window.__finishSelectionPlan = () => resolve({ cues: [{ form: 'label', text: 'Streamed selection explanation' }], dropped: [], source: 'director', ms: 30 })
+          setTimeout(() => {
+            for (const handle of window.__pon['cursor.selectionAnswer'] ?? []) {
+              handle({ id: input.selectionId, text: 'Streamed selection explanation', verdictFrame: input.verdictFrame })
+            }
+          }, 900)
+        })
+      }
+    })()`)
     await shot('selection-before')
     await drag(a, b, !busy)
     const started = await ev('performance.now()')
@@ -1209,6 +1223,8 @@ if (process.argv[5] === 'gh') {
       const answer = await ev(text(saved))
       await key('Escape', 'Escape')
       await until(`${has(dot)} && !${has(ink)} && ${text('.selection-marks-mode')} === '여백 점만'`, 3000)
+      if (answer !== 'Streamed selection explanation') throw new Error('The streamed explanation was not shown')
+      await ev('window.__finishSelectionPlan()')
       await shot('selection-marks-dot')
       await key('m', 'KeyM')
       await until(`${has(ink)} && ${text('.selection-marks-mode')} === '형광펜'`, 3000)
@@ -1246,7 +1262,7 @@ if (process.argv[5] === 'gh') {
       await reopen(dot)
       await until(`${text('.ac-selection-stale:not([hidden])')} === '코드 바뀜'`, 3000)
       await shot('selection-marks-changed')
-      console.log('PASS selection-marks: default, highlight, off, reload, model-free reopening, changed code')
+      console.log('PASS selection-marks: kept before plan settles, default, highlight, off, reload, model-free reopening, changed code')
       process.exit(0)
     }
     if (process.env.SELECTION_SLOW) {

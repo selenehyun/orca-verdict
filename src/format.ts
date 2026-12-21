@@ -517,7 +517,7 @@ export function parseReview(text: string): ParseResult {
   else for (const entry of data.selectionExplanations ?? []) {
     if (!isObj(entry)) { err('$.selectionExplanations: expected an object'); continue }
     const { id, path, side, line, endLine, col, endCol, head, code, summary, text } = entry
-    if (typeof id !== 'string' || !id || selectionExplanations.has(id) || !isRepoPath(path) || (side !== 'old' && side !== 'new') ||
+    if (typeof id !== 'string' || !id || selectionExplanations.has(id) || !isTreePath(path) || (side !== 'old' && side !== 'new') ||
       !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || (line === endLine && endCol <= col) ||
       typeof head !== 'string' || typeof code !== 'string' || typeof summary !== 'string' || !summary || typeof text !== 'string' || !text) {
       err('$.selectionExplanations: invalid entry')

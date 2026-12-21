@@ -1535,7 +1535,10 @@ cursor = mountCursor({
   review: () => review,
   saveExplanation(entry, source) {
     if (!review || !sameReview(source, review) || docApi.readOnly) return
-    const next = { ...review, selectionExplanations: [...(review.selectionExplanations ?? []), entry] }
+    const entries = review.selectionExplanations ?? []
+    const previous = entries.find((x) => x.id === entry.id)
+    if (previous?.text === entry.text) return
+    const next = { ...review, selectionExplanations: previous ? entries.map((x) => x.id === entry.id ? entry : x) : [...entries, entry] }
     if (new TextEncoder().encode(serializeReview(next)).length > MAX_REVIEW_BYTES) return flash(t('error.tooBig'), 4000)
     setReview(next)
   },

@@ -24,10 +24,15 @@ function unionById<T extends { id: string }>(base: T[], outside: T[], mine: T[])
   ]
 }
 
+// The tab's copy only where it changed it. A copy still as it was in `base` belongs to the disk.
+function preferChanged<T extends { id: string }>(all: T[], mine: T[], base: T[]): T[] {
+  const was = new Map(base.map((x) => [x.id, x]))
+  const changed = new Map(mine.filter((x) => !same(x, was.get(x.id))).map((x) => [x.id, x]))
+  return all.map((x) => changed.get(x.id) ?? x)
+}
+
 const answersOf = (all: Answer[], mine: Answer[], base: Answer[]) => {
-  // The tab's copy only where it changed it: one it holds as `base` had it is the disk's (another tab's step added since).
-  const byId = new Map(mine.filter((a) => !same(a, base.find((x) => x.id === a.id))).map((a) => [a.id, a]))
-  const list = all.map((a) => byId.get(a.id) ?? a)
+  const list = preferChanged(all, mine, base)
   return list.length ? { answers: list } : {}
 }
 
@@ -183,7 +188,9 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, 
     const fix = o.fix && m.fix && o.fix.at === m.fix.at && !same(judged, m.fix.verdict) && (mineDecides || same(judged, o.fix.verdict)) ? { ...o.fix, verdict: m.fix.verdict } : o.fix
     return { ...rest, ...(fix ? { fix } : {}), ...(decision ? { decision } : {}), ...(undoneAt ? { undoneAt } : {}), thread: unionById(b?.thread ?? [], o.thread, m.thread), ...(explain ? { explain } : {}) }
   })
-  const selectionExplanations = unionById(base.selectionExplanations ?? [], outside.selectionExplanations ?? [], mine.selectionExplanations ?? [])
+  const beforeExplanations = base.selectionExplanations ?? []
+  const tabExplanations = mine.selectionExplanations ?? []
+  const selectionExplanations = preferChanged(unionById(beforeExplanations, outside.selectionExplanations ?? [], tabExplanations), tabExplanations, beforeExplanations)
   const merged: Review = {
     ...outside,
     ...(checks ? { checks } : {}),

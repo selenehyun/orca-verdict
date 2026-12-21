@@ -5398,7 +5398,7 @@ function parseReview(text2) {
       continue;
     }
     const { id, path, side, line, endLine, col, endCol, head: head2, code, summary: summary2, text: text3 } = entry;
-    if (typeof id !== "string" || !id || selectionExplanations.has(id) || !isRepoPath(path) || side !== "old" && side !== "new" || !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || line === endLine && endCol <= col || typeof head2 !== "string" || typeof code !== "string" || typeof summary2 !== "string" || !summary2 || typeof text3 !== "string" || !text3) {
+    if (typeof id !== "string" || !id || selectionExplanations.has(id) || !isTreePath(path) || side !== "old" && side !== "new" || !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || line === endLine && endCol <= col || typeof head2 !== "string" || typeof code !== "string" || typeof summary2 !== "string" || !summary2 || typeof text3 !== "string" || !text3) {
       err("$.selectionExplanations: invalid entry");
       continue;
     }

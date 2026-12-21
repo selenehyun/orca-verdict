@@ -15,7 +15,7 @@ import { asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, t
 import { findingState, progress } from '../../src/decisions'
 import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
-import { levelOf } from '../../src/format'
+import { isTreePath, levelOf } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { Finding, GithubSource, Review, ReviewFile, SelectionExplanation } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
@@ -287,7 +287,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -334,6 +334,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     meaning.textContent = text
     meaning.setAttribute('aria-busy', 'false')
     placeSelection()
+    saveSelection(answer, text)
   })
   // Keep the editor selection while using the card, and take Esc before the Monaco/review keys.
   addEventListener('pointerdown', (e) => {
@@ -485,8 +486,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     a.phase = 'running'
     const s = screen(a.event)
     const sel = a.event.sel
-    const source = host.review()
-    const file = source?.files.find((f) => f.path === sel.path)
+    a.source = host.review()
+    const file = a.source?.files.find((f) => f.path === sel.path)
     const nearby = file && sel.side && sel.line ? sideLines(file, sel.side) : undefined
     const lines = sel.line && nearby ? [...nearby].filter(([n]) => n >= sel.line! - 5 && n <= Math.min(sel.endLine ?? sel.line!, sel.line! + 12) + 5).map(([n, text]) => `${n} ${text}`) : []
     const context = lines.length ? codeLines(lines.join('\n')) : undefined
@@ -504,11 +505,15 @@ export function mountCursor(host: CursorHost): CursorApi {
     else if (meaning.textContent === waiting) return selectionFallback(a)
     meaning.setAttribute('aria-busy', 'false')
     placeSelection()
+    saveSelection(a, meaning.textContent ?? '')
+  }
+  function saveSelection(a: SelectionAnswer, text: string) {
+    const { source, event: { sel } } = a
     const { path, side, line, endLine = line, col, endCol } = sel
-    const explained = meaning.textContent?.trim()
-    if (!source || !explained || sel.where !== 'code' || !path || !side || !line || !endLine || !col || !endCol) return
+    const explained = text.trim()
+    if (!source || !explained || sel.where !== 'code' || !isTreePath(path) || !side || !line || !endLine || !col || !endCol) return
     const range = { path, side, line, endLine, col, endCol }
-    const code = rangeCode(file, range)
+    const code = rangeCode(source.files.find((f) => f.path === path), range)
     if (!code || (line === endLine && endCol <= col)) return
     const short = explained.replace(/\s+/g, ' ')
     const summary = short.length > 140 ? short.slice(0, 139) + '…' : short
