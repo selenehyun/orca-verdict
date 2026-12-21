@@ -46,7 +46,7 @@ test('README exceptions and screenshot skip use the committed diff', (t) => {
   put('README.md', '# Current example')
   commit('Describe the new UI')
   assert.equal(policy(base).status, 0)
-  put('examples/sample-en.orcareview', '{}')
+  put('examples/alternate-format.review', '{}')
   const sample = commit('Update the screenshot fixture')
   assert.equal(refresh(sample, ui), 'true')
   git('update-ref', 'refs/remotes/origin/bot/readme-images-checked', sample)
