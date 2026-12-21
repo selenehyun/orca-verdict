@@ -14,7 +14,7 @@ import { ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { act, current, currentId, cursor, diffEl, draft, flash, focusBox, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
+import { act, current, currentId, cursor, diffEl, draft, flash, focusBox, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
 import { addZone, button, h, newId, now, sections } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 import { sameReview } from '../src/merge'
@@ -117,6 +117,12 @@ export let walk: { id: string; at: number; track?: string } | undefined
 export let walkStop: Stop | undefined // the stop the walk editor shows (for the cursor)
 export let walkEditor: (monaco.editor.ICodeEditor & monaco.IDisposable) | undefined
 let walkDeco: monaco.editor.IEditorDecorationsCollection | undefined
+let walkMotion: monaco.editor.IEditorDecorationsCollection | undefined
+let motionTimer = 0
+let chipTimer = 0
+let fileMotion: Animation | undefined
+let rowMotion: Animation | undefined
+let shownAt = 0
 let walkZone: { id: string; zone: monaco.editor.IViewZone } | undefined
 /** Each step file's text as it was read: Monaco's own has one kind of line end. */
 const walkTexts = new WeakMap<monaco.editor.ITextModel, string>()
@@ -127,6 +133,17 @@ let walkPlace = ''
 let walkToken = 0
 const walkViews = new Map<string, unknown>() // view state per file, so returning to a file keeps its place
 export const walkHost = h('div', { class: 'walk-host' })
+const fileFrom = h('span', { class: 'walk-file-name' })
+const fileTo = h('span', { class: 'walk-file-name' })
+const fileCount = h('span', {})
+const fileChip = h('span', { class: 'walk-file-chip', 'aria-hidden': 'true', hidden: true }, fileFrom, ' → ', fileTo, ' · ', fileCount)
+
+function clearWalkMotion() {
+  clearTimeout(motionTimer)
+  walkMotion?.clear()
+  fileMotion?.cancel()
+  rowMotion?.cancel()
+}
 
 export function openWalk(id: string, at = 0, track?: string) {
   const f = review?.findings.find((x) => x.id === id)
@@ -413,6 +430,13 @@ export function renderWalk() {
   const f = walk && review?.findings.find((x) => x.id === walk!.id)
   const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   if (!f || !stops.length) {
+    if (!walkEl.hidden) {
+      walkToken++
+      clearWalkMotion()
+      clearTimeout(chipTimer)
+      fileChip.hidden = true
+      walkStop = undefined
+    }
     walk = undefined
     walkPlace = ''
     walkEl.hidden = true
@@ -435,7 +459,10 @@ export function renderWalk() {
     h(
       'div',
       { class: 'nav', 'data-anchor': 'walk.nav' },
-      h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, t('walk.where', { at: at + 1, n: stops.length, place: `${stop.path}:${stop.line}${stop.endLine && stop.endLine !== stop.line ? `–${stop.endLine}` : ''}` })),
+      h('span', { class: 'walk-location' },
+        h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, t('walk.where', { at: at + 1, n: stops.length, place: `${stop.path}:${stop.line}${stop.endLine && stop.endLine !== stop.line ? `–${stop.endLine}` : ''}` })),
+        fileChip
+      ),
       h('span', { class: 'spacer' }),
       button(t('walk.prev'), { class: 'btn', disabled: at === 0, 'aria-keyshortcuts': 'ArrowLeft' }, () => walkStep(-1)),
       last
@@ -471,6 +498,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   if (!walkEditor) {
     walkEditor = monaco.editor.create(walkHost, { ...typography, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })
     walkDeco = walkEditor.createDecorationsCollection()
+    walkMotion = walkEditor.createDecorationsCollection()
   }
   const ed = walkEditor
   const uri = monaco.Uri.parse(`walk-${stop.ref}:/${encodeURI(stop.path)}`)
@@ -487,6 +515,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const check = stop.kind !== 'claim' && ft.text !== undefined ? verifyPlace(stop, ft.text) : undefined
   if (check && review && checkKey(f, stop) === key && JSON.stringify(check) !== JSON.stringify(checks.get(key))) (checks.set(key, check), renderSoon())
   const prev = ed.getModel()
+  const left = walkStop
   if (prev !== model) {
     if (prev) walkViews.set(prev.uri.toString(), ed.saveViewState())
     ed.setModel(model)
@@ -519,7 +548,42 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   // Drawn again on the same step (the checks poll, a flash): the person may have scrolled, and the cursor has pointed already.
   if (same) return
   walkPlace = place
-  ed.revealLinesInCenter(from, to)
+  const smooth = scrollBehavior() === 'smooth'
+  ed.updateOptions({ smoothScrolling: smooth })
+  clearWalkMotion()
+  ed.setScrollTop(ed.getScrollTop())
+  ed.setPosition({ lineNumber: from, column: 1 })
+  if (left && prev === model) {
+    const line = Math.min(left.line, count)
+    walkMotion!.set([
+      ...(line === from ? [] : [{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'walk-trail' } }]),
+      { range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: 'walk-sweep' } }
+    ])
+    motionTimer = window.setTimeout(() => walkMotion?.clear(), 1000)
+    ed.revealLineInCenterIfOutsideViewport(from, smooth ? 0 : 1)
+  } else {
+    ed.revealLinesInCenter(from, to, 1)
+  }
+  if (left?.path !== stop.path) {
+    const row = selectWalkFile(stop.path)
+    if (left) {
+      clearTimeout(chipTimer)
+      const name = (path: string) => path.split('/').at(-1)
+      const ambiguous = name(left.path) === name(stop.path)
+      fileFrom.textContent = ambiguous ? left.path : name(left.path) ?? left.path
+      fileTo.textContent = ambiguous ? stop.path : name(stop.path) ?? stop.path
+      fileChip.title = `${left.path} → ${stop.path}`
+      fileChip.hidden = false
+      chipTimer = window.setTimeout(() => (fileChip.hidden = true), 1500)
+      if (smooth) {
+        const offset = at < shownAt ? '-8px' : '8px'
+        fileMotion = walkHost.animate([{ opacity: 0.65, translate: `${offset} 0` }, { opacity: 1, translate: '0 0' }], { duration: 170, easing: 'ease-out' })
+        rowMotion = row?.animate([{ boxShadow: 'inset 3px 0 var(--focus)' }, { boxShadow: 'inset 0 0 transparent' }], { duration: 450, easing: 'ease-out' })
+      }
+    }
+  }
+  fileCount.textContent = `${at + 1}/${total}`
+  shownAt = at
   cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total })
 }
 

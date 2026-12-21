@@ -50,6 +50,7 @@ export declare namespace editor {
   type IMouseTarget = { type: number; position: { lineNumber: number; column: number } | null }
   type IEditorMouseEvent = { target: IMouseTarget; event: { browserEvent: MouseEvent } }
   type IEditorOptions = {
+    smoothScrolling?: boolean
     readOnly?: boolean
     domReadOnly?: boolean
     fontFamily?: string
@@ -127,6 +128,7 @@ export declare namespace editor {
     saveViewState(): unknown
     restoreViewState(state: unknown): void
     revealLinesInCenter(startLine: number, endLine: number, scrollType?: 0 | 1): void
+    revealLineInCenterIfOutsideViewport(lineNumber: number, scrollType?: 0 | 1): void
     setPosition(position: { lineNumber: number; column: number }): void
     layout(dimension?: { width: number; height: number }): void
   }

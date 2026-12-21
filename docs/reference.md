@@ -136,6 +136,8 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 
 The open card reads top to bottom: title, a muted meta line (severity dot, `file:line`, status as `✓ 수락함` / `◐ 수정됨 · a1b2c3d`), the claim (3 lines, `더 보기`), the step chain, `▸ 제안된 변경 (N줄)`, then a footer with one sentence of what to do and the buttons (`설명 따라가기 E`, `수락 A`, `기각 D`, `댓글 C`, all the same weight; `C` opens the comment box inside the card). The bottom bar keeps the key legend and `지금까지 보내기 ⌘↵`, filled only when nothing is left.
 
+In the walkthrough, the previous line briefly stays marked while the next step lights up. The editor scrolls when the next line is outside the viewport. When the step opens another file, the header shows both file names and the step number, and the Files tab highlights the new file. With reduced motion, the marks and file names still appear.
+
 The list on the left shows the big count of findings not decided (handed-over ones included) with `에이전트 답변 대기 n · 판단 완료 n` under it, then one section per scale level in rank order (e.g. blocking, warning, then nit and info). A `batch` level (e.g. nit, info) lists its rows like the others and is headed by one line that says what it does and for how many: `15개 모두 수락` / `15개 모두 기각…` (the dismiss asks for one reason for all of them in the card; `U` undoes either at once; findings waiting on the agent are left out). Then one collapsed 판단 완료 line, and last 지적 없는 파일 k개 (folded, one row per file). Opening such a file (its row, or expanding its section in the diff) marks it seen; the bottom line counts them: `지적 없는 파일 2/6 봄`.
 
 Decisions are written to the document as you make them. Orca keeps custom-editor edits in the tab until it is saved, so save (`⌘S`) for the agent to read them.
