@@ -53,10 +53,18 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
   const key = JSON.stringify(where)
   let got = fileCache.get(key)
   if (!got) {
-    got = whole('file.read', { ref: where.ref, path: where.path }).then(
-      ({ text }) => ({ text }),
-      (e: Error) => (fileCache.delete(key), { error: why(e) })
-    )
+    const limit = new AbortController()
+    let timer = 0
+    // Cover waiting for the tab to bind as well as the worker request.
+    const deadline = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => {
+        reject(new Error(coded('error.host.timeout')))
+        limit.abort()
+      }, 30_000)
+    })
+    got = Promise.race([whole('file.read', { ref: where.ref, path: where.path }, { signal: limit.signal }), deadline])
+      .then(({ text }) => ({ text }), (e: unknown) => (fileCache.delete(key), { error: why(e) }))
+      .finally(() => clearTimeout(timer))
     fileCache.set(key, got)
   }
   return got
@@ -165,8 +173,10 @@ function clearWalkMotion() {
 }
 
 const walkWait = h('p', { class: 'hintbar', role: 'status' })
+const walkPatch = h('div', { class: 'walk-patch', hidden: true })
 /** The step whose code the editor shows. */
 let walkShown = ''
+let walkFailed: { key: string; error: string } | undefined
 let lastWalkStop: Stop | undefined
 
 export function openWalk(id: string, at = 0, track?: string) {
@@ -191,6 +201,7 @@ function endWalk() {
   walk = undefined
   walkStop = lastWalkStop = undefined
   walkPlace = walkShown = ''
+  walkFailed = undefined
   walkToken++ // a step whose file is still being read is not shown any more
 }
 /** The person goes elsewhere: the walkthrough ends, the cursor's word on it too. */
@@ -600,7 +611,7 @@ export function renderWalk() {
   // The code and an open ask box stay where they are: taken out of the page, even to be put back, they lose the focus and
   // what is being composed.
   let head = walkEl.querySelector<HTMLElement>('.narration')
-  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration' })), walkWait, walkHost)
+  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration' })), walkWait, walkPatch, walkHost)
   head.setAttribute('style', sevVar(f))
   const box = askDrawn?.mode === mode && askDrawn.locale === locale() ? head.querySelector('.ask-more') : null
   const boxAt = box ? parts.findIndex((p) => p.matches('.ask-more')) : -1
@@ -621,19 +632,42 @@ function showCode(on: boolean) {
   walkWait.hidden = on
   walkWait.textContent = on ? '' : t('diff.loading')
 }
+/** The review already has the changed lines while git is reading the whole file. */
+function previewStop(stop: Stop) {
+  const file = review?.files.find((f) => f.path === stop.path)
+  const line = stop.ref === 'base' ? 'oldNo' : 'newNo'
+  for (const hunk of file?.hunks ?? []) {
+    const at = hunk.lines.findIndex((row) => row[line] === stop.line)
+    if (at >= 0) return hunksDiff([{ ...hunk, lines: hunk.lines.slice(Math.max(0, at - 12), at + 24) }])
+  }
+}
 async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const token = ++walkToken
   const key = checkKey(f, stop)
   const shown = JSON.stringify([walk!.track, at, key])
+  if (walkFailed?.key !== shown) walkFailed = undefined
   if (shown !== walkShown) {
     // Another step's code, note and lines are not this one's: gone until its file is read.
     walkStop = undefined
     walkShown = ''
     dropSelection()
     showCode(false)
+    const patch = previewStop(stop)
+    walkPatch.replaceChildren(...(patch ? [patch] : []))
+    walkPatch.hidden = !patch
   }
-  const ft = await fileText(stop.ref, stop.path)
+  const ft: FileText = walkFailed ?? await fileText(stop.ref, stop.path)
   if (token !== walkToken) return
+  if (ft.error !== undefined) {
+    walkFailed = { key: shown, error: ft.error }
+    walkWait.replaceChildren(
+      t('walk.unreadable', { ref: stop.ref, path: stop.path, error: textOf(ft.error) }),
+      button(t('action.retry'), { class: 'btn sm' }, () => { walkFailed = undefined; render() })
+    )
+    return
+  }
+  walkPatch.hidden = true
+  walkPatch.replaceChildren()
   walkShown = shown
   showCode(true)
   if (!walkEditor) {
@@ -643,7 +677,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   }
   const ed = walkEditor
   const uri = monaco.Uri.parse(`walk-${stop.ref}:/${encodeURI(stop.path)}`)
-  const text = ft.text ?? t('walk.unreadable', { ref: stop.ref, path: stop.path, error: textOf(ft.error) })
+  const text = ft.text ?? ''
   const ext = stop.path.slice(stop.path.lastIndexOf('.'))
   const language = monaco.languages.getLanguages().find((l) => l.extensions?.includes(ext))?.id
   const had = monaco.editor.getModel(uri)
