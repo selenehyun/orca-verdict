@@ -42,6 +42,7 @@ export class CursorRenderer {
   private pointer: { x: number; y: number } | null = null
   private form: Form | null = null
   private timers: number[] = []
+  private pendingShape: Shape | undefined
   private shown = false
 
   constructor() {
@@ -115,13 +116,21 @@ export class CursorRenderer {
     // Words go first (90 ms), then the shape changes: text never rides a moving shape.
     if (wasLabel && form !== 'label' && form !== 'scroll-hint' && !this.reduced) {
       this.txt.classList.remove('in')
-      this.later(90, apply)
+      this.pendingShape = shape
+      this.later(90, () => {
+        this.pendingShape = undefined
+        apply()
+      })
     } else apply()
   }
 
   /** Content follows the shape scrolling with the page: no spring lag, the cursor stays on its target. */
   shift(dx: number, dy: number) {
     if (!this.shown || (!dx && !dy)) return
+    if (this.pendingShape) {
+      this.pendingShape.x += dx
+      this.pendingShape.y += dy
+    }
     this.s.x.v += dx
     this.s.x.t += dx
     this.s.y.v += dy
@@ -297,6 +306,7 @@ export class CursorRenderer {
     this.timers.push(window.setTimeout(fn, ms))
   }
   private clearTimers() {
+    this.pendingShape = undefined
     for (const t of this.timers) clearTimeout(t)
     this.timers = []
   }

@@ -101,6 +101,9 @@ export declare namespace editor {
     getTargetAtClientPoint(clientX: number, clientY: number): IMouseTarget | null
     onDidScrollChange(listener: () => void): IDisposable
     onDidLayoutChange(listener: () => void): IDisposable
+    onDidChangeViewZones(listener: () => void): IDisposable
+    onDidChangeHiddenAreas(listener: () => void): IDisposable
+    setHiddenAreas(ranges: Range[]): void
     getContentHeight(): number
     getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number }
     getTopForLineNumber(line: number): number
