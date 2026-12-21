@@ -8,7 +8,7 @@
 - Select code to see an explanation and open its history, including Git blame, related pull requests and nearby review decisions.
 - Open reviews keep working when their files change. You can keep asking questions, see answers, continue the walkthrough or open the latest review. Verdict recognizes its own autosaves while you keep reviewing.
 - Each review tab keeps its own file and replies. A pull request tab can no longer pick up a different review’s file, and the recovery banner names the file open in that tab.
-- Headless Chrome checks use a mock keychain so they run without macOS keychain prompts.
+- Verdict Dev starts its own MCP server without using the installed Verdict’s server path. Headless Chrome checks use a mock keychain so they run without macOS keychain prompts.
 
 ## 0.4.0
 
