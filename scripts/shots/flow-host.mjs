@@ -7,7 +7,13 @@ import { promisify } from 'node:util'
 import { REVIEW_EXT, MCP_NAME } from '../../src/build.mjs'
 
 const run = promisify(execFile)
-const verdictCall = (e) => e.type === 'item.completed' && e.item.type === 'mcp_tool_call' && e.item.server === MCP_NAME
+const agentEvents = (stdout = '') => stdout.split('\n').flatMap((line) => {
+  try {
+    const event = JSON.parse(line)
+    return event?.type ? [event] : []
+  } catch { return [] }
+})
+const verdictCall = (e) => e.type === 'item.completed' && e.item?.type === 'mcp_tool_call' && e.item.server === MCP_NAME
 const rejectedCall = (item) => item.status === 'failed' || item.error || item.result?.isError || item.result?.is_error
 const diagnostic = (text) => /authorization|bearer|(?:access|refresh|id)[_-]?token|api[_ -]?key|secret|password|credential|cookie|auth\.json/i.test(text)
   ? '[redacted diagnostic]'
@@ -100,7 +106,7 @@ export async function flowHost(root, temp, out) {
       child.child.stdin?.on('error', () => {}) // A CLI that exits before reading stdin is reported by execFile.
       child.child.stdin?.end(prompt + '\n\n' + instructions)
       const { stdout } = await child
-      const events = stdout.trim().split('\n').map((line) => JSON.parse(line))
+      const events = agentEvents(stdout)
       usage.push(...events.filter((e) => e.type === 'turn.completed').map((e) => e.usage))
       const rejected = reportRejected(events, label, files)
       const calls = events.filter(verdictCall).map((e) => e.item).filter((item) => item.status === 'completed' && !rejectedCall(item))
@@ -110,9 +116,7 @@ export async function flowHost(root, temp, out) {
       return { tools: calls.map((call) => call.tool), decisions, rejected }
     } catch (e) {
       // A failed CLI can still have delivered complete tool events before exiting.
-      reportRejected((e.stdout ?? '').split('\n').flatMap((line) => {
-        try { return [JSON.parse(line)] } catch { return [] }
-      }), label, files)
+      reportRejected(agentEvents(e.stdout), label, files)
       const output = (e.stderr ?? '') + '\n' + (e.stdout ?? '')
       const stderr = (e.stderr ?? '').split(/\r?\n/).filter(Boolean).map((line) =>
         /authorization|bearer|(?:access|refresh|id)[_-]?token|api[_ -]?key|secret|password|credential|cookie|auth\.json/i.test(line)
