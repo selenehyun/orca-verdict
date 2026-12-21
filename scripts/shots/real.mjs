@@ -2214,6 +2214,14 @@ if (process.argv[5] === 'gh') {
     await key('Enter', 'Enter', 4)
     await sleep(700)
     assert.equal(await ev('window.__gh.writes[1]?.body'), nextDraft, 'an earlier response keeps the new draft’s CRLF')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.findings.push({ ...review.findings[0], id: 'gap-comment', line: 10, endLine: 30, title: 'Finding across hunks', commentDraft: undefined, unconfirmed: undefined })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await press('[data-anchor="row.gap-comment"]')
+    await press('[data-anchor="btn.toPr"]')
+    assert.match(await ghost(), /\[근거\]\(https:\/\/github\.com\/selenehyun\/verdict-sandbox\/pull\/1\/files\)$/, 'a finding across hidden lines links to PR Files')
   }
   // 리뷰 스킬 (editor/skills.ts): the session reports its skills, two run one after another, a chip filters.
   // 리뷰 스킬 preloaded (HOME_WS=1, no AGENT): the cached list at once marked refreshing (SKILLS_CACHE=1), or the

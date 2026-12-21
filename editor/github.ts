@@ -1173,7 +1173,12 @@ function suggestionOf(c: Composer): string | undefined {
   const shown = diffShown(true)
   const file = r()?.files.find((f) => f.path === c.path)
   const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
-  const anchored = file && anchorLine(file, side, finding.line) && anchorLine(file, side, finding.endLine ?? finding.line)
+  const end = finding.endLine ?? finding.line
+  const anchored = file?.hunks?.some(({ lines }) => {
+    const shownLines = new Set(lines.map((line) => side === 'LEFT' ? line.oldNo : line.newNo)
+      .filter((n): n is number => n !== undefined && n >= finding.line && n <= end))
+    return shownLines.size === end - finding.line + 1
+  })
   const evidence = anchored && !diffDiffers(shown, pr) ? { url: pr.url, headSha: pr.headSha, mergeBase: pr.mergeBaseError ? undefined : shown.mergeBase } : { url: pr.url, headSha: '' }
   return findingDraft(finding, evidence, side)
 }
