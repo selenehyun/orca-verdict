@@ -281,9 +281,9 @@ export const pt: Catalog = {
   'summary.comments': 'Comentários',
   'summary.undecided': 'Não decididos',
   'summary.unseen': '{n, plural, one {# arquivo não visto} other {# arquivos não vistos}}',
-  'summary.canFinish': 'Você pode concluir sem vê-los.',
   'summary.suggested': '{n} com alteração sugerida',
-  'summary.undecidedJump': '{n, plural, one {# achado pendente} other {# achados pendentes}} — Ir ao primeiro',
+  'summary.undecidedJump': 'Ir ao primeiro achado',
+  'summary.showFiles': '{n, plural, one {Ver # arquivo} other {Ver # arquivos}}',
   'summary.nextUnchecked': 'Próximo arquivo não visto',
 
   'panel.aria': 'Apontamentos',

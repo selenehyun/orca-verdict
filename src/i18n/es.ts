@@ -281,9 +281,9 @@ export const es: Catalog = {
   'summary.comments': 'Comentarios',
   'summary.undecided': 'Sin decidir',
   'summary.unseen': '{n, plural, one {# archivo sin ver} other {# archivos sin ver}}',
-  'summary.canFinish': 'Puedes terminar sin verlos.',
   'summary.suggested': '{n} con cambio sugerido',
-  'summary.undecidedJump': '{n, plural, one {# hallazgo pendiente} other {# hallazgos pendientes}} — Ir al primero',
+  'summary.undecidedJump': 'Ir al primer hallazgo',
+  'summary.showFiles': '{n, plural, one {Ver # archivo} other {Ver # archivos}}',
   'summary.nextUnchecked': 'Siguiente archivo sin ver',
 
   'panel.aria': 'Observaciones',

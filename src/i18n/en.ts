@@ -289,9 +289,9 @@ export const en = {
   'summary.comments': 'Comments',
   'summary.undecided': 'Undecided',
   'summary.unseen': '{n, plural, one {# file} other {# files}} not checked',
-  'summary.canFinish': 'You can finish without checking these.',
   'summary.suggested': '{n} with suggested changes',
-  'summary.undecidedJump': '{n, plural, one {# undecided finding} other {# undecided findings}} — Go to first',
+  'summary.undecidedJump': 'Go to first finding',
+  'summary.showFiles': '{n, plural, one {Show # file} other {Show # files}}',
   'summary.nextUnchecked': 'Next unchecked file',
 
   // The finding list

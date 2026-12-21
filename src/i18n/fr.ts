@@ -281,9 +281,9 @@ export const fr: Catalog = {
   'summary.comments': 'Commentaires',
   'summary.undecided': 'Non décidées',
   'summary.unseen': '{n, plural, one {# fichier non vu} other {# fichiers non vus}}',
-  'summary.canFinish': 'Vous pouvez conclure sans les consulter.',
   'summary.suggested': '{n} avec une modification suggérée',
-  'summary.undecidedJump': '{n, plural, one {# constat à trancher} other {# constats à trancher}} — Aller au premier',
+  'summary.undecidedJump': 'Aller au premier constat',
+  'summary.showFiles': '{n, plural, one {Voir # fichier} other {Voir # fichiers}}',
   'summary.nextUnchecked': 'Fichier non vu suivant',
 
   'panel.aria': 'Remarques',

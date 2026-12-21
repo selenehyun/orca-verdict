@@ -55,6 +55,7 @@ if [ "$(uname)" = Darwin ]; then
   for scene in popup finish-dialog decision-autosave answer-recovery disk-recovery review-frames finding-answers self-review-github; do
     node scripts/shots/real.mjs off sample unified "$scene"
   done
+  node scripts/shots/real.mjs off sample unified finish-dialog ready
   for theme in dark light; do
     THEME="$theme" node scripts/shots/real.mjs off sample split monaco-icons
     for mode in split unified; do

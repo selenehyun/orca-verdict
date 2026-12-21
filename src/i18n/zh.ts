@@ -281,9 +281,9 @@ export const zh: Catalog = {
   'summary.comments': '评论',
   'summary.undecided': '待判断',
   'summary.unseen': '未查看的文件 {n} 个',
-  'summary.canFinish': '不查看也可以完成。',
   'summary.suggested': '含建议变更 {n} 条',
-  'summary.undecidedJump': '待判断的发现 {n} 条 — 跳转到第一条',
+  'summary.undecidedJump': '跳转到第一条发现',
+  'summary.showFiles': '查看 {n} 个文件',
   'summary.nextUnchecked': '下一个未查看的文件',
 
   'panel.aria': '意见列表',
