@@ -425,9 +425,13 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
 
 const inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g
 const commentCodeBlock = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*(?=\n|$)|(?![\s\S]))/gm
+const commentLink = /\[([^\]\n]+)\]\(([^)\s]+)\)/g
+const commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, 'g')
 function commentSentences(text: string): string[] {
-  // Mask inline code without changing offsets so the slices keep the original code.
+  // Keep offsets while skipping sentence punctuation inside code and link targets.
   const prose = text.replace(inlineCommentCode, (code) => 'x'.repeat(code.length))
+    .replace(commentLink, (link) => 'x'.repeat(link.length))
+    .replace(/https?:\/\/\S+/gi, (url) => 'x'.repeat(url.length))
     .replace(/\b(?:[a-z]\.){2,}/gi, (abbreviation) => 'x'.repeat(abbreviation.length))
   const parts: string[] = []
   let start = 0
@@ -438,7 +442,7 @@ function commentSentences(text: string): string[] {
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
 const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|codex|claude\s+code|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4])\b|지적|심각도|에이전트|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
-const privateCommentArtifact = /\bverdict\b|\.orca\/reviews\/|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+/i
+const privateCommentArtifact = /\bverdict\b|\.orca\/reviews\/|\b_workspace\/|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+/i
 const privateCommentLink = /https?:\/\/|\]\(/i
 const repoDocLink = /\[[^\]\n]+\]\((?:\.\/)?([\w./-]+\.(?:md|mdx|rst|txt))(?:#[\w.-]+)?\)/gi
 const reviewExtension = REVIEW_EXT.replace(/^\.dev/, '.')
@@ -472,11 +476,14 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id],
       .some((match) => labels.has((match[1] ?? match[2] ?? '').trim().toLowerCase()))
     return !privateCommentContext.test(prose) && !label && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
   }
-  const draft = f.commentDraft
+  const draft = f.commentDraft && !privateCommentArtifact.test(f.commentDraft)
+    ? f.commentDraft.replace(commentCodeOrLink, (part, _ticks, label?: string, url?: string) =>
+      label && url && /^https?:\/\//i.test(url) && !url.toLowerCase().includes(reviewExtension) ? label : part)
+    : f.commentDraft
   if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
   const firstPublicSentence = (field?: string) => {
     const text = field?.replace(commentCodeBlock, '')
-    const sentence = text && !patchLine.test(text) && !privateSource(text) && commentSentences(text).find(publicText)
+    const sentence = text && !patchLine.test(text) && commentSentences(text).find(publicText)
     return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
   }
   const result: string[] = []

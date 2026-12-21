@@ -237,7 +237,7 @@ test('GitHub suggestions use code context and exclude private review references'
   assert.equal(findingDraft({ ...f, commentDraft: `\`sample-en${REVIEW_EXT}\`에서 근거를 확인할 수 있습니다.` }), expected)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다.' }), '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다. 이 요청이 워커를 계속 점유합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'Verdict에서 설명합니다.', consequence: undefined, suggestion: '가'.repeat(400) }), '이 경우도 처리할 수 있을까요?')
-  for (const reference of ['`branch.abc.decisions.json`', '`_workspace/code-review/run/10_report.json#L42`']) {
+  for (const reference of ['`branch.abc.decisions.json`', '`_workspace/code-review/run/10_report.json#L42`', '`_workspace/code-review/retry/03_repro.md`']) {
     assert.equal(findingDraft({ ...f, commentDraft: `${reference}에서 원인을 확인할 수 있습니다.` }), expected)
   }
   const expression = '`decision ?? fallback`이 오류를 숨깁니다. 오류를 반환하면 어떨까요?'
@@ -253,6 +253,7 @@ test('GitHub suggestions use code context and exclude private review references'
   assert.equal(findingDraft({ ...f, commentDraft: 'n12(같은 원인)와 함께 수정해 주세요.' }, [f.id, 'n12']), expected)
   assert.equal(findingDraft({ ...f, commentDraft: 'Codex와 Claude Code가 확인했습니다.' }), expected)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '[재현 로그](https://review.internal/run?runId=private)에서 재현됩니다.', consequence: undefined }), '재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 입력이면 워커가 멈춥니다. [재현 로그](https://review.internal/run?runId=private)를 확인해 주세요.', consequence: undefined }), '빈 입력이면 워커가 멈춥니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: 'signal?.addEventListener("abort", listener);' }), withoutFix)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '-1이면 마지막 배열 요소를 반환합니다.', consequence: undefined, suggestion: '-1이면 기본값을 반환하면 어떨까요?' }), '-1이면 마지막 배열 요소를 반환합니다. -1이면 기본값을 반환하면 어떨까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: '  const timer = setTimeout(resolve, ms)\n+ if (signal?.aborted) cancel(timer)' }), withoutFix)
@@ -267,6 +268,7 @@ test('GitHub suggestions use code context and exclude private review references'
   }
   const authorComment = '첫 응답으로 재시도 여부를 결정하면 늦게 도착한 성공 응답도 무시됩니다. [문서의 예시](./README.md#retry)처럼 모든 응답을 확인하면 어떨까요?'
   assert.equal(findingDraft({ ...f, commentDraft: authorComment }), authorComment)
+  assert.equal(findingDraft({ ...f, commentDraft: '빈 응답이면 요청이 멈춥니다. [API 문서](https://docs.example.com/api)대로 빈 응답을 처리하면 어떨까요?' }), '빈 응답이면 요청이 멈춥니다. API 문서대로 빈 응답을 처리하면 어떨까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 토큰이면 [문서의 예시](./README.md)와 달리 요청이 실패합니다.', consequence: undefined }), '빈 토큰이면 [문서의 예시](./README.md)와 달리 요청이 실패합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
 })
 
