@@ -48,7 +48,7 @@ Start it with a prompt like this:
 
 Save with `⌘S` while you review and the agent can answer your comments, in the card, before you finish. If you are elsewhere in Orca when it answers, attaches a fix or finishes a new review round, you get a desktop notification, as you do when a skill run waits for you to open its workspace.
 
-**Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. If a run stops, it says why.
+**Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed.
 
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
 

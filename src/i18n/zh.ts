@@ -674,6 +674,8 @@ export const zh: Catalog = {
   'skills.refresh': "刷新",
   'skills.empty': "此会话未报告审查技能",
   'skills.run': "运行（{n} 个）",
+  'skills.importing': '正在导入 {name} 的结果',
+  'skills.importFailed': '导入失败：{reason}',
   'skills.waitFocus': "打开 {workspace} 工作区后继续",
   'skills.running': "技能仍在运行",
   'skills.otherReview': "标签页现在显示的是另一份评审或文件，因此没有发送技能",

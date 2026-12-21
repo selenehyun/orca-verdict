@@ -674,6 +674,8 @@ export const fr: Catalog = {
   'skills.refresh': "Actualiser",
   'skills.empty': "Cette session n'a signalé aucune compétence de revue",
   'skills.run': "Lancer ({n})",
+  'skills.importing': 'Importation des constats de {name}',
+  'skills.importFailed': 'Échec de l’importation : {reason}',
   'skills.waitFocus': "Reprend quand vous ouvrez l'espace de travail {workspace}",
   'skills.running': "Des compétences sont en cours",
   'skills.otherReview': "L'onglet affiche maintenant une autre revue ou un autre fichier : les compétences n'ont pas été envoyées",

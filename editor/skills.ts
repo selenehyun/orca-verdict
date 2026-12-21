@@ -300,18 +300,21 @@ function chips(): HTMLElement | null {
   const failedIn = r.skillRun?.items.some((x) => x.status === 'failed' && codeOf('note' in x ? x.note : undefined) !== 'skills.fail.gone') ? r.skillRun.session : undefined
   // A run whose next text waits for the session's workspace to be in focus: said beside the chips, with the way there.
   const held = r.skillRun?.items.find((x) => x.status === 'running' && codeOf(x.note) === 'skills.waitFocus')
+  const importNote = r.skillRun?.items.find((x) => codeOf(x.note) === 'skills.importing' || codeOf(x.note) === 'skills.importFailed')?.note
   const showIn = held ? r.skillRun!.session : failedIn
   return h(
     'span',
     { class: 'skill-chips', role: 'group', 'aria-label': t('skills.chipsAria') },
-    ...items.map((x) =>
-      btn(
-        [x.status === 'running' && x !== held ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'ic', 'aria-hidden': 'true' }, x === held ? ICON.queued : ICON[x.status]), x.name],
-        { class: `skill-chip ${x.status}`, 'aria-pressed': String(filter === x.name), title: [t('skills.chipTitle', { name: x.name, status: t(`skills.status.${x.status}`) }), 'note' in x && x.note ? textOf(x.note) : ''].filter(Boolean).join('\n') },
+    ...items.map((x) => {
+      const note = 'note' in x ? x.note : undefined
+      const status = codeOf(note) === 'skills.importFailed' ? 'failed' : x.status
+      return btn(
+        [status === 'running' && x !== held ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'ic', 'aria-hidden': 'true' }, x === held ? ICON.queued : ICON[status]), x.name],
+        { class: `skill-chip ${status}`, 'aria-pressed': String(filter === x.name), title: [t('skills.chipTitle', { name: x.name, status: t(`skills.status.${status}`) }), textOf(note)].filter(Boolean).join('\n') },
         () => ((filter = filter === x.name ? undefined : x.name), host.filtered())
       )
-    ),
-    held ? h('span', { class: 'hint', role: 'status' }, textOf(held.note)) : null,
+    }),
+    held || importNote ? h('span', { class: 'hint', role: 'status' }, textOf(importNote ?? held?.note)) : null,
     queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, presses.busy('cancel'), cancel) : null,
     // A failed skill: its chip's tooltip says why (with the session's last lines); its terminal shows the rest.
     showIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(showIn, host.flash)) : null,

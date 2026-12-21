@@ -685,6 +685,8 @@ var en = {
   "skills.refresh": "Refresh",
   "skills.empty": "This session reported no review skills",
   "skills.run": "Run ({n})",
+  "skills.importing": "Importing {name} findings",
+  "skills.importFailed": "Import failed: {reason}",
   "skills.waitFocus": "Goes on once you open the {workspace} workspace",
   "skills.running": "Skills are still running",
   "skills.otherReview": "The tab shows another review or file now, so the skills were not sent",
@@ -1383,6 +1385,8 @@ var es = {
   "skills.refresh": "Actualizar",
   "skills.empty": "Esta sesi\xF3n no inform\xF3 habilidades de revisi\xF3n",
   "skills.run": "Ejecutar ({n})",
+  "skills.importing": "Importando los hallazgos de {name}",
+  "skills.importFailed": "Error de importaci\xF3n: {reason}",
   "skills.waitFocus": "Contin\xFAa cuando abras el espacio de trabajo {workspace}",
   "skills.running": "Las habilidades siguen ejecut\xE1ndose",
   "skills.otherReview": "La pesta\xF1a muestra ahora otra revisi\xF3n u otro archivo, as\xED que no se enviaron las habilidades",
@@ -2081,6 +2085,8 @@ var fr = {
   "skills.refresh": "Actualiser",
   "skills.empty": "Cette session n'a signal\xE9 aucune comp\xE9tence de revue",
   "skills.run": "Lancer ({n})",
+  "skills.importing": "Importation des constats de {name}",
+  "skills.importFailed": "\xC9chec de l\u2019importation : {reason}",
   "skills.waitFocus": "Reprend quand vous ouvrez l'espace de travail {workspace}",
   "skills.running": "Des comp\xE9tences sont en cours",
   "skills.otherReview": "L'onglet affiche maintenant une autre revue ou un autre fichier : les comp\xE9tences n'ont pas \xE9t\xE9 envoy\xE9es",
@@ -2779,6 +2785,8 @@ var ja = {
   "skills.refresh": "\u66F4\u65B0",
   "skills.empty": "\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u5831\u544A\u3057\u305F\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB\u306F\u3042\u308A\u307E\u305B\u3093",
   "skills.run": "\u5B9F\u884C ({n}\u4EF6)",
+  "skills.importing": "{name} \u306E\u7D50\u679C\u3092\u53D6\u308A\u8FBC\u307F\u4E2D",
+  "skills.importFailed": "\u53D6\u308A\u8FBC\u307F\u306B\u5931\u6557\u3057\u307E\u3057\u305F: {reason}",
   "skills.waitFocus": "{workspace} \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u958B\u304F\u3068\u7D9A\u3051\u307E\u3059",
   "skills.running": "\u30B9\u30AD\u30EB\u3092\u5B9F\u884C\u4E2D\u3067\u3059",
   "skills.otherReview": "\u30BF\u30D6\u306B\u306F\u73FE\u5728\u3001\u5225\u306E\u30EC\u30D3\u30E5\u30FC\u307E\u305F\u306F\u5225\u306E\u30D5\u30A1\u30A4\u30EB\u304C\u8868\u793A\u3055\u308C\u3066\u3044\u308B\u305F\u3081\u3001\u30B9\u30AD\u30EB\u3092\u9001\u4FE1\u3057\u3066\u3044\u307E\u305B\u3093",
@@ -3477,6 +3485,8 @@ var ko = {
   "skills.refresh": "\uC0C8\uB85C\uACE0\uCE68",
   "skills.empty": "\uC774 \uC138\uC158\uC774 \uC54C\uB824\uC900 \uB9AC\uBDF0 \uC2A4\uD0AC\uC774 \uC5C6\uC5B4\uC694",
   "skills.run": "\uC2E4\uD589 ({n}\uAC1C)",
+  "skills.importing": "{name} \uACB0\uACFC \uAC00\uC838\uC624\uB294 \uC911",
+  "skills.importFailed": "\uAC00\uC838\uC624\uAE30 \uC2E4\uD328: {reason}",
   "skills.waitFocus": "{workspace} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uC5F4\uBA74 \uC774\uC5B4\uC11C \uD574\uC694",
   "skills.running": "\uC2A4\uD0AC\uC744 \uC2E4\uD589\uD558\uB294 \uC911\uC774\uC5D0\uC694",
   "skills.otherReview": "\uD0ED\uC5D0 \uC774\uC81C \uB2E4\uB978 \uB9AC\uBDF0\uB098 \uD30C\uC77C\uC774 \uC788\uC5B4\uC11C \uC2A4\uD0AC\uC744 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC5B4\uC694",
@@ -4175,6 +4185,8 @@ var pt = {
   "skills.refresh": "Atualizar",
   "skills.empty": "Esta sess\xE3o n\xE3o informou habilidades de revis\xE3o",
   "skills.run": "Executar ({n})",
+  "skills.importing": "Importando os resultados de {name}",
+  "skills.importFailed": "Falha na importa\xE7\xE3o: {reason}",
   "skills.waitFocus": "Continua quando voc\xEA abrir o espa\xE7o de trabalho {workspace}",
   "skills.running": "As habilidades ainda est\xE3o em execu\xE7\xE3o",
   "skills.otherReview": "A aba mostra agora outra revis\xE3o ou outro arquivo, ent\xE3o as habilidades n\xE3o foram enviadas",
@@ -4873,6 +4885,8 @@ var zh = {
   "skills.refresh": "\u5237\u65B0",
   "skills.empty": "\u6B64\u4F1A\u8BDD\u672A\u62A5\u544A\u5BA1\u67E5\u6280\u80FD",
   "skills.run": "\u8FD0\u884C\uFF08{n} \u4E2A\uFF09",
+  "skills.importing": "\u6B63\u5728\u5BFC\u5165 {name} \u7684\u7ED3\u679C",
+  "skills.importFailed": "\u5BFC\u5165\u5931\u8D25\uFF1A{reason}",
   "skills.waitFocus": "\u6253\u5F00 {workspace} \u5DE5\u4F5C\u533A\u540E\u7EE7\u7EED",
   "skills.running": "\u6280\u80FD\u4ECD\u5728\u8FD0\u884C",
   "skills.otherReview": "\u6807\u7B7E\u9875\u73B0\u5728\u663E\u793A\u7684\u662F\u53E6\u4E00\u4EFD\u8BC4\u5BA1\u6216\u6587\u4EF6\uFF0C\u56E0\u6B64\u6CA1\u6709\u53D1\u9001\u6280\u80FD",
@@ -5100,6 +5114,7 @@ function parseSkillRun(raw) {
 }
 var runningSkill = (r) => r.skillRun?.items.find((x) => x.status === "running");
 var noted = ({ note: _was, ...x }, note) => ({ ...x, ...note?.trim() ? { note: note.trim().slice(0, 300) } : {} });
+var holdSkill = (r, name, note, run2) => !r.skillRun || run2 && run2 !== r.skillRun.id ? r : { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => x.name === name && x.status === "running" ? noted(x, note) : x) } };
 function finishSkill(r, name, status, note, run2) {
   if (run2 && run2 !== r.skillRun?.id) return { review: r };
   const items = r.skillRun?.items ?? [];
@@ -5162,8 +5177,10 @@ var isPlace = (shown, path, line, outside, endLine) => {
   return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
 };
 var placeRef = (ref) => {
-  const [, path, line] = typeof ref === "string" && /^(.+):(\d+)$/.exec(ref) || [];
-  return isRepoPath(path) && isLineNo(Number(line)) ? { path, line: Number(line) } : void 0;
+  const [, path, first, last] = typeof ref === "string" && /^(.+):(\d+)(?:-(\d+))?$/.exec(ref) || [];
+  const line = Number(first);
+  const endLine = last === void 0 ? void 0 : Number(last);
+  return isRepoPath(path) && !path.includes("://") && isLineNo(line) && (endLine === void 0 || isLineNo(endLine) && endLine >= line) ? { path, line, ...endLine === void 0 ? {} : { endLine } } : void 0;
 };
 var freeId = (want, used) => {
   let id = want;
@@ -5507,7 +5524,7 @@ function parseV4(f, at2, err) {
     const b = f.basis;
     if (!isObj3(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== "string" || !b.quote.trim() || b.ref !== void 0 && typeof b.ref !== "string")
       err(`${at2}.basis: expected { kind: ${BASIS_KINDS.join("|")}, quote, ref? }`);
-    else out.basis = { kind: b.kind, quote: b.quote, ...typeof b.ref === "string" && b.ref.trim() ? { ref: b.ref } : {} };
+    else out.basis = { kind: b.kind, quote: b.quote, ...typeof b.ref === "string" && b.ref.trim() ? { ref: b.ref } : {}, .../^[a-f0-9]{7,40}$/i.test(typeof b.sha === "string" ? b.sha : "") ? { sha: b.sha } : {}, ...b.file === true && isRepoPath(b.ref) ? { file: true } : {} };
   }
   const strings = (k) => {
     if (f[k] === void 0) return;
@@ -6505,6 +6522,14 @@ async function isOwn(files, repo, real, read) {
   const texts = new Map(await Promise.all(givenTexts(files).map(async (g) => [g.key, await read(at2[g.side], g.path)])));
   return !ownFiles(files, real, texts);
 }
+function remoteAt(url) {
+  const m = /^(https?):\/\/(?:[^/@]*@)?([\w.-]+)(?::\d+)?\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url) ?? /^(ssh):\/\/(?:[^/@]*@)?([\w.-]+)(?::\d+)?\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(url) ?? /^()(?:[^/@:]*@)?(\w[\w.-]+):\/?([^/:][^/]*\/[^/]+?)(?:\.git)?\/?$/.exec(url);
+  return m ? { host: m[2], repo: m[3].toLowerCase(), ssh: !/^http/i.test(m[1]) } : void 0;
+}
+var repoOfRemote = (url) => {
+  const at2 = remoteAt(url);
+  return at2 && (at2.ssh ? ["github.com", "ssh.github.com"] : ["github.com", "www.github.com"]).includes(at2.host.toLowerCase()) ? at2.repo : void 0;
+};
 var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
 function changedFiles(before, after) {
   const [was, now] = [before, after].map((l) => new Map(l.map((f) => [f.path, f])));
@@ -6576,6 +6601,7 @@ function fromSelfReview(r) {
       kind,
       title,
       summary: clip(title),
+      ...it.basis !== void 0 ? { basis: it.basis } : {},
       ...str(it.background) ? { background: it.background } : {},
       message: str(it.what) ?? title,
       ...str(it.consequence) ? { consequence: it.consequence } : {},
@@ -6619,7 +6645,7 @@ function fromCodeReview(data) {
       title: summary,
       summary: clip(str(f.short_summary) ?? summary),
       message: scenario ?? summary,
-      ...scenario ? { basis: { kind: "scenario", quote: scenario } } : {},
+      ...f.basis !== void 0 ? { basis: f.basis } : scenario ? { basis: { kind: "scenario", quote: scenario } } : {},
       ...f.verdict === "CONFIRMED" ? { confidence: "confirmed" } : f.verdict === "PLAUSIBLE" ? { confidence: "plausible" } : {},
       ...str(f.category) ? { category: f.category } : {}
     });
@@ -6751,6 +6777,13 @@ function findQuote(lines, line, quote) {
 }
 var showLine = (lines, n) => JSON.stringify((lines.at(n) ?? "(no such line)").trim().slice(0, 120));
 var FINDING_KEYS = ["id", "file", "line", "endLine", "severity", "title", "shortTitle", "groupId", "message", "suggestion", "background", "consequence", "kind", "basis", "reach", "quote", "edits", "options", "confidence", "agreedBy"];
+function decodePath(path) {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return "";
+  }
+}
 async function createReview(args, ctx, opts = { strict: true }) {
   const target = args.into === void 0 ? void 0 : await locate({ path: args.into, ...args.workspace !== void 0 ? { workspace: args.workspace } : {} }, ctx);
   const into = target && await load(target.file);
@@ -6831,6 +6864,12 @@ ${shaped.errors.join("\n")}`);
   const diffs = /* @__PURE__ */ new Map();
   const read = /* @__PURE__ */ new Map();
   const linesAt = (path, side) => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(top, repo, reviewFiles, path, side)).get(`${side}:${path}`);
+  let remotes;
+  const githubRepos = () => remotes ??= run(top, ["remote", "-v"]).catch(() => "").then((out) => {
+    const repos = new Set(out.split("\n").map((l) => l.split(/\s+/)).filter((r) => r[2] === "(fetch)").map((r) => repoOfRemote(r[1])));
+    if (into?.github) repos.add(`${into.github.owner}/${into.github.repo}`.toLowerCase());
+    return repos;
+  });
   const guides = /* @__PURE__ */ new Map();
   const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join4(top, path), "utf8").catch(() => void 0)).get(path);
   const items = [];
@@ -6844,14 +6883,10 @@ ${shaped.errors.join("\n")}`);
     const bad = (m) => void errors.push(`${at2}.${m}`);
     if (f.summary !== void 0 || f.shortTitle !== void 0) f.shortTitle = f.summary ?? f.shortTitle;
     if (f.shortTitle !== void 0 && (typeof f.shortTitle !== "string" || f.shortTitle.length > SUMMARY_MAX)) bad(`summary: at most ${SUMMARY_MAX} characters (it is the list row and the cursor label); it has ${String(f.shortTitle).length}`);
-    if (typeof f.basis === "object" && isObj5(f.basis) && f.basis.kind === "rule" && !placeRef(f.basis.ref))
-      bad(`basis.ref: a rule needs the guide's place as path:line, e.g. "AGENTS.md:42"`);
     if (f.kind === "decide" && (!Array.isArray(f.options) || f.options.length < 2)) bad("options: a decide finding needs at least 2 options for the person to pick from");
     if (opts.strict) {
       if (typeof f.shortTitle !== "string" || !f.shortTitle.trim()) bad(`summary: required, at most ${SUMMARY_MAX} characters, in the user's language (the list row and the cursor label)`);
       if (typeof f.suggestion !== "string" || !f.suggestion.trim()) bad("suggestion: required (\uACE0\uCE58\uB824\uBA74): what to change and how");
-      if (!isObj5(f.basis) || !BASIS_KINDS.includes(f.basis.kind) || typeof f.basis.quote !== "string" || !f.basis.quote.trim())
-        bad('basis: required, { kind: rule|requirement|scenario, quote, ref? }: a guide rule quoted verbatim with ref path:line, a requirement quoted with its id, or a scenario "this input or state \u2192 this wrong result"');
       if (!REACHES.includes(f.reach)) bad("reach: required, observed (it happened), reachable (a real path leads there) or hypothetical (it only could)");
       if (typeof f.quote !== "string" || !f.quote.trim()) bad("quote: required, the flagged line copied verbatim from the file");
     }
@@ -6884,16 +6919,36 @@ ${shaped.errors.join("\n")}`);
         warnings.push(`${at2}: line ${line} corrected to ${found}, where the quote is`);
       }
     }
-    const place = isObj5(f.basis) && f.basis.kind === "rule" ? placeRef(f.basis.ref) : void 0;
-    if (place && isObj5(f.basis) && typeof f.basis.quote === "string") {
-      const gline = place.line;
-      const gpath = await fromTop(place.path, [{ line: gline, quote: f.basis.quote }]);
-      const gtext = isRepoPath(gpath) ? await guideText(gpath) : void 0;
-      const gl = gtext === void 0 ? void 0 : linesIn(gtext, gpath);
-      const found = gl && findQuote(gl, gline, f.basis.quote);
-      if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace`);
-      else if (found === void 0) bad(`basis.quote: not found at ${f.basis.ref} (that line is ${showLine(gl, gline)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
-      else f.basis = { ...f.basis, ref: `${gpath}:${found}` };
+    if (opts.strict || f.basis !== void 0) {
+      const basis = isObj5(f.basis) ? f.basis : {};
+      const rawRef = typeof basis.ref === "string" ? basis.ref : "";
+      const ref = rawRef.trim();
+      const quote = typeof basis.quote === "string" ? basis.quote.trim() : "";
+      const kind = BASIS_KINDS.includes(basis.kind) ? basis.kind : "requirement";
+      const blob = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([a-f0-9]{7,40})\/([^?#]+)#L(\d+)(?:-L(\d+))?$/i.exec(ref);
+      const blobPlace = blob && placeRef(`${decodePath(blob[3])}:${blob[4]}${blob[5] ? `-${blob[5]}` : ""}`);
+      const place = placeRef(rawRef) ?? placeRef(ref);
+      if (!quote && !ref) bad("basis: required; give { kind: rule|requirement|scenario, quote, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation");
+      else if (blob && blobPlace && (await githubRepos()).has(blob[1].toLowerCase())) {
+        const { path, line: line2, endLine } = blobPlace;
+        f.basis = { kind, quote: quote || ref, ref: `${path}:${line2}${endLine === void 0 ? "" : `-${endLine}`}`, sha: blob[2] };
+      } else if (place) {
+        const gpath = await fromTop(place.path, quote ? [{ line: place.line, quote }] : []);
+        let line2 = place.line;
+        if (opts.strict && kind === "rule" && quote && place.endLine === void 0) {
+          const gtext = await guideText(gpath);
+          const gl = gtext === void 0 ? void 0 : linesIn(gtext, gpath);
+          const found = gl && findQuote(gl, line2, quote);
+          if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace; use path:line[-end], a GitHub blob URL, a file path, or a text citation`);
+          else if (found === void 0) bad(`basis.quote: not found at ${ref} (that line is ${showLine(gl, line2)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
+          else line2 = found;
+        }
+        f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line2}${place.endLine === void 0 ? "" : `-${place.endLine}`}` };
+      } else {
+        const path = ref && isRepoPath(ref) && !/[:#§]/.test(ref) ? await toTop(ref) : "";
+        const file3 = !!path && (shown.has(path) || await stat2(join4(top, path)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(path));
+        f.basis = { kind, quote: quote || ref, ...ref ? { ref: file3 ? path : ref } : {}, ...file3 ? { file: true } : {} };
+      }
     }
     if (Array.isArray(f.edits)) {
       const kept2 = [];
@@ -7455,7 +7510,7 @@ Verdict is a code review inbox in Orca. Use the ${MCP_NAME7} MCP server for this
 ## 1. Write the review
 - Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again; review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
 - review_create the review. Each finding needs:
-  - basis: a guide rule quoted verbatim with its path:line, a requirement quoted with its id, or a scenario (concrete input or state \u2192 wrong result);
+  - basis: a guide rule quoted verbatim, a requirement with its id, or a scenario (concrete input or state \u2192 wrong result); ref accepts a file path, path:line[-end], a same-repo GitHub blob URL with line anchors, or a text citation;
   - reach (observed / reachable / hypothetical), and the flagged line copied verbatim in quote (checked against the file);
   - the card: title = what happens if it stays (the consequence, not the defect's name), background, message, consequence (leave out when message says it), suggestion (required), summary (at most 60 characters);
   - a claim step: one sentence a reviewer would say first.
@@ -7565,7 +7620,7 @@ var TOOLS = [
               },
               basis: {
                 type: "object",
-                description: 'Why it holds. rule: quote the guide verbatim (AGENTS.md, CLAUDE.md, docs) with ref "path:line" (checked). requirement: quote it, ref its id (R1, AC-2). scenario: "this input or state \u2192 this wrong result".',
+                description: 'Why it holds. rule: quote the guide verbatim (AGENTS.md, CLAUDE.md, docs) with ref "path:line" (checked), a same-repo GitHub blob URL with line anchors, a file path, or a text citation. requirement: quote it, ref its id (R1, AC-2). scenario: "this input or state \u2192 this wrong result".',
                 properties: { kind: { enum: BASIS_KINDS }, quote: { type: "string" }, ref: { type: "string" } },
                 required: ["kind", "quote"]
               },
@@ -7733,7 +7788,28 @@ var HANDLERS = {
 async function callTool(name, args, ctx) {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`);
   if (args !== void 0 && !isObj5(args)) fail("arguments: expected an object");
-  return handler(args ?? {}, ctx);
+  const input = args ?? {};
+  if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string" || typeof input.skill !== "string") return handler(input, ctx);
+  const skill = input.skill;
+  const { file } = await locate({ ...pick(input, ["workspace"]), path: input.into }, ctx);
+  if (runningSkill(await load(file))?.name !== skill) return handler(input, ctx);
+  let pending;
+  await updateReview(file, (r) => {
+    pending = void 0;
+    if (runningSkill(r)?.name !== skill) return r;
+    pending = coded("skills.importing", { name: skill, call: randomUUID2() });
+    return holdSkill(r, skill, pending);
+  });
+  let failure;
+  try {
+    return await handler(input, ctx);
+  } catch (e) {
+    const [first, detail] = String(e.message).split("\n");
+    failure = coded("skills.importFailed", { reason: (detail || first).trim().slice(0, 120) });
+    throw e;
+  } finally {
+    if (pending) await updateReview(file, (r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r).catch(() => void 0);
+  }
 }
 export {
   GUIDE,

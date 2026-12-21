@@ -1881,6 +1881,21 @@ if (process.argv[5] === 'gh') {
     await press('header button', '리뷰 스킬'); await sleep(200); await shot('skillspre-open')
     await sleep(3000); await shot('skillspre-ready')
   }
+  if (scene === 'skill-import') {
+    const assert = (await import('node:assert/strict')).default
+    for (const [name, note, label] of [
+      ['before', undefined, null],
+      ['pending', '\u2063i18n:skills.importing{"name":"ildukm-review"}', 'ildukm-review 결과 가져오는 중'],
+      ['failed', '\u2063i18n:skills.importFailed{"reason":"findings[0].basis"}', '가져오기 실패: findings[0].basis']
+    ]) {
+      const skillRun = { session: 't1', items: [{ name: 'ildukm-review', status: 'running', note }] }
+      await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), skillRun: ${JSON.stringify(skillRun)} }))`)
+      await sleep(250)
+      assert.ok(await rectOf(name === 'failed' ? '.skill-chip.failed' : '.skill-chip.running'))
+      assert.equal(await ev("document.querySelector('.skill-chips [role=status]')?.textContent ?? null"), label)
+      await shot(`skill-import-${name}`)
+    }
+  }
   if (scene === 'skills') {
     await ev(`(() => {
       const write = (patch) => window.__replace(JSON.stringify(Object.assign(JSON.parse(window.__text), patch)))

@@ -86,6 +86,7 @@ function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
       kind,
       title,
       summary: clip(title),
+      ...(it.basis !== undefined ? { basis: it.basis } : {}),
       ...(str(it.background) ? { background: it.background } : {}),
       message: str(it.what) ?? title,
       ...(str(it.consequence) ? { consequence: it.consequence } : {}),
@@ -130,7 +131,7 @@ function fromCodeReview(data: unknown): { input: CreateInput; skipped: string[] 
       title: summary,
       summary: clip(str(f.short_summary) ?? summary),
       message: scenario ?? summary,
-      ...(scenario ? { basis: { kind: 'scenario', quote: scenario } } : {}),
+      ...(f.basis !== undefined ? { basis: f.basis } : scenario ? { basis: { kind: 'scenario', quote: scenario } } : {}),
       ...(f.verdict === 'CONFIRMED' ? { confidence: 'confirmed' } : f.verdict === 'PLAUSIBLE' ? { confidence: 'plausible' } : {}),
       ...(str(f.category) ? { category: f.category } : {})
     })

@@ -41,7 +41,43 @@ test('create requires basis, reach, quote, summary and suggestion, and says exac
   for (const want of ['findings[0] (caps).summary: required', '.suggestion: required', '.basis: required', '.reach: required', '.quote: required']) assert.ok(err.includes(want), `${want} in ${err}`)
   await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ summary: 'x'.repeat(61) })] }), /summary: at most 60 characters/)
   await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ kind: 'decide', options: ['only one'] })] }), /options: a decide finding needs at least 2/)
-  await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'q' } })] }), /basis.ref: a rule needs the guide's place as path:line/)
+  await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: ' ', ref: ' ' } })] }), /findings\[0\] \(caps\)\.basis: .*path:line.*GitHub blob URL.*text citation/)
+})
+
+test('ildukm-review imports all three findings with mixed basis refs on the first call', async () => {
+  const { root, git } = await repo()
+  await git('remote', 'add', 'upstream', 'git@github.com:example/app.git')
+  const sha = '1234567890abcdef1234567890abcdef12345678'
+  const refs = [
+    `https://github.com/Example/app/blob/${sha}/apps/core-api/src/config/index.ts#L207-L219`,
+    'persona §3.9',
+    'AGENTS.md'
+  ]
+  const data = { findings: refs.map((ref, i) => ({
+    file: 'src/a.ts', line: 2, summary: `Finding ${i + 1}`, failure_scenario: 'a → b',
+    severity: 'important', basis: { kind: 'rule', quote: 'Use the configured default.', ref }
+  })) }
+  const { path } = await call(root, 'review_import', { repo: REPO, data })
+  assert.deepEqual((await read(path)).findings.map((f) => [f.line, f.basis]), [
+    [2, { kind: 'rule', quote: 'Use the configured default.', ref: 'apps/core-api/src/config/index.ts:207-219', sha }],
+    [2, { kind: 'rule', quote: 'Use the configured default.', ref: 'persona §3.9' }],
+    [2, { kind: 'rule', quote: 'Use the configured default.', ref: 'AGENTS.md', file: true }]
+  ])
+})
+
+test('a skill import records the failure in its review and clears it on a successful retry', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'run', title: 'X', repo: REPO, findings: [] })
+  const review = await read(path)
+  const skill = 'ildukm-review'
+  await writeFile(path, serializeReview({ ...review, skillRun: { session: 'term-1', items: [{ name: skill, status: 'running' }] } }))
+  const into = { into: path, skill }
+  await assert.rejects(call(root, 'review_import', { ...into, data: {} }), /not a self-review/)
+  assert.match((await read(path)).skillRun?.items[0]?.note ?? '', /skills.importFailed.*not a self-review/)
+  await call(root, 'review_create', { ...into, findings: [caps({ basis: { kind: 'rule', quote: 'Use the agreed default.', ref: '#5127' } })] })
+  const updated = await read(path)
+  assert.equal(updated.skillRun?.items[0]?.note, undefined)
+  assert.equal(updated.findings[0]?.basis?.ref, '#5127')
 })
 
 test('the flagged line is checked against the file: an offset is corrected, a wrong quote is refused with the real line', async () => {
