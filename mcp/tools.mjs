@@ -5823,7 +5823,7 @@ function pinQuestionHops(f) {
   });
   const steps = pin(explain.steps);
   const answers = explain.answers?.map((a) => ({ ...a, steps: pin(a.steps, a.id) }));
-  const requests = explain.requests.map(({ walkOrigin, ...q }) => walkOrigin && pinned2.has(walkOrigin) ? { ...q, walkStop: pinned2.get(walkOrigin) } : q);
+  const requests = explain.requests.map(({ walkOrigin, ...q }) => walkOrigin && !saved.has(q.walkStop) && pinned2.has(walkOrigin) ? { ...q, walkStop: pinned2.get(walkOrigin) } : q);
   return { ...f, explain: { ...explain, steps, requests, ...answers ? { answers } : {} } };
 }
 var serializeReview = (review) => JSON.stringify(review.findings?.some((f) => f.explain?.requests.some((q) => q.walkOrigin)) ? { ...review, findings: review.findings.map(pinQuestionHops) } : review, null, 2).replace(/\{\n +("type": "(?:add|del|ctx)",\n(?: +"(?:text|oldNo|newNo)": .*\n)+) +\}/g, (_m, line) => `{ ${line.trim().replace(/\n +/g, " ")} }`) + "\n";

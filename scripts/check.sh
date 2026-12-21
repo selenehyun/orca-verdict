@@ -54,7 +54,7 @@ if [ "$(uname)" = Darwin ]; then
   sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
   W=900 node scripts/shots/real.mjs off sample unified finish-dialog
   W=900 node scripts/shots/real.mjs off sample unified finish-dialog ready
-  for scene in popup decision-autosave answer-recovery disk-recovery review-frames finding-answers self-review-github; do
+  for scene in popup decision-autosave answer-recovery disk-recovery review-frames finding-answers self-review-github walk-question-local; do
     node scripts/shots/real.mjs off sample unified "$scene"
   done
   for theme in dark light; do

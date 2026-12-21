@@ -904,7 +904,7 @@ function pinQuestionHops(f: Finding): Finding {
   const steps = pin(explain.steps)
   const answers = explain.answers?.map((a) => ({ ...a, steps: pin(a.steps, a.id) }))
   const requests = explain.requests.map(({ walkOrigin, ...q }) =>
-    walkOrigin && pinned.has(walkOrigin) ? { ...q, walkStop: pinned.get(walkOrigin) } : q)
+    walkOrigin && !saved.has(q.walkStop) && pinned.has(walkOrigin) ? { ...q, walkStop: pinned.get(walkOrigin) } : q)
   return { ...f, explain: { ...explain, steps, requests, ...(answers ? { answers } : {}) } }
 }
 

@@ -1345,7 +1345,7 @@ if (process.argv[5] === 'readme') {
   process.exit(0)
 }
 // A delayed attached agent replies to a question asked from a walkthrough step.
-if (process.argv[5] === 'walk-question') {
+if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   const { writeFileSync } = await import('node:fs')
   const press = async (selector) => {
     const rect = await ev(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`)
@@ -1361,6 +1361,49 @@ if (process.argv[5] === 'walk-question') {
   const shot = async (name) => {
     const { data } = await cdp('Page.captureScreenshot')
     writeFileSync(join(OUT, `walk-question-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from(data, 'base64'))
+  }
+  if (process.argv[5] === 'walk-question-local') {
+    await ev(`(() => {
+      const doc = JSON.parse(window.__text)
+      const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
+      const hop = { path: f.file, line: f.line, ref: 'head', note: '처음 선택한 코드를 확인합니다.' }
+      f.explain.steps.push({ id: 'local-trace', kind: 'trace', hops: [hop] })
+      window.__replace(JSON.stringify(doc))
+      let first = true
+      window.__handlers['explain.ask'] = async () => {
+        if (!first) return { answer: '원래 홉에 표시되는 답변입니다.', steps: [] }
+        first = false
+        return { error: 'Seeded explanation failure', steps: [] }
+      }
+    })()`)
+    await press('[data-anchor="row.sleep-already-aborted"]')
+    await ev('document.activeElement.blur()')
+    await key('e', 'KeyE')
+    await until(`!!document.querySelector('.walk:not([hidden]) .walk-note')`, 'local walkthrough did not open')
+    await press('[data-anchor="walk.next"]')
+    await until(`document.querySelector('.walk-note').textContent.includes('처음 선택한 코드')`, 'local question hop did not open')
+    await key('?', 'Slash', 8)
+    await until(`document.activeElement.matches('.walk .ask-more textarea')`, 'local question box did not open')
+    await cdp('Input.insertText', { text: '이 홉의 의미는 무엇인가요?' })
+    await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+    await until(`!!document.querySelector('.walk .live-error button.btn')`, 'the failed local question did not offer Retry')
+    await ev(`(() => {
+      const doc = JSON.parse(window.__ackBuffer())
+      const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
+      const trace = f.explain.steps.find((s) => s.id === 'local-trace')
+      const { id, ...oldPlace } = trace.hops[0]
+      // Another save identified the same hop first, so the saved request has its canonical ID.
+      trace.hops[0] = { ...oldPlace, id: 'saved-hop', line: oldPlace.line + 1, note: '이동한 원래 홉입니다.' }
+      trace.hops.push(oldPlace)
+      f.explain.requests.at(-1).walkStop = JSON.stringify(['', 'local-trace', 'hop', 'saved-hop'])
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await until(`document.querySelector('.walk-note').textContent.includes('이동한 원래 홉') && !!document.querySelector('.walk .live-error button.btn')`, 'the failed request did not follow its saved hop')
+    await press('.walk .live-error button.btn')
+    await until(`document.querySelector('.walk .answer-row .answer-text')?.textContent.includes('원래 홉에 표시되는 답변입니다.')`, 'retry left the answer on the wrong hop')
+    if (logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n'))
+    console.log('ok local walkthrough retry follows its saved hop')
+    process.exit(0)
   }
   await ev(`(() => {
     const workspace = { id: 'ws1', name: 'sample' }

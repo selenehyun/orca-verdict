@@ -182,13 +182,15 @@ test('a retry cannot repin a saved question onto a new hop at its old place', ()
   const parsed = parseReview(JSON.stringify(doc))
   assert.ok(parsed.ok)
   parsed.review.findings[0].explain!.requests.push({ id: 'retry', kind: 'question', at: 't', walkStop, walkOrigin: hopOrigin(old, [anchored, old], 'trace') })
+  parsed.review.findings[0].explain!.requests.push({ id: 'new', kind: 'question', at: 't', walkStop: hopStopKey({ ...old, id: 'new' }, 'trace'), walkOrigin: hopOrigin(old, [anchored, old], 'trace') })
   const saved = parseReview(serializeReview(parsed.review))
   assert.ok(saved.ok)
   const explain = saved.review.findings[0].explain!
   const trace = explain.steps[0]
   assert.ok(trace?.kind === 'trace')
-  assert.deepEqual(trace.hops.map((h) => h.id), ['first-question', undefined])
+  assert.deepEqual(trace.hops.map((h) => h.id), ['first-question', 'new'])
   assert.equal(explain.requests[0].walkStop, walkStop)
+  assert.equal(explain.requests[1].walkStop, hopStopKey({ ...old, id: 'new' }, 'trace'))
 })
 
 test('the first save cannot bind an ambiguous question to a neighboring hop after both move', () => {
