@@ -1886,12 +1886,15 @@ if (process.argv[5] === 'gh') {
     for (const [name, note, label] of [
       ['before', undefined, null],
       ['pending', '\u2063i18n:skills.importing{"name":"ildukm-review"}', 'ildukm-review 결과 가져오는 중'],
+      ['held', '\u2063i18n:skills.waitFocus{"workspace":"Sample"}', 'Sample 워크스페이스를 열면 이어서 해요'],
       ['failed', '\u2063i18n:skills.importFailed{"reason":"findings[0].basis"}', '가져오기 실패: findings[0].basis']
     ]) {
-      const skillRun = { session: 't1', items: [{ name: 'ildukm-review', status: 'running', note }] }
+      const earlier = { name: 'code-review', status: 'failed', note: '\u2063i18n:skills.importFailed{"reason":"earlier failure"}' }
+      const current = { name: 'ildukm-review', status: 'running', note }
+      const skillRun = { session: 't1', items: name === 'before' ? [current] : [earlier, current] }
       await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), skillRun: ${JSON.stringify(skillRun)} }))`)
       await sleep(250)
-      assert.ok(await rectOf(name === 'failed' ? '.skill-chip.failed' : '.skill-chip.running'))
+      assert.ok(await rectOf(name === 'failed' ? '.skill-chip + .skill-chip.failed' : '.skill-chip.running'))
       assert.equal(await ev("document.querySelector('.skill-chips [role=status]')?.textContent ?? null"), label)
       await shot(`skill-import-${name}`)
     }

@@ -6953,7 +6953,7 @@ ${shaped.errors.join("\n")}`);
           else if (place.endLine === void 0) line2 = found;
         }
         f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line2}${place.endLine === void 0 ? "" : `-${place.endLine}`}` };
-      } else if (opts.strict && kind === "rule" && isRepoPath(ref) && !ref.includes("://") && /:-?\d+(?:--?\d+)?$/.test(ref)) {
+      } else if (opts.strict && kind === "rule" && isRepoPath(ref) && !ref.includes("://") && /:\s*-?\d+(?:-.*)?$/.test(ref)) {
         bad("basis.ref: use positive, ordered lines in path:line[-end], a GitHub blob URL, a file path, or a text citation");
       } else {
         const path = ref && isRepoPath(ref) && !/[:#§]/.test(ref) ? await toTop(ref) : "";

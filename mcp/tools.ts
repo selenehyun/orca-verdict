@@ -362,7 +362,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
           else if (place.endLine === undefined) line = found
         }
         f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line}${place.endLine === undefined ? '' : `-${place.endLine}`}` }
-      } else if (opts.strict && kind === 'rule' && isRepoPath(ref) && !ref.includes('://') && /:-?\d+(?:--?\d+)?$/.test(ref)) {
+      } else if (opts.strict && kind === 'rule' && isRepoPath(ref) && !ref.includes('://') && /:\s*-?\d+(?:-.*)?$/.test(ref)) {
         bad('basis.ref: use positive, ordered lines in path:line[-end], a GitHub blob URL, a file path, or a text citation')
       } else {
         const path = ref && isRepoPath(ref) && !/[:#§]/.test(ref) ? await toTop(ref) : ''

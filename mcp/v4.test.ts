@@ -118,7 +118,8 @@ test('a rule basis is checked in the guide and its place corrected; edits whose 
   await assert.rejects(call(root, 'review_create', { id: 'r2', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'Use tabs.', ref: 'AGENTS.md:3' } })] }), /basis.quote: not found at AGENTS.md:3/)
   const range = (quote: string) => call(root, 'review_create', { id: 'range', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote, ref: 'AGENTS.md:1-3' } })] })
   await assert.rejects(range('Use tabs.'), /basis.quote: not found at AGENTS.md:1-3/)
-  await assert.rejects(call(root, 'review_create', { title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'Use tabs.', ref: 'AGENTS.md:3-1' } })] }), /basis.ref: use positive, ordered lines/)
+  for (const ref of ['AGENTS.md:3-1', 'AGENTS.md:3-', 'AGENTS.md:3-foo'])
+    await assert.rejects(call(root, 'review_create', { title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'Use tabs.', ref } })] }), /basis.ref: use positive, ordered lines/)
   assert.equal((await read((await range('Write constants in lower case.')).path)).findings[0].basis?.ref, 'AGENTS.md:1-3')
 })
 

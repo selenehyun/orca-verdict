@@ -3,7 +3,7 @@
 // the run live in the review file (the MCP tools and the worker write them); this module only reads them.
 import { MCP_NAME } from '../src/build.mjs'
 import type { Finding, Review } from '../src/format'
-import { mergeSkills, runActive, type Skill, type SkillStatus } from '../src/skills'
+import { mergeSkills, runActive, runningSkill, type Skill, type SkillStatus } from '../src/skills'
 import type { SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, focusSoon, h } from './github'
@@ -299,8 +299,11 @@ function chips(): HTMLElement | null {
   // Not for a session that is gone: its terminal can't be opened.
   const failedIn = r.skillRun?.items.some((x) => x.status === 'failed' && codeOf('note' in x ? x.note : undefined) !== 'skills.fail.gone') ? r.skillRun.session : undefined
   // A run whose next text waits for the session's workspace to be in focus: said beside the chips, with the way there.
-  const held = r.skillRun?.items.find((x) => x.status === 'running' && codeOf(x.note) === 'skills.waitFocus')
-  const importNote = r.skillRun?.items.find((x) => codeOf(x.note) === 'skills.importing' || codeOf(x.note) === 'skills.importFailed')?.note
+  const active = runningSkill(r)
+  const note = active ? active.note : r.skillRun?.items.slice().reverse().find((x) => codeOf(x.note) === 'skills.importFailed')?.note
+  const code = codeOf(note)
+  const held = code === 'skills.waitFocus' ? active : undefined
+  const statusNote = held || code === 'skills.importing' || code === 'skills.importFailed' ? note : undefined
   const showIn = held ? r.skillRun!.session : failedIn
   return h(
     'span',
@@ -314,7 +317,7 @@ function chips(): HTMLElement | null {
         () => ((filter = filter === x.name ? undefined : x.name), host.filtered())
       )
     }),
-    held || importNote ? h('span', { class: 'hint', role: 'status' }, textOf(importNote ?? held?.note)) : null,
+    statusNote ? h('span', { class: 'hint', role: 'status' }, textOf(statusNote)) : null,
     queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, presses.busy('cancel'), cancel) : null,
     // A failed skill: its chip's tooltip says why (with the session's last lines); its terminal shows the rest.
     showIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(showIn, host.flash)) : null,
