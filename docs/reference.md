@@ -98,7 +98,6 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
 | `defaultDiffMode` | `unified` | `unified`, `split` | **Default diff layout.** How files open before you press S to switch one. |
-| `findingCardHeight` | `0` | integer | **Finding card height.** Preferred finding card height in pixels. Use 0 for automatic sizing. |
 | `cursorLevel` | `active` | `off`, `quiet`, `normal`, `active` | **Agent cursor: how often it steps in.** Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off from Cursor guide in the header, or press L to cycle levels. |
 | `cursorColor` | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` | **Agent cursor: colour.** The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in the header's cursor menu. |
 | `agentRunner` | `auto` | `auto`, `claude`, `codex` | **Agent for the plugin's own calls.** Which agent CLI runs explain and check on the spot. Auto = the agent that wrote the review when it is claude or codex, else claude. The cursor's director always runs on claude. |
@@ -125,7 +124,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `J` / `K` | Next / previous finding (list order: the review's scale by rank, e.g. blocking > warning > nit > info, then file order) |
 | `⇧J` / `⇧K` | Next / previous file. On one with nothing undecided no finding is current, so `A`, `D`, `X` and `C` do nothing there; `J` / `K` go on from the finding before it |
 | `A` | Accept, then jump to the next undecided finding. On a `×N` row it takes the whole group, in a walkthrough only its finding (`D` too) |
-| `↑` / `↓` on the card resize handle | Change the saved height by 24 px. Enter or a double-click returns to automatic sizing. |
+| `↑` / `↓` on the card resize handle | Change this finding's remembered height by 24 px. Enter or a double-click restores automatic sizing for the card. |
 | `D` then `1` / `2` / `3` | Dismiss: the card's footer turns into the reasons (false positive / intended behaviour / out of scope). Optional text goes in the field in the bottom bar |
 | `C` | 댓글: one box in the card for a question or a note (the agent tells which). `⌘↵` 남기기: left for the agent, the finding stays yours. `⇧⌘↵` 에이전트에게 전달: the finding stays in its place with a `⋯ 에이전트 답변 대기` badge (still counted as not decided); when the agent answers it gets `새 답변` and moves to the top of its section. `Esc` cancels. Written at once |
 | `U` | Undo the last decision or fix verdict. If its card is hidden, the first press opens the card. For a group, each press undoes the findings shown. |

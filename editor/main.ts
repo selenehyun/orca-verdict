@@ -25,7 +25,7 @@ import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, r
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { againBusy, againButton, bindKeys, listenHandoff, loadCardHeight, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
+import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
 const style = document.createElement('style')
@@ -438,6 +438,7 @@ const reviewKey = (r: Review) => r.id ?? r.title
 function followReview(was: Review, now: Review) {
   const [from, to] = [reviewKey(was), reviewKey(now)]
   if (sameReview(was, now)) {
+    carryCardHeights(was, now)
     keepRemovedAgentQuestions(was, now)
     // In place: the open box on screen is kept by its `mode` (renderWalk).
     for (const m of [mode, ...asideBoxes.map((x) => x.mode)]) if ('review' in m && m.review === from) m.review = to
@@ -1287,7 +1288,7 @@ async function open(r: Review, another = false) {
   documentPending = true
   const no = ++opens
   await naming
-  await Promise.all([loadPrefs(r, () => no === opens), loadCost(r), loadCardHeight()])
+  await Promise.all([loadPrefs(r, () => no === opens), loadCost(r)])
   const ready = () => {
     if (no !== opens || !review) return
     documentPending = false

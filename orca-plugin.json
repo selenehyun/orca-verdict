@@ -65,14 +65,6 @@
         "enumLabels": ["Unified", "Split"]
       },
       {
-        "key": "findingCardHeight",
-        "title": "Finding card height",
-        "description": "Preferred finding card height in pixels. Use 0 for automatic sizing.",
-        "type": "integer",
-        "default": 0,
-        "minimum": 0
-      },
-      {
         "key": "cursorLevel",
         "title": "Agent cursor: how often it steps in",
         "description": "Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off from Cursor guide in the header, or press L to cycle levels.",

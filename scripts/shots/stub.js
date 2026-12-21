@@ -160,8 +160,8 @@ globalThis.orca = {
   host: { has: (n) => n === 'editor.readTypography' && (q.get('wrap') === 'on' || Boolean(q.get('explainLineHeight'))), call: async () => ({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: Number(q.get('explainLineHeight')) || 20, fontLigatures: false, wordWrap: q.get('wrap') === 'on' ? 'on' : 'off' }) },
   storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
-    get: async (k) => k === 'findingCardHeight' ? Number(sessionStorage.getItem(k)) : settings[k],
-    set: async (k, v) => { settings[k] = v; if (k === 'findingCardHeight') sessionStorage.setItem(k, String(v)) },
+    get: async (k) => settings[k],
+    set: async (k, v) => { settings[k] = v },
     onDidChange: () => disposable
   },
   plugin: { request: async (name, input) => (handlers[name] ? handlers[name](input) : null), on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable) },

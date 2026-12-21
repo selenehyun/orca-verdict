@@ -7,7 +7,7 @@ import { toggleAll } from '../src/diff-model'
 import { unread } from '../src/gh-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
-import { type Named, nameOf, sameReview } from '../src/merge'
+import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
@@ -481,41 +481,92 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
     cardFoot(f),
     handle
   )
-  resizeFindingCard(card, body, handle)
+  resizeFindingCard(f, card, body, handle)
   return card
 }
 
-const CARD_HEIGHT_KEY = 'findingCardHeight'
-let chosenCardHeight = 0
-let heightWrite = Promise.resolve()
-let heightRevision = 0
-let savingHeight = false
+const heightScope = (r: Review) => JSON.stringify([
+  r.id ?? null, r.id ? null : r.title, r.branch, r.github?.owner.toLowerCase(), r.github?.repo.toLowerCase(), r.github?.number
+])
+const heightKey = (r: Review, f: Finding, scope = heightScope(r)) => `card-height:${scope}:${JSON.stringify(r.id ? f.id : spotOf(f))}`
+type CardHeight = { value?: number; ready?: Promise<void>; read?: boolean }
+const heights = new Map<string, CardHeight>()
+const heightWrites = new Map<string, number>()
+let heightTimer = 0
+function flushHeights() {
+  clearTimeout(heightTimer)
+  for (const [key, height] of heightWrites) {
+    void orca.storage.set(key, height).catch((e: unknown) => console.warn('finding card height not saved', e))
+  }
+  heightWrites.clear()
+}
+addEventListener('pagehide', flushHeights)
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushHeights())
 
-function applyCardHeight(value: unknown) {
-  chosenCardHeight = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0
-  const style = document.documentElement.style
-  if (chosenCardHeight) style.setProperty('--finding-card-height', `${chosenCardHeight}px`)
-  else style.removeProperty('--finding-card-height')
-  document.documentElement.classList.toggle('finding-height-set', !!chosenCardHeight)
+const storedHeight = async (key: string) => {
+  const value = await orca.storage.get(key).catch(() => null)
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined
 }
 
-export async function loadCardHeight() {
-  if (savingHeight) return
-  const revision = heightRevision
-  const value = await orca.settings.get(CARD_HEIGHT_KEY).catch(() => undefined)
-  if (revision === heightRevision) applyCardHeight(value)
+function readHeight(key: string) {
+  const height = heights.get(key) ?? {}
+  if (height.read || height.value !== undefined) return height
+  height.read = true
+  height.ready = Promise.resolve(height.ready).then(async () => {
+    if (height.value !== undefined) return
+    const value = await storedHeight(key)
+    height.value ??= value
+  })
+  heights.set(key, height)
+  return height
 }
 
-function saveCardHeight() {
-  const height = chosenCardHeight
-  const revision = ++heightRevision
-  savingHeight = true
-  heightWrite = heightWrite.then(() => orca.settings.set(CARD_HEIGHT_KEY, height))
-    .catch((error: unknown) => console.warn('finding card height not saved', error))
-    .finally(() => { if (revision === heightRevision) savingHeight = false })
+function rememberHeight(key: string, value: number) {
+  const height = heights.get(key) ?? {}
+  height.value = value
+  heights.set(key, height)
+  heightWrites.set(key, value)
+  clearTimeout(heightTimer)
+  heightTimer = window.setTimeout(flushHeights, 300)
 }
 
-function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
+export function carryCardHeights(was: Review, next: Review) {
+  const fromScope = heightScope(was), toScope = heightScope(next)
+  if (was.id && next.id && fromScope === toScope) return
+  const previous = new Map(was.findings.map(f => [f.id, f]))
+  let storedKeys: Promise<Set<string>> | undefined
+  for (const f of next.findings) {
+    const from = previous.get(f.id)
+    if (!from) continue
+    const oldKey = heightKey(was, from, fromScope)
+    const newKey = heightKey(next, f, toScope)
+    if (oldKey === newKey) continue
+    const source = heights.get(oldKey)
+    const target = heights.get(newKey) ?? {}
+    const waiting = [source?.ready, target.ready]
+    const keys = source ? undefined : storedKeys ??= orca.storage.keys().catch(() => []).then(keys => new Set(keys))
+    target.ready = Promise.all(waiting).then(async () => {
+      const old = source?.value ?? ((await keys)?.has(oldKey) ? await storedHeight(oldKey) : undefined)
+      if (old === undefined || target.value !== undefined) return
+      const saved = await storedHeight(newKey)
+      target.value ??= saved
+      if (target.value === undefined) rememberHeight(newKey, old)
+    })
+    heights.set(newKey, target)
+  }
+}
+
+function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
+  const of = review
+  const remembered = of ? readHeight(heightKey(of, f)) : undefined
+  let chosen = remembered?.value ?? 0
+  let edited = false
+  const applyHeight = (height: number) => {
+    if (height) card.style.setProperty('--finding-card-height', `${height}px`)
+    else card.style.removeProperty('--finding-card-height')
+    card.classList.toggle('finding-height-set', !!height)
+  }
+  applyHeight(chosen)
   // Measure to the handle even if the card is already clipping its controls.
   const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
     + card.offsetHeight - card.clientHeight - card.clientTop
@@ -539,36 +590,44 @@ function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLEle
     const minimum = min()
     return Math.min(max(minimum), Math.max(minimum, Math.round(height)))
   }
-  const resize = (height: number) => {
-    endRestore()
-    applyCardHeight(height)
+  const showHeight = (height: number) => {
+    chosen = height
+    applyHeight(height)
     sync()
     card.dispatchEvent(new Event('finding-card-resize', { bubbles: true }))
   }
   let drag: { pointer: number; y: number; height: number; previous: number } | undefined
-  const finishDrag = (e: PointerEvent) => {
-    if (drag?.pointer !== e.pointerId) return
-    if (chosenCardHeight !== drag.previous) saveCardHeight()
-    drag = undefined
-    document.removeEventListener('lostpointercapture', finishDrag, true)
+  const restoreHeight = () => {
+    if (card.isConnected && !edited && !drag && remembered?.value !== undefined && remembered.value !== chosen) showHeight(remembered.value)
   }
+  void remembered?.ready?.then(restoreHeight)
+  const resize = (height: number) => {
+    endRestore()
+    edited = true
+    const finding = of === review ? f : review?.findings.find(next => next.id === f.id)
+    if (of && review && finding && (of === review || sameReview(of, review))) rememberHeight(heightKey(review, finding), height)
+    showHeight(height)
+  }
+  handle.addEventListener('lostpointercapture', (e) => {
+    if (drag?.pointer !== e.pointerId) return
+    drag = undefined
+    restoreHeight()
+  })
   handle.addEventListener('pointerdown', (e) => {
     if (drag || !e.isPrimary || e.button !== 0) return
     e.preventDefault()
     handle.focus({ preventScroll: true })
     handle.setPointerCapture(e.pointerId)
-    drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: chosenCardHeight }
-    // A card redrawn during the drag loses capture on the document.
-    document.addEventListener('lostpointercapture', finishDrag, true)
+    drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: chosen }
   })
   handle.addEventListener('pointermove', (e) => {
     if (drag?.pointer !== e.pointerId) return
     const delta = e.clientY - drag.y
     const height = clamp(drag.height + delta)
-    if (!delta && drag.previous !== chosenCardHeight) resize(drag.previous)
+    if (!delta && drag.previous !== chosen) resize(drag.previous)
     else if (delta && height !== card.offsetHeight) resize(height)
   })
-  const reset = () => { resize(0); saveCardHeight() }
+  const reset = () => resize(0)
   handle.addEventListener('dblclick', reset)
   handle.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'Enter') return
@@ -578,7 +637,6 @@ function resizeFindingCard(card: HTMLElement, body: HTMLElement, handle: HTMLEle
     const height = clamp(card.offsetHeight + (e.key === 'ArrowDown' ? 24 : -24))
     if (height === card.offsetHeight) return
     resize(height)
-    saveCardHeight()
   })
 }
 
@@ -1085,7 +1143,6 @@ export function renderSummary(r: Review) {
 // One capturing listener on the frame, so these keys win over Monaco's bindings. Monaco's own input area
 // (focused when the person clicks into code) is read-only and is not typing; its find box is.
 export function bindKeys() {
-  orca.settings.onDidChange(({ key }) => { if (key === CARD_HEIGHT_KEY) void loadCardHeight() })
   document.addEventListener('keydown', (e) => {
     const t = e.target as HTMLElement
     // A held Enter presses a button once (the browser would press it again and again), in the Open PR form too.
