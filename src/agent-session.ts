@@ -584,6 +584,12 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs'>)
     return s.director.unavailable ? { ...out, reason: s.director.unavailable } : out
   })
 
+  orca.panels.handle('cursor.debug', ({ reason }) => {
+    if (typeof reason !== 'string' || !/^[a-z0-9-]{1,64}$/.test(reason)) return { ok: false }
+    orca.log(`[debug] cursor: ${reason}`)
+    return { ok: true }
+  })
+
   orca.panels.handle('cursor.trace', async (input, { panel }) => {
     const { entries } = unpack(input, panel.id, 'cursor.trace')
     const t = sessions.get(panel.id)?.trace

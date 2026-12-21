@@ -83,6 +83,7 @@ declare module 'orca' {
     'review.focusTerminal': { input: { terminalId: string }; output: { focused: boolean } }
     /** With directorTrace on: appends what the cursor did (shown, ended and why, dropped) to this editor's trace file. */
     'cursor.trace': { input: { entries: Record<string, unknown>[] }; output: { ok: boolean } }
+    'cursor.debug': { input: { reason: string }; output: { ok: boolean } }
     /** "마지막으로 본 이후": the working tree now, as a commit sha to diff against later. */
     'delta.snap': { input: Record<string, never>; output: { snap: string } }
     /** What changed in the working tree since that sha (tracked files, no context lines). */
