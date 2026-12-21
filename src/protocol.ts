@@ -118,10 +118,9 @@ declare module 'orca' {
       input: { github?: PrWhere; start: boolean; pr?: string }
       output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
     }
-    /** 질문 to that session, through deliver(): live first, then resume, then launch. With a finding, the agent
-     *  is told to answer into its thread too (review_answer); with a question id, through review_reply. */
+    /** Finding questions go to the attached terminal and use review_answer; other questions can resume or launch. */
     'agent.ask': {
-      input: { github?: PrWhere; prompt: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
+      input: { github?: PrWhere; prompt: string; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */

@@ -5,10 +5,10 @@ import { fileStatus, type ExplainRequest, type Finding, type Review, type Review
 import { scaleOf, type Level } from './format'
 import { byAction, needsDecision, sectionOf, type ActionSection } from './decisions'
 import { coded, t } from './i18n'
+import { AGENT_WAIT_S } from './explain'
 
-const AGENT_WAIT_S = 60
 export const agentQuestionError = (q: ExplainRequest) =>
-  q.error ?? (q.agent && Date.now() >= Date.parse(q.at) + AGENT_WAIT_S * 1000 ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined)
+  q.error ?? ((q.agent || q.kind === 'question') && Date.now() >= Date.parse(q.at) + AGENT_WAIT_S * 1000 ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined)
 export const latestAgentAnswer = (f: Finding) => f.thread.at(-1)?.from === 'agent' && f.thread.at(-1)
 export const waitingForAgent = (q: ExplainRequest) => !q.answeredAt && !q.answeredLive && !agentQuestionError(q)
 

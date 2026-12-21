@@ -297,6 +297,10 @@ if (process.argv[5] === 'finding-ask') {
     followup.at = new Date(Date.now() - 61000).toISOString()
     await replace(file)
     assert.ok(await ev(`!!document.querySelector('.question-response button') && !document.querySelector('.question-wait, [data-anchor="row.post-not-idempotent"] .badge.waiting')`), 'expired request offers retry and clears waiting marks')
+    delete followup.agent
+    await replace(file)
+    assert.ok(await ev(`document.querySelector('.question-response[data-question="sample-followup"] button')?.textContent.trim()`), 'expired question saved by an older editor offers retry')
+    await shot('legacy-expired')
   }
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)

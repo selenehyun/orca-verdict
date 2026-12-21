@@ -40,6 +40,8 @@ export const answersOf = (f: Finding): Answer[] => f.explain?.answers ?? []
 export const answerOf = (f: Finding, id: string) => answersOf(f).find((a) => a.id === id)
 
 export const claimOf = (f: Finding) => f.explain?.steps.find((s) => s.kind === 'claim')
+export const AGENT_WAIT_S = 60
+
 /** Requests the agent has not answered yet. */
 export const openRequests = (f: Finding) => (f.explain?.requests ?? []).filter((r) => !r.answeredAt && !r.error)
 

@@ -1223,15 +1223,18 @@ async function askAgent(question: string, context: string, finding?: { id: strin
   try {
     // The review's own workspace too: its file may live elsewhere than the PR's checkout (agent-session.ts).
     // With a finding: the tab's file (its tags), the answer's way back to the card.
-    const ask = (tags: string[]) => sent('agent.ask', { ...sessionWhere(), prompt, ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) })
+    const terminalId = finding?.request ? session.agent?.terminalId : undefined
+    const ask = (tags: string[]) => sent('agent.ask', { ...sessionWhere(), prompt, ...(terminalId ? { terminalId } : {}), ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) })
     const out = await (finding ? ofTab(ask) : ask([]))
     session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()
     return out
   } catch (e) {
-    if (finding?.failed) finding.failed(why(e))
-    else host.flash(textOf(why(e)))
+    const error = why(e)
+    if (finding?.failed) finding.failed(error)
+    else host.flash(textOf(error))
+    if (codeOf(error) === 'agent.questionNoSession') void lookSession(false)
     return undefined
   }
 }
