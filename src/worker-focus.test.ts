@@ -85,7 +85,7 @@ test('an open review keeps the workspace its file is in after the focus moves to
   assert.equal(host.callsOf('workspace.open').length, opens)
   // Back in the repo: the item goes back to the open review and its next finding.
   focus.ctx = inRepo
-  assert.equal(await worker.command('review.openLatest'), `Showing ${join('examples', 'sample${REVIEW_EXT}')}`)
+  assert.equal(await worker.command('review.openLatest'), `Showing ${join('examples', `sample${REVIEW_EXT}`)}`)
   assert.deepEqual(host.callsOf('workspace.open').at(-1), { workspaceId: 'ws-repo' })
   assert.deepEqual(worker.refusals, [])
 })
