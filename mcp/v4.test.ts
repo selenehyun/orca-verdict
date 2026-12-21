@@ -41,7 +41,7 @@ test('create requires basis, reach, quote, summary and suggestion, and says exac
   for (const want of ['findings[0] (caps).summary: required', '.suggestion: required', '.basis: required', '.reach: required', '.quote: required']) assert.ok(err.includes(want), `${want} in ${err}`)
   await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ summary: 'x'.repeat(61) })] }), /summary: at most 60 characters/)
   await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ kind: 'decide', options: ['only one'] })] }), /options: a decide finding needs at least 2/)
-  await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: ' ', ref: ' ' } })] }), /findings\[0\] \(caps\)\.basis: .*path:line.*GitHub blob URL.*text citation/)
+  await assert.rejects(call(root, 'review_create', { id: 'r', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: ' ', ref: 'AGENTS.md:42' } })] }), /findings\[0\] \(caps\)\.basis: .*path:line.*GitHub blob URL.*text citation/)
 })
 
 test('ildukm-review imports all three findings with mixed basis refs on the first call', async () => {
@@ -109,6 +109,9 @@ test('a rule basis is checked in the guide and its place corrected; edits whose 
   assert.deepEqual(f.edits, [{ path: 'src/a.ts', line: 2, before: 'TWO', after: 'two' }])
   assert.ok(out.warnings?.some((w) => /edits\[1\]: before does not match src\/a.ts:3 \(that line is "three"\); edit dropped/.test(w)), JSON.stringify(out.warnings))
   await assert.rejects(call(root, 'review_create', { id: 'r2', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'Use tabs.', ref: 'AGENTS.md:3' } })] }), /basis.quote: not found at AGENTS.md:3/)
+  const range = (quote: string) => call(root, 'review_create', { id: 'range', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote, ref: 'AGENTS.md:1-3' } })] })
+  await assert.rejects(range('Use tabs.'), /basis.quote: not found at AGENTS.md:1-3/)
+  assert.equal((await read((await range('Write constants in lower case.')).path)).findings[0].basis?.ref, 'AGENTS.md:1-3')
 })
 
 test('soft warnings come back but the review is written: defect-name title, Never Review, line numbers in sentences', async () => {
@@ -468,7 +471,7 @@ test('import: a self-review 10_report.json maps into the fields, outside-the-dif
     summary: '대문자 상수를 추가한 변경입니다. 하나만 고치면 됩니다.',
     items: [
       {
-        n: 7, section: 'fix', severity: 'yellow', title: 'TWO가 대문자로 나갑니다', isVerified: true, agreement: { codex: true, claudeCode: false, isFocusArea: false },
+        n: 7, section: 'fix', basis: null, severity: 'yellow', title: 'TWO가 대문자로 나갑니다', isVerified: true, agreement: { codex: true, claudeCode: false, isFocusArea: false },
         locations: [{ path: 'src/a.ts', line: 2 }], background: '배경', what: '무슨 일', consequence: '결과',
         fix: { text: '소문자로', edits: [{ path: 'src/a.ts', line: 2, before: 'TWO', after: 'two' }] }, ids: ['VF-1']
       },
@@ -498,7 +501,7 @@ test('import: a self-review 10_report.json maps into the fields, outside-the-dif
 test('import: Claude Code code-review findings map severity, verdict and the scenario; refs are required', async () => {
   const { root } = await repo()
   const data = [
-    { file: 'src/a.ts', line: 2, summary: 'TWO is shouted', failure_scenario: 'rendering → TWO in caps', severity: 'important', verdict: 'CONFIRMED', category: 'correctness' },
+    { file: 'src/a.ts', line: 2, summary: 'TWO is shouted', basis: null, failure_scenario: 'rendering → TWO in caps', severity: 'important', verdict: 'CONFIRMED', category: 'correctness' },
     { file: 'src/a.ts', line: 4, summary: 'four is new', failure_scenario: 'x → y', severity: 'nit', verdict: 'PLAUSIBLE', category: 'style' },
     { file: 'src/a.ts', line: 1, summary: 'one was odd', failure_scenario: 'a → b', severity: 'pre_existing', verdict: 'CONFIRMED', category: 'correctness' }
   ]

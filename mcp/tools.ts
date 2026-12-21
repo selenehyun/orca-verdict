@@ -151,8 +151,8 @@ async function linesOf(top: string, repo: Review['repo'], files: ReviewFile[], p
 }
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 /** Where `quote` (one or more lines, each the whole line or a long enough part of it) starts, searching
- *  outward from `line`; undefined when it is not within QUOTE_SEARCH lines. */
-function findQuote(lines: Lines, line: number, quote: string): number | undefined {
+ *  within a cited range, or outward from `line` by at most QUOTE_SEARCH lines. */
+function findQuote(lines: Lines, line: number, quote: string, endLine?: number): number | undefined {
   // Blank lines inside the quote stay: they are lines of the file too.
   const want = quote.trim().split('\n').map(squash)
   if (!want[0]) return undefined
@@ -160,6 +160,10 @@ function findQuote(lines: Lines, line: number, quote: string): number | undefine
     const got = squash(lines.at(at + i) ?? '')
     return q.length < 8 ? got === q : got.includes(q)
   })
+  if (endLine !== undefined) {
+    for (let at = line; at <= endLine - want.length + 1 && lines.at(at) !== undefined; at++) if (hit(at)) return at
+    return undefined
+  }
   for (let d = 0; d <= QUOTE_SEARCH; d++) for (const at of d ? [line - d, line + d] : [line]) if (at >= 1 && hit(at)) return at
   return undefined
 }
@@ -334,24 +338,26 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       const rawRef = typeof basis.ref === 'string' ? basis.ref : ''
       const ref = rawRef.trim()
       const quote = typeof basis.quote === 'string' ? basis.quote.trim() : ''
-      const kind = (BASIS_KINDS as readonly unknown[]).includes(basis.kind) ? basis.kind : 'requirement'
+      const knownKind = (BASIS_KINDS as readonly unknown[]).includes(basis.kind)
+      const kind = knownKind ? basis.kind : 'requirement'
       const blob = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([a-f0-9]{7,40})\/([^?#]+)#L(\d+)(?:-L(\d+))?$/i.exec(ref)
       const blobPlace = blob && placeRef(`${decodePath(blob[3])}:${blob[4]}${blob[5] ? `-${blob[5]}` : ''}`)
       const place = placeRef(rawRef) ?? placeRef(ref)
-      if (!quote && !ref) bad('basis: required; give { kind: rule|requirement|scenario, quote, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation')
+      if (opts.strict ? !knownKind || !quote : !quote && !ref) bad('basis: required; give { kind: rule|requirement|scenario, quote: non-empty text, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation')
       else if (blob && blobPlace && (await githubRepos()).has(blob[1].toLowerCase())) {
         const { path, line, endLine } = blobPlace
         f.basis = { kind, quote: quote || ref, ref: `${path}:${line}${endLine === undefined ? '' : `-${endLine}`}`, sha: blob[2] }
       } else if (place) {
         const gpath = await fromTop(place.path, quote ? [{ line: place.line, quote }] : [])
         let line = place.line
-        if (opts.strict && kind === 'rule' && quote && place.endLine === undefined) {
+        if (opts.strict && kind === 'rule') {
           const gtext = await guideText(gpath)
           const gl = gtext === undefined ? undefined : linesIn(gtext, gpath)
-          const found = gl && findQuote(gl, line, quote)
+          const found = gl && findQuote(gl, line, quote, place.endLine)
           if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace; use path:line[-end], a GitHub blob URL, a file path, or a text citation`)
-          else if (found === undefined) bad(`basis.quote: not found at ${ref} (that line is ${showLine(gl, line)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`)
-          else line = found
+          else if (place.endLine !== undefined && gl.at(place.endLine) === undefined) bad(`basis.ref: ${ref} ends past the file; cite lines in ${gpath}`)
+          else if (found === undefined) bad(`basis.quote: not found at ${ref} (that line is ${showLine(gl, line)})${place.endLine === undefined ? ` nor within ${QUOTE_SEARCH} lines` : ''}. Quote the rule verbatim from the guide.`)
+          else if (place.endLine === undefined) line = found
         }
         f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line}${place.endLine === undefined ? '' : `-${place.endLine}`}` }
       } else {

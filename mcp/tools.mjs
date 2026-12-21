@@ -6543,6 +6543,7 @@ var FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024;
 // src/import.ts
 var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
+var hasBasis = (v) => isObj4(v) && !!(str(v.quote) || str(v.ref));
 var cut = (s, n) => s.length > n ? s.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "") + "\u2026" : s;
 var clip = (s, n = SUMMARY_MAX) => cut(s.replace(/\s+/g, " ").trim(), n);
 var SELF_REVIEW_SCALE = [
@@ -6601,7 +6602,7 @@ function fromSelfReview(r) {
       kind,
       title,
       summary: clip(title),
-      ...it.basis !== void 0 ? { basis: it.basis } : {},
+      ...hasBasis(it.basis) ? { basis: it.basis } : {},
       ...str(it.background) ? { background: it.background } : {},
       message: str(it.what) ?? title,
       ...str(it.consequence) ? { consequence: it.consequence } : {},
@@ -6645,7 +6646,7 @@ function fromCodeReview(data) {
       title: summary,
       summary: clip(str(f.short_summary) ?? summary),
       message: scenario ?? summary,
-      ...f.basis !== void 0 ? { basis: f.basis } : scenario ? { basis: { kind: "scenario", quote: scenario } } : {},
+      ...hasBasis(f.basis) ? { basis: f.basis } : scenario ? { basis: { kind: "scenario", quote: scenario } } : {},
       ...f.verdict === "CONFIRMED" ? { confidence: "confirmed" } : f.verdict === "PLAUSIBLE" ? { confidence: "plausible" } : {},
       ...str(f.category) ? { category: f.category } : {}
     });
@@ -6765,13 +6766,17 @@ async function linesOf(top, repo, files, path, side) {
   return f?.hunks ? { at: (n) => shown.get(n), from: `${path} (diff lines only)` } : void 0;
 }
 var squash = (s) => s.replace(/\s+/g, " ").trim();
-function findQuote(lines, line, quote) {
+function findQuote(lines, line, quote, endLine) {
   const want = quote.trim().split("\n").map(squash);
   if (!want[0]) return void 0;
   const hit = (at2) => want.every((q, i) => {
     const got = squash(lines.at(at2 + i) ?? "");
     return q.length < 8 ? got === q : got.includes(q);
   });
+  if (endLine !== void 0) {
+    for (let at2 = line; at2 <= endLine - want.length + 1 && lines.at(at2) !== void 0; at2++) if (hit(at2)) return at2;
+    return void 0;
+  }
   for (let d = 0; d <= QUOTE_SEARCH; d++) for (const at2 of d ? [line - d, line + d] : [line]) if (at2 >= 1 && hit(at2)) return at2;
   return void 0;
 }
@@ -6924,24 +6929,26 @@ ${shaped.errors.join("\n")}`);
       const rawRef = typeof basis.ref === "string" ? basis.ref : "";
       const ref = rawRef.trim();
       const quote = typeof basis.quote === "string" ? basis.quote.trim() : "";
-      const kind = BASIS_KINDS.includes(basis.kind) ? basis.kind : "requirement";
+      const knownKind = BASIS_KINDS.includes(basis.kind);
+      const kind = knownKind ? basis.kind : "requirement";
       const blob = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([a-f0-9]{7,40})\/([^?#]+)#L(\d+)(?:-L(\d+))?$/i.exec(ref);
       const blobPlace = blob && placeRef(`${decodePath(blob[3])}:${blob[4]}${blob[5] ? `-${blob[5]}` : ""}`);
       const place = placeRef(rawRef) ?? placeRef(ref);
-      if (!quote && !ref) bad("basis: required; give { kind: rule|requirement|scenario, quote, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation");
+      if (opts.strict ? !knownKind || !quote : !quote && !ref) bad("basis: required; give { kind: rule|requirement|scenario, quote: non-empty text, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation");
       else if (blob && blobPlace && (await githubRepos()).has(blob[1].toLowerCase())) {
         const { path, line: line2, endLine } = blobPlace;
         f.basis = { kind, quote: quote || ref, ref: `${path}:${line2}${endLine === void 0 ? "" : `-${endLine}`}`, sha: blob[2] };
       } else if (place) {
         const gpath = await fromTop(place.path, quote ? [{ line: place.line, quote }] : []);
         let line2 = place.line;
-        if (opts.strict && kind === "rule" && quote && place.endLine === void 0) {
+        if (opts.strict && kind === "rule") {
           const gtext = await guideText(gpath);
           const gl = gtext === void 0 ? void 0 : linesIn(gtext, gpath);
-          const found = gl && findQuote(gl, line2, quote);
+          const found = gl && findQuote(gl, line2, quote, place.endLine);
           if (!gl) bad(`basis.ref: ${gpath} is not a file in the workspace; use path:line[-end], a GitHub blob URL, a file path, or a text citation`);
-          else if (found === void 0) bad(`basis.quote: not found at ${ref} (that line is ${showLine(gl, line2)}) nor within ${QUOTE_SEARCH} lines. Quote the rule verbatim from the guide.`);
-          else line2 = found;
+          else if (place.endLine !== void 0 && gl.at(place.endLine) === void 0) bad(`basis.ref: ${ref} ends past the file; cite lines in ${gpath}`);
+          else if (found === void 0) bad(`basis.quote: not found at ${ref} (that line is ${showLine(gl, line2)})${place.endLine === void 0 ? ` nor within ${QUOTE_SEARCH} lines` : ""}. Quote the rule verbatim from the guide.`);
+          else if (place.endLine === void 0) line2 = found;
         }
         f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line2}${place.endLine === void 0 ? "" : `-${place.endLine}`}` };
       } else {
