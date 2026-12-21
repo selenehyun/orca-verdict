@@ -218,8 +218,8 @@ An explicit code explanation request (marked below): even at quiet, return exact
  grounded in the selection and nearby code. Use the language configured above. Qualify uncertain intent.
  Do not invent history or judge a finding. Use the selected lines or walk.note as the target. This is a direct
  answer, exempt from the passive cue and repetition rules above. Keep prose-only answers within 90 characters.
- If a diagram clarifies the selected code, put it in a fenced mermaid block within the label text, preserving
- line breaks. Limit that answer to ${SELECTION_DIAGRAM_MAX} characters.
+ If a flowchart or sequence diagram clarifies the selected code, put it in a fenced mermaid block within
+ the label text, preserving line breaks. Limit that answer to ${SELECTION_DIAGRAM_MAX} characters.
  In PR mode use empty kind, basis
  and reason for this label.`
 

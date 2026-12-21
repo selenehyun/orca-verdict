@@ -50,7 +50,7 @@ sequenceDiagram
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기) and the indicators: 예상 비용, 검사, 마지막으로 본 이후 |
 | `editor/style.ts` | The editor's CSS |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
-| `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | Mermaid is bundled as a separate ESM module and loaded locally when an answer contains a Mermaid block. The source stays available if rendering fails. |
+| `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
 | `scripts/vendor-monaco.sh`, `scripts/monaco-entry.js` | Rebuild `vendor/monaco/` in a scratch npm folder: editor core, diff editor, and Monarch grammars for TS/JS/CSS/HTML/Markdown/shell/YAML/Python/Go/Rust plus a JSON tokenizer |
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |

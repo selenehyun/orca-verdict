@@ -820,7 +820,7 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     const widths = await ev(`(() => {
       const card = document.querySelector('#card-delivery')
       const question = card.querySelector('[data-question="why"]')
-      if (!question?.querySelector('button') || !question.textContent.includes(${JSON.stringify(inlineCode)}) ||
+      if (!question?.querySelector('button') || question.querySelector('.answer-text code')?.textContent !== ${JSON.stringify(inlineCode.slice(1, -1))} ||
         !card.textContent.includes(${JSON.stringify(longPath)})) return null
       const body = card.querySelector('.card-body')
       body.scrollTop = body.scrollHeight
