@@ -534,7 +534,7 @@ const panel = mountPanel({
   viewed: () => (hub.active() ? hub.viewedPaths() : undefined),
   tab: listTab,
   setTab: (tab) => ((tabPicked = prefs.tab = tab), savePrefs(), render()),
-  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: currentLine?.file === f.path })) : []),
+  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: (walk ? walkStop?.path : currentLine?.file) === f.path })) : []),
   toggleViewed: (path) => hub.toggleViewed(path)
 })
 /** 지적 / 파일. Files (like GitHub's "Files changed") while there is nothing to decide, until the person picks. */
@@ -694,6 +694,17 @@ export function render() {
   refocus()
   pushStatus(r)
   cursor?.refresh()
+}
+
+/** The files tab follows the code once its model is shown. Keep the row and its focus intact. */
+export function selectWalkFile(path: string) {
+  const next = slots.list.querySelector<HTMLElement>(`.frow[data-anchor="file.${CSS.escape(path)}"]`)
+  const old = slots.list.querySelector('.frow.cur')
+  old?.classList.remove('cur')
+  old?.querySelector('.fname')?.setAttribute('aria-current', 'false')
+  next?.classList.add('cur')
+  next?.querySelector('.fname')?.setAttribute('aria-current', 'true')
+  return next
 }
 
 /** The review's header lines, each only when the agent wrote it: what the change does, the verdict, what it could not check. */

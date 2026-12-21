@@ -144,11 +144,25 @@ span.verdict { font-weight: 600; }
 .narration .claim-line { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .narration .steps { margin: 4px 0; }
 .narration .nav { display: flex; align-items: center; gap: 8px; }
+.walk-location { position: relative; min-width: 0; }
+.walk-file-chip { position: absolute; left: 0; top: 50%; translate: 0 -50%; width: max-content; max-width: 100%; display: inline-flex; gap: 4px; white-space: nowrap; padding: 2px 6px; border: 1px solid var(--focus); border-radius: var(--ctl-radius); background: var(--orca-accent); color: var(--orca-accent-foreground); font: 12px var(--code-font); }
+.walk-file-chip[hidden] { display: none; }
+.walk-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.walk-location:has(.walk-file-chip:not([hidden])) .where { opacity: 0; }
 .narration .where { font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .narration .spacer { flex: 1; }
 .walk-host { flex: 1; min-height: 0; }
+.walk { overflow: hidden; }
 .walk-host .monaco-editor .walk-line { background: color-mix(in srgb, var(--focus) 16%, transparent); }
 .walk-host .monaco-editor .walk-line.unverified { background: color-mix(in srgb, var(--orca-muted-foreground) 10%, transparent); }
+.walk-host .monaco-editor .walk-trail { background: color-mix(in srgb, var(--focus) 16%, transparent); animation: walk-trail 1s ease-out both; }
+.walk-host .monaco-editor .walk-sweep { background: linear-gradient(90deg, color-mix(in srgb, var(--focus) 32%, transparent), transparent); animation: walk-sweep 340ms ease-out both; }
+@keyframes walk-trail { to { opacity: 0; } }
+@keyframes walk-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .walk-host .monaco-editor .walk-trail { animation: none; }
+  .walk-host .monaco-editor .walk-sweep { display: none; }
+}
 .walk-host .monaco-editor .hot-edge { background: var(--focus); width: 3px !important; margin-left: 2px; }
 .walk-host .monaco-editor .cursors-layer { display: none; }
 .walk-note { margin: 4px 24px 12px 8px; padding: 12px 16px; max-width: 760px; border-radius: calc(var(--orca-radius) * 1.5); background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: inset 3px 0 0 var(--focus), 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.12); }
