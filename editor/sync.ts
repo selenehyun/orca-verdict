@@ -7,9 +7,11 @@ import type { EditorSession } from 'orca/frame'
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
 // the file (Orca marks the tab clean when the buffer equals the disk text it loaded).
 const raw = new WeakMap<ParseResult, string>()
-// The last outside text the tab saw and the last one it sent. Orca also decodes the tab’s own edit on acknowledgement.
+// The last outside text and the tab's own edits are separate. Orca can save an earlier
+// acknowledged edit while a more recent one is already on screen.
 let decoded: string | undefined
-let encoded: string | undefined
+let pendingTag: string | undefined
+const acknowledged = new Set<string>()
 /** The last text from disk that parsed. */
 let onDisk: Review | undefined
 let observedDisk: Review | undefined
@@ -28,7 +30,15 @@ const mergedDisk = new WeakMap<ParseResult, ParseResult>()
 function observe(value: ParseResult) {
   const disk = mergedDisk.get(value) ?? value
   if (!disk.ok) return
-  decoded = raw.get(disk)
+  const text = raw.get(disk)
+  if (text !== undefined && text !== decoded) {
+    const tag = textTag(text)
+    if (tag !== pendingTag && !acknowledged.has(tag)) {
+      pendingTag = undefined
+      acknowledged.clear()
+    }
+  }
+  decoded = text
   onDisk = observedDisk = disk.review
   for (const done of waiting) done()
 }
@@ -47,8 +57,8 @@ export function caughtUp(tags: string[], ms = 2000): Promise<boolean> {
 }
 
 /** Which file the tab has open, for the worker to tell copies of one review apart (Orca gives the editor no path): the
- *  texts it last had from disk and last wrote. A re-attached tab started from its unsaved buffer matches no copy until saved. */
-export const diskTags = () => [decoded, encoded].filter((x): x is string => x !== undefined).map(textTag)
+ *  last outside text and recent buffer edits that Orca may still be saving. */
+export const diskTags = () => [...new Set([...(decoded === undefined ? [] : [textTag(decoded)]), ...(pendingTag ? [pendingTag] : []), ...acknowledged])]
 
 /** An outside document whose text is the review on screen, as it would be written: nothing to redraw. */
 export const sameAsShown = (value: ParseResult, shown: Review | undefined) => value.ok && !!shown && raw.get(value) === serializeReview(shown)
@@ -73,11 +83,13 @@ export const held = new Map<string, Review>()
 const sorted = (r: Review) => JSON.stringify(r, (_, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v))
 /** A missed watcher event may be recovered without replacing the person's draft. Verify that the
  *  snapshot only adds attached questions already shown in this tab and their agent's answers. */
-export async function acceptAnswers(session: EditorSession<ParseResult>, text: string, mine: Review): Promise<ParseResult | undefined> {
+export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text: string, mine: Review): Promise<ParseResult | undefined> {
   const base = observedDisk
   const parsed = parseReview(text)
-  if (!base || !parsed.ok || !sameReview(base, parsed.review) || text === decoded) return
+  if (!base || !parsed.ok || text === decoded) return
   const outside = parsed.review
+  const clean = sorted(base) === sorted(mine)
+  if (!clean && !sameReview(base, outside)) return
   const findings = outside.findings.map((f) => {
     const old = find(base, f.id)
     if (!old) return f
@@ -95,9 +107,9 @@ export async function acceptAnswers(session: EditorSession<ParseResult>, text: s
       : undefined
     return { ...f, thread, explain }
   })
-  if (sorted({ ...outside, findings }) !== sorted(base)) return
+  if (!clean && sorted({ ...outside, findings }) !== sorted(base)) return
   const disk = decodeText(text)
-  const value = mergeResults({ ok: true, review: base }, disk, { ok: true, review: mine }, held)
+  const value = clean ? disk : mergeResults({ ok: true, review: base }, disk, { ok: true, review: mine }, held)
   mergedDisk.set(value, disk)
   mergedHere.add(value)
   session.change(value)
@@ -179,11 +191,25 @@ let kept: ParseResult | undefined
 export async function start(conflict: () => void = () => {}) {
   const document = orca.document
   if (!document) throw new Error('this file runs as a custom editor')
-  decoded = encoded = undefined
+  decoded = pendingTag = undefined
+  acknowledged.clear()
   onDisk = observedDisk = kept = undefined
   const session = await document.session<ParseResult>({
-    decode: (content) => (content.kind === 'text' ? decodeText(content.text) : { ok: false, errors: ['Expected a text document.'], text: '' }),
-    encode: (value) => ({ kind: 'text', text: (encoded = raw.get(value) ?? (value.ok ? serializeReview(value.review) : value.text)) }),
+    decode: (content) => {
+      if (content.kind !== 'text') return { ok: false, errors: ['Expected a text document.'], text: '' }
+      const value = decodeText(content.text)
+      if (value.ok && pendingTag && textTag(content.text) === pendingTag) {
+        acknowledged.add(pendingTag)
+        // shortcut: keep 32 acknowledged edits, enough for Orca's debounced autosave queue.
+        if (acknowledged.size > 32) acknowledged.delete(acknowledged.values().next().value!)
+      }
+      return value
+    },
+    encode: (value) => {
+      const text = raw.get(value) ?? (value.ok ? serializeReview(value.review) : value.text)
+      pendingTag = textTag(text)
+      return { kind: 'text', text }
+    },
     merge: (base, outside, mine) => {
       if (mine.ok && (!outside.ok || (base.ok && !sameReview(mine.review, outside.review)))) {
         conflict()

@@ -289,6 +289,55 @@ if (process.argv[5] === 'walk-motion') {
   }
   process.exit(0)
 }
+if (process.argv[5] === 'decision-autosave') {
+  bundle('src/format.ts')
+  const { textTag } = await import(join(OUT, 'rd', 'format.mjs'))
+  const press = async (selector) => {
+    const rect = await ev(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`)
+    await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await ev('document.activeElement.blur()')
+  }
+  await ev(`window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't-1', agent: 'claude', state: 'done' } })`)
+  await press('[data-anchor="header.agent"]')
+  await sleep(200)
+  await press('[data-anchor="row.post-not-idempotent"]')
+  await key('a', 'KeyA')
+  const autoSavedTag = textTag(await ev('window.__ackBuffer()'))
+  await press('[data-anchor="row.abort-listener-leak"]')
+  await key('d', 'KeyD')
+  await key('1', 'Digit1')
+  await ev('window.__ackBuffer()')
+  await press('[data-anchor="row.magic-retries"]')
+  await key('a', 'KeyA')
+  await ev('window.__ackBuffer()')
+  await ev(`(() => {
+    const tag = ${JSON.stringify(autoSavedTag)}
+    window.__questionSent = false
+    window.__handlers['agent.ask'] = async ({ review }) => {
+      if (!review.tags.includes(tag)) {
+        window.__pon['review.diskChanged'].forEach((f) => f({ tag }))
+        throw new Error('The worker refused the previous autosave')
+      }
+      window.__questionSent = true
+      return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't-1', agent: 'claude' }
+    }
+  })()`)
+  await press('[data-anchor="row.sleep-already-aborted"]')
+  await key('e', 'KeyE')
+  await sleep(250)
+  await key('?', 'Slash', 8)
+  await sleep(200)
+  await cdp('Input.insertText', { text: '이 줄을 설명해 주세요' })
+  await key('Enter', 'Enter', 4)
+  await sleep(450)
+  const proof = await ev(`{
+    const decisions = window.__doc.review.findings.filter((f) => ['post-not-idempotent', 'abort-listener-leak', 'magic-retries'].includes(f.id)).map((f) => f.decision?.state)
+    JSON.stringify({ decisions, sent: window.__questionSent, walk: !!document.querySelector('.walk-note'), banner: document.body.textContent.includes('디스크에서 다시 불러오기') })
+  }`)
+  if (proof !== JSON.stringify({ decisions: ['accepted', 'dismissed', 'accepted'], sent: true, walk: true, banner: false })) throw new Error(`Unexpected decision flow: ${proof}
+${logs.join(' ')}`)
+  process.exit(0)
+}
 if (process.argv[5] === 'answer-recovery') {
   await ev(`(() => {
     const r = JSON.parse(window.__text)
