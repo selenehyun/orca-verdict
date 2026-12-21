@@ -220,6 +220,17 @@ test('GitHub suggestions turn a scenario and inline fix into a PR comment', () =
   assert.equal(findingDraft({ ...finding, suggestion: fix }), expected)
 })
 
+test('GitHub suggestions preserve literals, authored fixes, impact, and language', () => {
+  const finding = { file: 'src/request.ts', line: 12, id: 'invalid-request', severity: 'blocking', title: 'Invalid requests', thread: [] }
+  const literal = 'The documented `a → b` separator produces `Error. Fix: unavailable`.'
+  assert.equal(findingDraft({ ...finding, message: literal }), literal)
+  const drafted = 'The parser rejects `a → b`. Could we accept that separator?'
+  assert.equal(findingDraft({ ...finding, message: literal, commentDraft: drafted }), drafted)
+  assert.equal(findingDraft({ ...finding, message: literal, commentDraft: 'A missing token produces a 500. Fix: Return 401 before querying the database.' }), 'A missing token produces a 500. Could we return 401 before querying the database?')
+  assert.equal(findingDraft({ ...finding, message: '空入力では処理が失敗します。', suggestion: '既定値を使用してください。' }), '空入力では処理が失敗します。 既定値を使用してください。')
+  assert.equal(findingDraft({ ...finding, message: 'The handler accepts an empty request.', consequence: 'The worker retries indefinitely and blocks valid requests behind it.', suggestion: 'Return an error before the handler enqueues the job and include the missing field in the response so callers can identify the invalid request and safely retry with the corrected payload instead of blindly retrying the original operation.' }), 'The handler accepts an empty request. The worker retries indefinitely and blocks valid requests behind it.')
+})
+
 test('GitHub suggestions use code context and exclude private review references', () => {
   const privateDraft = 'Verdict 지적 finding [P1] blocking. ① 2단계에서 에이전트가 승인 결정을 내렸습니다. [리뷰 단계](review.md:4) finding-id: retry-internal. agent decision.'
   const f = {
