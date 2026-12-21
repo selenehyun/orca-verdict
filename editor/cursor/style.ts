@@ -56,13 +56,23 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-ask kbd { font: 500 11px/1 var(--orca-font-mono, monospace); opacity: .75; }
 .ac.ac-answer { z-index: 31; align-items: flex-start; overflow: clip; pointer-events: auto; white-space: normal; }
 .ac-selection { box-sizing: border-box; flex: none; width: min(320px, calc(100vw - 19px)); max-height: min(337px, 55vh); overflow: auto; padding: 10px 12px; opacity: var(--answer-open, 1); color: var(--orca-popover-foreground); font: 500 13px/1.45 var(--orca-font-sans); overflow-wrap: anywhere; }
-.ac-selection [role=status]::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px 5px 5px; background: rgb(var(--agent-line)); }
+.ac-selection:not(.ac-question) [role=status]::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px 5px 5px; background: rgb(var(--agent-line)); }
 .ac-selection [aria-busy=true]::before { animation: ac-wait 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .ac-selection [aria-busy=true]::before { animation: none; } }
 .ac-selection-actions { display: flex; gap: 6px; margin: 6px 0; }
 .ac-selection summary { cursor: pointer; }
 .ac-selection p { margin: 5px 0 0; }
 .ac-selection [hidden], .ac-selection[hidden] { display: none; }
+.ac-question { width: min(420px, calc(100vw - 19px)); font-weight: 400; }
+.ac-question.waiting { width: 46px; height: 28px; padding: 0; display: grid; place-items: center; }
+.ac-question.waiting[hidden] { display: none; }
+.ac-question-close { position: sticky; top: 0; float: inline-end; margin: 0 0 4px 8px; }
+.ac-question .answer-text { overflow-wrap: anywhere; }
+.ac-question-dots { display: flex; gap: 4px; }
+.ac-question-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgb(var(--agent-line)); animation: ac-wait 1s ease-in-out infinite; }
+.ac-question-dots i:nth-child(2) { animation-delay: .15s; }
+.ac-question-dots i:nth-child(3) { animation-delay: .3s; }
+@media (prefers-reduced-motion: reduce) { .ac-question-dots i { animation: none; } }
 /* Header: the quietness control and the tutorial button. */
 .ac-ctl { position: relative; display: inline-flex; align-items: center; gap: 8px; }
 .ac-ctl .ac-mark { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--agent)); flex: none; }

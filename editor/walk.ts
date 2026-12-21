@@ -477,6 +477,8 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     live = undefined
     cursor?.thinking(false)
     replaced.set(requestId, l)
+    const place = citationOrigin ?? { path: f.file, ref: review?.files.find((file) => file.path === f.file)?.status === 'deleted' ? 'base' : 'head', line: f.line, endLine: f.endLine }
+    cursor?.question(f.id, requestId, { kind: 'lines', path: place.path, side: place.ref === 'base' ? 'old' : 'new', line: place.line, endLine: place.endLine ?? place.line })
     const where = `${promptPath(f.file)}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
     const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
     void hub.askAgent(said || t('agent.explainFinding'), context, {
@@ -499,6 +501,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
         })
       }
     }).then((delivered) => {
+      if (!delivered && !openOrAnswered(l)) cursor?.forgetQuestion(requestId)
       if (!delivered || l.cancelled || !shows(l.asked) || openOrAnswered(l)) replaced.delete(requestId)
       else {
         // Display the acknowledgement while reading the worker's write, without making the document dirty.
@@ -587,6 +590,7 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
   })
 }
 export function cancelAgentQuestion(id: string, requestId: string) {
+  cursor?.forgetQuestion(requestId)
   const sending = replaced.get(requestId)
   if (sending) {
     sending.cancelled = true

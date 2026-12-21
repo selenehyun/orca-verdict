@@ -593,7 +593,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
     const pending = turnOf(f) === 'agent' && f.explain?.requests.some((q) => q.agent && waitingForAgent(q))
     const answer = latestAgentAnswer(f)
     const unread = !pending && news.has(f.id) && (answer && answer.requestId || f.explain?.requests.some((q) => q.answeredAt))
-    const mark = pending ? ' question-wait' : unread ? ' question-new' : ''
+    const mark = unread ? ' question-new' : ''
     const label = pending ? t('ask.waitingReply') : unread ? t('row.answered') : `${lvl(f).label}: ${f.title}`
     mod.push({ range: new monaco.Range(at, 1, at, 1), options: { glyphMarginClassName: cls + mark, glyphMarginHoverMessage: { value: label } } })
     if (pending) for (const lines of findingLines(sides, f)) {

@@ -160,12 +160,24 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
     await focus('negative-total')
     await until(() => ev(`${query('[data-anchor="header.agent"]')}?.innerText.includes('codex')`), 'attached agent is missing')
     for (const [name, selector] of [['finding', '.card'], ['walkthrough', '.walk:not([hidden])']]) {
+      const reduced = name === 'walkthrough'
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] })
       await ev('document.activeElement.blur()')
       if (name === 'walkthrough') {
         await key('e', 'KeyE')
         await until(() => ev(`!!${query('.walk:not([hidden]) .walk-note')}`), 'walkthrough did not open')
         await ev('document.activeElement.blur()')
       }
+      if (reduced) await ev(`(() => {
+        const bubble = ${query('.ac-question')}
+        if (!bubble) return
+        const observer = new MutationObserver(() => {
+          if (bubble.hidden) return
+          window.__questionStartWidth = [bubble.offsetWidth, bubble.parentElement.getBoundingClientRect().width]
+          observer.disconnect()
+        })
+        observer.observe(bubble, { attributeFilter: ['hidden'] })
+      })()`)
       await key('?', 'Slash', 8)
       if (name === 'walkthrough') {
         await until(() => keyboardFocus(`${selector} .ask-more textarea`), 'walkthrough question box did not open')
@@ -185,6 +197,35 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
       if (await step(`${name} sending`, async () => {
         await until(() => status(before, '에이전트에게 전달하는 중'), 'sending status is not visible')
       }) !== 'PASS') break
+      await step(`${name} cursor waiting`, async () => {
+        await until(() => ev(`(() => {
+          const dots = ${query('.ac-question.waiting .ac-question-dots')}
+          if (!dots || dots.children.length !== 3) return false
+          const { x, y, width, height } = dots.getBoundingClientRect()
+          return dots.closest('.ac').contains(document.elementFromPoint(x + width / 2, y + height / 2))
+        })()`), 'the waiting cursor is not visible')
+      })
+      if (!reduced) await step('Waiting cursor pins to the editor edge', async () => {
+        const start = await ev(`${query('.diff')}.scrollTop`)
+        try {
+          await ev(`${query('.diff')}.scrollTop = ${start} + 400`)
+          await until(() => ev(`(() => {
+            const cursor = ${query('.ac-question.waiting:not([hidden])')}?.parentElement
+            const viewport = ${query('.diff')}
+            return cursor && Math.abs(cursor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 8) < 2
+          })()`), 'waiting cursor did not pin above the editor')
+        } finally {
+          await ev(`${query('.diff')}.scrollTop = ${start}`)
+        }
+      })
+      if (reduced) await step('Reduced motion waiting snaps', async () => {
+        assert.ok(await ev(`(() => {
+          const bubble = ${query('.ac-question.waiting:not([hidden])')}
+          const [width, cursorWidth] = window.__questionStartWidth ?? []
+          return bubble && width > 0 && width === cursorWidth
+            && getComputedStyle(bubble.querySelector('i')).animationName === 'none'
+        })()`), 'reduced motion should show a static waiting bubble')
+      })
       flow.holdReload(name === 'walkthrough')
       await until(flow.releaseSend, 'the worker did not dispatch the question')
       const request = flow.read('initial').findings[0].explain.requests.at(-1)
@@ -221,9 +262,34 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
         if (name === 'finding') assert.equal(await ev('window.__review().summary'), 'A separate tab saved this review.')
         if (name === 'walkthrough') assert.ok(await ev(`${query(`${row} button`)}?.textContent.includes('따라가기')`), 'trace answer lost its Follow action')
       }) !== 'PASS') break
+      await step(`${name} cursor answer`, async () => {
+        const bubble = `.ac-question[data-question="${request.id}"]:not([hidden]):not(.waiting)`
+        const end = reduced ? '음수 합계가 결제에 전달되지 않도록 막습니다.' : '검토가 끝났습니다.'
+        await until(() => ev(`(() => {
+          const answer = ${query(bubble)}
+          return answer?.textContent.includes(${JSON.stringify(end)})
+            && Math.abs(answer.parentElement.getBoundingClientRect().width - answer.offsetWidth) < 1
+        })()`), 'the cursor did not open the full answer')
+        if (!reduced) {
+          assert.equal(await ev(`${query(bubble + ' strong')}?.textContent`), '검증 순서')
+          await until(() => ev(`!!${query(bubble + ' .diagram-image:not([hidden]) svg')}`), 'the answer did not render the Mermaid diagram')
+        }
+      })
+      await step(`${name} cursor closed`, async () => {
+        await until(() => ev(`!!${query('.ac-question:not([hidden]) .ac-question-close')}`), 'the answer has no close button', 1000)
+        const closeState = await ev(`(() => {
+          const button = ${query('.ac-question-close')}
+          const cursor = button.closest('.ac')
+          button.click()
+          return { flying: cursor.getAnimations().length > 0, highlighted: !!${query(row + '.question-landed')} }
+        })()`)
+        assert.equal(closeState.flying, !reduced)
+        assert.equal(closeState.highlighted, reduced)
+        await until(() => ev(`!!${query(row + '.question-landed')} && !${query('.ac-question:not([hidden])')}`), 'the matching answer row was not highlighted')
+      })
     }
     for (const row of rows) console.log(row.join(' | '))
-    return rows.length === 6 && rows.every((row) => row[1] === 'PASS') ? 0 : 1
+    return rows.length === 14 && rows.every((row) => row[1] === 'PASS') ? 0 : 1
   }
 
   await step('Open latest', async () => {

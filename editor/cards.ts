@@ -640,6 +640,24 @@ function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, han
   })
 }
 
+function questionReply(f: Finding, q: ExplainRequest, reply?: Finding['thread'][number]) {
+  const answer = reply?.text.trim()
+  const steps = requestSteps(f, q)
+  const source = q.citationsStale || reply?.citationsStale ? null : review
+  const origin = questionOrigin(q, review?.files)
+  const step = q.kind === 'trace' ? steps.find((s) => s.kind === 'trace') ?? steps[0] : steps[0]
+  const summary = step?.kind === 'trace'
+    ? `${t('answer.steps', { n: step.hops.length })} · ${step.hops.slice(0, 3).map((hop) => hop.symbol ?? hop.path.split('/').at(-1)).join(' → ')}${step.hops.length > 3 ? ' → …' : ''}
+${step.hops[0].note}`
+    : step?.kind === 'claim' ? step.text : step?.note
+  const body = answer || summary ? () => h('div', { class: 'answer-text' }, answer ? answerMarkdown(answer, steps, source, origin) : null, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null) : undefined
+  return { answer, steps, source, origin, step, body }
+}
+
+export function questionAnswer(f: Finding, q: ExplainRequest) {
+  return questionReply(f, q, f.thread.find((m) => m.from === 'agent' && m.requestId === q.id)).body?.()
+}
+
 function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   const pending = pendingAgentRequests(f)
   const answers = new Map(f.thread.filter((m) => m.from === 'agent' && m.requestId).map((m) => [m.requestId, m]))
@@ -656,13 +674,8 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
     ...[
       ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
       ...questions.map((q) => {
-        const reply = answers.get(q.id)
-        const answer = reply?.text.trim()
-        const steps = requestSteps(f, q)
-        const source = q.citationsStale || reply?.citationsStale ? null : review
-        const origin = questionOrigin(q, review?.files)
+        const { answer, steps, source, origin, step, body } = questionReply(f, q, answers.get(q.id))
         const cited = source && answer && !steps.length ? answerPlaces(answer, source.files, [], origin) : []
-        const step = q.kind === 'trace' ? steps.find((s) => s.kind === 'trace') ?? steps[0] : steps[0]
         const sending = waitingForAgent(q) && pending.some(({ request, sending }) => sending && request.id === q.id)
         const waiting = sending || waitingForAgent(q)
         const error = !q.answeredAt && !q.answeredLive ? agentQuestionError(q) : undefined
@@ -672,16 +685,10 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
           void askLive(f, 'more', q.text ?? '', at === undefined ? undefined : stopNow()?.stepId, undefined, undefined, q)
         }
         const followAt = step ? walkStops(f).findIndex((s) => s.stepId === step.id) : -1
-        const summary = step?.kind === 'trace'
-          ? `${t('answer.steps', { n: step.hops.length })} · ${step.hops.slice(0, 3).map((hop) => hop.symbol ?? hop.path.split('/').at(-1)).join(' → ')}${step.hops.length > 3 ? ' → …' : ''}
-${step.hops[0].note}`
-          : step?.kind === 'claim' ? step.text : step?.note
-        return { at: q.at, rows: [
-          message({ id: q.id, from: 'human', at: q.at, text: q.text || t('agent.explainFinding'), handoff: false }),
-          h('div', { class: 'msg agent question-response', 'data-question': q.id, 'data-retry-of': q.retryOf, tabindex: at === undefined ? undefined : '-1' },
+        const response = h('div', { class: 'msg agent question-response', 'data-question': q.id, 'data-retry-of': q.retryOf, tabindex: '-1' },
             h('span', { class: 'who' }, t('who.agent')),
             unreadReply(f.id, q) ? h('span', { class: 'badge answered' }, t('row.answered')) : null,
-            answer || summary ? h('div', { class: 'answer-text' }, answer ? answerMarkdown(answer, steps, source, origin) : null, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null)
+            body ? body()
               : waiting ? h('span', { class: 'question-progress' }, t(sending ? 'handoff.sending' : 'ask.waitingReply'), ' · ',
                   h('span', { class: 'question-elapsed', 'data-since': String(since) }, elapsed(since)), ' · ',
                   button(t('action.cancel'), { class: 'link' }, () => cancelAgentQuestion(f.id, q.id)))
@@ -692,6 +699,9 @@ ${step.hops[0].note}`
               if (followAt >= 0) openWalk(f.id, followAt)
               else openAnswerWalk(q.id, q.text ?? '', cited)
             }) : null)
+        return { at: q.at, rows: [
+          message({ id: q.id, from: 'human', at: q.at, text: q.text || t('agent.explainFinding'), handoff: false }),
+          response
         ] }
       })
     ].sort((a, b) => at === undefined ? a.at.localeCompare(b.at) : b.at.localeCompare(a.at)).flatMap(({ rows }) => rows))
