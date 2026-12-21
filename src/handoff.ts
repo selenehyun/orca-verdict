@@ -46,8 +46,6 @@ export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefi
     'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
   ].join(' ')
 
-const sameTarget = (a: Review, b: Review) => a.branch === b.branch && sameReview(a, b)
-
 /** Folders a review file is not looked for in: dependencies, build output, VCS. */
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'coverage', '.next'])
 /** Every review file under `root` (hidden folders but .orca, SKIP, and names with control characters left out).
@@ -117,7 +115,7 @@ export async function writeSubmitted(file: string, mine: string, base: string, s
   // Submitted, whatever the agent's status said meanwhile: its `done` answered the decisions before these. Only the decisions
   // this submission carries go: one another tab saved meanwhile stays the draft it is, and one undone since stays undone (mergeReview).
   return updateReview(file, async (disk) => {
-    if (!sameTarget(b.review, disk)) throw new Error(coded('handoff.otherReview')) // a new round took the file: nothing is written
+    if (!sameReview(b.review, disk)) throw new Error(coded('handoff.otherReview')) // a new round took the file: nothing is written
     if (send && disk.sends?.includes(send)) return disk
     const merged: Review = serializeReview(disk) === baseText ? m.review : { ...mergeReview(b.review, disk, m.review), status: 'submitted' }
     const kept = <T extends { id: string; text?: string }>(before: T[], sent: T[], written: T[]) =>
@@ -201,7 +199,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   const drafts = (r: Review) => r.findings.some((f) => !!f.decision && !f.decision.submitted && needsDecision(f) && !handedOver(r, f))
   const ready = (r: Review) => (o.again ? r.status === 'submitted' || got(r) : r.status !== 'open' && !drafts(r) && !got(r))
   if (o.older && review && got(review)) throw new Error(coded('handoff.olderTab'))
-  const other = (r: Review | undefined) => !!o.of && !!r && (!sameReview(o.of, r) || ('branch' in o.of && o.of.branch !== r.branch))
+  const other = (r: Review | undefined) => !!o.of && !!r && !sameReview(o.of, r)
   for (const end = Date.now() + (o.saveWaitMs ?? 10 * 60_000); !other(review) && (!review || !((o.of && !o.again) || ready(review))); review = await readReview(file)) {
     if (Date.now() > end) throw new Error(coded('handoff.notSubmitted'))
     await sleep(poll)
@@ -210,7 +208,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   // The file is written only while it holds the review handed over.
   let handed = review
   const update = (change: (now: Review) => Review) => updateReview(file, (now) => {
-    if (!sameTarget(handed, now)) throw new Error(coded('handoff.otherReview'))
+    if (!sameReview(handed, now)) throw new Error(coded('handoff.otherReview'))
     return change(now)
   })
   await o.record?.(handed)
@@ -250,7 +248,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
       return left
     }
     const now = await stillHolds(file, handed, { pollMs: poll })()
-    if (!sameTarget(handed, now)) throw new Error(coded('handoff.otherReview'))
+    if (!sameReview(handed, now)) throw new Error(coded('handoff.otherReview'))
     let next = look(now)
     handed = next === key ? now : await update((r) => mark(r, (next = look(r))))
     key = next

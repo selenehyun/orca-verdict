@@ -732,14 +732,17 @@ test('the hand-off writes the unsaved submission itself, and merges an agent ans
   assert.equal((await read(file)).summary, 'mine')
 })
 
-test('submission stores the branch resolved from an older review', async () => {
+test('submission stores the branch resolved from an older review and accepts a retry from its original base', async () => {
   const { root, file } = await reviewFile({ submit: false })
   const { branch: _, ...legacy } = await read(file)
   const base = serializeReview(legacy)
   await writeFile(file, base)
   const submitted = reduce(reduce(legacy, { type: 'accept', ids: ['caps'], at }).review, { type: 'submit', at }).review
-  await writeSubmitted(file, serializeReview(submitted), base, undefined, root)
-  assert.equal((await read(file)).branch, 'feature')
+  const sent = serializeReview(submitted)
+  await writeSubmitted(file, sent, base, 'first-send', root)
+  await writeSubmitted(file, sent, base, 'first-send', root)
+  const disk = await read(file)
+  assert.deepEqual([disk.branch, disk.sends, disk.findings[0].decision?.state], ['feature', ['first-send'], 'accepted'])
 })
 
 test('a submission of one review never goes into another that took its file: not written, not handed over', async () => {

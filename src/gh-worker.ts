@@ -10,7 +10,8 @@ import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, s
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
-import { parseReview, readHead, serializeReview, type Review } from './format'
+import { isPrForm, parseReview, readHead, serializeReview, type Review } from './format'
+import { writeAtomic } from './ask-reply'
 import { coded } from './i18n'
 import { changedFiles } from './gh-model'
 import { remotesOf } from './agent-session'
@@ -195,7 +196,11 @@ export async function openPrForm(orca: OrcaWorkerApi, openInEditor: Deps['openIn
   const available = async (name: string) => {
     const file = join(dir, name)
     const st = await lstat(file).catch((e: { code?: string }) => e.code === 'ENOENT' ? undefined : Promise.reject(e))
-    if (st) return st.isFile() && (await readFile(file, 'utf8')) === form
+    if (st) {
+      if (!st.isFile() || !isPrForm(await readFile(file, 'utf8'))) return false
+      await writeAtomic(file, form)
+      return true
+    }
     return writeFile(file, form, { flag: 'wx' }).then(() => true, (e: { code?: string }) => e.code === 'EEXIST' ? false : Promise.reject(e))
   }
   let name = PR_FORM
@@ -373,7 +378,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('gh.openPr', async ({ url, focused, picked, workspacePath }, { panel }) => {
     const offeredIn = picked && typeof workspacePath === 'string' ? workspacePath : undefined
     const ws = focused ? await deps.resolveWorkspace() : await deps.tabWs(panel.id)
-    if (offeredIn && ws.path !== offeredIn) throw new Error(coded('handoff.reopen', { files: join(offeredIn, '.orca', 'reviews', PR_FORM) }))
+    if (offeredIn && ws.path !== offeredIn) throw new Error(coded('handoff.reopen', { files: join(offeredIn, '.orca', 'reviews') }))
     const ref = await resolvePrInput(url, async () => ws.path)
     try {
       if (picked) await prOfHead(ws.path, undefined, { pick: ref })
