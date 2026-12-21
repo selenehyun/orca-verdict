@@ -180,10 +180,12 @@ const cdp = (method, params = {}) => new Promise((r) => {
 const ev = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.value
 const mouse = (type, x, y, clickCount = 1, buttons = 1) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount })
 const click = async (x, y, n = 1) => { for (let c = 1; c <= n; c++) { await mouse('mousePressed', x, y, c); await mouse('mouseReleased', x, y, c, 0) } }
-const drag = async ([x1, y1], [x2, y2]) => {
+const drag = async ([x1, y1], [x2, y2], prime = true) => {
   // CDP quirk: the first press after a bare move comes without pointerdown; a click first, as a person's hand would.
-  await click(x1, y1)
-  await sleep(300)
+  if (prime) {
+    await click(x1, y1)
+    await sleep(300)
+  }
   await mouse('mousePressed', x1, y1)
   for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10, 1, 1); await sleep(16) }
   await mouse('mouseReleased', x2, y2, 1, 0)
@@ -193,6 +195,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 
 await cdp('Runtime.enable')
 await cdp('Page.enable')
+if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 // README images (scene readme): nothing may depend on when or where they are taken.
 if (process.argv[5] === 'readme') {
@@ -780,7 +783,13 @@ if (process.argv[5] === 'gh') {
     const a = await at(line, 'Math')
     const b = await at(line, 'max', true)
     if (!a || !b) throw new Error('No cart line visible')
-    await drag(a, b)
+    const busy = process.env.SELECTION_BUSY === '1'
+    if (busy) {
+      await key('h', 'KeyH')
+      await sleep(1000)
+    }
+    await shot('selection-before')
+    await drag(a, b, !busy)
     const started = await ev('performance.now()')
     const until = async (predicate, ms) => {
       const start = Date.now()
@@ -792,6 +801,11 @@ if (process.argv[5] === 'gh') {
     }
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=true]')", 320)
     console.log('SELECTION loading in', Math.round(await ev('performance.now()') - started), 'ms after release')
+    const owners = await ev("(() => { const original = document.querySelector('.ac'); const answer = document.querySelector('.ac-answer'); return { reused: original === answer, originalVisible: !original?.hidden } })()")
+    if (process.env.SELECTION_REDUCED && !(await ev("document.querySelector('.ac-answer').offsetWidth > 300"))) throw new Error('Reduced motion did not immediately open the box')
+    if (owners.reused === busy || !owners.originalVisible) throw new Error('Unexpected cursor ownership: ' + JSON.stringify(owners))
+    await shot('selection-flight')
+    await sleep(140)
     await shot('selection-reading')
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
     if (process.env.DIRECTOR === 'timeout') {
@@ -803,9 +817,20 @@ if (process.argv[5] === 'gh') {
     await press('.ac-selection summary')
     await until("document.querySelector('.ac-selection details').innerText.includes('Ignore negative quantities') && document.querySelector('.ac-selection details').innerText.includes('Quantities below zero count as zero')", 9000)
     console.log('SELECTION history', await ev("document.querySelector('.ac-selection').innerText"))
+    if (!(await ev("!!document.querySelector('.ac-answer:not([hidden])')"))) throw new Error('Opening history hid the answer')
     await shot('selection-history')
+    if (!busy && !process.env.SELECTION_LIVE) {
+      await ev("window.__answerCursor = document.querySelector('.ac-answer')")
+      const next = await at(line, 'max')
+      await drag(next, b, false)
+      await until("document.querySelector('.ac-answer [aria-busy=true]') !== null", 420)
+      if (!await ev("window.__answerCursor === document.querySelector('.ac-answer')")) throw new Error('Reselecting replaced the cursor')
+      await shot('selection-retarget')
+    }
     if (process.env.SELECTION_LIVE && !(await ev("window.__log.some(e => e.name === 'cursor.selectionAnswer')"))) throw new Error('The real director did not stream an answer')
     await key('Escape', 'Escape')
+    await shot('selection-closing')
+    if (busy) process.exit(0)
     if (!(await ev("document.querySelector('.ac-selection').hidden"))) throw new Error('Esc did not close the selection card')
     await drag(a, b)
     await until("!!document.querySelector('.ac-selection:not([hidden])')", 320)

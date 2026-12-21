@@ -61,6 +61,7 @@ export class Signals {
   /** The last selection seen (code or text), settled or not: what a copy copies. */
   private seen: Selected | null = null
   private clicks = 1
+  private codePress: Selected | null | undefined
   /** Where the last selection ends on screen now (it moves with scrolling). */
   private endAt: (() => { x: number; y: number; h: number } | null) | null = null
 
@@ -73,9 +74,12 @@ export class Signals {
     document.addEventListener('keydown', (e) => this.onKey(e), true)
     document.addEventListener(
       'pointerdown',
-      () => {
+      (e) => {
+        if ((e.target as Element).closest('.ac-selection')) return
         this.settle.pointer(true, now())
-        this.onInput('click')
+        // A drag can split off an answer without dismissing the cue already on screen.
+        this.codePress = inCode(e.target as Element) ? this.seen : undefined
+        if (this.codePress === undefined) this.onInput('click')
       },
       true
     )
@@ -83,6 +87,8 @@ export class Signals {
       'pointerup',
       () => {
         this.settle.pointer(false, now())
+        if (this.codePress !== undefined && (this.seen === this.codePress || !this.seen || this.seen.how === 'click')) this.onInput('click')
+        this.codePress = undefined
         this.arm()
       },
       true
@@ -259,6 +265,7 @@ export class Signals {
     // Copying keeps what the cursor shows: it is about the same selection.
     if (modKey(e) && (e.key === 'c' || e.key === 'C')) return
     const t = e.target as HTMLElement
+    if (e.shiftKey && inCode(t) && /^(Arrow|Home|End|Page)/.test(e.key)) return
     const typingHere = t.matches?.('textarea, input') && !t.classList.contains('inputarea')
     if (typingHere && !(e.key === 'Escape' || (modKey(e) && e.key === 'Enter'))) {
       if (!this.typing) {
@@ -289,6 +296,7 @@ export class Signals {
 
   private onScroll(e: Event) {
     const el = e.target as HTMLElement | Document
+    if (el instanceof Element && el.closest('.ac-selection')) return
     const top = el instanceof HTMLElement ? el.scrollTop : document.scrollingElement?.scrollTop ?? 0
     const now = performance.now()
     const s = this.scroll

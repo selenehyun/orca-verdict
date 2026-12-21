@@ -44,6 +44,9 @@ export class CursorRenderer {
   private timers: number[] = []
   private pendingShape: Shape | undefined
   private shown = false
+  private selectionTarget: Shape | null = null
+  private selectionFlight = false
+  private answerWidth = 0
 
   constructor() {
     this.el.className = 'ac'
@@ -86,6 +89,7 @@ export class CursorRenderer {
     this.clearTimers()
     const wasLabel = (this.form === 'label' || this.form === 'scroll-hint') && this.txt.className.includes('ac-txt')
     const apply = () => {
+      if (form !== 'idle' && form !== 'pointer') this.answerWidth = 0
       const appearing = !this.shown
       const prev = this.form
       this.shown = true
@@ -122,6 +126,45 @@ export class CursorRenderer {
         apply()
       })
     } else apply()
+  }
+
+  /** The interactive card takes the same shape and springs as a passive cursor label. */
+  selection(shape: Shape, dot: Shape, from?: Rect) {
+    const fresh = !this.selectionTarget
+    this.selectionTarget = shape
+    this.answerWidth = shape.w
+    if (fresh) {
+      this.clearTimers()
+      this.caption(null)
+      this.detail(null)
+      this.dim(null)
+      this.tagEl.hidden = true
+      this.txt.className = ''
+      this.txt.textContent = ''
+      this.el.className = 'ac ac-answer'
+      this.el.removeAttribute('aria-hidden')
+      if ((!this.shown || from) && !this.reduced) this.set({ ...dot, ...(from ? { x: from.x, y: from.y } : {}) }, true)
+      this.shown = true
+      this.el.hidden = false
+      this.selectionFlight = !this.reduced
+      if (this.selectionFlight) this.later(95, () => {
+        this.selectionFlight = false
+        if (this.selectionTarget) this.set(this.selectionTarget)
+      })
+    }
+    this.set(this.selectionFlight && !this.reduced ? dot : shape)
+  }
+
+  releaseSelection(dot: Shape, fork: boolean) {
+    if (!this.selectionTarget) return
+    this.clearTimers()
+    this.selectionTarget = null
+    this.selectionFlight = false
+    this.el.className = 'ac'
+    this.el.setAttribute('aria-hidden', 'true')
+    this.form = null
+    if (fork) this.shown = false
+    this.set({ ...dot, op: fork ? 0 : 1 })
   }
 
   /** Content follows the shape scrolling with the page: no spring lag, the cursor stays on its target. */
@@ -252,6 +295,7 @@ export class CursorRenderer {
   }
   /** 0.25 while the pointer is near; attached forms and the guide (it is clicked) never step aside. */
   private near() {
+    if (this.selectionTarget) return 1
     const attached = this.form === 'ring' || this.form === 'spotlight' || this.form === 'highlight' || this.form === 'scroll-hint'
     return this.pointer && !attached && distanceTo(this.pointer.x, this.pointer.y, this.box()) < NEAR_PX ? 0.25 : 1
   }
@@ -290,7 +334,12 @@ export class CursorRenderer {
     st.width = `${Math.max(0, v('w'))}px`
     st.height = `${Math.max(0, v('h'))}px`
     st.borderRadius = `${Math.max(0, v('r1'))}px ${Math.max(0, v('r2'))}px ${Math.max(0, v('r3'))}px ${Math.max(0, v('r4'))}px`
-    st.background = `rgba(var(--agent), ${Math.max(0, Math.min(1, v('fill')))})`
+    if (!this.selectionTarget && v('w') <= 18) this.answerWidth = 0
+    const open = this.answerWidth ? Math.max(0, Math.min(1, (v('w') - 18) / (this.answerWidth - 18))) : 0
+    st.background = this.answerWidth
+      ? `color-mix(in srgb, var(--orca-popover) ${88 * open}%, rgb(var(--agent)))`
+      : `rgba(var(--agent), ${Math.max(0, Math.min(1, v('fill')))})`
+    if (this.selectionTarget) st.setProperty('--answer-open', String(open))
     st.opacity = String(Math.max(0, Math.min(1, v('op'))) * this.near())
     this.tagEl.style.transform = `translate(${v('x')}px, ${v('y') - 14}px)`
   }
