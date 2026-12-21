@@ -61,6 +61,14 @@ if [ -z "$pr" ]; then
   pr=$(gh pr create --base main --head "$branch" --title 'Refresh README images' \
     --body-file "$body")
 fi
+for delay in 0 1 2 3 4; do
+  if [ "$delay" -gt 0 ]; then sleep "$delay"; fi
+  if head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) && [ "$head" = "$commit" ]; then break; fi
+done
+if [ "$head" != "$commit" ]; then
+  echo "GitHub has not reported the checked head $commit for image PR $pr." >&2
+  exit 1
+fi
 if result=$(gh pr merge "$pr" --auto --merge --match-head-commit "$commit" 2>&1); then
   printf '%s\n' "$result"
 else
