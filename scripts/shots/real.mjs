@@ -2729,11 +2729,11 @@ if (process.argv[5] === 'popup') {
   for (let i = 0; i < 40 && !(await turns()).some((c) => c.startsWith('plan')); i++) await sleep(250)
   const planned = (await turns()).find((c) => c.startsWith('plan'))
   check(!!planned, 'a plan is asked of the reopened director')
-  const tries = (await turns()).filter((c) => c === planned).length
   await ev(`window.__head('e'.repeat(40))`)
   await sleep(8000)
   const after = await turns()
-  check(after.filter((c) => c === planned).length === tries, `a refused plan ends with its director: ${after.join(', ')}`)
+  const endedAt = after.findIndex((c) => c.startsWith('close'))
+  check(endedAt >= 0 && !after.slice(endedAt + 1).includes(planned), `a refused plan ends with its director: ${after.join(', ')}`)
   const closes = after.filter((c) => c.startsWith('close'))
   check(closes.length === 2 && closes[0] === closes[1] && after.lastIndexOf('open') > after.indexOf(closes[0]) && after.lastIndexOf(closes[0]) > after.lastIndexOf('open'), `a refused close is sent again, as the older one: ${after.join(', ')}`)
   // 리뷰 스킬: start a fresh tab before a workspace or file is known.

@@ -1271,7 +1271,9 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const side = file && fileStatus(file) === 'deleted' ? 'LEFT' : 'RIGHT'
   const matches = pr ? r()?.findings.filter((f) => f.file === path && (!anchor || (!f.unconfirmed && anchor.side === side && f.line <= anchor.line && (f.endLine ?? f.line) >= (anchor.startLine ?? anchor.line)))) ?? [] : []
   const found = source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
-  const suggestion = pr && found ? findingDraft(found, pr, side) : undefined
+  const shown = diffAt(r())
+  const evidence = pr && (headMatches() ? pr : { url: pr.url, headSha: shown.head ?? '', baseSha: shown.baseSha, mergeBase: shown.mergeBase })
+  const suggestion = evidence && found ? findingDraft(found, evidence, side) : undefined
   const open = desk.composer
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.

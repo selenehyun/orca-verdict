@@ -430,7 +430,7 @@ export function findingDraft(f: Finding, pr: Pick<PrMeta, 'url' | 'baseSha' | 'h
   const sha = !place && side === 'LEFT' ? pr.mergeBase ?? pr.baseSha : pr.headSha
   const path = (place?.path ?? f.file).split('/').map(encodeURIComponent).join('/')
   const line = place ? `#L${place.line}` : f.unconfirmed ? '' : `#L${f.line}${f.endLine && f.endLine !== f.line ? `-L${f.endLine}` : ''}`
-  const link = ref && /^https?:\/\/\S+$/.test(ref) ? ref : `${pr.url.replace(/\/pull\/\d+\/?$/, '')}/blob/${sha}/${path}${line}`
+  const link = ref && /^https?:\/\/\S+$/.test(ref) ? ref : sha ? `${pr.url.replace(/\/pull\/\d+\/?$/, '')}/blob/${sha}/${path}${line}` : `${pr.url}/files`
   const title = (f.shortTitle?.trim() || f.title.trim()).replace(/[.!?]+$/, '')
   return `「${title}」 부분도 확인해 주실 수 있을까요?\n\n[근거](<${link}>)`
 }

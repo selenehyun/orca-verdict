@@ -204,6 +204,7 @@ test('a finding without a comment draft suggests a question with its pinned evid
   const pr = { url: 'https://github.com/a/b/pull/1', headSha: 'head', baseSha: 'base' }
   const f = { file: 'src/retry worker.ts', line: 42, endLine: 44, id: 'retry', severity: 'major', title: '재시도가 끝나지 않음', message: '재시도 횟수에 상한이 없습니다.', thread: [] }
   assert.equal(findingDraft(f, pr, 'RIGHT'), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](<https://github.com/a/b/blob/head/src/retry%20worker.ts#L42-L44>)')
+  assert.equal(findingDraft(f, { ...pr, headSha: '' }, 'RIGHT'), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](<https://github.com/a/b/pull/1/files>)')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {
