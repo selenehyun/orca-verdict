@@ -62,6 +62,19 @@ export function caughtUp(tags: string[], ms = 2000): Promise<boolean> {
   })
 }
 
+/** Retry a read when Orca shows a new file text or the person returns to the window. */
+export function onDiskOrFocus(run: () => void, signal: AbortSignal) {
+  const clean = () => {
+    waiting.delete(resume)
+    window.removeEventListener('focus', resume)
+    signal.removeEventListener('abort', clean)
+  }
+  const resume = () => (clean(), run())
+  waiting.add(resume)
+  window.addEventListener('focus', resume)
+  signal.addEventListener('abort', clean, { once: true })
+}
+
 /** Which file the tab has open, for the worker to tell copies of one review apart (Orca gives the editor no path): the
  *  last outside text and recent buffer edits that Orca may still be saving. */
 export const diskTags = () => [...new Set([...(decoded === undefined ? [] : [textTag(decoded)]), ...(pendingTag ? [pendingTag] : []), ...acknowledged])]

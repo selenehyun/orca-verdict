@@ -18,7 +18,7 @@ import { act, bound, boundIn, endBatch, current, currentId, cursor, diffEl, disc
 import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
-import { diskVersion, requestWasSaved } from './sync'
+import { diskVersion, onDiskOrFocus, requestWasSaved } from './sync'
 import { sameReview } from '../src/merge'
 import { LONG } from './github'
 
@@ -474,9 +474,9 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
     if (finishing.signal.aborted || discarded.has(requestId) || heldQuestion(requestId)) return finish()
     if (!shows(asked.asked)) return intoReview(asked, store)
     if (!disk || version !== diskVersion()) {
-      if (retries) return void setTimeout(() => intoReview(asked, () => store(retries - 1)), 400)
+      if (disk || retries) return void setTimeout(() => intoReview(asked, () => store(disk ? 2 : retries - 1)), 400)
       flash(t('error.host.timeout'), 4000)
-      window.addEventListener('focus', () => intoReview(asked, store), { once: true, signal: finishing.signal })
+      onDiskOrFocus(() => intoReview(asked, store), finishing.signal)
       return
     }
     finish()
