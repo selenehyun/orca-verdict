@@ -265,12 +265,15 @@ if (process.argv[5] === 'finding-ask') {
   await shot('waiting')
   const position = () => ev("document.querySelector('.diff').scrollTop")
   const top = await position()
+  const cardPosition = () => ev("document.querySelector('#card-post-not-idempotent .card-body').scrollTop")
+  const cardTop = await cardPosition()
   q.answeredAt = new Date().toISOString()
   f.thread.push({ id: 'sample-answer', from: 'agent', requestId: q.id, at: q.answeredAt,
     text: process.env.LOC === 'en' ? 'When the first POST succeeds but its response times out.' : '첫 POST는 성공했지만 응답이 타임아웃될 때입니다.' })
   await replace(file)
   if (!baseline) {
-    assert.equal(await position(), top, 'answer keeps the scroll position')
+    assert.equal(await position(), top, 'answer keeps the diff scroll position')
+    assert.equal(await cardPosition(), cardTop, 'answer keeps the card scroll position')
     assert.equal(await ev("document.querySelector('.question-response').dataset.question"), q.id)
     assert.ok(await ev("!document.querySelector('.question-wait, .question-new')"), 'read answer clears gutter')
   }

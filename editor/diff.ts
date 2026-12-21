@@ -581,6 +581,8 @@ const zoneHeights = new Map<string, number>()
 function placeZones(s: Section, path: string, r: Review) {
   const mod = s.editor!.getModifiedEditor()
   const findings = orderFindings(r).filter((f) => f.file === path)
+  const cardId = current()?.file === path ? `card-${currentId}` : undefined
+  const cardScroll = cardId ? document.getElementById(cardId)?.querySelector('.card-body')?.scrollTop : undefined
   const byLine = new Map<number, HTMLElement[]>()
   const put = (line: number, el: HTMLElement) => byLine.set(line, [...(byLine.get(line) ?? []), el])
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) put(afterLine, renderCard(findings.find((f) => f.id === id)!))
@@ -646,6 +648,10 @@ function placeZones(s: Section, path: string, r: Review) {
       return id
     })
     for (const c of leftCards) s.twins.push(addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40, (px) => (zoneHeights.set(c.key, px), c.twin()), { layer: s.layer, ordinal: 1 }).id)
+  })
+  if (cardId && cardScroll) requestAnimationFrame(() => {
+    const body = document.getElementById(cardId)?.querySelector('.card-body')
+    if (body) body.scrollTop = cardScroll
   })
 }
 
