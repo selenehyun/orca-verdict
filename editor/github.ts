@@ -550,31 +550,36 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
   const { asks } = carryReview(r()!, fresh, {}, held)
   // Unread, those places are marked unconfirmed instead.
   const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
-  // A write on its way was checked against the diff it was pressed on: the new one goes in once it is done.
-  do {
+  while (true) {
+    // A write on its way was checked against the diff it was pressed on: the new one goes in once it is done.
     while (busy) await sending
-    await checkChoice()
-  } while (busy)
-  if (!same()) return false
-  const now = r()!
-  const { review: carried, changed, lost } = carryReview(now, fresh, maps, held)
-  // With what the review holds added, the new diff may be more than a review file takes: the biggest files nothing is on go without their lines.
-  const next = fitted(carried, boxPaths())
-  // A finding whose line the new diff no longer holds (its code gone, or its file) would sit on other code or
-  // make the file unreadable: that round opens as its own file instead, as opening the PR again does, and this
-  // one stays as it is. Lines something is on that do not fit the file: it stays too, and the person is told.
-  if (!next && !lost) throw new Error(coded('gh.refreshedBig'))
-  if (lost || !next || !parseReview(serializeReview(next)).ok) {
-    const apart = await tab('gh.openPr', { url: fresh.github!.url }, LONG).catch(late)
-    return !!apart && (host.flash(t('gh.refreshedApart')), true)
+    if (!same()) return false
+    const now = r()!
+    const boxes = boxPaths()
+    const { review: carried, changed, lost } = carryReview(now, fresh, maps, held)
+    const next = fitted(carried, boxes)
+    const fits = next && parseReview(serializeReview(next)).ok
+    const nextDiff = fits && next ? diffSource(next) : ''
+    if (key) {
+      await checkChoice()
+      if (!here() || key !== load?.key) return false
+      // A note, decision or open box can change without changing the diff.
+      if (busy || r() !== now || JSON.stringify(boxes) !== JSON.stringify(boxPaths())) continue
+    }
+    if (!next && !lost) throw new Error(coded('gh.refreshedBig'))
+    // A round whose finding lost its line opens separately, leaving this one readable.
+    if (lost || !next || !fits) {
+      const apart = await tab('gh.openPr', { url: fresh.github!.url }, LONG).catch(late)
+      return !!apart && (host.flash(t('gh.refreshedApart')), true)
+    }
+    freshened = nextDiff // before adopted runs: this swap is not another tab's
+    host.replace(next, changed) // the boxes follow it too (adopted)
+    snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
+    sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
+    const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
+    host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
+    return true
   }
-  freshened = diffSource(next) // before adopted runs: this swap is not another tab's
-  host.replace(next, changed) // the boxes follow it too (adopted)
-  snapshotHead = next.github!.headSha // writes go at the new head before the reload below lands
-  sync(next) // a checkout review is now the PR's: its threads load from GitHub without the local head
-  const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
-  host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
-  return true
 }
 
 /** Another diff is on screen (an outside write, lines read in, 새로고침), `was` the one shown before it: at once and in the order
