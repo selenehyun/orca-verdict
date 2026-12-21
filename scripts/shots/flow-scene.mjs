@@ -63,13 +63,21 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     await showFindings()
   }
   async function showFindings() {
-    if (await ev(`!!${query('[data-anchor="tab.findings"][aria-selected="false"]')}`))
-      await press('[data-anchor="tab.findings"]')
+    const tab = '[data-anchor="tab.findings"]'
+    await until(async () => {
+      const selected = await ev(`${query(tab)}?.getAttribute('aria-selected')`)
+      if (selected === 'true') return true
+      if (selected === 'false') await press(tab)
+    }, 'Findings tab did not open')
   }
   async function unfoldDecided() {
     await showFindings()
-    if (await ev(`!!${query('[data-anchor="fold.decided"] button[aria-expanded="false"]')}`))
-      await press('[data-anchor="fold.decided"] button')
+    const fold = '[data-anchor="fold.decided"] button'
+    await until(async () => {
+      const expanded = await ev(`${query(fold)}?.getAttribute('aria-expanded')`)
+      if (expanded !== 'false') return true
+      await press(fold)
+    }, 'decided findings did not expand')
   }
   const focus = async (id) => {
     await unfoldDecided()
