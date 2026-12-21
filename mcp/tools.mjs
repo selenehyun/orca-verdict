@@ -5524,7 +5524,7 @@ function parseV4(f, at2, err) {
     const b = f.basis;
     if (!isObj3(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== "string" || !b.quote.trim() || b.ref !== void 0 && typeof b.ref !== "string")
       err(`${at2}.basis: expected { kind: ${BASIS_KINDS.join("|")}, quote, ref? }`);
-    else out.basis = { kind: b.kind, quote: b.quote, ...typeof b.ref === "string" && b.ref.trim() ? { ref: b.ref } : {}, .../^[a-f0-9]{7,40}$/i.test(typeof b.sha === "string" ? b.sha : "") ? { sha: b.sha } : {}, ...b.file === true && isRepoPath(b.ref) ? { file: true } : {} };
+    else out.basis = { kind: b.kind, quote: b.quote, ...typeof b.ref === "string" && b.ref.trim() ? { ref: b.ref } : {}, .../^[a-f0-9]{7,40}$/i.test(typeof b.sha === "string" ? b.sha : "") ? { sha: b.sha } : {}, ...b.file === false || b.file === true && isRepoPath(b.ref) ? { file: b.file } : {} };
   }
   const strings = (k) => {
     if (f[k] === void 0) return;
@@ -6853,6 +6853,11 @@ ${shaped.errors.join("\n")}`);
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
   const pathOf = async (p, quotes = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes));
+  const basisPath = async (path, quotes = []) => {
+    if (!isRepoPath(path) || path.includes("://")) return;
+    const at2 = await pathOf(path, quotes);
+    if (shown.has(at2) || await stat2(join4(top, at2)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at2)) return at2;
+  };
   const errors = [];
   const warnings = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)];
   const dropped = [];
@@ -6936,12 +6941,13 @@ ${shaped.errors.join("\n")}`);
       const blob = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([a-f0-9]{7,40})\/([^?#]+)#L(\d+)(?:-L(\d+))?$/i.exec(ref);
       const blobPlace = blob && placeRef(`${decodePath(blob[3])}:${blob[4]}${blob[5] ? `-${blob[5]}` : ""}`);
       const place = placeRef(rawRef) ?? placeRef(ref);
+      const candidate = place?.path ?? /^(.+):\s*-?\d/.exec(ref)?.[1];
+      const gpath = candidate && await basisPath(candidate, place && quote ? [{ line: place.line, quote }] : []);
       if (opts.strict ? !knownKind || !quote : !quote && !ref) bad("basis: required; give { kind: rule|requirement|scenario, quote: non-empty text, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation");
       else if (blob && blobPlace && await githubRepoOf() === blob[1].toLowerCase()) {
         const { path, line: line2, endLine } = blobPlace;
         f.basis = { kind, quote: quote || ref, ref: `${path}:${line2}${endLine === void 0 ? "" : `-${endLine}`}`, sha: blob[2] };
-      } else if (place) {
-        const gpath = await fromTop(place.path, quote ? [{ line: place.line, quote }] : []);
+      } else if (place && gpath) {
         let line2 = place.line;
         if (opts.strict && kind === "rule") {
           const gtext = await guideText(gpath);
@@ -6953,12 +6959,11 @@ ${shaped.errors.join("\n")}`);
           else if (place.endLine === void 0) line2 = found;
         }
         f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line2}${place.endLine === void 0 ? "" : `-${place.endLine}`}` };
-      } else if (opts.strict && kind === "rule" && isRepoPath(ref) && !ref.includes("://") && /:\s*-?\d+(?:-.*)?$/.test(ref)) {
+      } else if (!place && gpath && opts.strict && kind === "rule") {
         bad("basis.ref: use positive, ordered lines in path:line[-end], a GitHub blob URL, a file path, or a text citation");
       } else {
-        const path = ref && isRepoPath(ref) && !/[:#§]/.test(ref) ? await toTop(ref) : "";
-        const file3 = !!path && (shown.has(path) || await stat2(join4(top, path)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(path));
-        f.basis = { kind, quote: quote || ref, ...ref ? { ref: file3 ? path : ref } : {}, ...file3 ? { file: true } : {} };
+        const file3 = ref && (await basisPath(rawRef) ?? (rawRef === ref ? void 0 : await basisPath(ref)));
+        f.basis = { kind, quote: quote || ref, ...ref ? { ref: file3 || ref } : {}, ...file3 ? { file: true } : place ? { file: false } : {} };
       }
     }
     if (Array.isArray(f.edits)) {

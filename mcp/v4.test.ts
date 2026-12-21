@@ -65,8 +65,17 @@ test('ildukm-review imports all three findings with mixed basis refs on the firs
     [2, { kind: 'rule', quote: 'Use the configured default.', ref: 'AGENTS.md', file: true }]
   ])
   const foreign = `https://github.com/example/other/blob/${sha}/AGENTS.md#L1`
-  const created = await call(root, 'review_create', { repo: REPO, title: 'Other', findings: [caps({ basis: { kind: 'rule', quote: 'An upstream rule.', ref: foreign } })] })
-  assert.deepEqual((await read(created.path)).findings[0].basis, { kind: 'rule', quote: 'An upstream rule.', ref: foreign })
+  await mkdir(join(root, 'docs'))
+  await writeFile(join(root, 'docs/C#-guide.md'), 'A rule.\n')
+  const citations = [foreign, 'RFC 9110: 3', 'RFC 9110:3', 'docs/C#-guide.md']
+  const findings = citations.map((ref, i) => caps({ id: `basis-${i}`, basis: { kind: 'rule', quote: 'A rule.', ref } }))
+  const created = await call(root, 'review_create', { repo: REPO, title: 'Other', findings })
+  assert.deepEqual((await read(created.path)).findings.map((f) => f.basis), [
+    { kind: 'rule', quote: 'A rule.', ref: foreign },
+    { kind: 'rule', quote: 'A rule.', ref: 'RFC 9110: 3' },
+    { kind: 'rule', quote: 'A rule.', ref: 'RFC 9110:3', file: false },
+    { kind: 'rule', quote: 'A rule.', ref: 'docs/C#-guide.md', file: true }
+  ])
 })
 
 test('a skill import records the failure in its review and clears it on a successful retry', async () => {

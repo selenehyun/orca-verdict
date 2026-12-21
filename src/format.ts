@@ -98,7 +98,7 @@ export type Explain = { steps: Step[]; requests: ExplainRequest[]; answers?: Ans
 /** Why a finding holds: a guide `rule` (verbatim quote, `ref` path:line), a `requirement` (quote, `ref` its id)
  *  or a `scenario` (concrete input or state → wrong result). */
 export type BasisKind = 'rule' | 'requirement' | 'scenario'
-export type Basis = { kind: BasisKind; quote: string; ref?: string; sha?: string; file?: true }
+export type Basis = { kind: BasisKind; quote: string; ref?: string; sha?: string; file?: boolean }
 /** How far the agent saw it: it happened, a real path leads there, or it only could. */
 export type Reach = 'observed' | 'reachable' | 'hypothetical'
 /** What the person does with it: fix a defect, weigh an improvement, pick an option, or only note what was there before. */
@@ -646,7 +646,7 @@ function parseV4(f: Obj, at: string, err: (m: string) => void): Partial<Finding>
     const b = f.basis
     if (!isObj(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== 'string' || !b.quote.trim() || (b.ref !== undefined && typeof b.ref !== 'string'))
       err(`${at}.basis: expected { kind: ${BASIS_KINDS.join('|')}, quote, ref? }`)
-    else out.basis = { kind: b.kind, quote: b.quote, ...(typeof b.ref === 'string' && b.ref.trim() ? { ref: b.ref } : {}), ...(/^[a-f0-9]{7,40}$/i.test(typeof b.sha === 'string' ? b.sha : '') ? { sha: b.sha as string } : {}), ...(b.file === true && isRepoPath(b.ref) ? { file: true as const } : {}) }
+    else out.basis = { kind: b.kind, quote: b.quote, ...(typeof b.ref === 'string' && b.ref.trim() ? { ref: b.ref } : {}), ...(/^[a-f0-9]{7,40}$/i.test(typeof b.sha === 'string' ? b.sha : '') ? { sha: b.sha as string } : {}), ...(b.file === false || (b.file === true && isRepoPath(b.ref)) ? { file: b.file } : {}) }
   }
   const strings = (k: 'options' | 'agreedBy') => {
     if (f[k] === undefined) return

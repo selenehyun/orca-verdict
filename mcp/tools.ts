@@ -252,6 +252,12 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : undefined]))
   /** A path a finding, its locations or its edits name, by one rule: the files' own path, a path the diff shows, else from the top. */
   const pathOf = async (p: string, quotes: { line: number; quote: string }[] = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes))
+  const basisPath = async (path: string, quotes: { line: number; quote: string }[] = []) => {
+    if (!isRepoPath(path) || path.includes('://')) return
+    const at = await pathOf(path, quotes)
+    if (shown.has(at) || await stat(join(top, at)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at)) return at
+  }
+
 
   const errors: string[] = []
   const warnings: string[] = [...(opts.skipped ?? []).map((s) => `skipped ${s}`)]
@@ -345,12 +351,13 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       const blob = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([a-f0-9]{7,40})\/([^?#]+)#L(\d+)(?:-L(\d+))?$/i.exec(ref)
       const blobPlace = blob && placeRef(`${decodePath(blob[3])}:${blob[4]}${blob[5] ? `-${blob[5]}` : ''}`)
       const place = placeRef(rawRef) ?? placeRef(ref)
+      const candidate = place?.path ?? /^(.+):\s*-?\d/.exec(ref)?.[1]
+      const gpath = candidate && await basisPath(candidate, place && quote ? [{ line: place.line, quote }] : [])
       if (opts.strict ? !knownKind || !quote : !quote && !ref) bad('basis: required; give { kind: rule|requirement|scenario, quote: non-empty text, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation')
       else if (blob && blobPlace && (await githubRepoOf()) === blob[1].toLowerCase()) {
         const { path, line, endLine } = blobPlace
         f.basis = { kind, quote: quote || ref, ref: `${path}:${line}${endLine === undefined ? '' : `-${endLine}`}`, sha: blob[2] }
-      } else if (place) {
-        const gpath = await fromTop(place.path, quote ? [{ line: place.line, quote }] : [])
+      } else if (place && gpath) {
         let line = place.line
         if (opts.strict && kind === 'rule') {
           const gtext = await guideText(gpath)
@@ -362,12 +369,11 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
           else if (place.endLine === undefined) line = found
         }
         f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line}${place.endLine === undefined ? '' : `-${place.endLine}`}` }
-      } else if (opts.strict && kind === 'rule' && isRepoPath(ref) && !ref.includes('://') && /:\s*-?\d+(?:-.*)?$/.test(ref)) {
+      } else if (!place && gpath && opts.strict && kind === 'rule') {
         bad('basis.ref: use positive, ordered lines in path:line[-end], a GitHub blob URL, a file path, or a text citation')
       } else {
-        const path = ref && isRepoPath(ref) && !/[:#§]/.test(ref) ? await toTop(ref) : ''
-        const file = !!path && (shown.has(path) || await stat(join(top, path)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(path))
-        f.basis = { kind, quote: quote || ref, ...(ref ? { ref: file ? path : ref } : {}), ...(file ? { file: true } : {}) }
+        const file = ref && (await basisPath(rawRef) ?? (rawRef === ref ? undefined : await basisPath(ref)))
+        f.basis = { kind, quote: quote || ref, ...(ref ? { ref: file || ref } : {}), ...(file ? { file: true } : place ? { file: false } : {}) }
       }
     }
     // Exact edits: before must match the file at line, else the edit is dropped (nothing is applied).

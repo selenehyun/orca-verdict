@@ -281,7 +281,7 @@ v4 adds, all optional in the file (`review_create` requires the starred ones):
     summary*?: string,                 // ≤ 60 chars; list rows and cursor labels
     background?: string, consequence?: string,                    // 배경, 결과 (message is 무슨 일, suggestion* is 고치려면)
     kind?: 'defect' | 'improvement' | 'pre-existing' | 'decide',  // pre-existing may sit outside the diff
-    basis*?: { kind: 'rule' | 'requirement' | 'scenario', quote: string, ref?: string, sha?: string, file?: true },  // sha pins a blob citation, file marks a file-level citation
+    basis*?: { kind: 'rule' | 'requirement' | 'scenario', quote: string, ref?: string, sha?: string, file?: boolean },  // true marks a file-level citation, false keeps an ambiguous ref as text
     reach*?: 'observed' | 'reachable' | 'hypothetical',
     quote*?: string,                   // the flagged line, verbatim; checked against the file
     edits?: [{ path, line, before, after }],                       // shown, never applied

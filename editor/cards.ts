@@ -346,7 +346,7 @@ function cardParts(f: Finding) {
 function basisLine(f: Finding) {
   const b = f.basis
   if (!b) return null
-  const path = placeRef(b.ref)?.path ?? (b.file ? b.ref : undefined)
+  const path = b.file === false ? undefined : b.file ? b.ref : placeRef(b.ref)?.path
   const label = b.sha ? `${b.ref} · ${b.sha.slice(0, 7)}` : b.ref
   const ref = path && !b.sha
     ? button(label!, { class: 'link ref', title: t('basis.open') }, () => openInOrca(path))
