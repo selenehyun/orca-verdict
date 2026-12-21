@@ -152,6 +152,7 @@ span.verdict { font-weight: 600; }
 .narration .where { font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .narration .spacer { flex: 1; }
 .walk-host { flex: 1; min-height: 0; }
+.walk-patch { overflow: auto; font: var(--code-size)/1.6 var(--code-font); }
 .walk { overflow: hidden; }
 .walk-host .monaco-editor .walk-line { background: color-mix(in srgb, var(--focus) 16%, transparent); }
 .walk-host .monaco-editor .walk-line.unverified { background: color-mix(in srgb, var(--orca-muted-foreground) 10%, transparent); }

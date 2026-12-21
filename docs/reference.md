@@ -136,6 +136,8 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 
 The open card reads top to bottom: title, a muted meta line (severity dot, `file:line`, status as `✓ 수락함` / `◐ 수정됨 · a1b2c3d`), the claim (3 lines, `더 보기`), the step chain, `▸ 제안된 변경 (N줄)`, then a footer with one sentence of what to do and the buttons (`설명 따라가기 E`, `수락 A`, `기각 D`, `댓글 C`, all the same weight; `C` opens the comment box inside the card). The bottom bar keeps the key legend and `지금까지 보내기 ⌘↵`, filled only when nothing is left.
 
+If the review already includes the step’s changes, the walkthrough shows them while it reads the whole file. If that read fails, the changes stay visible with a retry button.
+
 In the walkthrough, the previous line briefly stays marked while the next step lights up. The editor scrolls when the next line is outside the viewport. When the step opens another file, the header shows both file names and the step number, and the Files tab highlights the new file. With reduced motion, the marks and file names still appear.
 
 If an update waits while you compose text, your next decision or undo draws the update and asks you to press again. A send can continue when the same box is still there. Text whose box is gone stays under **Unsent text**. An agent question with an unknown send result stays there until the saved question appears. On selected code, **Comment** opens a GitHub comment and `?` opens a question. Each keeps its own draft and `⌘↵` sends the action that opened it.
