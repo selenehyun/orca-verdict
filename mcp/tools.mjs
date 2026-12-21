@@ -594,8 +594,7 @@ var en = {
   "box.noteHint": "A dismiss note for other findings than the ones picked now. It comes back when you dismiss exactly those.",
   "box.keysHeld": "The box you were typing in is not here any more. Press Esc or click to use the keys.",
   "gh.lostTextDiscard": "Discard text",
-  "gh.away": "{n, plural, one {# unsent text} other {# unsent texts}} kept elsewhere",
-  "gh.awayDesc": "Written for a pull request, account or review that is not on screen now. Back on that one, it is in its own box again.",
+  "gh.away": "{n, plural, one {# unsent draft} other {# unsent drafts}}",
   "gh.awayAccount": "account {account}",
   "gh.copy": "Copy",
   "gh.copied": "Copied.",
@@ -1288,8 +1287,7 @@ var es = {
   "box.noteHint": "Nota de descarte para otros hallazgos, no los elegidos ahora. Vuelve cuando descartes exactamente esos.",
   "box.keysHeld": "El cuadro donde escrib\xEDas ya no est\xE1 aqu\xED. Pulsa Esc o haz clic para usar las teclas.",
   "gh.lostTextDiscard": "Descartar texto",
-  "gh.away": "{n, plural, one {# texto sin enviar guardado} other {# textos sin enviar guardados}} en otro lugar",
-  "gh.awayDesc": "Escritos para una pull request, cuenta o revisi\xF3n que no est\xE1 en pantalla. Al volver a ella, aparecen de nuevo en su cuadro.",
+  "gh.away": "{n, plural, one {# borrador sin enviar} other {# borradores sin enviar}}",
   "gh.awayAccount": "cuenta {account}",
   "gh.copy": "Copiar",
   "gh.copied": "Copiado.",
@@ -1982,8 +1980,7 @@ var fr = {
   "box.noteHint": "Note de rejet \xE9crite pour d'autres constats que ceux choisis. Elle revient quand vous rejetez exactement ceux-l\xE0.",
   "box.keysHeld": "Le champ o\xF9 vous \xE9criviez n'est plus ici. Appuyez sur \xC9chap ou cliquez pour utiliser les touches.",
   "gh.lostTextDiscard": "Supprimer le texte",
-  "gh.away": "{n, plural, one {# texte non envoy\xE9 gard\xE9} other {# textes non envoy\xE9s gard\xE9s}} ailleurs",
-  "gh.awayDesc": "\xC9crits pour une pull request, un compte ou une revue qui n'est pas \xE0 l'\xE9cran. De retour l\xE0-bas, ils r\xE9apparaissent dans leur champ.",
+  "gh.away": "{n, plural, one {# brouillon non envoy\xE9} other {# brouillons non envoy\xE9s}}",
   "gh.awayAccount": "compte {account}",
   "gh.copy": "Copier",
   "gh.copied": "Copi\xE9.",
@@ -2676,8 +2673,7 @@ var ja = {
   "box.noteHint": "\u3044\u307E\u9078\u3093\u3067\u3044\u308B\u3082\u306E\u3068\u306F\u5225\u306E\u6307\u6458\u306B\u66F8\u3044\u305F\u5374\u4E0B\u30E1\u30E2\u3067\u3059\u3002\u305D\u306E\u6307\u6458\u3060\u3051\u3092\u5374\u4E0B\u3059\u308B\u3068\u304D\u306B\u623B\u308A\u307E\u3059\u3002",
   "box.keysHeld": "\u5165\u529B\u3057\u3066\u3044\u305F\u6B04\u306F\u3053\u3053\u306B\u306F\u3042\u308A\u307E\u305B\u3093\u3002Esc \u3092\u62BC\u3059\u304B\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068\u3001\u30AD\u30FC\u3092\u4F7F\u3048\u307E\u3059\u3002",
   "gh.lostTextDiscard": "\u6587\u7AE0\u3092\u7834\u68C4",
-  "gh.away": "\u5225\u306E\u5834\u6240\u306B\u6B8B\u3063\u3066\u3044\u308B\u672A\u9001\u4FE1\u306E\u6587\u7AE0 {n} \u4EF6",
-  "gh.awayDesc": "\u4ECA\u8868\u793A\u3057\u3066\u3044\u306A\u3044 PR\u3001\u30A2\u30AB\u30A6\u30F3\u30C8\u3001\u30EC\u30D3\u30E5\u30FC\u3067\u66F8\u3044\u305F\u6587\u7AE0\u3067\u3059\u3002\u305D\u306E PR \u3068\u30A2\u30AB\u30A6\u30F3\u30C8\u306B\u623B\u308B\u3068\u3001\u5143\u306E\u5165\u529B\u6B04\u306B\u8868\u793A\u3055\u308C\u307E\u3059\u3002",
+  "gh.away": "\u672A\u9001\u4FE1\u306E\u4E0B\u66F8\u304D {n} \u4EF6",
   "gh.awayAccount": "\u30A2\u30AB\u30A6\u30F3\u30C8 {account}",
   "gh.copy": "\u30B3\u30D4\u30FC",
   "gh.copied": "\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F\u3002",
@@ -3370,8 +3366,7 @@ var ko = {
   "box.noteHint": "\uC9C0\uAE08 \uACE0\uB978 \uAC83\uACFC \uB2E4\uB978 \uC9C0\uC801\uC5D0 \uC4F4 \uAE30\uAC01 \uBA54\uBAA8\uC608\uC694. \uADF8 \uC9C0\uC801\uB9CC \uAE30\uAC01\uD560 \uB54C \uB2E4\uC2DC \uB098\uC640\uC694.",
   "box.keysHeld": "\uAE00\uC744 \uC4F0\uB358 \uCE78\uC774 \uC5EC\uAE30\uC5D0 \uC5C6\uC5B4\uC694. Esc\uB97C \uB204\uB974\uAC70\uB098 \uD074\uB9AD\uD558\uBA74 \uB2E8\uCD95\uD0A4\uB97C \uC4F8 \uC218 \uC788\uC5B4\uC694.",
   "gh.lostTextDiscard": "\uAE00 \uBC84\uB9AC\uAE30",
-  "gh.away": "\uB2E4\uB978 \uACF3\uC5D0 \uB0A8\uC544 \uC788\uB294 \uBCF4\uB0B4\uC9C0 \uC54A\uC740 \uAE00 {n}\uAC1C",
-  "gh.awayDesc": "\uC9C0\uAE08 \uD654\uBA74\uC5D0 \uC5C6\uB294 PR, \uACC4\uC815, \uB9AC\uBDF0\uC5D0\uC11C \uC4F0\uB358 \uAE00\uC785\uB2C8\uB2E4. \uADF8 PR\uACFC \uACC4\uC815\uC73C\uB85C \uB3CC\uC544\uAC00\uBA74 \uC6D0\uB798 \uC0C1\uC790\uC5D0 \uB2E4\uC2DC \uB098\uC635\uB2C8\uB2E4.",
+  "gh.away": "\uBCF4\uB0B4\uC9C0 \uC54A\uC740 \uAE00 {n}\uAC1C",
   "gh.awayAccount": "{account} \uACC4\uC815",
   "gh.copy": "\uBCF5\uC0AC",
   "gh.copied": "\uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4.",
@@ -4064,8 +4059,7 @@ var pt = {
   "box.noteHint": "Nota de descarte para outros apontamentos, n\xE3o os escolhidos agora. Ela volta quando voc\xEA descartar exatamente aqueles.",
   "box.keysHeld": "A caixa em que voc\xEA escrevia n\xE3o est\xE1 mais aqui. Pressione Esc ou clique para usar as teclas.",
   "gh.lostTextDiscard": "Descartar texto",
-  "gh.away": "{n, plural, one {# texto n\xE3o enviado guardado} other {# textos n\xE3o enviados guardados}} em outro lugar",
-  "gh.awayDesc": "Escritos para uma pull request, conta ou revis\xE3o que n\xE3o est\xE1 na tela. De volta a ela, aparecem de novo na pr\xF3pria caixa.",
+  "gh.away": "{n, plural, one {# rascunho n\xE3o enviado} other {# rascunhos n\xE3o enviados}}",
   "gh.awayAccount": "conta {account}",
   "gh.copy": "Copiar",
   "gh.copied": "Copiado.",
@@ -4758,8 +4752,7 @@ var zh = {
   "box.noteHint": "\u8FD9\u662F\u4E3A\u5176\u4ED6\u95EE\u9898\u5199\u7684\u9A73\u56DE\u5907\u6CE8\uFF0C\u4E0E\u5F53\u524D\u9009\u62E9\u7684\u4E0D\u540C\u3002\u53EA\u9A73\u56DE\u90A3\u4E9B\u95EE\u9898\u65F6\u4F1A\u518D\u6B21\u51FA\u73B0\u3002",
   "box.keysHeld": "\u60A8\u521A\u624D\u8F93\u5165\u7684\u6587\u672C\u6846\u5DF2\u4E0D\u5728\u6B64\u5904\u3002\u6309 Esc \u6216\u70B9\u51FB\u540E\u5373\u53EF\u4F7F\u7528\u5FEB\u6377\u952E\u3002",
   "gh.lostTextDiscard": "\u4E22\u5F03\u6587\u5B57",
-  "gh.away": "\u522B\u5904\u4FDD\u7559\u7740 {n} \u6BB5\u672A\u53D1\u9001\u7684\u6587\u5B57",
-  "gh.awayDesc": "\u8FD9\u4E9B\u6587\u5B57\u5199\u7ED9\u5F53\u524D\u672A\u663E\u793A\u7684 PR\u3001\u8D26\u53F7\u6216\u8BC4\u5BA1\u3002\u56DE\u5230\u90A3\u91CC\u65F6\uFF0C\u4F1A\u91CD\u65B0\u51FA\u73B0\u5728\u539F\u6765\u7684\u8F93\u5165\u6846\u4E2D\u3002",
+  "gh.away": "{n} \u6BB5\u672A\u53D1\u9001\u7684\u8349\u7A3F",
   "gh.awayAccount": "\u8D26\u53F7 {account}",
   "gh.copy": "\u590D\u5236",
   "gh.copied": "\u5DF2\u590D\u5236\u3002",
@@ -6371,22 +6364,30 @@ function entriesOf(r, commit) {
 }
 var entryId = (r, f) => `${r.id ?? r.title}/${f.id}`;
 var dated = (at2) => time(at2) > -Infinity;
+var decisionKey = (e) => JSON.stringify([e.id, time(e.at), e.choice ? 1 : e.state === "dismissed" ? 0 : 2, e.choice ?? "", e.reason ?? "", e.text ?? ""]);
+var atCommit = (decision, commit) => JSON.stringify([decision, commit]);
 async function datesOf(root, entries) {
-  const first = new Map(entries.map((e) => [e.id, e.commit]));
-  const twice = new Set(entries.filter((e) => e.commit !== first.get(e.id)).map((e) => e.id));
-  const commits = [...new Set(entries.filter((e) => twice.has(e.id) && /^[0-9a-f]{7,64}$/.test(e.commit)).map((e) => e.commit))];
-  const at2 = await Promise.all(commits.map((c) => run(root, ["log", "-1", "--format=%ct", c, "--"]).then(Number, () => Infinity)));
-  const after = async (c, i) => {
-    const on = commits.filter((x, j) => x !== c && at2[j] === at2[i] && at2[i] !== Infinity);
-    const made = await Promise.all(on.map((x) => run(root, ["merge-base", "--is-ancestor", x, c]).then(() => 1, () => 0)));
-    return made.reduce((a, b) => a + b, 0) / commits.length;
-  };
-  const more = await Promise.all(commits.map(after));
-  return new Map(commits.map((c, i) => [c, at2[i] + more[i]]));
+  const byDecision = /* @__PURE__ */ new Map();
+  for (const e of entries) {
+    const key = decisionKey(e);
+    const commits2 = byDecision.get(key) ?? /* @__PURE__ */ new Set();
+    commits2.add(e.commit);
+    byDecision.set(key, commits2);
+  }
+  const groups = [...byDecision].filter(([, commits2]) => commits2.size > 1);
+  const commits = new Set(groups.flatMap(([, group]) => [...group]).filter((c) => /^[0-9a-f]{7,64}$/.test(c)));
+  const times = new Map(await Promise.all([...commits].map(async (c) => [c, await run(root, ["log", "-1", "--format=%ct", c, "--"]).then(Number, () => Infinity)])));
+  const dates = /* @__PURE__ */ new Map();
+  await Promise.all(groups.flatMap(([decision, group]) => [...group].map(async (c) => {
+    const time2 = times.get(c) ?? Infinity;
+    const ancestors = await Promise.all([...group].filter((x) => x !== c && time2 !== Infinity && times.get(x) === time2).map((x) => run(root, ["merge-base", "--is-ancestor", x, c]).then(() => 1, () => 0)));
+    dates.set(atCommit(decision, c), time2 + ancestors.reduce((a, b) => a + b, 0) / group.size);
+  })));
+  return dates;
 }
 var settledOf = (r) => r.findings.filter((f) => !f.decision || f.decision.state !== "dismissed" && !f.decision.choice && handedOver(r, f)).map((f) => ({ id: entryId(r, f), at: decidedAt(f) }));
 function addEntries(l, entries, settled = [], dates = /* @__PURE__ */ new Map()) {
-  const age = (e) => dates.get(e.commit) ?? Infinity;
+  const age = (e) => dates.get(atCommit(decisionKey(e), e.commit)) ?? Infinity;
   const place = (e) => JSON.stringify([e.commit ? 0 : 1, e.commit, e.line, e.file, e.title, e.summary, e.quote]);
   const older = (a, b) => age(a) === age(b) ? place(a) <= place(b) : age(a) < age(b);
   const have = new Map(l.entries.map((e) => [e.id, e]));

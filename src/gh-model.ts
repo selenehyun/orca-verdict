@@ -440,16 +440,13 @@ export const diffKey = (files: Review['files']) =>
 export const diffSource = (r: Review) => JSON.stringify([r.files, r.github ?? null, r.repo ?? null])
 const commitsOf = (r: Review) => JSON.stringify([r.github, r.repo])
 
-/** Where a piece of a text starts once `was` became `now` by one edit: moved by an edit before it, kept by one after it,
- *  -1 once the edit reaches into it. */
-export function followPiece(was: string, now: string, start: number, length: number): number {
-  if (start < 0) return -1
+/** The markers of sent code units that survived one edit. Replacement text is unsent. */
+export function followSent(was: string, now: string, sent: string): string {
   let pre = 0
   while (pre < was.length && pre < now.length && was[pre] === now[pre]) pre++
   let suf = 0
   while (suf < was.length - pre && suf < now.length - pre && was[was.length - 1 - suf] === now[now.length - 1 - suf]) suf++
-  if (was.length - suf <= start) return start + now.length - was.length
-  return pre >= start + length ? start : -1
+  return sent.slice(0, pre) + '0'.repeat(now.length - pre - suf) + sent.slice(was.length - suf)
 }
 /** Files whose diff differs between the two reviews, added or dropped ones included. A status both name must agree (an added
  *  and a deleted file can have the same lines: none); one an older file left out says nothing. */

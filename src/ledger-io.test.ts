@@ -229,10 +229,10 @@ test('one decision in two copies at two places keeps the one it was made on, in 
       // Both in one look, then one copy after the other was recorded.
       for (const together of [true, false]) {
         await rm(ledgerPath(root, 'feature'), { force: true })
-        await rm(join(dir, 'z.orcareview'), { force: true })
-        await writeFile(join(dir, 'a.orcareview'), first!)
+        await rm(join(dir, `z${REVIEW_EXT}`), { force: true })
+        await writeFile(join(dir, `a${REVIEW_EXT}`), first!)
         if (!together) await syncedLedger(root, 'feature')
-        await writeFile(join(dir, 'z.orcareview'), second!)
+        await writeFile(join(dir, `z${REVIEW_EXT}`), second!)
         assert.deepEqual(await kept(), want)
         assert.deepEqual(await kept(), want, 'and stays so')
       }
@@ -259,9 +259,24 @@ test('a decision in two copies on commits of one second keeps the place of the e
     const review = (headSha: string, at: number) => JSON.stringify({ version: 4, id: 'r1', title: 'R', status: 'submitted', repo: { base: 'main', head: 'feature', headSha }, files: [{ path: 'a.ts' }], notes: [], findings: [{ id: 'f1', severity: 'major', file: 'a.ts', line: at, title: 'T', message: 'M', thread: [], decision: { state: 'dismissed', reason: 'intended', at: '2026-01-02T00:00:00Z', submitted: true } }] })
     const child = line.findIndex((c, i) => i > 0 && c < line[i - 1]!)
     assert.ok(child > 0, 'a child whose hash sorts before its parent')
-    await writeFile(join(dir, 'a.orcareview'), review(line[child]!, 5))
-    await writeFile(join(dir, 'z.orcareview'), review(line[child - 1]!, 1))
+    await writeFile(join(dir, `a${REVIEW_EXT}`), review(line[child]!, 5))
+    await writeFile(join(dir, `z${REVIEW_EXT}`), review(line[child - 1]!, 1))
     assert.deepEqual((await syncedLedger(root, 'feature')).entries.map((e) => [e.line, e.commit]), [[1, line[child - 1]]])
+
+    const branches = []
+    for (const name of ['side one', 'side two']) {
+      await git(root, 'checkout', '-q', '--detach', line[0]!)
+      const parent = await commit(name)
+      branches.push({ parent, tip: await commit(name + ' tip') })
+    }
+    branches.sort((a, b) => a.tip.localeCompare(b.tip))
+    const [first, second] = branches
+    await rm(ledgerPath(root, 'feature'), { force: true })
+    await writeFile(join(dir, `a${REVIEW_EXT}`), review(second!.tip, 5))
+    await writeFile(join(dir, `z${REVIEW_EXT}`), review(first!.tip, 1))
+    await writeFile(join(dir, `x${REVIEW_EXT}`), review(first!.parent, 2).replace('"id":"r1"', '"id":"r2"'))
+    await writeFile(join(dir, `y${REVIEW_EXT}`), review(first!.tip, 3).replace('"id":"r1"', '"id":"r2"'))
+    assert.deepEqual((await syncedLedger(root, 'feature')).entries.filter((e) => e.id === 'r1/f1').map((e) => [e.line, e.commit]), [[1, first!.tip]])
   } finally {
     await cleanup()
   }

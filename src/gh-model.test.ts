@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, followPiece, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, findingDraft, followSent, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
@@ -224,12 +224,11 @@ test('a refresh moves a box or question card with its lines, on either side; lin
   assert.deepEqual(at(review('@@ -10,6 +10,7 @@', ' x', '-two', ' one', '-two', '+TWO', '+new', ' three')), { line: 13, side: 'LEFT' })
 })
 
-test('typing before a draft on its way moves its piece, so only what was posted leaves the box', () => {
-  // `Fix` is being posted; the person types `Also: ` in front of it meanwhile.
-  const start = followPiece('Fix', 'Also: Fix', 0, 3)
-  assert.equal(start, 6)
-  assert.equal(followPiece('Also: Fix', 'Also: Fix!', start, 3), 6)
-  assert.equal(followPiece('Also: Fix', 'Also: Fux', start, 3), -1)
+test('typing in a draft on its way keeps new text between the sent pieces', () => {
+  const sent = followSent('one two', 'one more two', '1111111')
+  assert.equal(sent, '111100000111')
+  const withPrefix = followSent('one more two', 'Also: one more two', sent)
+  assert.equal(followSent('Also: one more two', 'Also: one more two!', withPrefix), '0000001111000001110')
 })
 
 test('a remote is a GitHub repo only by its host, in every way git writes it', () => {

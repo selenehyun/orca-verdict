@@ -189,12 +189,12 @@ test("a PR typed in another case is the same PR: its earlier file is opened agai
   const open = (owner: string, repo: string) => openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') }, { owner, repo, number: 3 }, root)
   await withGh(prApi('Owner', '1'.repeat(40), '2'.repeat(40)), async () => {
     // GitHub's own casing is Owner/app; an earlier build named the file as it was typed then.
-    assert.equal(await open('owner', 'APP'), '.orca/reviews/gh-Owner-app-3.orcareview')
-    const text = JSON.parse(await readFile(join(root, '.orca/reviews/gh-Owner-app-3.orcareview'), 'utf8'))
-    await rm(join(root, '.orca/reviews/gh-Owner-app-3.orcareview'))
-    await writeFile(join(root, '.orca/reviews/gh-OWNER-App-3.orcareview'), JSON.stringify({ ...text, id: 'gh-OWNER-App-3', notes: [{ id: 'n', file: 'src/a.ts', line: 2, text: 'mine', at: 't' }] }))
-    for (const [owner, repo] of [['owner', 'app'], ['Owner', 'app']]) assert.equal(await open(owner!, repo!), '.orca/reviews/gh-OWNER-App-3.orcareview')
-    const read = parseReview(await readFile(join(root, '.orca/reviews/gh-OWNER-App-3.orcareview'), 'utf8'))
+    assert.equal(await open('owner', 'APP'), `.orca/reviews/gh-Owner-app-3${REVIEW_EXT}`)
+    const text = JSON.parse(await readFile(join(root, `.orca/reviews/gh-Owner-app-3${REVIEW_EXT}`), 'utf8'))
+    await rm(join(root, `.orca/reviews/gh-Owner-app-3${REVIEW_EXT}`))
+    await writeFile(join(root, `.orca/reviews/gh-OWNER-App-3${REVIEW_EXT}`), JSON.stringify({ ...text, id: 'gh-OWNER-App-3', notes: [{ id: 'n', file: 'src/a.ts', line: 2, text: 'mine', at: 't' }] }))
+    for (const [owner, repo] of [['owner', 'app'], ['Owner', 'app']]) assert.equal(await open(owner!, repo!), `.orca/reviews/gh-OWNER-App-3${REVIEW_EXT}`)
+    const read = parseReview(await readFile(join(root, `.orca/reviews/gh-OWNER-App-3${REVIEW_EXT}`), 'utf8'))
     assert.deepEqual(read.ok && [read.review.id, read.review.notes.map((n) => n.text)], ['gh-OWNER-App-3', ['mine']])
   })
   await rm(root, { recursive: true, force: true })
@@ -475,7 +475,17 @@ test('the PR a person picked is looked for again each time: closed since, they a
   for (const [name, url] of [['origin', 'https://github.com/me/app.git'], ['upstream', 'https://github.com/o/app.git']]) await git('remote', 'add', name!, url!)
   await git('branch', 'fix', 'main')
   for (const [k, v] of [['branch.fix.remote', 'upstream'], ['branch.fix.merge', 'refs/heads/fix'], ['remote.pushDefault', 'origin']]) await git('config', k!, v!)
-  const open = (theirs: boolean) => `if (args[0] === 'api') return api({ full_name: args.at(-1).replace('repos/', '') })
+  const sha = (await git('rev-parse', 'fix')).trim()
+  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string }>> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'w', name: 'w', path: root }) } as never)
+  const tab = { panel: { id: 'tab' } }
+  let key: string
+  const open = (theirs: boolean) => `if (args.at(-1) === 'graphql') {
+  const viewer = { login: 'me' }, none = { nodes: [], pageInfo: {} }
+  const pullRequest = { id: 'P9', number: 9, state: 'OPEN', headRefOid: '${sha}', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none }
+  return api({ data: { viewer, repository: { pullRequest } } })
+}
+if (args[0] === 'api') return api({ full_name: args.at(-1).replace('repos/', '') })
 const repo = args[args.indexOf('--repo') + 1]
 return [0, JSON.stringify(repo === 'o/app' ? [{ url: 'https://github.com/o/app/pull/9', state: '${theirs ? 'OPEN' : 'CLOSED'}', isCrossRepository: false }] : [{ url: 'https://github.com/me/app/pull/4', state: 'OPEN', isCrossRepository: false }])]`
   const pick = { owner: 'o', repo: 'app', number: 9 }
@@ -489,8 +499,11 @@ return [0, JSON.stringify(repo === 'o/app' ? [{ url: 'https://github.com/o/app/p
     resume()
     assert.equal(await earlier, 'me/app#4')
     assert.equal(await of(), 'o/app#9')
+    key = (await handlers['gh.load']!({ repo: { head: 'fix', base: 'main' }, pick }, tab)).key
   })
   await withGh(open(false), async () => {
+    const said = await handlers['gh.mutate']!({ key, id: 'write', viewer: 'me', expectedHead: sha, diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, tab).then(() => '', (e: Error) => e.message)
+    assert.deepEqual(whichPrs(said).map((p) => p.number), [4])
     assert.deepEqual([await of({ pick }), await of()], ['? 4 OPEN,true', '? 4 OPEN,true'])
     assert.deepEqual([await of({ pick: { owner: 'me', repo: 'app', number: 4 } }), await of()], ['me/app#4', 'me/app#4'])
   })
@@ -530,6 +543,16 @@ return [0, JSON.stringify(n ? [{ url: 'https://github.com/' + repo + '/pull/' + 
       got.push(await of())
     }
     assert.deepEqual(got, [1, 2, 3, 3, 4, 'noPr'])
+    await git('switch', '-q', 'fix')
+    await git('config', 'remote.origin.push', 'HEAD:review/fix')
+    assert.equal(await of(), 3)
+    await git('config', '--add', 'remote.origin.push', '+refs/heads/*:refs/heads/tim/*')
+    const said = await prOfHead(root, 'fix').then(() => '', (e: Error) => e.message)
+    assert.deepEqual(whichPrs(said).map((p) => p.number).sort(), [3, 4])
+    await git('config', 'branch.fix.merge', 'refs/heads/fix')
+    await git('remote', 'set-url', '--push', 'origin', 'git@unresolved:me/app.git')
+    const unknown = await prOfHead(root, 'fix').then(() => '', (e: Error) => e.message)
+    assert.deepEqual([whichPrs(unknown).map((p) => p.number), text(unknown).includes('unresolved')], [[1], true])
   })
   await rm(root, { recursive: true, force: true })
 })
@@ -544,9 +567,9 @@ test('a new workspace whose PR is not certain gets the form with those it may be
 return [0, JSON.stringify([7, 8].map((n) => ({ url: 'https://github.com/o/app/pull/' + n, title: 'Title ' + n, state: 'OPEN', isCrossRepository: false })))]`, async () => {
     await openCreatedPr(orca, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }) } as never, { workspaceId: 'w', kind: 'worktree', path: root, branch: 'two' }, new Set())
   })
-  const form = JSON.parse(await readFile(join(root, '.orca/reviews/open-pull-request.orcareview'), 'utf8')) as { verdict: string; which: string; workspacePath?: string }
+  const form = JSON.parse(await readFile(join(root, `.orca/reviews/open-pull-request${REVIEW_EXT}`), 'utf8')) as { verdict: string; which: string; workspacePath?: string }
   assert.deepEqual([form.verdict, form.workspacePath, whichPrs(form.which).map((x) => [x.number, x.title])], ['open-pull-request', root, [[7, 'Title 7'], [8, 'Title 8']]])
-  assert.deepEqual(calls, [['editor.open', { workspaceId: 'w', path: '.orca/reviews/open-pull-request.orcareview' }]])
+  assert.deepEqual(calls, [['editor.open', { workspaceId: 'w', path: `.orca/reviews/open-pull-request${REVIEW_EXT}` }]])
   await git('switch', '-q', 'two')
   type Open = (input: { url: string; picked: true; focused: true; workspacePath?: string }, context: { panel: { id: string } }) => Promise<{ file: string }>
   const handlers: Record<string, Open> = {}
@@ -563,18 +586,18 @@ return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/8', title: 'Tit
   await rm(root, { recursive: true, force: true })
 })
 
-test("gh switched to another account while a PR's pages come: they are read again, as the account it now is", async () => {
+test("a page read as another account is discarded even if the final account matches the first", async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ pr: { viewer: string }; first: { viewed: { items: unknown[] } } }>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('no workspace'), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') })
   const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: 'a', baseSha: 'b' }
-  // alice until the first page was asked for, then bob, whose Viewed marks are others.
-  await withGh(`const body = JSON.parse(fs.readFileSync(0, 'utf8')), q = body.query, viewer = { login: n < 2 ? 'alice' : 'bob' }
+  // Only the first Viewed page is read as bob. The last account read alone would see alice.
+  await withGh(`const body = JSON.parse(fs.readFileSync(0, 'utf8')), q = body.query, viewer = { login: q.includes('viewerViewedState') && n <= 3 ? 'bob' : 'alice' }
 const pr = (x) => api({ data: { viewer, repository: { pullRequest: x } } }), none = { hasNextPage: false, endCursor: null }
 if (q.includes('reviewThreads')) return pr({ reviewThreads: { nodes: [], pageInfo: none } })
 if (q.includes('viewerViewedState')) return pr({ files: { nodes: [{ path: 'a.ts', viewerViewedState: viewer.login === 'bob' ? 'VIEWED' : 'UNVIEWED' }], pageInfo: none } })
 return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: 'b', baseRefName: 'main', headRefOid: 'a', headRefName: 'f', reviews: { nodes: [] } })`, async () => {
     const got = await handlers['gh.load']!({ github }, { panel: { id: 'tab' } })
-    assert.deepEqual([got.pr.viewer, got.first.viewed.items], ['bob', [['a.ts', 'VIEWED']]])
+    assert.deepEqual([got.pr.viewer, got.first.viewed.items], ['alice', [['a.ts', 'UNVIEWED']]])
   })
 })
 

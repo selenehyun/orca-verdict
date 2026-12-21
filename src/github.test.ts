@@ -355,7 +355,7 @@ test('prMeta asks for the PR body only when told to, and keeps it only when ther
   const many = (updatedAt: string) => {
     const page = (ids: string[], at: string, before: string | null) => ({ totalCount: 101, nodes: ids.map((id) => ({ id, updatedAt: at })), pageInfo: { hasPreviousPage: !!before, startCursor: before } })
     Object.assign(drafts.data.repository.pullRequest.reviews, { nodes: [{ id: 'R', comments: page(['C2', 'C101'], '2026-12-18T00:00:00Z', 'cur2') }] })
-    return fake((c) => http(200, c.vars!.before === 'cur2' ? { data: { node: { comments: page(['C1'], updatedAt, null) } } } : drafts))
+    return fake((c) => http(200, c.vars!.before === 'cur2' ? { data: { viewer: drafts.data.viewer, node: { comments: page(['C1'], updatedAt, null) } } } : drafts))
   }
   const paged = many('2026-12-20T00:00:00Z')
   const all = await pendingOf(paged)

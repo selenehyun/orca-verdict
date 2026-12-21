@@ -391,18 +391,26 @@ type Settled = { id: string; at: string }
 const dated = (at: string) => time(at) > -Infinity
 /** When each commit was made, for the decisions that come with more than one. Git counts in seconds, so those of the same second
  *  (a fix committed by a script) are told by their history: each comes after the ones it is made on. */
+const decisionKey = (e: LedgerEntry) => JSON.stringify([e.id, time(e.at), e.choice ? 1 : e.state === 'dismissed' ? 0 : 2, e.choice ?? '', e.reason ?? '', e.text ?? ''])
+const atCommit = (decision: string, commit: string) => JSON.stringify([decision, commit])
 async function datesOf(root: string, entries: LedgerEntry[]): Promise<Map<string, number>> {
-  const first = new Map(entries.map((e) => [e.id, e.commit]))
-  const twice = new Set(entries.filter((e) => e.commit !== first.get(e.id)).map((e) => e.id))
-  const commits = [...new Set(entries.filter((e) => twice.has(e.id) && /^[0-9a-f]{7,64}$/.test(e.commit)).map((e) => e.commit))]
-  const at = await Promise.all(commits.map((c) => git(root, ['log', '-1', '--format=%ct', c, '--']).then(Number, () => Infinity)))
-  const after = async (c: string, i: number) => {
-    const on = commits.filter((x, j) => x !== c && at[j] === at[i] && at[i] !== Infinity)
-    const made = await Promise.all(on.map((x) => git(root, ['merge-base', '--is-ancestor', x, c]).then(() => 1, () => 0)))
-    return made.reduce<number>((a, b) => a + b, 0) / commits.length // less than a second
+  const byDecision = new Map<string, Set<string>>()
+  for (const e of entries) {
+    const key = decisionKey(e)
+    const commits = byDecision.get(key) ?? new Set<string>()
+    commits.add(e.commit)
+    byDecision.set(key, commits)
   }
-  const more = await Promise.all(commits.map(after))
-  return new Map(commits.map((c, i) => [c, at[i]! + more[i]!]))
+  const groups = [...byDecision].filter(([, commits]) => commits.size > 1)
+  const commits = new Set(groups.flatMap(([, group]) => [...group]).filter((c) => /^[0-9a-f]{7,64}$/.test(c)))
+  const times = new Map(await Promise.all([...commits].map(async (c) => [c, await git(root, ['log', '-1', '--format=%ct', c, '--']).then(Number, () => Infinity)] as const)))
+  const dates = new Map<string, number>()
+  await Promise.all(groups.flatMap(([decision, group]) => [...group].map(async (c) => {
+    const time = times.get(c) ?? Infinity
+    const ancestors = await Promise.all([...group].filter((x) => x !== c && time !== Infinity && times.get(x) === time).map((x) => git(root, ['merge-base', '--is-ancestor', x, c]).then(() => 1, () => 0)))
+    dates.set(atCommit(decision, c), time + ancestors.reduce<number>((a, b) => a + b, 0) / group.size)
+  })))
+  return dates
 }
 /** The review's findings it decides for now without an entry: accepted and handed over, or undecided (never decided, or the decision
  *  taken back). A changed decision not sent yet is not one: the old entry stays. */
@@ -416,7 +424,7 @@ const settledOf = (r: Decided): Settled[] =>
  *  Copies of a review hold one decision at two places when one was refreshed since: the entry keeps the place it was made on,
  *  that of the oldest commit (`dates`, datesOf; unknown last), in whatever order they come. */
 export function addEntries(l: Ledger, entries: LedgerEntry[], settled: Settled[] = [], dates: Map<string, number> = new Map()): { ledger: Ledger; added: number } {
-  const age = (e: LedgerEntry) => dates.get(e.commit) ?? Infinity
+  const age = (e: LedgerEntry) => dates.get(atCommit(decisionKey(e), e.commit)) ?? Infinity
   // Nothing tells which was first: one commit, two unknown ones, or two of one second on branches of their own. Kept is the one
   // that sorts first (by its hash, then its place): a guess, but the same one whatever order the copies come in, so the entry
   // never goes back and forth.

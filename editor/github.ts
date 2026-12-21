@@ -13,7 +13,7 @@ import { sameReview, type Named } from '../src/merge'
 import { held } from './sync'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
-import { carryReview, changedFiles, diffSource, followPiece, samePr, unread } from '../src/gh-model'
+import { carryReview, changedFiles, diffSource, followSent, samePr, unread } from '../src/gh-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseReview, readHead, serializeReview } from '../src/format'
 
@@ -177,9 +177,8 @@ type Desk = {
   /** The boxes whose question is on its way. */
   asking: Set<string>
   notice: string
-  /** The draft the running write sends: its box's key and where its text starts there, followed through moves (carryBoxes) and
-   *  typing (-1 once typing reaches into it). */
-  inflight?: { key: string; start: number; length: number }
+  /** One marker per UTF-16 code unit: the text already on its way follows edits and moves. */
+  inflight?: { key: string; sent: string }
   /** By file listed without its lines: the review whose diff its boxes are still on. */
   held: Map<string, Review>
   /** Put away: the review its boxes' lines are on. */
@@ -192,7 +191,12 @@ const nameOf = (x: Review): Named => ({ ...(x.id ? { id: x.id } : {}), title: x.
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const cards = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
 /** The files the person's boxes and cards are on: their lines are the last to be left out of a review too big for its file. */
-const boxPaths = () => [...(desk.composer ? [desk.composer.path] : []), ...cards().map((a) => a.path), ...[...desk.drafts].flatMap(([key, text]) => (text.trim() && boxOf(key)?.path) || [])]
+const boxPaths = () => [
+  ...(desk.composer ? [desk.composer.path] : []),
+  ...cards().map((a) => a.path),
+  ...[...askOpen].flatMap((id) => threadOf(`ask:${id}`)?.path ?? []),
+  ...[...desk.drafts].flatMap(([key, text]) => (text.trim() && (boxOf(key)?.path ?? threadOf(key)?.path)) || [])
+]
 /** Where a desk's boxes are now, for what ends after a wait. */
 const live = (d: Desk): Desk => (d.into ? live(d.into) : d)
 let desk = newDesk('')
@@ -353,6 +357,7 @@ async function prune(key: string) {
 let pick: { of: string; pr: PrName } | undefined
 type PrName = Pick<PrChoice, 'owner' | 'repo' | 'number'>
 /** PR 변경: the PRs the branch fits (a `whichPr` message), for the review (prOf) it was pressed on. */
+let choiceVersion = 0
 let choosing: { of: string; which: string } | undefined
 const chooseKey = () => `gh.choose ${r() ? prOf(r()!) : ''}`
 /** A `whichPr` message for which every place was read, to the end. */
@@ -372,8 +377,27 @@ const changePr = () =>
     choosing = { of, which }
   })
 async function takePr({ owner, repo, number }: PrName) {
-  pick = { of: prOf(r()!), pr: { owner, repo, number } }
+  const review = r()!
+  const pr = { owner, repo, number }
+  const choice = ++choiceVersion
   choosing = undefined
+  if (review.github && review.repo && !samePr(review.github, pr)) {
+    await pending.run(chooseKey(), async () => {
+      try {
+        await tab('gh.load', { repo: review.repo, pick: pr }, LONG)
+        if (choice !== choiceVersion || !r() || !sameReview(review, r()!)) return
+        await tab('gh.openPr', { url: `${owner}/${repo}#${number}` }, LONG)
+        host.picked()
+      } catch (e) {
+        const which = why(e)
+        if (!whichPrs(which).length) throw e
+        if (choice === choiceVersion && r() && sameReview(review, r()!)) choosing = { of: prOf(review), which }
+      }
+    })
+    return
+  }
+  pick = { of: prOf(review), pr }
+  status = 'loading'
   await refresh(true)
   host.picked()
 }
@@ -406,10 +430,12 @@ async function refresh(full: boolean) {
   if (!review) return
   const no = ++started
   const from = source
+  const choice = choiceVersion
+  const picked = pick?.of === prOf(review) ? pick : undefined
   const here = loadSource(review)
   const late = () => {
     const now = r()
-    return no < shown || from !== source || !now || !sameReview(review, now) || loadSource(now) !== here
+    return choice !== choiceVersion || no < shown || from !== source || !now || !sameReview(review, now) || loadSource(now) !== here
   }
   wantFull ||= full || !loadedHere(review)
   const all = wantFull
@@ -418,10 +444,11 @@ async function refresh(full: boolean) {
   try {
     const next: GhLoad =
       all || !load
-        ? await tab('gh.load', review.github ? { github: review.github } : review.repo ? { repo: review.repo, ...(pick?.of === prOf(review) ? { pick: pick.pr } : {}) } : {}, LONG)
+        ? await tab('gh.load', { github: review.github, repo: review.repo, pick: picked?.pr }, LONG)
         : { ...(await frameRequest('gh.reload', { key: load.key, since: diffAt(review) })), ...(load.unpushed ? { unpushed: load.unpushed } : {}) }
     const got = await pages(next)
     if (late() || (review.github && !samePr(review.github, next.pr))) return
+    if (picked === pick) pick = undefined
     shown = no
     if (all) wantFull = false
     delete next.first
@@ -439,6 +466,7 @@ async function refresh(full: boolean) {
     toCache()
   } catch (e) {
     if (late()) return
+    if (picked === pick) pick = undefined
     shown = no
     const msg = why(e)
     // No PR for the branch is not a failure: the review is simply not linked.
@@ -455,8 +483,16 @@ const freshen = () => {
   const at = r()
   if (!at) return
   // The press is about this review of this PR: shown another meanwhile (another round of the PR too), it ends with nothing read in or swapped.
-  const here = () => !!r() && prOf(r()!) === prOf(at) && sameReview(at, r()!)
+  const pr = loadHere()?.pr
+  const choice = choiceVersion
+  const diff = diffSource(at)
+  const here = () => {
+    const now = r()
+    const loaded = loadHere()?.pr
+    return !!now && choiceVersion === choice && (!pr || (!!loaded && samePr(pr, loaded))) && prOf(now) === prOf(at) && sameReview(at, now)
+  }
   return pending.run(freshKey(), async () => {
+    if (!here() || diffSource(r()!) !== diff) return
     desk.notice = ''
     // Another diff that lands meanwhile (an outside write, a second tab's 새로고침) may be newer than this build: never
     // pasted over, the PR is read again from it.
@@ -475,7 +511,7 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
   if (!here()) return true
   const at = diffSource(r()!)
   await refresh(true)
-  if (!here()) return true
+  if (!here() || !active()) return true
   if (diffSource(r()!) !== at) return false
   // Lines an outside write came without are read in first; unread here, the PR's own diff brings them, and each place still
   // moves from the diff it is on (held).
@@ -607,7 +643,8 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   const on = desk.inflight?.key
   for (const x of moved) {
     const at = keep(desk, x.into, x.text)
-    if (desk.inflight && x.key === on && x.text.trim()) desk.inflight = { ...desk.inflight, key: x.into, start: desk.inflight.start < 0 ? -1 : desk.inflight.start + at }
+    if (desk.inflight && x.key === on && x.text.trim())
+      desk.inflight = { key: x.into, sent: '0'.repeat(at) + desk.inflight.sent }
   }
   const pending = asksByDraft.get(desk.drafts)
   for (const [send, key] of pending ?? []) {
@@ -623,6 +660,7 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     if (gone(to.path)) desk.composer = undefined
   }
   for (const a of desk.asked) {
+    if (!sameReview(was, next) || !sameReview(a.review, next)) continue
     const to = a.thread ? a : move(a)
     if (to !== a) Object.assign(a, to, { title: askTitle(to), context: askContext(placeOf(to), a.code ?? '') })
   }
@@ -634,14 +672,14 @@ const cuts = new Map<string, number>()
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
-  if (busy || !load || !review) return
+  if (busy || !active() || !load || !review || pending.busy(chooseKey())) return
   // Drawn for another PR or account than the one loaded: never sent there.
   if (from !== desk) return host.flash(t('gh.prLoading'))
   if (desk.of !== deskOf()) return (desk.notice = coded('gh.prLoading')), host.render()
   // Its line is of the diff before: on this one it may be other code.
   if ((m.op === 'thread' || m.op === 'single') && m.anchor && unreadHere(m.path)) return (desk.notice = coded('gh.linesUnread')), host.render()
   busy = label
-  desk.inflight = draftKey ? { key: draftKey, start: 0, length: desk.drafts.get(draftKey)?.length ?? 0 } : undefined
+  desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(desk.drafts.get(draftKey)?.length ?? 0) } : undefined
   return (sending = send(desk, m, draftKey, done))
 }
 const dropSent = (key: string, on = desk) => {
@@ -655,13 +693,19 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   // All the person saw as they pressed: the worker refuses the write when GitHub no longer matches it.
   const review = r()!
   const at = diffSource(review)
+  const choice = choiceVersion
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const typed = draftKey && from.drafts.get(draftKey)
   // The diff's head only once the files are known to be that commit's.
   await ownCheck()
   const now = r()
   // The lines the person pressed on are not the ones a check of the diff on screen now would pass: their call again.
-  if (!now || from !== desk || !sameReview(review, now) || diffSource(now) !== at) return tell(coded('gh.diffMoved')), (busy = ''), host.render()
+  if (!now || !sameReview(review, now) || diffSource(now) !== at || choice !== choiceVersion || desk !== from || load?.key !== saw.key) {
+    from.inflight = undefined
+    busy = ''
+    tell(coded('gh.diffMoved'))
+    return host.render()
+  }
   const seen = { ...saw, diff: diffShown(true) }
   host.render()
   try {
@@ -673,10 +717,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       if (at) dropSent(at.key, from)
       done?.()
     } else if (m.op === 'edit') from.editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
-    // What was sent is on GitHub: exactly its range goes, the rest stays in the box (typed since, or a box it was carried next to).
-    else if (now && typed && at.start >= 0 && now.slice(at.start, at.start + typed.length) === typed)
-      from.drafts.set(at.key, [now.slice(0, at.start), now.slice(at.start + typed.length)].map((x) => x.trim()).filter(Boolean).join('\n\n'))
-    // else: changed mid-text while on its way: the box stays open with all of it
+    else if (now) from.drafts.set(at.key, now.split('').filter((_, i) => at.sent[i] !== '1').join('').trim())
     // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
     if (draftKey) {
       from.inflight = undefined
@@ -694,9 +735,11 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     tell(why(e))
     // Refused for what GitHub holds now: show that, so the next press is about it.
     const code = codeOf(from.notice)
-    if (['gh.err.changed', 'gh.err.account', 'gh.err.notApplied'].includes(code ?? '')) await refresh(false)
+    if (from === desk && ['gh.err.whichPr', 'gh.err.noPr'].includes(code ?? '')) await refresh(true)
+    else if (['gh.err.changed', 'gh.err.account', 'gh.err.notApplied'].includes(code ?? '')) await refresh(false)
     if (code === 'gh.err.account' && from !== desk && from.of.split('@')[0] === desk.of.split('@')[0]) (desk.notice = from.notice), (from.notice = '') // the other account's desk is here now
   }
+  from.inflight = undefined
   busy = ''
   host.render()
 }
@@ -729,7 +772,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation }) as HTMLTextAreaElement
   ta.value = on.drafts.get(key) ?? ''
   ta.addEventListener('input', () => {
-    if (on.inflight?.key === key) on.inflight = { ...on.inflight, start: followPiece(on.drafts.get(key) ?? '', ta.value, on.inflight.start, on.inflight.length) }
+    if (on.inflight?.key === key) on.inflight.sent = followSent(on.drafts.get(key) ?? '', ta.value, on.inflight.sent)
     on.drafts.set(key, ta.value)
     const x = threadOf(key)
     if (x) on.about.set(key, lineLabel(x))
@@ -1118,8 +1161,7 @@ function lostTexts(): HTMLElement[] {
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
 type Away = { on: Desk; key: string; text: string; what: string }
-/** Every unsent text whose own box is not on screen: another PR's or account's, this one's while it cannot be loaded, and what
- *  was typed in a question card of another round. */
+/** Drafts stay available even when their input boxes are folded or their PR is unavailable. */
 function awayTexts(): Away[] {
   const what = (d: Desk, key: string) => {
     const box = boxOf(key)
@@ -1128,15 +1170,10 @@ function awayTexts(): Away[] {
     const card = d.asked.find((a) => key === `ask-more:${a.turns[0]?.id}`)
     return [t(key.startsWith('reply:') ? 'gh.reply' : key.startsWith('edit:') ? 'gh.edit' : 'agent.ask'), card ? placeOf(card) : d.about.get(key)].filter(Boolean).join(' · ')
   }
-  const shown = (key: string) => {
-    if (key.startsWith('ask-more:')) return cards().some((a) => key === `ask-more:${a.turns[0]?.id}` && (!a.thread || active()))
-    const box = boxOf(key)
-    return active() || (!!box && (gone(box.path) || (!!desk.composer && composerKey(desk.composer) === key)))
-  }
   return [...new Set([desk, ...desks])].flatMap((d) => {
     // A verdict picked with nothing written is the person's too.
     const all = new Map([...(d.submitEvent === 'COMMENT' ? [] : [['submit', ''] as const]), ...d.drafts])
-    return [...all].filter(([key, text]) => !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT')) && !(d === desk && shown(key))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
+    return [...all].filter(([key, text]) => !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
 }
 let awayOpen: boolean | undefined
@@ -1165,7 +1202,7 @@ function awayEl(list: Away[]): HTMLElement {
   return h(
     'section',
     { class: 'gh-apart', id: 'gh-away' },
-    btn([h('b', {}, title), h('span', {}, t('gh.awayDesc'))], { class: 'fold-toggle', 'aria-expanded': String(open) }, () => ((awayOpen = !open), host.render())),
+    btn(h('b', {}, title), { class: 'fold-toggle', 'aria-expanded': String(open) }, () => ((awayOpen = !open), host.render())),
     open ? h('div', { class: 'gh-apart-list', role: 'region', tabindex: '0', 'aria-label': title }, ...list.map(item)) : null
   )
 }
@@ -1220,7 +1257,7 @@ function header(): HTMLElement | null {
     btn(extIcon(), { class: 'icon-btn', 'aria-label': t('gh.openInBrowser'), title: `${t('gh.openInBrowser')} · ${pr.url}` }, () => void orca.shell?.openExternal(pr.url).catch(() => null)),
     stateChip(pr),
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
-    remote() ? null : busyBtn(t('gh.changePr'), { class: 'link', title: t('gh.changePrTitle') }, pending.busy(chooseKey()), () => void changePr()),
+    !remote() || r()?.repo ? busyBtn(t('gh.changePr'), { class: 'link', title: t('gh.changePrTitle') }, pending.busy(chooseKey()), () => void changePr()) : null,
     pr.reviewDecision ? h('span', { class: 'gh-decision' }, t(`gh.decision.${pr.reviewDecision as 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'}`)) : null,
     btn(t('gh.pendingSubmit', { n: count }), { class: 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((desk.submitOpen = true), (desk.discardArmed = ''), (focusKey = 'submit'), host.render())),
     busyBtn(refreshing ? [] : '↻', { class: 'icon-btn', 'aria-label': t('gh.refresh'), title: t('gh.refresh'), disabled: !!busy }, refreshing, () => void freshen())
