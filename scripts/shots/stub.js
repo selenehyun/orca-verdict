@@ -139,7 +139,8 @@ if (panel) {
     handlers[name] = (input) => rpc(name, input)
   handlers['review.reload'] = async (input) => {
     const data = await rpc('review.reload', input)
-    window.__flowReloads = (window.__flowReloads ?? 0) + 1
+    // Let the frame process the inline snapshot before the test inspects the editable buffer.
+    requestAnimationFrame(() => { window.__flowReloads = (window.__flowReloads ?? 0) + 1 })
     return data
   }
   // Background skills and standalone explainers are outside the attached-agent flow.

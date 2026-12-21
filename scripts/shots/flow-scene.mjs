@@ -177,7 +177,7 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
       if (await step(`${name} sending`, async () => {
         await until(() => status(before, '에이전트에게 전달하는 중'), 'sending status is not visible')
       }) !== 'PASS') break
-      flow.holdReload()
+      flow.holdReload(name === 'walkthrough')
       await until(flow.releaseSend, 'the worker did not dispatch the question')
       const request = flow.read('initial').findings[0].explain.requests.at(-1)
       if (name === 'walkthrough') assert.ok(request.walkStop, 'the worker did not save the question at its step')
@@ -208,6 +208,7 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
       } finally { flow.releaseReload() }
       if (await step(`${name} arrived`, async () => {
         await until(() => ev(`(window.__flowReloads ?? 0) > ${reloads}`), 'earlier reload did not finish')
+        if (name === 'walkthrough') assert.ok(await ev(`window.__review().findings[0].explain.requests.find(q => q.id === ${JSON.stringify(request.id)})?.answeredAt`), 'the earlier reload replaced the newer answer in the buffer')
         await until(() => status(`${row} .answer-text`, '음수 합계가 결제에 전달되지 않도록 막습니다.'), 'MCP answer is not visible at its question')
         if (name === 'finding') assert.equal(await ev('window.__review().summary'), 'A separate tab saved this review.')
         if (name === 'walkthrough') assert.ok(await ev(`${query(`${row} button`)}?.textContent.includes('따라가기')`), 'trace answer lost its Follow action')

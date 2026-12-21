@@ -71,7 +71,7 @@ export async function flowHost(root, temp, out) {
   let job, opened, unavailable, receiving = file
   let phase = 'plain'
   let permitSend, permitAnswer, readGuide = false
-  let holdReload = false, permitReload, wakeWatcher = false
+  let holdReload = false, permitReload, wakeWatcher = false, watcherOnly = false
   const agentEnv = { ...process.env, CODEX_HOME: process.env.VERDICT_FLOW_CODEX_HOME }
   delete process.env.VERDICT_FLOW_CODEX_HOME
   for (const key of ['VERDICT_FLOW_CODEX_HOME', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED']) delete agentEnv[key]
@@ -204,7 +204,8 @@ export async function flowHost(root, temp, out) {
     }
     // Simulate an external file replacement whose host watcher has not notified the open editor.
     if (name === 'host.events') {
-      const update = { text: !progress || wakeWatcher ? text(path) : undefined, posts: posts.get(panel).splice(0) }
+      const events = posts.get(panel).splice(0)
+      const update = { text: !progress || wakeWatcher ? text(path) : undefined, posts: watcherOnly ? events.filter(({ name }) => name !== 'review.diskChanged') : events }
       wakeWatcher = false
       return update
     }
@@ -220,7 +221,7 @@ export async function flowHost(root, temp, out) {
     } catch (e) { log(name + ': ' + e.message); throw e }
   }
   return { rpc, logs, usage, decide, steps, read: (panel) => JSON.parse(text(files.get(panel))),
-    holdReload: () => { holdReload = true },
+    holdReload: (watchOnly) => { holdReload = true; watcherOnly = watchOnly },
     reloadHeld: () => !!permitReload,
     releaseReload: () => { permitReload?.(); permitReload = undefined },
     wakeWatcher: () => { wakeWatcher = true },

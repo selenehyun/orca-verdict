@@ -1486,8 +1486,9 @@ export async function syncDisk(tag?: string, quiet = false): Promise<boolean> {
     const before = diskTags()[0]
     const { text } = await whole('review.reload', { title: shown.title, findingIds: shown.findings.map((f) => f.id), ...(shown.id ? { id: shown.id } : {}) })
     if (!review || !sameReview(shown, review) || boundFile !== file || submitting()) return false
+    if (tag && diskTags().includes(tag)) return true
     if (review !== shown || diskTags()[0] !== before) {
-      if (tag && !diskTags().includes(tag)) queuedAnswer ??= { file, tag }
+      if (tag) queuedAnswer ??= { file, tag }
       return false
     }
     if (queuedAnswer?.file === file && queuedAnswer.tag !== textTag(text)) return false
