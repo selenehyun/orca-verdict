@@ -68,6 +68,11 @@ const handlers = {
     if (q.get('home') === 'remote') throw new Error('\u2063i18n:workspace.remote{"name":"feature","host":"ssh:devbox"}')
     // Two workspaces hold the review (HOME_WS=ambiguous): the person picks this tab's file, and that one binds.
     if (q.get('home') === 'ambiguous' && !chosen) return { choose: ['sample', 'sample-fix'].map((ws) => ({ file: `/Users/me/work/${ws}/.orca/reviews/sample${REVIEW_EXT}`, rel: `.orca/reviews/sample${REVIEW_EXT}`, ws })) }
+    if (q.get('home') === 'drafts-late' && !sessionStorage.getItem('draft-bind-done')) {
+      await new Promise((resolve) => { window.__releaseDraftBind = resolve })
+      sessionStorage.setItem('draft-bind-done', '1')
+    }
+    if (['drafts', 'drafts-late'].includes(q.get('home'))) return { file: '/ws/sample/.orca/reviews/' + q.get('file'), workspacePath: '/ws/sample' }
     return q.get('home') ? { file: `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`, workspacePath: '/ws/sample' } : {}
   },
   // The background claude -p list (src/skills.ts listArgs), as slow as measured (about 6.5 s, shortened).
@@ -158,7 +163,14 @@ globalThis.orca = {
   on: (event, handle) => ((window.__on ??= {})[event] ??= []).push(handle) && disposable,
   // ?wrap=on: Orca's editor typography with word wrap on (the owner's setting), through the real host call.
   host: { has: (n) => n === 'editor.readTypography' && (q.get('wrap') === 'on' || Boolean(q.get('explainLineHeight'))), call: async () => ({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: Number(q.get('explainLineHeight')) || 20, fontLigatures: false, wordWrap: q.get('wrap') === 'on' ? 'on' : 'off' }) },
-  storage: { get: async (k) => mem[k] ?? null, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
+  storage: { get: async (k) => {
+    if (k.startsWith('draft:') && sessionStorage.getItem('hold-draft-read')) {
+      await new Promise((resolve) => {
+        window.__releaseDraftRead = () => { sessionStorage.removeItem('hold-draft-read'); resolve() }
+      })
+    }
+    return mem[k] ?? null
+  }, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
     get: async (k) => settings[k],
     set: async (k, v) => { settings[k] = v },

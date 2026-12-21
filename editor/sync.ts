@@ -613,3 +613,103 @@ export async function start(conflict: () => void = () => {}) {
   observe(session.value)
   return session
 }
+
+// Drafts belong to the bound file, even when two copies of a review have the same id.
+const DRAFT_TTL = 14 * 24 * 60 * 60 * 1000
+const DRAFT_BYTES = 48 * 1024 // room for the host envelope in the frame's 64 KiB message
+const draftPrefix = (scope: string) => `draft:${textTag(scope)}:`
+type DraftValue<T> = { scope: string; value: T; savedAt?: number }
+export type DraftEntry<T> = { key: string; value: T }
+
+export async function readDrafts<T>(scope: string): Promise<DraftEntry<T>[]> {
+  const now = Date.now()
+  const saved: { entry: DraftEntry<T>; at: number }[] = []
+  for (const key of await orca.storage.keys()) {
+    if (!key.startsWith('draft:')) continue
+    const legacy = Number(key.split(':').at(-2))
+    if (!key.startsWith(draftPrefix(scope)) && now - legacy <= DRAFT_TTL) continue
+    const value = await orca.storage.get(key) as DraftValue<T> | null
+    const at = value?.savedAt ?? legacy
+    if (value && now - at > DRAFT_TTL) await orca.storage.delete(key)
+    else if (value?.scope === scope) saved.push({ entry: { key, value: value.value }, at })
+  }
+  return saved.sort((a, b) => b.at - a.at).map(({ entry }) => entry)
+}
+
+/** Each writer gets its own key. Replacing a recovered draft forks before removing the old copy,
+ *  so two frames that recovered the same text can each keep their edits. */
+const draftWrites = new Set<() => Promise<boolean>>()
+globalThis.addEventListener?.('pagehide', () => { for (const flush of draftWrites) void flush() })
+export function draftSlot<T>(scope: string, failed: (error: unknown) => void, restored?: DraftEntry<T>) {
+  const newKey = () => `${draftPrefix(scope)}${Date.now()}:${crypto.randomUUID()}`
+  let key = newKey()
+  const replaced = new Set(restored ? [restored.key] : [])
+  let value: T | undefined = restored?.value
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let revision = 0
+  let attempts = 0
+  let accepted = 0
+  let retried = false
+  let chain = Promise.resolve(true)
+  function flush() {
+    clearTimeout(timer)
+    timer = undefined
+    if (revision === attempts) return chain
+    const attempt = attempts = revision
+    const next = value
+    const target = key
+    const owner = scope
+    const old = [...replaced]
+    chain = chain.then(async () => {
+      if (next === undefined) {
+        // An untouched restored draft has never written its fork key.
+        if (!restored || attempt !== 1) await orca.storage.delete(target)
+      }
+      else {
+        const json = JSON.stringify({ scope: owner, value: next, savedAt: Date.now() })
+        if (new TextEncoder().encode(json).length > DRAFT_BYTES) throw new Error(t('draft.tooLong'))
+        await orca.storage.set(target, JSON.parse(json))
+      }
+      for (const stale of old) {
+        if (replaced.delete(stale)) {
+          try { await orca.storage.delete(stale) }
+          catch (error) { replaced.add(stale); throw error }
+        }
+      }
+      accepted = attempt
+      if (accepted === revision) draftWrites.delete(flush)
+      return true
+    }).catch((error) => {
+      if (attempts === attempt) {
+        attempts = accepted
+        // Retry temporary failures without requiring another edit. Oversized values need an edit.
+        if (!retried && (!(error instanceof Error) || error.message !== t('draft.tooLong'))) {
+          retried = true
+          timer ??= setTimeout(flush, 1500)
+        }
+      }
+      failed(error)
+      return false
+    })
+    return chain
+  }
+  function change(next?: T) {
+    value = next
+    revision++
+    retried = false
+    draftWrites.add(flush)
+    timer ??= setTimeout(flush, 200)
+  }
+  return {
+    change,
+    owns: (entry: string) => key === entry || replaced.has(entry),
+    move(nextScope: string) {
+      if (scope === nextScope) return
+      replaced.add(key)
+      scope = nextScope
+      key = newKey()
+      change(value)
+    },
+    flush
+  }
+}

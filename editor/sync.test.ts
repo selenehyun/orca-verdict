@@ -5,7 +5,7 @@ import { ledgerKey } from '../src/cost'
 import { reduce } from '../src/decisions'
 import { type ExplainRequest, hopOrigin, hopStopKey, parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeReview, sameReview } from '../src/merge'
-import { acceptDiskUpdate, adoptKept, discardUnsent, diskTags, dropSubmission, giveBack, hideShown, holdSubmission, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, storeSubmission, submitOnto, submitting, unsent, withSubmission } from './sync'
+import { acceptDiskUpdate, adoptKept, discardUnsent, diskTags, draftSlot, dropSubmission, giveBack, hideShown, holdSubmission, mergesFor, readDrafts, recallSubmission, revertToDisk, sameAsShown, start, storeSubmission, submitOnto, submitting, unsent, withSubmission } from './sync'
 
 const text = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -535,6 +535,100 @@ async function tabOn(text: string, store: Map<string, unknown>, set = async (k: 
   const doc = await start()
   return { doc, close: () => (doc.dispose(), Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true }), host.dispose()) }
 }
+test('two reopened editors keep separate drafts for the same place', async () => {
+  const { close } = await tabOn(text, new Map())
+  try {
+    const fail = (error: unknown) => { throw error }
+    const scope = 'desk:[workspace/file,r1]'
+    const original = draftSlot<string>(scope, fail)
+    original.change('Original reply')
+    await original.flush()
+    const [saved] = await readDrafts<string>(scope)
+    const first = draftSlot(scope, fail, saved)
+    const second = draftSlot(scope, fail, saved)
+    first.change('Reply from first tab')
+    second.change('Reply from second tab')
+    await Promise.all([first.flush(), second.flush()])
+    assert.deepEqual((await readDrafts(scope)).map((entry) => entry.value).sort(), ['Reply from first tab', 'Reply from second tab'])
+    first.change()
+    await first.flush()
+    assert.deepEqual((await readDrafts(scope)).map((entry) => entry.value), ['Reply from second tab'])
+  } finally {
+    close()
+  }
+})
+
+test('cancelling an untouched restored draft removes the original before a frame can leave', async () => {
+  const store = new Map<string, unknown>()
+  const { close } = await tabOn(text, store)
+  const scope = 'box:cancel-on-close'
+  const fail = (error: unknown) => { throw error }
+  try {
+    const slot = draftSlot<string>(scope, fail)
+    slot.change('Words cancelled at close')
+    await slot.flush()
+    const [saved] = await readDrafts<string>(scope)
+    const restored = draftSlot(scope, fail, saved)
+    let release!: () => void
+    let requested!: () => void
+    const firstDelete = new Promise<void>((resolve) => { requested = resolve })
+    const answer = new Promise<void>((resolve) => { release = resolve })
+    orca.storage.delete = async (key) => {
+      store.delete(key)
+      requested()
+      await answer
+    }
+    restored.change()
+    const flush = restored.flush()
+    await firstDelete
+    try {
+      assert.deepEqual((await readDrafts(scope)).map((entry) => entry.value), [])
+    } finally {
+      release()
+      await flush
+    }
+  } finally {
+    close()
+  }
+})
+
+test('an accepted edit renews a long-open draft', async () => {
+  const { close } = await tabOn(text, new Map())
+  const clock = Date.now
+  try {
+    Date.now = () => 1_800_000_000_000
+    const slot = draftSlot<string>('box:age', (error) => { throw error })
+    slot.change('First words')
+    await slot.flush()
+    Date.now = () => 1_801_300_000_000
+    slot.change('Fresh words')
+    await slot.flush()
+    assert.deepEqual((await readDrafts('box:age')).map((entry) => entry.value), ['Fresh words'])
+  } finally {
+    Date.now = clock
+    close()
+  }
+})
+
+test('a refused draft save can flush the same text again', async () => {
+  const store = new Map<string, unknown>()
+  let refused = true
+  const { close } = await tabOn(text, store, async (key, value) => {
+    if (refused) throw new Error('Storage temporarily unavailable')
+    store.set(key, value)
+  })
+  try {
+    const slot = draftSlot<string>('box:retry', () => {})
+    slot.change('Keep these words')
+    assert.equal(await slot.flush(), false)
+    refused = false
+    assert.equal(await slot.flush(), true)
+    assert.deepEqual((await readDrafts('box:retry')).map((entry) => entry.value), ['Keep these words'])
+  } finally {
+    close()
+  }
+})
+
 /** Sends `sent` from a tab of example file `/a/r` that goes at once, `ago` ms back; what it left in storage. */
 async function sentAndGone(base: Review, sent: Review, ago = 6000, file = `/a/r${REVIEW_EXT}`) {
   const store = new Map<string, unknown>()

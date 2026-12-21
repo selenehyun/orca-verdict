@@ -596,6 +596,8 @@ export const fr: Catalog = {
   'gh.lostText': "Texte non envoyé",
   'gh.lostThread': "Commentaire ou fil supprimé",
   'gh.lostTextHint': "Son emplacement n'est plus dans la pull request. Copiez ce dont vous avez besoin, puis supprimez-le.",
+  'draft.failed': 'Impossible d’enregistrer ce brouillon sur cet appareil. {detail}',
+  'draft.tooLong': 'Ce brouillon est trop long pour être enregistré. Copiez le texte avant de quitter l’onglet.',
   'box.unknownHint': "Résultat de l’envoi inconnu. Ce texte reste ici jusqu’à ce que la question enregistrée apparaisse.",
   'box.lostHint': "Il n'a plus sa place dans cette revue. Copiez ce dont vous avez besoin, puis supprimez-le.",
   'box.otherHint': "Écrit dans une autre revue. Il y retourne quand cette revue est ouverte. Copiez ce dont vous avez besoin, ou supprimez-le.",

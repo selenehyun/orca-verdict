@@ -596,6 +596,8 @@ export const pt: Catalog = {
   'gh.lostText': "Texto não enviado",
   'gh.lostThread': "Comentário ou thread excluído",
   'gh.lostTextHint': "O lugar dele não está mais no pull request. Copie o que precisar e descarte-o.",
+  'draft.failed': 'Não foi possível salvar este rascunho neste dispositivo. {detail}',
+  'draft.tooLong': 'Este rascunho é longo demais para ser salvo. Copie o texto antes de sair da aba.',
   'box.unknownHint': "Resultado do envio desconhecido. O texto fica aqui até a pergunta salva aparecer.",
   'box.lostHint': "Ele não tem mais lugar nesta revisão. Copie o que precisar e descarte-o.",
   'box.otherHint': "Escrito em outra revisão. Ele volta para lá quando essa revisão estiver aberta. Copie o que precisar ou descarte-o.",

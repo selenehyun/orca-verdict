@@ -17,8 +17,8 @@ import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, w
 import { css } from './style'
 import { inferLevel, isPrForm, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { acceptDiskUpdate, adoptKept, diskTags, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
-import { fillHunks, mergeReview, sameReview } from '../src/merge'
+import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
+import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
@@ -169,11 +169,24 @@ export const inWorkspace = (r: Review | undefined) => {
 export const boundIn = (r: Review) => home ?? (bound ? r.repo?.workspacePath : undefined)
 // For the editor's other modules, which cannot assign these.
 export function setMode(next: Mode) {
+  const before = mode
   mode = next
+  if (next !== before && next.kind === before.kind) {
+    carryBoxState(before, next)
+    recoveredScope.delete(next)
+    keepBox(next, draft)
+  }
 }
 export function setDraft(next: string) {
-  if (leftBox) return void (leftBox.draft = next)
+  if (leftBox) {
+    leftBox.draft = next
+    recoveredScope.delete(leftBox.mode)
+    keepBox(leftBox.mode, next)
+    return
+  }
   draft = next
+  recoveredScope.delete(mode)
+  keepBox(mode, next)
   cameBack = false // the person typed in it
 }
 export function setCurrentLine(next: { file: string; line: number }) {
@@ -340,7 +353,7 @@ function decide(action: Action, said: string): boolean {
   const rows = panel.after(currentId)
   if (!act(action)) return false
   flash(said, 2000, false)
-  if (action.type === 'dismiss') mode = { kind: 'none' } // its note went with it
+  if (action.type === 'dismiss') (discardBox(mode), mode = { kind: 'none' }) // its note went with it
   putAside()
   justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
@@ -431,6 +444,122 @@ function scrollToCard(id: string) {
 }
 /** Which review: its id, else its title (as the ledger names one without an id). */
 const reviewKey = (r: Review) => r.id ?? r.title
+const draftScope = (r: Review) => {
+  const file = keptFile()
+  return file && JSON.stringify([file, reviewKey(r)])
+}
+const draftFailed = (error: unknown) => flash(t('draft.failed', { detail: textOf(why(error)) }))
+type DraftOrigin = { of: Named; targets: { id: string; spot: Tags }[] }
+type BoxDraft = { mode: Mode; draft: string; origin?: DraftOrigin }
+const origins = new WeakMap<Mode, DraftOrigin | null>()
+const savedBoxes = new WeakMap<Mode, ReturnType<typeof draftSlot<BoxDraft>>>()
+const recoveredScope = new WeakMap<Mode, string>()
+const waitingFile = new WeakMap<Mode, { file: string | undefined }>()
+const recoveredBoxes = new Set<string>()
+function keepBox(m: Mode, text: string) {
+  if (!('review' in m) || m.review === undefined) return
+  const r = review && m.review === reviewKey(review) ? review : undefined
+  const scope = r && draftScope(r)
+  if (text.trim() && r && !origins.has(m)) {
+    const ids = m.kind === 'dismiss' ? m.ids : [m.id]
+    const targets = ids.flatMap((id) => {
+      const f = r.findings.find((f) => f.id === id)
+      return f ? [{ id, spot: spotOf(f) }] : []
+    })
+    if (targets.length === ids.length) origins.set(m, { of: nameOf(r), targets })
+  }
+  const origin = origins.get(m)
+  const value = text.trim() && origin ? { mode: m, draft: text, origin } : undefined
+  if (!value) waitingFile.delete(m)
+  let slot = savedBoxes.get(m)
+  if (!slot && value) {
+    if (!scope) {
+      if (!waitingFile.has(m)) waitingFile.set(m, { file: boundFile })
+      return
+    }
+    waitingFile.delete(m)
+    savedBoxes.set(m, slot = draftSlot(`box:${scope}`, draftFailed))
+  }
+  slot?.change(value)
+}
+export function discardBox(m: Mode) {
+  waitingFile.delete(m)
+  const slot = savedBoxes.get(m)
+  slot?.change()
+  void slot?.flush()
+  savedBoxes.delete(m)
+  origins.delete(m)
+  recoveredScope.delete(m)
+}
+const draftHere = (m: Mode, r: Review) => {
+  const scope = recoveredScope.get(m)
+  return !scope || scope === draftScope(r)
+}
+const draftFits = (m: Mode, r: Review) => {
+  if (!recoveredScope.has(m)) return true
+  const origin = origins.get(m)
+  if (origin === undefined) return true
+  const ids = m.kind === 'dismiss' ? m.ids : 'id' in m ? [m.id] : []
+  return !!origin && sameReview(origin.of, r) && ids.length === origin.targets.length &&
+    ids.every((id) => {
+      const f = r.findings.find((f) => f.id === id)
+      return f && origin.targets.some((target) => target.id === id && target.spot && sameFinding(target.spot, f))
+    })
+}
+async function recoverBoxes(r: Review) {
+  const scope = draftScope(r)
+  if (!scope || recoveredBoxes.has(scope)) return
+  recoveredBoxes.add(scope)
+  try {
+    const key = `box:${scope}`
+    const entries = await readDrafts<BoxDraft>(key)
+    if (!review || draftScope(review) !== scope || !sameReview(r, review)) {
+      recoveredBoxes.delete(scope)
+      if (review && draftScope(review) === scope) void recoverBoxes(review)
+      return
+    }
+    const here = review
+    const open: (typeof asideBoxes)[number] = { mode, draft }
+    const active = [open, ...asideBoxes].filter((x) => draftHere(x.mode, here))
+    for (const entry of entries) {
+      if (active.some((x) => savedBoxes.get(x.mode)?.owns(entry.key))) continue
+      const { value } = entry
+      const slot = draftSlot(key, draftFailed, entry)
+      origins.set(value.mode, value.origin ?? null)
+      recoveredScope.set(value.mode, scope)
+      const fits = draftFits(value.mode, here)
+      const box = keyOfBox(value.mode)
+      const equal = active.some((x) => keyOfBox(x.mode) === box && x.draft === value.draft &&
+        (fits ? draftFits(x.mode, here) : JSON.stringify(origins.get(x.mode)) === JSON.stringify(value.origin ?? null)))
+      if (equal) {
+        slot.change()
+        void slot.flush()
+        continue
+      }
+      const occupied = fits && active.find((x) => !x.copyOnly && keyOfBox(x.mode) === box && draftFits(x.mode, here))
+      if (occupied && !occupied.draft.trim()) {
+        discardBox(occupied.mode)
+        savedBoxes.set(occupied.mode, slot)
+        origins.set(occupied.mode, value.origin!)
+        recoveredScope.set(occupied.mode, scope)
+        occupied.draft = value.draft
+        if (occupied === open) {
+          if (typed?.dataset.box === box && !typed.value.trim()) typed.value = value.draft
+          draft = value.draft
+        }
+        continue
+      }
+      savedBoxes.set(value.mode, slot)
+      const recovered = { ...value, copyOnly: !!occupied }
+      asideBoxes.push(recovered)
+      active.push(recovered)
+    }
+    render()
+  } catch (error) {
+    recoveredBoxes.delete(scope)
+    if (review && draftScope(review) === scope && sameReview(r, review)) draftFailed(error)
+  }
+}
 /** The tab goes from one text to another. The same review under another key (retitled without an id, or given one): its boxes go
  *  along. Another review: all the tab holds for the person belongs to the one before, so its boxes and notes wait for it, and what was
  *  begun on it ends (the finding in view, the X picks, undo, a finish, the scroll being put back; the walkthrough, the question being
@@ -441,7 +570,15 @@ function followReview(was: Review, now: Review) {
     carryCardHeights(was, now)
     keepRemovedAgentQuestions(was, now)
     // In place: the open box on screen is kept by its `mode` (renderWalk).
-    for (const m of [mode, ...asideBoxes.map((x) => x.mode)]) if ('review' in m && m.review === from) m.review = to
+    const scope = draftScope(now)
+    for (const m of [mode, ...asideBoxes.map((x) => x.mode)]) {
+      if (!('review' in m) || m.review !== from) continue
+      m.review = to
+      if (scope) {
+        savedBoxes.get(m)?.move(`box:${scope}`)
+        if (recoveredScope.has(m)) recoveredScope.set(m, scope)
+      }
+    }
     for (const id of selected) if (!now.findings.some((f) => f.id === id)) selected.delete(id) // a pick that went is none
     return
   }
@@ -458,6 +595,7 @@ function followReview(was: Review, now: Review) {
 }
 /** Whether a comment or ask box is drawn now: on the open card (its file not folded), or on the walkthrough's step it was opened at. */
 function boxShown(m: Mode) {
+  if (review && !draftFits(m, review)) return false
   if (m.kind !== 'comment' && m.kind !== 'more') return true
   if (!review || m.review !== reviewKey(review)) return false
   const stop = m.kind === 'more' ? m.stop : undefined
@@ -466,7 +604,7 @@ function boxShown(m: Mode) {
   return m.id === currentId && !stop && !(f && fileFolded(review, f.file))
 }
 /** Boxes the person left with text or quoted code in them, the last first: moved on to another finding or step, opened another box, or decided. */
-const asideBoxes: { mode: Mode; draft: string }[] = []
+const asideBoxes: { mode: Mode; draft: string; copyOnly?: boolean }[] = []
 /** The box open when another review took the tab: still on screen, and typed in, until that one is drawn (open), then put aside. */
 let leftBox: (typeof asideBoxes)[number] | undefined
 /** The card just decided while it stays open: its box waits for its key or for the person's return, so ⌘↵ there finishes the review. */
@@ -474,7 +612,8 @@ let justDecided: string | undefined
 /** The open box came back by itself and the person has not gone to it yet. */
 let cameBack = false
 /** The open box as its element names it: an empty one on another finding is not the same box (keepTyping). */
-export const boxKey = () => JSON.stringify([mode.kind, 'review' in mode && mode.review, 'ids' in mode ? mode.ids : 'id' in mode ? mode.id : '', mode.kind === 'more' && [mode.stop, mode.quote]])
+const keyOfBox = (mode: Mode) => JSON.stringify([mode.kind, 'review' in mode && mode.review, 'ids' in mode ? mode.ids : 'id' in mode ? mode.id : '', mode.kind === 'more' && [mode.stop, mode.quote]])
+export const boxKey = () => keyOfBox(mode)
 export const inBox = (el: Element | null) => !!el?.closest('.ask-more, .compose.in-card') // its buttons too
 document.addEventListener('focusin', (e) => void (inBox(e.target as Element) && (cameBack = false)))
 /** The mode as keys see it: a box that came back by itself takes none until the person is in it, so Esc does not drop it and ⌘↵ does not send it. */
@@ -482,12 +621,13 @@ export const keyMode = (): Mode['kind'] => (cameBack && !inBox(document.activeEl
 /** Ends the mode; a question, comment or dismiss note neither sent nor cancelled (those clear `mode` themselves) is kept, its text with its quote. */
 function putAside() {
   if (((mode.kind === 'comment' || mode.kind === 'dismiss') && draft.trim()) || (mode.kind === 'more' && (draft.trim() || mode.quote))) asideBoxes.unshift({ mode, draft })
+  else discardBox(mode)
   mode = { kind: 'none' }
   draft = ''
 }
 /** The last box put aside that belongs on screen now, if `fits`. A dismiss never opens by itself: D there has its note (openMode). */
 function bringBack(fits: (m: Mode) => boolean = () => true) {
-  const at = asideBoxes.findIndex((x) => x.mode.kind !== 'dismiss' && boxShown(x.mode) && fits(x.mode))
+  const at = asideBoxes.findIndex((x) => !x.copyOnly && x.mode.kind !== 'dismiss' && review && draftHere(x.mode, review) && boxShown(x.mode) && fits(x.mode))
   if (at >= 0) ({ mode, draft } = asideBoxes.splice(at, 1)[0])
   return at >= 0
 }
@@ -498,6 +638,23 @@ function onStep(m: Mode): Mode {
   if (!f || hasStop(f, m.stop)) return m
   const { stepId: _step, stop: _stop, ...rest } = m
   return rest
+}
+function carryBoxState(from: Mode, to: Mode) {
+  transferBoxEntry(savedBoxes, from, to)
+  transferBoxEntry(recoveredScope, from, to)
+  transferBoxEntry(waitingFile, from, to)
+  transferBoxEntry(origins, from, to)
+}
+function transferBoxEntry<T>(map: WeakMap<Mode, T>, from: Mode, to: Mode) {
+  const value = map.get(from)
+  if (value === undefined) return
+  map.set(to, value)
+  map.delete(from)
+}
+function carriedBox(m: Mode) {
+  const next = onStep(m)
+  if (next !== m) carryBoxState(m, next)
+  return next
 }
 /** Texts no key opens here, to copy or discard: their finding is gone, a note's findings are not the ones D acts on, or they are of another
  *  review, where they go once it is back. With them the questions that are sent nowhere yet (`later`). */
@@ -519,9 +676,11 @@ function lostBoxes(r: Review): HTMLElement[] {
   }
   return [
     ...asideBoxes.flatMap((x) => {
+      if (!draftHere(x.mode, r)) return []
       const here = 'review' in x.mode && x.mode.review === reviewKey(r)
+      if (x.copyOnly || !draftFits(x.mode, r)) return [lost(withQuote(x.draft, x.mode.kind === 'more' ? x.mode.quote : undefined), 'box.lostHint', () => (discardBox(x.mode), drop(asideBoxes, x)))]
       if (here ? takes(x.mode) && !passed(x.mode) : !x.draft.trim()) return []
-      return [lost(withQuote(x.draft.trim(), x.mode.kind === 'more' ? x.mode.quote : undefined), !here ? 'box.otherHint' : takes(x.mode) ? 'box.noteHint' : 'box.lostHint', () => drop(asideBoxes, x))]
+      return [lost(withQuote(x.draft.trim(), x.mode.kind === 'more' ? x.mode.quote : undefined), !here ? 'box.otherHint' : takes(x.mode) ? 'box.noteHint' : 'box.lostHint', () => (discardBox(x.mode), drop(asideBoxes, x)))]
     }),
     ...later.flatMap((x) => (x.asked?.text ? [lost(x.asked.text, x.unknown ? 'box.unknownHint' : sameReview(x.of, r) ? 'box.lostHint' : 'box.otherHint', () => (discarded.add(x.asked!.request), drop(later, x)))] : []))
   ]
@@ -531,7 +690,7 @@ function lostBoxes(r: Review): HTMLElement[] {
 function settleBox() {
   if (composing?.isConnected) return // what is still composed goes into the open box: settled by the redraw after it
   const before = mode
-  mode = onStep(mode)
+  mode = carriedBox(mode)
   if (before !== mode && mode.kind === 'more' && currentId === mode.id) {
     leaveWalk()
     const f = current()
@@ -539,7 +698,7 @@ function settleBox() {
     if (typed?.isConnected && inBox(typed)) typed.dataset.box = boxKey()
     scrollToCard(mode.id)
   }
-  for (const x of asideBoxes) x.mode = onStep(x.mode)
+  for (const x of asideBoxes) if (!x.copyOnly) x.mode = carriedBox(x.mode)
   if (!boxShown(mode)) putAside()
   if (mode.kind === 'none' && (!currentId || justDecided !== currentId) && bringBack()) cameBack = true
 }
@@ -550,15 +709,19 @@ export function openMode(next: Mode) {
   if (f && !walk) folded.delete(f.file) // the box is in the card: its file opens
   justDecided = undefined
   const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
-  if (quote && !draft.trim() && mode.kind === 'more') mode = { kind: 'none' } // only another quote was picked: nothing typed to keep
+  if (quote && !draft.trim() && mode.kind === 'more') (discardBox(mode), mode = { kind: 'none' }) // only another quote was picked: nothing typed to keep
   putAside()
   // The same kind of box put aside here comes back as it was. A new quote is a new question: never under another one's text.
   if (next.kind === 'dismiss') {
     // On the targets as they are now; only a note typed for exactly these comes back (else it shows as unsent: lostBoxes).
     mode = { ...next, seen: decisionsOf(next.ids), ...(review ? { review: reviewKey(review) } : {}) }
     const of = mode.review
-    const at = asideBoxes.findIndex(({ mode: m }) => m.kind === 'dismiss' && m.review === of && sameIds(m.ids, next.ids))
-    if (at >= 0) draft = asideBoxes.splice(at, 1)[0].draft
+    const at = asideBoxes.findIndex(({ mode: m, copyOnly }) => !copyOnly && review && draftHere(m, review) && draftFits(m, review) && m.kind === 'dismiss' && m.review === of && sameIds(m.ids, next.ids))
+    if (at >= 0) {
+      const prior = asideBoxes.splice(at, 1)[0]
+      carryBoxState(prior.mode, mode)
+      draft = prior.draft
+    }
   } else if (!f || !bringBack((m) => m.kind === next.kind && (!quote || (m.kind === 'more' && JSON.stringify(m.quote) === quote)))) mode = box ?? next
   cameBack = false
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
@@ -582,14 +745,16 @@ export function focusBox() {
 export function send(handoff = false) {
   if (mode.kind === 'more') return sendMore()
   if (mode.kind === 'comment' && !act({ type: 'ask', id: mode.id, entryId: newId(), text: draft, at: now(), handoff })) return // not taken: the text stays
+  discardBox(mode)
   mode = { kind: 'none' }
   draft = ''
   render()
   focusBox()
 }
 export function cancel() {
-  if (leftBox) return void (leftBox = { mode: { kind: 'none' }, draft: '' })
+  if (leftBox) return void (discardBox(leftBox.mode), leftBox = { mode: { kind: 'none' }, draft: '' })
   if (mode.kind === 'none') return clearSelected()
+  discardBox(mode)
   mode = { kind: 'none' }
   draft = ''
   render()
@@ -1182,7 +1347,7 @@ const BIND_MAX_MS = 60_000
 /** This frame and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame is another one). */
 const frame = newId()
 let binds = 0
-type Bound = { workspacePath?: string; gen?: string; file?: string; diskTag?: string } | { refused: string; choices?: Candidate[] }
+type Bound = { workspacePath?: string; gen?: string; file?: string; diskTag?: string; draftReview?: Review } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
   if (!again && bound) return Promise.resolve()
@@ -1214,6 +1379,12 @@ function bindEnded(x: Bound, pick: string | undefined) {
     boundGen = x.gen
     boundFile = x.file ?? boundFile
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
+    if (review && x.draftReview && reviewKey(review) === reviewKey(x.draftReview) && draftScope(review)) {
+      for (const box of [{ mode, draft }, ...asideBoxes]) {
+        const waiting = waitingFile.get(box.mode)
+        if (waiting && (!waiting.file || waiting.file === boundFile)) keepBox(box.mode, box.draft)
+      }
+    }
   }
   render()
   if (!loaded || (bound && !was) || loadedFrom !== (waits.now() ?? '')) void loads()
@@ -1222,11 +1393,12 @@ function bindEnded(x: Bound, pick: string | undefined) {
 async function bindOnce(r: Review, pick: string | undefined, turn: [string, number], over: AbortSignal): Promise<Bound> {
   for (let tries = 3; ; tries--) {
     try {
+      let draftReview = r
       const x = await ofTab((tags) => {
-        const now = review ?? r // a text that came meanwhile may have another title or other findings
+        const now = draftReview = review ?? r // a text that came meanwhile may have another title or other findings
         return sent('review.bind', { title: now.title, findingIds: now.findings.map((f) => f.id), ...inWorkspace(now), ...(now.id ? { id: now.id } : {}), tags, turn, ...(pick ? { chosen: pick } : boundFile ? { rebound: boundFile } : {}) }, { signal: over })
       })
-      return x.choose ? { refused: coded('handoff.choose', { n: x.choose.length }), choices: x.choose } : x
+      return x.choose ? { refused: coded('handoff.choose', { n: x.choose.length }), choices: x.choose } : { ...x, draftReview }
     } catch (e) {
       // A coded answer is the worker's, or a tab behind a write it has not shown yet (asked once more already, ofTab). A dropped call is asked again.
       const said = e instanceof Error ? e.message : String(e)
@@ -1257,7 +1429,10 @@ async function loads() {
   })
   statusSent = '' // the worker takes a report only from a bound tab
   dropFailedChecks()
-  if (bound) cursor?.bound()
+  if (bound) {
+    cursor?.bound()
+    void recoverBoxes(r)
+  }
   skills.sessionLooked()
   if (bound || r.github) hub.sync(r, restarted ? 'all' : bound ? 'failed' : undefined) // a refused tab's banner says it once
   checksSeenAt = r.checks?.at

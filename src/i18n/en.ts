@@ -608,6 +608,8 @@ export const en = {
   'gh.lostText': "Unsent text",
   'gh.lostThread': "Deleted comment or thread",
   'gh.lostTextHint': "Its place is no longer in the pull request. Copy what you need, then discard it.",
+  'draft.failed': 'Could not save this draft on this machine. {detail}',
+  'draft.tooLong': 'This draft is too long to store. Copy the text before leaving the tab.',
   'box.unknownHint': "Send result unknown. This text stays here until the saved question appears.",
   'box.lostHint': "It has no place in this review any more. Copy what you need, then discard it.",
   'box.otherHint': "Written in another review. It goes back there when that review is open. Copy what you need, or discard it.",

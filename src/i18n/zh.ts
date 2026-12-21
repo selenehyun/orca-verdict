@@ -596,6 +596,8 @@ export const zh: Catalog = {
   'gh.lostText': "未发送的文字",
   'gh.lostThread': "已删除的评论或讨论",
   'gh.lostTextHint': "它所在的位置已不在此 pull request 中。请复制需要的内容，然后丢弃。",
+  'draft.failed': '无法在此设备上保存此草稿。{detail}',
+  'draft.tooLong': '草稿过长，无法保存。离开标签页前请复制文字。',
   'box.unknownHint': "发送结果未知。已保存的问题出现前，这段文字会保留在这里。",
   'box.lostHint': "它在此评审中已没有对应的位置。请复制需要的内容，然后丢弃。",
   'box.otherHint': "这是在另一个评审中写的文字。再次打开该评审时会回到原处。可以复制需要的内容，或将其丢弃。",

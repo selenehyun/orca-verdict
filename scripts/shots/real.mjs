@@ -3081,6 +3081,227 @@ if (process.argv[5] === 'gh') {
   }
   // The first comment starts the pending review (리뷰 시작); later ones join it (리뷰에 추가).
   const addToReview = async () => press('button', (await ev(`[...document.querySelectorAll('button')].some((e) => e.getBoundingClientRect().width && e.textContent.trim().startsWith('리뷰 시작'))`)) ? '리뷰 시작' : '리뷰 댓글 추가')
+  if (scene === 'draft-remount') {
+    const kind = process.argv[7]
+    const value = 'Words kept across a file tab switch'
+    const boxes = {
+      walk: '.ask-more textarea', aside: '.compose.in-card textarea',
+      comment: '.compose.in-card textarea', dismiss: '.compose input', ask: '.ask-more textarea', late: '.compose.in-card textarea', scope: '.compose.in-card textarea', 'scope-race': '.compose.in-card textarea', duplicate: '.compose.in-card textarea'
+    }
+    const box = kind === 'digits' ? boxes.ask : boxes[kind] ?? boxes.comment
+    const visible = () => ev(`[...document.querySelectorAll(${JSON.stringify(box)})].find(e => e.offsetParent)?.value`)
+    const pressKey = async (letter, code, mods) => { await key(letter, code, mods); await sleep(600) }
+    const enterWalk = () => pressKey('e', 'KeyE')
+    if (['comment', 'aside', 'late', 'scope', 'scope-race', 'duplicate', 'empty', 'finding', 'identity', 'blank', 'live-edit', 'long-finding', 'restored-edit'].includes(kind)) await pressKey('c', 'KeyC')
+    if (kind === 'long-finding') {
+      await ev(`(() => {
+        const review = JSON.parse(window.__text)
+        review.findings[0].message = 'x'.repeat(51 * 1024)
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await sleep(500)
+    }
+    if (kind === 'dismiss') await press('[data-anchor="btn.dismiss"]')
+    if (kind === 'walk') await enterWalk()
+    if (['walk', 'ask', 'digits'].includes(kind)) await pressKey('?', 'Slash', 8)
+    if (kind === 'dismiss') await ev('document.querySelector(".compose input").focus()')
+    else await press(box)
+    await ev('document.activeElement.select()')
+    await type(value)
+    if (await visible() !== value) throw new Error(`Could not seed ${kind}`)
+    await shot(`draft-${kind}-typed`)
+    const assert = (await import('node:assert/strict')).default
+    const saved = "orca.storage.keys().then(keys => keys.filter(k => k.startsWith('draft:')))"
+    if (kind === 'live-edit') {
+      await ev(`(() => {
+        const review = JSON.parse(window.__text)
+        review.findings[0].title = 'The agent rewrote this finding'
+        review.findings[0].message = 'The new explanation stays with the open box.'
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await sleep(700)
+      await shot('draft-live-edit-rewritten')
+      assert.equal(await visible(), 'Words kept across a file tab switch')
+      await press(box)
+      await key('End', 'End')
+      await type(' and still editable')
+      assert.equal(await visible(), 'Words kept across a file tab switch and still editable')
+      ws.close(); chrome.kill()
+      process.exit(0)
+    }
+    if (kind === 'late') {
+      assert.equal(await ev('document.body.textContent.includes("이 기기에서 초안을 저장하지 못했어요")'), false)
+      await ev('window.__releaseDraftBind()')
+      await sleep(600)
+    }
+    if (kind === 'scope' || kind === 'scope-race' || kind === 'duplicate' || kind === 'empty' || kind === 'finding' || kind === 'identity') {
+      await ev(`(async () => {
+        const [key] = await (${saved})
+        const entry = await orca.storage.get(key)
+        if (${['scope', 'scope-race'].includes(kind)}) {
+          entry.value.mode.id = 'removed-finding'
+          await orca.storage.set(key, entry)
+        } else if (${kind === 'duplicate'}) {
+          await orca.storage.set(key.replace(/[^:]+$/, '70765e58-1456-4adc-bae6-4285967e3b71'), entry)
+          const orphan = { ...entry, value: { ...entry.value, mode: { ...entry.value.mode, id: 'removed-finding' } } }
+          await orca.storage.set(key.replace(/[^:]+$/, 'c353295c-5c99-409c-b505-45f03267c0c1'), orphan)
+          await orca.storage.set(key.replace(/[^:]+$/, 'ee6db6da-5cfd-4ef5-9011-d6d978cf491e'), orphan)
+        }
+        if (${kind !== 'scope'}) sessionStorage.setItem('hold-draft-read', '1')
+      })()`)
+    }
+    if (kind === 'blank') {
+      await ev('document.activeElement.select()')
+      await type('   ')
+      await sleep(350)
+      await ev('document.activeElement.blur()')
+      await pressKey('j', 'KeyJ')
+      assert.deepEqual(await ev(saved), [])
+    }
+    const finding = kind === 'aside' ? await ev('document.activeElement.closest(".card").id.slice(5)') : undefined
+    if (kind === 'aside') {
+      await key('Tab', 'Tab')
+      await key('Tab', 'Tab')
+      await pressKey('j', 'KeyJ')
+      if (await visible() === value) throw new Error('The box was not put aside')
+    }
+    const url = await ev('location.href')
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await sleep(300)
+    await cdp('Page.navigate', { url })
+    await sleep(2700)
+    const focused = await ev('document.activeElement.matches("textarea, input[type=text]")')
+    if (kind === 'dismiss') await press('[data-anchor="btn.dismiss"]')
+    if (kind === 'walk') await enterWalk()
+    if (kind === 'aside') await press(`[data-anchor="row.${finding}"]`)
+    const lost = "[...document.querySelectorAll('.gh-lost textarea')].map(e => e.value)"
+    if (kind === 'restored-edit') {
+      assert.equal(await visible(), 'Words kept across a file tab switch')
+      await press(box)
+      await key('End', 'End')
+      await type(' and more words')
+      await ev(`(() => {
+        const review = JSON.parse(window.__text)
+        review.findings[0].title = 'Finding updated while editing'
+        review.findings[0].message = 'A different finding explanation'
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await sleep(700)
+      await shot('draft-restored-edit-updated')
+      assert.equal(await visible(), 'Words kept across a file tab switch and more words')
+    } else if (kind === 'digits') {
+      await ev(`(() => {
+        const review = JSON.parse(window.__text)
+        review.findings[0].kind = 'decide'
+        review.findings[0].options = ['Keep existing retry', 'Change retry']
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await sleep(550)
+      assert.equal(await visible(), 'Words kept across a file tab switch')
+      assert.equal(focused, false)
+      await key('1', 'Digit1')
+      await sleep(550)
+      await shot('draft-digits-choice')
+      assert.equal(await ev("window.__doc?.review.findings.find(f => f.id === 'post-not-idempotent')?.decision?.choice ?? null"), 'Keep existing retry')
+    } else if (kind === 'finding' || kind === 'identity') {
+      await ev(`(() => {
+        const r = JSON.parse(window.__text)
+        const swap = (f) => ({ ...f, title: 'Replacement finding ' + f.id, message: 'Different explanation ' + f.id })
+        r.findings = ${kind === 'finding'} ? r.findings.map((f, i) => i ? f : swap(f)) : r.findings.map(swap)
+        if (${kind === 'identity'}) delete r.id
+        window.__replace(JSON.stringify(r))
+      })()`)
+      await sleep(500)
+      await ev('window.__releaseDraftRead()')
+      await sleep(950)
+      assert.equal(await visible(), undefined)
+      assert.deepEqual(await ev(lost), ['Words kept across a file tab switch'])
+      assert.equal((await ev(saved)).length, 1)
+    } else if (kind === 'empty') {
+      await pressKey('c', 'KeyC')
+      assert.equal(await visible(), '')
+      await ev('window.__releaseDraftRead()')
+      await sleep(550)
+      assert.equal(await visible(), 'Words kept across a file tab switch')
+      assert.equal((await ev(saved)).length, 1)
+    } else if (kind === 'blank') {
+      assert.deepEqual(await ev(saved), [])
+    } else if (kind === 'scope' || kind === 'scope-race') {
+      if (kind === 'scope') assert.deepEqual(await ev(lost), ['Words kept across a file tab switch'])
+      await ev(`window.__firstDraftReview = window.__text
+        window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'draft-other-round', title: 'Another review', findings: [] }))`)
+      await sleep(750)
+      assert.deepEqual(await ev(lost), [])
+      if (kind === 'scope-race') {
+        await ev('window.__releaseDraftRead()')
+        await sleep(350)
+        await ev(`(async () => {
+          const [key] = await (${saved})
+          const entry = await orca.storage.get(key)
+          await orca.storage.set(key, { ...entry, value: { ...entry.value, draft: 'Updated while away' } })
+        })()`)
+      }
+      await ev('window.__replace(window.__firstDraftReview)')
+      await sleep(1100)
+      assert.deepEqual(await ev(lost), [kind === 'scope-race' ? 'Updated while away' : 'Words kept across a file tab switch'])
+    } else if (kind === 'duplicate') {
+      await pressKey('c', 'KeyC')
+      await type('Current box wins')
+      await sleep(400)
+      await ev('window.__releaseDraftRead()')
+      await sleep(500)
+      assert.equal(await visible(), 'Current box wins')
+      assert.deepEqual(await ev(lost), ['Words kept across a file tab switch', 'Words kept across a file tab switch'])
+      assert.equal((await ev(saved)).length, 3)
+    } else {
+      assert.equal(await visible(), 'Words kept across a file tab switch')
+      assert.equal(focused, false)
+    }
+    await shot(`draft-${kind}-remounted`)
+    ws.close(); chrome.kill()
+    process.exit(0)
+  }
+  if (scene === 'draft-followup') {
+    const assert = (await import('node:assert/strict')).default
+    const row = process.argv[7]
+    const remount = async () => {
+      const url = await ev('location.href')
+      await cdp('Page.navigate', { url: 'about:blank' })
+      await sleep(200)
+      await cdp('Page.navigate', { url })
+      await sleep(2600)
+      await shot(`draft-row-${row}-remounted`)
+    }
+    if (row === '11') {
+      const a = await at("method: 'POST'", 'method')
+      const b = await at("method: 'POST'", "'POST'", true)
+      await drag(a, b)
+      await sleep(600)
+      const ask = await ev(`[...document.querySelectorAll('.ac-selection button')].some(e => e.offsetParent && e.textContent.includes('선택한 코드로 질문하기'))`)
+      if (ask) await press('.ac-selection button', '선택한 코드로 질문하기')
+      else await key('?', 'Slash', 8)
+      await sleep(550)
+      await shot('draft-row-11-seeded')
+      assert.ok(await ev("document.querySelector('.ask-more')?.textContent.includes(\"method: 'POST'\")"))
+      await press('.ask-more textarea')
+      await type('Keep the words without the quote')
+      await sleep(350)
+      await shot('draft-row-11-quote')
+      await press('.ask-quote button')
+      await sleep(350)
+      await remount()
+      assert.equal(await ev("document.querySelector('.ask-more .ask-quote')?.textContent"), undefined)
+      assert.equal(await ev("document.querySelector('.ask-more textarea')?.value"), 'Keep the words without the quote')
+      await press('.ask-more textarea')
+      await key('Escape', 'Escape')
+      await sleep(350)
+      assert.deepEqual(await ev("orca.storage.keys().then(keys => keys.filter(key => key.startsWith('draft:')))"), [])
+
+    }
+    await shot(`draft-row-${row}-result`)
+    ws.close(); chrome.kill()
+    process.exit(0)
+  }
   if (scene === 'draft-owner') {
     const assert = (await import('node:assert/strict')).default
     const reply = '.gh-reply textarea'

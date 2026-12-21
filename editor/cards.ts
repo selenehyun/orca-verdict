@@ -1193,8 +1193,7 @@ export function bindKeys() {
       else return
     } else if (mod || e.altKey) return
     else if (mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => dismiss(Number(e.key) - 1, draft))
-    // With a question box on screen a number is its choice, never the card's: in one nobody is in, it does nothing.
-    else if (mode.kind === 'more' && /^[123]$/.test(e.key)) once(() => kind === 'more' && sendMore(CHOICES[Number(e.key) - 1].choice))
+    else if (kind === 'more' && /^[123]$/.test(e.key)) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') {
       if (e.key !== 'Enter' || !t.matches('.summary .primary')) return
       once(() => t.click())
