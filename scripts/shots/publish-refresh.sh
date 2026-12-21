@@ -36,14 +36,19 @@ else
 fi
 git add -- assets/screenshot-dark.png assets/screenshot-light.png assets/pr-dark.png assets/pr-light.png assets/shots.sha
 tree=$(git write-tree)
+if [ "$tree" != "${TESTED_TREE:-}" ]; then
+  echo 'The image candidate differs from the tree tested by the render job.' >&2
+  exit 1
+fi
 if [ -n "$previous" ] && [ "$tree" = "$(git rev-parse "$previous^{tree}")" ]; then
   commit=$previous
 else
   git config user.name 'github-actions[bot]'
   git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
   commit=$(git commit-tree "$tree" "$@" -m 'Refresh README images')
-  git push origin "$commit:refs/heads/$branch"
 fi
+node "$(dirname "$0")/../catalog-files.mjs" "$commit"
+if [ "$commit" != "$previous" ]; then git push origin "$commit:refs/heads/$branch"; fi
 if [ -z "$pr" ]; then
   body=$(mktemp)
   trap 'rm -f "$body"' EXIT
@@ -56,4 +61,14 @@ if [ -z "$pr" ]; then
   pr=$(gh pr create --base main --head "$branch" --title 'Refresh README images' \
     --body-file "$body")
 fi
-gh pr merge "$pr" --auto --merge --match-head-commit "$commit"
+if result=$(gh pr merge "$pr" --auto --merge --match-head-commit "$commit" 2>&1); then
+  printf '%s\n' "$result"
+else
+  printf '%s\n' "$result" >&2
+  case "$result" in
+    'GraphQL: Pull request Protected branch rules not configured for this branch (enablePullRequestAutoMerge)')
+      gh pr merge "$pr" --merge --match-head-commit "$commit"
+      ;;
+    *) exit 1 ;;
+  esac
+fi

@@ -435,7 +435,7 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 The scheduled Refresh README images workflow captures the seeded scenes in `scripts/shots/readme.mjs` on Ubuntu at a fixed viewport, device pixel ratio, language and clock. It skips rendering when the changes since `assets/shots.sha` or the last no-change capture cannot affect the scenes. When more than 10 pixels in an image differ, the workflow updates the image in its rolling PR. A no-change capture records the checked commit on `bot/readme-images-checked` without an image PR. Dispatch the workflow from `main` for an immediate refresh.
 
-The workflow checks the README, MCP bundle and smoke test before it enables auto-merge on the image PR. If the repository adds required PR checks, GitHub may ask a maintainer to approve those workflow runs after a bot push.
+The workflow checks the README, build constants, catalog policy, MCP bundle and smoke test before it enables auto-merge on the image PR. On branches without protection rules, it merges the verified PR head immediately. If the repository adds required PR checks, GitHub may ask a maintainer to approve those workflow runs after a bot push.
 
 ## Parallel development
 

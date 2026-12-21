@@ -18,6 +18,7 @@ jobs:
     outputs:
       changed: ${{ steps.images.outputs.changed }}
       stale: ${{ steps.scope.outputs.stale }}
+      tested_tree: ${{ steps.images.outputs.tested_tree }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,8 +56,14 @@ jobs:
           git rev-parse HEAD > assets/shots.sha
           sh scripts/build-mcp.sh
           git diff --exit-code -- mcp
+          node scripts/check-build-values.mjs
+          node --test scripts/docs-policy.test.mjs
           node scripts/docs.mjs --check
           node scripts/smoke.mjs
+          git add -- assets
+          git diff --exit-code
+          tested_tree=$(git write-tree)
+          echo "tested_tree=$tested_tree" >> "$GITHUB_OUTPUT"
           echo 'changed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.images.outputs.changed == 'true'
@@ -86,9 +93,14 @@ jobs:
         with:
           name: readme-images
           path: assets
+      - uses: actions/setup-node@v4
+        if: needs.render.outputs.changed == 'true'
+        with:
+          node-version: 24
       - name: Update the rolling image PR
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           IMAGES_CHANGED: ${{ needs.render.outputs.changed || 'skip' }}
+          TESTED_TREE: ${{ needs.render.outputs.tested_tree }}
         run: sh scripts/shots/publish-refresh.sh
