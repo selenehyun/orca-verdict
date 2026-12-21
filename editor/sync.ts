@@ -441,13 +441,16 @@ export async function recallSubmission(file: string, shown: () => Review | undef
       if (submission || !mine(s)) continue
     }
     const now = shown()!
+    const showText = (at: string, text: string) => {
+      const current = shown()
+      if (text && current && sameReview(now, current)) unsent = [...unsent.filter((x) => x.key !== at), { key: at, text }]
+    }
     const asText = async (at: string, text: string) => {
       if (!text) return
       const existing = await keptAt<Unsent>(at)
       if (existing && 'text' in existing && existing.text !== text) at += `.${newSend()}`
       if (existing?.text !== text) await keep(at, now, { text })
-      const current = shown()
-      if (current && sameReview(now, current)) unsent = [...unsent.filter((x) => x.key !== at), { key: at, text }]
+      showText(at, text)
     }
     if ('text' in s) {
       unsent = [...unsent.filter((x) => x.key !== key), { key, text: s.text }]
@@ -489,6 +492,8 @@ export async function recallSubmission(file: string, shown: () => Review | undef
         next = mergeReview(withParts(now, prior, { status: now.status, notes: placed[0] }), now, withParts(now, parts, { status, notes: placed[1], ...(send ? { sends: [...(now.sends ?? []), send] } : {}) }), held, tab.boxes())
       } catch (e) {
         if (codeOf((e as Error).message) !== 'error.tooBig') throw e
+        showText(key, inWords(s, sent, notes[1]))
+        continue // Keep the structured copy so a smaller review can still take it.
       }
     }
     const back = !!next && parseReview(serializeReview(next)).ok

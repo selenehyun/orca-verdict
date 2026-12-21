@@ -645,10 +645,13 @@ test('a submission that does not fit the reopened review remains copyable', asyn
   const note = (id: string, word: string) => ({ id, file: 'src/api/retry.ts', line: 1, text: word.repeat(4_500_000), at })
   const sent = reduce({ ...base, notes: [...base.notes, note('kept', 'x')] }, { type: 'submit', at, send: 'second-send' }).review
   const disk = { ...base, notes: [...base.notes, note('outside', 'y')] }
-  const result = await nextTab(await sentAndGone(base, sent), disk)
+  const store = await sentAndGone(base, sent)
+  const result = await nextTab(store, disk)
   assert.equal(result.back, undefined)
   assert.equal(result.texts.length, 1)
   assert.ok(result.texts[0] === 'src/api/retry.ts:1\n' + 'x'.repeat(4_500_000))
+  const smaller = await nextTab(store, base)
+  assert.deepEqual([smaller.back?.notes.at(-1)?.id, smaller.texts], ['kept', []])
 })
 
 test('a kept submission goes back only to the file it was sent from, not to another copy of the review', async () => {
