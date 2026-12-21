@@ -5228,8 +5228,8 @@ var bothSides = (f) => {
 };
 var REQUEST_KINDS = ["more", "trace", "question"];
 var ANSWER_CHOICES = ["why", "path", "fix", "more"];
-var isRepoPath2 = (v) => typeof v === "string" && v.trim() !== "" && !/^[\\/]|^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes("..") && !v.includes("\0");
-var isTreePath = (v) => typeof v === "string" && isRepoPath2(v.replace(/^\\+/, ""));
+var isRepoPath = (v) => typeof v === "string" && v.trim() !== "" && !/^[\\/]|^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes("..") && !v.includes("\0");
+var isTreePath = (v) => typeof v === "string" && isRepoPath(v.replace(/^\\+/, ""));
 var isRepoSlug = (owner, repo) => typeof owner === "string" && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === "string" && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== "." && repo !== "..";
 var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
@@ -5261,14 +5261,14 @@ function hopOrigin(h, hops, step, track) {
   }
 }
 var isPlace = (shown, path, line, outside, endLine) => {
-  const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath2(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
+  const at2 = (n) => isLineNo(n) && typeof path === "string" && (outside ? isRepoPath(path) : shown.has(path) && (shown.get(path)?.has(n) ?? true));
   return at2(line) && (endLine === void 0 || at2(endLine) && endLine >= line);
 };
 var placeRef = (ref) => {
   const [, path, first, last] = typeof ref === "string" && /^(.+):(\d+)(?:-(\d+))?$/.exec(ref) || [];
   const line = Number(first);
   const endLine = last === void 0 ? void 0 : Number(last);
-  return isRepoPath2(path) && !path.includes("://") && isLineNo(line) && (endLine === void 0 || isLineNo(endLine) && endLine >= line) ? { path, line, ...endLine === void 0 ? {} : { endLine } } : void 0;
+  return isRepoPath(path) && !path.includes("://") && isLineNo(line) && (endLine === void 0 || isLineNo(endLine) && endLine >= line) ? { path, line, ...endLine === void 0 ? {} : { endLine } } : void 0;
 };
 var freeId = (want, used) => {
   let id = want;
@@ -5377,7 +5377,7 @@ function parseReview(text2) {
         else extra.note = f.note;
       }
       if (f.previousPath !== void 0) {
-        if (!isRepoPath2(f.previousPath)) err(`${at2}.previousPath: expected a repository path`);
+        if (!isRepoPath(f.previousPath)) err(`${at2}.previousPath: expected a repository path`);
         else extra.previousPath = f.previousPath;
       }
       if (f.hunks === void 0) {
@@ -5412,7 +5412,7 @@ function parseReview(text2) {
       const line = f.line;
       if (file !== void 0) {
         if (!outside && !newLines.has(file)) err(`${at2}.file: "${file}" is not one of files[].path`);
-        if (outside && !isRepoPath2(file)) err(`${at2}.file: expected a path inside the repository`);
+        if (outside && !isRepoPath(file)) err(`${at2}.file: expected a path inside the repository`);
       }
       if (!isLineNo(line)) err(`${at2}.line: expected a positive integer`);
       else if (lines && !lines.has(line)) err(`${at2}.line: ${line} is not a new-side line shown in ${file}`);
@@ -5442,12 +5442,12 @@ function parseReview(text2) {
           const noChange = str2(f.fix, "noChange", `${at2}.fix`, true);
           const read = str2(f.fix, "read", `${at2}.fix`, true);
           const fpath = str2(f.fix, "path", `${at2}.fix`, true);
-          if (fpath !== void 0 && !isRepoPath2(fpath)) err(`${at2}.fix.path: expected a path inside the repository`);
+          if (fpath !== void 0 && !isRepoPath(fpath)) err(`${at2}.fix.path: expected a path inside the repository`);
           if (verdict !== void 0 && verdict !== "ok" && verdict !== "reopened") err(`${at2}.fix.verdict: expected "ok" or "reopened"`);
           if (!commit && !fbase && !(noChange && !hunks.length)) err(`${at2}.fix: expected a commit, or the base of an uncommitted fix`);
           else {
             const notes2 = f.fix.notes === void 0 ? void 0 : parseFixNotes(f.fix.notes, hunks.length, `${at2}.fix.notes`, err);
-            fix = { ...commit ? { commit } : fbase ? { base: fbase } : {}, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict, ...typeof f.fix.judgedAt === "string" ? { judgedAt: f.fix.judgedAt } : {} } : {}, ...notes2 ? { notes: notes2 } : {}, ...noChange && !hunks.length ? { noChange } : {}, ...typeof f.fix.choice === "string" ? { choice: f.fix.choice } : {}, ...read ? { read } : {}, ...fpath && isRepoPath2(fpath) ? { path: fpath } : {} };
+            fix = { ...commit ? { commit } : fbase ? { base: fbase } : {}, hunks, ...fat ? { at: fat } : {}, ...verdict === "ok" || verdict === "reopened" ? { verdict, ...typeof f.fix.judgedAt === "string" ? { judgedAt: f.fix.judgedAt } : {} } : {}, ...notes2 ? { notes: notes2 } : {}, ...noChange && !hunks.length ? { noChange } : {}, ...typeof f.fix.choice === "string" ? { choice: f.fix.choice } : {}, ...read ? { read } : {}, ...fpath && isRepoPath(fpath) ? { path: fpath } : {} };
           }
         }
       }
@@ -5618,7 +5618,7 @@ function parseV4(f, at2, err) {
     const b = f.basis;
     if (!isObj3(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== "string" || !b.quote.trim() || b.ref !== void 0 && typeof b.ref !== "string")
       err(`${at2}.basis: expected { kind: ${BASIS_KINDS.join("|")}, quote, ref? }`);
-    else out.basis = { kind: b.kind, quote: b.quote, ...typeof b.ref === "string" && b.ref.trim() ? { ref: b.ref } : {}, .../^[a-f0-9]{7,40}$/i.test(typeof b.sha === "string" ? b.sha : "") ? { sha: b.sha } : {}, ...b.file === false || b.file === true && isRepoPath2(b.ref) ? { file: b.file } : {} };
+    else out.basis = { kind: b.kind, quote: b.quote, ...typeof b.ref === "string" && b.ref.trim() ? { ref: b.ref } : {}, .../^[a-f0-9]{7,40}$/i.test(typeof b.sha === "string" ? b.sha : "") ? { sha: b.sha } : {}, ...b.file === false || b.file === true && isRepoPath(b.ref) ? { file: b.file } : {} };
   }
   const strings = (k) => {
     if (f[k] === void 0) return;
@@ -5632,7 +5632,7 @@ function parseV4(f, at2, err) {
     if (!Array.isArray(f.edits)) err(`${at2}.edits: expected an array`);
     else
       out.edits = f.edits.flatMap((e, i) => {
-        if (!isObj3(e) || !isRepoPath2(e.path) || !isLineNo(e.line) || typeof e.before !== "string" || typeof e.after !== "string")
+        if (!isObj3(e) || !isRepoPath(e.path) || !isLineNo(e.line) || typeof e.before !== "string" || typeof e.after !== "string")
           return err(`${at2}.edits[${i}]: expected { path, line, before, after }`), [];
         return [{ path: e.path, line: e.line, before: e.before, after: e.after, ...unconfirmedOf(e) }];
       });
@@ -5702,7 +5702,7 @@ function parseExplain(raw, at2, err, fix = () => {
   const list = (key) => raw[key] === void 0 ? [] : Array.isArray(raw[key]) ? raw[key] : (err(`${at2}.${key}: expected an array`), []);
   const place = (o, pat) => {
     const bad = (m) => (err(`${pat}${m}`), void 0);
-    if (!isRepoPath2(o.path) && !(isTreePath(o.path) && shown(o.path))) return bad(".path: expected a path inside the repository");
+    if (!isRepoPath(o.path) && !(isTreePath(o.path) && shown(o.path))) return bad(".path: expected a path inside the repository");
     if (!oneOf(REFS, o.ref)) return bad('.ref: expected "base" or "head"');
     if (!isLineNo(o.line)) return bad(".line: expected a positive integer");
     if (o.endLine !== void 0 && (!isLineNo(o.endLine) || o.endLine < o.line)) return bad(".endLine: expected an integer >= line");
@@ -6267,12 +6267,12 @@ async function topPaths(cwd, refs = []) {
     for (const ref of refs) if (await run(top, ["cat-file", "-e", `${ref}:${path}`]).then(() => true, () => false)) return true;
     return false;
   };
-  const find = async (path) => prefix && isRepoPath2(path) && !path.startsWith(prefix) && !await there(path) && await there(prefix + path) ? prefix + path : path;
+  const find = async (path) => prefix && isRepoPath(path) && !path.startsWith(prefix) && !await there(path) && await there(prefix + path) ? prefix + path : path;
   const seen = /* @__PURE__ */ new Map();
   return (path) => seen.get(path) ?? seen.set(path, find(path)).get(path);
 }
 async function gitWorkingDiff(cwd, path) {
-  if (!isRepoPath2(path)) throw new Error("path must be inside the repository");
+  if (!isRepoPath(path)) throw new Error("path must be inside the repository");
   const base = (await run(cwd, ["rev-parse", "HEAD"])).trim();
   let out = await run(cwd, [...DIFF, "-U3", "HEAD", "--", literal2(path)]);
   if (!out.trim() && (await run(cwd, ["ls-files", "--others", "--exclude-standard", "--", literal2(path)])).trim())
@@ -6550,7 +6550,7 @@ async function syncedLedger(root, branch) {
 var NEAR = 3;
 var NEIGHBOUR = 10;
 async function placeOf(root, e, head, diffs) {
-  if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath2(e.file)) return { changed: false, at: [[e.line, e.line]] };
+  if (!/^[0-9a-f]{7,64}$/.test(e.commit) || !isRepoPath(e.file)) return { changed: false, at: [[e.line, e.line]] };
   const read = () => run(root, [...DIFF, "-U0", e.commit, ...isSafeRef(head) ? [head] : [], "--", literal2(e.file)]).catch(() => void 0);
   const key = head && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(head) ? `${e.commit}\0${head}\0${e.file}` : void 0;
   const out = await (key === void 0 ? read() : diffs.get(key) ?? diffs.set(key, read()).get(key));
@@ -6925,7 +6925,7 @@ async function linesOf(top, repo, files, path, side) {
     const at2 = side === "base" ? f?.previousPath ?? path : path;
     const text2 = await gitShow(top, ref, at2).catch(() => void 0);
     if (text2 !== void 0) return whole(text2, `${at2} at ${side === "head" ? repo.head : `${repo.base}...${repo.head}`}`);
-    if (side === "head" && isRepoPath2(path)) {
+    if (side === "head" && isRepoPath(path)) {
       const wt = await readFile3(join4(top, path), "utf8").catch(() => void 0);
       if (wt !== void 0) return whole(wt, `${path} (working tree)`);
     }
@@ -6997,7 +6997,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const textsOf = (path) => texts.get(path) ?? texts.set(path, Promise.all([readFile3(join4(top, path), "utf8"), ...refs.map((ref) => gitShow(top, ref, path))].map((p) => p.catch(() => ""))).then((l) => l.filter(Boolean))).get(path);
   const fromTop = async (path, quotes) => {
     const at2 = await named(path);
-    if (at2 !== path || !prefix || path.startsWith(prefix) || !isRepoPath2(path)) return at2;
+    if (at2 !== path || !prefix || path.startsWith(prefix) || !isRepoPath(path)) return at2;
     const holds = async (p) => (await textsOf(p)).some((text2) => quotes.some((q) => findQuote(linesIn(text2, p), q.line, q.quote) !== void 0));
     return !await holds(path) && await holds(prefix + path) ? prefix + path : at2;
   };
@@ -7022,7 +7022,7 @@ ${shaped.errors.join("\n")}`);
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
   const pathOf = async (p, quotes = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes));
   const basisPath = async (path, quotes = []) => {
-    if (!isRepoPath2(path) || path.includes("://")) return;
+    if (!isRepoPath(path) || path.includes("://")) return;
     const at2 = await pathOf(path, quotes);
     if (shown.has(at2) || await stat3(join4(top, at2)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at2)) return at2;
   };
@@ -7485,7 +7485,7 @@ async function reviewAttachFix(args, ctx) {
       fail("fixes[].hunks: expected [{ header, lines: [{ type, oldNo?, newNo?, text }] }]");
     const path = await toTop(f.file);
     const where = fx.path;
-    if (where !== void 0 && (typeof where !== "string" || hunks === void 0 || !isRepoPath2(where))) fail("fixes[].path: with hunks only, the file they are in (the finding's file moved), from the repository's top");
+    if (where !== void 0 && (typeof where !== "string" || hunks === void 0 || !isRepoPath(where))) fail("fixes[].path: with hunks only, the file they are in (the finding's file moved), from the repository's top");
     let moved = where;
     let gone = false;
     if (commit === void 0 && hunks !== void 0) {
