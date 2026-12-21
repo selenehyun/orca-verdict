@@ -977,8 +977,13 @@ if (process.argv[5] === 'readme') {
     await sleep(200)
   }
   const visible = action === 'walk'
-    ? await ev(`${secondStep} && !!document.querySelector('.walk-note')?.checkVisibility() &&
-        !!document.querySelector('.ac')?.checkVisibility({ opacityProperty: true, visibilityProperty: true })`)
+    ? await ev(`${secondStep} && (() => {
+        const note = document.querySelector('.walk-note')
+        const { left, width, top, bottom } = note.getBoundingClientRect()
+        const x = left + width / 2
+        return [top + 4, bottom - 4].every(y => note.contains(document.elementFromPoint(x, y))) &&
+          !!document.querySelector('.ac')?.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      })()`)
     : await ev(`!!document.querySelector(${JSON.stringify(ready)})`)
   const bad = logs.find((l) => l.startsWith('EXC')) ?? (same < 4 ? 'the screen never held still' : !visible && 'the expected review scene is missing')
   if (bad) (console.error(bad), process.exit(1))
