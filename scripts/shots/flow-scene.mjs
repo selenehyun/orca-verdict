@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab }) {
+export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab }) {
   const strip = join(root, '.shots', 'flow')
   mkdirSync(strip, { recursive: true })
   const rows = [], frames = []
@@ -69,7 +69,7 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
   }
   async function open(panel) {
     await flow.open()
-    await cdp('Page.navigate', { url: `${site}/index.html?flow=${panel}&gh=checkout&locale=en&level=normal&director=off` })
+    await cdp('Page.navigate', { url: `${site}/index.html?flow=${panel}&gh=checkout&locale=en&level=normal&director=off#${flowPath}` })
     await until(() => ev('window.__review?.()?.id'), 'seeded review is missing')
     await showFindings()
   }
@@ -144,7 +144,15 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
   }
   async function persist() { assert.equal(await save(), true, 'host save failed'); await sameDecisions() }
 
-  await step('Open latest', async () => { await open('initial'); await sameDecisions() })
+  await step('Open latest', async () => {
+    const origin = new URL(site).origin
+    const unauthorized = await fetch(origin + '/flow', {
+      method: 'POST', headers: { Origin: origin }, body: JSON.stringify({ panel: 'initial', name: 'host.read' })
+    })
+    assert.equal(unauthorized.status, 403, 'flow RPC accepted a request without its token')
+    await open('initial')
+    await sameDecisions()
+  })
   await step('Plain question over 4096 context', async () => {
     assert.ok(await ev('window.__review().findings[0].message.length > 4096'))
     return ask('plain', 'Why does VIP need a clamp?')
@@ -212,7 +220,7 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
   })
   await step('Open self-review and PR tabs', async () => {
     flow.seedTabs()
-    const url = (panel) => `${site}/index.html?flow=${panel}&gh=${panel === 'pr' ? 'remote' : 'checkout'}&locale=en&level=normal&director=off`
+    const url = (panel) => `${site}/index.html?flow=${panel}&gh=${panel === 'pr' ? 'remote' : 'checkout'}&locale=en&level=normal&director=off#${flowPath}`
     await cdp('Page.navigate', { url: url('self') })
     await until(() => ev("window.__review?.()?.id === 'flow-self'"), 'self-review did not open')
     await tab('pr')
@@ -236,7 +244,7 @@ export async function scene({ flow, flowStart, root, site, ev, cdp, click, key, 
     await typeIn('.gh-compose textarea', 'Check the VIP discount in this draft.', true)
     await keyboardFocus('.gh-compose textarea')
     await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
-    await until(() => ev("window.__gh.threads().some(t => t.path === 'src/cart.ts' && t.line === 10 && t.comments.some(c => c.state === 'PENDING' && c.body === 'Check the VIP discount in this draft.'))"), 'the PR stub did not receive a draft for src/cart.ts:10')
+    await until(() => ev("window.__gh.threads().some(t => t.path === 'src/cart.ts' && t.line === 10 && t.diffSide === 'RIGHT' && t.comments.some(c => c.state === 'PENDING' && c.body === 'Check the VIP discount in this draft.'))"), 'the PR stub did not receive a RIGHT-side draft for src/cart.ts:10')
     assert.equal(flow.read('pr').findings[0].thread.length, 0, 'the PR line draft modified the Verdict thread')
   })
   await step('Ask in PR tab', async () => {

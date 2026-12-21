@@ -5,7 +5,7 @@ const q = new URLSearchParams(location.search)
 const file = q.get('file') ?? `sample${REVIEW_EXT}`
 const panel = q.get('flow')
 const rpc = async (name, input) => {
-  const result = await (await fetch('/flow', { method: 'POST', body: JSON.stringify({ panel, name, input }) })).json()
+  const result = await (await fetch(location.hash.slice(1), { method: 'POST', body: JSON.stringify({ panel, name, input }) })).json()
   if (result.error) throw new Error(result.error)
   return result.ok
 }

@@ -1,6 +1,6 @@
 // The flow's Orca boundary. Browser GitHub requests stay in gh-stub.js.
 import assert from 'node:assert/strict'
-import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -49,8 +49,6 @@ export async function flowHost(root, temp, out) {
   const agentEnv = { ...process.env, CODEX_HOME: process.env.VERDICT_FLOW_CODEX_HOME }
   delete process.env.VERDICT_FLOW_CODEX_HOME
   for (const key of ['VERDICT_FLOW_CODEX_HOME', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED']) delete agentEnv[key]
-  const cli = spawnSync('codex', ['--version'], { stdio: 'ignore', timeout: 5000 })
-  if (cli.error?.code === 'ENOENT') unavailable = 'codex CLI is missing'
   const decide = () => JSON.parse(text()).findings.map((f) => f.decision?.state ?? null)
   const steps = [['src/cart.ts', 10], ['src/cart.ts', 11], ['src/checkout.ts', 5]].map(([path, line]) => ({ path, line, ref: 'head', snippet: readFileSync(join(sandbox, path), 'utf8').split('\n')[line - 1] }))
   async function agentTurn(prompt) {
@@ -76,7 +74,8 @@ export async function flowHost(root, temp, out) {
     agent.state = 'working'
     try {
       const child = run('codex', args, { cwd: sandbox, env: agentEnv, timeout: 90_000, maxBuffer: 2 ** 20 })
-      child.child.stdin.end(prompt + '\n\n' + instructions)
+      child.child.stdin?.on('error', () => {}) // A CLI that exits before reading stdin is reported by execFile.
+      child.child.stdin?.end(prompt + '\n\n' + instructions)
       const { stdout } = await child
       const events = stdout.trim().split('\n').map((line) => JSON.parse(line))
       usage.push(...events.filter((e) => e.type === 'turn.completed').map((e) => e.usage))
@@ -85,12 +84,20 @@ export async function flowHost(root, temp, out) {
       const rejected = events.filter((e) => e.type === 'item.completed' && e.item.type === 'mcp_tool_call' && e.item.status === 'failed').map((e) => e.item.tool)
       return { tools, answer, rejected }
     } catch (e) {
-      // Never print child output: provider or config errors can echo authentication details.
-      const output = (e.stderr ?? '') + (e.stdout ?? '')
-      if (/failed to connect|error sending request|network (error|unreachable)|failed to resolve|dns error/i.test(output)) return { unavailable: (unavailable = 'Codex model network is unavailable') }
-      if (/401 Unauthorized|not logged in|missing.*api key|run codex login/i.test(output)) return { unavailable: (unavailable = 'Codex authentication is unavailable') }
-      const known = output.match(/(?:unexpected argument|unrecognized config|invalid configuration|MCP startup failed|failed to initialize MCP|unsupported model|is not supported|Operation not permitted|sandbox-exec|failed to connect to MCP|transport closed|timeout|error loading config|invalid type|could not|not found|forbidden|unauthorized|requires trust|stream disconnected|rate limit|failed to start|permission denied|error parsing|blocked|no such file)/gi)?.join(', ')
-      return { error: known ?? (e.killed ? 'Codex exceeded 90 s' : 'Codex failed (exit ' + (e.code ?? 'unknown') + ')') }
+      const output = (e.stderr ?? '') + '\n' + (e.stdout ?? '')
+      const stderr = (e.stderr ?? '').split(/\r?\n/).filter(Boolean).map((line) =>
+        /authorization|bearer|(?:access|refresh|id)[_-]?token|api[_ -]?key|secret|password|credential|cookie|auth\.json/i.test(line)
+          ? '[redacted diagnostic line]'
+          : line.replace(/https?:\/\/\S+/gi, '[redacted URL]').replace(/[A-Za-z0-9_+=.-]{24,}/g, '[redacted value]').replace(/[\x00-\x1f\x7f]/g, ' ')
+      ).join(' / ').slice(0, 1200)
+      const detail = `Codex exit ${e.code ?? e.signal ?? 'unknown'}; stderr: ${stderr || '(empty)'}`
+      const reason = /^(ENOENT|EACCES|ENOEXEC|EPERM)$/.test(e.code) ? 'Codex CLI could not start'
+        : /401|not logged in|sign.?in required|missing.*api key|run codex login|failed to (?:load|refresh).*auth/i.test(output) ? 'Codex authentication is unavailable'
+        : /error finding codex home|could not (?:find|create|resolve).*codex.home|error loading config|unexpected argument|unrecognized subcommand|sandbox-exec|not allowed to execute/i.test(output) ? 'Codex CLI could not start'
+        : /failed to connect|error sending request|network (?:error|unreachable)|failed to resolve|dns error|stream disconnected|connection refused/i.test(output) && !/failed to connect to MCP/i.test(output) ? 'Codex model network is unavailable'
+        : undefined
+      if (reason) return { unavailable: (unavailable = reason + ' (' + detail + ')') }
+      return { error: detail }
     } finally {
       agent.state = 'idle'
       for (const fn of listeners) fn(agent)

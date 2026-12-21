@@ -5,6 +5,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // Serves the page's files from the repo on a free loopback port and lets Chrome pick its own debugging port, so worktrees run side by
 // side. Shots go to .shots/ at the repo root (gitignored).
 import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -83,6 +84,7 @@ let selectionEvents
 // (.git, .env, src) stays unserved, and the Host check refuses DNS-rebound pages that resolve to 127.0.0.1.
 const SERVED = [...['scripts/shots', 'vendor', 'examples'].map((d) => join(root, d) + sep), OUT + sep]
 const flowStart = performance.now()
+const flowPath = '/flow/' + randomUUID()
 let flow
 if (process.argv[5] === 'flow') {
   try {
@@ -95,8 +97,8 @@ if (process.argv[5] === 'flow') {
 const server = createServer(async (req, res) => {
   const self = `127.0.0.1:${server.address().port}`
   if (req.headers.host !== self) return res.writeHead(403).end()
-  if (flow && req.method === 'POST' && req.url === '/flow') {
-    if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
+  if (flow && req.method === 'POST' && (req.url === '/flow' || req.url.startsWith('/flow/'))) {
+    if (req.url !== flowPath || req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
     let body = ''
     for await (const chunk of req) body += chunk
     const result = await Promise.resolve().then(() => flow.rpc(JSON.parse(body))).then((ok) => ({ ok }), (e) => ({ error: e.message }))
@@ -243,7 +245,7 @@ if (flow) {
     await cdp('Target.activateTarget', { targetId: which === 'pr' ? second.targetId : primary })
     sessionId = which === 'pr' ? second.sessionId : undefined
   }
-  const status = await scene({ flow, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
+  const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
 await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })

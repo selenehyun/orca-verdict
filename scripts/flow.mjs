@@ -1,8 +1,8 @@
 // Real-use regression of a recorded verdict-sandbox checkout. The agent spends tokens.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir, homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { tmpdir, userInfo } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { REVIEW_EXT } from '../src/build.mjs'
@@ -46,7 +46,7 @@ try {
   execFileSync('npx', ['-y', 'esbuild@0.28.2', 'src/worker.ts', '--bundle', '--platform=node', '--format=esm', '--log-level=error', '--outfile=' + join(out, 'worker.mjs')], { cwd: root, stdio: 'inherit' })
   const home = join(temp, 'home')
   mkdirSync(home)
-  const auth = env.CODEX_HOME ?? join(homedir(), '.codex')
+  const auth = env.CODEX_HOME ? resolve(env.CODEX_HOME) : join(userInfo().homedir, '.codex')
   delete env.CODEX_HOME
   delete env.ORCA_PLUGIN_TEST_ROOT
   delete env.VERDICT_SKIP_MCP_POINTER
