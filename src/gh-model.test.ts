@@ -249,6 +249,11 @@ test('GitHub suggestions use code context and exclude private review references'
   }
   assert.equal(findingDraft({ ...f, commentDraft: '空です。失敗します。停止します。確認します。' }), expected)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '일시 오류 (e.g. 503)가 계속되면 재시도가 끝나지 않습니다.', consequence: undefined }), '일시 오류 (e.g. 503)가 계속되면 재시도가 끝나지 않습니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: 'n12(같은 원인)와 함께 수정해 주세요.' }, [f.id, 'n12']), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: 'Codex와 Claude Code가 확인했습니다.' }), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '[재현 로그](https://review.internal/run?runId=private)에서 재현됩니다.', consequence: undefined }), '재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: 'signal?.addEventListener("abort", listener);' }), withoutFix)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '-1이면 마지막 배열 요소를 반환합니다.', consequence: undefined, suggestion: '-1이면 기본값을 반환하면 어떨까요?' }), '-1이면 마지막 배열 요소를 반환합니다. -1이면 기본값을 반환하면 어떨까요?')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {

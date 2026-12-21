@@ -436,15 +436,17 @@ function commentSentences(text: string): string[] {
   }
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
-const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|codex|claude\s+code|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
 const privateCommentSource = /\bverdict\b|\.orca\/reviews\/|\.(?:dev)?orcareview\b|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(/i
+const patchLine = /^[ \t]*[+-](?!\d)[ \t]*\S/m
+const rawCodeSuggestion = /^(?:[\w$]+(?:(?:\.|\?\.)[\w$]+)*\s*\(|(?:const|let|var)\s+[\w$]+\s*=)/
 const commentLimit = 320
 const commentQuestion = '이 경우도 처리할 수 있을까요?'
 
 /** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
 export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id]): string {
   const publicText = (text: string) => {
-    if (/^\s*[+-]\s*\S|^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateCommentSource.test(text)) return false
+    if (patchLine.test(text) || /^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateCommentSource.test(text)) return false
     // Code identifiers can contain words such as agent or decision.
     const prose = text
       .replace(inlineCommentCode, (code) => {
@@ -452,13 +454,14 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id])
         const source = /^[\w$.]+$/.test(identifier) || /[(){}[\]=<>+*?&|]/.test(identifier)
         return source && !(identifier.match(/[\w-]+/g) ?? []).some((word) => findingIds.includes(word)) ? ' '.repeat(code.length) : code
       })
-      .replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at, source) => source[at - 1] === '/' ? token : ' ')
+      .replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at, source) => source[at - 1] === '/' || findingIds.includes(token) ? token : ' ')
     return !privateCommentContext.test(prose) && !(prose.match(/[\w-]+/g) ?? []).some((word) => findingIds.includes(word))
   }
   const draft = f.commentDraft
   if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
   const firstPublicSentence = (field?: string) => {
-    const sentence = field && !/^\s*[+-]\s*\S/m.test(field) && commentSentences(field.replace(commentCodeBlock, '')).find(publicText)
+    const text = field?.replace(commentCodeBlock, '').split('\n').filter((line) => !patchLine.test(line)).join('\n')
+    const sentence = text && !privateCommentSource.test(text) && commentSentences(text).find(publicText)
     return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
   }
   const result: string[] = []
@@ -466,7 +469,7 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id])
   for (const sentence of new Set([firstPublicSentence(f.message), firstPublicSentence(f.consequence)])) {
     if (sentence && fits(sentence)) result.push(sentence)
   }
-  const suggestion = firstPublicSentence(f.suggestion)
+  const suggestion = f.suggestion && !rawCodeSuggestion.test(f.suggestion.trim()) && firstPublicSentence(f.suggestion)
   const next = suggestion && fits(suggestion) ? suggestion : commentQuestion
   if (fits(next) && !result.includes(next)) result.push(next)
   return result.join(' ') || commentQuestion
