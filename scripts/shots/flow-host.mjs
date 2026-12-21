@@ -15,10 +15,14 @@ const diagnostic = (text) => /authorization|bearer|(?:access|refresh|id)[_-]?tok
       /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(word) ? word : '[redacted value]'
     ).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 900)
 
-function reportRejected(events, label) {
+function reportRejected(events, label, files) {
+  const trim = (value) => {
+    for (const [panel, file] of files) value = value.replaceAll(file, `<${panel} review>`)
+    return diagnostic(value)
+  }
   return events.filter(verdictCall).map((e) => e.item).filter(rejectedCall).map((item) => {
     const text = item.result?.content?.filter((part) => part.type === 'text').map((part) => part.text).join(' / ') || item.error?.message
-    const detail = `${item.tool} — args: ${diagnostic(JSON.stringify(item.arguments) ?? '(unavailable)')}; error: ${diagnostic(text || '(unavailable)')}`
+    const detail = `${item.tool} — args: ${trim(JSON.stringify(item.arguments) ?? '(unavailable)')}; error: ${trim(text || '(unavailable)')}`
     console.log(`MCP CALL FAILED [${label}] ${detail}`)
     return detail
   })
@@ -71,17 +75,10 @@ export async function flowHost(root, temp, out) {
   async function agentTurn(prompt) {
     assert.ok(prompt.includes(receiving), 'agent prompt did not name its own tab file: ' + receiving)
     if (unavailable) return { unavailable }
-    const requestId = phase === 'trace' ? prompt.match(/"requestId":"([\w-]+)"/)?.[1] : undefined
-    if (phase === 'trace') {
-      assert.ok(requestId, 'trace prompt did not name a request')
-      // The worker gives attached questions the same reply instruction, including walkthrough requests.
-      prompt = prompt.replace('Record your answer in Verdict with review_answer using the same arguments plus text.',
-        'Record your walkthrough with review_add_explain_steps using the same path and findingId.')
-    }
     const instructions = phase === 'handoff'
       ? 'Call review_get_decisions with the path above and confirm in one short sentence. Do not apply findings or edit files.'
       : phase === 'trace'
-        ? 'Read the request with review_get_explain_requests, then call review_add_explain_steps with answers: ' + JSON.stringify([requestId]) + '. Copy that ID exactly. Supply one trace step with these hops in order: ' + JSON.stringify(steps) + '. Add one short note to each hop. Start the first note with FLOW-TRACE. Do not run shell commands.'
+        ? 'For the walkthrough above, supply one trace step with these hops in order: ' + JSON.stringify(steps) + '. Add one short note to each hop. Start the first note with FLOW-TRACE. Do not run shell commands.'
         : 'Use review_get_explain_requests as asked, then review_answer with one short sentence starting with FLOW-ANSWER. Do not run shell commands.'
     const config = {
       model_reasoning_effort: 'low', approval_policy: 'never', web_search: 'disabled', 'features.plugins': false, 'features.apps': false, 'features.hooks': false,
@@ -95,7 +92,8 @@ export async function flowHost(root, temp, out) {
       [`mcp_servers.${MCP_NAME}.enabled_tools`]: ['review_guide', 'review_get_decisions', 'review_get_explain_requests', 'review_answer', 'review_add_explain_steps']
     }
     const args = ['exec', '--ignore-user-config', '--ignore-rules', '--ephemeral', '--no-subagents', '--sandbox', 'read-only', '--json', '-m', 'gpt-6-luna', ...Object.entries(config).flatMap(([k, v]) => ['-c', k + '=' + (typeof v === 'object' && !Array.isArray(v) ? '{' + Object.entries(v).map(([a, b]) => a + '=' + JSON.stringify(b)).join(',') + '}' : JSON.stringify(v))]), '-']
-    const label = `${phase}/${[...files].find(([, path]) => path === receiving)?.[0] ?? 'unknown'}`
+    const panel = phase === 'handoff' ? 'reopened' : [...files].find(([, path]) => path === receiving)?.[0] ?? 'unknown'
+    const label = `${phase}/${panel}`
     agent.state = 'working'
     try {
       const child = run('codex', args, { cwd: sandbox, env: agentEnv, timeout: 90_000, maxBuffer: 2 ** 20 })
@@ -104,7 +102,7 @@ export async function flowHost(root, temp, out) {
       const { stdout } = await child
       const events = stdout.trim().split('\n').map((line) => JSON.parse(line))
       usage.push(...events.filter((e) => e.type === 'turn.completed').map((e) => e.usage))
-      const rejected = reportRejected(events, label)
+      const rejected = reportRejected(events, label, files)
       const calls = events.filter(verdictCall).map((e) => e.item).filter((item) => item.status === 'completed' && !rejectedCall(item))
       const result = calls.findLast((call) => call.tool === 'review_get_decisions')?.result
       const decisions = result?.structured_content ?? result?.structuredContent
@@ -114,7 +112,7 @@ export async function flowHost(root, temp, out) {
       // A failed CLI can still have delivered complete tool events before exiting.
       reportRejected((e.stdout ?? '').split('\n').flatMap((line) => {
         try { return [JSON.parse(line)] } catch { return [] }
-      }), label)
+      }), label, files)
       const output = (e.stderr ?? '') + '\n' + (e.stdout ?? '')
       const stderr = (e.stderr ?? '').split(/\r?\n/).filter(Boolean).map((line) =>
         /authorization|bearer|(?:access|refresh|id)[_-]?token|api[_ -]?key|secret|password|credential|cookie|auth\.json/i.test(line)
