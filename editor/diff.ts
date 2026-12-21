@@ -230,7 +230,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     s.sides = buildSides(file)
     // Models start with their text, so the first diff Monaco computes is the real one.
     s.models = { original: monaco.editor.createModel(s.sides.original, undefined, uri('original')), modified: monaco.editor.createModel(s.sides.modified, undefined, uri('modified')) }
-    s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(), renderSideBySide: split, theme: 'orca' })
+    s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(), renderSideBySide: split, useInlineViewWhenSpaceIsLimited: false, theme: 'orca' })
     counts.editors++
     s.editor.setModel(s.models)
     s.host.append(s.layer)

@@ -553,10 +553,24 @@ if (process.argv[5] === 'finish-dialog') {
   assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
 }
-if (process.argv[5] === 'finding-range') {
+const threadWidth = process.argv[5] === 'finding-thread-width'
+if (process.argv[5] === 'finding-range' || threadWidth) {
   const assert = (await import('node:assert/strict')).default
+  const at = '2026-12-18T12:00:00Z'
+  const longPath = 'src/delivery/' + 'ContractDocumentVerification'.repeat(8) + '/service.ts:101'
+  const inlineCode = '`' + 'dispatchAccountDocumentCommitted'.repeat(6) + '(event)`'
+  const conversation = {
+    explain: {
+      steps: [{ id: 'send', kind: 'code', path: 'src/service.ts', ref: 'head', line: 101, note: 'The first dispatch runs here.' }],
+      requests: [{ id: 'why', kind: 'question', agent: true, at, answeredAt: at, stepIds: ['send'], text: 'Where is this dispatched?' }]
+    },
+    thread: [
+      { id: 'answer', requestId: 'why', from: 'agent', at,
+        text: 'The handler can dispatch the same event again. The retry starts from ' + longPath + '. It invokes ' + inlineCode + ' before recording completion.' },
+      { id: 'where', from: 'human', handoff: false, at: '2026-12-18T12:01:00Z', text: 'Does this call site also run from ' + longPath + '?' }
+    ]
+  }
   await ev(`(() => {
-    const review = JSON.parse(window.__text)
     const path = 'src/service.ts'
     const lines = [
       { type: 'ctx', oldNo: 100, newNo: 100, text: 'export function send() {' },
@@ -571,12 +585,35 @@ if (process.argv[5] === 'finding-range') {
       id: 'finding-range', title: 'Delivery review',
       files: [{ path, hunks: [{ header: '@@ -100,14 +100,14 @@', lines }] }],
       findings: [{ id: 'delivery', file: path, line: 101, endLine: 103, severity: 'blocking',
-        title: 'Delivery can run three times', message: 'The dispatch calls can send duplicate deliveries.' }]
+        title: 'Delivery can run three times', message: 'The dispatch calls can send duplicate deliveries.', ...${JSON.stringify(threadWidth ? conversation : {})} }]
     }))
   })()`)
   for (let i = 0; i < 80 && !await ev("!!document.querySelector('[data-anchor=\"row.delivery\"]')"); i++) await sleep(50)
   await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
   await sleep(500)
+  if (threadWidth) {
+    const widths = await ev(`(() => {
+      const card = document.querySelector('#card-delivery')
+      const question = card.querySelector('[data-question="why"]')
+      if (!question?.querySelector('button') || !question.textContent.includes(${JSON.stringify(inlineCode)}) ||
+        !card.textContent.includes(${JSON.stringify(longPath)})) return null
+      const body = card.querySelector('.card-body')
+      body.scrollTop = body.scrollHeight
+      return [card, ...[...card.querySelectorAll('*')].filter(el => el.clientWidth &&
+        /auto|scroll/.test(getComputedStyle(el).overflowX))].map(el => ({
+        className: el.className, clientWidth: el.clientWidth, scrollWidth: el.scrollWidth
+      }))
+    })()`)
+    assert.ok(widths?.some(row => row.className === 'card-body'), logs.join('\n'))
+    assert.deepEqual(widths.filter(row => row.scrollWidth > row.clientWidth), [])
+    assert.equal(await ev("!!document.querySelector('.monaco-diff-editor.side-by-side')"), mode === 'split')
+    if (process.env.SHOT) {
+      const { writeFileSync } = await import('node:fs')
+      writeFileSync(process.env.SHOT, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    }
+    console.log(JSON.stringify(widths))
+    process.exit(0)
+  }
   const result = await ev(`(() => {
     const card = document.querySelector('#card-delivery')
     const editor = document.querySelector('.editor.modified')
