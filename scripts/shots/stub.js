@@ -3,7 +3,13 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // browser tab, away from the owner's Orca window. The director is stubbed (see ?director=).
 const q = new URLSearchParams(location.search)
 const file = q.get('file') ?? `sample${REVIEW_EXT}`
-let text = (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
+const panel = q.get('flow')
+const rpc = async (name, input) => {
+  const result = await (await fetch(location.hash.slice(1), { method: 'POST', body: JSON.stringify({ panel, name, input }) })).json()
+  if (result.error) throw new Error(result.error)
+  return result.ok
+}
+let text = panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
 // without hunks; =fail: that read fails the first time.
 // =norepo: no repo either, so nothing can read them.
@@ -111,10 +117,14 @@ if (q.get('selection')) {
 }
 window.__handlers = handlers
 if (q.get('gh')) {
+  if (panel) {
+    const { headSha, mergeBase } = JSON.parse(text).repo
+    window.__flowRefs = { headSha, baseSha: mergeBase, mergeBase }
+  }
   const { head } = await import('./gh-stub.js?' + Date.now())
   // A checkout review whose diff is the PR's: pinned to its head.
   const r = JSON.parse(text)
-  if (q.get('gh') === 'checkout' && r.repo) text = JSON.stringify({ ...r, repo: { headSha: head, ...r.repo } })
+  if (!panel && q.get('gh') === 'checkout' && r.repo) text = JSON.stringify({ ...r, repo: { headSha: head, ...r.repo } })
 }
 // ?live=<port>: gh.* go to scripts/shots/live.ts, the worker's real requests against GitHub (a sandbox PR).
 if (q.get('live'))
@@ -124,6 +134,12 @@ if (q.get('live'))
       if (r.error) throw new Error(r.error)
       return r.ok
     }
+if (panel) {
+  for (const name of ['review.status', 'review.bind', 'review.reload', 'review.diskText', 'review.handoff', 'review.refreshDiff', 'file.read', 'agent.attach', 'agent.ask', 'agent.cancel', 'upload.part', 'answer.part'])
+    handlers[name] = (input) => rpc(name, input)
+  // Background skills and standalone explainers are outside the attached-agent flow.
+  handlers['skills.list'] = handlers['skills.scan'] = async () => ({ list: [] })
+}
 globalThis.orca = {
   locale: q.get('locale') ?? 'ko',
   on: () => disposable,
@@ -137,7 +153,49 @@ globalThis.orca = {
       cb({ content: { kind: 'text', text } })
       return disposable
     },
-    async session({ decode, encode }) {
+    async session({ decode, encode, merge }) {
+      if (panel) {
+        let disk = text
+        let base = decode({ kind: 'text', text: disk }), value = base
+        const listeners = new Set()
+        const replace = (outside) => {
+          const next = decode({ kind: 'text', text: outside })
+          value = value === base ? next : merge(base, next, value)
+          disk = window.__text = outside
+          base = next
+          listeners.forEach((fn) => fn(value))
+        }
+        let queue = Promise.resolve()
+        const serial = (fn) => {
+          const job = queue.then(fn)
+          queue = job.catch(() => {})
+          return job
+        }
+        window.__save = () => serial(async () => {
+          for (let i = 0; value !== base && i < 5; i++) {
+            const mine = value
+            const content = encode(mine)
+            decode(content) // Orca acknowledges the bytes it queued for autosave.
+            const result = await rpc('host.write', { base: disk, text: content.text })
+            if (result.disk !== undefined) replace(result.disk)
+            else {
+              base = mine
+              disk = window.__text = content.text
+            }
+          }
+          if (value !== base) throw new Error('headless save: disk did not settle')
+        })
+        window.__review = () => value.review
+        window.__text = disk
+        // A single host poll delivers worker posts and session replacements in order.
+        const poll = () => serial(async () => {
+          const update = await rpc('host.events')
+          for (const { name, input } of update.posts) window.__pon?.[name]?.forEach((fn) => fn(input))
+          if (update.text !== disk) replace(update.text)
+        }).then(() => { timer = setTimeout(poll, 100) }, (e) => { throw e })
+        let timer = setTimeout(poll, 100)
+        return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: window.__save, onReplace: (cb) => (listeners.add(cb), { dispose: () => listeners.delete(cb) }), dispose() { clearTimeout(timer); listeners.clear() } }
+      }
       let value = decode({ kind: 'text', text })
       // window.__replace(text): an outside write (what the MCP tools do to the file), as Orca sends it.
       window.__text = text

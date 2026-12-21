@@ -4,7 +4,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // ?gh=remote (PR-URL review) | ?gh=checkout ; ?moved=1 makes the PR head move past the review's snapshot.
 const q = new URLSearchParams(location.search)
 const rec = await (await fetch('./' + (q.get('rec') ?? 'sandbox-pr1.rec.json'))).json()
-const pr = { ...rec.pr }
+const pr = { ...rec.pr, ...window.__flowRefs }
 export const head = rec.pr.headSha
 if (q.get('moved')) pr.headSha = 'c0ffee' + pr.headSha.slice(6)
 let threads = structuredClone(rec.threads)

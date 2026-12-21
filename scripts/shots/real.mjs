@@ -5,6 +5,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // Serves the page's files from the repo on a free loopback port and lets Chrome pick its own debugging port, so worktrees run side by
 // side. Shots go to .shots/ at the repo root (gitignored).
 import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -82,9 +83,27 @@ let selectionEvents
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
 // (.git, .env, src) stays unserved, and the Host check refuses DNS-rebound pages that resolve to 127.0.0.1.
 const SERVED = [...['scripts/shots', 'vendor', 'examples'].map((d) => join(root, d) + sep), OUT + sep]
+const flowStart = performance.now()
+const flowPath = '/flow/' + randomUUID()
+let flow
+if (process.argv[5] === 'flow') {
+  try {
+    flow = await (await import('./flow-host.mjs')).flowHost(root, process.env.VERDICT_FLOW, OUT)
+  } catch (e) {
+    console.error('Step | Result | Log\nSetup | FAIL | ' + e.message.replaceAll('\n', ' '))
+    process.exit(1)
+  }
+}
 const server = createServer(async (req, res) => {
   const self = `127.0.0.1:${server.address().port}`
   if (req.headers.host !== self) return res.writeHead(403).end()
+  if (flow && req.method === 'POST' && (req.url === '/flow' || req.url.startsWith('/flow/'))) {
+    if (req.url !== flowPath || req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const result = await Promise.resolve().then(() => flow.rpc(JSON.parse(body))).then((ok) => ({ ok }), (e) => ({ error: e.message }))
+    return res.end(JSON.stringify(result))
+  }
   // Model calls: only the shot page itself, not another page in the person's browser posting no-cors.
   if (real && req.method === 'POST' && req.url.startsWith('/director/')) {
     if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
@@ -162,6 +181,7 @@ for (let i = 0; i < 50 && !ws; i++) {
 }
 if (!ws) (console.error('Chrome did not open a DevTools page in 10 s; set CHROME to its binary'), process.exit(1))
 let id = 0
+let sessionId
 const waits = new Map()
 const logs = []
 ws.onmessage = (m) => {
@@ -175,7 +195,7 @@ const cdp = (method, params = {}) => new Promise((r) => {
   const i = ++id
   const t = setTimeout(() => (console.error(`CDP ${method} got no answer in 60 s`), process.exit(1)), 60_000)
   waits.set(i, (d) => (clearTimeout(t), waits.delete(i), r(d.result)))
-  ws.send(JSON.stringify({ id: i, method, params }))
+  ws.send(JSON.stringify({ id: i, method, params, sessionId }))
 })
 const ev = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.value
 const mouse = (type, x, y, clickCount = 1, buttons = 1) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount })
@@ -203,6 +223,30 @@ if (process.argv[5] === 'readme') {
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{ const D = Date, at = D.parse('2026-12-18T09:00:00Z'); globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now()) } }; D.now = Date.now = () => at + Math.floor(performance.now())
     addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important }' }))) }` })
+}
+if (flow) {
+  const motion = { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }
+  await cdp('Emulation.setEmulatedMedia', motion)
+  const { scene } = await import('./flow-scene.mjs')
+  const primary = (await cdp('Target.getTargetInfo')).targetInfo.targetId
+  let second
+  async function tab(which) {
+    sessionId = undefined
+    if (which === 'pr' && !second) {
+      const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' })
+      second = { targetId, ...(await cdp('Target.attachToTarget', { targetId, flatten: true })) }
+      sessionId = second.sessionId
+      await cdp('Runtime.enable')
+      await cdp('Page.enable')
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
+      await cdp('Emulation.setEmulatedMedia', motion)
+      sessionId = undefined
+    }
+    await cdp('Target.activateTarget', { targetId: which === 'pr' ? second.targetId : primary })
+    sessionId = which === 'pr' ? second.sessionId : undefined
+  }
+  const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
+  process.exit(status)
 }
 await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
