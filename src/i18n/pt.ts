@@ -336,7 +336,7 @@ export const pt: Catalog = {
   'hint.bar.send': '⌘↵ · Concluir revisão',
   'hint.header.level': 'L · Nível do guia do cursor',
   'hint.header.help': 'H · Guia',
-  'cue.help': 'O guia está aqui · H',
+  'cue.levelGuide': 'O cursor guia com frequência. Demais? Guia do cursor (L): Mínimo ou Desligado.',
   'cue.evidence': 'evidência',
   'cue.unsure': 'Na dúvida? Pressione C para comentar e perguntar',
   'cue.lines': 'As linhas de evidência estão aqui. A se estiver certo, D se não',

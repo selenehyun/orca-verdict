@@ -11,7 +11,7 @@ import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep } from '../../src
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
 import { codeLines, prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
-import { asLevel, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
+import { asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { findingState, progress } from '../../src/decisions'
 import { claimOf, type Stop } from '../../src/explain'
 import { looseHunks } from '../../src/decisions'
@@ -96,7 +96,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   const anchors = new Anchors(host)
   const renderer = new CursorRenderer()
-  let level: Level = 'quiet'
+  let level = DEFAULT_LEVEL
   let savedLevel: Level = level
   const engine = new CueEngine(() => performance.now(), level, (c, why) => {
     if (why !== 'stale' && why !== 'replaced') console.debug(`cursor: ${c.source} cue ${c.id} dropped (${why})`)
@@ -105,7 +105,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
   let tutorial: string | null | undefined // undefined until loaded
   /** The running guide's step count and last cue (the script depends on the review). */
-  let tut = { total: 0, last: '' }
+  let tut = { total: 0, last: '', manual: false }
   let tagSeen = TAG_TIMES
   let director: DirectorStatus | null = null
   /** The warm-up's summaries, by the hunk each was written about (hunkKey). */
@@ -1145,7 +1145,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       ...(f ? { finding: { file: f.file, line: f.line, endLine: f.endLine } } : {}),
       ...(r.github ? { pr: plus ? { line: plus } : {} } : {})
     })
-    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id }
+    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id, manual }
     engine.cancel('tutorial')
     engine.offer(cues, 'tutorial')
     draw()
@@ -1180,6 +1180,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   function setLevel(next: Level, save = true) {
     level = next
     if (next === 'off') {
+      if (!tut.manual) engine.cancel('tutorial')
       clearSelection()
       start?.suppress()
     }
@@ -1371,15 +1372,14 @@ export function mountCursor(host: CursorHost): CursorApi {
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
     tutorial = typeof tut === 'string' ? tut : null
-    savedLevel = asLevel(lv) ?? 'quiet'
+    savedLevel = asLevel(lv) ?? DEFAULT_LEVEL
     setLevel(savedLevel, false)
   })()
   orca.settings.onDidChange(({ key }) => {
     if (key === COLOR_KEY) void orca.settings.get(COLOR_KEY).then((v) => asColor(v) !== color && setColor(asColor(v), false))
     if (key !== LEVEL_KEY) return
     void orca.settings.get(LEVEL_KEY).then((v) => {
-      const next = asLevel(v)
-      if (!next) return
+      const next = asLevel(v) ?? DEFAULT_LEVEL
       savedLevel = next
       if (next !== level) setLevel(next, false)
     })
@@ -1417,12 +1417,13 @@ export function mountCursor(host: CursorHost): CursorApi {
         enterReview()
         told = codeNow()
         void openDirector()
-        // First open: the tutorial, once the page has settled. Skipped before: one pointer to where it lives.
+        // First open: the tutorial, once the page has settled. Skipped before: one pointer to the level control.
         window.setTimeout(function first() {
           if (tutorial === undefined) return void window.setTimeout(first, 100)
+          if (engine.has('tutorial')) return
           if (tutorial === null && level !== 'off') startTutorial(false)
           else if (tutorial === 'skipped' && level !== 'off') {
-            engine.offer([{ id: 'rule:help', form: 'label', target: { kind: 'element', id: 'header.help' }, text: t('cue.help'), durationMs: 4000, priority: 40 }], 'rule')
+            engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.level' }, dim: { kind: 'element', id: 'header.level' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')
             saveTutorial('told')
             draw()
           }

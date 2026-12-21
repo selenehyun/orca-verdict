@@ -27,7 +27,7 @@
 //   unless the person asked (a selection). Esc on one twice in a row doubles that gap; the third time
 //   the level drops to quiet for this review (dismiss()).
 import { anchorKey, DEFAULT_MS, isBox, isGuide, PRIORITY, type Cue } from './cue'
-import type { Level } from './screen'
+import { DEFAULT_LEVEL, type Level } from './screen'
 
 export type Source = 'rule' | 'director' | 'tutorial' | 'walk'
 export type Phase = 'hint' | 'arrive' | 'say'
@@ -124,7 +124,7 @@ export class CueEngine {
 
   constructor(
     private now: () => number,
-    level: Level = 'quiet',
+    level: Level = DEFAULT_LEVEL,
     private onDrop: (cue: Planned, reason: DropReason) => void = () => {}
   ) {
     this.level = level
@@ -259,6 +259,7 @@ export class CueEngine {
       if (match) this.finish('until')
       else if (!manual(a) && acted && a.form !== 'idle' && a.form !== 'scroll-hint' && !(kind === 'click' && a.priority >= PRIORITY.answer)) this.finish('input')
     }
+    if (kind === 'decision') this.drop((c) => c.source === 'tutorial' && c.until === 'decision', 'input')
     // An act drops what waited from before it, not the answer to the screen it just brought.
     if (acted) this.drop((c) => !manual(c) && c !== this.active?.cue && !this.fresh(c), 'input')
   }

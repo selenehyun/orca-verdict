@@ -314,6 +314,18 @@ test('cues waiting for an event end on it; any click or key ends a hint', () => 
   assert.ok(h.drops.includes('next:input'))
 })
 
+test('an early decision satisfies the tutorial step that would wait for it', () => {
+  const s = setup('active')
+  s.e.offer([
+    cue('label', 80, { id: 'intro', durationMs: 3000 }),
+    cue('label', 80, { id: 'decision', until: 'decision', durationMs: 0 }),
+    cue('label', 80, { id: 'next', durationMs: 3000 })
+  ], 'tutorial')
+  assert.equal(s.now().cue?.id, 'intro')
+  s.e.user('decision')
+  assert.equal(s.at(3000).cue?.id, 'next')
+})
+
 test('a director plan whose first cue may not start leaves the rule remark its time', () => {
   const s = setup('active')
   s.e.offer([remark('rule', 'h', 'summary', '규칙이 한 말')], 'rule')
