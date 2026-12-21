@@ -155,7 +155,7 @@ let boundFile: string | undefined
 export const keptFile = () => bound && boundFile && home ? JSON.stringify([home, boundFile]) : undefined
 /** The bind in flight: every caller waits for this one; a rebind asked meanwhile runs once after it. */
 let binding: Promise<void> | undefined
-let bindingDisk: { tag: string; done: Promise<void> } | undefined
+let bindingDisk: Promise<boolean> | undefined
 let rebindAfter = false
 /** Bound again (the worker lost the binding, or answered that the file is lost): to that same file, so it never lands on another copy. */
 const rebind = () => (review ? bindHome(review, true) : Promise.resolve())
@@ -1096,16 +1096,20 @@ function renderError(errors: string[]) {
  *  why a failed read failed, with 다시 시도 (editor/diff.ts). */
 export const diffLoad = pendingActions(() => render())
 let diffAsked = false
-export function loadDiff(again = false, after?: Promise<void>) {
+export function loadDiff(again = false, after?: Promise<boolean>) {
   const r = review
   if (!r?.repo || r.files.every((f) => f.hunks) || (diffAsked && !again)) return
   diffAsked = true
   return diffLoad.run('diff', () => refreshDiff(r, r.repo!, undefined, after)).then((ok) => ok || !bound || flash(textOf(diffLoad.error('diff')))) // a refused tab's banner says it
 }
 /** `still`: the read is one press's, and is dropped once the tab shows another review than the one pressed on. */
-async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>, still = () => true, after?: Promise<void>): Promise<void> {
-  const read = await whole('review.refreshDiff', { base: repo.mergeBase ?? repo.base, head: readHead(repo) ?? repo.head }).catch((e: unknown) => new Error(coded('error.diff', { error: why(e) })))
-  if (after) await after
+async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>, still = () => true, after?: Promise<boolean>): Promise<void> {
+  const base = repo.mergeBase ?? repo.base
+  const head = readHead(repo) ?? repo.head
+  const pinned = [base, head].every((ref) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(ref))
+  if (after && !pinned) await after
+  const read = await whole('review.refreshDiff', { base, head }).catch((e: unknown) => new Error(coded('error.diff', { error: why(e) })))
+  if (after && pinned) await after
   // Read, or failed, for another review (its diff or workspace changed meanwhile): read again for the one shown, never told of it.
   const at = (x: Review) => JSON.stringify([inWorkspace(x), diffSource(x)])
   if (!still()) return
@@ -1188,7 +1192,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     home = x.workspacePath
     boundGen = x.gen
     boundFile = x.file ?? boundFile
-    if (x.diskTag) bindingDisk = { tag: x.diskTag, done: syncDisk(x.diskTag) }
+    if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
   }
   render()
   if (!loaded || (bound && !was) || loadedFrom !== (waits.now() ?? '')) void loads()
@@ -1225,10 +1229,10 @@ async function loads() {
   const no = opens
   const file = keptFile()
   const catchup = bindingDisk
-  const filling = loadDiff(true, catchup?.done)
-  const currentFile = () => no === opens && keptFile() === file && catchup === bindingDisk && (!catchup || diskTags().includes(catchup.tag))
-  if (file) void Promise.resolve(catchup?.done).then(() => {
-    if (currentFile()) return recallSubmission(file, () => (currentFile() ? review : undefined), (next) => (setReview(next), flash(textOf(coded('handoff.recalled')), 8000)), filling).then(render)
+  const filling = loadDiff(true, catchup)
+  const currentFile = () => no === opens && keptFile() === file && catchup === bindingDisk
+  if (file) void Promise.resolve(catchup ?? true).then((confirmed) => {
+    if (confirmed && currentFile()) return recallSubmission(file, () => (currentFile() ? review : undefined), (next) => (setReview(next), flash(textOf(coded('handoff.recalled')), 8000)), filling).then(render)
   })
   statusSent = '' // the worker takes a report only from a bound tab
   dropFailedChecks()
@@ -1319,7 +1323,12 @@ function reloadDisk() {
     const { text, backup } = await whole('review.reload', { title: shown.title, findingIds: shown.findings.map((f) => f.id), ...(shown.id ? { id: shown.id } : {}), draft: serializeReview(shown) })
     if (review !== shown || submitting()) return
     await revertToDisk(docApi, text)
-    if (review === shown) show(docApi.value)
+    if (review === shown) {
+      const resume = bindingDisk && docApi.value.ok
+      if (resume) bindingDisk = undefined
+      show(docApi.value)
+      if (resume) void loads()
+    }
     if (backup) flash(t('sync.backup', { path: backup }), 10000)
   })
 }
@@ -1449,23 +1458,28 @@ onFrame('review.rebind', () => {
 })
 let syncingAnswers = false
 onFrame('review.diskChanged', ({ tag }) => void syncDisk(tag))
-async function syncDisk(tag?: string) {
-  if (tag && diskTags().includes(tag)) return
-  if (syncingAnswers) return
-  if (!boundFile || !review || submitting()) return markDiskChanged()
+async function syncDisk(tag?: string): Promise<boolean> {
+  if (tag && diskTags().includes(tag)) return true
+  if (syncingAnswers) return false
+  if (!boundFile || !review || submitting()) return markDiskChanged(), false
   syncingAnswers = true
   try {
     const shown = review
     const { text } = await whole('review.reload', { title: shown.title, findingIds: shown.findings.map((f) => f.id), ...(shown.id ? { id: shown.id } : {}) })
-    if (review !== shown || submitting()) return
+    if (review !== shown || submitting()) return false
     const updated = await acceptDiskUpdate(docApi, text, shown)
-    if (updated && review === shown) show(updated)
-    else if (!tag || !diskTags().includes(tag)) markDiskChanged()
+    if (updated && review === shown) {
+      show(updated)
+      return true
+    }
+    if (tag && diskTags().includes(tag)) return true
+    markDiskChanged()
   } catch {
     markDiskChanged()
   } finally {
     syncingAnswers = false
   }
+  return false
 }
 onFrame('review.reloadDisk', () => { markDiskChanged(); reloadDisk() })
 onFrame('review.focusNext', () => {

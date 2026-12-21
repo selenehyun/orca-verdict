@@ -2272,14 +2272,16 @@ async function noteSubmission(check, stale) {
   const { diffSource } = await import(join(OUT, 'rd', 'gh-model.mjs'))
   const parsed = parseReview(readFileSync(join(root, 'examples', `sample${REVIEW_EXT}`), 'utf8'))
   if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
-  const { review } = parsed
+  const review = stale === 'refused' ? { ...parsed.review, repo: { ...parsed.review.repo, mergeBase: '1'.repeat(40), headSha: '2'.repeat(40) } } : parsed.review
   const note = { id: 'held-note', file: 'src/api/retry.ts', line: 1, text: 'Keep the first line of the retry options', at: '2026-12-17T10:00:00Z' }
   const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${Date.now().toString(36)}-note`
   const copy = { of: review, at: note.at, send: 'second-send', last: 'first-send', status: 'submitted', was: [], sent: [], notes: [[], [note]], notesTag: textTag(diffSource(review)) }
   const seed = { 'cursor.tutorial': 'done', [key]: [key + '.p0-note'], [key + '.p0-note']: JSON.stringify(copy) }
   const opened = JSON.stringify({ ...review, sends: ['first-send'] })
   const answer = { id: 'saved-answer', from: 'agent', text: 'The retry limit is five', at: '2026-12-17T10:10:00Z' }
-  const disk = JSON.stringify({ ...JSON.parse(opened), findings: review.findings.map((f) => f.id === 'magic-retries' ? { ...f, thread: [...f.thread, answer] } : f) })
+  const answered = (entry) => JSON.stringify({ ...JSON.parse(opened), findings: review.findings.map((f) => f.id === 'magic-retries' ? { ...f, thread: [...f.thread, entry] } : f) })
+  const disk = answered(answer)
+  const diskTag = textTag(answered({ ...answer, text: 'The retry limit is four' }))
   const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     sessionStorage.setItem('mem', ${JSON.stringify(JSON.stringify(seed))})
     const fetchPage = window.fetch
@@ -2289,11 +2291,12 @@ async function noteSubmission(check, stale) {
     ${stale ? `Object.defineProperty(window, 'orca', { configurable: true, set(host) {
       const request = host.plugin.request
       host.plugin.request = async (name, args) => {
-        if (name === 'review.bind') return { ...await request(name, args), diskTag: ${JSON.stringify(textTag(disk))} }
+        if (name === 'review.bind') return { ...await request(name, args), diskTag: ${JSON.stringify(diskTag)} }
         if (name === 'review.reload') {
-          ${stale === 'refused' ? `return new Promise((_, reject) => { window.__denyReload = () => reject(new Error('Disk reload refused')) })` : `await new Promise((done) => setTimeout(done, 1500)); return { text: ${JSON.stringify(disk)} }`}
+          ${stale === 'refused' ? `return new Promise((_, reject) => { window.__denyReload = () => reject(new Error('Disk reload refused')) })` : `await new Promise((done) => setTimeout(done, 1500)); window.__reloaded = true; return { text: ${JSON.stringify(disk)} }`}
         }
         if (name === 'review.refreshDiff') {
+          if (!window.__reloaded) window.__diffBeforeReload = true
           const result = await request(name, args)
           window.__hunksRead = result.files.some(f => f.hunks?.length)
           return result
@@ -2319,6 +2322,7 @@ async function noteSubmission(check, stale) {
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
   check(await restored(), 'a note on the same diff returns to its original line after hunks load')
   if (stale) check(await ev(`window.__doc?.review?.findings.find(f => f.id === 'magic-retries')?.thread.at(-1)?.text === 'The retry limit is five'`), 'the saved answer survives restoring a kept note from a stale tab')
+  if (stale === 'moving') check(await ev('window.__hunksRead && !window.__diffBeforeReload'), 'hunks at a moving ref are read after the disk snapshot')
 }
 if (process.argv[5] === 'legacy-submission') {
   const check = (ok, what) => { if (!ok) throw new Error(what); console.log('ok  ', what) }
@@ -2326,6 +2330,7 @@ if (process.argv[5] === 'legacy-submission') {
   await noteSubmission(check)
   await noteSubmission(check, 'answer')
   await noteSubmission(check, 'refused')
+  await noteSubmission(check, 'moving')
   process.exit(0)
 }
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
@@ -2714,6 +2719,7 @@ if (process.argv[5] === 'popup') {
   await noteSubmission(check)
   await noteSubmission(check, 'answer')
   await noteSubmission(check, 'refused')
+  await noteSubmission(check, 'moving')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
