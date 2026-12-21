@@ -1,7 +1,7 @@
 // A long agent session keeps one MCP server process: it must pick up changed tools without a restart.
 import { DATA_DIR } from '../src/build.mjs'
 import { spawn } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,8 +13,8 @@ test('the running server imports mcp/tools.mjs again once it changes', async () 
   const mcp = join(dir, 'mcp')
   await mkdir(mcp)
   await mkdir(join(dir, 'src'))
-  await copyFile(here('./server.mjs'), join(mcp, 'server.mjs'))
-  await copyFile(here('../src/build.mjs'), join(dir, 'src', 'build.mjs'))
+  await writeFile(join(mcp, 'server.mjs'), await readFile(here('./server.mjs'), 'utf8'))
+  await writeFile(join(dir, 'src', 'build.mjs'), await readFile(here('../src/build.mjs'), 'utf8'))
   const stub = (v: number) => `export class ToolError extends Error { name = 'ToolError' }
 export const TOOLS = [{ name: 'v${v}', inputSchema: { type: 'object' } }]
 export async function callTool(name) { if (name === 'bad') throw new ToolError('bad v${v}'); return { v: ${v} } }\n`
