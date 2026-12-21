@@ -201,7 +201,11 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, 
         ? {
             steps: unionById(b?.explain?.steps ?? [], o.explain?.steps ?? [], m.explain?.steps ?? []),
             // The tab's answeredLive stays on the agent's copy too (as format.ts merges a request written twice).
-            requests: unionById(b?.explain?.requests ?? [], o.explain?.requests ?? [], m.explain?.requests ?? []).map((q) => ({ ...m.explain?.requests.find((x) => x.id === q.id), ...q })),
+            requests: unionById(b?.explain?.requests ?? [], o.explain?.requests ?? [], m.explain?.requests ?? []).map((q) => {
+              const request = { ...m.explain?.requests.find((x) => x.id === q.id), ...q }
+              if (q.walkStop && !q.walkOrigin) delete request.walkOrigin
+              return request
+            }),
             // On-the-spot answers are the editor's (the human side): mine wins, the agent only keeps them.
             ...answersOf(unionById(b?.explain?.answers ?? [], o.explain?.answers ?? [], m.explain?.answers ?? []), m.explain?.answers ?? [], find(answersAt.findings, o.id)?.explain?.answers ?? [])
           }
