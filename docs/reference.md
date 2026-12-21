@@ -138,7 +138,7 @@ The open card reads top to bottom: title, a muted meta line (severity dot, `file
 
 If the review already includes the step’s changes, the walkthrough shows them while it reads the whole file. If that read fails, the changes stay visible with a retry button.
 
-In the walkthrough, the previous line briefly stays marked while the next step lights up. The editor scrolls when the next line is outside the viewport. When the step opens another file, the header shows both file names and the step number, and the Files tab highlights the new file. With reduced motion, the marks and file names still appear.
+In the walkthrough, the previous line briefly stays marked while the next step lights up. The editor scrolls when the next line is outside the viewport. Within the same file, the agent cursor stays visible and moves with the scroll toward the next step. When the step opens another file, the header shows both file names and the step number, and the Files tab highlights the new file. With reduced motion, the marks and file names still appear.
 
 If an update waits while you compose text, your next decision or undo draws the update and asks you to press again. A send can continue when the same box is still there. Text whose box is gone stays under **Unsent text**. An agent question with an unknown send result stays there until the saved question appears. On selected code, **Comment** opens a GitHub comment and `?` opens a question. Each keeps its own draft and `⌘↵` sends the action that opened it.
 

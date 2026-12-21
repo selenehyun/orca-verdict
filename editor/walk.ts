@@ -176,6 +176,7 @@ const walkWait = h('p', { class: 'hintbar', role: 'status' })
 const walkPatch = h('div', { class: 'walk-patch', hidden: true })
 /** The step whose code the editor shows. */
 let walkShown = ''
+let walkSource = ''
 let walkFailed: { key: string; error: string } | undefined
 let lastWalkStop: Stop | undefined
 
@@ -200,7 +201,7 @@ function endWalk() {
   fileChip.hidden = true
   walk = undefined
   walkStop = lastWalkStop = undefined
-  walkPlace = walkShown = ''
+  walkPlace = walkShown = walkSource = ''
   walkFailed = undefined
   walkToken++ // a step whose file is still being read is not shown any more
 }
@@ -643,20 +644,24 @@ function previewStop(stop: Stop) {
 }
 async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const token = ++walkToken
+  const source = sourceKey(stop.ref, stop.path)
+  const active = walkEditor?.getModel()
+  const onScreen = active && source === walkSource ? walkTexts.get(active) : undefined
   const key = checkKey(f, stop)
   const shown = JSON.stringify([walk!.track, at, key])
   if (walkFailed?.key !== shown) walkFailed = undefined
-  if (shown !== walkShown) {
+  if (shown !== walkShown && onScreen === undefined) {
     // Another step's code, note and lines are not this one's: gone until its file is read.
     walkStop = undefined
     walkShown = ''
-    dropSelection()
     showCode(false)
     const patch = previewStop(stop)
     walkPatch.replaceChildren(...(patch ? [patch] : []))
     walkPatch.hidden = !patch
   }
-  const ft: FileText = walkFailed ?? await fileText(stop.ref, stop.path)
+  if (shown !== walkShown) dropSelection()
+  // Moving within the already displayed source keeps both the Monaco view and the cursor on screen.
+  const ft: FileText = walkFailed ?? (onScreen === undefined ? await fileText(stop.ref, stop.path) : { text: onScreen })
   if (token !== walkToken) return
   if (ft.error !== undefined) {
     walkFailed = { key: shown, error: ft.error }
@@ -669,6 +674,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   walkPatch.hidden = true
   walkPatch.replaceChildren()
   walkShown = shown
+  walkSource = source
   showCode(true)
   if (!walkEditor) {
     walkEditor = monaco.editor.create(walkHost, { ...typography, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })

@@ -422,6 +422,65 @@ if (process.argv[5] === 'walk-motion') {
   }
   process.exit(0)
 }
+// With the external-Monaco build: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample unified walk-glide
+if (process.argv[5] === 'walk-glide') {
+  const { writeFileSync } = await import('node:fs')
+  const shot = async (name) => writeFileSync(join(OUT, 'walk-glide-' + name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    const r = JSON.parse(window.__text)
+    const f = r.findings.find(x => x.id === 'post-not-idempotent')
+    const file = r.files.find(x => x.path === f.file)
+    file.content.head += Array.from({length: 120}, (_, i) => 'export const sample' + i + ' = ' + i + '\\n').join('')
+    f.explain.steps = [8, 94].map(line => ({ id: 'line-' + line, kind: 'code', ref: 'head', path: f.file, line, note: 'Review the retry path.' }))
+    window.__replace(JSON.stringify(r))
+    document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
+    document.activeElement.blur()
+    window.sampleGlide = (line, button) => {
+      const host = document.querySelector('.walk-host')
+      const ed = editor.getEditors().find(e => host.contains(e.getDomNode()))
+      const cursor = document.querySelector('.ac')
+      const frames = []
+      const start = performance.now()
+      const sample = () => {
+        const p = ed.getScrolledVisiblePosition({lineNumber: line, column: 1})
+        const y = host.getBoundingClientRect().top + p.top + p.height - 6
+        const box = new DOMMatrixReadOnly(getComputedStyle(cursor).transform)
+        frames.push({x: box.m41, y: box.m42, anchor: y, scroll: ed.getScrollTop(), visible: !cursor.hidden && +getComputedStyle(cursor).opacity > .1})
+        if (performance.now() - start < 520) requestAnimationFrame(sample)
+      }
+      sample()
+      document.querySelector(button).click()
+      return frames
+    }
+  })()`)
+  await key('e', 'KeyE')
+  await sleep(2200)
+  const results = []
+  for (const [name, line, button] of [['next', 94, '[data-anchor="walk.next"]'], ['previous', 8, '.narration [aria-keyshortcuts="ArrowLeft"]']]) {
+    await shot(name + '-start')
+    await ev(`window.glideFrames = sampleGlide(${line}, ${JSON.stringify(button)})`)
+    await sleep(100)
+    await shot(name + '-moving')
+    await sleep(440)
+    const frames = await ev('window.glideFrames')
+    await shot(name + '-end')
+    const start = frames[0]
+    const end = frames.at(-1)
+    const low = Math.min(start.y, end.y)
+    const high = Math.max(start.y, end.y)
+    const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y)))
+    const intermediate = frames.filter(f => f.y > low + 8 && f.y < high - 8).length
+    const hidden = frames.filter(f => !f.visible).length
+    const anchorError = Math.abs(end.y - end.anchor)
+    const scrolled = Math.abs(start.scroll - end.scroll) > 50
+    results.push({name, maxStep, intermediate, hidden, anchorError, scrolled})
+    await sleep(850)
+  }
+  console.log(JSON.stringify(results))
+  process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < 3 || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
+}
+// Use the external-Monaco build above: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
 // node scripts/shots/real.mjs active sample split walk-return
 if (process.argv[5] === 'walk-return') {
   const { writeFileSync } = await import('node:fs')
