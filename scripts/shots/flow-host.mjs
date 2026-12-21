@@ -5,14 +5,9 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { REVIEW_EXT, MCP_NAME } from '../../src/build.mjs'
+import { agentEvents } from './agent-events.mjs'
 
 const run = promisify(execFile)
-const agentEvents = (stdout = '') => stdout.split('\n').flatMap((line) => {
-  try {
-    const event = JSON.parse(line)
-    return event?.type ? [event] : []
-  } catch { return [] }
-})
 const verdictCall = (e) => e.type === 'item.completed' && e.item?.type === 'mcp_tool_call' && e.item.server === MCP_NAME
 const rejectedCall = (item) => item.status === 'failed' || item.error || item.result?.isError || item.result?.is_error
 const diagnostic = (text) => /authorization|bearer|(?:access|refresh|id)[_-]?token|api[_ -]?key|secret|password|credential|cookie|auth\.json/i.test(text)
