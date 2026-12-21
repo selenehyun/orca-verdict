@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { REVIEW_EXT } from '../src/build.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
+const progress = process.argv.includes('--question-progress')
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'verdict-flow-')))
 try {
   const { files } = JSON.parse(readFileSync(join(root, 'scripts/shots/sandbox-pr1-finding' + REVIEW_EXT), 'utf8'))
@@ -53,7 +54,7 @@ try {
   const run = spawnSync(process.execPath, ['scripts/shots/real.mjs', 'quiet', 'sandbox-pr1-finding', 'unified', 'flow'], {
     cwd: root, stdio: 'inherit', env: {
       ...env, HOME: home, USERPROFILE: home, ORCA_USER_DATA_PATH: home, VERDICT_FLOW_CODEX_HOME: auth,
-      VERDICT_FLOW: temp, SHOTS_DIR: out, GH: 'checkout', LOC: 'en', REAL_DIRECTOR: ''
+      VERDICT_FLOW: temp, VERDICT_FLOW_PROGRESS: progress ? '1' : '', SHOTS_DIR: out, GH: 'checkout', LOC: 'en', REAL_DIRECTOR: ''
     }
   })
   if (run.error) throw run.error

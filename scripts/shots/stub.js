@@ -137,6 +137,12 @@ if (q.get('live'))
 if (panel) {
   for (const name of ['review.status', 'review.bind', 'review.reload', 'review.diskText', 'review.handoff', 'review.refreshDiff', 'file.read', 'agent.attach', 'agent.ask', 'agent.cancel', 'upload.part', 'answer.part'])
     handlers[name] = (input) => rpc(name, input)
+  handlers['review.reload'] = async (input) => {
+    const data = await rpc('review.reload', input)
+    // Let the frame process the inline snapshot before the test inspects the editable buffer.
+    requestAnimationFrame(() => { window.__flowReloads = (window.__flowReloads ?? 0) + 1 })
+    return data
+  }
   // Background skills and standalone explainers are outside the attached-agent flow.
   handlers['skills.list'] = handlers['skills.scan'] = async () => ({ list: [] })
 }
@@ -190,8 +196,11 @@ globalThis.orca = {
         // A single host poll delivers worker posts and session replacements in order.
         const poll = () => serial(async () => {
           const update = await rpc('host.events')
-          for (const { name, input } of update.posts) window.__pon?.[name]?.forEach((fn) => fn(input))
-          if (update.text !== disk) replace(update.text)
+          for (const { name, input } of update.posts) {
+            if (name === 'review.diskChanged') window.__answerNotices = (window.__answerNotices ?? 0) + 1
+            window.__pon?.[name]?.forEach((fn) => fn(input))
+          }
+          if (update.text !== undefined && update.text !== disk) replace(update.text)
         }).then(() => { timer = setTimeout(poll, 100) }, (e) => { throw e })
         let timer = setTimeout(poll, 100)
         return { get value() { return value }, readOnly: false, change(v) { value = v }, flush: window.__save, onReplace: (cb) => (listeners.add(cb), { dispose: () => listeners.delete(cb) }), dispose() { clearTimeout(timer); listeners.clear() } }

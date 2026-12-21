@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { type Decision, DISMISS_REASONS, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, serializeReview } from '../src/format'
+import { type Decision, DISMISS_REASONS, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, serializeReview, textTag } from '../src/format'
 import { walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -23,7 +23,7 @@ import { diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
-import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
@@ -1470,28 +1470,42 @@ onFrame('review.rebind', () => {
   void rebind()
 })
 let syncingAnswers = false
+let queuedAnswer: { file: string; tag: string } | undefined
 onFrame('review.diskChanged', ({ tag }) => void syncDisk(tag))
-async function syncDisk(tag?: string): Promise<boolean> {
+export async function syncDisk(tag?: string, quiet = false): Promise<boolean> {
   if (tag && diskTags().includes(tag)) return true
-  if (syncingAnswers) return false
-  if (!boundFile || !review || submitting()) return markDiskChanged(), false
+  if (syncingAnswers) {
+    if (tag && boundFile) queuedAnswer = { file: boundFile, tag }
+    return false
+  }
+  if (!boundFile || !review || submitting()) return !quiet && markDiskChanged(), false
   const file = boundFile
   syncingAnswers = true
   try {
     const shown = review
+    const before = diskTags()[0]
     const { text } = await whole('review.reload', { title: shown.title, findingIds: shown.findings.map((f) => f.id), ...(shown.id ? { id: shown.id } : {}) })
-    if (review !== shown || submitting()) return !submitting() && boundFile === file && !!tag && diskTags().includes(tag)
-    const updated = await acceptDiskUpdate(docApi, text, shown)
+    if (!review || !sameReview(shown, review) || boundFile !== file || submitting()) return false
+    if (tag && diskTags().includes(tag)) return true
+    if (review !== shown || diskTags()[0] !== before) {
+      if (tag) queuedAnswer ??= { file, tag }
+      return false
+    }
+    if (queuedAnswer?.file === file && queuedAnswer.tag !== textTag(text)) return false
+    const updated = await acceptDiskUpdate(docApi, text, shown, { cleanOnly: quiet, pending: (f) => pendingAgentRequests(f).map(({ request }) => request) })
     if (updated && review === shown) {
       show(updated)
       return true
     }
     if (tag && diskTags().includes(tag)) return true
-    markDiskChanged()
+    if (!quiet) markDiskChanged()
   } catch {
-    markDiskChanged()
+    if (!quiet) markDiskChanged()
   } finally {
     syncingAnswers = false
+    const queued = queuedAnswer
+    queuedAnswer = undefined
+    if (queued && boundFile === queued.file) void syncDisk(queued.tag)
   }
   return false
 }

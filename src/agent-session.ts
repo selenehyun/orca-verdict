@@ -176,12 +176,11 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         if (!parsed.ok || !sameReview(read, parsed.review)) return
         const question = questionIn(parsed.review)
         if (!question) return
-        if (question.answeredAt || question.answeredLive) {
-          orca.log(`${tag}: answered in ${file}#${findingId}`)
+        if (question.answeredAt || question.answeredLive || question.error) {
+          if (!question.error) orca.log(`${tag}: answered in ${file}#${findingId}`)
           orca.panels.post('review.diskChanged', { tag: textTag(disk) }, { panel })
           return
         }
-        if (question.error) return
         const list = await orca.host.call('agents.list', { workspaceId: ws.id }).catch(() => undefined)
         const error = list && !list.agents.some((a) => a.terminalId === terminalId)
           ? coded('agent.questionNoSession')
@@ -194,6 +193,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
           return reduce(r, { type: 'requestError', id: findingId, requestId, error }).review
         })
         if (questionIn(result)?.error === error) orca.log(`${tag}: failed in ${terminalId}: ${error}`)
+        orca.panels.post('review.diskChanged', { tag: textTag(await readFile(file, 'utf8')) }, { panel })
         return
       }
     } finally {

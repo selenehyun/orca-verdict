@@ -117,32 +117,49 @@ function mergeTab(base: ParseResult, outside: ParseResult, mine: ParseResult): P
 const sorted = (r: Review) => JSON.stringify(r, (_, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v))
 /** A missed watcher event may be recovered without replacing the person's draft. Verify that the
  *  snapshot only adds attached questions already shown in this tab and their agent's answers. */
-export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text: string, mine: Review): Promise<ParseResult | undefined> {
+export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text: string, mine: Review, { pending = () => [], cleanOnly = false }: { pending?: (f: Finding) => ExplainRequest[]; cleanOnly?: boolean } = {}): Promise<ParseResult | undefined> {
   const base = observedDisk
   const parsed = parseReview(text)
   if (!base || !parsed.ok || text === decoded) return
   const outside = parsed.review
   const clean = sorted(base) === sorted(mine)
-  if (!clean && !sameReview(base, outside)) return
+  if (!clean && (cleanOnly || !sameReview(base, outside))) return
+  const posted = new Map<string, ExplainRequest[]>()
   const findings = outside.findings.map((f) => {
     const old = find(base, f.id)
     if (!old) return f
     const answers = f.thread.filter((entry) => entry.from === 'agent' && !old.thread.some((prev) => prev.id === entry.id))
     const thread = f.thread.filter((entry) => !answers.includes(entry))
-    const requests = f.explain?.requests.flatMap((q) => {
+    const stepIds = new Set(f.explain?.steps.filter((s) => !old.explain?.steps.some((prev) => prev.id === s.id)).map((s) => s.id))
+    const replySteps = new Set<string>()
+    const requests = f.explain?.requests.map((q) => {
       const prev = old.explain?.requests.find((x) => x.id === q.id)
-      const { answeredAt, ...open } = q
-      const wasAnswered = answeredAt && !prev?.answeredAt && answers.some((entry) => entry.requestId === q.id && entry.at === answeredAt)
-      const sameQuestion = find(mine, f.id)?.explain?.requests.some((x) => x.id === q.id && x.agent && x.kind === q.kind && x.text === q.text && x.at === q.at)
-      return !prev && q.agent && sameQuestion ? [] : [wasAnswered ? open : q]
+      const { answeredAt, stepIds: links, ...open } = q
+      const local = [...(find(mine, f.id)?.explain?.requests ?? []), ...pending(f)].find((x) => x.id === q.id && x.agent && x.kind === q.kind && x.text === q.text && x.at === q.at)
+      if (!prev && q.agent && local) posted.set(f.id, [...(posted.get(f.id) ?? []), local])
+      if (!answeredAt || prev?.answeredAt) return q
+      if (q.agent && q.kind === 'trace' && (prev || local) && links?.length && links.every((id) => stepIds.has(id))) {
+        links.forEach((id) => replySteps.add(id))
+        return open
+      }
+      return answers.some((entry) => entry.requestId === q.id && entry.at === answeredAt) ? { ...open, ...(links ? { stepIds: links } : {}) } : q
     }) ?? []
-    const explain = f.explain && (old.explain || requests.length || f.explain.steps.length || f.explain.answers?.length)
-      ? { ...f.explain, requests }
+    const steps = f.explain?.steps.filter((s) => !replySteps.has(s.id)) ?? []
+    const explain = f.explain && (old.explain || requests.length || steps.length || f.explain.answers?.length)
+      ? { ...f.explain, requests, steps }
       : undefined
     return { ...f, thread, explain }
   })
   const { id, ledgerFrom } = base
-  if (!clean && sorted({ ...outside, ...(!id && outside.id ? { id, ledgerFrom } : {}), findings }) !== sorted(base)) return
+  if (!clean) {
+    // The worker's first save of a walkthrough request also pins its hop. Reproduce that write
+    // on the known disk base before comparing, so a pinned hop is not mistaken for unrelated edits.
+    const expected = posted.size ? parseReview(serializeReview({ ...base, findings: base.findings.map((f) => {
+      const requests = posted.get(f.id)
+      return requests ? { ...f, explain: { ...f.explain, steps: f.explain?.steps ?? [], requests: [...(f.explain?.requests ?? []), ...requests] } } : f
+    }) })) : { ok: true as const, review: base }
+    if (!expected.ok || sorted({ ...outside, ...(!id && outside.id ? { id, ledgerFrom } : {}), findings }) !== sorted(expected.review)) return
+  }
   const disk = decodeText(text)
   const previousRefusal = refused
   const from = beforeRefusal(base)
