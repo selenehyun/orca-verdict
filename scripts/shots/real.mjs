@@ -1374,6 +1374,9 @@ if (process.argv[5] === 'walk-question') {
     update((f) => f.explain.steps.push({ id: 'walk-question-origin', kind: 'code', ...stop(f) }))
     window.__handlers['agent.ask'] = async ({ request }) => {
       update((f) => f.explain.requests.push(request))
+      window.__failWalkQuestion = () => update((f) => {
+        f.explain.requests.find((q) => q.id === request.id).error = 'Fake agent disconnected'
+      })
       window.__anotherWalkQuestion = () => update((f) => {
         f.explain.requests.push({ ...request, id: 'another-walk-question', text: '타이머는 언제 해제되나요?', at: new Date().toISOString() },
           { ...request, id: 'earlier-walk-question', text: '타이머 관련 참고 사항\\n'.repeat(150), at: '2020-01-01T00:00:00.000Z' })
@@ -1421,11 +1424,16 @@ if (process.argv[5] === 'walk-question') {
   } finally {
     await shot('waiting')
   }
+  const first = await ev(`document.querySelector('.walk .question-response').dataset.question`)
+  await key('Tab', 'Tab')
+  await ev(`document.querySelector('.walk [data-question="${first}"] button').focus()`)
+  await ev('window.__failWalkQuestion()')
+  await until(`document.activeElement.matches('.walk [data-question="${first}"] button:focus-visible') && document.activeElement.textContent === '다시 시도'`, 'retry did not get the failed question’s focus')
+  await key(' ', 'Space')
+  await until(`document.querySelector('.walk .question-response')?.dataset.question !== ${JSON.stringify(first)} && !!document.querySelector('.walk .question-elapsed')`, 'Space did not retry the failed question')
   const original = await ev(`document.querySelector('.walk .question-response').dataset.question`)
   const cancel = `.walk [data-question="${original}"] button`
-  await key('Tab', 'Tab')
   await ev(`document.querySelector(${JSON.stringify(cancel)}).focus()`)
-  await until(`document.activeElement.matches(${JSON.stringify(cancel + ':focus-visible')})`, 'cancel did not get keyboard focus')
   await ev('window.__anotherWalkQuestion()')
   await until(visible('[data-question="another-walk-question"] .question-progress', '답변 대기 중'), 'second waiting question missing')
   await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'redraw moved keyboard focus to another question')
@@ -1435,12 +1443,12 @@ if (process.argv[5] === 'walk-question') {
   await until(`document.querySelector('.walk .thread').scrollHeight > 500`, 'the seeded reply did not overflow the conversation')
   await until(visible(`[data-question="${original}"] button`, '취소'), 'the long reply obscured the focused cancel button')
   const offset = `document.querySelector('.walk [data-question="${original}"]').getBoundingClientRect().top - document.querySelector('.walk .thread').getBoundingClientRect().top`
-  await ev(`document.activeElement.blur(); document.querySelector('.walk .thread').scrollTop += ${offset}`)
+  await ev(`document.querySelector('.walk .thread').scrollTop += ${offset}`)
   const beforeGrowth = await ev(offset)
   await ev('window.__extendWalkReply()')
   await until(`document.querySelector('.walk .answer-text').textContent.includes('추가 설명')`, 'the longer reply did not render')
   await until(`Math.abs((${offset}) - ${beforeGrowth}) < 1`, 'a longer reply displaced the message being read')
-  await ev(`document.querySelector('.walk .thread').scrollTop = 90`)
+  await ev(`document.activeElement.blur(); document.querySelector('.walk .thread').scrollTop = 90`)
   await ev('window.__answerWalkQuestion()')
   await until(`document.querySelector('.walk [data-question="${original}"] .answer-text')?.textContent.includes('이미 취소된 호출은 타이머를 기다릴 필요가 없어요.')`, 'answer missing from its walkthrough step')
   await until(`document.querySelector('.walk .thread').scrollTop === 90`, 'redraw reset the conversation scroll position')

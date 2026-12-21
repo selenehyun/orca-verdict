@@ -86,6 +86,7 @@ const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkSt
 /** A step or hop by its answer, its id and what it says where: written again by the agent, it is another one (its line may move with the diff).
  *  Indistinguishable stops have no key: the question belongs on the card. */
 export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
+  if (s?.kind === 'hop') return questionStop(f, s, track)
   const says = (x: Stop) => JSON.stringify([x.kind === 'claim' ? '' : x.ref, x.path, x.symbol, x.note])
   if (!s || walkStops(f, track).filter((x) => says(x) === says(s)).length !== 1) return
   return JSON.stringify([track ?? '', s.key, says(s)])
@@ -93,7 +94,7 @@ export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
 /** The step or hop that owns a submitted question, even when a later step repeats its note. */
 export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
   if (!s) return
-  const key = (x: Stop) => [track ?? '', x.stepId, x.kind === 'hop' ? [x.ref, x.path, x.symbol, x.snippet, x.note] : null]
+  const key = (x: Stop) => [track ?? '', x.stepId, x.kind === 'hop' ? [x.ref, x.path, x.line, x.endLine, x.symbol, x.snippet, x.note] : null]
   const at = JSON.stringify(key(s))
   if (s.kind !== 'hop' || walkStops(f, track).filter((x) => JSON.stringify(key(x)) === at).length === 1) return at
 }
@@ -635,7 +636,11 @@ export function renderWalk() {
   const previousThread = head.querySelector<HTMLElement>('[data-walk-thread]')
   const thread = parts.find((p) => p.dataset.walkThread)
   const threadScroll = thread?.dataset.walkThread === previousThread?.dataset.walkThread ? previousThread?.scrollTop : undefined
-  const threadTop = previousThread?.getBoundingClientRect().top ?? 0
+  const threadBox = previousThread?.getBoundingClientRect()
+  const threadTop = threadBox?.top ?? 0
+  const heldQuestion = held?.closest<HTMLElement>('[data-question]')?.dataset.question
+  const heldBox = heldQuestion && held ? held.getBoundingClientRect() : undefined
+  const heldOffscreen = !!(heldBox && threadBox && (heldBox.bottom <= threadBox.top || heldBox.top >= threadBox.bottom))
   const atBottom = previousThread && threadScroll && previousThread.scrollHeight - previousThread.clientHeight - threadScroll < 1
   const reading = previousThread && threadScroll && !atBottom ? [...previousThread.querySelectorAll<HTMLElement>('[data-question]')]
     .find((row) => row.getBoundingClientRect().bottom > threadTop) : undefined
@@ -653,7 +658,12 @@ export function renderWalk() {
     thread.scrollTop = atBottom ? thread.scrollHeight
       : row ? row.getBoundingClientRect().top - thread.getBoundingClientRect().top - readingOffset : threadScroll
   }
-  if (held) buttons().find((b) => nameOf(b) === nameOf(held))?.focus()
+  if (held) {
+    const same = buttons().find((b) => nameOf(b) === nameOf(held))
+    const fallback = heldQuestion ? thread?.querySelector<HTMLButtonElement>(`[data-question="${CSS.escape(heldQuestion)}"] button:not(:disabled)`) : null
+    const focus = same ?? fallback
+    focus?.focus({ preventScroll: heldOffscreen })
+  }
   void showStop(f, stop, at, stops.length)
 }
 
