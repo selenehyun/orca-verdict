@@ -2620,19 +2620,26 @@ if (process.argv[5] === 'gh') {
         assert.equal(await ev('!!window.__floatingRead'), false, 'An unattached line never reads from a mutable branch')
         process.exit(0)
       }
-      const answer = test === 'sequence' ? '시각은 12:30, 비율은 1:1.\n\n```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n Note over A: src/audit.ts:2\n B-->>A: src/cart.ts:10\n```' : '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
+      const answer = test === 'sequence' ? '시각은 12:30, 비율은 1:1.\n\n```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n Note over A: Read src/audit.ts:2\n B-->>A: src/cart.ts:10\n```' : '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
       assert.equal(await ev(`performance.getEntriesByType('resource').some(e => e.name.includes('/vendor/mermaid/'))`), false, 'Mermaid waits for an answer')
       await ev(`window.__handlers['file.read'] = async ({ path, ref, resolveSuffix }) => {
         (window.__reads ??= []).push({ path, ref, resolveSuffix })
         if (path === 'missing.ts' && !resolveSuffix) throw new Error('Missing at the exact path')
         if (path === 'src/my file.ts' && window.__citationTimedOut) throw new Error('Timed out reading the candidate path')
-        if ((path === 'cart.ts' && !resolveSuffix) || path.startsWith('src/api.ts calls ')) throw new Error('\u2063i18n:git.noPath{}')
+        if ((path === 'cart.ts' && !resolveSuffix) || path.startsWith('src/api.ts calls ') || path === 'Read src/audit.ts') throw new Error('\u2063i18n:git.noPath{}')
         if (path === 'config') throw new Error('\u2063i18n:git.notFile{}')
         const canonical = path === 'cart.ts' ? 'src/cart.ts' : path === 'missing.ts' ? 'src/missing.ts' : path
         const line = path === 'legacy.ts' ? 'root legacy code' : path === 'old/cart.ts' ? 'deleted cart code' : 'seeded code'
         return { ...(resolveSuffix ? { path: canonical } : {}), text: Array(15).fill(line).join('\\n') }
       }`)
-      await ev(`window.__replies = { ${JSON.stringify(id)}: ${JSON.stringify(answer)} }`)
+      if (test === 'sequence') {
+        const steps = [
+          { id: 'message', kind: 'code', path: 'src/my file.ts', ref: 'head', line: 4, note: 'Message' },
+          { id: 'note', kind: 'code', path: 'Read src/audit.ts', ref: 'base', line: 2, note: 'Tentative', unconfirmed: true }
+        ]
+        await ev(`window.__handlers['ask.replies'] = async ({ ids }) => ({ replies: ids.includes(${JSON.stringify(id)})
+          ? { ${JSON.stringify(id)}: { text: ${JSON.stringify(answer)}, steps: ${JSON.stringify(steps)}, at: new Date().toISOString() } } : {} })`)
+      } else await ev(`window.__replies = { ${JSON.stringify(id)}: ${JSON.stringify(answer)} }`)
       for (let i = 0; i < 50 && !(await ev(`!!document.querySelector('.gh-asked .diagram-image svg')`)); i++) await sleep(100)
       await show('이 세 줄')
       await shot('line-answer-before-actions')
@@ -2643,8 +2650,9 @@ if (process.argv[5] === 'gh') {
         assert.match(await location(), /src\/my file\.ts:4/, 'The sequence picture opens the spaced path')
         await key('Escape', 'Escape')
         await show('이 세 줄')
-        await press('.gh-asked .diagram-ref', 'src/audit.ts:2')
-        assert.match(await location(), /src\/audit\.ts:2/, 'The sequence note opens the cited file')
+        await press('.gh-asked .diagram-ref', 'Read src/audit.ts:2')
+        assert.match(await location(), /· src\/audit\.ts:2/, 'A missing unconfirmed hint falls back to the cited file')
+        assert.ok(await ev(`window.__reads.some(read => read.path === 'src/audit.ts')`), 'The fallback file is read')
         await key('Escape', 'Escape')
         await show('이 세 줄')
         await press('.gh-asked .answer-diagram button', '소스 보기')

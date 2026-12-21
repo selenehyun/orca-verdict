@@ -602,7 +602,7 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
         const answer = reply?.text.trim()
         const steps = requestSteps(f, q)
         const source = q.citationsStale || reply?.citationsStale ? null : review
-        const origin = questionOrigin(q)
+        const origin = questionOrigin(q, review?.files)
         const cited = source && answer && !steps.length ? answerPlaces(answer, source.files, [], origin) : []
         const step = q.kind === 'trace' ? steps.find((s) => s.kind === 'trace') ?? steps[0] : steps[0]
         const sending = waitingForAgent(q) && pending.some(({ request, sending }) => sending && request.id === q.id)
@@ -793,7 +793,7 @@ function answerRow(f: Finding, a: Answer) {
   const stops = walkStops(f, a.id)
   const request = a.requestId ? f.explain?.requests.find((q) => q.id === a.requestId) : undefined
   const source = a.citationsStale || request?.citationsStale ? null : review
-  const origin = questionOrigin(request ?? { text: a.question })
+  const origin = questionOrigin(request ?? { text: a.question }, review?.files)
   const cited = stops.length || !source ? [] : answerPlaces(a.answer ?? '', source.files, [], origin)
   const l = live?.answerId === a.id ? live : undefined
   const head = a.mode === 'investigate' ? t('answer.check', { q: a.question ?? '' }) : questionLabel(a)

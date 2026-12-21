@@ -416,7 +416,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   const walkOrigin = priorOrigin?.walkOrigin ?? (freshHop ? key : undefined)
   const walkStop = priorOrigin?.walkStop ?? (freshHop ? hopStopKey({ ...freshHop, id: requestId }, freshHop.stepId, walk?.track) : key)
   if (walkStop && walk?.id === f.id) walkEl.querySelector('.thread')?.scrollTo(0, 0)
-  const citationOrigin = quote?.origin ?? priorOrigin?.origin ?? questionOrigin(retry) ?? (stop && stop.kind !== 'claim'
+  const citationOrigin = quote?.origin ?? priorOrigin?.origin ?? questionOrigin(retry, review?.files) ?? (stop && stop.kind !== 'claim'
     ? { path: stop.path, ref: stop.ref, line: stop.line, ...(stop.endLine ? { endLine: stop.endLine } : {}) }
     : undefined)
   const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(walkOrigin ? { walkOrigin } : {}), ...(said ? { text: said } : {}), ...(citationOrigin ? { origin: citationOrigin } : {}), ...(retry?.citationsStale ? { citationsStale: true } : {}), at: now() }
@@ -682,7 +682,7 @@ function walkHeadline(f: Finding, track?: string) {
     'div',
     { class: 'claim-line', 'data-anchor': 'walk.claim' },
     h('span', { class: 'dot', 'aria-hidden': 'true' }),
-    ...(a ? [h('span', { class: 'track-q' }, questionLabel(a)), ' ', a.answer ? answerMarkdown(a.answer, a.steps, a.citationsStale || request?.citationsStale ? null : review, questionOrigin(request ?? { text: a.question })) : ''] : [claimOf(f)?.text ?? f.title])
+    ...(a ? [h('span', { class: 'track-q' }, questionLabel(a)), ' ', a.answer ? answerMarkdown(a.answer, a.steps, a.citationsStale || request?.citationsStale ? null : review, questionOrigin(request ?? { text: a.question }, review?.files)) : ''] : [claimOf(f)?.text ?? f.title])
   )
 }
 

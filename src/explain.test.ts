@@ -1,7 +1,7 @@
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { answerPlaces, citationPlace, citationRevision, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
+import { answerPlaces, citationPlace, citationRevision, diagramRefs, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
 import { parseReview, serializeReview, type Finding, type Step } from './format'
 import { setLocale, text as shown } from './i18n'
 
@@ -45,10 +45,26 @@ test('a diagram path hint uses the matching step’s base and verification', () 
   })
 })
 
+test('an unconfirmed Mermaid hint keeps the original citation as the read fallback', () => {
+  const [ref] = diagramRefs('Read src/cart.ts:10')
+  const steps: Step[] = [{ id: 'hint', kind: 'code', path: 'Read src/cart.ts', ref: 'base', line: 10, note: 'Tentative', unconfirmed: true }]
+  assert.deepEqual(citationPlace(ref!.path, ref!.line, [{ path: 'src/cart.ts' }], steps, undefined, ref!.pathHint), {
+    path: 'src/cart.ts', ref: 'head', line: 10, note: 'src/cart.ts:10', preferred: [{ path: 'Read src/cart.ts', ref: 'base' }]
+  })
+})
+
 test('a saved base-side question recovers legacy quoted lines and ranges', () => {
   const question = (location: string) => questionOrigin({ text: 'Why?\n' + location + '\n```diff\n-code\n```' })
   assert.deepEqual(question('src/cart.ts:14 (base)'), { path: 'src/cart.ts', ref: 'base', line: 14 })
   assert.deepEqual(question('"src/my file.ts":14 to 16 (base)'), { path: 'src/my file.ts', ref: 'base', line: 14, endLine: 16 })
+})
+
+test('a legacy base quote keeps literal quotation marks in a known filename', () => {
+  const files = [{ path: '"draft.ts"', previousPath: 'old.ts' }]
+  const origin = questionOrigin({ text: 'Why?\n"draft.ts":14 base\n```diff\n-code\n```' }, files)
+  assert.deepEqual(citationPlace('old.ts', 14, files, [], origin), {
+    path: '"draft.ts"', ref: 'base', line: 14, note: 'old.ts:14'
+  })
 })
 
 test('a citation keeps the matching step’s unconfirmed state', () => {

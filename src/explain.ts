@@ -81,7 +81,7 @@ export function mermaidSourceRefs(source: string, paths?: ReadonlySet<string>) {
 }
 
 export type { CitationOrigin } from './format'
-export function questionOrigin(q?: Pick<ExplainRequest, 'origin' | 'text'>): CitationOrigin | undefined {
+export function questionOrigin(q?: Pick<ExplainRequest, 'origin' | 'text'>, files: readonly ReviewFile[] = []): CitationOrigin | undefined {
   if (q?.origin) return q.origin
   const text = q?.text ?? ''
   const fence = text.indexOf('\n```')
@@ -89,7 +89,7 @@ export function questionOrigin(q?: Pick<ExplainRequest, 'origin' | 'text'>): Cit
   const base = line?.match(/^(.*) (?:base|\(base\))$/)?.[1]
   const location = placeRef(base?.replace(/:(\d+) to (\d+)$/, ':$1-$2'))
   if (!location) return
-  const path = realPath(location.path)
+  const path = files.some((file) => file.path === location.path) ? location.path : realPath(location.path)
   return isRepoPath(path) ? { ...location, path, ref: 'base' } : undefined
 }
 type CitationRead = { resolveSuffix?: true; deletedFallback?: string; preferred?: Pick<CodePlace, 'path' | 'ref'>[] }
@@ -117,16 +117,20 @@ export function citationPlace(path: string, line: number, files: ReviewFile[], s
   const covered = steps.flatMap((s) => s.kind === 'trace' ? s.hops : s.kind === 'code' ? [s] : [])
     .filter((s) => s.line <= line && line <= (s.endLine ?? s.line))
   const hinted = pathHint?.replace(/^\.\//, '')
-  if (hinted && covered.some((s) => s.path === hinted)) {
-    path = hinted
+  const ref = origin?.ref ?? 'head'
+  const hintSteps = covered.filter((s) => s.path === hinted)
+  const hintStep = hintSteps.find((s) => s.ref === ref) ?? hintSteps[0]
+  if (hintStep && !hintStep.unconfirmed) {
+    path = hintStep.path
     pathHint = undefined
   }
   const exactPath = path.startsWith('./')
   path = path.replace(/^\.\//, '')
-  const ref = origin?.ref ?? 'head'
   const prefer = (place: CitationPlace) => {
-    const exact = [pathHint, !file && !exactPath && place.path.endsWith('/' + path) ? path : undefined]
-      .flatMap((path) => path ? [{ path, ref }] : [])
+    const exact = [
+      ...(pathHint ? [{ path: pathHint, ref: hintStep?.ref ?? ref }] : []),
+      ...(!file && !exactPath && place.path.endsWith('/' + path) ? [{ path, ref }] : [])
+    ]
     return exact.length ? { ...place, preferred: exact } : place
   }
   const file = files.find((f) => f.path === path)
