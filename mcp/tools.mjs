@@ -5849,6 +5849,9 @@ function scaleOf(r) {
 }
 var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
 
+// src/gh-model.ts
+import { REVIEW_EXT as REVIEW_EXT8 } from "../src/build.mjs";
+
 // src/decisions.ts
 var time = (at2) => {
   const t2 = Date.parse(at2 ?? "");
@@ -6002,6 +6005,10 @@ var repoOfRemote = (url) => {
   const at2 = remoteAt(url);
   return at2 && (at2.ssh ? ["github.com", "ssh.github.com"] : ["github.com", "www.github.com"]).includes(at2.host.toLowerCase()) ? at2.repo : void 0;
 };
+var inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
+var commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
+var commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, "g");
+var reviewExtension = REVIEW_EXT8.replace(/^\.dev/, ".");
 var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
 function changedFiles(before, after) {
   const [was, now] = [before, after].map((l) => new Map(l.map((f) => [f.path, f])));
@@ -6021,7 +6028,7 @@ import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath a
 import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/ledger-io.ts
-import { REVIEW_EXT as REVIEW_EXT8, LEDGER_PREFIX } from "../src/build.mjs";
+import { REVIEW_EXT as REVIEW_EXT9, LEDGER_PREFIX } from "../src/build.mjs";
 import { createHash } from "node:crypto";
 import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath } from "node:fs/promises";
 import { dirname as dirname3, join as join3, resolve } from "node:path";
@@ -6451,9 +6458,9 @@ function takenBack(copies, e) {
 }
 async function reviewCopies(root) {
   const dir = reviewsDirOf(root);
-  const read = (await readdir2(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT8)).map(async ({ name }) => {
+  const read = (await readdir2(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT9)).map(async ({ name }) => {
     const p = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
-    return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -REVIEW_EXT8.length) }] : [];
+    return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -REVIEW_EXT9.length) }] : [];
   });
   return (await Promise.all(read)).flat();
 }
@@ -6522,7 +6529,7 @@ async function syncedLedger(root, branch) {
   const was = folded.get(ledgerPath(root, branch));
   const files = /* @__PURE__ */ new Map();
   const known2 = [];
-  for (const name of (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(REVIEW_EXT8))) {
+  for (const name of (await readdir2(dir).catch(() => [])).filter((n) => n.endsWith(REVIEW_EXT9))) {
     const st = await lstat3(join3(dir, name)).catch(() => void 0);
     if (!st?.isFile()) continue;
     const tag = `${name}:${st.mtimeMs}`;
@@ -6530,7 +6537,7 @@ async function syncedLedger(root, branch) {
     if (!say) {
       const parsed2 = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
       if (!parsed2.ok) continue;
-      const r = { ...parsed2.review, id: parsed2.review.id ?? name.slice(0, -REVIEW_EXT8.length) };
+      const r = { ...parsed2.review, id: parsed2.review.id ?? name.slice(0, -REVIEW_EXT9.length) };
       const h = r.repo?.head;
       const mine = r.status === "open" || !h || h === "HEAD" ? false : await ledgerBranch(root, { ref: h }) === branch || /^[0-9a-f]{7,64}$/.test(h) && await run(root, ["merge-base", h, tip]).then((b) => b.startsWith(h), () => void 0);
       if (mine === void 0) continue;
@@ -7711,6 +7718,7 @@ Verdict is a code review inbox in Orca. Use the ${MCP_NAME7} MCP server for this
   - reach (observed / reachable / hypothetical), and the flagged line copied verbatim in quote (checked against the file);
   - the card: title = what happens if it stays (the consequence, not the defect's name), background, message, consequence (leave out when message says it), suggestion (required), summary (at most 60 characters);
   - a claim step: one sentence a reviewer would say first.
+  - commentDraft (optional): write directly to the PR author using only context they can see in the diff. In the PR conversation's language, use at most three short sentences and 320 characters for the concrete failure case, impact, and a polite question or fix. Keep code identifiers as written. Omit Verdict, finding and severity labels, agents, decisions, review steps, internal IDs, and review links. A short inline code change is fine.
 - Or review_import a report another tool wrote (a self-review 10_report.json or Claude Code code-review findings) instead of retyping it.
 - Write what the person reads in the user's language. Then tell the person to open it in Orca (Verdict: open latest review).
 
@@ -7811,7 +7819,7 @@ var TOOLS = [
               message: { type: "string", description: "\uBC1C\uC0DD \uC0C1\uD669: the concrete situation where it shows, 1-3 sentences." },
               consequence: { type: "string", description: "\uACB0\uACFC: what breaks. Leave out when message already says it." },
               suggestion: { type: "string", description: "\uC218\uC815 \uBC29\uBC95 (required): what to change and how; lines starting with + or - show as a diff." },
-              commentDraft: { type: "string", description: "Optional inline GitHub comment draft from the review skill, in the reviewer\u2019s voice." },
+              commentDraft: { type: "string", description: "Optional standalone GitHub comment for the PR author. Use the PR conversation\u2019s language, keep identifiers as written, and use at most three short sentences and 320 characters: failure case, impact, and a polite fix or question. Omit Verdict, finding or severity labels, agents, decisions, review steps, internal IDs, and review links." },
               edits: {
                 type: "array",
                 description: "Optional exact edits: before = the file's lines starting at line, verbatim (checked; a mismatch drops the edit with a warning). Shown, never applied.",

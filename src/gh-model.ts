@@ -2,9 +2,10 @@
  *  and what a selection anchors to. Pure (no Node): the editor, the worker and the tests share it.
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
 import type { AgentChecks } from './checks'
+import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, paramsOf } from './i18n'
-import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
+import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -422,13 +423,79 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
-/** A finding's draft, or a short question linking to the PR's changes. */
-export function findingDraft(f: Finding, prUrl: string): string {
-  if (f.commentDraft?.trim()) return f.commentDraft
-  const title = (f.shortTitle?.trim() || f.title.trim()).replace(/[.!?]+$/, '')
-  const subject = /[`\[\]<>\\*_~@\r\n]|https?:\/\/|www\.|#\d/i.test(title) ? '이 부분' : `「${title}」 부분`
-  // The loaded PR metadata does not attest to the displayed hunk's exact line range.
-  return `${subject}도 확인해 주실 수 있을까요?\n\n[근거](${prUrl}/files)`
+const inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g
+const commentCodeBlock = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*(?=\n|$)|(?![\s\S]))/gm
+const commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g
+const commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, 'g')
+function commentSentences(text: string): string[] {
+  // Keep offsets while skipping sentence punctuation inside code and link targets.
+  const prose = text.replace(inlineCommentCode, (code) => 'x'.repeat(code.length))
+    .replace(commentLink, (link) => 'x'.repeat(link.length))
+    .replace(/(?:https?:\/\/|\bwww\.)\S+/gi, (url) => url.replace(/^.*[^.!?。！？]/, (address) => 'x'.repeat(address.length)))
+    .replace(/\b(?:[a-z]\.){2,}/gi, (abbreviation) => 'x'.repeat(abbreviation.length))
+  const parts: string[] = []
+  let start = 0
+  for (const boundary of prose.matchAll(/(?<=[!?。！？])|(?<=\.)(?=\s|[가-힣])|\n[ \t\r]*\n/g)) {
+    parts.push(text.slice(start, boundary.index))
+    start = boundary.index + boundary[0].length
+  }
+  return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
+}
+const privateCommentContext = /\b(?:findings?|severity|codex|claude\s+code|review\s+(?:says|states|notes|agents?|decisions?)|agent\s+decisions?|step\s*#?\d+|p[0-4])\b|^decisions?\s*(?:[:—]|$)|^agents?$|지적|심각도|^에이전트$|(?:리뷰|검토)\s*에이전트|판정|(?:승인|수락|기각|보류)\s*결정|^결정\s*(?:[:—]|$)|리뷰\s*(?:에서|에선|에 따르면|단계|요약|결정)|단계별\s*설명|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const privateCommentArtifact = /\bverdict\b|\.orca\/reviews\/|\b_workspace\/|\.decisions\.json\b|\b\d{2}_[\w-]+\.(?:md|json)\b|\b[\w./-]+\.[\w-]+:\d+/i
+const privateCommentLink = /https?:\/\/|\bwww\.|\]\(/i
+const reviewExtension = REVIEW_EXT.replace(/^\.dev/, '.')
+const patchLine = /^[ \t]*[+-](?!\d)[ \t]*\S/m
+const rawCodeSuggestion = /^(?:[\w$]+(?:(?:\.|\?\.)[\w$]+)*\s*\(|(?:const|let|var)\s+[\w$]+\s*=)/
+const commentLimit = 320
+const commentQuestion = '이 경우도 처리할 수 있을까요?'
+
+/** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
+export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id], severityLabels: readonly string[] = []): string {
+  const quotedIdentifiers = new Set(f.quote?.match(/[\w$]+/g))
+  const isReviewId = (word: string) => findingIds.includes(word) && !quotedIdentifiers.has(word)
+  const labels = new Set(['blocking', 'critical', 'major', 'minor', 'nit', f.severity, ...severityLabels].map((label) => label.trim().toLowerCase()))
+  const withoutLinkTargets = (text: string, external = false) => text.replace(commentCodeOrLink, (part, _ticks, label?: string, url?: string) => {
+    if (!label || !url || privateCommentArtifact.test(part) || url.toLowerCase().includes(reviewExtension)) return part
+    const path = url.replace(/^\.\//, '').split('#', 1)[0]
+    const relativeDoc = /\.(?:md|mdx|rst|txt)$/i.test(path) && !/[:?]/.test(path) && isRepoPath(path)
+    return relativeDoc || (external && /^https?:\/\//i.test(url)) ? label : part
+  })
+  const privateSource = (text: string) => {
+    const lower = text.toLowerCase()
+    return privateCommentArtifact.test(text) || privateCommentLink.test(text) || lower.includes(reviewExtension) || lower.includes(`.dev${reviewExtension.slice(1)}`)
+  }
+  const publicText = (text: string) => {
+    if (patchLine.test(text) || /^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateSource(text)) return false
+    // Code identifiers can contain words such as agent or decision.
+    const prose = text
+      .replace(inlineCommentCode, (code) => {
+        const identifier = code.replace(/^`+|`+$/g, '')
+        const source = /^[\w$.]+$/.test(identifier) || /[(){}[\]=<>+*?&|]/.test(identifier)
+        return source && !(identifier.match(/[\w-]+/g) ?? []).some(isReviewId) ? ' '.repeat(code.length) : code
+      })
+      .replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at, source) => source[at - 1] === '/' || isReviewId(token) ? token : ' ')
+    const label = [...prose.matchAll(/\[([^\]\n]+)\]|^[ \t]*([^:\n—]+?)[ \t]*(?=[:—]|$)/gm)]
+      .some((match) => labels.has((match[1] ?? match[2] ?? '').trim().toLowerCase()))
+    return !privateCommentContext.test(prose) && !label && !(prose.match(/[\w-]+/g) ?? []).some(isReviewId)
+  }
+  const draft = f.commentDraft && withoutLinkTargets(f.commentDraft, true)
+  if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
+  const firstPublicSentence = (field?: string) => {
+    const text = field && withoutLinkTargets(field.replace(commentCodeBlock, ''))
+    const sentence = text && !patchLine.test(text) && commentSentences(text).find(publicText)
+    return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
+  }
+  const result: string[] = []
+  const fits = (sentence: string) => [...result, sentence].join(' ').length <= commentLimit
+  for (const sentence of new Set([firstPublicSentence(f.message), firstPublicSentence(f.consequence)])) {
+    if (sentence && fits(sentence)) result.push(sentence)
+  }
+  const suggestion = f.suggestion && !rawCodeSuggestion.test(f.suggestion.trim()) && firstPublicSentence(f.suggestion)
+  const languageSample = (result.join(' ') || [f.message, f.consequence, f.suggestion, f.title].join(' ')).replace(inlineCommentCode, '')
+  const next = suggestion && fits(suggestion) ? suggestion : /[가-힣]/.test(languageSample) ? commentQuestion : undefined
+  if (next && fits(next) && !result.includes(next)) result.push(next)
+  return result.join(' ')
 }
 
 // ---------- pr-refresh ----------
@@ -926,7 +993,9 @@ export function inline(s: string): Inline[] {
     else if (x.text) out.push(x)
   }
   // A link's text stops at another `[` and its address at an unpaired `(`: scanning on from each one took seconds on a comment full of them.
-  const re = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|(https:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
+  const styles = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*/
+  const bareLink = /(https:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/
+  const re = new RegExp(`${styles.source}|${commentLink.source}|${bareLink.source}`, 'g')
   let at = 0
   for (const m of s.matchAll(re)) {
     push({ t: 'text', text: s.slice(at, m.index) })

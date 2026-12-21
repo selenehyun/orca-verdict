@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
+import { REVIEW_EXT } from './build.mjs'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, inline, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 
@@ -205,13 +206,84 @@ test('a review\'s files are its commit\'s diff only when every whole text given 
   assert.equal(ownFiles(moved, [{ ...file, previousPath: 'old.ts' }], new Map([['base:old.ts', 'other']])), true)
 })
 
-test('a finding without a comment draft suggests a question linking to the PR changes', () => {
-  const pr = 'https://github.com/a/b/pull/1'
-  const f = { file: 'src/retry (worker).ts', line: 42, endLine: 44, id: 'retry', severity: 'major', title: '재시도가 끝나지 않음', message: '재시도 횟수에 상한이 없습니다.', basis: { kind: 'rule' as const, ref: 'https://github.com/a/b/blob/main/AGENTS.md#L12', quote: 'Limit retries.' }, thread: [] }
-  assert.equal(findingDraft(f, pr), '「재시도가 끝나지 않음」 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
-  assert.deepEqual(inline(findingDraft(f, pr)).at(-1), { t: 'link', text: '근거', href: 'https://github.com/a/b/pull/1/files' })
-  const markup = { ...f, title: '[API 문서](https://example.com/docs)와 동작이 다름' }
-  assert.equal(findingDraft(markup, pr), '이 부분도 확인해 주실 수 있을까요?\n\n[근거](https://github.com/a/b/pull/1/files)')
+test('GitHub suggestions use code context and exclude private review references', () => {
+  const privateDraft = 'Verdict 지적 finding [P1] blocking. ① 2단계에서 에이전트가 승인 결정을 내렸습니다. [리뷰 단계](review.md:4) finding-id: retry-internal. agent decision.'
+  const f = {
+    file: 'src/retry.ts', line: 42, id: 'retry-internal', severity: 'blocking',
+    title: 'Verdict 지적: 재시도', commentDraft: privateDraft,
+    message: '서버가 계속 503을 반환하면 `retry()`가 요청을 끝내지 못합니다.',
+    consequence: '이 요청이 워커를 계속 점유합니다.',
+    suggestion: '재시도를 세 번으로 제한해 주실 수 있을까요?',
+    thread: [],
+  }
+  const expected = '서버가 계속 503을 반환하면 `retry()`가 요청을 끝내지 못합니다. 이 요청이 워커를 계속 점유합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?'
+  const privateReferences = ['Verdict', 'finding', '지적', '[P1]', 'blocking', '①', '2단계', '에이전트', 'agent', '판정', 'decision', 'review.md:4', 'ID: retry-internal']
+  for (const commentDraft of [privateDraft, ...privateReferences, '가'.repeat(400), '첫 문장입니다. 둘째 문장입니다. 셋째 문장입니다. 넷째 문장입니다.', undefined]) {
+    const draft = findingDraft({ ...f, commentDraft })
+    assert.equal(draft, expected)
+    assert.ok(!/Verdict|finding|지적|blocking|P1|①|단계|에이전트|agent|결정|decision|review\.md:4|retry-internal/i.test(draft))
+    assert.ok(draft.length <= 320)
+    assert.equal(draft.split(/(?<=[.!?])\s+/).length, 3)
+  }
+  const valid = '서버가 계속 503을 반환하면 `retry()`가 종료되지 않습니다. 세 번으로 제한하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: valid }), valid)
+  const code = '인증 단계에서 `config.agent`가 비어 있으면 검증이 생략됩니다. 기본값을 추가하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: code }), code)
+  assert.equal(findingDraft({ ...f, commentDraft: 'n12와 같은 원인입니다.' }, [f.id, 'n12']), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: '빈 배열이면 실패합니다.오류가 전파됩니다.호출이 중단됩니다.기본값을 반환하면 어떨까요?' }), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: '- wait = 100\n+ wait = 300' }), '서버가 계속 503을 반환하면 `retry()`가 요청을 끝내지 못합니다. 이 요청이 워커를 계속 점유합니다. 이 경우도 처리할 수 있을까요?')
+  const quoted = '`decision`이 없으면 호출자가 오류를 구분할 수 없습니다. 기본값을 반환하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: quoted }), quoted)
+  assert.equal(findingDraft({ ...f, commentDraft: `\`sample-en${REVIEW_EXT}\`에서 근거를 확인할 수 있습니다.` }), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다.' }), '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다. 이 요청이 워커를 계속 점유합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'Verdict에서 설명합니다.', consequence: undefined, suggestion: '가'.repeat(400) }), '이 경우도 처리할 수 있을까요?')
+  for (const reference of ['`branch.abc.decisions.json`', '`_workspace/code-review/run/10_report.json#L42`', '`_workspace/code-review/retry/03_repro.md`', 'www.docs.example.com/internal-setup']) {
+    assert.equal(findingDraft({ ...f, commentDraft: `${reference}에서 원인을 확인할 수 있습니다.` }), expected)
+  }
+  const expression = '`decision ?? fallback`이 오류를 숨깁니다. 오류를 반환하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: expression }), expression)
+  const multiline = '`send(\n  body\n)`가 빈 본문도 전송합니다.'
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: multiline, consequence: undefined }), '`send(\n  body\n)`가 빈 본문도 전송합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  const withoutFix = '서버가 계속 503을 반환하면 `retry()`가 요청을 끝내지 못합니다. 이 요청이 워커를 계속 점유합니다. 이 경우도 처리할 수 있을까요?'
+  for (const suggestion of ['가'.repeat(400), '```ts\nconst retryLimit = 3\n```']) {
+    assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion }), withoutFix)
+  }
+  assert.equal(findingDraft({ ...f, commentDraft: '空です。失敗します。停止します。確認します。' }), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '일시 오류 (e.g. 503)가 계속되면 재시도가 끝나지 않습니다.', consequence: undefined }), '일시 오류 (e.g. 503)가 계속되면 재시도가 끝나지 않습니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: 'n12(같은 원인)와 함께 수정해 주세요.' }, [f.id, 'n12']), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: 'Codex와 Claude Code가 확인했습니다.' }), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '[재현 로그](https://review.internal/run?runId=private)에서 재현됩니다.', consequence: undefined }), '재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 입력이면 워커가 멈춥니다. [재현 로그](https://review.internal/run?runId=private)를 확인해 주세요.', consequence: undefined }), '빈 입력이면 워커가 멈춥니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'See https://review.internal/run?runId=private. Empty requests crash the worker.', consequence: undefined, suggestion: undefined }), 'Empty requests crash the worker.')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: 'signal?.addEventListener("abort", listener);' }), withoutFix)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '-1이면 마지막 배열 요소를 반환합니다.', consequence: undefined, suggestion: '-1이면 기본값을 반환하면 어떨까요?' }), '-1이면 마지막 배열 요소를 반환합니다. -1이면 기본값을 반환하면 어떨까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion: '  const timer = setTimeout(resolve, ms)\n+ if (signal?.aborted) cancel(timer)' }), withoutFix)
+  const option = '`timeout`이 없으면 요청이 끝나지 않습니다. 기본값을 적용하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, id: 'timeout', quote: 'send({ timeout })', commentDraft: option }), option)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '서버가 계속 503을 반환하면,\n요청이 끝나지 않습니다.', consequence: undefined }), '서버가 계속 503을 반환하면,\n요청이 끝나지 않습니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  const technical = 'This blocking read stalls the worker when the filesystem is slow. Could we use the async API?'
+  assert.equal(findingDraft({ ...f, commentDraft: technical }), technical)
+  const englishDraft = 'If the worker agent receives an empty input, it crashes. Could we use a default?'
+  assert.equal(findingDraft({ ...f, commentDraft: englishDraft }), englishDraft)
+  const decisionDraft = 'When the decision is missing, the worker deletes the queued job. Could we keep the job queued?'
+  assert.equal(findingDraft({ ...f, commentDraft: decisionDraft }), decisionDraft)
+  const koreanDraft = '런타임 에이전트가 확인했다는 응답을 보내면 작업이 중단됩니다. 기본값을 추가하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: koreanDraft }), koreanDraft)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'The blocking read stalls in the U.S. region.', consequence: undefined, suggestion: undefined }), 'The blocking read stalls in the U.S. region.')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '空入力では処理が失敗します。', consequence: undefined, suggestion: undefined }), '空入力では処理が失敗します。')
+  const japanese = '本文が空なら `throw new Error("빈 요청")` で失敗します。'
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: japanese, consequence: undefined, suggestion: undefined }), japanese)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, title: '空入力', message: '空入力時は [ログ](https://review.internal/run) を確認します。', consequence: undefined, suggestion: undefined }), '')
+  for (const internal of ['단계별 설명을 보면 원인을 알 수 있습니다.', '리뷰 요약에 적은 재시도 문제입니다.', '[차단] 서버가 실패합니다.', '차단: 서버가 실패합니다.', '[리뷰 기록](./_workspace/notes.md)을 확인해 주세요.']) {
+    assert.equal(findingDraft({ ...f, commentDraft: internal }, [f.id], ['차단']), expected)
+  }
+  const authorComment = '첫 응답으로 재시도 여부를 결정하면 늦게 도착한 성공 응답도 무시됩니다. [문서의 예시](./README.md#retry)처럼 모든 응답을 확인하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: authorComment }), '첫 응답으로 재시도 여부를 결정하면 늦게 도착한 성공 응답도 무시됩니다. 문서의 예시처럼 모든 응답을 확인하면 어떨까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: '빈 응답이면 요청이 멈춥니다. [API 문서](https://docs.example.com/api)대로 빈 응답을 처리하면 어떨까요?' }), '빈 응답이면 요청이 멈춥니다. API 문서대로 빈 응답을 처리하면 어떨까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: '빈 응답이면 요청이 멈춥니다. [API 문서](https://docs.example.com/Worker_(service)/private-setup)대로 처리하면 어떨까요?' }), '빈 응답이면 요청이 멈춥니다. API 문서대로 처리하면 어떨까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 토큰이면 [문서의 예시](./README.md)와 달리 요청이 실패합니다.', consequence: undefined }), '빈 토큰이면 문서의 예시와 달리 요청이 실패합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 응답이면 [API 문서](./docs/Worker_(service).md)와 달리 요청이 실패합니다.', consequence: undefined }), '빈 응답이면 API 문서와 달리 요청이 실패합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '[재현 로그](./06_verified_findings.md#details)를 확인해 주세요.', consequence: undefined }), '재시도를 세 번으로 제한해 주실 수 있을까요?')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {

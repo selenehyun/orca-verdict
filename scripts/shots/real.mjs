@@ -2752,7 +2752,7 @@ if (process.argv[5] === 'gh') {
       Object.assign(review.findings.find(f => f.id === 'second-comment'), ${JSON.stringify({ line, endLine: line, commentDraft })})
       window.__replace(JSON.stringify(review))
     })()`)
-    await moveSecond(12, '이동한 지적의 제안')
+    await moveSecond(12, '할인율이 100%를 넘으면 0원으로 제한하면 어떨까요?')
     await sleep(450)
     assert.equal(await ev(`${box}.dataset.key`), 'finding:second-comment:new:src/cart.ts:RIGHT-11', 'the open composer keeps its target')
     assert.equal(await ev(`${box}.hasAttribute('data-suggestion')`), false, 'a moved finding cannot suggest text at the old target')
@@ -2760,7 +2760,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(await value(), '', 'Tab cannot put the moved suggestion on the old line')
     await press('[data-anchor="row.second-comment"]')
     await press('[data-anchor="btn.toPr"]')
-    assert.equal(await ghost(), '이동한 지적의 제안', 'reopening on the new target shows its draft')
+    assert.equal(await ghost(), '할인율이 100%를 넘으면 0원으로 제한하면 어떨까요?', 'reopening on the new target shows its draft')
     await moveSecond(11, secondDraft)
     await sleep(450)
     await press('[data-anchor="row.negative-total"]')
@@ -2883,12 +2883,31 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ev('window.__gh.writes[1]?.body'), nextDraft, 'an earlier response keeps the new draft’s CRLF')
     await ev(`(() => {
       const review = JSON.parse(window.__text)
-      review.findings.push({ ...review.findings[0], id: 'gap-comment', line: 10, endLine: 30, title: 'Finding across hunks', commentDraft: undefined, unconfirmed: undefined })
+      review.findings.push({
+        ...review.findings[0], id: 'gap-comment', line: 10, endLine: 30, title: 'Finding across hunks', unconfirmed: undefined,
+        commentDraft: 'Verdict 지적 [P1] ① 다음 단계에서 발견했습니다. [리뷰 근거](review.md:10)',
+        message: '할인액이 소계보다 크면 결제 금액이 음수가 됩니다.',
+        consequence: '환불이 없는 주문도 환불로 처리될 수 있습니다.',
+        suggestion: '최종 금액에 0원 하한을 적용하면 어떨까요?',
+      })
       window.__replace(JSON.stringify(review))
     })()`)
     await press('[data-anchor="row.gap-comment"]')
     await press('[data-anchor="btn.toPr"]')
-    assert.match(await ghost(), /\[근거\]\(https:\/\/github\.com\/selenehyun\/verdict-sandbox\/pull\/1\/files\)$/, 'a finding across hidden lines links to PR Files')
+    await shot('pr-author-comment')
+    assert.equal(await ghost(), '할인액이 소계보다 크면 결제 금액이 음수가 됩니다. 환불이 없는 주문도 환불로 처리될 수 있습니다. 최종 금액에 0원 하한을 적용하면 어떨까요?', 'private review context is replaced with a standalone PR comment')
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      Object.assign(review.findings.find(f => f.id === 'gap-comment'), {
+        commentDraft: undefined, message: 'Verdict에서 설명합니다.', consequence: undefined, suggestion: '가'.repeat(400),
+      })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await sleep(450)
+    assert.equal(await ghost(), '이 경우도 처리할 수 있을까요?', 'the comment still offers a question when no bounded sentence is available')
+    await key('Tab', 'Tab')
+    assert.equal(await value(), '이 경우도 처리할 수 있을까요?', 'the fallback question can be accepted without submitting')
+    await clear()
     await press('[data-anchor="row.second-comment"]')
     await press('[data-anchor="btn.toPr"]')
     await plusAt("if (code === 'TEN') return Math.max", 8)
