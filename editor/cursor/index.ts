@@ -105,7 +105,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
   let tutorial: string | null | undefined // undefined until loaded
   /** The running guide's step count and last cue (the script depends on the review). */
-  let tut = { total: 0, last: '' }
+  let tut = { total: 0, last: '', manual: false }
   let tagSeen = TAG_TIMES
   let director: DirectorStatus | null = null
   /** The warm-up's summaries, by the hunk each was written about (hunkKey). */
@@ -1145,7 +1145,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       ...(f ? { finding: { file: f.file, line: f.line, endLine: f.endLine } } : {}),
       ...(r.github ? { pr: plus ? { line: plus } : {} } : {})
     })
-    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id }
+    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id, manual }
     engine.cancel('tutorial')
     engine.offer(cues, 'tutorial')
     draw()
@@ -1180,6 +1180,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   function setLevel(next: Level, save = true) {
     level = next
     if (next === 'off') {
+      if (!tut.manual) engine.cancel('tutorial')
       clearSelection()
       start?.suppress()
     }

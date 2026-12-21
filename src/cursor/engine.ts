@@ -259,6 +259,7 @@ export class CueEngine {
       if (match) this.finish('until')
       else if (!manual(a) && acted && a.form !== 'idle' && a.form !== 'scroll-hint' && !(kind === 'click' && a.priority >= PRIORITY.answer)) this.finish('input')
     }
+    if (kind === 'decision') this.drop((c) => c.source === 'tutorial' && c.until === 'decision', 'input')
     // An act drops what waited from before it, not the answer to the screen it just brought.
     if (acted) this.drop((c) => !manual(c) && c !== this.active?.cue && !this.fresh(c), 'input')
   }
