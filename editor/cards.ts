@@ -503,13 +503,13 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
   ]
 }
 
-function findingThread(f: Finding, at?: string, liveRequest?: string) {
+function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   const sending = pendingAgentRequests(f)
   const questions = [
-    ...visibleRequests(f).filter((q) => !sending.some((retry) => retry.retryOf === q.id) &&
+    ...visibleRequests(f).filter((q) => (q.answeredAt || !sending.some((retry) => retry.retryOf === q.id)) &&
       (q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))),
     ...sending
-  ].filter((q) => q.id !== liveRequest && (at === undefined || q.walkStop === at))
+  ].filter((q) => q.id !== liveRequest?.id && (q.answeredAt || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at))
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
@@ -535,7 +535,7 @@ ${step.hops[0].note}`
           : step?.kind === 'claim' ? step.text : step?.note
         return { at: q.at, rows: [
           message({ id: q.id, from: 'human', at: q.at, text: q.text || t('agent.explainFinding'), handoff: false }),
-          h('div', { class: 'msg agent question-response', 'data-question': q.id },
+          h('div', { class: 'msg agent question-response', 'data-question': q.id, 'data-retry-of': q.retryOf, tabindex: at === undefined ? undefined : '-1' },
             h('span', { class: 'who' }, t('who.agent')),
             unreadReply(f.id, q) ? h('span', { class: 'badge answered' }, t('row.answered')) : null,
             answer || summary ? h('div', { class: 'answer-text' }, answer, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null)
@@ -688,7 +688,7 @@ function liveRow(l: Live) {
   const doing = textOf(l.progress?.at(-1)) || t(l.investigate ? 'live.checkStart' : 'live.explaining')
   return h(
     'div',
-    { class: 'answer-row live' },
+    { class: 'answer-row live', 'data-question': l.request.id, 'data-retry-of': l.request.retryOf },
     h('div', { class: 'answer-head' }, questionOf(l) ? `“${questionOf(l)}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)),
     h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', doing, button(t('action.cancel'), { class: 'link' }, cancelLive))
   )
@@ -772,7 +772,7 @@ export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
       const q = f.explain?.requests.find((q) => q.id === a.requestId)
       return q?.walkStop ? here(q) : a.stepId === stop.stepId
     }).slice(-2).map((a) => answerRow(f, a)),
-    at ? findingThread(f, at, l?.requestId) : null
+    at ? findingThread(f, at, l?.request) : null
   ].filter((x): x is HTMLElement => !!x)
 }
 
@@ -970,7 +970,7 @@ export function bindKeys() {
     }
     if (typing && t.closest('.gh')) return
     // Space on a button presses it, as everywhere.
-    if (e.key === ' ' && t.closest('button, a, summary')) return
+    if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)

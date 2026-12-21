@@ -48,7 +48,7 @@ export const openRequests = (f: Finding) => (f.explain?.requests ?? []).filter((
 /** Earlier failed deliveries stay in the review history. Older retries only recorded their text. */
 export function visibleRequests(f: Finding): ExplainRequest[] {
   const requests = f.explain?.requests ?? []
-  return requests.filter((q) => !requests.some((r) => r.retryOf === q.id ||
+  return requests.filter((q) => q.answeredAt || !requests.some((r) => r.retryOf === q.id ||
     (q.error && r.at > q.at && r.walkStop === q.walkStop && r.text === q.text && r.agent === q.agent && (q.text || r.kind === q.kind))))
 }
 

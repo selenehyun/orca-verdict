@@ -94,9 +94,13 @@ export const stopKey = (f: Finding, s: Stop | undefined, track?: string) => {
 /** The step or hop that owns a submitted question, even when a later step repeats its note. */
 export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
   if (!s) return
-  const key = (x: Stop) => [track ?? '', x.stepId, x.kind === 'hop' ? [x.ref, x.path, x.line, x.endLine, x.symbol, x.snippet, x.note] : null]
-  const at = JSON.stringify(key(s))
-  if (s.kind !== 'hop' || walkStops(f, track).filter((x) => JSON.stringify(key(x)) === at).length === 1) return at
+  if (s.kind !== 'hop') return JSON.stringify([track ?? '', s.stepId])
+  const details = (x: Stop) => JSON.stringify([x.ref, x.path, x.symbol, x.snippet, x.note])
+  const match = details(s)
+  // Equal hops are ordered by source position, which moves with the code when the PR refreshes.
+  const order = (a: Stop, b: Stop) => a.line - b.line || (a.endLine ?? a.line) - (b.endLine ?? b.line) || a.hop! - b.hop!
+  const before = walkStops(f, track).filter((x) => x.stepId === s.stepId && details(x) === match && order(x, s) < 0).length
+  return JSON.stringify([track ?? '', s.stepId, match, before])
 }
 /** Whether the finding still has that step, in its own chain or an answer's. */
 export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))
@@ -607,7 +611,9 @@ export function renderWalk() {
     b.closest<HTMLElement>('[data-question]')?.dataset.question,
     b.getAttribute('aria-keyshortcuts')?.split(' ')[0] ?? b.textContent
   ])
-  const held = buttons().find((b) => b === document.activeElement && b.matches(':focus-visible'))
+  const active = document.activeElement
+  const held = active instanceof HTMLElement && active.matches(':focus-visible') &&
+    (buttons().includes(active) || active.matches('.narration [data-question][tabindex="-1"]')) ? active : undefined
   const parts = [
     walkHeadline(f, walk!.track),
     stopStrip(f, stops, at, walk!.track),
@@ -660,8 +666,9 @@ export function renderWalk() {
   }
   if (held) {
     const same = buttons().find((b) => nameOf(b) === nameOf(held))
-    const fallback = heldQuestion ? thread?.querySelector<HTMLButtonElement>(`[data-question="${CSS.escape(heldQuestion)}"] button:not(:disabled)`) : null
-    const focus = same ?? fallback
+    const id = heldQuestion && CSS.escape(heldQuestion)
+    const row = id ? head.querySelector<HTMLElement>(`[data-question="${id}"]`) ?? head.querySelector<HTMLElement>(`[data-retry-of="${id}"]`) : null
+    const focus = same ?? row?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? row
     focus?.focus({ preventScroll: heldOffscreen })
   }
   void showStop(f, stop, at, stops.length)

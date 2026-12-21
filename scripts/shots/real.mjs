@@ -1371,9 +1371,17 @@ if (process.argv[5] === 'walk-question') {
       window.__replace(JSON.stringify(doc))
     }
     const stop = (f) => ({ path: f.file, line: f.line, ref: 'head', note: '이미 취소된 호출은 타이머를 기다릴 필요가 없어요.' })
-    update((f) => f.explain.steps.push({ id: 'walk-question-origin', kind: 'code', ...stop(f) }))
+    update((f) => f.explain.steps.push({ id: 'walk-question-origin', kind: 'trace', hops: [stop(f)] }))
     window.__handlers['agent.ask'] = async ({ request }) => {
       update((f) => f.explain.requests.push(request))
+      window.__moveWalkHop = () => update((f) => {
+        f.explain.steps.find((s) => s.id === 'walk-question-origin').hops[0].line++
+      })
+      window.__lateWalkReply = () => update((f) => {
+        const old = f.explain.requests.find((q) => q.id === request.retryOf)
+        old.answeredAt = new Date().toISOString()
+        f.thread.push({ id: 'late-walk-reply', requestId: old.id, from: 'agent', at: old.answeredAt, text: '첫 요청에 늦게 도착한 답변입니다.' })
+      })
       window.__failWalkQuestion = () => update((f) => {
         f.explain.requests.find((q) => q.id === request.id).error = 'Fake agent disconnected'
       })
@@ -1433,7 +1441,9 @@ if (process.argv[5] === 'walk-question') {
   await until(`document.querySelector('.walk .question-response')?.dataset.question !== ${JSON.stringify(first)} && !!document.querySelector('.walk .question-elapsed')`, 'Space did not retry the failed question')
   const original = await ev(`document.querySelector('.walk .question-response').dataset.question`)
   const cancel = `.walk [data-question="${original}"] button`
-  await ev(`document.querySelector(${JSON.stringify(cancel)}).focus()`)
+  await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'the retried request did not keep keyboard focus')
+  await ev('window.__lateWalkReply()')
+  await until(`document.querySelector('.walk [data-question="${first}"] .answer-text')?.textContent.includes('첫 요청에 늦게 도착한 답변입니다.')`, 'retry hid the original late reply')
   await ev('window.__anotherWalkQuestion()')
   await until(visible('[data-question="another-walk-question"] .question-progress', '답변 대기 중'), 'second waiting question missing')
   await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'redraw moved keyboard focus to another question')
@@ -1461,6 +1471,9 @@ if (process.argv[5] === 'walk-question') {
   await until(visible('.question-response button', '따라가기'), 'answer is missing its walkthrough action')
   await until(`document.querySelector('.walk .step[aria-current="true"]').textContent === ${JSON.stringify(place)}`, 'answer moved the walkthrough to another step')
   await shot('answered')
+  await ev('window.__moveWalkHop()')
+  await until(`document.querySelector('.walk .step[aria-current="true"]').textContent !== ${JSON.stringify(place)}`, 'the moved hop did not render')
+  await until(`!!document.querySelector('.walk [data-question="${original}"] .answer-text')`, 'the answer disappeared when its hop moved')
   await ev(`document.querySelector('.walk .thread').scrollTop = document.querySelector('.walk .thread').scrollHeight`)
   await ev('window.__extendWalkReply()')
   await until(`document.querySelector('.walk .answer-text').textContent.split('추가 설명').length === 21`, 'the second reply update did not render')
