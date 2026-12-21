@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { MCP_NAME } from '../../src/build.mjs'
 
 export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab }) {
   const strip = join(root, '.shots', 'flow')
@@ -214,7 +215,7 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
     if (answer.unavailable) return 'not run: ' + answer.unavailable
     assert.ok(!answer.error, answer.error)
     assert.ok(answer.tools.includes('review_get_decisions'), 'agent did not read the decisions through MCP')
-    assert.ok(Array.isArray(answer.decisions?.findings), 'Verdict MCP did not return structured findings')
+    assert.ok(Array.isArray(answer.decisions?.findings), `${MCP_NAME} MCP did not return structured findings`)
     assert.deepEqual(answer.decisions.findings.map((f) => f.decision?.state ?? null), expected, 'agent read different decisions')
     await until(() => { const r = flow.read('reopened'); return r.handoff && !r.delivering }, 'the worker did not persist handoff completion')
     await sameDecisions()
