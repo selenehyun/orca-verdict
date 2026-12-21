@@ -1,12 +1,13 @@
 /** MCP tool handlers for the reviewing agent. They create reviews in `<workspace>/.orca/reviews/<id>` plus the review extension
  *  and read or update a review by id there, or by `path` anywhere in the workspace; every input is validated before touching disk. */
 import { MCP_NAME, REVIEW_EXT as EXT } from '../src/build.mjs'
+import { promptReview } from '../src/merge'
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseReview, placeRef, readHead, serializeReview, REACHES, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
-import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, readLedger, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { importReview } from '../src/import'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
@@ -59,8 +60,21 @@ async function reviewsDir(args: Obj, ctx: Context, create: boolean): Promise<{ r
 }
 
 /** `id` (a file in the reviews folder), or a `path` to a review file anywhere inside the workspace: the one
- *  review_create returned, or one the person opened from elsewhere (the hand-off prompt gives its path). */
-async function locate(args: Obj, ctx: Context): Promise<{ root: string; file: string; id: string }> {
+ *  review_create returned, or one the person opened from elsewhere (the hand-off prompt gives its path). With `review`, the id
+ *  every prompt of Verdict's names, a file that holds another review by now is refused. */
+async function locate(args: Obj, ctx: Context) {
+  const at = await locateFile(args, ctx)
+  const check = (r: Review) => {
+    if (args.review !== undefined && r.id !== args.review && promptReview(r) !== args.review) fail(`review: ${at.file} now holds another review (${r.id}) than the one you were handed (${String(args.review)}). Do nothing with it; tell the person, and wait for a new prompt`)
+    return r
+  }
+  return {
+    ...at,
+    review: check(await load(at.file)),
+    update: (change: (r: Review) => Review | string) => updateReview(at.file, (r) => change(check(r)), at.root)
+  }
+}
+async function locateFile(args: Obj, ctx: Context): Promise<{ root: string; file: string; id: string }> {
   let id = args.id
   if (args.path !== undefined) {
     if (typeof args.path !== 'string' || !isAbsolute(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`)
@@ -176,11 +190,14 @@ function decodePath(path: string): string {
   try { return decodeURIComponent(path) } catch { return '' }
 }
 
+/** Two in one second do not collide. */
+const newReviewId = () => `review-${new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}`
+
 /** review_create, and review_import with `strict: false` (an imported report has no basis or quote to give). */
 async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; skipped?: string[] } = { strict: true }) {
   // into: the findings join an existing review (a review skill's run), checked against its diff.
-  const target = args.into === undefined ? undefined : await locate({ path: args.into, ...(args.workspace !== undefined ? { workspace: args.workspace } : {}) }, ctx)
-  const into = target && (await load(target.file))
+  const target = args.into === undefined ? undefined : await locate({ path: args.into, ...pick(args, ['workspace', 'review']) }, ctx)
+  const into = target?.review
   if (into && into.status !== 'open') fail(`into: the review is ${into.status}, no longer open for findings`)
   const skill = args.skill === undefined ? undefined : text(args, 'skill', { max: 120 })
   const title = into ? into.title : text(args, 'title', { max: 200 })
@@ -190,7 +207,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     const v = text(args, k, { optional: true, max: k === 'whatItDoes' ? 1000 : 300 })
     if (v) head[k] = v
   }
-  const id = into ? (into.id ?? target!.id) : args.id ?? `review-${new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}` // two in one second do not collide
+  const id = into ? (into.id ?? target!.id) : args.id ?? newReviewId()
   // A new review's id names its file; `into` writes to the file it found, whatever its name.
   if (!into && (typeof id !== 'string' || !ID_RE.test(id))) fail('id: letters, digits, "-" and "_" only (max 80)')
   if (args.previous !== undefined && (typeof args.previous !== 'string' || !ID_RE.test(args.previous))) fail('previous: the earlier review\'s id')
@@ -461,7 +478,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     if (!linked.has(k) && typeof f.id === 'string') taken.add(f.id)
     findings.push({ ...pick(f, FINDING_KEYS), ...(skill ? { skill } : {}), thread: [], ...(isObj(f.revisit) ? { revisit: f.revisit } : {}), ...(isObj(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}) })
   })
-  if (into) return appendFindings(target!.file, findings, { warnings, dropped }, into)
+  if (into) return appendFindings(target!, findings, { warnings, dropped }, into)
   // Who wrote it, so 에이전트에게 고치게 하기 can hand the fix back to that session. Claude Code gives its
   // MCP servers its session id; other agents may pass createdBy themselves.
   const sid = process.env.CLAUDE_CODE_SESSION_ID
@@ -480,11 +497,11 @@ const reviewCreate = (args: Obj, ctx: Context) => createReview(args, ctx)
 
 /** Adds checked findings to a review on disk (read again just before, so nothing written meanwhile is lost);
  *  an id the review already has gets a suffix. */
-async function appendFindings(file: string, batch: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }, checked: Review) {
+async function appendFindings({ file, update }: Awaited<ReturnType<typeof locate>>, batch: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }, checked: Review) {
   let findings: Obj[] = []
   let skipped: { id: string; same: string }[] = []
   let renamed: string[] = []
-  const next = await updateReview(file, (r) => {
+  const next = await update((r) => {
     // Submitted while the findings were being checked: they would land undecided in a finished review.
     if (r.status !== 'open') return `into: the review is ${r.status}, no longer open for findings`
     // Refreshed meanwhile (e.g. a new PR head): the quotes and lines were checked against the old diff.
@@ -514,7 +531,7 @@ async function appendFindings(file: string, batch: Obj[], extra: { warnings: str
   return parsed.ok ? parsed.review : `invalid review:\n${parsed.errors.join('\n')}`
   })
   const warnings = [...extra.warnings, ...renamed]
-  return { id: next.id, path: file, added: findings.map((f) => f.id), ...(skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}), findings: next.findings.length, ...(warnings.length ? { warnings } : {}), ...(extra.dropped.length ? { dropped: extra.dropped } : {}) }
+  return { id: basename(file).slice(0, -EXT.length), path: file, added: findings.map((f) => f.id), ...(skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}), findings: next.findings.length, ...(warnings.length ? { warnings } : {}), ...(extra.dropped.length ? { dropped: extra.dropped } : {}) }
 }
 
 const writing = new Map<string, Promise<unknown>>()
@@ -522,13 +539,39 @@ const writing = new Map<string, Promise<unknown>>()
  *  worker's 리뷰 스킬 start and cancel and its hand-off record too). Writes to one file run one at a time in this
  *  process (an agent's parallel tool calls), and the file is read again just before the rename: when another
  *  process wrote it meanwhile, `change` runs again on that text, so neither write is lost. `change` may run more than once.
+ *  A review without an id (written by hand or by an older build) gets one with the first such write, so another that takes its
+ *  file later is told apart (src/merge.ts sameReview). One submitted before has ledger entries
+ *  under its file name: that is its id, or when the name is no id they go along to the new one.
  *  shortcut: a write from another process inside the last few ms (re-read to rename), or one that keeps changing the file past 5 retries, can still be lost; take a lock file if that is ever seen. */
-export function updateReview(file: string, change: (r: Review) => Review | string, written?: (before: string, after: Review) => void): Promise<Review> {
+export function updateReview(file: string, change: (r: Review) => Review | string, workspace?: string, written?: (before: string, after: Review) => void): Promise<Review> {
+  const fresh = newReviewId()
   const run = async () => {
     for (let tries = 0; ; tries++) {
       const raw = await readRaw(file)
-      const next = change(parsed(raw))
-      if (typeof next === 'string') return fail(next)
+      const was = parsed(raw)
+      const changed = change(was)
+      if (typeof changed === 'string') return fail(changed)
+      const name = basename(file).slice(0, -EXT.length)
+      const recorded = !changed.id && (was.status !== 'open' || !!was.handoff)
+      const id = changed.id ?? (recorded && ID_RE.test(name) ? name : fresh)
+      let ledgerFrom = changed.ledgerFrom
+      if (recorded && id !== name) {
+        // A draft has a new timestamp while the ledger still holds the last submitted decision.
+        let ledger: Awaited<ReturnType<typeof readLedger>> | undefined
+        if (onBranch(was) && was.findings.some((f) => f.decision ? !f.decision.submitted : !!f.undoneAt && !f.undid)) {
+          const dir = dirname(file)
+          const owner = resolve(dir, '../..')
+          const root = workspace ?? (dir === reviewsDirOf(owner) ? owner : undefined)
+          if (root) ledger = await ledgerBranch(root, { head: was.repo?.head }).then((branch) => readLedger(root, branch)).catch(() => undefined)
+        }
+        const marks = was.findings.map((f) => {
+          const before = f.decision ? (!f.decision.submitted ? f.decision.at : undefined) : (!f.undid ? f.undoneAt : undefined)
+          const previous = before ? ledger?.entries.find((e) => e.id === `${name}/${f.id}` && e.file === f.file && e.title === f.title && e.quote === f.quote && Date.parse(e.at) <= Date.parse(before))?.at : undefined
+          return [f.id, [f.decision?.at, f.undoneAt, previous, ...(f.undid ?? []).map((mark) => mark.split('|', 1)[0])].filter((mark): mark is string => !!mark)]
+        })
+        ledgerFrom = { name, marks: Object.fromEntries(marks) }
+      }
+      const next = { ...changed, id, ...(ledgerFrom ? { ledgerFrom } : {}) }
       if (tries < 5 && (await readRaw(file)) !== raw) continue
       await save(file, next)
       written?.(raw, next)
@@ -543,17 +586,17 @@ export function updateReview(file: string, change: (r: Review) => Review | strin
 }
 
 async function reviewSkillsReport(args: Obj, ctx: Context) {
-  const { file } = await locate(args, ctx)
+  const { file, update } = await locate(args, ctx)
   if (!isSession(args.session)) fail('session: the session string Verdict gave you')
   const list = skillsOf(args.skills)
   if (typeof list === 'string') fail(`skills${list}`)
   const at = new Date().toISOString()
-  await updateReview(file, (r) => ({ ...r, skills: { session: args.session as string, at, list: list as Exclude<typeof list, string> } }))
+  await update((r) => ({ ...r, skills: { session: args.session as string, at, list: list as Exclude<typeof list, string> } }))
   return { path: file, skills: (list as unknown[]).length }
 }
 
 async function reviewSkillDone(args: Obj, ctx: Context) {
-  const { file } = await locate(args, ctx)
+  const { file, update } = await locate(args, ctx)
   const name = text(args, 'name', { max: 120 })!
   const status = args.status ?? 'done'
   if (status !== 'done' && status !== 'failed') fail('status: expected "done" or "failed"')
@@ -561,7 +604,7 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   const run = text(args, 'run', { optional: true, max: 20 })
   let next: string | undefined
   let typed = false
-  const { skillRun } = await updateReview(file, (r) => {
+  const saved = await update((r) => {
     const active = runningSkill(r)
     const note = status === 'failed' && active?.name === name && codeOf(active.note) === 'skills.importFailed' ? active.note : reason
     const out = finishSkill(r, name, status as 'done' | 'failed', note, run)
@@ -572,22 +615,26 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   })
   // A user-only skill: the model cannot invoke it; Verdict types /name into this session itself.
   if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } }
-  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, typeof args.workspace === 'string' ? args.workspace : undefined, skillRun?.id) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
+  return next ? { next: { name: next, instruction: runSkillPrompt(file, next, promptReview(saved), typeof args.workspace === 'string' ? args.workspace : undefined, saved.skillRun?.id) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
 }
 
-/** The findings of the review named `previous`, else of the newest other review of the same head in the
+/** The findings of the review named `previous` (by its file name or its own id), else of the newest other review of the same head in the
  *  folder (for stable ids); none for a review of plain files, whose head says nothing. */
 async function previousFindings(dir: string, id: string, head?: string, previous?: string): Promise<Finding[]> {
   const named = previous ? parseReview(await readFile(join(dir, `${previous}${EXT}`), 'utf8').catch(() => '')) : undefined
   if (named?.ok) return named.review.findings
-  if (head === undefined) return []
+  if (head === undefined && !previous) return []
   const names = (await readdir(dir).catch(() => [])).filter((n) => n.endsWith(EXT) && n !== `${id}${EXT}`)
   const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join(dir, n)).catch(() => undefined))?.mtimeMs ?? 0 })))
+  let sameHead: Finding[] | undefined
   for (const { n } of dated.sort((a, b) => b.t - a.t)) {
     const p = parseReview(await readFile(join(dir, n), 'utf8').catch(() => ''))
-    if (p.ok && p.review.repo?.head === head) return p.review.findings
+    if (!p.ok) continue
+    if (previous && p.review.id === previous) return p.review.findings
+    if (head !== undefined && p.review.repo?.head === head) sameHead ??= p.review.findings
+    if (sameHead && !previous) break
   }
-  return []
+  return sameHead ?? []
 }
 
 /** A .json report of the workspace, read once: its text, and the data parsed from it. Open latest names the review after the one and imports the other. */
@@ -617,7 +664,7 @@ async function reviewImport(args: Obj, ctx: Context) {
   }
   const repo = args.repo ?? imported.input.repo
   if (!repo && args.into === undefined) fail('repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)')
-  const out = await createReview({ ...imported.input, ...pick(args, ['workspace', 'id', 'title', 'whatItDoes', 'verdict', 'notChecked', 'into', 'skill']), repo }, ctx, { strict: false, skipped: imported.skipped })
+  const out = await createReview({ ...imported.input, ...pick(args, ['workspace', 'id', 'title', 'whatItDoes', 'verdict', 'notChecked', 'into', 'review', 'skill']), repo }, ctx, { strict: false, skipped: imported.skipped })
   return { source: imported.source, ...out }
 }
 
@@ -630,8 +677,7 @@ async function reviewGetLedger(args: Obj, ctx: Context) {
 }
 
 async function reviewGetDecisions(args: Obj, ctx: Context) {
-  const { file, id, root } = await locate(args, ctx)
-  const r = await load(file)
+  const { file, id, root, review: r } = await locate(args, ctx)
   // The newest send this file holds, not a clock: a send written after this read is newer than it (review_attach_fix's read, fixAnswers).
   const read = newestSent(r) ?? '0'
   // Finished: its dismissals and choices go to the branch's ledger (once; the worker may have done it at hand-off).
@@ -687,13 +733,13 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
 }
 
 async function reviewAnswer(args: Obj, ctx: Context) {
-  const { file } = await locate(args, ctx)
+  const { update } = await locate(args, ctx)
   const findingId = text(args, 'findingId')
   const answer = text(args, 'text')!
   const requestId = text(args, 'requestId', { optional: true, max: 80 })
   let unknown = false
   const entry = { id: randomUUID(), from: 'agent' as const, text: answer, at: new Date().toISOString(), ...(requestId ? { requestId } : {}) }
-  const next = await updateReview(file, (r) => {
+  const next = await update((r) => {
     const f = r.findings.find((x) => x.id === findingId)
     if (!f) return `findingId: no finding ${findingId}`
     // A question Verdict passed on from the card (its id in the prompt): answered here, so it is no longer open.
@@ -726,7 +772,7 @@ const emptyTree = async (root: string) => (await gitRun(root, ['hash-object', '-
 const fixedFile = (files: ReviewFile[], path: string) => files.find((d) => d.path === path && fileStatus(d) !== 'deleted') ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path)
 
 async function reviewAttachFix(args: Obj, ctx: Context) {
-  const { file, root } = await locate(args, ctx)
+  const { file, root, review: r, update } = await locate(args, ctx)
   if (args.commit !== undefined && !isSafeRef(args.commit)) fail('commit: expected a git ref')
   // Stored as its commit id: a name such as HEAD or a branch points at other code once more is committed. A full id this
   // clone has not fetched is taken as given when every fix brings its hunks (nothing to read from git).
@@ -740,7 +786,6 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   if (status !== 'fixing' && status !== 'done') fail('status: expected "fixing" or "done"')
   // Empty only to finish a round with nothing to fix (every finding dismissed).
   if (!Array.isArray(args.fixes) || (args.fixes.length === 0 && status !== 'done')) fail('fixes: expected a non-empty array of { findingId, hunks? } (empty only with status "done", when every accepted finding has its answer)')
-  const r = await load(file)
   const asRead = r
   let commitDiff: Awaited<ReturnType<typeof gitDiff>> | undefined
   let wholeTree: Promise<ReviewFile[]> | undefined
@@ -816,7 +861,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
   let notRecorded: string[] = []
   let stored: ReviewStatus = status
   // Applied to the file as it is now (the git reads above take a while): only the fixes and status are this call's.
-  await updateReview(file, (r) => {
+  await update((r) => {
     // Checked on the file as it is now: the person submits (and may reopen) while the agent works.
     if (r.status === 'open') return 'the person has not submitted this review yet: fix once review_get_decisions shows status "submitted"'
     const fixed = r.findings.filter((f) => byId.has(f.id))
@@ -906,8 +951,7 @@ function explainHunks(f: Finding, hunks: Hunk[], raw: unknown, r: Review, unexpl
 }
 
 async function reviewGetExplainRequests(args: Obj, ctx: Context) {
-  const { file, id } = await locate(args, ctx)
-  const r = await load(file)
+  const { id, review: r } = await locate(args, ctx)
   const findingId = text(args, 'findingId', { optional: true })
   const requestId = text(args, 'requestId', { optional: true, max: 80 })
   return {
@@ -933,13 +977,12 @@ const stepsFromTop = (steps: unknown[], toTop: (path: string) => Promise<string>
   return Promise.all(steps.map(async (s) => (isObj(s) && Array.isArray(s.hops) ? { ...s, hops: await Promise.all(s.hops.map(place)) } : place(s))))
 }
 async function reviewAddExplainSteps(args: Obj, ctx: Context) {
-  const { file, root } = await locate(args, ctx)
+  const { file, root, review: r, update } = await locate(args, ctx)
   const findingId = text(args, 'findingId')
   if (!Array.isArray(args.steps) || args.steps.length === 0 || args.steps.length > 50) fail('steps: expected an array of 1 to 50 steps')
   if (JSON.stringify(args.steps).length > 200_000) fail('steps: too large')
   const answers = args.answers ?? []
   if (!Array.isArray(answers) || answers.some((a) => typeof a !== 'string')) fail('answers: expected an array of request ids')
-  const r = await load(file)
   const f = r.findings.find((x) => x.id === findingId) ?? fail(`findingId: no finding ${findingId}`)
   const requests = f.explain?.requests ?? []
   for (const a of answers as string[]) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`)
@@ -949,7 +992,7 @@ async function reviewAddExplainSteps(args: Obj, ctx: Context) {
   if (input.some((s) => !isObj(s))) fail('steps: expected step objects')
   const at = new Date().toISOString()
   let total = 0
-  await updateReview(file, (now) => ({
+  await update((now) => ({
     ...now,
     findings: now.findings.map((x) => {
       if (x.id !== f.id) return x
@@ -998,7 +1041,8 @@ const STEP = {
 const LOCATE = {
   workspace: { type: 'string', description: 'Absolute workspace path. Defaults to the server’s working directory (the agent’s workspace).' },
   id: { type: 'string', description: `Review id (file name without ${EXT}, in <workspace>/.orca/reviews).` },
-  path: { type: 'string', description: `Or the absolute path of the review file: the one review_create returned, or the one a hand-off prompt names (any ${EXT} inside the workspace).` }
+  path: { type: 'string', description: `Or the absolute path of the review file: the one review_create returned, or the one a hand-off prompt names (any ${EXT} inside the workspace).` },
+  review: { type: 'string', description: 'The review selector a Verdict prompt names, unchanged: refused when the file holds another review by now.' }
 }
 const HUNKS = {
   type: 'array',
@@ -1052,7 +1096,7 @@ Poll review_get_decisions and review_get_explain_requests.
 Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks and the read value review_get_decisions returned, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. For a finding with decision.choice, pass choice (that option, verbatim) with the fix or the noChange. One that already has "fixed" is answered, unless its fixVerdict is "reopened": the person sent the fix back or changed the decision since, so answer it again. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
-- A finding question sent to your terminal names a review file, findingId and requestId. Use review_get_explain_requests with those arguments to read it, then review_answer with the same arguments and your answer as text.
+- A finding question sent to your terminal names a review file, review selector, findingId and requestId. Use review_get_explain_requests with those arguments to read it, then review_answer with the same arguments and your answer as text.
 - A question from Verdict's inline box names an id: answer it with review_reply.
 - Asked for your review skills: report them with review_skills_report.
 - Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop.
@@ -1080,6 +1124,7 @@ export const TOOLS = [
         workspace: LOCATE.workspace,
         id: { type: 'string', description: 'Optional id; default review-<timestamp>. Must not exist yet.' },
         into: INTO,
+        review: LOCATE.review,
         skill: SKILL,
         previous: { type: 'string', description: 'A re-review: the earlier round\'s review id, so Orca compares this round with it.' },
         title: { type: 'string' },
@@ -1199,6 +1244,7 @@ export const TOOLS = [
         workspace: LOCATE.workspace,
         path: { type: 'string', description: 'Absolute path of the .json report inside the workspace.' },
         into: INTO,
+        review: LOCATE.review,
         skill: SKILL,
         data: { description: 'Or the report itself (the 10_report.json object, or the code-review findings array).' },
         id: { type: 'string' },

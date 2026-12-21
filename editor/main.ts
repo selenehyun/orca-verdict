@@ -17,7 +17,7 @@ import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, w
 import { css } from './style'
 import { inferLevel, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { acceptDiskUpdate, diskTags, giveBack, held, merged as mergedWith, mergedHere, mergesFor, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
+import { acceptDiskUpdate, adoptKept, diskTags, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, sameReview } from '../src/merge'
 import { diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
@@ -25,7 +25,7 @@ import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, r
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback } from './cards'
+import { againBusy, againButton, bindKeys, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
 const style = document.createElement('style')
@@ -90,7 +90,7 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
-  const [saved, focus, layout, marks] = (await Promise.all([get(key), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY)])) as [Partial<Prefs> | null, unknown, unknown, unknown]
+  const [saved, focus, layout, marks] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY)])) as [Partial<Prefs> | null, unknown, unknown, unknown]
   const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = key
@@ -152,6 +152,7 @@ let home: string | undefined
 let boundGen: string | undefined
 /** The file the tab was last bound to, kept until a bind succeeds: a rebind binds that file or none (never a search). */
 let boundFile: string | undefined
+export const keptFile = () => bound && boundFile && home ? JSON.stringify([home, boundFile]) : undefined
 /** The bind in flight: every caller waits for this one; a rebind asked meanwhile runs once after it. */
 let binding: Promise<void> | undefined
 let rebindAfter = false
@@ -261,7 +262,7 @@ const lands = ({ of, asked, held }: Late) => !held && shows(of) && (!asked || re
 export function submissionBack() {
   const shown = review
   const back = giveBack(docApi, shown)
-  if (!shown && back) show({ ok: true, review: back })
+  if (back) show({ ok: true, review: back })
 }
 export const current = () => review?.findings.find((f) => f.id === currentId)
 /** A/D act on the X selection, else the current finding's whole same-cause group (the panel's ×N row).
@@ -1017,7 +1018,7 @@ export function render() {
   const recovery = changed ? [h('div', { class: 'hintbar', role: 'status' }, t('sync.changed'), ' ', boundFile ? h('code', { title: boundFile }, boundFile.split(/[/\\]/).at(-1)) : null, ' ',
     button(t('sync.reload'), { class: 'btn sm', disabled: reload.busy('disk') || submitting() }, reloadDisk),
     reload.error('disk'))] : []
-  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
+  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...unsentBoxes(), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   const returningFromWalk = !!diffEl.hidden
@@ -1215,6 +1216,9 @@ async function loads() {
   const restarted = loadedFrom !== undefined && loadedFrom !== (waits.now() ?? '')
   loaded = true
   loadedFrom = waits.now() ?? ''
+  const no = opens
+  const file = keptFile()
+  if (file) void recallSubmission(file, () => (no === opens && keptFile() === file ? review : undefined), (next) => (setReview(next), flash(textOf(coded('handoff.recalled')), 8000))).then(render)
   statusSent = '' // the worker takes a report only from a bound tab
   dropFailedChecks()
   if (bound) cursor?.bound()
@@ -1227,6 +1231,20 @@ async function loads() {
   render()
   void refreshChanges()
 }
+/** What is kept of a review moving to the id it just got (adoptKept): nothing is read under that id before. */
+let naming: Promise<void> = Promise.resolve()
+/** The review on screen got its id (`r`): its view, cost and seen state go on under it. */
+async function keepNamed(r: Review) {
+  await naming
+  if (review?.id !== r.id || !drawn) return
+  // Moved along, or the settings another tab kept under this id already: never written over.
+  await loadPrefs(r, () => review?.id === r.id && drawn)
+  if (review?.id !== r.id || !drawn) return
+  await loadCost(r)
+  if (loaded) await loadSeen(r)
+  render()
+  void refreshChanges()
+}
 let opens = 0
 let shownOnce = false
 /** The first draw (again after a text that did not parse, or when the file holds `another` review): the person's view state
@@ -1234,6 +1252,7 @@ let shownOnce = false
 async function open(r: Review, another = false) {
   documentPending = true
   const no = ++opens
+  await naming
   await Promise.all([loadPrefs(r, () => no === opens), loadCost(r)])
   const ready = () => {
     if (no !== opens || !review) return
@@ -1345,7 +1364,9 @@ function show(result: ParseResult, same = false) {
   if (result.repaired?.length) console.warn(`review-tour: repaired the review file: ${result.repaired.join('; ')}`)
   if (result.repaired?.length) docApi.change({ ok: true, review })
   // Another review in the file (a new round): the old one's view state is saved, its own is read.
-  const another = !!before && (before.id !== review.id || !sameReview(before, review))
+  // The same one with the id our first write gave it (mcp/tools.ts updateReview): what is kept of it goes along, and it stays on screen.
+  const named = !!before && !before.id && !!review.id && sameReview(before, review)
+  const another = !!before && !named && (before.id !== review.id || !sameReview(before, review))
   if (another) {
     if (prefsTimer) writePrefs()
     prefsKey = ''
@@ -1357,7 +1378,12 @@ function show(result: ParseResult, same = false) {
   // older text, is bound with this one: the write it had not shown, or the person's fix. After `drawn`: a refused tab draws
   // here, and another review is drawn only once its ledger and view state are (open).
   if (!bound) void bindHome(review, !!(refusal || binding))
-  if (firstLoad || another) return void open(review, another)
+  if (named) {
+    if (prefsTimer) writePrefs()
+    naming = adoptKept(review, before)
+    if (drawn && !firstLoad) void keepNamed(review)
+  }
+  if (firstLoad || another || (named && !drawn)) return void open(review, another)
   if (!drawn) return // the first draw is on its way, and shows this text
   if (!same) {
     const finding = current()

@@ -248,7 +248,7 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? ''}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (process.argv[5] === 'popup' ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? ''}&nohunks=${process.env.NOHUNKS ?? ''}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
 if (process.argv[5] === 'finish-dialog') {
   const assert = (await import('node:assert/strict')).default
@@ -2361,7 +2361,20 @@ if (process.argv[5] === 'popup') {
     window.__handlers['review.diskText'] = async () => ({ text: window.__text })
     window.__handlers['review.handoff'] = async (p) => { window.__sent.push(p); throw Object.assign(new Error('Request timed out after 120000ms'), { code: 'timeout' }) }
   })()`)
-  await ev(`document.querySelector('.summary .warn[role="alert"] button').click()`)
+  const retry = () => ev(`document.querySelector('.summary .warn[role="alert"] button')?.click()`)
+  await ev(`(() => {
+    window.__put = orca.storage.set
+    orca.storage.set = (k, v) => k.startsWith('sent:') ? Promise.reject(new Error('too_large')) : window.__put(k, v)
+  })()`)
+  await retry()
+  await sleep(400)
+  check(await ev(`window.__sent.length === 0 && window.__doc?.review?.sends?.length > 0 && !!document.querySelector('.summary .warn[role="alert"]')`), 'a copy refused by storage leaves the submission in the tab')
+  const failedCopy = await cdp('Page.captureScreenshot')
+  ;(await import('node:fs')).writeFileSync(join(OUT, 'submission-not-kept.png'), Buffer.from(failedCopy.data, 'base64'))
+  await ev(`orca.storage.set = window.__put`)
+  await key('Escape', 'Escape')
+  await press('[data-anchor="bar.send"]')
+  await retry()
   await sleep(800)
   check(await ev(`window.__sent.length === 1 && window.__sent[0].resend === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'a Retry with no answer: the tab offers 확인 first')
   await ev(restart('w9'))
@@ -2450,7 +2463,10 @@ if (process.argv[5] === 'popup') {
   check(after.filter((c) => c === planned).length === tries, `a refused plan ends with its director: ${after.join(', ')}`)
   const closes = after.filter((c) => c.startsWith('close'))
   check(closes.length === 2 && closes[0] === closes[1] && after.lastIndexOf('open') > after.indexOf(closes[0]) && after.lastIndexOf(closes[0]) > after.lastIndexOf('open'), `a refused close is sent again, as the older one: ${after.join(', ')}`)
-  // 리뷰 스킬: a list and its running mark belong to the workspace they were asked for.
+  // 리뷰 스킬: start a fresh tab before a workspace or file is known.
+  await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=off&mode=${mode}` })
+  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('.skills-btn')`).catch(() => false)); i++) await sleep(250)
+  // A list and its running mark belong to the workspace they were asked for.
   await ev(`(() => {
     const H = window.__handlers
     window.__lists = []

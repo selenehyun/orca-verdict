@@ -69,7 +69,8 @@ test('fix verdict: OK keeps the decision; Fix again un-submits it so the next ha
   assert.equal(b2.fix?.verdict, 'reopened')
   assert.equal(b2.decision?.submitted, undefined, 'goes with the next hand-off')
   assert.notEqual(submissionKey(reduce(again.review, { type: 'submit', at: later }).review), key, 'a new submission, so the handoff is made again')
-  assert.deepEqual(reduce(again.review, { ...again.undo!, at: '2026-12-17T13:00:00Z' }).review.findings.find((f) => f.id === 'b2'), { ...r.findings.find((f) => f.id === 'b2'), undoneAt: '2026-12-17T13:00:00Z' })
+  const { undid: _marks, ...restored } = reduce(again.review, { ...again.undo!, at: '2026-12-17T13:00:00Z' }).review.findings.find((f) => f.id === 'b2')!
+  assert.deepEqual(restored, { ...r.findings.find((f) => f.id === 'b2'), undoneAt: '2026-12-17T13:00:00Z' })
   // Written and read back.
   const back = parseReview(serializeReview(again.review))
   assert.ok(back.ok && back.review.findings.find((f) => f.id === 'b2')!.fix?.verdict === 'reopened')

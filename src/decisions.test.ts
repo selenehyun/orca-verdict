@@ -1,8 +1,9 @@
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { finishSummary, findingState, handedOver, orderFindings, progress, reduce, sendBlocked, settled, statusLine, submissionKey } from './decisions'
+import { finishSummary, findingState, handedOver, orderFindings, progress, reduce, sendBlocked, settled, statusLine, stillToSend, submissionKey } from './decisions'
 import { parseReview, type Review } from './format'
+import { mergeReview } from './merge'
 import { setLocale } from './i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
@@ -35,7 +36,29 @@ test('accept, then undo puts the old decision back', () => {
   assert.equal(find(r1, 'post-not-idempotent').decision?.state, 'accepted')
   assert.equal(progress(r1).blockingLeft, 0)
   const r2 = reduce(r1, { ...undo!, at: '2026-12-17T13:00:00Z' }).review
-  assert.deepEqual(r2, { ...r0, findings: r0.findings.map((f) => (f.id === 'post-not-idempotent' ? { ...f, undoneAt: '2026-12-17T13:00:00Z' } : f)) })
+  assert.equal(find(r2, 'post-not-idempotent').decision, undefined)
+})
+
+test('undo leaves a different decision pressed in the same millisecond', () => {
+  const base = sample()
+  const id = 'post-not-idempotent'
+  const mine = reduce(base, { type: 'dismiss', ids: [id], reason: 'intended', at })
+  const theirs = reduce(base, { type: 'accept', ids: [id], at }).review
+  const undone = reduce(mine.review, { ...mine.undo!, at: '2026-12-17T10:00:01Z' }).review
+  assert.equal(find(mergeReview(base, theirs, undone), id).decision?.state, 'accepted')
+  assert.equal(find(mergeReview(base, mine.review, undone), id).decision, undefined)
+})
+
+test('a legacy delivery that already contains every remaining submitted decision is not repeated', () => {
+  const id = 'post-not-idempotent'
+  const original = sample()
+  const base = { ...original, findings: [find(original, id), find(original, 'magic-retries')] }
+  const first = reduce(reduce(base, { type: 'accept', ids: [id], at }).review, { type: 'submit', at }).review
+  const delivered: Review = { ...first, handoff: { at, workspace: 'feature', path: 'live', agent: 'claude', terminalId: 't', key: 'v5;post-not-idempotent:accepted' } }
+  const later = reduce(delivered, { type: 'accept', ids: ['magic-retries'], at }).review
+  assert.equal(stillToSend(later, 'v6;magic-retries:accepted,post-not-idempotent:accepted'), undefined)
+  const withNote: Review = { ...later, notes: [{ id: 'n1', file: 'src/api/client.ts', line: 3, text: 'Keep this here', at: '2026-12-17T11:00:00Z' }] }
+  assert.equal(stillToSend(withNote, 'v6;magic-retries:accepted,post-not-idempotent:accepted'), 'v6;post-not-idempotent:accepted')
 })
 
 test('undo of 다시 열기 keeps an agent answer that arrived since', () => {

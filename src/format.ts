@@ -48,6 +48,8 @@ export type Fix = {
   at?: string
   /** The person looked at the fix: `ok` (수정 확인) or `reopened` (다시 열기: the finding goes back to the agent with the next hand-off). */
   verdict?: FixVerdict
+  /** When that was pressed: what tells one press from another of the same verdict (decisions.ts tookBack). */
+  judgedAt?: string
   /** Per hunk (same index): the finding it serves, or a one-line reason. null = not explained. Absent on older fixes. */
   notes?: (FixNote | null)[]
   /** Instead of hunks: the agent changed nothing for this finding, and why in one line. */
@@ -147,6 +149,8 @@ export type Finding = {
   decision?: Decision
   /** When undo last put its decision back, to an earlier one or to none (decisions.ts decidedAt). */
   undoneAt?: string
+  /** What undo took back here. Decisions use their time and content fingerprint. Older decisions have only their time. Fix verdicts use their verdict and judging time (decisions.ts tookBack). */
+  undid?: string[]
   thread: ThreadEntry[]
   fix?: Fix
   explain?: Explain
@@ -159,7 +163,7 @@ export type Repo = { workspacePath?: string; base: string; head: string; /** The
 /** The agent session that wrote the review (review_create fills it when it can tell), so the fix goes back to it. */
 export type CreatedBy = { agent?: string; sessionId?: string }
 /** How 에이전트에게 고치게 하기 reached an agent, written by the worker once per submission (`key`). */
-export type Handoff = { at: string; path: 'live' | 'resume' | 'launch'; agent: string; sessionId?: string; terminalId: string; workspace: string; key: string; queued?: boolean }
+export type Handoff = { at: string; path: 'live' | 'resume' | 'launch'; agent: string; sessionId?: string; terminalId: string; workspace: string; key: string; /** The press of Send it was (Review.sends). */ send?: string; queued?: boolean }
 /** What 에이전트에게 고치게 하기 tells the editor. Here, not in handoff.ts: the editor must not import worker-only code (validate warns). */
 export type HandoffResult = Handoff & { file: string; already?: boolean }
 export type SelectionExplanation = {
@@ -176,8 +180,11 @@ export type SelectionExplanation = {
   text: string
 }
 
+export const SENDS = 10
 export type Review = {
   version: 4
+  /** The original filename and decision marks used by the ledger before the review got an ID. */
+  ledgerFrom?: { name: string; marks: Record<string, string[]> }
   title: string
   summary: string
   /** 이 변경이 하는 일 (2-3 sentences), the one-line verdict, and 확인하지 못한 것: the header shows each when present. */
@@ -194,7 +201,10 @@ export type Review = {
   handoff?: Handoff
   /** A hand-off on its way to the agent: submission `key`, by worker generation `gen`. Still here once that worker is gone,
    *  nobody knows whether the agent got it: the worker refuses that submission again unless the person resends on purpose. */
-  delivering?: { key: string; gen: string }
+  delivering?: { key: string; gen: string; send?: string }
+  /** The submissions written into this file, by the id each press of Send gets, the last SENDS of them, newest last: whether one
+   *  landed is whether its id is here. An older build drops the list when it saves. */
+  sends?: string[]
   /** The review's own severity levels (scaleOf, below); none = inferred from the findings. */
   scale?: Level[]
   /** review_create's id: the key the editor keeps this review's running cost under. */
@@ -471,12 +481,13 @@ export function parseReview(text: string): ParseResult {
           if (!commit && !fbase && !(noChange && !hunks.length)) err(`${at}.fix: expected a commit, or the base of an uncommitted fix`)
           else {
             const notes = f.fix.notes === undefined ? undefined : parseFixNotes(f.fix.notes, hunks.length, `${at}.fix.notes`, err)
-            fix = { ...(commit ? { commit } : fbase ? { base: fbase } : {}), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict } : {}), ...(notes ? { notes } : {}), ...(noChange && !hunks.length ? { noChange } : {}), ...(typeof f.fix.choice === 'string' ? { choice: f.fix.choice } : {}), ...(read ? { read } : {}), ...(fpath && isRepoPath(fpath) ? { path: fpath } : {}) }
+            fix = { ...(commit ? { commit } : fbase ? { base: fbase } : {}), hunks, ...(fat ? { at: fat } : {}), ...(verdict === 'ok' || verdict === 'reopened' ? { verdict, ...(typeof f.fix.judgedAt === 'string' ? { judgedAt: f.fix.judgedAt } : {}) } : {}), ...(notes ? { notes } : {}), ...(noChange && !hunks.length ? { noChange } : {}), ...(typeof f.fix.choice === 'string' ? { choice: f.fix.choice } : {}), ...(read ? { read } : {}), ...(fpath && isRepoPath(fpath) ? { path: fpath } : {}) }
           }
         }
       }
       const explain = f.explain === undefined ? undefined : parseExplain(f.explain, `${at}.explain`, err, (m) => repaired.push(m), (path) => newLines.has(path))
       const undoneAt = str(f, 'undoneAt', at, true)
+      const undid = Array.isArray(f.undid) ? f.undid.filter((x): x is string => typeof x === 'string') : []
       const v4 = parseV4(f, at, err)
       if (id && file && isLineNo(line) && ftitle && message !== undefined)
         findings.push({
@@ -492,6 +503,7 @@ export function parseReview(text: string): ParseResult {
           ...(suggestion ? { suggestion } : {}),
           ...(decision ? { decision } : {}),
           ...(undoneAt ? { undoneAt } : {}),
+          ...(undid.length ? { undid } : {}),
           thread,
           ...v4,
           ...(fix ? { fix } : {}),
@@ -553,6 +565,9 @@ export function parseReview(text: string): ParseResult {
       })
     }
   }
+  const ledgerFrom = isObj(data.ledgerFrom) && typeof data.ledgerFrom.name === 'string' && data.ledgerFrom.name && !data.ledgerFrom.name.includes('/') && isObj(data.ledgerFrom.marks)
+    ? { name: data.ledgerFrom.name, marks: Object.fromEntries(Object.entries(data.ledgerFrom.marks).flatMap(([id, marks]) => Array.isArray(marks) ? [[id, marks.filter((mark): mark is string => typeof mark === 'string')]] : [])) }
+    : undefined
   const rid = typeof data.id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(data.id) ? data.id : undefined
   if (data.id !== undefined && !rid) err('$.id: letters, digits, "-" and "_" only (max 80)')
   const previous = typeof data.previous === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(data.previous) ? data.previous : undefined
@@ -591,10 +606,11 @@ export function parseReview(text: string): ParseResult {
     const o = data.handoff
     if (!isObj(o) || !['live', 'resume', 'launch'].includes(o.path as string) || ['at', 'agent', 'terminalId', 'workspace', 'key'].some((k) => typeof o[k] !== 'string'))
       err('$.handoff: expected { at, path: live|resume|launch, agent, sessionId?, terminalId, workspace, key }')
-    else handoff = { at: o.at as string, path: o.path as Handoff['path'], agent: o.agent as string, ...opt(o, 'sessionId'), terminalId: o.terminalId as string, workspace: o.workspace as string, key: o.key as string, ...(o.queued === true ? { queued: true } : {}) }
+    else handoff = { at: o.at as string, path: o.path as Handoff['path'], agent: o.agent as string, ...opt(o, 'sessionId'), terminalId: o.terminalId as string, workspace: o.workspace as string, key: o.key as string, ...opt(o, 'send'), ...(o.queued === true ? { queued: true } : {}) }
   }
   const d = data.delivering
-  const delivering = isObj(d) && typeof d.key === 'string' && typeof d.gen === 'string' ? { key: d.key, gen: d.gen } : undefined
+  const delivering = isObj(d) && typeof d.key === 'string' && typeof d.gen === 'string' ? { key: d.key, gen: d.gen, ...opt(d, 'send') } : undefined
+  const sends = Array.isArray(data.sends) ? data.sends.filter((x): x is string => typeof x === 'string').slice(-SENDS) : []
 
   const head: Pick<Review, 'whatItDoes' | 'verdict' | 'notChecked'> = {}
   for (const k of ['whatItDoes', 'verdict', 'notChecked'] as const) {
@@ -621,7 +637,7 @@ export function parseReview(text: string): ParseResult {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: [...selectionExplanations.values()] } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(rid ? { id: rid } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: [...selectionExplanations.values()] } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(sends.length ? { sends } : {}), ...(rid ? { id: rid } : {}), ...(ledgerFrom ? { ledgerFrom } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }
