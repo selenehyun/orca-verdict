@@ -422,31 +422,35 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
-const inlineCommentCode = /(`+)[^\n]*?(?<!`)\1(?!`)/g
+const inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g
+const commentCodeBlock = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*(?=\n|$)|(?![\s\S]))/gm
 function commentSentences(text: string): string[] {
   // Mask inline code without changing offsets so the slices keep the original code.
   const prose = text.replace(inlineCommentCode, (code) => 'x'.repeat(code.length))
+    .replace(/\b(?:e\.g\.|i\.e\.)/gi, (abbreviation) => 'x'.repeat(abbreviation.length))
   const parts: string[] = []
   let start = 0
-  for (const boundary of prose.matchAll(/(?<=[.!?。！？])(?=\s|[가-힣])|\n+/g)) {
+  for (const boundary of prose.matchAll(/(?<=[!?。！？])|(?<=\.)(?=\s|[가-힣])|\n+/g)) {
     parts.push(text.slice(start, boundary.index))
     start = boundary.index + boundary[0].length
   }
   return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean)
 }
-const privateCommentContext = /\b(?:verdict|findings?|severity|agents?|decisions?|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(|```/i
+const privateCommentContext = /\b(?:findings?|severity|agents?|decisions?|review\s+(?:says|states|notes)|step\s*#?\d+|p[0-4]|blocking|critical|major|minor|nit)\b|지적|심각도|에이전트|결정|판정|리뷰\s*(?:에서|에선|에 따르면|단계)|(?:\d+\s*|(?:이전|다음|위|아래)\s*)단계|^단계$|[①-⑳]|(?:내부|리뷰)\s*ID|\bID\s*:/i
+const privateCommentSource = /\bverdict\b|\.orca\/reviews\/|\.(?:dev)?orcareview\b|\.decisions\.json\b|\b10_report\.json\b|\b[\w./-]+\.[\w-]+:\d+|https?:\/\/|\]\(/i
 const commentLimit = 320
 const commentQuestion = '이 경우도 처리할 수 있을까요?'
 
 /** Give the PR author the case, impact and next step. Card titles and basis links may require private review context. */
 export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id]): string {
   const publicText = (text: string) => {
-    if (/^\s*[+-]\s*\S/m.test(text) || /\bverdict\b|\.orca\/reviews\/|\.(?:dev)?orcareview\b/i.test(text)) return false
+    if (/^\s*[+-]\s*\S|^ {0,3}(?:`{3,}|~{3,})/m.test(text) || privateCommentSource.test(text)) return false
     // Code identifiers can contain words such as agent or decision.
     const prose = text
       .replace(inlineCommentCode, (code) => {
         const identifier = code.replace(/^`+|`+$/g, '')
-        return /^[\w$]+(?:\.[\w$]+)*$/.test(identifier) && !findingIds.includes(identifier) ? ' '.repeat(code.length) : code
+        const source = /^[\w$.]+$/.test(identifier) || /[(){}[\]=<>+*?&|]/.test(identifier)
+        return source && !(identifier.match(/[\w-]+/g) ?? []).some((word) => findingIds.includes(word)) ? ' '.repeat(code.length) : code
       })
       .replace(/\b(?:\w+(?:\.\w+)+\b(?![.:/\w-])|\w+(?=\())/g, (token, at, source) => source[at - 1] === '/' ? token : ' ')
     return !privateCommentContext.test(prose) && !(prose.match(/[\w-]+/g) ?? []).some((word) => findingIds.includes(word))
@@ -454,18 +458,17 @@ export function findingDraft(f: Finding, findingIds: readonly string[] = [f.id])
   const draft = f.commentDraft
   if (draft?.trim() && draft.length <= commentLimit && commentSentences(draft).length <= 3 && publicText(draft)) return draft
   const firstPublicSentence = (field?: string) => {
-    const sentence = field && !/^\s*[+-]\s*\S/m.test(field) && commentSentences(field).find(publicText)
+    const sentence = field && !/^\s*[+-]\s*\S/m.test(field) && commentSentences(field.replace(commentCodeBlock, '')).find(publicText)
     return sentence && (/[.!?。！？]$/.test(sentence) ? sentence : `${sentence}.`)
   }
-  const sentences = [
-    firstPublicSentence(f.message),
-    firstPublicSentence(f.consequence),
-    firstPublicSentence(f.suggestion) || commentQuestion,
-  ]
   const result: string[] = []
-  for (const sentence of new Set(sentences)) {
-    if (sentence && [...result, sentence].join(' ').length <= commentLimit) result.push(sentence)
+  const fits = (sentence: string) => [...result, sentence].join(' ').length <= commentLimit
+  for (const sentence of new Set([firstPublicSentence(f.message), firstPublicSentence(f.consequence)])) {
+    if (sentence && fits(sentence)) result.push(sentence)
   }
+  const suggestion = firstPublicSentence(f.suggestion)
+  const next = suggestion && fits(suggestion) ? suggestion : commentQuestion
+  if (fits(next) && !result.includes(next)) result.push(next)
   return result.join(' ') || commentQuestion
 }
 

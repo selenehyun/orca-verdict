@@ -236,6 +236,19 @@ test('GitHub suggestions use code context and exclude private review references'
   assert.equal(findingDraft({ ...f, commentDraft: '`sample-en.orcareview`에서 근거를 확인할 수 있습니다.' }), expected)
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다.' }), '빈 값이면 `throw new Error("실패! 다시 시도")`가 실행됩니다. 이 요청이 워커를 계속 점유합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
   assert.equal(findingDraft({ ...f, commentDraft: undefined, message: 'Verdict에서 설명합니다.', consequence: undefined, suggestion: '가'.repeat(400) }), '이 경우도 처리할 수 있을까요?')
+  for (const reference of ['`branch.abc.decisions.json`', '`_workspace/code-review/run/10_report.json#L42`']) {
+    assert.equal(findingDraft({ ...f, commentDraft: `${reference}에서 원인을 확인할 수 있습니다.` }), expected)
+  }
+  const expression = '`decision ?? fallback`이 오류를 숨깁니다. 오류를 반환하면 어떨까요?'
+  assert.equal(findingDraft({ ...f, commentDraft: expression }), expression)
+  const multiline = '`send(\n  body\n)`가 빈 본문도 전송합니다.'
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: multiline, consequence: undefined }), '`send(\n  body\n)`가 빈 본문도 전송합니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
+  const withoutFix = '서버가 계속 503을 반환하면 `retry()`가 요청을 끝내지 못합니다. 이 요청이 워커를 계속 점유합니다. 이 경우도 처리할 수 있을까요?'
+  for (const suggestion of ['가'.repeat(400), '```ts\nconst retryLimit = 3\n```']) {
+    assert.equal(findingDraft({ ...f, commentDraft: undefined, suggestion }), withoutFix)
+  }
+  assert.equal(findingDraft({ ...f, commentDraft: '空です。失敗します。停止します。確認します。' }), expected)
+  assert.equal(findingDraft({ ...f, commentDraft: undefined, message: '일시 오류 (e.g. 503)가 계속되면 재시도가 끝나지 않습니다.', consequence: undefined }), '일시 오류 (e.g. 503)가 계속되면 재시도가 끝나지 않습니다. 재시도를 세 번으로 제한해 주실 수 있을까요?')
 })
 
 test('a refresh moves a box or question card with its lines, on either side; lines not found again have no place', () => {
