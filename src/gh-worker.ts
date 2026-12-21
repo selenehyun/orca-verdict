@@ -255,7 +255,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   const recheck = async (e: Entry) => {
     let choice: PrChoiceGuard | undefined
-    if (e.cwd) await prOfHead(e.cwd, e.head, { expected: e.ref, about: e.pinned ? e.ref : undefined, guard: (guard) => (choice = guard) })
+    if (e.cwd) await prOfHead(e.cwd, e.head, { expected: e.ref, ...(e.pinned ? { about: e.ref } : { guard: (guard) => (choice = guard) }) })
     return choice
   }
   orca.panels.handle('gh.checkChoice', ({ key }) => {

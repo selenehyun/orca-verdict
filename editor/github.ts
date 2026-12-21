@@ -551,14 +551,15 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
   // Unread, those places are marked unconfirmed instead.
   const { maps } = Object.keys(asks).length ? await whole('gh.lines', { ...of, asks }, LONG).catch((e: unknown) => (console.warn('places not read', e), { maps: {} })) : { maps: {} }
   // A write on its way was checked against the diff it was pressed on: the new one goes in once it is done.
-  while (busy) await sending
+  do {
+    while (busy) await sending
+    await checkChoice()
+  } while (busy)
   if (!same()) return false
   const now = r()!
   const { review: carried, changed, lost } = carryReview(now, fresh, maps, held)
   // With what the review holds added, the new diff may be more than a review file takes: the biggest files nothing is on go without their lines.
   const next = fitted(carried, boxPaths())
-  await checkChoice()
-  if (!same()) return false
   // A finding whose line the new diff no longer holds (its code gone, or its file) would sit on other code or
   // make the file unreadable: that round opens as its own file instead, as opening the PR again does, and this
   // one stays as it is. Lines something is on that do not fit the file: it stays too, and the person is told.
@@ -802,8 +803,8 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
         const { start, end, type } = edit
         const removed = was.length - ta.value.length
         if (['insertText', 'insertFromPaste', 'insertLineBreak', 'insertParagraph'].includes(type) || (type.startsWith('delete') && start !== end)) range = [start, end]
-        else if (removed > 0 && type === 'deleteContentBackward') range = [start - removed, end]
-        else if (removed > 0 && type === 'deleteContentForward') range = [start, end + removed]
+        else if (removed > 0 && /^delete(Content|Word|SoftLine|HardLine)Backward$/.test(type)) range = [start - removed, end]
+        else if (removed > 0 && /^delete(Content|Word|SoftLine|HardLine)Forward$/.test(type)) range = [start, end + removed]
       }
       on.inflight.sent = followSent(was, ta.value, on.inflight.sent, range)
     }
