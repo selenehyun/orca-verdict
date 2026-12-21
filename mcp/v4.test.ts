@@ -46,7 +46,8 @@ test('create requires basis, reach, quote, summary and suggestion, and says exac
 
 test('ildukm-review imports all three findings with mixed basis refs on the first call', async () => {
   const { root, git } = await repo()
-  await git('remote', 'add', 'upstream', 'git@github.com:example/app.git')
+  await git('remote', 'add', 'origin', 'git@github.com:example/app.git')
+  await git('remote', 'add', 'upstream', 'git@github.com:example/other.git')
   const sha = '1234567890abcdef1234567890abcdef12345678'
   const refs = [
     `https://github.com/Example/app/blob/${sha}/apps/core-api/src/config/index.ts#L207-L219`,
@@ -63,6 +64,9 @@ test('ildukm-review imports all three findings with mixed basis refs on the firs
     [2, { kind: 'rule', quote: 'Use the configured default.', ref: 'persona §3.9' }],
     [2, { kind: 'rule', quote: 'Use the configured default.', ref: 'AGENTS.md', file: true }]
   ])
+  const foreign = `https://github.com/example/other/blob/${sha}/AGENTS.md#L1`
+  const created = await call(root, 'review_create', { repo: REPO, title: 'Other', findings: [caps({ basis: { kind: 'rule', quote: 'An upstream rule.', ref: foreign } })] })
+  assert.deepEqual((await read(created.path)).findings[0].basis, { kind: 'rule', quote: 'An upstream rule.', ref: foreign })
 })
 
 test('a skill import records the failure in its review and clears it on a successful retry', async () => {
@@ -78,6 +82,9 @@ test('a skill import records the failure in its review and clears it on a succes
   const updated = await read(path)
   assert.equal(updated.skillRun?.items[0]?.note, undefined)
   assert.equal(updated.findings[0]?.basis?.ref, '#5127')
+  await assert.rejects(call(root, 'review_import', { ...into, data: {} }), /not a self-review/)
+  await call(root, 'review_skill_done', { path, name: skill, status: 'failed' })
+  assert.match((await read(path)).skillRun?.items[0]?.note ?? '', /skills.importFailed.*not a self-review/)
 })
 
 test('the flagged line is checked against the file: an offset is corrected, a wrong quote is refused with the real line', async () => {
@@ -111,6 +118,7 @@ test('a rule basis is checked in the guide and its place corrected; edits whose 
   await assert.rejects(call(root, 'review_create', { id: 'r2', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'Use tabs.', ref: 'AGENTS.md:3' } })] }), /basis.quote: not found at AGENTS.md:3/)
   const range = (quote: string) => call(root, 'review_create', { id: 'range', title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote, ref: 'AGENTS.md:1-3' } })] })
   await assert.rejects(range('Use tabs.'), /basis.quote: not found at AGENTS.md:1-3/)
+  await assert.rejects(call(root, 'review_create', { title: 'X', repo: REPO, findings: [caps({ basis: { kind: 'rule', quote: 'Use tabs.', ref: 'AGENTS.md:3-1' } })] }), /basis.ref: use positive, ordered lines/)
   assert.equal((await read((await range('Write constants in lower case.')).path)).findings[0].basis?.ref, 'AGENTS.md:1-3')
 })
 

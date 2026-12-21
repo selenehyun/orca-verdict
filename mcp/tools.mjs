@@ -6869,12 +6869,14 @@ ${shaped.errors.join("\n")}`);
   const diffs = /* @__PURE__ */ new Map();
   const read = /* @__PURE__ */ new Map();
   const linesAt = (path, side) => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(top, repo, reviewFiles, path, side)).get(`${side}:${path}`);
-  let remotes;
-  const githubRepos = () => remotes ??= run(top, ["remote", "-v"]).catch(() => "").then((out) => {
-    const repos = new Set(out.split("\n").map((l) => l.split(/\s+/)).filter((r) => r[2] === "(fetch)").map((r) => repoOfRemote(r[1])));
-    if (into?.github) repos.add(`${into.github.owner}/${into.github.repo}`.toLowerCase());
-    return repos;
-  });
+  let githubRepo;
+  const githubRepoOf = () => githubRepo ??= (async () => {
+    if (into?.github) return `${into.github.owner}/${into.github.repo}`.toLowerCase();
+    const out = await run(top, ["remote", "-v"]).catch(() => "");
+    const fetch = new Map(out.split("\n").map((line) => line.split(/\s+/)).filter((r) => r[2] === "(fetch)").map(([name, url]) => [name, url]));
+    const baseRemote = /^(?:refs\/remotes\/)?([^/]+)\//.exec(repo?.base ?? "")?.[1];
+    return repoOfRemote(fetch.get(baseRemote ?? "") ?? fetch.get("origin") ?? (fetch.size === 1 ? [...fetch.values()][0] : "") ?? "");
+  })();
   const guides = /* @__PURE__ */ new Map();
   const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join4(top, path), "utf8").catch(() => void 0)).get(path);
   const items = [];
@@ -6935,7 +6937,7 @@ ${shaped.errors.join("\n")}`);
       const blobPlace = blob && placeRef(`${decodePath(blob[3])}:${blob[4]}${blob[5] ? `-${blob[5]}` : ""}`);
       const place = placeRef(rawRef) ?? placeRef(ref);
       if (opts.strict ? !knownKind || !quote : !quote && !ref) bad("basis: required; give { kind: rule|requirement|scenario, quote: non-empty text, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation");
-      else if (blob && blobPlace && (await githubRepos()).has(blob[1].toLowerCase())) {
+      else if (blob && blobPlace && await githubRepoOf() === blob[1].toLowerCase()) {
         const { path, line: line2, endLine } = blobPlace;
         f.basis = { kind, quote: quote || ref, ref: `${path}:${line2}${endLine === void 0 ? "" : `-${endLine}`}`, sha: blob[2] };
       } else if (place) {
@@ -6951,6 +6953,8 @@ ${shaped.errors.join("\n")}`);
           else if (place.endLine === void 0) line2 = found;
         }
         f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line2}${place.endLine === void 0 ? "" : `-${place.endLine}`}` };
+      } else if (opts.strict && kind === "rule" && isRepoPath(ref) && !ref.includes("://") && /:-?\d+(?:--?\d+)?$/.test(ref)) {
+        bad("basis.ref: use positive, ordered lines in path:line[-end], a GitHub blob URL, a file path, or a text citation");
       } else {
         const path = ref && isRepoPath(ref) && !/[:#§]/.test(ref) ? await toTop(ref) : "";
         const file3 = !!path && (shown.has(path) || await stat2(join4(top, path)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(path));
@@ -7120,7 +7124,9 @@ async function reviewSkillDone(args, ctx) {
   let next;
   let typed = false;
   const { skillRun } = await updateReview(file, (r) => {
-    const out = finishSkill(r, name, status, reason, run2);
+    const active = runningSkill(r);
+    const note = status === "failed" && active?.name === name && codeOf(active.note) === "skills.importFailed" ? active.note : reason;
+    const out = finishSkill(r, name, status, note, run2);
     if (typeof out === "string") return out;
     next = out.next;
     typed = !!out.nextTyped;

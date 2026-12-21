@@ -16,7 +16,7 @@ import { ASK_ID_RE as ID_RE, writeAtomic, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, skillsOf } from '../src/skills'
 
-import { coded } from '../src/i18n'
+import { coded, codeOf } from '../src/i18n'
 
 export class ToolError extends Error {
   override name = "ToolError"
@@ -272,12 +272,14 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   // One read per file and side for the whole batch (git show per finding otherwise).
   const read = new Map<string, Promise<Lines | undefined>>()
   const linesAt = (path: string, side: 'base' | 'head') => read.get(`${side}:${path}`) ?? read.set(`${side}:${path}`, linesOf(top, repo, reviewFiles, path, side)).get(`${side}:${path}`)!
-  let remotes: Promise<Set<string | undefined>> | undefined
-  const githubRepos = () => (remotes ??= gitRun(top, ['remote', '-v']).catch(() => '').then((out) => {
-    const repos = new Set(out.split('\n').map((l) => l.split(/\s+/)).filter((r) => r[2] === '(fetch)').map((r) => repoOfRemote(r[1])))
-    if (into?.github) repos.add(`${into.github.owner}/${into.github.repo}`.toLowerCase())
-    return repos
-  }))
+  let githubRepo: Promise<string | undefined> | undefined
+  const githubRepoOf = () => (githubRepo ??= (async () => {
+    if (into?.github) return `${into.github.owner}/${into.github.repo}`.toLowerCase()
+    const out = await gitRun(top, ['remote', '-v']).catch(() => '')
+    const fetch = new Map(out.split('\n').map((line) => line.split(/\s+/)).filter((r) => r[2] === '(fetch)').map(([name, url]) => [name, url]))
+    const baseRemote = /^(?:refs\/remotes\/)?([^/]+)\//.exec(repo?.base ?? '')?.[1]
+    return repoOfRemote(fetch.get(baseRemote ?? '') ?? fetch.get('origin') ?? (fetch.size === 1 ? [...fetch.values()][0] : '') ?? '')
+  })())
   const guides = new Map<string, Promise<string | undefined>>()
   const guideText = (path: string) => guides.get(path) ?? guides.set(path, readFile(join(top, path), 'utf8').catch(() => undefined)).get(path)!
   type Probe = Parameters<typeof decidedBefore>[2]
@@ -344,7 +346,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       const blobPlace = blob && placeRef(`${decodePath(blob[3])}:${blob[4]}${blob[5] ? `-${blob[5]}` : ''}`)
       const place = placeRef(rawRef) ?? placeRef(ref)
       if (opts.strict ? !knownKind || !quote : !quote && !ref) bad('basis: required; give { kind: rule|requirement|scenario, quote: non-empty text, ref? }; ref accepts path:line[-end], a GitHub blob URL, a file path, or a text citation')
-      else if (blob && blobPlace && (await githubRepos()).has(blob[1].toLowerCase())) {
+      else if (blob && blobPlace && (await githubRepoOf()) === blob[1].toLowerCase()) {
         const { path, line, endLine } = blobPlace
         f.basis = { kind, quote: quote || ref, ref: `${path}:${line}${endLine === undefined ? '' : `-${endLine}`}`, sha: blob[2] }
       } else if (place) {
@@ -360,6 +362,8 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
           else if (place.endLine === undefined) line = found
         }
         f.basis = { kind, quote: quote || ref, ref: `${gpath}:${line}${place.endLine === undefined ? '' : `-${place.endLine}`}` }
+      } else if (opts.strict && kind === 'rule' && isRepoPath(ref) && !ref.includes('://') && /:-?\d+(?:--?\d+)?$/.test(ref)) {
+        bad('basis.ref: use positive, ordered lines in path:line[-end], a GitHub blob URL, a file path, or a text citation')
       } else {
         const path = ref && isRepoPath(ref) && !/[:#§]/.test(ref) ? await toTop(ref) : ''
         const file = !!path && (shown.has(path) || await stat(join(top, path)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(path))
@@ -552,7 +556,9 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   let next: string | undefined
   let typed = false
   const { skillRun } = await updateReview(file, (r) => {
-    const out = finishSkill(r, name, status as 'done' | 'failed', reason, run)
+    const active = runningSkill(r)
+    const note = status === 'failed' && active?.name === name && codeOf(active.note) === 'skills.importFailed' ? active.note : reason
+    const out = finishSkill(r, name, status as 'done' | 'failed', note, run)
     if (typeof out === 'string') return out
     next = out.next
     typed = !!out.nextTyped
