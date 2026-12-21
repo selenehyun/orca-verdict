@@ -18,7 +18,7 @@ import { act, bound, boundIn, endBatch, current, currentId, cursor, diffEl, disc
 import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
-import { caughtUp, diskTags, diskVersion, requestWasSaved } from './sync'
+import { diskVersion, requestWasSaved } from './sync'
 import { sameReview } from '../src/merge'
 import { LONG } from './github'
 
@@ -440,15 +440,25 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
   const stop = started.started ? waits.watch(started.gen, () => investigations.get(requestId)?.({ evidence: [], ms: 0, error: coded('worker.restarted') })) : undefined
   const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
   stop?.()
-  investigations.delete(requestId)
-  if (r.verdict && live?.requestId === requestId) {
-    if (live.cancelled) return
-    live = undefined
-    cursor?.thinking(false)
-    render()
+  const finishing = new AbortController()
+  const finish = () => {
+    finishing.abort()
+    investigations.delete(requestId)
   }
+  if (r.verdict) investigations.set(requestId, (result) => {
+    if (codeOf(result.error ?? '') !== 'live.cancelled') return
+    finish()
+    if (live?.requestId === requestId) {
+      record(asked)
+      live = { ...asked, state: 'error', error: result.error }
+      cursor?.thinking(false)
+      render()
+    }
+  })
+  else finish()
   const store = async (retries = 2) => {
     const shown = live?.requestId === requestId
+    if (r.verdict && finishing.signal.aborted) return
     if (shown) cursor?.thinking(false)
     if (!r.verdict) {
       if (!shown) return
@@ -457,19 +467,20 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       return render()
     }
     let version = diskVersion()
-    const tagsAtRead = diskTags()
     const disk = await ofTab(async (tags) => {
       version = diskVersion()
       return parseReview((await whole('review.diskText', { tags })).text)
     }).catch(() => undefined)
-    if (discarded.has(requestId) || heldQuestion(requestId)) return
+    if (finishing.signal.aborted || discarded.has(requestId) || heldQuestion(requestId)) return finish()
     if (!shows(asked.asked)) return intoReview(asked, store)
     if (!disk || version !== diskVersion()) {
       if (retries) return void setTimeout(() => intoReview(asked, () => store(retries - 1)), 400)
-      flash(t('error.host.timeout'))
-      const focus = new Promise<void>((resolve) => window.addEventListener('focus', () => resolve(), { once: true }))
-      return void Promise.race([caughtUp(tagsAtRead, null), focus]).then(() => intoReview(asked, store))
+      flash(t('error.host.timeout'), 4000)
+      window.addEventListener('focus', () => intoReview(asked, store), { once: true, signal: finishing.signal })
+      return
     }
+    finish()
+    if (live?.requestId === requestId) live = undefined
     // The file decides whether a saved request still owns this verdict.
     const stagedAt = stagedChecks.get(asked.request)
     if (!disk.ok || !sameReview(asked.asked, disk.review) ||
