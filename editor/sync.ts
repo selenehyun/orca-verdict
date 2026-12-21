@@ -12,6 +12,7 @@ let decoded: string | undefined
 let encoded: string | undefined
 /** The last text from disk that parsed. */
 let onDisk: Review | undefined
+let observedDisk: Review | undefined
 const waiting = new Set<() => void>()
 const decodeText = (text: string): ParseResult => {
   const read = parseReview(text)
@@ -28,7 +29,7 @@ function observe(value: ParseResult) {
   const disk = mergedDisk.get(value) ?? value
   if (!disk.ok) return
   decoded = raw.get(disk)
-  onDisk = disk.review
+  onDisk = observedDisk = disk.review
   for (const done of waiting) done()
 }
 
@@ -70,6 +71,42 @@ export const held = new Map<string, Review>()
 
 /** A review's JSON whatever the order of its keys (a merge writes them in another order). */
 const sorted = (r: Review) => JSON.stringify(r, (_, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v))
+/** A missed watcher event may be recovered without replacing the person's draft. Verify that the
+ *  snapshot only adds attached questions already shown in this tab and their agent's answers. */
+export async function acceptAnswers(session: EditorSession<ParseResult>, text: string, mine: Review): Promise<ParseResult | undefined> {
+  const base = observedDisk
+  const parsed = parseReview(text)
+  if (!base || !parsed.ok || !sameReview(base, parsed.review) || text === decoded) return
+  const outside = parsed.review
+  const findings = outside.findings.map((f) => {
+    const old = find(base, f.id)
+    if (!old) return f
+    const answers = f.thread.filter((entry) => entry.from === 'agent' && !old.thread.some((prev) => prev.id === entry.id))
+    const thread = f.thread.filter((entry) => !answers.includes(entry))
+    const requests = f.explain?.requests.flatMap((q) => {
+      const prev = old.explain?.requests.find((x) => x.id === q.id)
+      const { answeredAt, ...open } = q
+      const wasAnswered = answeredAt && !prev?.answeredAt && answers.some((entry) => entry.requestId === q.id && entry.at === answeredAt)
+      const sameQuestion = find(mine, f.id)?.explain?.requests.some((x) => x.id === q.id && x.agent && x.kind === q.kind && x.text === q.text && x.at === q.at)
+      return !prev && q.agent && sameQuestion ? [] : [wasAnswered ? open : q]
+    }) ?? []
+    const explain = f.explain && (old.explain || requests.length || f.explain.steps.length || f.explain.answers?.length)
+      ? { ...f.explain, requests }
+      : undefined
+    return { ...f, thread, explain }
+  })
+  if (sorted({ ...outside, findings }) !== sorted(base)) return
+  const disk = decodeText(text)
+  const value = mergeResults({ ok: true, review: base }, disk, { ok: true, review: mine }, held)
+  mergedDisk.set(value, disk)
+  mergedHere.add(value)
+  session.change(value)
+  await session.flush()
+  if (session.value !== value) return
+  observe(value)
+  return value
+}
+
 /** The submission on its way, held from the press until a text from disk holds it: once the tab is put back to the disk's text
  *  (revertToDisk) Orca's buffer lacks it, so Orca merges nothing of it. `sent`: what was submitted; `now`: what the tab last
  *  showed of that review, with what the person did since; `base`: its last valid text from disk; `away`: the file holds another
@@ -143,7 +180,7 @@ export async function start(conflict: () => void = () => {}) {
   const document = orca.document
   if (!document) throw new Error('this file runs as a custom editor')
   decoded = encoded = undefined
-  onDisk = kept = undefined
+  onDisk = observedDisk = kept = undefined
   const session = await document.session<ParseResult>({
     decode: (content) => (content.kind === 'text' ? decodeText(content.text) : { ok: false, errors: ['Expected a text document.'], text: '' }),
     encode: (value) => ({ kind: 'text', text: (encoded = raw.get(value) ?? (value.ok ? serializeReview(value.review) : value.text)) }),

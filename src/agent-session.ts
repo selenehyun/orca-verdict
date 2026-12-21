@@ -20,7 +20,7 @@ import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
 import type { DirectorStatus, PrWhere, SkillsWhere } from './protocol'
-import { parseReview, type Review } from './format'
+import { parseReview, type Review, textTag } from './format'
 import { AGENT_WAIT_S } from './explain'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
@@ -140,7 +140,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: runner, state: 'working' }, launched: true }
   })
 
-  async function watchQuestion(ws: Ws, terminalId: string, file: string, findingId: string, requestId: string) {
+  async function watchQuestion(ws: Ws, terminalId: string, file: string, findingId: string, requestId: string, panel: string) {
     const tag = `agent.ask ${requestId}`
     const waiter = agentWaiter(orca, inWorkspace(ws.id, terminalId))
     const deadline = Date.now() + AGENT_WAIT_S * 1000
@@ -150,12 +150,14 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       while (!signal.aborted) {
         await waiter.next(Math.max(0, Math.min(5000, deadline - Date.now())))
         if (signal.aborted) return
-        const parsed = parseReview(await readFile(file, 'utf8'))
+        const disk = await readFile(file, 'utf8')
+        const parsed = parseReview(disk)
         if (!parsed.ok) throw new Error(coded('handoff.otherReview'))
         const question = questionIn(parsed.review)
         if (!question) return
         if (question.answeredAt || question.answeredLive) {
           orca.log(`${tag}: answered in ${file}#${findingId}`)
+          orca.panels.post('review.diskChanged', { tag: textTag(disk) }, { panel })
           return
         }
         if (question.error) return
@@ -223,7 +225,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       const sent = await deliver(orca, ws, text, { anyLive: true, ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), fixAgent: resolveAgent(runner, 'explain').agent, focused, idleWaitMs: 0 })
       orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
       if (at && findingId && request)
-        void watchQuestion(ws, sent.terminalId, at.file, findingId, request.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
+        void watchQuestion(ws, sent.terminalId, at.file, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
       return { ...sent, workspace: { id: ws.id, name: ws.name } }
     } catch (e) {
       orca.log(`${tag}: failed${target ? ` in ${target}` : ''}: ${String(e)}`)

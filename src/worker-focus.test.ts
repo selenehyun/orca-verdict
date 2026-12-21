@@ -107,6 +107,9 @@ test('a stale open review does not block the newest file and reload keeps its dr
   await worker.request('review.status', { text: '1', tone: 'neutral', review: where })
   await writeFile(file, disk)
   await utimes(file, new Date(0), new Date(0))
+  // The editor closed after its last status report. The worker still has the old report.
+  assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', `first${REVIEW_EXT}`)}`)
+  assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-repo', path: join('.orca', 'reviews', `first${REVIEW_EXT}`) })
   await writeFile(join(dir, newer), JSON.stringify({ ...first, id: 'newer', title: 'Newer' }))
   assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', newer)}`)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-repo', path: join('.orca', 'reviews', newer) })

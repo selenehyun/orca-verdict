@@ -75,7 +75,7 @@ declare module 'orca' {
     /** 에이전트에게 고치게 하기: in the tab's bound file, starts the handoff (it waits for the save, so
      *  it ends later as `handoff.done`): the session that wrote it, resumed, or a new agent. Once per submission. */
     'review.handoff': { input: { /** Fingerprints of the texts the tab last had from disk (editor/sync.ts diskTags): which copy it is. */ tags?: string[]; submitted?: { text: string; base: string }; /** 수정 n건 다시 요청: the same decisions once more. */ again?: true; /** Sends a submission whose delivery is unknown again, on purpose. */ resend?: true } | Uploaded; output: { file: string; gen: string } }
-    'review.reload': { input: { title: string; findingIds: string[]; id?: string; draft: string } | Uploaded; output: { text: string; backup?: string } | Parts }
+    'review.reload': { input: { title: string; findingIds: string[]; id?: string; draft?: string } | Uploaded; output: { text: string; backup?: string } | Parts }
     /** One piece of a request input too big for one message (editor/pending.ts sent); the first gets its token back. */
     'upload.part': { input: { token?: string; name: Grows; text: string }; output: { token: string } }
     /** Shows the handoff agent's terminal. */
@@ -148,7 +148,7 @@ declare module 'orca' {
     'review.focusNext': Record<string, never>
     /** The tab lost its binding (the status item found it so): bind again, to the same file only. */
     'review.rebind': Record<string, never>
-    'review.diskChanged': Record<string, never>
+    'review.diskChanged': { tag?: string }
     'review.reloadDisk': Record<string, never>
     /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
      *  passed the format and no-repeat checks. */

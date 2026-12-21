@@ -393,7 +393,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const tag = textTag(at.text)
     const own = sessionWrites.get(at.file)
     if (!tags.includes(tag) && !(own?.current === tag && tags.some((t) => own.previous.includes(t)))) {
-      if (tell) orca.panels.post('review.diskChanged', {}, { panel })
+      if (tell) orca.panels.post('review.diskChanged', { tag }, { panel })
       throw new Error(coded('handoff.notThisFile', { files: at.file }))
     }
     return { file: at.file, ws: at.ws, text: at.text }
@@ -460,12 +460,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     const { title, findingIds, id, draft } = unpack(input, panel.id, 'review.reload')
     const bound = await boundOf(panel.id)
     const known = bound && !bound.kept ? bound : undefined
+    if (!known && draft === undefined) throw new Error(coded('handoff.rebind'))
     const file = known?.file ?? await findReviewFile((await orca.host.call('workspace.list')).workspaces.filter(isLocal).map((w) => w.path), title, findingIds, id, [], true)
     if (typeof file !== 'string') throw new Error(coded('handoff.noFile'))
     const { text, ws } = await reachText(file, known?.real)
     if (!parseReview(text).ok) throw new Error(coded('handoff.otherReview'))
     let backup: string | undefined
-    if (draft !== text) {
+    if (draft !== undefined && draft !== text) {
       if (!parseReview(draft).ok) throw new Error(coded('handoff.otherReview'))
       backup = join(await realReviewsDir(ws.path), `review-draft-${randomUUID()}.json`)
       await writeAtomic(backup, draft, 0o600)

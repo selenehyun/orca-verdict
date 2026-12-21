@@ -4,7 +4,7 @@ import { assert, mockEditorHost, test } from 'orca/testing'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeReview, sameReview } from '../src/merge'
-import { diskTags, dropSubmission, giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
+import { acceptAnswers, diskTags, dropSubmission, giveBack, hideShown, holdSubmission, revertToDisk, sameAsShown, start, submitOnto, submitting, withSubmission } from './sync'
 
 const text = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -44,6 +44,33 @@ test('Orca acknowledging an unsaved decision keeps the actual disk version recog
   await doc.flush()
   assert.notEqual(host.text, text)
   assert.ok(diskTags().includes(textTag(text)))
+  doc.dispose()
+  host.dispose()
+})
+
+test('a missed agent answer refreshes the visible review and keeps the tab decision', async () => {
+  const host = mockEditorHost({ text })
+  const doc = await start()
+  const base = parse(text)
+  const request = { id: 'missed-answer', agent: true as const, kind: 'question' as const, text: '왜 5?', at }
+  const asked = reduce(base, { type: 'request', id: 'magic-retries', request }).review
+  const mine = reduce(asked, { type: 'accept', ids: ['post-not-idempotent'], at }).review
+  doc.change({ ok: true, review: mine })
+  const answered = {
+    ...asked,
+    findings: asked.findings.map((f) => f.id !== 'magic-retries' ? f : {
+      ...f,
+      thread: [...f.thread, { id: 'a9', from: 'agent' as const, text: '상수로 뺄게요', at, requestId: request.id }],
+      explain: { ...f.explain!, requests: [{ ...request, answeredAt: at }] }
+    })
+  }
+  const disk = serializeReview(answered)
+  const value = await acceptAnswers(doc, disk, mine)
+  assert.ok(value?.ok)
+  assert.equal(value.review.findings.find((f) => f.id === 'post-not-idempotent')?.decision?.state, 'accepted')
+  assert.equal(value.review.findings.find((f) => f.id === 'magic-retries')?.thread.at(-1)?.text, '상수로 뺄게요')
+  assert.ok(diskTags().includes(textTag(disk)))
+  assert.equal(await acceptAnswers(doc, serializeReview({ ...answered, summary: 'another change' }), value.review), undefined)
   doc.dispose()
   host.dispose()
 })

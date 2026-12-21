@@ -543,6 +543,7 @@ test('a question from the card: its request is written, the prompt names it, and
       'workspace.list': workspaces(root),
       'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
       'workspace.open': { opened: true },
+      'editor.open': { opened: true },
       'agents.list': () => ({ agents: agentLookupsUntilExit-- > 0 ? agents : [] }),
       'agent.listSessions': { sessions: [], truncated: false },
       'terminal.list': { terminals: [{ id: 't-1' }], truncated: false },
@@ -591,7 +592,15 @@ test('a question from the card: its request is written, the prompt names it, and
   assert.match(typed.at(-1)!, /"requestId":"q2"/)
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'They are constants.', requestId: 'q1' }, { cwd: root })
   assert.equal(typeof (await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, 'string')
-  await assert.rejects(ask('q-external', 't-1', tabTags), /handoff\.notThisFile/)
+  await worker.emit('agent.status.changed', { workspaceId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })
+  await until(() => worker!.posts.some((p) => p.event === 'review.diskChanged'), 'the answered tab is asked to catch up')
+  const refreshed = await worker.request('review.reload', { title: 'Caps', findingIds: ['caps'], id: 'r1' }, { panel: 'review-tour' })
+  assert.ok('text' in refreshed && !refreshed.backup)
+  assert.match(refreshed.text, /They are constants/)
+  const walkthrough = await worker.request('file.read', { ref: 'feature', path: 'src/a.ts' }, { panel: 'review-tour' })
+  assert.ok('text' in walkthrough && walkthrough.text.includes('TWO'))
+  await ask('q-after-answer', 't-1')
+  assert.match(typed.at(-1)!, /"requestId":"q-after-answer"/)
   const send = (prompt: string) => worker!.request('agent.ask', { prompt, terminalId: 't-1' }, { panel: 'review-tour' })
   const exact = '한'.repeat(4094) + '🧭'
   await send(exact)
@@ -602,6 +611,12 @@ test('a question from the card: its request is written, the prompt names it, and
   agentLookupsUntilExit = 0
   await worker.emit('agent.status.changed', { workspaceId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })
   await until(async () => /agent\.questionNoSession/.test((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q-exited')?.error ?? ''), 'the unanswered question says the agent left')
+  const report = { title: 'Caps', findingIds: ['caps'], id: 'r1', tags: await tagsOf(file) }
+  await worker.request('review.status', { text: 'Caps', tone: 'neutral', review: report }, { panel: 'review-tour' })
+  // The tab closes after reporting. The worker only has the last report when the agent writes again.
+  await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'Another answer.', requestId: 'q2' }, { cwd: root })
+  assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', `r1${REVIEW_EXT}`)}`)
+  assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: join('.orca', 'reviews', `r1${REVIEW_EXT}`) })
 })
 
 test('an existing session outside the focused workspace: refused before anything starts', async () => {

@@ -168,6 +168,30 @@ const step = async (name, fn) => {
   await sleep(900)
   results[name] = { at: Math.round((await ev('performance.now()')) - t0), label: await shown(), offer: await ev(`!document.querySelector('.ac-ask').hidden`) }
 }
+if (process.argv[5] === 'answer-recovery') {
+  await ev(`(() => {
+    const r = JSON.parse(window.__text)
+    const answer = { id: 'fixture-answer', from: 'agent', text: 'Recovered agent answer', at: '2026-12-21T01:33:51Z' }
+    r.findings[0].thread.push(answer)
+    window.__handlers['review.bind'] = async () => ({ file: '/ws/sample', workspacePath: '/ws' })
+    window.__handlers['review.reload'] = async () => ({ text: JSON.stringify(r) })
+    window.__pon['review.rebind'].forEach((f) => f())
+  })()`)
+  await sleep(250)
+  // Like a successful MCP write for which the host did not send an onReplace.
+  await ev(`window.__pon['review.diskChanged'].forEach((f) => f({}))`)
+  await sleep(400)
+  if (!await ev("document.body.textContent.includes('Recovered agent answer')")) throw new Error('The missed answer never reached its finding')
+  await ev('document.activeElement.blur()')
+  await key('e', 'KeyE')
+  await sleep(400)
+  for (let i = 0; i < 4; i++) {
+    await key('ArrowRight', 'ArrowRight')
+    await sleep(120)
+  }
+  if (!await ev("!!document.querySelector('.walk-note')") || logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n') || 'The walkthrough did not open')
+  process.exit(0)
+}
 if (process.argv[5] === 'disk-recovery') {
   const { writeFileSync } = await import('node:fs')
   const shot = async (name) => writeFileSync(join(OUT, `recovery-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
