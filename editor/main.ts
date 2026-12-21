@@ -1513,7 +1513,7 @@ onFrame('explain.live', ({ requestId, answer, step, progress }) => {
 // Width changes (window, list toggled) re-lay the editors; done a frame later so layout never loops.
 let resizeFrame = 0
 let wasHidden = false
-new ResizeObserver(() => {
+const diffResize = new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => {
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
@@ -1526,7 +1526,9 @@ new ResizeObserver(() => {
     if (wasHidden && !restore) putBack(shownAt)
     wasHidden = false
   })
-}).observe(document.body)
+})
+diffResize.observe(document.body)
+diffResize.observe(diffEl)
 
 /** The requested step can change before its file has been read into the walkthrough editor. */
 function walkAtShownStop() {
