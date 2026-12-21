@@ -45,6 +45,26 @@ export const AGENT_WAIT_S = 60
 /** Requests the agent has not answered yet. */
 export const openRequests = (f: Finding) => (f.explain?.requests ?? []).filter((r) => !r.answeredAt && !r.error)
 
+/** Earlier failed deliveries stay in the review history. Older retries only recorded their text. */
+export function visibleRequests(f: Finding): ExplainRequest[] {
+  const requests = f.explain?.requests ?? []
+  return requests.filter((q) => !requests.some((r) => r.retryOf === q.id ||
+    (q.error && r.at > q.at && r.text === q.text && r.agent === q.agent && (q.text || r.kind === q.kind))))
+}
+
+export function requestSteps(f: Finding, q: ExplainRequest): Step[] {
+  const steps = f.explain?.steps ?? []
+  const ids = q.stepIds
+  if (ids) return steps.filter((s) => ids.includes(s.id))
+  if (!q.answeredAt || q.answeredLive) return []
+  // shortcut: old writes had no step ids, so use a lone unclaimed trace for a lone unpaired answer.
+  const unpaired = visibleRequests(f).filter((r) => r.answeredAt && !r.answeredLive && !r.stepIds &&
+    !f.thread.some((m) => m.from === 'agent' && m.requestId === r.id))
+  const claimed = new Set(f.explain?.requests.flatMap((r) => r.stepIds ?? []))
+  const traces = steps.filter((s) => s.kind === 'trace' && !claimed.has(s.id))
+  return unpaired.length === 1 && unpaired[0].id === q.id && traces.length === 1 ? traces : []
+}
+
 /** `reason` is coded text (src/i18n): show it with `text`. */
 export type Check = { ok: true } | { ok: false; reason: string }
 

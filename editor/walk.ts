@@ -13,7 +13,7 @@ import { coded, locale, t, text as textOf } from '../src/i18n'
 import { ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
-import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, type OutsideChange, type Seen, snapshot } from '../src/decisions'
+import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { act, current, currentId, cursor, diffEl, draft, flash, focusBox, focusFinding, hub, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, slots, typography, walkEl } from './main'
 import { addZone, button, h, newId, now, sections } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
@@ -220,14 +220,14 @@ export function sendMore(choice: ExplainChoice = 'more') {
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
-export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string) {
+export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, retry?: ExplainRequest) {
   // One answer shows at a time: the one still being written goes to the agent as an open request. A check runs on, and so
   // does an explanation until the next one (one process per editor): what they bring still lands on their own finding.
   if (live?.state === 'thinking') {
     if (!live.got) act({ type: 'request', id: live.id, request: live.request })
     if (!live.investigate) replaced.set(live.requestId, live)
   }
-  const investigate = choice === 'more' && routeMode(text) === 'investigate'
+  const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
   const cost = costKey // of the review asked about, also once another is on screen
   const answerId = `answer-${requestId}` // its own id: answers and requests are different lists
@@ -235,7 +235,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // stays the person's), or alone when no answer came. shortcut: closing the editor mid-answer drops
   // it; write it up front with a pending mark if that matters.
   const said = [choice === 'more' ? undefined : choiceLabel(choice), text].filter(Boolean).join(': ')
-  const request: ExplainRequest = { id: requestId, kind: choice === 'path' ? 'trace' : text ? 'question' : 'more', ...(said ? { text: said } : {}), at: now() }
+  const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : text ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(said ? { text: said } : {}), at: now() }
   live = { id: f.id, asked: review!, requestId, answerId, choice, text, request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
   render()
   cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
@@ -880,6 +880,7 @@ export async function refreshChanges() {
   if (JSON.stringify(got.files) !== JSON.stringify(changed)) ((changed = got.files), render())
 }
 export const delta = (): Delta => (review ? deltaOf(review, seenHere() ? seen : undefined, changed) : deltaOf({ findings: [] } as unknown as Review, undefined, []))
+export const unreadReply = (id: string, q: ExplainRequest) => seenHere() && newReply(seen, id, q)
 export function lookAt(item: DeltaItem) {
   if (!review || !seen || !seenHere()) return
   seen = markSeen(seen, review, item)

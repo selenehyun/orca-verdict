@@ -1,7 +1,7 @@
 // The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, serializeReview } from '../src/format'
-import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, type Stop, verdictLabel, walkStops } from '../src/explain'
+import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
 import { isStructured, looseHunks } from '../src/decisions'
@@ -14,7 +14,7 @@ import { busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, draft, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, walk, walkStep } from './walk'
+import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openWalk, requestMore, sendMore, setLive, stepDelta, stopStrip, unreadReply, walk, walkStep } from './walk'
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
 let handoff: { text?: string; terminalId?: string; result?: HandoffResult; error?: string } | undefined
@@ -454,7 +454,7 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
 }
 
 function findingThread(f: Finding) {
-  const questions = f.explain?.requests.filter((q) => q.agent || (!q.answeredAt && !q.answeredLive && agentQuestionError(q))) ?? []
+  const questions = visibleRequests(f).filter((q) => q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))
   if (!f.thread.length && !questions.length) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
@@ -463,20 +463,36 @@ function findingThread(f: Finding) {
     ...[
       ...f.thread.filter((m) => !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
       ...questions.map((q) => {
-        const answer = answers.get(q.id)
+        const answer = answers.get(q.id)?.text.trim()
+        const steps = requestSteps(f, q)
+        const step = q.kind === 'trace' ? steps.find((s) => s.kind === 'trace') ?? steps[0] : steps[0]
         const waiting = waitingForAgent(q)
         const error = !q.answeredAt && !q.answeredLive ? agentQuestionError(q) : undefined
         const since = Date.parse(q.at)
+        const retry = () => {
+          lookAt({ kind: 'finding', id: f.id })
+          void askLive(f, 'more', q.text ?? '', undefined, q)
+        }
+        const followAt = step ? walkStops(f).findIndex((s) => s.stepId === step.id) : -1
+        const summary = step?.kind === 'trace'
+          ? `${t('answer.steps', { n: step.hops.length })} · ${step.hops.slice(0, 3).map((hop) => hop.symbol ?? hop.path.split('/').at(-1)).join(' → ')}${step.hops.length > 3 ? ' → …' : ''}
+${step.hops[0].note}`
+          : step?.kind === 'claim' ? step.text : step?.note
         return { at: q.at, rows: [
           message({ id: q.id, from: 'human', at: q.at, text: q.text || t('agent.explainFinding'), handoff: false }),
           h('div', { class: 'msg agent question-response', 'data-question': q.id },
             h('span', { class: 'who' }, t('who.agent')),
-            answer?.text ?? (waiting
-              ? h('span', { class: 'question-progress' }, t('ask.waitingReply'), ' · ',
+            unreadReply(f.id, q) ? h('span', { class: 'badge answered' }, t('row.answered')) : null,
+            answer || summary ? h('div', { class: 'answer-text' }, answer, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null)
+              : waiting ? h('span', { class: 'question-progress' }, t('ask.waitingReply'), ' · ',
                   h('span', { class: 'question-elapsed', 'data-since': String(since) }, elapsed(since)), ' · ',
                   button(t('action.cancel'), { class: 'link' }, () => cancelAgentQuestion(f.id, q.id)))
-              : error ? h('span', { class: 'question-progress' }, textOf(error), ' · ',
-                  button(t('action.retry'), { class: 'link' }, () => void askLive(f, 'more', q.text ?? ''))) : t('row.answered')))
+              : h('span', { class: 'question-progress' }, error ? textOf(error) : t('answer.missing'), ' · ',
+                  button(t('action.retry'), { class: 'link' }, retry)),
+            followAt >= 0 ? button(t('answer.follow'), { class: 'btn sm' }, () => {
+              lookAt({ kind: 'finding', id: f.id })
+              openWalk(f.id, followAt)
+            }) : null)
         ] }
       })
     ].sort((a, b) => a.at.localeCompare(b.at)).flatMap(({ rows }) => rows))

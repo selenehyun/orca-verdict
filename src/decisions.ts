@@ -1,5 +1,6 @@
 /** What a human does to a review, as a pure reducer, plus the counts the UI and status bar show. */
 import { type Decision, type DiffLine, DISMISS_REASONS, type DismissReason, type ExplainRequest, type Finding, type FindingKind, type Fix, type FixVerdict, levelOf, mustLevels, type Note, type Review, type ReviewFile } from './format'
+import { visibleRequests } from './explain'
 import { t } from './i18n'
 
 export type Action =
@@ -438,7 +439,7 @@ export type Seen = {
   /** A commit of the working tree then (`git stash create`, or HEAD when it was clean). */
   snap?: string
   /** Per finding: the fix's `at` and how many agent entries its thread had. */
-  findings: Record<string, { fixAt?: string; agent: number }>
+  findings: Record<string, { fixAt?: string; agent: number; replies?: Record<string, string> }>
   /** Outside changes already looked at since `snap`. */
   hunks: string[]
 }
@@ -448,7 +449,8 @@ export type Delta = { fixed: string[]; answered: string[]; outside: OutsideChang
 export type DeltaItem = { kind: 'finding'; id: string } | { kind: 'outside'; id: string }
 
 const agentEntries = (f: Finding) => f.thread.filter((e) => e.from === 'agent').length
-const seenOf = (f: Finding) => ({ ...(f.fix?.at ? { fixAt: f.fix.at } : {}), agent: agentEntries(f) })
+const repliesOf = (f: Finding) => visibleRequests(f).filter((q) => q.answeredAt)
+const seenOf = (f: Finding) => ({ ...(f.fix?.at ? { fixAt: f.fix.at } : {}), agent: agentEntries(f), replies: Object.fromEntries(repliesOf(f).map((q) => [q.id, q.answeredAt!])) })
 
 export function snapshot(r: Review, at: string, snap?: string): Seen {
   return { at, ...(snap ? { snap } : {}), findings: Object.fromEntries(r.findings.map((f) => [f.id, seenOf(f)])), hunks: [] }
@@ -475,10 +477,17 @@ function inFinding(r: Review, path: string, from: number, to: number) {
   })
 }
 
+export function newReply(seen: Seen | undefined, id: string, q: ExplainRequest): boolean {
+  if (!seen || !q.answeredAt) return false
+  const replies = seen.findings[id]?.replies
+  return replies ? replies[q.id] !== q.answeredAt : Date.parse(q.answeredAt) > Date.parse(seen.at)
+}
+
 export function deltaOf(r: Review, seen: Seen | undefined, changed: readonly ReviewFile[]): Delta {
   if (!seen) return { fixed: [], answered: [], outside: [], lines: 0 }
   const fixed = r.findings.filter((f) => f.fix?.at && f.fix.at !== seen.findings[f.id]?.fixAt).map((f) => f.id)
-  const answered = r.findings.filter((f) => agentEntries(f) > (seen.findings[f.id]?.agent ?? 0)).map((f) => f.id)
+  const answered = r.findings.filter((f) => agentEntries(f) > (seen.findings[f.id]?.agent ?? 0) ||
+    repliesOf(f).some((q) => newReply(seen, f.id, q))).map((f) => f.id)
   const outside: OutsideChange[] = []
   for (const file of changed)
     for (const h of file.hunks ?? []) {

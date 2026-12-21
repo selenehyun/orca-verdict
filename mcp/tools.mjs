@@ -147,6 +147,8 @@ var en = {
   "answer.choice": "Answer: {choice}",
   "answer.check": "Check: \u201C{q}\u201D",
   "answer.step": "Step {n} \xB7 ",
+  "answer.follow": "Follow walkthrough",
+  "answer.missing": "The answer was recorded but could not be shown.",
   "answer.steps": "{n, plural, one {# step} other {# steps}}",
   "answer.coming": "answer coming",
   "answer.partial": "Partial answer ({n, plural, one {# step} other {# steps}}) \xB7 {error}",
@@ -825,6 +827,8 @@ var es = {
   "answer.choice": "Respuesta: {choice}",
   "answer.check": "Comprobaci\xF3n: \xAB{q}\xBB",
   "answer.step": "Paso {n} \xB7 ",
+  "answer.follow": "Seguir recorrido",
+  "answer.missing": "La respuesta se registr\xF3, pero no se pudo mostrar.",
   "answer.steps": "{n, plural, one {# paso} other {# pasos}}",
   "answer.coming": "respuesta en camino",
   "answer.partial": "Respuesta parcial ({n, plural, one {# paso} other {# pasos}}) \xB7 {error}",
@@ -1497,6 +1501,8 @@ var fr = {
   "answer.choice": "R\xE9ponse : {choice}",
   "answer.check": "V\xE9rification : \xAB {q} \xBB",
   "answer.step": "\xC9tape {n} \xB7 ",
+  "answer.follow": "Suivre le parcours",
+  "answer.missing": "La r\xE9ponse a \xE9t\xE9 enregistr\xE9e, mais elle ne peut pas \xEAtre affich\xE9e.",
   "answer.steps": "{n, plural, one {# \xE9tape} other {# \xE9tapes}}",
   "answer.coming": "r\xE9ponse en cours",
   "answer.partial": "R\xE9ponse partielle ({n, plural, one {# \xE9tape} other {# \xE9tapes}}) \xB7 {error}",
@@ -2169,6 +2175,8 @@ var ja = {
   "answer.choice": "\u56DE\u7B54: {choice}",
   "answer.check": "\u78BA\u8A8D\u7D50\u679C: \u300C{q}\u300D",
   "answer.step": "\u30B9\u30C6\u30C3\u30D7 {n} \xB7 ",
+  "answer.follow": "\u624B\u9806\u3092\u305F\u3069\u308B",
+  "answer.missing": "\u56DE\u7B54\u306F\u8A18\u9332\u3055\u308C\u307E\u3057\u305F\u304C\u3001\u8868\u793A\u3067\u304D\u307E\u305B\u3093\u3002",
   "answer.steps": "{n} \u30B9\u30C6\u30C3\u30D7",
   "answer.coming": "\u56DE\u7B54\u3092\u751F\u6210\u4E2D",
   "answer.partial": "\u9014\u4E2D\u307E\u3067\u306E\u56DE\u7B54\uFF08{n} \u30B9\u30C6\u30C3\u30D7\uFF09 \xB7 {error}",
@@ -2841,6 +2849,8 @@ var ko = {
   "answer.choice": "\uB2F5\uBCC0: {choice}",
   "answer.check": "\uD655\uC778 \uACB0\uACFC: \u201C{q}\u201D",
   "answer.step": "{n} \uB2E8\uACC4 \xB7 ",
+  "answer.follow": "\uB530\uB77C\uAC00\uAE30",
+  "answer.missing": "\uB2F5\uBCC0\uC744 \uAE30\uB85D\uD588\uC9C0\uB9CC \uD45C\uC2DC\uD560 \uC218 \uC5C6\uC5B4\uC694.",
   "answer.steps": "{n}\uB2E8\uACC4",
   "answer.coming": "\uB2F5\uBCC0 \uC0DD\uC131 \uC911",
   "answer.partial": "\uC77C\uBD80 \uB2F5\uBCC0 ({n}\uB2E8\uACC4) \xB7 {error}",
@@ -3513,6 +3523,8 @@ var pt = {
   "answer.choice": "Resposta: {choice}",
   "answer.check": 'Verifica\xE7\xE3o: "{q}"',
   "answer.step": "Etapa {n} \xB7 ",
+  "answer.follow": "Seguir percurso",
+  "answer.missing": "A resposta foi registrada, mas n\xE3o p\xF4de ser exibida.",
   "answer.steps": "{n, plural, one {# etapa} other {# etapas}}",
   "answer.coming": "resposta a caminho",
   "answer.partial": "Resposta parcial ({n, plural, one {# etapa} other {# etapas}}) \xB7 {error}",
@@ -4185,6 +4197,8 @@ var zh = {
   "answer.choice": "\u56DE\u7B54\uFF1A{choice}",
   "answer.check": "\u6838\u5B9E\u7ED3\u679C\uFF1A\u201C{q}\u201D",
   "answer.step": "\u6B65\u9AA4 {n} \xB7 ",
+  "answer.follow": "\u8DDF\u968F\u8BB2\u89E3",
+  "answer.missing": "\u56DE\u7B54\u5DF2\u8BB0\u5F55\uFF0C\u4F46\u65E0\u6CD5\u663E\u793A\u3002",
   "answer.steps": "{n} \u6B65",
   "answer.coming": "\u6B63\u5728\u751F\u6210\u56DE\u7B54",
   "answer.partial": "\u90E8\u5206\u56DE\u7B54\uFF08{n} \u6B65\uFF09 \xB7 {error}",
@@ -5483,9 +5497,11 @@ function parseExplain(raw, at2, err, fix = () => {
     if (q.text !== void 0 && typeof q.text !== "string") return err(`${qat}.text: expected a string`);
     if (q.answeredAt !== void 0 && typeof q.answeredAt !== "string") return err(`${qat}.answeredAt: expected a string`);
     if (q.answeredLive !== void 0 && typeof q.answeredLive !== "string") return err(`${qat}.answeredLive: expected a string`);
+    if (q.stepIds !== void 0 && (!Array.isArray(q.stepIds) || q.stepIds.some((id2) => typeof id2 !== "string"))) return err(`${qat}.stepIds: expected step ids`);
+    if (q.retryOf !== void 0 && typeof q.retryOf !== "string") return err(`${qat}.retryOf: expected a request id`);
     if (q.agent !== void 0 && q.agent !== true) return err(`${qat}.agent: expected true`);
     if (q.error !== void 0 && typeof q.error !== "string") return err(`${qat}.error: expected a string`);
-    const next = { id, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
+    const next = { id, ...Array.isArray(q.stepIds) ? { stepIds: q.stepIds } : {}, ...typeof q.retryOf === "string" ? { retryOf: q.retryOf } : {}, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
     const k = requests.findIndex((x) => x.id === id);
     if (k < 0) return requests.push(next);
     fix(`${qat}.id: "${id}" was used twice; merged into the first`);
@@ -7136,14 +7152,27 @@ async function reviewAddExplainSteps(args, ctx) {
   const requests = f.explain?.requests ?? [];
   for (const a of answers) if (!requests.some((q) => q.id === a)) fail(`answers: no request ${a} on ${findingId}`);
   const toTop = await reviewPaths(root, r);
-  const steps = (await stepsFromTop(args.steps, toTop)).map((s) => isObj5(s) ? { ...s, id: typeof s.id === "string" && ASK_ID_RE.test(s.id) ? s.id : randomUUID2() } : s);
+  const input = await stepsFromTop(args.steps, toTop);
+  if (input.some((s) => !isObj5(s))) fail("steps: expected step objects");
   const at2 = (/* @__PURE__ */ new Date()).toISOString();
   let total = 0;
   await updateReview(file, (now) => ({
     ...now,
     findings: now.findings.map((x) => {
       if (x.id !== f.id) return x;
-      const explain = { ...x.explain, steps: [...x.explain?.steps ?? [], ...steps], requests: (x.explain?.requests ?? []).map((q) => answers.includes(q.id) ? { ...q, answeredAt: at2 } : q) };
+      const existing = x.explain?.steps ?? [];
+      const used = new Set([...existing, ...(x.explain?.answers ?? []).flatMap((a) => a.steps)].map((s) => s.id));
+      const steps = input.map((s) => {
+        const id = freeId(typeof s.id === "string" && ASK_ID_RE.test(s.id) ? s.id : randomUUID2(), (id2) => used.has(id2));
+        used.add(id);
+        return { ...s, id };
+      });
+      const stepIds = steps.map((s) => s.id);
+      const explain = {
+        ...x.explain,
+        steps: [...existing, ...steps],
+        requests: (x.explain?.requests ?? []).map((q) => answers.includes(q.id) ? { ...q, answeredAt: at2, stepIds: [.../* @__PURE__ */ new Set([...q.stepIds ?? [], ...stepIds])] } : q)
+      };
       total = explain.steps.length;
       return { ...x, explain };
     })

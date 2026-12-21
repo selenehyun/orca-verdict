@@ -330,7 +330,7 @@ function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) 
     const tx = turnOf(x)
     if (tx === 'agent') return h('span', { class: 'badge waiting' }, t('row.waiting'))
     const answer = latestAgentAnswer(x)
-    if (answer && (answer.requestId ? host?.newAnswer(x.id) : !x.decision)) return h('span', { class: 'badge answered' }, t('row.answered'))
+    if (host?.newAnswer(x.id) || (answer && !answer.requestId && !x.decision)) return h('span', { class: 'badge answered' }, t('row.answered'))
     return tx === 'verify' ? h('span', { class: 'verify' }, t('row.verify')) : null
   }
   // v4 marks: not verified, raised by other reviewers too, decided before and to decide again.

@@ -142,6 +142,8 @@ export const en = {
   'answer.choice': 'Answer: {choice}',
   'answer.check': 'Check: “{q}”',
   'answer.step': 'Step {n} · ',
+  'answer.follow': 'Follow walkthrough',
+  'answer.missing': 'The answer was recorded but could not be shown.',
   'answer.steps': '{n, plural, one {# step} other {# steps}}',
   'answer.coming': 'answer coming',
   'answer.partial': 'Partial answer ({n, plural, one {# step} other {# steps}}) · {error}',

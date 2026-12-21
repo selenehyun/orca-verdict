@@ -314,7 +314,8 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .msg { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); }
 .msg.agent { background: color-mix(in srgb, var(--tone-info) 8%, var(--surface)); }
 .question-response { min-height: 36px; }
-.question-response .who::after { content: ' ·'; }
+.question-response .answer-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-response .btn { margin-top: 6px; }
 .question-progress { color: var(--orca-muted-foreground); font-size: 12px; }
 .question-elapsed { display: inline-block; min-width: 4ch; font-variant-numeric: tabular-nums; }
 .question-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
