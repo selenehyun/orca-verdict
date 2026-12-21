@@ -171,6 +171,84 @@ const step = async (name, fn) => {
   await sleep(900)
   results[name] = { at: Math.round((await ev('performance.now()')) - t0), label: await shown(), offer: await ev(`!document.querySelector('.ac-ask').hidden`) }
 }
+// npx -y esbuild@0.28.2 editor/frame.ts --bundle --format=esm --external:../vendor/monaco/monaco.js --outfile=.shots/motion/main.js
+// SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample unified walk-motion
+if (process.argv[5] === 'walk-motion') {
+  await ev(`(() => {
+    const r = JSON.parse(window.__text)
+    const f = r.findings.find(f => f.id === 'post-not-idempotent')
+    const file = r.files.find(x => x.path === f.file)
+    file.content.head += Array.from({length: 110}, (_, i) => 'export const delay' + i + ' = ' + i + '\\n').join('')
+    f.explain.steps = [
+      { id: 'start', kind: 'claim', text: 'Start with the POST retry call.' },
+      { id: 'arrive', kind: 'code', ref: 'head', path: f.file, line: 68, endLine: 70, note: 'The retry delay options are here.' }
+    ]
+    window.__replace(JSON.stringify(r))
+    document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
+    document.activeElement.blur()
+  })()`)
+  await key('e', 'KeyE')
+  await sleep(2400)
+  await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    const host = document.querySelector('.walk-host')
+    const ed = editor.getEditors().find(e => host.contains(e.getDomNode()))
+    if (!ed) throw Error('Build with Monaco external for walk-motion')
+    const events = window.__walkMotionEvents = []
+    const reveal = ed.revealLineInCenterIfOutsideViewport.bind(ed)
+    ed.revealLineInCenterIfOutsideViewport = (...args) => { events.push('scroll'); return reveal(...args) }
+    host.addEventListener('animationstart', e => {
+      if (['walk-trail', 'walk-sweep', 'ac-sweep'].includes(e.animationName)) events.push(e.animationName)
+    })
+    const animate = host.animate.bind(host)
+    host.animate = (frames, opts) => {
+      if (['walk-trail', 'walk-sweep'].includes(opts?.id)) events.push(opts.id)
+      return animate(frames, opts)
+    }
+  })()`)
+  const counts = []
+  for (const reload of [false, true]) {
+    await ev(`window.__walkMotionEvents.length = 0`)
+    const shot = async (name) => {
+      if (!reload) return
+      const { data } = await cdp('Page.captureScreenshot')
+      ;(await import('node:fs')).writeFileSync(join(OUT, 'walk-motion-' + name + '.png'), Buffer.from(data, 'base64'))
+    }
+    await shot('start')
+    await ev(`(() => {
+      document.querySelector('[data-anchor="walk.next"]').click()
+      if (!${reload}) return
+      setTimeout(() => {
+        const r = JSON.parse(window.__text)
+        const f = r.findings.find(f => f.id === 'post-not-idempotent')
+        r.files.find(x => x.path === f.file).content.head += '// Reloaded during motion\\n'
+        f.explain.steps[1].note = 'Reloaded during motion'
+        window.__handlers['review.reload'] = async () => ({ text: JSON.stringify(r) })
+        window.__pon['review.reloadDisk'].forEach(f => f({}))
+      }, 45)
+    })()`)
+    await shot('moving')
+    await sleep(180)
+    await shot('reloaded')
+    await sleep(920)
+    await shot('settled')
+    const got = await ev('window.__walkMotionEvents.slice()')
+    const arrived = await ev(`[...document.querySelectorAll('.walk-host .view-line')].some(e => e.textContent.includes('delay35'))`)
+    const note = await ev(`document.querySelector('.walk-note')?.textContent`)
+    counts.push({ reload, got, arrived, updated: !reload || note?.includes('Reloaded during motion') })
+    if (!reload) {
+      await ev(`document.querySelector('.narration [aria-keyshortcuts="ArrowLeft"]').click()`)
+      await sleep(1150)
+    }
+  }
+  console.log(JSON.stringify(counts))
+  const once = ['scroll', 'walk-sweep', 'walk-trail'].sort().join()
+  if (logs.some(l => l.startsWith('EXC')) || counts.some(({ got, arrived, updated }) => got.sort().join() !== once || !arrived || !updated)) {
+    console.error('Expected one scroll, leave-trail and arrival sweep per step', logs.filter(l => l.startsWith('EXC')))
+    process.exit(1)
+  }
+  process.exit(0)
+}
 if (process.argv[5] === 'answer-recovery') {
   await ev(`(() => {
     const r = JSON.parse(window.__text)
