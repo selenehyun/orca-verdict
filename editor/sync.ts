@@ -72,7 +72,10 @@ export async function revertToDisk(session: EditorSession<ParseResult>, diskText
   const value = decodeText(diskText)
   session.change(value)
   await session.flush()
-  if (session.value === value) observe(value)
+  if (session.value === value) {
+    refused = undefined
+    observe(value)
+  }
 }
 
 /** The files the tab lists without their lines, with the review each one's places (saved ones and comment boxes) are on. Set
@@ -86,6 +89,7 @@ export const mergesFor = (x: typeof tab) => void (tab = x)
 /** The last outside review kept out as too big, which Orca takes for its base all the same, and what the tab's edits were merged
  *  against then: the next merge goes by that one, or what the kept out one added would look removed here. */
 let refused: { outside: string; from: Review } | undefined
+const beforeRefusal = (base: Review) => refused?.outside === serializeReview(base) ? refused.from : base
 /** mergeReview for this tab: too big for one file, the tab's review stays and the person is told. */
 export function merged(base: Review, outside: Review, mine: Review): Review {
   try {
@@ -135,8 +139,14 @@ export async function acceptDiskUpdate(session: EditorSession<ParseResult>, text
   })
   if (!clean && sorted({ ...outside, findings }) !== sorted(base)) return
   const disk = decodeText(text)
-  const value = clean ? disk : mergeTab({ ok: true, review: base }, disk, { ok: true, review: mine })
-  if (value.ok && value.review === mine) return
+  const previousRefusal = refused
+  const from = beforeRefusal(base)
+  const value = clean ? disk : mergeTab({ ok: true, review: from }, disk, { ok: true, review: mine })
+  if (value.ok && value.review === mine) {
+    refused = previousRefusal
+    return
+  }
+  refused = undefined
   mergedDisk.set(value, disk)
   mergedHere.add(value)
   session.change(value)
@@ -255,7 +265,7 @@ export async function start(conflict: () => void = () => {}) {
         conflict()
         throw new Error(coded('handoff.otherReview'))
       }
-      const from = base.ok ? (refused && refused.outside === serializeReview(base.review) ? { ok: true as const, review: refused.from } : base) : (kept ?? (outside.ok ? outside : base))
+      const from = base.ok ? { ok: true as const, review: beforeRefusal(base.review) } : (kept ?? (outside.ok ? outside : base))
       refused = undefined
       kept = undefined
       const value = mergeTab(from.ok && outside.ok && mine.ok ? { ...from, review: sinceSent(from.review, outside.review, mine.review) } : from, outside, mine)

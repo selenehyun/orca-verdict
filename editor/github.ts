@@ -516,7 +516,7 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
   if (!here() || !active()) return true
   if (diffSource(r()!) !== at) return false
   const key = !r()?.github ? load?.key : undefined
-  const checkChoice = () => key ? orca.plugin.request('gh.checkChoice', { key }) : undefined
+  const checkChoice = () => key ? frameRequest('gh.checkChoice', { key }) : undefined
   await checkChoice()
   if (!here() || (key && load?.key !== key)) return true
   // Lines an outside write came without are read in first; unread here, the PR's own diff brings them, and each place still
@@ -565,7 +565,7 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
     const fits = next && parseReview(serializeReview(next)).ok
     const nextDiff = fits && next ? diffSource(next) : ''
     const hold = key && crypto.randomUUID()
-    const release = () => key && hold ? orca.plugin.request('gh.checkChoice', { key, release: hold }) : undefined
+    const release = () => key && hold ? frameRequest('gh.checkChoice', { key, release: hold }) : undefined
     let closed = false
     const close = () => {
       closed = true
@@ -575,12 +575,12 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
     try {
       if (key) {
         await new Promise<void>((resolve, reject) => {
-          const listener = orca.plugin.on('gh.choiceHeld', ({ id }) => {
+          const listener = onFrame('gh.choiceHeld', ({ id }) => {
             if (id !== hold) return
             listener.dispose()
             resolve()
           })
-          void orca.plugin.request('gh.checkChoice', { key, hold: { id: hold!, deadline: Date.now() + LONG.timeoutMs } }, LONG).then(
+          void frameRequest('gh.checkChoice', { key, hold: { id: hold!, deadline: Date.now() + LONG.timeoutMs } }, LONG).then(
             () => { listener.dispose(); reject(new Error(coded('gh.err.changed', { detail: 'the branch PR choice' }))) },
             (e: unknown) => { listener.dispose(); reject(e) }
           )
