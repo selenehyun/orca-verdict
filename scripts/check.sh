@@ -52,6 +52,7 @@ if [ "$(uname)" = Darwin ]; then
   for scene in popup decision-autosave answer-recovery disk-recovery review-frames finding-answers self-review-github; do
     node scripts/shots/real.mjs off sample unified "$scene"
   done
+  node scripts/shots/real.mjs off sandbox-pr1-finding unified walk-pr-import
   node scripts/shots/real.mjs active sample unified walk-motion
   node scripts/shots/real.mjs active sample unified walk-glide
   node scripts/shots/real.mjs active sample unified walk-anchor

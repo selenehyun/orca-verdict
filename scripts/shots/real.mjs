@@ -332,6 +332,28 @@ const step = async (name, fn) => {
   await sleep(900)
   results[name] = { at: Math.round((await ev('performance.now()')) - t0), label: await shown(), offer: await ev(`!document.querySelector('.ac-ask').hidden`) }
 }
+if (process.argv[5] === 'walk-pr-import') {
+  await ev(`(() => {
+    const r = JSON.parse(window.__text)
+    const f = r.findings[0]
+    f.explain = { steps: [{ id: 'head', kind: 'code', ref: 'head', path: 'src/cart.ts', line: 10, note: 'Follow the discount.' }] }
+    window.__handlers['file.read'] = ({ github, ref, path }) => {
+      if (github?.repo !== 'verdict-sandbox' || ref !== 'b2b6a19efede89fc0a0c473b46cc38c4828a4d1b' || path !== 'src/cart.ts') throw new Error('Wrong PR file source')
+      return { text: '\\n'.repeat(9) + 'const seededHeadContent = true\\n' }
+    }
+    window.__replace(JSON.stringify(r))
+    document.querySelector('[data-anchor="row.negative-total"]').click()
+    document.activeElement.blur()
+  })()`)
+  await key('e', 'KeyE')
+  const loaded = `[...document.querySelectorAll('.walk-host .view-line')].some(e => e.textContent.includes('seededHeadContent')) && !!document.querySelector('.walk-host .walk-line:not(.unverified)')`
+  for (let i = 0; i < 40 && !await ev(loaded); i++) await sleep(50)
+  const { data } = await cdp('Page.captureScreenshot')
+  ;(await import('node:fs')).writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}walk-pr-import.png`), Buffer.from(data, 'base64'))
+  if (!await ev(loaded)) throw new Error('Imported PR step did not show its pinned head: ' + await ev(`document.querySelector('.walk .hintbar')?.textContent`))
+  console.log('PASS: imported PR finding shows its pinned head file')
+  process.exit(0)
+}
 // SHOTS_DIR=.shots/walk-first node scripts/shots/real.mjs quiet sample unified walk-first
 if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   const retry = process.argv[5] === 'walk-first-retry'

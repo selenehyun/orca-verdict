@@ -26,7 +26,7 @@ export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate
 function needsFile(name: string, input: unknown): boolean {
   const x = input as { github?: unknown; checkout?: unknown; again?: unknown }
   if (['review.bind', 'review.reload', 'review.status', 'director.plan', 'director.close', 'cursor.trace'].includes(name)) return false
-  return name === 'gh.load' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
+  return name === 'gh.load' || name === 'file.read' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
 }
 /** The code of a request that ended here, never sent (its message may be an uncoded host failure). */
 const UNSENT = 'verdict_unsent'

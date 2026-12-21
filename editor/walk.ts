@@ -26,15 +26,19 @@ type FileText = { text?: string; error?: string }
 /** Whole-file text read from git per (workspace, actual ref, path), for this editor session only; a failed
  *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
 const fileCache = new Map<string, Promise<FileText>>()
-/** Where `fileText` reads one side of `path` for the review shown: its embedded text, or git (workspace, commit, path). */
+/** Where `fileText` reads one side of `path`: embedded text, a checkout ref, or a pinned PR commit. */
 function sourceOf(ref: CodeRef, path: string, r = review!) {
   const file = r.files.find((f) => f.path === path)
   if (file?.content?.[ref] !== undefined) return { content: file.content, text: file.content[ref]! }
-  if (!r.repo) return {}
-  // The base side is read at the merge base (`base...head`), as the diff is; the head at the commit the diff was read at.
-  const head = readHead(r.repo) ?? r.repo.head
   // A renamed file's base side is under its old path.
   const at = ref === 'base' ? (file?.previousPath ?? path) : path
+  if (!r.repo) {
+    if (!r.github) return {}
+    const { owner, repo, number, headSha, baseSha, mergeBase } = r.github
+    return { where: { ...inWorkspace(r), ref: ref === 'base' ? mergeBase ?? `${baseSha}...${headSha}` : headSha, path: at, github: { owner, repo, number } } }
+  }
+  // The checkout diff's base side is read at the merge base and its head at the recorded commit.
+  const head = readHead(r.repo) ?? r.repo.head
   return { where: { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.mergeBase ?? r.repo.base}...${head}` : head, path: at } }
 }
 const contentIds = new WeakMap<object, number>()
@@ -62,7 +66,8 @@ function fileText(ref: CodeRef, path: string): Promise<FileText> {
         limit.abort()
       }, 30_000)
     })
-    got = Promise.race([whole('file.read', { ref: where.ref, path: where.path }, { signal: limit.signal }), deadline])
+    const { ref, path } = where
+    got = Promise.race([whole('file.read', { ref, path, ...('github' in where ? { github: where.github } : {}) }, { signal: limit.signal }), deadline])
       .then(({ text }) => ({ text }), (e: unknown) => (fileCache.delete(key), { error: why(e) }))
       .finally(() => clearTimeout(timer))
     fileCache.set(key, got)
@@ -96,7 +101,7 @@ function renderSoon() {
   soonFrame = requestAnimationFrame(() => render())
 }
 export function checkStops(f: Finding) {
-  const src = JSON.stringify([inWorkspace(review), review?.repo])
+  const src = JSON.stringify([inWorkspace(review), review?.repo, review?.github])
   if (src !== checksFor) ((checksFor = src), checks.clear())
   for (const s of stopsOf(f)) {
     const key = checkKey(f, s)
