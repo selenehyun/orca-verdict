@@ -28,6 +28,8 @@ jobs:
         run: sh scripts/build-mcp.sh && git diff --exit-code -- mcp
       - name: Community catalog file policy
         run: node scripts/catalog-files.mjs
+      - name: Plugin build constants
+        run: node scripts/check-build-values.mjs
       - name: README covers user-facing changes
         if: github.event_name == 'pull_request'
         env:
