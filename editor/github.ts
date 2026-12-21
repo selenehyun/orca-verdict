@@ -626,6 +626,8 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
 }
 
 let sending: Promise<void> | undefined
+/** How often a text that was sent left its box. */
+let cuts = 0
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
@@ -672,6 +674,11 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     else if (now && typed && at.start >= 0 && now.slice(at.start, at.start + typed.length) === typed)
       from.drafts.set(at.key, [now.slice(0, at.start), now.slice(at.start + typed.length)].map((x) => x.trim()).filter(Boolean).join('\n\n'))
     // else: changed mid-text while on its way: the box stays open with all of it
+    // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
+    if (draftKey) {
+      from.inflight = undefined
+      cuts++
+    }
     // The review went out with its verdict: the next one starts at Comment, whatever was typed meanwhile.
     if (m.op === 'submit') from.submitEvent = 'COMMENT'
     if (m.op === 'viewed' && m.viewed) host.viewed?.()
@@ -1343,8 +1350,8 @@ function sig(path: string): string {
   const mine = cards().filter((x) => x.path === path)
   // The file-level box's 질문 on its way (its button spins); other boxes' asks show as cards, already in `mine`.
   const sending = desk.composer?.path === path && !desk.composer.anchor && isAsking(composerKey(desk.composer))
-  if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.composer?.path === path && desk.composer, mine, sending]) : ''
-  return JSON.stringify([mine, sending, threads.filter((x) => x.path === path), desk.composer?.path === path && desk.composer, desk.editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id])
+  if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.composer?.path === path && desk.composer, mine, sending, cuts]) : ''
+  return JSON.stringify([mine, sending, cuts, threads.filter((x) => x.path === path), desk.composer?.path === path && desk.composer, desk.editing, !!busy, [...openResolved], [...askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id])
 }
 
 // ---- questions about selected lines, answered in place ----

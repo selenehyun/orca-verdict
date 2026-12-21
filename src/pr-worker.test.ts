@@ -459,6 +459,10 @@ return [0, JSON.stringify(args.includes('open') ? ${JSON.stringify(open)} : ${JS
     const said = await prOfHead(root, 'origin/fix').then(() => '', (e: Error) => e.message)
     assert.deepEqual([whichPrs(said).map((x) => x.number), text(said).includes('o/app has too many open pull requests')], [[5], true])
   })
+  await withGh(reply([]).replace('return [0', "if (args.includes('open')) return [1, '', 'HTTP 503: Unavailable']\nreturn [0"), async () => {
+    const said = await prOfHead(root, 'origin/fix').then(() => '', (e: Error) => e.message)
+    assert.deepEqual([whichPrs(said).map((x) => x.number), text(said).includes('HTTP 503: Unavailable')], [[200], true])
+  })
   await rm(root, { recursive: true, force: true })
 })
 

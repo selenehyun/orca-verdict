@@ -879,13 +879,18 @@ type BranchPrs = { prs: Listed[]; failed?: unknown; full?: string }
 /** The PRs whose head is branch `name` of repo `from`: in that repo, or (a fork's) in another remote's repo or its parent. */
 async function branchPrs(exec: Exec, from: string, name: string, remotes: (string | undefined)[]): Promise<BranchPrs> {
   let full: string | undefined
+  let failed: unknown
   // Through pr list: gh pr view reads an all-digit branch name as a PR number.
   const read = (repo: string, state: string, limit: number) => prsIn(exec, repo, ['list', '--head', name, '--state', state, '--limit', String(limit)])
   const list = async (repo: string) => {
     const all = await read(repo, 'all', LIST)
     if (all.length < LIST) return all
     // The newest 30, strangers' forks with a branch of this name among them: an older one may still be open, so those are read too.
-    const open = await read(repo, 'open', LIST_OPEN)
+    const open = await read(repo, 'open', LIST_OPEN).catch((e: unknown) => {
+      failed ??= e
+      return undefined
+    })
+    if (!open) return all
     if (open.length >= LIST_OPEN) full = repo
     return [...open, ...all.filter((p) => p.state !== 'OPEN')]
   }
@@ -893,7 +898,6 @@ async function branchPrs(exec: Exec, from: string, name: string, remotes: (strin
   const repo = await new GitHub(exec).rest<{ full_name?: string; parent?: { full_name: string } }>(`repos/${from}`).catch((e: unknown) => (e instanceof GhError && ['notFound', 'forbidden'].includes(e.code) ? undefined : Promise.reject(e)))
   const [now, parent] = [repo?.full_name?.toLowerCase() ?? from, repo?.parent?.full_name.toLowerCase()]
   const others = [...new Set([...remotes, parent])].filter((x): x is string => !!x && x !== from && x !== now)
-  let failed: unknown
   const [own, ...theirs] = await Promise.all([now, ...others].map((r) => list(r).catch((e: unknown) => ((failed ??= e), []))))
   const prs = [...theirs.flat().filter((p) => `${p.headRepositoryOwner?.login}/${p.headRepository?.name}`.toLowerCase() === now), ...own!.filter((p) => !p.isCrossRepository)]
   // A repo that could not be read (another sign-on, offline) may have one too: said with those found.
