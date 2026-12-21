@@ -296,7 +296,7 @@ if (process.argv[5] === 'finish-dialog') {
     assert.equal(await ev("JSON.parse(window.__text).findings.find(f => f.id === 'post-not-idempotent').decision?.state ?? null"), null)
     bundle('src/handoff.ts')
     const { writeSubmitted } = await import(join(OUT, 'rd', 'handoff.mjs'))
-    const path = join(profile, 'finish.orcareview')
+    const path = join(profile, `finish${REVIEW_EXT}`)
     writeFileSync(path, await ev('window.__text'))
     await ev(`(() => {
       const handlers = window.__handlers
@@ -314,7 +314,7 @@ if (process.argv[5] === 'finish-dialog') {
     await key('Enter', 'Enter')
     await until('!!window.__submitted')
     const { text, base } = await ev('window.__submitted')
-    const failure = await writeSubmitted(join(profile, 'missing.orcareview'), text, base).then(() => null, (error) => error.message)
+    const failure = await writeSubmitted(join(profile, `missing${REVIEW_EXT}`), text, base).then(() => null, (error) => error.message)
     assert.match(failure, /handoff\.notSubmitted/)
     await ev(`window.__submitted = null; window.__finishFail(new Error(${JSON.stringify(failure)}))`)
     await until("document.querySelector('.summary [role=alert]')?.textContent.startsWith('판단을 리뷰 파일에 기록하지 못했어요')")
@@ -329,7 +329,7 @@ if (process.argv[5] === 'finish-dialog') {
     assert.equal(persisted.status, 'submitted')
     const decision = persisted.findings.find(f => f.id === 'post-not-idempotent').decision
     assert.deepEqual([decision.state, decision.submitted], ['accepted', true])
-    await ev(`window.__finishSend({ file: 'finish.orcareview' })
+    await ev(`window.__finishSend({ file: ${JSON.stringify(path)} })
       window.__pon['handoff.done'].forEach(fn => fn({ result: { agent: 'claude', at: '2026-12-18T10:00:00Z', path: 'live', workspace: 'sample', terminalId: 't-1', key: 'v6;' } }))`)
     await close()
     console.log('PASS: Enter submits unsaved decisions, save failure is shown, retry persists before delivery')
