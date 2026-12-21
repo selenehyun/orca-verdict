@@ -614,6 +614,7 @@ export const ja: Catalog = {
   'agent.timeout': "30 分経っても {agent} のレビューがありません",
   'agent.stoppedHow': "{tail, select, none {ステータスバーの Verdict をクリックしてターミナルで理由を確認し、もう一度依頼してください。} other {最後の出力:「{tail}」。ステータスバーの Verdict をクリックしてターミナルを開き、もう一度依頼してください。}}",
   'agent.gaveUp': "{what}。{how}",
+  'agent.questionNoSession': '回答できるエージェントがいません。レビュー上部でエージェントを開くか起動して、もう一度聞いてください。',
   'agent.findingGone': "この指摘はレビューファイルにもうないため、質問は送られていません。レビューを開き直してもう一度聞いてください。",
   'statusbar.more': "{text} · ほか {n} 件",
   'skills.fail.lastLines': "最後の出力:「{tail}」。",

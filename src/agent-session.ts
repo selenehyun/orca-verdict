@@ -21,6 +21,7 @@ import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, type CallUsage, type Source, usageOf } from './cost'
 import type { DirectorStatus, PrWhere, SkillsWhere } from './protocol'
 import { parseReview, type Review } from './format'
+import { AGENT_WAIT_S } from './explain'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, t } from './i18n'
@@ -94,7 +95,7 @@ export const SESSION_PROMPT = (pr: string) =>
 /** Requests cancelled before they started (the cancel overtook the request getting ready). */
 const cancelled = new Set<string>()
 
-export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
+export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSignal) {
   /** The agent's workspace: a PR review's own checkout of the PR, else the tab's file's (`home`, verified when given). */
   const place = async (panel: string, github?: PrWhere, home?: Ws): Promise<Ws> => {
     // A tab whose file is lost acts on nothing, a PR opened by URL too.
@@ -132,44 +133,93 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps) {
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: runner, state: 'working' }, launched: true }
   })
 
+  async function watchQuestion(ws: Ws, terminalId: string, file: string, findingId: string, requestId: string) {
+    const tag = `agent.ask ${requestId}`
+    const waiter = agentWaiter(orca, inWorkspace(ws.id, terminalId))
+    const deadline = Date.now() + AGENT_WAIT_S * 1000
+    signal.addEventListener('abort', waiter.dispose, { once: true })
+    const questionIn = (r: Review) => r.findings.find((f) => f.id === findingId)?.explain?.requests.find((q) => q.id === requestId)
+    try {
+      while (!signal.aborted) {
+        await waiter.next(Math.max(0, Math.min(5000, deadline - Date.now())))
+        if (signal.aborted) return
+        const parsed = parseReview(await readFile(file, 'utf8'))
+        if (!parsed.ok) throw new Error(coded('handoff.otherReview'))
+        const question = questionIn(parsed.review)
+        if (!question) return
+        if (question.answeredAt || question.answeredLive) {
+          orca.log(`${tag}: answered in ${file}#${findingId}`)
+          return
+        }
+        if (question.error) return
+        const list = await orca.host.call('agents.list', { workspaceId: ws.id }).catch(() => undefined)
+        const error = list && !list.agents.some((a) => a.terminalId === terminalId)
+          ? coded('agent.questionNoSession')
+          : Date.now() >= deadline ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined
+        if (!error || signal.aborted) continue
+        const result = await updateReview(file, (r) => {
+          const now = questionIn(r)
+          if (!now || now.answeredAt || now.answeredLive || now.error) return r
+          return reduce(r, { type: 'requestError', id: findingId, requestId, error }).review
+        })
+        if (questionIn(result)?.error === error) orca.log(`${tag}: failed in ${terminalId}: ${error}`)
+        return
+      }
+    } finally {
+      signal.removeEventListener('abort', waiter.dispose)
+      waiter.dispose()
+    }
+  }
+
   // A question with its context, to the session (never a second mechanism: deliver's live-first rules).
   orca.panels.handle('agent.ask', async (input, { panel }) => {
-    const { github, prompt, review, findingId, request } = unpack(input, panel.id, 'agent.ask')
-    // The tab's file or its refusal (rebind, a lagging tab, a tab too old to say which file it is): never asked without
-    // the way back to the card, and refused before the focus moves. Its workspace is the agent's for a checkout review.
-    const [at, runner] = await Promise.all([review && findingId ? locate(panel.id, review, github) : undefined, orca.settings.get('agentRunner').catch(() => undefined)])
-    const ws = at?.ws ?? (await place(panel.id, github))
-    // The card's question goes into the file first, so review_answer finds it and closes it (the tab may not be saved). One
-    // that cannot be written is not asked: its answer could never close the card's request.
-    const asked = !!at && !!request && /^[\w-]{1,80}$/.test(request.id)
-    // A finding deleted meanwhile takes no request: refused inside the write, and the saved review must hold the request,
-    // before the focus moves or anything is typed.
-    const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request!.id))
-    if (asked) {
-      const saved = await updateReview(at.file, (r) =>
-        !r.findings.some((f) => f.id === findingId) ? coded('agent.findingGone') : holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request: cancelled.has(request!.id) ? { ...request!, error: coded('live.cancelled') } : request! }).review
-      )
-      if (!holds(saved)) throw new Error(coded('agent.findingGone'))
-    }
-    const checkCancelled = async () => {
-      if (request && cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
-    }
-    const text = at ? `${prompt} Then record your answer in Verdict with the ${MCP_NAME} MCP tool review_answer { path: "${at.file}", findingId: "${findingId}"${asked ? `, requestId: "${request!.id}"` : ''}${at.workspace ? `, workspace: "${at.workspace}"` : ''}, text }.` : prompt
-    const fixAgent = resolveAgent(runner, 'explain').agent
+    const { github, prompt, review, findingId, request, terminalId } = unpack(input, panel.id, 'agent.ask')
+    const tag = `agent.ask ${request?.id ?? panel.id}`
+    let target = terminalId
+    let recorded: string | undefined
     try {
-      await checkCancelled()
-      // Orca types into terminals of the focused workspace only.
-      await orca.host.call('workspace.open', { workspaceId: ws.id })
-      const sent = await deliver(orca, ws, text, { anyLive: true, fixAgent, focused: async () => true, idleWaitMs: 0, before: checkCancelled })
+      const at = review && findingId ? await locate(panel.id, review, github) : undefined
+      const ws = at?.ws ?? (await place(panel.id, github))
+      if (request && (!at || !/^[\w-]{1,80}$/.test(request.id))) throw new Error(coded('agent.findingGone'))
+      if (request) {
+        if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
+        const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
+        target ??= readiest(agents)?.terminalId ?? undefined
+        if (!target || !agents.some((agent) => agent.terminalId === target)) throw new Error(coded('agent.questionNoSession'))
+      }
+      // Persist the request after resolving its recipient, before sending text that the agent can answer immediately.
+      const before = at && request ? async () => {
+        const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request.id))
+        const saved = await updateReview(at.file, (r) =>
+          !r.findings.some((f) => f.id === findingId) ? coded('agent.findingGone') : holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request }).review
+        )
+        if (!holds(saved)) throw new Error(coded('agent.findingGone'))
+        recorded = at.file
+        if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
+      } : undefined
+      const focused = async () => {
+        if ((await deps.resolveWorkspace().catch(() => undefined))?.id !== ws.id) await orca.host.call('workspace.open', { workspaceId: ws.id })
+        return true
+      }
+      const text = at ? `${prompt} Then record your answer in Verdict with the ${MCP_NAME} MCP tool review_answer { path: ${JSON.stringify(at.file)}, findingId: ${JSON.stringify(findingId)}${request ? `, requestId: ${JSON.stringify(request.id)}` : ''}${at.workspace ? `, workspace: ${JSON.stringify(at.workspace)}` : ''}, text }.` : prompt
+      const runner = target ? undefined : await orca.settings.get('agentRunner').catch(() => undefined)
+      orca.log(`${tag}: delivering in ${ws.id}${target ? ` to ${target}` : ''}${at ? ` for ${at.file}#${findingId}` : ''}`)
+      if (!target) await focused()
+      const sent = await deliver(orca, ws, text, { anyLive: true, ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), fixAgent: resolveAgent(runner, 'explain').agent, focused, idleWaitMs: 0 })
+      orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
+      if (at && findingId && request)
+        void watchQuestion(ws, sent.terminalId, at.file, findingId, request.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
       return { ...sent, workspace: { id: ws.id, name: ws.name } }
     } catch (e) {
-      return unblock(e).catch(async (failure: unknown) => {
-        if (asked) {
-          const error = cancelled.has(request!.id) ? coded('live.cancelled') : failure instanceof Error ? failure.message : coded('live.noAnswer')
-          await updateReview(at.file, (r) => reduce(r, { type: 'requestError', id: findingId!, requestId: request!.id, error }).review)
-            .catch((writeError: unknown) => orca.log(`question failure not saved: ${String(writeError)}`))
+      orca.log(`${tag}: failed${target ? ` in ${target}` : ''}: ${String(e)}`)
+      const failure = request && codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession')) : e
+      return unblock(failure).catch(async (err: unknown) => {
+        if (recorded && findingId && request) {
+          const error = cancelled.has(request.id) ? coded('live.cancelled') : err instanceof Error ? err.message : coded('live.noAnswer')
+          await updateReview(recorded, (r) => reduce(r, { type: 'requestError', id: findingId, requestId: request.id, error }).review)
+            .catch((writeError: unknown) => orca.log(`${tag}: failure not saved: ${String(writeError)}`))
         }
-        throw failure
+        throw err
       })
     }
   })

@@ -156,7 +156,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const sessionDeps = { ...ghDeps, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags) }
   directorRequests(orca, sessionDeps)
   githubRequests(orca, ghDeps)
-  const { adopt } = sessionRequests(orca, sessionDeps)
+  const { adopt } = sessionRequests(orca, sessionDeps, life.signal)
 
   orca.panels.handle('review.openFile', async ({ path }, { panel }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')

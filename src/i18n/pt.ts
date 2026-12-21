@@ -614,6 +614,7 @@ export const pt: Catalog = {
   'agent.timeout': "Nenhuma revisão de {agent} após 30 minutos",
   'agent.stoppedHow': "{tail, select, none {Clique em Verdict na barra de status para abrir o terminal dele e ver o motivo; depois peça de novo.} other {Últimas linhas: “{tail}”. Clique em Verdict na barra de status para abrir o terminal dele; depois peça de novo.}}",
   'agent.gaveUp': "{what}. {how}",
+  'agent.questionNoSession': 'A sessão do agente está indisponível. Abra ou inicie um agente no cabeçalho da revisão e pergunte novamente.',
   'agent.findingGone': "Este apontamento não está mais no arquivo de revisão, então a pergunta não foi enviada. Reabra a revisão e pergunte de novo.",
   'statusbar.more': "{text} · mais {n}",
   'skills.fail.lastLines': "Últimas linhas: “{tail}”.",

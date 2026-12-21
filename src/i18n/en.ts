@@ -626,6 +626,7 @@ export const en = {
   'agent.timeout': "No review from {agent} after 30 minutes",
   'agent.stoppedHow': "{tail, select, none {Click Verdict in the status bar to open its terminal and see why, then ask again.} other {Its last lines: “{tail}”. Click Verdict in the status bar to open its terminal, then ask again.}}",
   'agent.gaveUp': "{what}. {how}",
+  'agent.questionNoSession': 'The agent session is unavailable. Open or start an agent from the review header, then ask again.',
   'agent.findingGone': "This finding is no longer in the review file, so the question wasn't sent. Reopen the review and ask again.",
   'statusbar.more': "{text} · {n} more",
   'skills.fail.lastLines': "Its last lines: “{tail}”.",

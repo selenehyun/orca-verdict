@@ -614,6 +614,7 @@ export const zh: Catalog = {
   'agent.timeout': "30 分钟后仍没有 {agent} 的评审",
   'agent.stoppedHow': "{tail, select, none {点击状态栏中的 Verdict 打开其终端查看原因，然后再请求一次。} other {最后几行：“{tail}”。点击状态栏中的 Verdict 打开其终端，然后再请求一次。}}",
   'agent.gaveUp': "{what}。{how}",
+  'agent.questionNoSession': '没有可回答的代理会话。请在审查页顶部打开或启动代理，然后重新提问。',
   'agent.findingGone': "这个问题已不在审查文件中，所以提问没有发送。请重新打开审查后再问。",
   'statusbar.more': "{text} · 另有 {n} 个",
   'skills.fail.lastLines': "最后几行：“{tail}”。",

@@ -454,7 +454,7 @@ function renderLegacyTail(f: Finding): (HTMLElement | null)[] {
 }
 
 function findingThread(f: Finding) {
-  const questions = f.explain?.requests.filter((q) => q.agent) ?? []
+  const questions = f.explain?.requests.filter((q) => q.agent || (!q.answeredAt && !q.answeredLive && agentQuestionError(q))) ?? []
   if (!f.thread.length && !questions.length) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.text)
@@ -487,7 +487,7 @@ let questionClock: number | undefined
 let waitingStatus: HTMLElement | undefined
 export function updateQuestionFeedback() {
   window.clearTimeout(questionClock)
-  const waiting = review?.findings.flatMap((f) => f.explain?.requests.filter((q) => q.agent && waitingForAgent(q)) ?? []) ?? []
+  const waiting = review?.findings.flatMap((f) => f.explain?.requests.filter((q) => (q.agent || q.kind === 'question') && waitingForAgent(q)) ?? []) ?? []
   if (!waiting.length) {
     if (waitingStatus) waitingStatus.textContent = ''
     return
@@ -569,7 +569,7 @@ function explainParts(f: Finding): HTMLElement[] {
   const stops = walkStops(f)
   checkStops(f)
   const bad = stops.map((s) => checkOf(f, s)).filter((c): c is Extract<Check, { ok: false }> => !!c && c !== 'pending' && !c.ok)
-  const asked = openRequests(f).some((q) => !q.agent)
+  const asked = openRequests(f).some((q) => !q.agent && waitingForAgent(q))
   const l = live?.id === f.id ? live : undefined
   const choosing = mode.kind === 'more' && mode.id === f.id && !mode.stepId
   const parts: (HTMLElement | null)[] = [

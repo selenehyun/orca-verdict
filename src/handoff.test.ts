@@ -528,18 +528,20 @@ test('a delivery this worker made but could not record is unknown too: the same 
 test('a question from the card: its request is written, the prompt names it, and review_answer with it marks it answered', async () => {
   const { root, file } = await reviewFile()
   const typed: string[] = []
-  const agents = { agents: [{ terminalId: 't-1', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1 }] }
+  let accepts = false
+  let agentOpen = true
+  const agents = [{ terminalId: 't-1', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1 }]
   const host = mockHost({
     capabilities: CAPS,
     results: {
       'workspace.list': workspaces(root),
       'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
       'workspace.open': { opened: true },
-      'agents.list': agents,
+      'agents.list': () => ({ agents: agentOpen ? agents : [] }),
       'agent.listSessions': { sessions: [], truncated: false },
       'terminal.list': { terminals: [{ id: 't-1' }], truncated: false },
       'terminal.focus': { focused: true },
-      'terminal.sendText': (p: { text: string }) => (typed.push(p.text), { accepted: true })
+      'terminal.sendText': (p: { text: string }) => (typed.push(p.text), { accepted: accepts })
     }
   })
   worker = await mountWorker(main, { host })
@@ -551,11 +553,24 @@ test('a question from the card: its request is written, the prompt names it, and
   // A card whose finding is gone from the file (deleted meanwhile): its question is never saved, so nothing is shown or typed.
   await assert.rejects(worker.request('agent.ask', { prompt: 'Why?', review: { tags: await tagsOf(file) }, findingId: 'deleted', request: { ...request, id: 'q0' } }, { panel: 'review-tour' }), /agent\.findingGone/)
   assert.deepEqual([typed, host.callsOf('workspace.open')], [[], []])
-  await worker.request('agent.ask', { prompt: 'Why caps?', review: { tags: await tagsOf(file) }, findingId: 'caps', request }, { panel: 'review-tour' })
+  const ask = async (id: string, terminalId: string) =>
+    worker!.request('agent.ask', { prompt: 'Why caps?', review: { tags: await tagsOf(file) }, findingId: 'caps', request: { ...request, id }, terminalId }, { panel: 'review-tour' })
+  await assert.rejects(ask('q-stale', 'closed-terminal'), /agent\.questionNoSession/)
+  assert.deepEqual((await read(file)).findings[0].explain?.requests ?? [], [])
+  assert.deepEqual(typed, [])
+  await assert.rejects(ask('q-rejected', 't-1'), /handoff\.notTyped/)
+  assert.match(typed.pop()!, /requestId: "q-rejected"/)
+  assert.match((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q-rejected')?.error ?? '', /handoff\.notTyped/)
+  accepts = true
+  await ask('q1', 't-1')
   assert.match(typed.join('\n'), /requestId: "q1"/)
-  assert.equal((await read(file)).findings[0].explain?.requests[0]?.answeredAt, undefined)
+  assert.equal((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, undefined)
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'They are constants.', requestId: 'q1' }, { cwd: root })
-  assert.equal(typeof (await read(file)).findings[0].explain?.requests[0]?.answeredAt, 'string')
+  assert.equal(typeof (await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, 'string')
+  await ask('q-exited', 't-1')
+  agentOpen = false
+  await worker.emit('agent.status.changed', { workspaceId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })
+  await until(async () => /agent\.questionNoSession/.test((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q-exited')?.error ?? ''), 'the unanswered question says the agent left')
 })
 
 test('an existing session outside the focused workspace: refused before anything starts', async () => {
