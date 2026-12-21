@@ -14,6 +14,7 @@ import { deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, typeInt
 import { makeRepo, strict, tagsOf, until } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
+import { agentQuestionError } from './panel-model'
 // Run inside a Claude Code session or not, reviews here record no session of their own.
 delete process.env.CLAUDE_CODE_SESSION_ID
 
@@ -527,6 +528,11 @@ test('a delivery this worker made but could not record is unknown too: the same 
 
 test('a question from the card: its request is written, the prompt names it, and review_answer with it marks it answered', async () => {
   const { root, file } = await reviewFile()
+  const review = await read(file)
+  const legacy = { id: 'q-old', kind: 'trace' as const, agent: true as const, text: '문제가 생기는 경로', at, error: 'text: Too big: expected string to have <=4096 characters' }
+  const message = '지적 내용 🧭'.repeat(600)
+  review.findings[0] = { ...review.findings[0]!, message, background: '변경 배경', consequence: '질문 전송 실패', suggestion: '저장된 문맥을 읽으세요.' }
+  await writeFile(file, serializeReview(reduce(review, { type: 'request', id: 'caps', request: legacy }).review))
   const typed: string[] = []
   let accepts = false
   let agentLookupsUntilExit = Infinity
@@ -541,36 +547,52 @@ test('a question from the card: its request is written, the prompt names it, and
       'agent.listSessions': { sessions: [], truncated: false },
       'terminal.list': { terminals: [{ id: 't-1' }], truncated: false },
       'terminal.focus': { focused: true },
-      'terminal.sendText': (p: { text: string }) => (typed.push(p.text), { accepted: accepts })
+      'terminal.sendText': (p: { text: string }) => {
+        assert.ok(p.text.length <= 4096)
+        assert.ok(!/[\uD800-\uDFFF]/u.test(p.text))
+        typed.push(p.text)
+        return { accepted: accepts }
+      }
     }
   })
   worker = await mountWorker(main, { host })
   await bindTab(file)
-  const request = { id: 'q1', kind: 'question' as const, text: 'Why caps?', at }
+  const request = { id: 'q1', kind: 'question' as const, text: legacy.text, at }
   // A tab too old to send tags: told to reload, and nothing goes to the agent without the card's record and answer path.
   await assert.rejects(worker.request('agent.ask', { prompt: 'Why caps?', review: {}, findingId: 'caps', request }, { panel: 'review-tour' }), /handoff\.olderTab/)
-  assert.deepEqual(typed, [])
+  assert.equal(typed.length, 0)
   // A card whose finding is gone from the file (deleted meanwhile): its question is never saved, so nothing is shown or typed.
   await assert.rejects(worker.request('agent.ask', { prompt: 'Why?', review: { tags: await tagsOf(file) }, findingId: 'deleted', request: { ...request, id: 'q0' } }, { panel: 'review-tour' }), /agent\.findingGone/)
   assert.deepEqual([typed, host.callsOf('workspace.open')], [[], []])
   const ask = async (id: string, terminalId: string) =>
-    worker!.request('agent.ask', { prompt: 'Why caps?', review: { tags: await tagsOf(file) }, findingId: 'caps', request: { ...request, id }, terminalId }, { panel: 'review-tour' })
+    worker!.request('agent.ask', { prompt: `${request.text}\n${message}`, review: { tags: await tagsOf(file) }, findingId: 'caps', request: { ...request, id }, terminalId }, { panel: 'review-tour' })
   await assert.rejects(ask('q-stale', 'closed-terminal'), /agent\.questionNoSession/)
-  assert.deepEqual((await read(file)).findings[0].explain?.requests ?? [], [])
-  assert.deepEqual(typed, [])
+  assert.deepEqual((await read(file)).findings[0].explain?.requests, [legacy])
+  assert.match(agentQuestionError(legacy) ?? '', /handoff\.notTyped/)
+  assert.equal(typed.length, 0)
   agentLookupsUntilExit = 2
   await assert.rejects(ask('q-exited-before-send', 't-1'), /agent\.questionNoSession/)
-  assert.deepEqual(typed, [])
+  assert.equal(typed.length, 0)
   agentLookupsUntilExit = Infinity
   await assert.rejects(ask('q-rejected', 't-1'), /handoff\.notTyped/)
-  assert.match(typed.pop()!, /requestId: "q-rejected"/)
+  assert.match(typed.pop()!, /"requestId":"q-rejected"/)
   assert.match((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q-rejected')?.error ?? '', /handoff\.notTyped/)
   accepts = true
   await ask('q1', 't-1')
-  assert.match(typed.join('\n'), /requestId: "q1"/)
+  assert.match(typed.at(-1)!, /review_get_explain_requests with .*"findingId":"caps","requestId":"q1"/)
+  assert.match(typed.at(-1)!, /문제가 생기는 경로\n지적 내용 🧭/)
+  assert.ok(!typed.at(-1)!.includes(message))
+  const lookup = await callTool('review_get_explain_requests', { path: file, findingId: 'caps', requestId: 'q1' }, { cwd: root }) as { requests: { requestId: string; text: string; finding: Review['findings'][number] }[] }
+  assert.deepEqual(lookup.requests.map((q) => [q.requestId, q.text, q.finding.message, q.finding.suggestion]), [['q1', '문제가 생기는 경로', message, '저장된 문맥을 읽으세요.']])
   assert.equal((await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, undefined)
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'They are constants.', requestId: 'q1' }, { cwd: root })
   assert.equal(typeof (await read(file)).findings[0].explain?.requests.find((q) => q.id === 'q1')?.answeredAt, 'string')
+  const send = (prompt: string) => worker!.request('agent.ask', { prompt, terminalId: 't-1' }, { panel: 'review-tour' })
+  const exact = '한'.repeat(4094) + '🧭'
+  await send(exact)
+  assert.equal(typed.at(-1), exact)
+  await send('한'.repeat(4094) + '🧭끝')
+  assert.equal(typed.at(-1), '한'.repeat(4094) + '…')
   await ask('q-exited', 't-1')
   agentLookupsUntilExit = 0
   await worker.emit('agent.status.changed', { workspaceId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })

@@ -862,16 +862,18 @@ function explainHunks(f: Finding, hunks: Hunk[], raw: unknown, r: Review, unexpl
 async function reviewGetExplainRequests(args: Obj, ctx: Context) {
   const { file, id } = await locate(args, ctx)
   const r = await load(file)
+  const findingId = text(args, 'findingId', { optional: true })
+  const requestId = text(args, 'requestId', { optional: true, max: 80 })
   return {
     id,
-    requests: r.findings.flatMap((f) =>
+    requests: r.findings.filter((f) => findingId === undefined || f.id === findingId).flatMap((f) =>
       (f.explain?.requests ?? [])
-        .filter((q) => !q.answeredAt)
+        .filter((q) => !q.answeredAt && (requestId === undefined || q.id === requestId))
         .map((q) => {
           // What the person already got on the spot: the explanation, or a check's verdict and evidence.
           const a = (f.explain?.answers ?? []).find((x) => x.requestId === q.id)
           const liveAnswer = a && { ...(a.stepId ? { stepId: a.stepId } : {}), ...(a.mode ? { mode: a.mode } : {}), ...(a.answer ? { answer: a.answer } : {}), ...(a.verdict ? { verdict: a.verdict } : {}), ...(a.evidence ? { evidence: a.evidence } : {}), steps: a.steps.length }
-          return { findingId: f.id, requestId: q.id, kind: q.kind, ...(q.text ? { text: q.text } : {}), at: q.at, ...(q.answeredLive ? { answeredLive: q.answeredLive } : {}), ...(liveAnswer ? { liveAnswer } : {}), title: f.title, file: f.file, line: f.line, steps: f.explain?.steps ?? [] }
+          return { findingId: f.id, requestId: q.id, kind: q.kind, ...(q.text ? { text: q.text } : {}), at: q.at, ...(q.answeredLive ? { answeredLive: q.answeredLive } : {}), ...(liveAnswer ? { liveAnswer } : {}), title: f.title, file: f.file, line: f.line, steps: f.explain?.steps ?? [], ...(requestId !== undefined ? { finding: f } : {}) }
         })
     )
   }
@@ -989,6 +991,7 @@ Poll review_get_decisions and review_get_explain_requests.
 Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks and the read value review_get_decisions returned, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. For a finding with decision.choice, pass choice (that option, verbatim) with the fix or the noChange. One that already has "fixed" is answered, unless its fixVerdict is "reopened": the person sent the fix back or changed the decision since, so answer it again. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
+- A finding question sent to your terminal names a review file, findingId and requestId. Use review_get_explain_requests with those arguments to read it, then review_answer with the same arguments and your answer as text.
 - A question from Verdict's inline box names an id: answer it with review_reply.
 - Asked for your review skills: report them with review_skills_report.
 - Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop.
@@ -1210,8 +1213,8 @@ export const TOOLS = [
   {
     name: 'review_get_explain_requests',
     description:
-      'Open requests from the human (a question or a check asked at a walkthrough step, "show the path", more detail), across findings, with each finding’s current steps. liveAnswer is what the person already got on the spot (stepId, answer, and for a check its verdict confirmed/refuted/unknown and evidence): add only what it lacks. Answer each with review_add_explain_steps.',
-    inputSchema: { type: 'object', properties: LOCATE }
+      'Open requests from the human, with each finding’s current steps and any answer already shown on the spot. With requestId, includes the full finding. Answer attached-agent questions with review_answer and walkthrough requests with review_add_explain_steps.',
+    inputSchema: { type: 'object', properties: { ...LOCATE, findingId: { type: 'string' }, requestId: { type: 'string' } } }
   },
   {
     name: 'review_add_explain_steps',
