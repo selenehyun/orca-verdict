@@ -651,6 +651,20 @@ return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: fal
   })
 })
 
+test('a PR open in one editor still reloads after 200 other PRs have been opened', async () => {
+  const handlers: Record<string, (i: object, at: object) => Promise<{ key: string; pr: { number: number } }>> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => assert.fail('a pinned PR needs no workspace') } as never)
+  await withGh(`const { variables } = JSON.parse(fs.readFileSync(0, 'utf8')), none = { nodes: [], pageInfo: { hasNextPage: false } }
+const pr = { id: 'PR', number: variables.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none }
+return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: pr } } })`, async () => {
+    const at = { panel: { id: 'tab' } }
+    const load = (number: number) => handlers['gh.load']!({ github: { owner: 'o', repo: 'app', number } }, at)
+    const first = await load(1)
+    for (let start = 2; start <= 201; start += 10) await Promise.all(Array.from({ length: 10 }, (_, i) => load(start + i)))
+    assert.equal((await handlers['gh.reload']!({ key: first.key }, at)).pr.number, 1)
+  })
+})
+
 test("새로고침 keeps the lines of the files it is told something is on, when not all of the PR's fit", async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ parts: string }>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('no workspace'), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') })

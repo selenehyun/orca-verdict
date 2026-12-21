@@ -1298,6 +1298,35 @@ if (process.argv[5] === 'gh') {
     await sleep(900)
     assert.equal(await value(), ' two')
     assert.deepEqual(await ev('window.__gh.writes.map(write => write.body)'), ['one'])
+
+    await ev(`window.__handlers['gh.mutate'] = async ({ mutation }) => {
+      window.__pendingVerdict = mutation
+      await new Promise(resolve => { window.__finishSend = resolve })
+      return {}
+    }`)
+    await press('[data-anchor="btn.ghSubmit"]')
+    await press('.gh-submit label:has(input[value="APPROVE"])')
+    await press('.gh-submit textarea')
+    await type('First verdict')
+    await key('Enter', 'Enter', 4)
+    await sleep(300)
+    assert.deepEqual(await ev('window.__pendingVerdict'), { op: 'submit', event: 'APPROVE', body: 'First verdict' })
+    await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
+    await ev('window.__finishSend()')
+    await sleep(900)
+    assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value"), '')
+    assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'REQUEST_CHANGES')
+  }
+  // AVATARS=fail makes the first read fail. Advance the timer without redrawing the review.
+  if (scene === 'avatar-retry') {
+    const assert = (await import('node:assert/strict')).default
+    assert.equal(await ev("(window.__avatar = document.querySelector('.gh-avatar'))?.querySelector('img')"), null)
+    await ev(`window.__handlers['gh.avatar'] = async () => ({
+      data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
+    })`)
+    await cdp('Emulation.setVirtualTimePolicy', { policy: 'pauseIfNetworkFetchesPending', budget: 61_000 })
+    await sleep(500)
+    assert.equal(await ev("window.__avatar.isConnected && window.__avatar.querySelector('img')?.alt"), 'selenehyun')
   }
   if (scene === 'comment') {
     await comment(); await shot('select-comment')
