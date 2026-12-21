@@ -241,6 +241,7 @@ if (process.argv[5] === 'direction') {
   await sleep(650)
   const sides = await ev(`[...document.querySelectorAll('.ac-tip:not([hidden])')].map(el => el.dataset.side)`)
   if (sides.join() !== 'top,bottom,left,right') throw new Error('Wrong notch sides: ' + sides)
+  if (!await ev(`window.directions.every(({renderer}) => new DOMMatrix(getComputedStyle(renderer.el).transform).b === 0)`)) throw new Error('A morph rotated the explanation box')
   await save('notch')
   process.exit(0)
 }

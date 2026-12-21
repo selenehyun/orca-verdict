@@ -353,7 +353,7 @@ export class CursorRenderer {
       dx = t.x + t.w / 2 - cx
       dy = t.y + t.h / 2 - cy
     }
-    const drop = this.form === 'pointer' || ((!!this.selectionTarget || this.answerWidth > 0) && w < 42)
+    const drop = this.selectionTarget || this.answerWidth ? w < 42 : this.form === 'pointer'
     const angle = drop && (dx || dy) ? Math.atan2(dy, dx) * 180 / Math.PI + 135 : 0
     st.transform = `translate(${x}px, ${y}px) rotate(${angle}deg)`
     this.tip.hidden = !this.shown || !t || (!dx && !dy) || (this.selectionTarget ? w < 100 : this.form !== 'label')
