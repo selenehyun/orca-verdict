@@ -2089,6 +2089,7 @@ if (process.argv[5] === 'gh') {
       await sleep(500)
     }
     await press('[data-anchor="btn.toPr"]')
+    await plusAt("if (code === 'TEN') return Math.max", 8)
     await key('Escape', 'Escape')
     await plusAt("if (code === 'HALF')", 8)
     assert.match(await ev("document.querySelector('.gh-compose .gh-where')?.textContent"), /\+9.*\+?10/)
@@ -2191,6 +2192,10 @@ if (process.argv[5] === 'gh') {
     await key('Tab', 'Tab')
     assert.equal(await value(), '    두 번째 제안\n', 'Tab inserts the second draft')
     await key('Escape', 'Escape')
+    await press('[data-anchor="btn.toPr"]')
+    assert.equal(await value(), '', 'a finding comment is separate from a gutter draft on the same line')
+    await key('Escape', 'Escape')
+    await key('Escape', 'Escape')
     const nextDraft = '갱신된 제안\r\n'
     await ev(`(() => {
       const review = JSON.parse(window.__text)
@@ -2205,7 +2210,7 @@ if (process.argv[5] === 'gh') {
       }
     })()`)
     await press('[data-anchor="row.second-comment"]')
-    await press('[data-anchor="btn.toPr"]')
+    await plusAt("if (code === 'VIP')")
     assert.equal(await value(), '    두 번째 제안\n', 'the new suggestion does not replace an accepted draft')
     await key('Enter', 'Enter', 4)
     await sleep(700)

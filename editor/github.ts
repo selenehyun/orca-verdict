@@ -1179,7 +1179,7 @@ function suggestionOf(c: Composer): string | undefined {
       .filter((n): n is number => n !== undefined && n >= finding.line && n <= end))
     return shownLines.size === end - finding.line + 1
   })
-  const evidence = r()?.github && shown.mergeBase && anchored && file?.note !== 'rebuilt' && !pr.mergeBaseError && !diffDiffers(shown, pr)
+  const evidence = r()?.github && !r()?.repo && shown.mergeBase && anchored && file?.note !== 'rebuilt' && !pr.mergeBaseError && !diffDiffers(shown, pr)
     ? { url: pr.url, headSha: pr.headSha, mergeBase: shown.mergeBase }
     : { url: pr.url, headSha: '' }
   return findingDraft(finding, evidence, side)
@@ -1301,16 +1301,16 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const previous = open?.anchor
   const adjusted = extend && posts && open?.gh && open.path === path && anchor && previous?.side === anchor.side
     && (anchor.startLine ?? anchor.line) <= previous.line && (previous.startLine ?? previous.line) <= anchor.line
-  const found = adjusted ? r()?.findings.find((f) => f.id === open.finding)
+  const found = adjusted ? r()?.findings.find((f) => f.id === (open.finding ?? open.suggestedFinding))
     : source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
-  const finding = posts ? (anchor || source ? found?.id : undefined) : quote ? host.finding() : undefined
+  const finding = posts ? adjusted ? open.finding : source?.id : quote ? host.finding() : undefined
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
   const before = was && open.path === path && open.action === action && !!open.gh === posts && (posts ? adjusted : open.finding === finding) && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
   const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(!finding && found ? { suggestedFinding: found.id } : {}), ...(quote ? { quote } : {}) }
   const key = composerKey(next)
-  if (adjusted && was !== key && desk.drafts.get(key)) return
+  if (adjusted && (was === key || desk.drafts.get(key))) return
   if (adjusted && dismissedSuggestions.has(open)) dismissedSuggestions.add(next)
   desk.composer = next
   // A new range for the open box (shift-press, another drag) keeps what was typed.
