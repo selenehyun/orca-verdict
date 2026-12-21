@@ -615,8 +615,10 @@ test('a question from the card: its request is written, the prompt names it, and
   await worker.request('review.status', { text: 'Caps', tone: 'neutral', review: report }, { panel: 'review-tour' })
   // The tab closes after reporting. The worker only has the last report when the agent writes again.
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'Another answer.', requestId: 'q2' }, { cwd: root })
+  const beforeOpen = worker.posts.length
   assert.equal(await worker.command('review.openLatest'), `Opened ${join('.orca', 'reviews', `r1${REVIEW_EXT}`)}`)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: join('.orca', 'reviews', `r1${REVIEW_EXT}`) })
+  assert.ok(worker.posts.slice(beforeOpen).some((post) => post.event === 'review.reloadDisk'), 'the stale editor is told to reopen the disk review')
 })
 
 test('an existing session outside the focused workspace: refused before anything starts', async () => {
