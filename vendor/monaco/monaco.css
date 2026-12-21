@@ -10,7 +10,8 @@
 .codicon-close, .codicon-widget-close, .codicon-diff-review-close { --verdict-icon: '×'; }
 .codicon-find-selection, .codicon-selection { --verdict-icon: '▣'; }
 .codicon-case-sensitive { --verdict-icon: 'Aa'; }
-.codicon-whole-word { --verdict-icon: 'ab'; text-decoration: underline; }
+.codicon-whole-word { --verdict-icon: 'ab'; }
+.codicon-whole-word::before { text-decoration: underline; }
 .codicon-regex { --verdict-icon: '.*'; }
 .codicon-case-sensitive::before, .codicon-whole-word::before, .codicon-regex::before { font-size: 12px; }
 .codicon-fold { --verdict-icon: '⤒'; }

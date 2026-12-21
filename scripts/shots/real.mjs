@@ -342,14 +342,26 @@ if (process.argv[5] === 'monaco-icons') {
   const theme = process.env.THEME ?? 'dark'
   const shot = async (name) => writeFileSync(join(OUT, `monaco-${theme}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const read = (selectors) => ev(`(${JSON.stringify(selectors)}).map(selector => {
-    const icon = [...document.querySelectorAll(selector)].find(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+    const icon = [...document.querySelectorAll(selector)].find(e => {
+      if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false
+      const r = e.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return e.contains(hit)
+    })
     return icon ? JSON.parse(getComputedStyle(icon, '::before').content) : null
   })`)
   const markers = await read(['.codicon-diff-insert', '.codicon-diff-remove'])
   await shot('diff')
+  await ev(`document.querySelector('.file .monaco-diff-editor').closest('.file').scrollIntoView({ block: 'start' })`)
+  await sleep(250)
   await ev(`(async () => {
     const { editor } = await import('../../vendor/monaco/monaco.js')
-    const visible = editor.getEditors().find(e => e.getDomNode().checkVisibility() && e.getLayoutInfo().width > 0)
+    const visible = editor.getEditors().find(e => {
+      const node = e.getDomNode()
+      const bounds = node.getBoundingClientRect()
+      return node.closest('.editor.modified') && bounds.width > 0 && bounds.top >= 0 && bounds.top < innerHeight
+    })
+    visible.focus()
     await visible.getAction('actions.find').run()
   })()`)
   await sleep(500)
