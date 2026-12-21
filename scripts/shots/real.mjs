@@ -611,6 +611,20 @@ if (process.argv[5] === 'finding-range' || threadWidth) {
       const { writeFileSync } = await import('node:fs')
       writeFileSync(process.env.SHOT, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
     }
+    await ev(`document.querySelector('#card-delivery [data-anchor="btn.more"]').click()`)
+    const quote = await ev(`(() => {
+      const ask = document.querySelector('#card-delivery .ask-more')
+      const figure = document.createElement('figure')
+      figure.className = 'ask-quote'
+      const pre = document.createElement('pre')
+      pre.textContent = ${JSON.stringify(inlineCode.slice(1, -1))}
+      figure.append(pre)
+      ask.prepend(figure)
+      const body = ask.closest('.card-body')
+      return { bodyOverflow: body.scrollWidth - body.clientWidth, codeOverflow: pre.scrollWidth - pre.clientWidth }
+    })()`)
+    assert.equal(quote?.bodyOverflow, 0, JSON.stringify(quote))
+    assert.ok(quote.codeOverflow > 0, JSON.stringify(quote))
     console.log(JSON.stringify(widths))
     process.exit(0)
   }

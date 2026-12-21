@@ -129,7 +129,7 @@ span.unverified-why { margin-left: 8px; }
 .more-row { display: inline-flex; align-items: center; gap: 10px; }
 .more-row .asked { font-size: 11px; color: var(--orca-muted-foreground); }
 .live-error { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
-.ask-more { display: grid; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
+.ask-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
 .ask-more .say { font-weight: 600; }
 .ask-more .hint { margin-top: -4px; font-size: 11px; color: var(--orca-muted-foreground); }
 .ask-more .choices { display: flex; flex-wrap: wrap; gap: 8px; }
