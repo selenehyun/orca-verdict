@@ -3517,6 +3517,25 @@ if (process.argv[5] === 'gh') {
         details.getBoundingClientRect().bottom < reply.top && reply.bottom <= zone.bottom
     })()`)
     assert.ok(expanded && await height() > closedHeight, 'opening details grows the diff zone and leaves room for the reply')
+    await ev(`[...document.querySelectorAll('${md} summary')].find(node => node.textContent === 'Fixture defaults').focus()`)
+    await key(' ', 'Space')
+    await sleep(400)
+    assert.equal(await ev(`[...document.querySelectorAll('${md} details')][1].open`), false, 'Space closes the initially open details')
+    const documentNode = await cdp('DOM.getDocument')
+    const inputs = await cdp('DOM.querySelectorAll', { nodeId: documentNode.root.nodeId, selector: `${md} input[type=checkbox]` })
+    const names = []
+    for (const nodeId of inputs.nodeIds) {
+      const ax = await cdp('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false })
+      names.push(ax.nodes.find(node => node.role?.value === 'checkbox')?.name?.value)
+    }
+    await ev(`window.__detailsBeforeAsk = document.querySelector('${md} details')`)
+    await press(`${card} .gh-th-head button`, 'Ask')
+    const stateAfterAsk = await ev(`({
+      redrawn: window.__detailsBeforeAsk !== document.querySelector('${md} details'),
+      open: [...document.querySelectorAll('${md} details')].map(item => item.open)
+    })`)
+    assert.deepEqual({ ...stateAfterAsk, names }, { redrawn: true, open: [true, false], names: ['Measured', 'Compare again'] },
+      'Ask keeps both details states and checkbox names exclude nested items')
     await ev(`document.querySelector('${card} .gh-reply textarea').scrollIntoView({ block: 'nearest' })`)
     await sleep(300)
     await shot(`markdown-open-${process.env.THEME ?? 'dark'}`)

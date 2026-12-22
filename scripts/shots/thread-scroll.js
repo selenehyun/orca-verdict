@@ -94,7 +94,9 @@ if (mode === 'markdown') {
       'Each run uses a **seeded widget**.',
       '',
       'The reply is below these notes.',
-      '</details>'
+      '</details>',
+      '',
+      '<details open><summary>Fixture defaults</summary>Seeded defaults.</details>'
     ].join('\r\n')
   }]
 }

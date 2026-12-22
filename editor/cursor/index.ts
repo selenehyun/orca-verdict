@@ -387,7 +387,7 @@ export function mountCursor(host: CursorHost): CursorApi {
           const source = review && !selectionChanged(review, saved) && saved.diffTag === textTag(diffSource(review)) ? review : null
           const { path, side, line, endLine } = saved
           const origin = { path, ref: side === 'old' ? 'base' as const : 'head' as const, line, endLine }
-          response.append(question, answerMarkdown(saved.text, saved.steps, source, origin))
+          response.append(question, answerMarkdown(saved.text, saved.steps, source, origin, `selection-reply:${saved.id}`))
           const places = source && answerPlaces(saved.text, source.files, saved.steps, origin)
           if (source && places && (saved.steps?.length || places.length >= 2)) {
             const follow = document.createElement('button')
@@ -521,7 +521,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       const source = saved
         ? current && (saved.side === 'new' || saved.baseRevision) && !selectionChanged(current, saved) ? current : null
         : answer?.source ?? current
-      meaning.replaceChildren(answerMarkdown(text, undefined, source, answer?.origin))
+      meaning.replaceChildren(answerMarkdown(text, undefined, source, answer?.origin, `selection-meaning:${saved?.id ?? answer?.id}`))
       diagramSize.observe(meaning)
     } else meaning.textContent = text
   }

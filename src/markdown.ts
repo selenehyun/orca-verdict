@@ -8,7 +8,7 @@ export type Block =
   | { kind: 'p'; inline: Inline[] }
   | { kind: 'h'; depth: number; inline: Inline[] }
   | { kind: 'quote'; blocks: Block[] }
-  | { kind: 'details'; open: boolean; summary?: Inline[]; blocks: Block[] }
+  | { kind: 'details'; raw: string; open: boolean; summary?: Inline[]; blocks: Block[] }
   | { kind: 'list'; ordered: boolean; start?: number; items: { checked?: boolean; blocks: Block[] }[] }
   | { kind: 'code'; lang: string; text: string }
   | { kind: 'literal'; text: string }
@@ -72,6 +72,21 @@ const literal = (text: string): Block => ({ kind: 'literal', text })
 const overflow = Symbol('markdown output budget')
 const maxDepth = 24
 
+// Marked drops surplus cells. Match its retained cells before appending the raw suffix.
+function surplusCells(line: string, cells: Token[]): string | undefined {
+  const text = line.trim()
+  const pipes = [...text.matchAll(/\\.|\|/g)].filter(m => m[0] === '|').map(m => m.index!)
+  let start = text.startsWith('|') ? pipes.shift()! + 1 : 0
+  const end = pipes.at(-1) === text.length - 1 ? pipes.pop()! : text.length
+  for (let i = 0; i < cells.length; i++) {
+    const stop = pipes[i] ?? end
+    if (text.slice(start, stop).trim().replace(/\\\|/g, '|') !== cells[i].text) return
+    start = pipes[i] === undefined ? end : stop + 1
+  }
+  const surplus = pipes[cells.length - 1]
+  return surplus === undefined ? '' : text.slice(text.slice(0, surplus).trimEnd().length, end)
+}
+
 class ReviewLexer extends Lexer {
   private inlineCost = 0
 
@@ -131,49 +146,46 @@ export function parseMarkdown(src: string): Block[] {
     return out
   }
 
-  function blocks(parts: Token[], depth: number, out: Block[] = [], inDetails = false): Block[] {
+  function blocks(parts: Token[], depth: number, out: Block[] = []): Block[] {
     for (const token of parts) {
       useNode()
       if (depth >= maxDepth) out.push(literal(token.raw))
-      else if (token.type === 'blockquote') out.push({ kind: 'quote', blocks: blocks(token.tokens ?? [], depth + 1, [], inDetails) })
+      else if (token.type === 'blockquote') out.push({ kind: 'quote', blocks: blocks(token.tokens ?? [], depth + 1) })
       else if (token.type === 'details') out.push({
-        kind: 'details', open: !!token.open, summary: token.summary && inlines(token.summary),
-        blocks: blocks(token.tokens ?? [], depth + 1, [], true)
+        kind: 'details', raw: token.raw, open: !!token.open, summary: token.summary && inlines(token.summary),
+        blocks: blocks(token.tokens ?? [], depth + 1)
       })
       else if (token.type === 'list') out.push({
         kind: 'list', ordered: !!token.ordered, start: typeof token.start === 'number' ? token.start : undefined,
         items: (token.items ?? []).map(item => {
           useNode()
-          return { checked: item.checked, blocks: blocks(item.tokens ?? [], depth + 1, [], inDetails) }
+          return { checked: item.checked, blocks: blocks(item.tokens ?? [], depth + 1) }
         })
       })
       else if (token.type === 'table' && token.header && token.rows) {
         const header = token.header
-        // A lone HTML line can be misread as a row and lose text past the first pipe.
-        const rawRows = token.raw.replace(/\n$/, '').split('\n').slice(2)
-        const rawStart = rawRows.length === token.rows.length ? rawRows.findIndex(line => {
-          const text = line.trim()
-          // A tight HTML details body can contain text that only resembles an excess table cell.
-          if (inDetails && text.split('|').length - Number(text.startsWith('|')) - Number(text.endsWith('|')) > header.length) return true
-          if (!/^ {0,3}<\/?[A-Za-z]/.test(line) || !line.includes('|')) return false
-          try {
-            const parts = new ReviewLexer({ ...markdown.defaults }).inlineTokens(text)
-            return parts.length === 1 && (parts[0].type === 'html' || parts[0].type === 'literalInline')
-          } catch {
-            return true
-          }
-        }) : -1
-        const rows = rawStart < 0 ? token.rows : token.rows.slice(0, rawStart)
+        const rows = token.rows
         const count = header.length * (rows.length + 1)
-        if (count > cells) out.push(literal(token.raw))
-        else {
-          cells -= count
-          out.push({
-            kind: 'table', align: token.align ?? [], header: header.map(t => inlines(t.tokens)),
-            rows: rows.map(row => row.map(t => inlines(t.tokens)))
-          })
-          if (rawStart >= 0) out.push(literal(rawRows.slice(rawStart).join('\n')))
+        const lines = token.raw.replace(/\n+$/, '').split('\n').slice(2)
+        if (count > cells || lines.length !== rows.length) {
+          out.push(literal(token.raw))
+          continue
         }
+        const tails = lines.map((line, i) => surplusCells(line, rows[i]))
+        if (tails.some(tail => tail === undefined)) {
+          out.push(literal(token.raw))
+          continue
+        }
+        cells -= count
+        out.push({
+          kind: 'table', align: token.align ?? [], header: header.map(t => inlines(t.tokens)),
+          rows: rows.map((row, i) => row.map((t, col) => {
+            const content = inlines(t.tokens)
+            const tail = tails[i]
+            if (tail && col === header.length - 1) content.push({ t: 'text', text: tail })
+            return content
+          }))
+        })
       } else if (token.type === 'code') out.push({ kind: 'code', lang: token.lang?.trim().split(/\s+/)[0] ?? '', text: token.text ?? '' })
       else if (token.type === 'heading') out.push({ kind: 'h', depth: token.depth ?? 4, inline: inlines(token.tokens) })
       else if (token.type === 'paragraph' || token.type === 'text') {

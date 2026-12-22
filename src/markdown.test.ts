@@ -30,9 +30,9 @@ test('tables keep empty headings, align cells, and preserve code backslashes', (
 })
 
 test('a table keeps the whole lone HTML tag that follows it', () => {
-  const result = parseMarkdown(table + '\n' + image)
-  assert.equal(result[0].kind, 'table')
-  assert.deepEqual(result[1], { kind: 'literal', text: image })
+  const [result] = parseMarkdown(table + '\n' + image)
+  assert.ok(result.kind === 'table')
+  assert.equal(result.rows[1][0].map(p => 'text' in p ? p.text : '').join(''), image)
   for (const html of ['<div> A | B\n--- | ---', '<ul> entire | tail\n</ul>']) {
     const blocks = parseMarkdown(html)
     assert.equal(blocks.length, 1)
@@ -40,11 +40,17 @@ test('a table keeps the whole lone HTML tag that follows it', () => {
   }
 })
 
-test('indented code, Setext, short rows, extra cells and quoted tables follow GFM', () => {
+test('HTML blocks after a table retain pipe-separated text', () => {
+  const [result] = parseMarkdown(table + '\n<kbd>\nCtrl | Shift\n</kbd>')
+  assert.ok(result.kind === 'table')
+  assert.equal(result.rows[2][0].map(p => 'text' in p ? p.text : '').join(''), 'Ctrl | Shift')
+})
+
+test('indented code, Setext, short rows and quoted tables keep surplus cells in the last column', () => {
   const result = parseMarkdown('    | A | B |\n    | --- | --- |\n\nA |\n---\n\nA | B\n--- | ---\none\nx | y | extra\n > quoted\n\n   > ' + table.replace(/\n/g, '\n   > '))
   assert.deepEqual(result.map(b => b.kind), ['code', 'h', 'table', 'quote', 'quote'])
   assert.ok(result[2].kind === 'table')
-  assert.deepEqual(result[2].rows.map(row => row.map(p => p.map(x => 'text' in x && x.text).join(''))), [['one', ''], ['x', 'y']])
+  assert.deepEqual(result[2].rows.map(row => row.map(p => p.map(x => 'text' in x && x.text).join(''))), [['one', ''], ['x', 'y | extra']])
   assert.ok(result[4].kind === 'quote' && result[4].blocks[0].kind === 'table')
 })
 
@@ -73,7 +79,11 @@ test('details parse a Markdown body and keep unusual tags as text', () => {
     assert.deepEqual(block.summary, [{ t: 'text', text: 'Notes' }])
     assert.equal(block.blocks[0].kind, 'table')
     if (gap === '\n\n') assert.deepEqual(block.blocks[1], { kind: 'p', inline: [{ t: 'text', text: 'Output | artifact' }] })
-    else assert.deepEqual(block.blocks[1], { kind: 'literal', text: 'Output | artifact' })
+    else {
+      const body = block.blocks[0]
+      assert.ok(body.kind === 'table')
+      assert.deepEqual(body.rows[1][0], [{ t: 'text', text: 'Output' }, { t: 'text', text: ' | artifact' }])
+    }
   }
   const compact = parseMarkdown('<details open><summary>Notes</summary>**Fixture** only</details>')[0]
   assert.ok(compact.kind === 'details' && compact.open)
@@ -82,6 +92,15 @@ test('details parse a Markdown body and keep unusual tags as text', () => {
   }
   const fenced = parseMarkdown('<details>\n\n```html\n</details>\n```\n</details>')
   assert.deepEqual(fenced.find(block => block.kind === 'code'), { kind: 'code', lang: 'html', text: '</details>' })
+})
+
+test('an escaped pipe inside details stays inside its table cell', () => {
+  const [details] = parseMarkdown('<details>\n\n' + table + '\n| `a\\|b` |\n| next |\n\n</details>')
+  assert.ok(details.kind === 'details')
+  const [body] = details.blocks
+  assert.ok(body.kind === 'table')
+  assert.deepEqual(body.rows[1][0], [{ t: 'code', text: 'a|b' }])
+  assert.deepEqual(body.rows[2][0], [{ t: 'text', text: 'next' }])
 })
 
 test('size guards preserve source while letting ordinary long answers through', () => {
@@ -158,6 +177,15 @@ function visible(value: unknown): string {
   if ('text' in value && typeof value.text === 'string') return value.text
   return Object.values(value).map(visible).join(' ')
 }
+
+test('short, surplus, escaped and HTML table rows keep every source word', () => {
+  for (const row of ['| Solo |', '| First | Second | Third | Fourth |', '| Escaped\\|Pipe | More | Last |',
+    '| Even\\\\| Split | Surplus |', '<kbd>\nCtrl | Shift | Option\n</kbd>', '<img alt="Before | After | Middle" />']) {
+    const source = '| Left | Right |\n| --- | --- |\n' + row
+    const output = visible(parseMarkdown(source))
+    assert.deepEqual(output.match(/[a-z]+/gi), source.match(/[a-z]+/gi), row)
+  }
+})
 
 test('mixed content, deep lists and long token runs keep source words once', () => {
   const nested = Array.from({ length: 60 }, (_, i) => '  '.repeat(i) + '- Depth' + String(i).padStart(2, '0')).join('\n')

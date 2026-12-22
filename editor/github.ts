@@ -133,18 +133,42 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>):
     return [a]
   })
 }
-export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>): HTMLElement {
+export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
+  let detailIndex = 0
+  const scope = desk.scope
   function render(b: Block): HTMLElement {
     if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') return h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text])))
     if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
     if (b.kind === 'hr') return h('hr')
-    if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => h('li',
-      { class: it.checked === undefined ? undefined : 'md-task' },
-      it.checked === undefined ? null : h('input', { type: 'checkbox', disabled: true, checked: it.checked }),
-      ...it.blocks.map(render))))
-    if (b.kind === 'details') return h('details', { open: b.open },
-      b.summary ? h('summary', {}, ...inlineNodes(b.summary, jump, paths)) : null, ...b.blocks.map(render))
+    if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => {
+      const content = it.blocks.map(render)
+      if (it.checked === undefined) return h('li', {}, ...content)
+      const label = content.find(el => el.tagName === 'P' && el.textContent?.trim())
+      if (label) label.id = `md-task-${nextId++}`
+      return h('li', { class: 'md-task' },
+        h('input', { type: 'checkbox', disabled: true, checked: it.checked, 'aria-labelledby': label?.id }), ...content)
+    }))
+    if (b.kind === 'details') {
+      const key = cardId && `${scope}:${cardId}:${detailIndex++}`
+      const saved = key ? openMarkdownDetails.get(key) : undefined
+      const content = b.raw.trimEnd()
+      if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
+      let open = saved?.content === content ? saved.open : b.open
+      const el = h('details', { open },
+        b.summary ? h('summary', {}, ...inlineNodes(b.summary, jump, paths)) : null, ...b.blocks.map(render))
+      if (key) el.addEventListener('toggle', () => {
+        if (!el.isConnected || open === el.open) return
+        open = el.open
+        openMarkdownDetails.delete(key)
+        if (open !== b.open) openMarkdownDetails.set(key, { content, open })
+        if (openMarkdownDetails.size > 128) {
+          const oldest = openMarkdownDetails.keys().next()
+          if (!oldest.done) openMarkdownDetails.delete(oldest.value)
+        }
+      })
+      return el
+    }
     if (b.kind === 'table') {
       const row = (cells: Inline[][], tag: 'th' | 'td') => h('tr', {}, ...cells.map((cell, col) =>
         h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined }, ...inlineNodes(cell, jump, paths))))
@@ -162,8 +186,8 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
 export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin) {
   return steps.length ? steps : blockPlaces(parseMarkdown(text), files, [], origin)
 }
-export function answerMarkdown(src: string, steps: Step[] = [], source: Review | null | undefined = r(), origin?: CitationOrigin) {
-  return markdown(src, source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined, true, source ? new Set(source.files.map((file) => file.path)) : undefined)
+export function answerMarkdown(src: string, steps: Step[] = [], source: Review | null | undefined = r(), origin?: CitationOrigin, cardId?: string) {
+  return markdown(src, source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined, true, source ? new Set(source.files.map((file) => file.path)) : undefined, cardId)
 }
 
 let nextId = 0
@@ -290,6 +314,7 @@ const turnSources = new WeakMap<Turn, { review: Review | null; origin?: Citation
 const REPLY_WAIT_MS = 60_000
 let apartOpen = false
 const openResolved = new Set<string>()
+const openMarkdownDetails = new Map<string, { content: string; open: boolean }>()
 /** Open and unsent text for one review, PR and account. The desk of the loaded PR is the only one that can write. */
 type Desk = {
   /** The PR and account (deskOf); until a load said so, which review it is for (prOf) and no `named`. */
@@ -1344,7 +1369,7 @@ function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
         textBox(key, t('gh.editPlaceholder'), () => save(), c.body),
         h('div', { class: 'gh-row' }, btn(t('gh.save'), { class: 'btn primary sm', disabled: !!busy }, () => save()), btn(t('action.cancel'), { class: 'btn sm' }, () => ((desk.editing = undefined), desk.drafts.delete(key), host.render())))
       )
-    : markdown(c.body)
+    : markdown(c.body, undefined, false, undefined, `comment:${c.id}`)
   // What an edit or a delete goes by: the comment as this card shows it.
   const was = { body: c.body, state: c.state }
   function save() {
@@ -1367,7 +1392,7 @@ function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
       own && !isEditing && c.viewerCanDelete ? btn(t('gh.delete'), { class: 'link danger', disabled: !!busy }, () => void write(on, 'delete', { op: 'delete', commentId: c.id, was })) : null
     ),
     // Edited on GitHub while its box is open here: that text too, as saving replaces it.
-    isEditing && desk.editFrom !== c.body ? markdown(c.body) : null,
+    isEditing && desk.editFrom !== c.body ? markdown(c.body, undefined, false, undefined, `comment:${c.id}`) : null,
     body
   )
 }
@@ -2248,7 +2273,7 @@ function askedEl(a: Asked): HTMLElement {
   const turnEl = (x: Turn) => {
     const { review: source, origin } = turnSources.get(x)!
     const steps = !source || x.answer === undefined ? [] : answerPlaces(x.answer, source.files, x.steps, origin)
-    const reply = x.answer === undefined ? undefined : answerMarkdown(x.answer, x.steps, source, origin)
+    const reply = x.answer === undefined ? undefined : answerMarkdown(x.answer, x.steps, source, origin, `thread-answer:${x.id}`)
     const first = reply?.firstElementChild
     if (reply) (first?.tagName === 'P' ? first : reply).prepend(agentWho(x.agentId))
     return h(
