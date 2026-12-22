@@ -11,7 +11,10 @@ permissions:
 jobs:
   ponytail-review:
     name: ponytail-review
-    if: github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'pull_request' &&
+      !(github.head_ref == 'bot/refresh-readme-images' && github.base_ref == 'main' &&
+        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
