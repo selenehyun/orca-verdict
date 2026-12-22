@@ -1,5 +1,5 @@
 import { answer, hostAnswer, REFUSAL_PREFIX, refusedAnswers, requestBody } from './wire.mjs'
-import { REVIEW_EXT } from '../../src/build.mjs'
+import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
 // node scripts/shots/real.mjs [level] [file] [mode] [scene]   (after scripts/shots/build.sh)
@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 process.on('exit', () => {
@@ -324,6 +324,50 @@ if (flow) {
   }
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
+}
+if (process.argv[5] === 'pr-launcher') {
+  const assert = (await import('node:assert/strict')).default
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  const ws = mkdtempSync(join(OUT, 'pr-launcher-'))
+  process.on('exit', () => rmSync(ws, { recursive: true, force: true }))
+  mkdirSync(join(ws, '.orca', 'reviews'), { recursive: true })
+  const launcher = `untitled${PR_FORM_EXT}`
+  const review = `.orca/reviews/untitled${REVIEW_EXT}`
+  for (const path of [launcher, review]) writeFileSync(join(ws, path), '')
+  const theme = process.env.THEME ?? 'dark'
+  const navigate = (path, kind) => cdp('Page.navigate', {
+    url: `${site}/index.html?theme=${theme}&locale=en&prLauncher=${kind}&file=../../.shots/${basename(ws)}/${path}`
+  })
+  const wait = async (expression) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expression)) return
+      await sleep(30)
+    }
+    const screen = await ev('({ text: window.__text, body: document.body.innerText.slice(0, 500), focused: document.hasFocus(), active: document.activeElement?.className })')
+    assert.fail(expression + '\n' + JSON.stringify(screen) + '\n' + logs.join('\n'))
+  }
+  const empty = async () => {
+    assert.equal(statSync(join(ws, launcher)).size, 0)
+    assert.equal(await ev('window.__ackBuffer()'), '')
+    assert.equal(await ev('window.__doc === undefined'), true)
+  }
+  await navigate(review, 'review')
+  await wait("!!document.querySelector('.error[role=alert]')")
+  assert.equal(await ev("!!document.querySelector('.gh-url')"), false)
+  await navigate(launcher, 'launcher')
+  await wait("document.activeElement?.matches('.gh-url')")
+  await empty()
+  const { data } = await cdp('Page.captureScreenshot')
+  writeFileSync(join(OUT, `pr-launcher-${theme}.png`), Buffer.from(data, 'base64'))
+  const url = 'https://github.com/sample/test/pull/42'
+  await cdp('Input.insertText', { text: url })
+  await wait("document.querySelector('.gh-preview')?.textContent.includes('sample/test#42 · Seeded PR')")
+  await key('Enter', 'Enter')
+  await wait('!!window.__openedPr')
+  assert.deepEqual(await ev('window.__openedPr'), { url, focused: true })
+  await empty()
+  console.log(`PASS pr-launcher ${theme}`)
+  process.exit(0)
 }
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : ''}` })
 if (process.argv[5] === 'agent-picker-pr') {

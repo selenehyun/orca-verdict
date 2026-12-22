@@ -238,6 +238,11 @@ if (q.get('gh')) {
   }
   if (!panel && !q.get('answerSelf') && q.get('gh') === 'checkout' && r.repo) text = JSON.stringify({ ...r, repo: { headSha: head, ...r.repo } })
 }
+if (q.get('prLauncher')) {
+  handlers['gh.isPrLauncher'] = async () => q.get('prLauncher') === 'launcher'
+  handlers['gh.prInfo'] = async () => ({ github: { owner: 'sample', repo: 'test', number: 42 }, title: 'Seeded PR', headRef: 'feature/login', projects: [] })
+  handlers['gh.openPr'] = async ({ url, focused }) => (window.__openedPr = { url, focused }, { file: 'pr' + REVIEW_EXT })
+}
 // ?live=<port>: gh.* go to scripts/shots/live.ts, the worker's real requests against GitHub (a sandbox PR).
 if (q.get('live'))
   for (const n of ['gh.load', 'gh.reload', 'gh.page', 'gh.mutate', 'gh.fresh', 'gh.avatar', 'answer.part'])

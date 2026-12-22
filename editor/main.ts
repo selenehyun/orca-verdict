@@ -1696,6 +1696,7 @@ function reloadDisk() {
     if (backup) flash(t('sync.backup', { path: backup }), 10000)
   })
 }
+let prLauncher: Promise<boolean> | undefined
 function show(result: ParseResult, same = false) {
   if (!result.ok) {
     if (review) return markDiskChanged()
@@ -1705,14 +1706,16 @@ function show(result: ParseResult, same = false) {
     const no = ++opens // a first draw on its way shows nothing
     documentPending = true
     const { text, errors } = result
-    const error = () => {
+    const error = async () => {
+      // Orca gives the worker the editor contribution, even though the frame has no file path.
+      const emptyLauncher = text === '' && await (prLauncher ??= frameRequest('gh.isPrLauncher', {}).catch(() => false))
       if (no !== opens) return
       documentPending = false
       shownReview = undefined
-      if (!welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
+      if (!emptyLauncher && !welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
       slots.top.replaceChildren()
       slots.bar.replaceChildren()
-      return slots.overlay.replaceChildren(hub.openForm(result.text))
+      return slots.overlay.replaceChildren(hub.openForm(emptyLauncher ? '{}' : text))
     }
     return void (waitsForText(error) || error())
   }

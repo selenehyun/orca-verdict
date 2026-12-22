@@ -12,6 +12,7 @@ const constants = 'src/build.mjs'
 const manifest = 'orca-plugin.json'
 const dev = {
   REVIEW_EXT: '.devorcareview',
+  PR_FORM_EXT: '.devorcapr',
   MCP_NAME: 'verdict-dev',
   DATA_DIR: '.verdict-dev',
   MCP_POINTER_PATH: '',
@@ -22,9 +23,13 @@ const dev = {
 
 function devManifest() {
   const json = JSON.parse(readFileSync(join(root, manifest), 'utf8'))
-  const { customEditors, mcpServers, commands, keybindings, statusBarItems, settings } = json.contributes
+  const { customEditors, newFiles, mcpServers, commands, keybindings, statusBarItems, settings } = json.contributes
+  const launcher = customEditors.find(({ id }) => id === 'pr-launcher')
+  const menu = newFiles.find(({ id }) => id === 'open-pr')
   const autoOpen = settings.find(({ key }) => key === 'autoOpenPr')
   assert.deepEqual(customEditors[0].extensions, [installed.REVIEW_EXT])
+  assert.deepEqual(launcher.extensions, [installed.PR_FORM_EXT])
+  assert.equal(menu.extension, installed.PR_FORM_EXT)
   assert.equal(mcpServers[0].name, installed.MCP_NAME)
   assert.deepEqual(mcpServers[0].env, {
     VERDICT_MCP_NAME: installed.MCP_NAME, VERDICT_MCP_POINTER: installed.MCP_POINTER_PATH
@@ -34,6 +39,10 @@ function devManifest() {
   json.name = 'Verdict Dev'
   customEditors[0].title = json.name
   customEditors[0].extensions = [dev.REVIEW_EXT]
+  launcher.title = json.name
+  launcher.extensions = [dev.PR_FORM_EXT]
+  menu.title = dev.STATUS_PREFIX + menu.title
+  menu.extension = dev.PR_FORM_EXT
   mcpServers[0].name = dev.MCP_NAME
   delete mcpServers[0].env
   mcpServers[0].args = [join(out, 'mcp/server.mjs')]
