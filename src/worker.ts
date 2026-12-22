@@ -230,16 +230,7 @@ export default function activate(host: OrcaWorkerApi): void {
   })
   const sessionDeps = { ...ghDeps, peekWorkspace, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite }
   directorRequests(orca, sessionDeps)
-  const noteSidebarReview = sidebarRequests(orca,
-    (ref, path) => openPullRequest(orca, ghDeps, ref, path, true),
-    async (id, rel) => {
-      const ws = (await orca.host.call('workspace.list')).workspaces.find(w => w.id === id && isLocal(w))
-      if (!ws) return false
-      const target = join(await realReviewsDir(ws.path), basename(rel))
-      if (resolve(ws.path, rel) !== resolve(ws.path, REVIEWS, basename(rel)) || !(await lstat(target).catch(() => undefined))?.isFile()) return false
-      await openInEditor(orca, ws, rel)
-      return true
-    })
+  const noteSidebarReview = sidebarRequests(orca, (ref, path) => openPullRequest(orca, ghDeps, ref, path, true))
   githubRequests(orca, ghDeps)
   const { adopt } = sessionRequests(orca, sessionDeps, life.signal)
 
@@ -321,7 +312,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const r = at && parseReview(at.text)
     if (!ws || !file || !r || !r.ok) return void watching.delete(tab)
     const focus = await resolveWorkspace(orca).catch(() => undefined)
-    if (focus?.id === ws.id) noteSidebarReview(r.review.github, ws.id, relative(ws.path, file))
+    if (focus?.id === ws.id) noteSidebarReview(r.review.github, ws.id)
     const had = watched.get(file)
     if (had) watched.delete(file)
     // Already watched under another key or tab: its marks stay, so news not yet told is not taken as seen.

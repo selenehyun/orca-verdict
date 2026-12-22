@@ -120,15 +120,14 @@ async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab
 
 export function sidebarRequests(
   orca: OrcaWorkerApi,
-  open: (ref: PrRef, projectPath: string) => Promise<string>,
-  show: (workspaceId: string, file: string) => Promise<boolean>,
+  open: (ref: PrRef, projectPath: string) => Promise<unknown>,
   io = {
     gh: githubCom(ghExec(undefined, 25_000)),
     remotes: (path: string) => run('git', ['remote', '-v'], path)
   }
 ) {
   let nextRead = 0
-  const opened = new Map<string, { workspace: string; file: string }>()
+  const opened = new Map<string, string>()
   let lastOpen: { workspace: string; key: string } | undefined
   let opening = false
 
@@ -207,15 +206,12 @@ export function sidebarRequests(
       const group = registered.groups.find(p => p.key === key)
       const candidates = workspaces.filter(w => local(w.hostId) && w.kind === 'worktree' && group?.projects.some(p => p.id === w.projectId))
       const previous = opened.get(id)
-      if (previous && candidates.some(w => w.id === previous.workspace) && await show(previous.workspace, previous.file)) {
-        lastOpen = { workspace: previous.workspace, key: id }
-        return id
-      }
-      const selected = candidates.find(w => focus?.workspaceId === w.id) ??
+      const selected = candidates.find(w => w.id === previous) ??
+        candidates.find(w => focus?.workspaceId === w.id) ??
         group?.projects.map(p => candidates.find(w => p.id === w.projectId && w.path.replace(/[\\/]+$/, '') === p.path.replace(/[\\/]+$/, ''))).find(Boolean)
       if (!selected) throw new Error(coded('prs.workspace'))
-      const file = await open(ref, selected.path)
-      opened.set(id, { workspace: selected.id, file })
+      await open(ref, selected.path)
+      opened.set(id, selected.id)
       if (opened.size > 200) opened.delete(opened.keys().next().value!)
       lastOpen = { workspace: selected.id, key: id }
       return id
@@ -223,11 +219,11 @@ export function sidebarRequests(
       opening = false
     }
   }))
-  return (ref: PrRef | undefined, workspace: string, file: string) => {
+  return (ref: PrRef | undefined, workspace: string) => {
     const key = ref ? idOf(ref) : null
     if (lastOpen?.key === key && lastOpen.workspace === workspace) return
     if (key) {
-      opened.set(key, { workspace, file })
+      opened.set(key, workspace)
       if (opened.size > 200) opened.delete(opened.keys().next().value!)
     }
     lastOpen = key ? { workspace, key } : undefined

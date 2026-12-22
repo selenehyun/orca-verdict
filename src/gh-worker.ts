@@ -4,7 +4,7 @@ import { REVIEW_EXT, AUTO_OPEN_PR } from './build.mjs'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat, readdir, readFile, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
 import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
@@ -81,14 +81,6 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   // Opens of one PR in one folder (a URL, a local worktree, the auto-open) overlap: a build started earlier that lands after a later
   // one was written is older GitHub, so the later one's file is opened instead of being refreshed back.
   const slot = `${ws.path}\0${`${ref.owner}/${ref.repo}`.toLowerCase()}#${ref.number}`
-  const kept = fromSidebar && written.get(slot)
-  if (kept) {
-    const dir = await realReviewsDir(ws.path)
-    if ((await lstat(join(dir, basename(kept.rel))).catch(() => undefined))?.isFile()) {
-      await deps.openInEditor(ws, kept.rel)
-      return kept.rel
-    }
-  }
   const no = ++opens
   const exec = ghExec(ws.path)
   const review = await buildRemoteReview(fromSidebar ? githubCom(exec) : new GitHub(exec), ref)

@@ -1,6 +1,5 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { jsonSize } from './gh-model'
-import { REVIEW_EXT } from './build.mjs'
 import { githubCom, type Exec } from './github'
 import { sidebarRequests } from './sidebar-prs'
 
@@ -25,7 +24,6 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
   let account = 'dev'
   let calls = 0
   const opens: string[] = []
-  const shows: string[] = []
   const remotes: Record<string, string> = {
     '/seed/app': 'origin git@github.com:Org/App.git (fetch)\n',
     '/seed/copy': 'origin https://github.com/org/app.git (fetch)\n',
@@ -67,13 +65,9 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     } }
     sidebarRequests(orca, async (ref, path) => {
       opens.push(`${path}#${ref.number}`)
-      return `.orca/reviews/seed${REVIEW_EXT}`
-    }, async (id, file) => {
-      shows.push(`${id}:${file}`)
-      return true
     }, io)
   } }, { host })
-  return { worker, host, opens, shows, switchTo: (login: string) => { account = login } }
+  return { worker, host, opens, switchTo: (login: string) => { account = login } }
 }
 
 const answer = (value: unknown) => ({ code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify(value)}`, stderr: '' })
@@ -136,17 +130,14 @@ test('late worker results cannot replace a newer list or a newer account', async
   }
 })
 
-test('opens in the focused matching worktree or in the main workspace and reuses a review', async () => {
+test('opens in the focused matching worktree or in the main workspace', async () => {
   for (const [focus, expected] of [['work-app', '/seed/topic'], ['main-copy', '/seed/copy'], ['main-other', '/seed/app'], ['unknown-id', '/seed/app'], [null, '/seed/app']] as const) {
-    const { worker, opens, shows, host } = await seed({ focus })
+    const { worker, opens, host } = await seed({ focus })
     try {
       if (focus === 'unknown-id') host.respond('workspace.readContext', { ...focused('work-app'), workspaceId: focus })
       const input = { account: 'dev', key: 'org/app', number: 318 }
       assert.deepEqual(await worker.request('prs.open', input), { ok: true, value: 'org/app#318' })
       assert.deepEqual(opens, [`${expected}#318`])
-      assert.ok((await worker.request('prs.open', input)).ok)
-      assert.equal(opens.length, 1)
-      assert.deepEqual(shows, [`${workspaces.find(w => w.path === expected)?.id}:.orca/reviews/seed${REVIEW_EXT}`])
       assert.deepEqual(host.callsOf('workspace.create'), [])
       if (focus === 'main-copy') {
         host.respond('workspace.readContext', { ...focused(focus), workspaceId: 'another-id-format' })
