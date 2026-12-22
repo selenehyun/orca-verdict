@@ -64,6 +64,7 @@ if (mode === 'markdown') {
       '| --- | :---: | ---: |',
       '| 1 | `key\\|tap` | [Run](https://example.com/run) |',
       '| 2 | 15 ms | 20 ms |',
+      '',
       'Both runs use the same fixture.',
       '',
       '| Environment | Result note | Configuration | Sample size |',

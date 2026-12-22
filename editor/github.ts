@@ -9,7 +9,7 @@ import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } 
 import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { answerPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
-import { parseMarkdown, type Inline } from '../src/gh-model'
+import { parseMarkdown, type Block, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
@@ -133,20 +133,22 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>):
   })
 }
 export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>): HTMLElement {
-  const box = h('div', { class: 'md' })
-  for (const b of parseMarkdown(src)) {
-    if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) box.append(renderDiagram(b.text, jump, paths))
-    else if (b.kind === 'code') box.append(h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))))
-    else if (b.kind === 'list') box.append(h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it, jump, paths)))))
-    else if (b.kind === 'table') {
+  function render(b: Block): HTMLElement {
+    if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
+    if (b.kind === 'code') return h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text])))
+    if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it, jump, paths))))
+    if (b.kind === 'table') {
       const row = (cells: Inline[][], tag: 'th' | 'td') => h('tr', {}, ...cells.map((cell, col) =>
         h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined }, ...inlineNodes(cell, jump, paths))))
-      box.append(h('div', { class: 'md-table' }, h('table', {},
+      return h('div', { class: 'md-table' }, h('table', {},
         h('thead', {}, row(b.header, 'th')),
-        h('tbody', {}, ...b.rows.map(cells => row(cells, 'td'))))))
+        b.rows.length ? h('tbody', {}, ...b.rows.map(cells => row(cells, 'td'))) : null))
     }
-    else box.append(h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline, jump, paths)))
+    if ('blocks' in b) return h('blockquote', {}, ...b.blocks.map(render))
+    return h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline, jump, paths))
   }
+  const box = h('div', { class: 'md' })
+  for (const b of parseMarkdown(src)) box.append(render(b))
   return box
 }
 export function answerMarkdown(src: string, steps: Step[] = [], source: Review | null | undefined = r(), origin?: CitationOrigin) {

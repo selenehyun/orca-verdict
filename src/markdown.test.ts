@@ -38,7 +38,7 @@ test('tables preserve empty headings, aligned inline cells and adjacent paragrap
   for (const newline of ['\n', '\r\n']) {
     for (const gap of ['', newline]) {
       const table = ['| | Keyboard | Button |', '| --- | :---: | ---: |', '| 1 | `left\\|right` | [Run](https://example.com/run) |', '| 2 | left\\|right |'].join(newline)
-      assert.deepEqual(parseMarkdown(`Before${newline}${gap}${table}${newline}${gap}After`), [
+      assert.deepEqual(parseMarkdown(`Before${newline}${gap}${table}${newline}${newline}After`), [
         { kind: 'p', inline: [{ t: 'text', text: 'Before' }] },
         {
           kind: 'table', align: [null, 'center', 'right'],
@@ -57,10 +57,64 @@ test('tables preserve empty headings, aligned inline cells and adjacent paragrap
 test('table cells pass through the same text and link checks as paragraphs', () => {
   const body = '<script>window.tableRan = true</script>'
   const link = '[Run](javascript:void(0))'
-  assert.deepEqual(parseMarkdown(`HTML | Link\n:--- | ---\n${body} | ${link}`), [{
+  assert.deepEqual(parseMarkdown(`HTML | Link\n:--- | ---\n| ${body} | ${link} |`), [{
     kind: 'table', align: ['left', null],
     header: [[{ t: 'text', text: 'HTML' }], [{ t: 'text', text: 'Link' }]],
     rows: [[[{ t: 'text', text: body }], [{ t: 'text', text: link }]]]
   }])
   assert.deepEqual(parseMarkdown('A | B\n--- | --- | ---').map(b => b.kind), ['p'])
+})
+
+test('large sparse tables bound the expanded cell count and keep the overflow as text', () => {
+  const header = 'a|'.repeat(1000)
+  const separator = '---|'.repeat(1000)
+  const rows = Array.from({ length: 5000 }, (_, i) => `| row ${i} |`)
+  const blocks = parseMarkdown([header, separator, ...rows].join('\n'))
+  const table = blocks.find(b => b.kind === 'table')
+  assert.ok(table)
+  assert.equal(table.header.length + table.rows.reduce((sum, row) => sum + row.length, 0), 10000)
+  assert.deepEqual(blocks[1], { kind: 'p', inline: [{ t: 'text', text: rows.slice(9).join('\n') }] })
+})
+
+test('four-space indentation and Setext rules retain their previous display', () => {
+  for (const text of ['    | A | B |\n    | --- | --- |', '| A | B |\n    | --- | --- |', 'A |\n---']) {
+    assert.deepEqual(parseMarkdown(text), [{ kind: 'p', inline: [{ t: 'text', text }] }])
+  }
+})
+
+test('tables consume pipe-free and excess cells until another block begins', () => {
+  const start = 'a | b\n--- | ---\none\nx | y | z\n'
+  for (const [end, kind] of [['\nTail', 'p'], ['# Title', 'h'], ['> Quote', 'quote'], ['- Item', 'list'], ['```\nx\n```', 'code'], ['---', 'p']]) {
+    const blocks = parseMarkdown(start + end)
+    const table = blocks[0]
+    assert.equal(blocks[1]?.kind, kind)
+    assert.ok(table.kind === 'table')
+    assert.deepEqual(table.rows, [
+      [[{ t: 'text', text: 'one' }], []],
+      [[{ t: 'text', text: 'x' }], [{ t: 'text', text: 'y' }]]
+    ])
+  }
+})
+
+test('block quotes contain tables while list items keep their existing display', () => {
+  assert.deepEqual(parseMarkdown('> | A | B |\n> | --- | --- |\n> | x | y |'), [{
+    kind: 'quote',
+    blocks: [{
+      kind: 'table', align: [null, null],
+      header: [[{ t: 'text', text: 'A' }], [{ t: 'text', text: 'B' }]],
+      rows: [[[{ t: 'text', text: 'x' }], [{ t: 'text', text: 'y' }]]]
+    }]
+  }])
+  assert.deepEqual(parseMarkdown('- | A | B |\n  | --- | --- |'), [
+    { kind: 'list', ordered: false, items: [[{ t: 'text', text: '| A | B |' }]] },
+    { kind: 'p', inline: [{ t: 'text', text: '  | --- | --- |' }] }
+  ])
+  assert.deepEqual(parseMarkdown('- A list item\n  | A | B |\n  | --- | --- |').map(b => b.kind), ['list', 'p'])
+})
+
+test('table cells preserve backslashes except when escaping a pipe', () => {
+  const cell = '`C:\\\\temp\\file\\|name`'
+  const table = parseMarkdown(`| Single |\n| --- |\n| ${cell} |`)[0]
+  assert.ok(table.kind === 'table')
+  assert.deepEqual(table.rows, [[[{ t: 'code', text: 'C:\\\\temp\\file|name' }]]])
 })

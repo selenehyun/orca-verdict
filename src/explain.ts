@@ -159,11 +159,11 @@ export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = 
   if (steps.length) return steps
   const places = new Map<string, Step & CitationRead>()
   const paths = new Set(files.map((file) => file.path))
-  for (const block of parseMarkdown(text)) {
+  for (const block of parseMarkdown(text).flatMap(b => 'blocks' in b ? b.blocks : [b])) {
     const refs: ReturnType<typeof diagramRefs> = block.kind === 'code' ? block.lang.toLowerCase() === 'mermaid'
       ? mermaidSourceRefs(block.text, paths)
       : answerRefs(block.text, false, paths)
-      : (block.kind === 'list' ? block.items.flat() : block.kind === 'table' ? [block.header, ...block.rows].flat(2) : block.inline)
+      : (block.kind === 'list' ? block.items.flat() : block.kind === 'table' ? [block.header, ...block.rows].flat(2) : 'inline' in block ? block.inline : [])
         .flatMap((p) => p.t === 'link' ? [] : answerRefs(p.text, p.t === 'code', paths))
     for (const ref of refs) {
       const place = citationPlace(ref.path, ref.line, files, [], origin, ref.pathHint)

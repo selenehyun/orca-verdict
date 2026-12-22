@@ -4,6 +4,7 @@
 export type Inline = { t: 'text' | 'code' | 'b' | 'i'; text: string } | { t: 'link'; text: string; href: string }
 export type Block =
   | { kind: 'p' | 'h' | 'quote'; inline: Inline[] }
+  | { kind: 'quote'; blocks: Block[] }
   | { kind: 'list'; ordered: boolean; items: Inline[][] }
   | { kind: 'code'; lang: string; text: string }
   | { kind: 'table'; align: ('left' | 'center' | 'right' | null)[]; header: Inline[][]; rows: Inline[][][] }
@@ -51,6 +52,8 @@ export function inline(s: string): Inline[] {
   return out
 }
 
+const unescapeCell = (cell: string) => cell.trim().replace(/\\[\\|]/g, escape => escape === '\\|' ? '|' : escape)
+
 function tableCells(line: string): string[] | undefined {
   const text = line.trim()
   const cells: string[] = []
@@ -63,23 +66,38 @@ function tableCells(line: string): string[] | undefined {
   if (!start) return undefined
   if (text.startsWith('|')) cells.shift()
   if (start < text.length) cells.push(text.slice(start))
-  return cells.map(cell => cell.trim().replace(/\\([\\|])/g, '$1'))
+  return cells.map(unescapeCell)
 }
 
 const fenceLine = /^\s*(```+|~~~+)\s*([\w+-]*)/
 const headingLine = /^#{1,6}\s+(.*)$/
 const listLine = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/
+const indentedCode = /^(?: {4}| {0,3}\t)/
+const thematicBreak = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
+const htmlBlock = /^(?:<!--|<\?|<![A-Z]|<\/?(?:script|pre|style|textarea|details|div|table|section|blockquote|p)(?=[\s/>]|$))/i
+
+function endsTable(line: string) {
+  const text = line.trim()
+  return !text || indentedCode.test(line) || text.startsWith('>') || fenceLine.test(text) ||
+    headingLine.test(text) || /^#{1,6}$/.test(text) || listLine.test(text) || thematicBreak.test(text) || htmlBlock.test(text)
+}
 
 export function parseMarkdown(src: string): Block[] {
-  const lines = src.replace(/\r\n?/g, '\n').split('\n')
+  // Bound all rendered cells, including padding, across one comment or answer.
+  return parseBlocks(src.replace(/\r\n?/g, '\n').split('\n'), { cells: 10_000 })
+}
+
+function parseBlocks(lines: string[], budget: { cells: number }, quoted = false): Block[] {
   const blocks: Block[] = []
   let para: string[] = []
+  let listIndent = 0
   const flush = () => {
     if (para.length) blocks.push({ kind: 'p', inline: inline(para.join('\n')) })
     para = []
   }
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
+    if (listIndent && l.slice(0, listIndent).trim()) listIndent = 0
     const fence = fenceLine.exec(l)
     if (fence) {
       flush()
@@ -97,7 +115,11 @@ export function parseMarkdown(src: string): Block[] {
       const q: string[] = []
       for (; i < lines.length && lines[i].startsWith('>'); i++) q.push(lines[i].replace(/^>\s?/, ''))
       i--
-      blocks.push({ kind: 'quote', inline: inline(q.join('\n')) })
+      const cells = budget.cells
+      const contents = quoted ? [] : parseBlocks(q, budget, true)
+      blocks.push(budget.cells < cells
+        ? { kind: 'quote', blocks: contents }
+        : { kind: 'quote', inline: inline(q.join('\n')) })
     } else if (item) {
       flush()
       const ordered = !item[1]
@@ -106,29 +128,37 @@ export function parseMarkdown(src: string): Block[] {
         const m = listLine.exec(lines[i])
         if (!m || !m[1] !== ordered) break
         items.push(inline(m[3]))
+        listIndent = m[0].length - m[3].length
       }
       i--
       blocks.push({ kind: 'list', ordered, items })
     } else {
-      const header = tableCells(l)
+      const header = listIndent || indentedCode.test(l) ? undefined : tableCells(l)
       const next = lines[i + 1] ?? ''
-      const separator = header?.length ? tableCells(next) ?? [next.trim()] : []
-      if (!header?.length || header.length !== separator.length || !separator.every(cell => /^:?-+:?$/.test(cell))) {
+      const separator = header?.length && !indentedCode.test(next) ? tableCells(next) : undefined
+      if (!header?.length || header.length !== separator?.length || !separator.every(cell => /^:?-+:?$/.test(cell))) {
         para.push(l)
         continue
       }
       flush()
-      const align = separator.map(cell => cell.endsWith(':') ? cell.startsWith(':') ? 'center' : 'right' : cell.startsWith(':') ? 'left' : null)
-      const rows: Inline[][][] = []
-      for (i += 2; i < lines.length; i++) {
-        const row = lines[i]
-        if (row.startsWith('>') || fenceLine.test(row) || headingLine.test(row) || listLine.test(row)) break
-        const cells = tableCells(row)
-        if (!cells) break
-        rows.push(header.map((_, col) => inline(cells[col] ?? '')))
+      const start = i
+      i += 2
+      let overflow = start
+      if (budget.cells >= header.length) {
+        budget.cells -= header.length
+        const align = separator.map(cell => cell.endsWith(':') ? cell.startsWith(':') ? 'center' : 'right' : cell.startsWith(':') ? 'left' : null)
+        const rows: Inline[][][] = []
+        for (; i < lines.length && budget.cells >= header.length && !endsTable(lines[i]); i++) {
+          budget.cells -= header.length
+          const cells = tableCells(lines[i]) ?? [unescapeCell(lines[i])]
+          rows.push(header.map((_, col) => inline(cells[col] ?? '')))
+        }
+        blocks.push({ kind: 'table', align, header: header.map(inline), rows })
+        overflow = i
       }
+      for (; i < lines.length && !endsTable(lines[i]); i++) {}
+      if (overflow < i) blocks.push({ kind: 'p', inline: [{ t: 'text', text: lines.slice(overflow, i).join('\n') }] })
       i--
-      blocks.push({ kind: 'table', align, header: header.map(inline), rows })
     }
   }
   flush()
