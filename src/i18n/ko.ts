@@ -548,6 +548,7 @@ export const ko: Catalog = {
   'gh.state.unresolved': "미해결",
   'gh.state.outdated': "이전 코드",
   'gh.state.resolved': "해결",
+  'gh.resolvedReadOnly': "답글을 달거나 스레드를 다시 열려면 PR을 워크트리에서 여세요.",
   'gh.apart.unanchored': "연결된 줄 없음",
   'gh.apart.headDiffers': "다른 버전",
   'gh.apart.noFile': "이 리뷰에 없는 파일",

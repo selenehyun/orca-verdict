@@ -34,6 +34,7 @@ Object.assign(window.__handlers, {
   },
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
   'gh.load': async () => (await slow(150), answer()),
+  'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await slow(100), answer()),
   'gh.page': async () => ({ items: [] }),
   'gh.mutate': async ({ expectedHead, mutation: m }) => {

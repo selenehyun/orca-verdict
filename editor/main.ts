@@ -976,8 +976,11 @@ export const hub = mountGithub({
     if (!still()) loadDiff(true) // a read of its own for the review shown now, which had to wait for this one
   },
   picked: () => void refreshChecks(), // of the PR before
-  openFiles: (paths) => {
-    for (const p of paths) if (review?.files.some((f) => f.path === p)) expanded.add(p)
+  openFiles: (paths, unfold) => {
+    for (const p of paths) if (review?.files.some((f) => f.path === p)) {
+      if (unfold) folded.delete(p)
+      expanded.add(p)
+    }
     render()
   },
   // The inline box's 질문: about the finding in view, at the current stop when walking.
@@ -1424,6 +1427,7 @@ function bindHome(r: Review, again = false): Promise<void> {
 }
 function bindEnded(x: Bound, pick: string | undefined) {
   const was = bound
+  const wasHome = home
   binding = undefined
   bindingDisk = undefined
   if ('refused' in x) {
@@ -1447,7 +1451,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     }
   }
   render()
-  if (!loaded || (bound && !was) || loadedFrom !== (waits.now() ?? '')) void loads()
+  if (!loaded || (bound && (!was || home !== wasHome)) || loadedFrom !== (waits.now() ?? '')) void loads()
   if (rebindAfter) (rebindAfter = false), void rebind()
 }
 async function bindOnce(r: Review, pick: string | undefined, turn: [string, number], over: AbortSignal): Promise<Bound> {
