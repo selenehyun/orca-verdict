@@ -1930,16 +1930,32 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     writeFileSync(join(OUT, `walk-question-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from(data, 'base64'))
   }
   if (process.argv[5] === 'walk-question-local') {
+    const pressDuringCheck = async (selector) => {
+      await until('typeof window.__finishWalkCheck === "function"', 'the walkthrough file check did not start')
+      const rect = await ev(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`)
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2
+      await mouse('mousePressed', x, y)
+      const before = await ev(`window.__walkClicks = 0
+        document.querySelector(${JSON.stringify(selector)}).addEventListener('click', () => window.__walkClicks++)
+        window.__finishWalkCheck()
+        window.__verdict.renders`)
+      await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
+      await mouse('mouseReleased', x, y, 1, 0)
+      if (await ev('window.__walkClicks') !== 1) throw new Error(`${selector} lost its click during verification`)
+    }
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
       const f = doc.findings.find((f) => f.id === 'sleep-already-aborted')
       const hop = { path: f.file, line: f.line, ref: 'base', note: '처음 선택한 코드를 확인합니다.' }
       f.explain.steps.push({ id: 'local-trace', kind: 'trace', hops: [hop] })
       window.__replace(JSON.stringify(doc))
-      let first = true
+      window.__walkAskCount = 0
+      const read = window.__handlers['file.read']
+      window.__handlers['file.read'] = (input) => ['src/pending-retry.ts', 'src/pending-next.ts'].includes(input.path)
+        ? new Promise((resolve) => { window.__finishWalkCheck = () => resolve({ text: '' }) })
+        : read(input)
       window.__handlers['explain.ask'] = async () => {
-        if (!first) return { answer: '원래 홉에 표시되는 답변입니다.', steps: [] }
-        first = false
+        if (++window.__walkAskCount === 2) return { answer: '원래 홉에 표시되는 답변입니다.', steps: [] }
         return { error: 'Seeded explanation failure', steps: [] }
       }
     })()`)
@@ -1965,13 +1981,22 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
       // Another save identified the same hop first, so the saved request has its canonical ID.
       trace.hops[0] = { ...oldPlace, id: 'saved-hop', line: oldPlace.line + 1, note: '이동한 원래 홉입니다.' }
       trace.hops.push(oldPlace)
+      trace.hops.push({ path: 'src/pending-retry.ts', line: 1, ref: 'head', note: '확인 중인 단계입니다.' })
       f.explain.requests.at(-1).walkStop = JSON.stringify(['', 'local-trace', 'hop', 'saved-hop'])
       window.__replace(JSON.stringify(doc), true)
     })()`)
     await until(`document.querySelector('.walk-note').textContent.includes('이동한 원래 홉') && !!document.querySelector('.walk .live-error button.btn')`, 'the failed request did not follow its saved hop')
-    await press('.walk .live-error button.btn')
+    await pressDuringCheck('.walk .live-error button.btn')
     await until(`document.querySelector('.walk .answer-row .answer-text')?.textContent.includes('원래 홉에 표시되는 답변입니다.')`, 'retry left the answer on the wrong hop')
-    await press('[data-anchor="walk.next"]')
+    if (await ev('window.__walkAskCount') !== 2) throw new Error('Retry did not send exactly one more explanation request')
+    await ev(`(() => {
+      const doc = JSON.parse(window.__ackBuffer())
+      const trace = doc.findings.find((f) => f.id === 'sleep-already-aborted').explain.steps.find((s) => s.id === 'local-trace')
+      window.__finishWalkCheck = undefined
+      trace.hops.push({ path: 'src/pending-next.ts', line: 1, ref: 'head', note: '다음 확인입니다.' })
+      window.__replace(JSON.stringify(doc), true)
+    })()`)
+    await pressDuringCheck('[data-anchor="walk.next"]')
     await until(`document.querySelector('.walk-note').textContent.includes('처음 선택한 코드')`, 'replacement hop did not open')
     if (await ev(`!!document.querySelector('.walk .answer-row')`)) throw new Error('retry also appeared at the replacement hop')
     if (logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n'))
