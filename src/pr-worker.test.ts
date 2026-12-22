@@ -65,8 +65,14 @@ test('file.read uses GitHub for a pinned PR without a bound checkout', async () 
 })
 
 test('every declared editor request crosses the frame gate', async () => {
-  const protocol = await readFile(fileURLToPath(new URL('./protocol.ts', import.meta.url)), 'utf8')
-  const names = [...protocol.split('interface PluginPanelEvents')[0].matchAll(/^    '([\w.]+)': \{/gm)].map((m) => m[1])
+  const requestNames = async (path: string) => {
+    const source = await readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
+    const requests = source.match(/^  interface PluginRequests \{\n([\s\S]*?)^  \}/m)
+    assert.ok(requests, `Missing PluginRequests in ${path}`)
+    return [...requests[1]!.matchAll(/^    '([\w.]+)': \{/gm)].map((m) => m[1])
+  }
+  const editorNames = await requestNames('./protocol.ts')
+  const sidebarNames = await requestNames('./sidebar-prs-contract.d.ts')
   const registered = new Map<string, (input: object) => unknown>()
   const worker = await mountWorker({ ...main, default: (host: OrcaWorkerApi) => main.default({
     ...host,
@@ -83,14 +89,14 @@ test('every declared editor request crosses the frame gate', async () => {
   const { frameRequest } = await import('../editor/pending')
   const old = Object.getOwnPropertyDescriptor(globalThis, 'orca')
   try {
-    assert.deepEqual([...registered.keys()].sort(), names.sort())
+    assert.deepEqual([...registered.keys()].sort(), [...editorNames, ...sidebarNames].sort())
     Object.defineProperty(globalThis, 'orca', { configurable: true, value: { plugin: { request: async (name: string, input: { verdictFrame?: string }) => {
       assert.match(input.verdictFrame ?? '', /^[A-Za-z0-9-]{8,80}$/)
       const handle = registered.get(name)!
       assert.throws(() => handle({}), new RegExp('handoff\\.olderTab'))
       assert.throws(() => handle({ verdictFrame: '/' }), new RegExp('handoff\\.olderTab'))
     } } } })
-    for (const name of names) await frameRequest(name as 'delta.snap', {})
+    for (const name of editorNames) await frameRequest(name as 'delta.snap', {})
   } finally {
     if (old) Object.defineProperty(globalThis, 'orca', old)
     else Reflect.deleteProperty(globalThis, 'orca')

@@ -7,14 +7,14 @@ const review: PrSnapshot = {
   warning: null,
   projects: [
     { name: 'web-app', key: 'example/web-app', count: 2, next: null, error: null, rows: [
-      { number: 318, title: 'Retry only failed uploads', author: 'mina', updated: now - 7_200_000, attention: [] },
-      { number: 311, title: 'Move checkout totals to the server', author: 'joon', updated: now - 86_400_000, attention: ['failed'] }
+      { number: 318, title: 'Retry only failed uploads', author: 'mina', updated: now - 7_200_000, attention: [] }, // i18n-exempt: seeded GitHub PR title
+      { number: 311, title: 'Move checkout totals to the server', author: 'joon', updated: now - 86_400_000, attention: ['failed'] } // i18n-exempt: seeded GitHub PR title
     ] },
     { name: 'billing', key: 'example/billing', count: 1, next: null, error: null, rows: [
-      { number: 84, title: 'Handle expired payment methods', author: 'ava', updated: now - 3_600_000, attention: ['commits'] }
+      { number: 84, title: 'Handle expired payment methods', author: 'ava', updated: now - 3_600_000, attention: ['commits'] } // i18n-exempt: seeded GitHub PR title
     ] },
     { name: 'infrastructure-release-coordination-and-service-observability', key: 'example/infra', count: 1, next: null, error: null, rows: [
-      { number: 202, title: 'Keep build artifacts for seven days when deployments are paused for a maintenance window', author: 'ren', updated: now - 259_200_000, attention: ['draft'] }
+      { number: 202, title: 'Keep build artifacts for seven days when deployments are paused for a maintenance window', author: 'ren', updated: now - 259_200_000, attention: ['draft'] } // i18n-exempt: seeded GitHub PR title
     ] }
   ]
 }
