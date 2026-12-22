@@ -13,7 +13,7 @@
 
 ## Testing
 
-<!-- How you proved it works: scripts/check.sh, shots, a live run on main after merge. -->
+<!-- How you proved it works: scripts/check.sh and relevant seeded shots. The live Codex flow is a release check. -->
 
 ## Risk
 
