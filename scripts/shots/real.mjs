@@ -2415,6 +2415,30 @@ if (process.argv[5] === 'gh') {
     const row = '[data-anchor="ghrow.seed-thread"]'
     const header = '#ght-seed-thread .gh-th-head'
     const comment = '#ght-seed-thread .gh-c p'
+    if (scenario === 'composer') {
+      await ev("document.querySelector('.diff').scrollTop = document.querySelector('.diff').scrollHeight")
+      let line
+      for (let i = 0; i < 40 && !line; i++) {
+        line = await at('const widget140 =', 'const')
+        if (!line) await sleep(25)
+      }
+      assert.ok(line, 'the last changed line is on screen')
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: line[0], y: line[1] })
+      let plus
+      for (let i = 0; i < 40 && !plus; i++) {
+        plus = await ev(`(() => {
+          const rect = document.querySelector('.file[aria-label="src/widget-27.tsx"] .editor.modified .gh-plus')?.getBoundingClientRect()
+          return rect && [rect.left - 4, rect.top + rect.height / 2]
+        })()`)
+        if (!plus) await sleep(25)
+      }
+      assert.ok(plus)
+      await click(...plus)
+      const send = '.gh-compose button[data-send$=":post"]'
+      for (let i = 0; i < 40 && !(await visible(send)); i++) await sleep(50)
+      assert.ok(await visible(send), 'the last-line comment button is on screen after the composer grows')
+      process.exit(0)
+    }
     if (scenario === 'folded') await press(section + ' .file-head .name')
     if (scenario === 'undrawn') assert.equal(await ev(`!!document.querySelector('${section} .monaco-editor')`), false)
     if (scenario === 'walk') {
@@ -2438,7 +2462,7 @@ if (process.argv[5] === 'gh') {
     assert.ok(point, 'sidebar row must be visible before the click')
     assert.ok(await ev(`!!document.elementFromPoint(${point.join(',')})?.closest('${row}')`))
     await click(...point)
-    const visible = (selector) => ev(`(() => {
+    function visible(selector) { return ev(`(() => {
       const el = document.querySelector('${selector}')
       if (!el) return false
       const clip = el.closest('.gh-apart-list, .host') ?? document.querySelector('.diff')
@@ -2446,7 +2470,7 @@ if (process.argv[5] === 'gh') {
       const box = clip.getBoundingClientRect()
       return top >= Math.max(0, box.top) && bottom <= Math.min(innerHeight, box.bottom)
         && el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
-    })()`)
+    })()`) }
     const settled = () => ev(`new Promise((resolve) => {
       let previous, still = performance.now()
       const deadline = still + 2000
@@ -2493,6 +2517,11 @@ if (process.argv[5] === 'gh') {
       const wanted = after.top + after.y - before.y
       assert.ok(wanted > after.max ? Math.abs(after.max - after.top) <= 2 : Math.abs(before.y - after.y) <= 2,
         'collapse preserves the title position or reaches the end if the diff became too short')
+      if (scenario === 'line') {
+        await click(...point)
+        assert.ok((await settled()).stable)
+        assert.ok(await visible(comment), 'the same sidebar row reopens the folded thread')
+      }
     }
     process.exit(0)
   }

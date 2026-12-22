@@ -1875,17 +1875,22 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   render()
   revealTarget({ kind: 'lines', path: file.path, side: side === 'LEFT' ? 'old' : 'new', line: place.line, endLine: place.line })
 }
-function revealDiffZone(path: string, target: () => HTMLElement | null, height?: (target: HTMLElement, top: number) => number) {
+function revealDiffZone(path: string, target: () => HTMLElement | null, height?: (target: HTMLElement, top: number) => number, shown?: () => void) {
   const jump = ++answerJump
   const source = review
   const deadline = performance.now() + 1000
+  const still = stillness(80, 1000)
   endRestore()
   const reveal = () => {
     if (jump !== answerJump || review !== source || walk) return
     const section = sections.get(path)
     const element = target()
-    if (section && element && scrollToZone(section, element, height ? (top) => height(element, top) : undefined)) return
-    if (performance.now() < deadline) requestAnimationFrame(reveal)
+    const now = performance.now()
+    if (section && element && scrollToZone(section, element, height ? (top) => height(element, top) : undefined)) {
+      const box = element.getBoundingClientRect()
+      if (still(`${box.top}:${box.height}:${diffEl.scrollHeight}`, now) || now >= deadline) return shown?.()
+    }
+    if (now < deadline) requestAnimationFrame(reveal)
   }
   requestAnimationFrame(reveal)
 }
@@ -1896,7 +1901,13 @@ function revealTarget(ref: AnchorRef) {
     const el = target()
     const card = el?.closest<HTMLElement>('.zone-inner > *')
     const path = card?.closest('.file')?.getAttribute('aria-label')
-    if (path) return revealDiffZone(path, () => target()?.closest<HTMLElement>('.zone-inner > *') ?? null)
+    if (path) return revealDiffZone(path, () => target()?.closest<HTMLElement>('.zone-inner > *') ?? null, undefined, () => {
+      const el = target()
+      const body = el?.closest('.card-body')
+      if (!el || !body) return
+      const box = body.getBoundingClientRect(), item = el.getBoundingClientRect()
+      body.scrollTop += item.top < box.top ? item.top - box.top : Math.max(0, item.bottom - box.bottom)
+    })
     return el?.scrollIntoView({ block: 'center', behavior })
   }
   if (ref.kind !== 'lines') return

@@ -103,7 +103,7 @@ if [ "$(uname)" = Darwin ]; then
     GH="$mode" HOME_WS=1 PREFIX="$mode-" node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
   done
   for layout in unified split; do
-    for scenario in line folded undrawn bottom walk unresolved outdated interrupt-wheel interrupt-thread; do
+    for scenario in line folded undrawn bottom walk unresolved outdated interrupt-wheel interrupt-thread composer; do
       GH=remote LOCAL="$scenario" node scripts/shots/real.mjs off thread-scroll "$layout" gh thread-scroll
     done
     for scenario in line unresolved outdated; do

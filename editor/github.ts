@@ -1829,7 +1829,7 @@ function reveal(id: string) {
     const head = header()
     const box = head?.getBoundingClientRect()
     const visible = head && box && head.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
-    if (picked === id && visible) {
+    if (picked === id && visible && openResolved.has(id)) {
       collapse = openResolved.delete(id)
       if (collapse && p.kind !== 'apart') host.keepZonePosition(() => document.getElementById(`ght-${id}`), box.top)
     }
