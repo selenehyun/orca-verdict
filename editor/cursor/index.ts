@@ -31,6 +31,8 @@ import { cursorCss } from './style'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
 export type CursorHost = AnchorHost & {
+  orderPoint?(): HTMLElement | undefined
+  orderModeChanged?(): void
   review(): Review | undefined
   saveExplanation(entry: SelectionExplanation, source: Review): void
   cycleExplanationMarks(): void
@@ -56,6 +58,7 @@ export type CursorHost = AnchorHost & {
   flash(text: string): void
 }
 export type CursorApi = {
+  orderGuideReady(): boolean
   signal(e: CursorEvent): void
   /** The header's cursor controls (the same element each time, so an open menu survives renders). */
   reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): void
@@ -656,6 +659,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (answer && answerRenderer === renderer && !card.hidden) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
+      const point = level !== 'off' && host.orderPoint?.()
+      if (point && !host.blocked()) return present(null, 'pointer', toRect(point.getBoundingClientRect()))
       if (host.blocked()) return hide()
       // The next cue is about to start: stay where we are rather than going home and straight back.
       if (shown?.cue && engine.waiting && at !== null && at - performance.now() <= RESPONSE_GAP_MS) return
@@ -1285,6 +1290,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       void orca.settings.set(LEVEL_KEY, next).catch((e: unknown) => console.warn('cursor level not saved', e))
     }
     renderControls()
+    host.orderModeChanged?.()
     draw()
   }
 
@@ -1503,6 +1509,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   addEventListener('pagehide', () => start?.dispose())
 
   return {
+    orderGuideReady: () => tutorial !== undefined && level !== 'off',
     signal(e) {
       if (e.kind === 'review-opened') {
         if (opened) return

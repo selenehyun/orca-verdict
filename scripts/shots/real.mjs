@@ -248,8 +248,62 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : ''}` })
 await sleep(4000)
+if (process.argv[5] === 'order') {
+  const assert = (await import('node:assert/strict')).default
+  const { writeFileSync } = await import('node:fs')
+  const mode = process.argv[6] ?? 'mixed'
+  const tag = [mode, process.env.THEME ?? 'dark', process.env.W ?? '1400'].join('-')
+  const shot = async (name) => writeFileSync(join(OUT, `order-${tag}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const press = async (selector) => {
+    const point = await ev(`(() => {
+      const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect()
+      return r && [r.x + r.width / 2, r.y + r.height / 2]
+    })()`)
+    assert.ok(point, selector)
+    await click(...point)
+    await sleep(200)
+  }
+  assert.equal(await ev("document.querySelector('.review-order').hidden"), mode === 'one')
+  if (mode !== 'one') {
+    assert.equal(await ev("document.querySelectorAll('.review-order-step').length"), 5)
+    assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), level === 'off')
+    if (level !== 'off') {
+      await shot('guide')
+      await press('[data-order-focus=guide-action]')
+      assert.equal(await ev("document.querySelector('.review-order-guide strong').textContent"), 'quote.ts')
+      await press('[data-order-focus=guide-action]')
+      assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), true)
+      assert.equal(await ev("document.querySelector('.review-order-map').inert"), true)
+      await cdp('Page.reload')
+      await sleep(1600)
+      assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), true)
+    }
+    await press('.review-order-step:nth-child(3)')
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote.tsx/)
+    assert.equal(await ev("document.querySelectorAll('.review-order-group > button[aria-expanded=true]').length"), mode === 'many' ? 2 : 1)
+    await shot('closed')
+    await key('Tab', 'Tab')
+    assert.ok(await ev("document.activeElement.matches('.review-order-step')"))
+    await press('[data-order-focus=toggle]')
+    assert.equal(await ev("document.querySelector('.review-order-map').inert"), false)
+    await key('Tab', 'Tab')
+    assert.equal(await ev("document.activeElement.matches('.review-order-box[aria-label]')"), true)
+    assert.ok(await ev("document.querySelectorAll('.review-order-arrows path').length") >= 1)
+    await shot('open')
+    if (mode === 'many') {
+      assert.match(await ev("document.querySelector('.review-order-column:nth-of-type(3)').textContent"), /외 3개/)
+      await press('.review-order-column:nth-of-type(3) .review-order-box:nth-child(2)')
+      assert.equal(await ev("document.querySelectorAll('.review-order-bundles > .review-order-group > button[aria-expanded=true]').length"), 2)
+    } else {
+      await press('.review-order-column:nth-of-type(4) .review-order-box')
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /quote.test.ts/)
+    }
+  }
+  console.log(`PASS review order ${tag} ${level}`)
+  process.exit(0)
+}
 if (process.argv[5] === 'explanation-toggle-copy') {
   const assert = (await import('node:assert/strict')).default
   const { writeFileSync } = await import('node:fs')

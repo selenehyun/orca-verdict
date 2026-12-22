@@ -14,12 +14,30 @@ let text = panel ? await rpc('host.read') : (q.get('persist') === 'marks' && ses
 // without hunks; =fail: that read fails the first time.
 // =norepo: no repo either, so nothing can read them.
 if (q.get('nohunks')) text = JSON.stringify({ ...JSON.parse(text), files: JSON.parse(text).files.map(({ hunks, ...f }) => f), ...(q.get('nohunks') === 'norepo' ? { repo: undefined } : {}) })
+if (q.has('order')) {
+  const source = JSON.parse(text)
+  const names = ['src/types/quote.ts', 'src/quote.ts', 'src/views/Quote.tsx', 'src/quote.test.ts', 'pnpm-lock.yaml']
+  const many = Array.from({ length: 43 }, (_, i) => `src/views/feature${i % 5}/Screen${i}.tsx`)
+  const paths = q.get('order') === 'one' ? names.slice(0, 1) : q.get('order') === 'many' ? [...names, ...many] : names
+  const imports = [null, './types/quote', '../quote', './quote']
+  text = JSON.stringify({
+    ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '', repo: undefined, github: undefined, findings: [],
+    files: paths.map((path, i) => ({
+      path, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
+        { type: 'ctx', oldNo: 1, newNo: 1, text: imports[i] ? `import { quote } from '${imports[i]}'` : '// Quote lookup' },
+        { type: 'del', oldNo: 2, text: 'export const quote = loadQuote()' },
+        { type: 'add', newNo: 2, text: 'export const quote = loadQuote({ retry: 1 })' }
+      ] }]
+    }))
+  })
+}
 let diffReads = 0
 let selectionTimedOut = false
 // ?persist=1: storage outlives a reload, as orca.storage outlives an editor tab Orca tore down (scene tabswitch).
 const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
 // ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
 if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경한 코드에서 잘못된 동작을 찾아요.' }, { name: 'simplify', description: '코드를 재사용하거나 단순화할 방법을 제안해요.' }] } }
+if (!q.has('order')) mem['verdict.reviewOrder.guide'] = true
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
 const disposable = { dispose() {} }
 const stored = []
