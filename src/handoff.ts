@@ -362,9 +362,10 @@ function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: (
     entry.until = Date.now() + 30_000
     orca.log(`agent picker: ${kind} read ${value.length} in ${Date.now() - start} ms`)
     return value
-  }, (error: Error & { code?: string; killed?: boolean }) => {
+  }, (error: Error & { code?: string | number; killed?: boolean }) => {
     entry.until = Date.now() + 3_000
-    const reason = error.killed ? 'timeout' : error.code?.match(/^[a-z0-9_]+$/i)?.[0] ?? 'invalid response'
+    const code = String(error.code ?? '')
+    const reason = error.killed ? 'timeout' : /^[a-z0-9_]{1,64}$/i.test(code) ? code : 'invalid response'
     orca.log(`agent picker: ${kind} failed in ${Date.now() - start} ms (${reason})`)
     return undefined
   }) }
