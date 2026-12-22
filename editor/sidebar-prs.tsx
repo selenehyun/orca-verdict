@@ -179,29 +179,29 @@ function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount:
 
   return <Row gap="xs" align="start">
     {glyph(`${state}-${theme}`, state === 'draft' && !message ? '' : t(`prs.${state}`), 16)}
-    <Box minWidth={0} grow>
+    <Box grow>
       <Stack gap="xs">
         <Text weight="semibold">{pr.title}</Text>
         {(!!labels?.length || !!moreLabels) && <Row gap="xs" wrap>
-          {labels?.map(({ name, color }, i) => <Box key={i} direction="row" align="center" gap="xs" paddingX="xs"
-            maxWidth="100%" minWidth={0} radius="full" border>
+          {labels?.map(({ name, color }, i) => <Box key={i} direction="row" gap="xs" paddingX="xs"
+            maxWidth="100%" radius="full" border>
             {glyph(labelDot(color), '', 8)}
             <Text size="xs" truncate>{name}</Text>
           </Box>)}
           {!!moreLabels && <Text size="xs" muted>{`+${moreLabels.toLocaleString(env.locale)}`}</Text>}
         </Row>}
-        <Text size="xs" muted>{`#${pr.number}`}{opened && ' · '}{before}
-          {pr.created !== undefined && <RelativeTime at={pr.created} />}{after}
-        </Text>
+        <Row gap="xs" wrap>
+          <Text size="xs" muted>{`#${pr.number}`}{opened && ' · '}{before?.trimEnd()}</Text>
+          {pr.created !== undefined && <Text size="xs" muted truncate><RelativeTime at={pr.created} muted />{after}</Text>}
+        </Row>
         {(message || status || pr.updated !== undefined || pr.checks || pr.comments) && <Row gap="xs" justify="between" align="end">
-          <Box grow minWidth={0}>
-            {message ? <Text size="xs" tone={failed ? 'warning' : 'neutral'} muted={!failed} truncate>{message}</Text> :
-              (status || pr.updated !== undefined) && <Text size="xs" muted>
-                {status}{status && pr.updated !== undefined && ' · '}
-                {pr.updated !== undefined && <>{updateBefore}<RelativeTime at={pr.updated} />{updateAfter}</>}
-              </Text>}
+          <Box direction="row" gap="xs" wrap grow>
+            {message ? <Text size="xs" tone={failed ? 'warning' : 'neutral'} muted={!failed} truncate>{message}</Text> : <>
+              {status && <Text size="xs" muted truncate>{status}</Text>}
+              {pr.updated !== undefined && <Text size="xs" muted truncate>{updateBefore}<RelativeTime at={pr.updated} muted />{updateAfter}</Text>}
+            </>}
           </Box>
-          {(pr.checks || pr.comments) && <Box direction="row" gap="xs" align="center" shrink={false}>
+          {(pr.checks || pr.comments) && <Box direction="row" gap="xs" shrink={false}>
             {pr.checks && glyph(`${pr.checks}-${theme}`, t(`prs.${pr.checks}`), 12)}
             {!!pr.comments && glyph(`comments-${theme}`, t('prs.comments'), 12)}
             {!!pr.comments && <Text size="xs" muted>{pr.comments.toLocaleString(env.locale)}</Text>}

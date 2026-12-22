@@ -224,7 +224,7 @@ test('fits 80 fully populated worker rows within the answer and render limits', 
     const count = (tree: TreeSnapshot | string | null): number =>
       tree === null ? 0 : 1 + (typeof tree === 'string' ? 0 : (tree.children ?? []).reduce((n, child) => n + count(child), 0))
 
-    for (const mode of ['even', 'even-over', 'skewed', 'skewed-over', 'full'] as const) {
+    for (const [mode, locale] of [['even', 'en'], ['even-over', 'en'], ['skewed', 'en'], ['skewed-over', 'en'], ['full', 'fr'], ['full', 'pt'], ['full', 'es'], ['full', 'ko'], ['full', 'ja'], ['full', 'zh']] as const) {
       const projects = all.projects.map((project, i) => ({
         ...project,
         rows: [
@@ -238,7 +238,7 @@ test('fits 80 fully populated worker rows within the answer and render limits', 
           ...(i === 0 ? project.rows.map(row => ({ ...row, number: row.number + 2 })) : [])
         ]
       }))
-      const view = await mount(sidebar, { locale: 'en', theme: 'dark', host: mockHost({ requests: {
+      const view = await mount(sidebar, { locale, theme: 'dark', host: mockHost({ requests: {
         'prs.account': { ok: true, value: 'dev' },
         'prs.read': { ok: true, value: { ...result.value, list: { review: { ...all, projects } } } }
       } }) })
@@ -256,9 +256,29 @@ test('fits 80 fully populated worker rows within the answer and render limits', 
         }
         assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
         const tree = view.tree()
+        const elements = (node: TreeSnapshot | string | null): TreeSnapshot[] =>
+          !node || typeof node === 'string' ? [] : [node, ...(node.children ?? []).flatMap(elements)]
+        const row = elements(tree).find(node => node.type === 'ListItem')!
+        const timeParents = elements(row).filter(node => node.children?.some(child => typeof child !== 'string' && child.type === 'RelativeTime'))
+        assert.equal(timeParents.length, 2)
+        for (const parent of timeParents) {
+          assert.equal(parent.type, 'Text')
+          assert.equal(parent.props?.truncate, true)
+          assert.ok(parent.children?.some(child => typeof child !== 'string' && child.type === 'RelativeTime' && child.props?.muted === true))
+        }
+        const wrapping = elements(row).filter(node => node.props?.wrap && node.children?.some(child => child === timeParents[0] || child === timeParents[1]))
+        assert.equal(wrapping.length, 2)
+        for (const layout of wrapping) {
+          const [words, time] = layout.children as TreeSnapshot[]
+          assert.equal(words?.type, 'Text')
+          assert.equal(time?.type, 'Text')
+          if (layout.type === 'Box') assert.equal(words?.props?.truncate, true)
+          assert.ok(!time.children?.some(child => typeof child === 'string' && child.startsWith(' ·')))
+        }
+        assert.ok(elements(row).filter(node => node.type === 'RelativeTime').every(node => node.props?.muted === true))
         const nodes = count(tree)
         const renderBytes = jsonSize(tree).bytes
-        console.log(`PR page at ${mode}: ${renderBytes} render snapshot bytes, ${nodes} nodes incl. text`)
+        console.log(`PR page at ${mode} (${locale}): ${renderBytes} render snapshot bytes, ${nodes} nodes incl. text`)
         assert.ok(nodes <= 5_000 && renderBytes <= 512 * 1024)
         if (mode === 'even-over') {
           await view.toggle(view.findAll({ type: 'Collapsible' })[1]!)
@@ -319,7 +339,7 @@ test('renders GitHub metadata and omits absent fields in the sidebar', async () 
     assert.match(rows[0]!.text, /Seed PR 1/)
     assert.match(rows[0]!.text, /bug urgent infra docs fixtures overflow 🧪+/)
     for (const [i, status] of ['Draft', 'Review required', 'Changes requested', 'Approved'].entries()) {
-      assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*opened.*by dev.*${status} · New commits · updated.*12`))
+      assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*opened.*by dev.*${status} · New commits updated.*12`))
     }
     assert.match(rows[1]!.text, /label-9 label-10 \+2/)
     assert.equal(view.findAll({ type: 'Text', text: /^label-\d+$/ }).length, 10)
