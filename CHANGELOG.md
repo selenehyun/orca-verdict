@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- Refreshing a pull request after new commits now loads the new diff. The 0.6.0 release notes announced this, but the refresh could still fail.
+
 ## 0.6.0
 
 - On first use, the Get Started tab helps you open a GitHub pull request or ask an agent to review your changes.
