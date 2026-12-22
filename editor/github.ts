@@ -36,7 +36,7 @@ export type HubHost = {
   picked(): void
   /** Opens a file's section (once threads load, files with threads open). */
   openFiles(paths: string[], unfold?: boolean): void
-  revealZone(path: string, target: () => HTMLElement | null, height?: (target: HTMLElement, top: number) => number): void
+  revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
   ask(id: string, quote: Quote, text: string): boolean
@@ -1545,7 +1545,8 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   focusKey = key
   host.openFiles([path])
   host.render()
-  host.revealZone(path, () => document.querySelector<HTMLElement>('.gh-compose'))
+  // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
+  setTimeout(() => document.querySelector('.gh-compose')?.scrollIntoView({ block: 'nearest' }), 150)
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {
@@ -1844,7 +1845,7 @@ function reveal(id: string) {
   if (collapse) return
   if (p.kind === 'apart') requestAnimationFrame(() => header()?.scrollIntoView({ block: 'center' }))
   else host.revealZone(x.path, () => document.getElementById(`ght-${id}`), (thread, top) =>
-    (thread.querySelector('.gh-c p') ?? header() ?? thread).getBoundingClientRect().bottom - top)
+    (thread.querySelector('.gh-c') ?? header() ?? thread).getBoundingClientRect().bottom - top)
 }
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')

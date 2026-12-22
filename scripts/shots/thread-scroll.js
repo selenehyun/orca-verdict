@@ -14,6 +14,12 @@ files[24].hunks.push({
     ...Array.from({ length: 3 }, (_, i) => ({ type: 'ctx', oldNo: 157 + i, newNo: 183 + i, text: `// After ${i}` }))
   ]
 })
+if (mode === 'left-zone') {
+  const hunk = files[24].hunks[1]
+  hunk.header = '@@ -154,12 +154,32 @@'
+  hunk.lines.splice(3, 0, ...Array.from({ length: 6 }, (_, i) => ({ type: 'del', oldNo: 157 + i, text: `// Removed ${i}` })))
+  for (const line of hunk.lines.slice(-3)) line.oldNo += 6
+}
 const github = { owner: 'fixture', repo: 'widgets', number: 42, url: 'https://github.com/fixture/widgets/pull/42', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
 const findings = ['undrawn', 'walk'].includes(mode) ? [{
   id: 'seed', file: path(0), line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [],
@@ -45,6 +51,15 @@ if (mode === 'interrupt-thread') {
 }
 if (mode === 'stacked') {
   recording.threads[0].line = 185
+}
+if (mode === 'left-zone') {
+  const thread = recording.threads[0]
+  recording.threads.push({
+    ...thread, id: 'right-thread', isResolved: false,
+    comments: [{ ...thread.comments[0], id: 'right-comment', body: 'Long feedback.\n\n'.repeat(50) }]
+  })
+  Object.assign(thread, { diffSide: 'LEFT', startDiffSide: 'LEFT', startLine: 157, line: 162 })
+  thread.comments[0].body = '- Can the widget label be shorter?'
 }
 if (mode === 'apart-fold') {
   const thread = recording.threads[0]

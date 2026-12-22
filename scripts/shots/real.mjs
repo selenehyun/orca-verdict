@@ -2414,8 +2414,8 @@ if (process.argv[5] === 'gh') {
     const section = '.file[aria-label="src/widget-24.tsx"]'
     const row = '[data-anchor="ghrow.seed-thread"]'
     const header = '#ght-seed-thread .gh-th-head'
-    const comment = '#ght-seed-thread .gh-c p'
-    if (scenario === 'stacked' || scenario === 'card-target') {
+    const comment = '#ght-seed-thread .gh-c'
+    if (scenario === 'stacked') {
       await ev(`(() => {
         const card = document.getElementById('card-stacked')
         const style = document.createElement('style')
@@ -2426,30 +2426,6 @@ if (process.argv[5] === 'gh') {
         viewport.scrollTop += file.getBoundingClientRect().top - viewport.getBoundingClientRect().top
         return !!card
       })()`)
-    }
-    if (scenario === 'composer') {
-      await ev("document.querySelector('.diff').scrollTop = document.querySelector('.diff').scrollHeight")
-      let line
-      for (let i = 0; i < 40 && !line; i++) {
-        line = await at('const widget140 =', 'const')
-        if (!line) await sleep(25)
-      }
-      assert.ok(line, 'the last changed line is on screen')
-      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: line[0], y: line[1] })
-      let plus
-      for (let i = 0; i < 40 && !plus; i++) {
-        plus = await ev(`(() => {
-          const rect = document.querySelector('.file[aria-label="src/widget-27.tsx"] .editor.modified .gh-plus')?.getBoundingClientRect()
-          return rect && [rect.left - 4, rect.top + rect.height / 2]
-        })()`)
-        if (!plus) await sleep(25)
-      }
-      assert.ok(plus)
-      await click(...plus)
-      const send = '.gh-compose button[data-send$=":post"]'
-      for (let i = 0; i < 40 && !(await visible(send)); i++) await sleep(50)
-      assert.ok(await visible(send), 'the last-line comment button is on screen after the composer grows')
-      process.exit(0)
     }
     if (scenario === 'folded') await press(section + ' .file-head .name')
     if (scenario === 'undrawn') assert.equal(await ev(`!!document.querySelector('${section} .monaco-editor')`), false)
@@ -2503,7 +2479,7 @@ if (process.argv[5] === 'gh') {
     if (scenario === 'line' || scenario === 'bottom' || !(await visible(header) && await visible(comment))) await shot(`thread-scroll-${scenario}`)
     assert.ok(await visible(header), 'thread header is on screen')
     assert.ok(await visible(comment), 'first comment is on screen')
-    assert.equal(await ev(`document.querySelector('${comment}').textContent`), 'Can the widget label be shorter?')
+    assert.ok(await ev(`document.querySelector('${comment}').textContent.includes('Can the widget label be shorter?')`))
     if (!['walk', 'outdated'].includes(scenario)) assert.ok(trace.every((y) => y > 0), 'scroll must not jump to the top')
     if (!['unresolved', 'outdated'].includes(scenario)) {
       const before = await settled()

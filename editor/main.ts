@@ -1881,7 +1881,7 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   render()
   revealTarget({ kind: 'lines', path: file.path, side: side === 'LEFT' ? 'old' : 'new', line: place.line, endLine: place.line })
 }
-function revealDiffZone(path: string, target: () => HTMLElement | null, height?: (target: HTMLElement, top: number) => number) {
+function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number) {
   const jump = ++answerJump
   const source = review
   const deadline = performance.now() + 1000
@@ -1892,7 +1892,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height?:
     const section = sections.get(path)
     const element = target()
     const now = performance.now()
-    if (section && element && scrollToZone(section, element, height ? (top) => height(element, top) : undefined)) {
+    if (section && element && scrollToZone(section, element, (top) => height(element, top))) {
       const box = element.getBoundingClientRect()
       if (still(`${box.top}:${box.height}:${diffEl.scrollHeight}`, now) || now >= deadline) return
     }
