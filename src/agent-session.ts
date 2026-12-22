@@ -8,7 +8,7 @@ import { MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
-import { agentWaiter, asksPerson, deliver, inWorkspace, launch, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
+import { agentModels, agentPicker, agentWaiter, asksPerson, deliver, inWorkspace, launch, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun, typable } from './skills'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
@@ -149,6 +149,25 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     throw new Error(shown ? coded('agent.blockedAsk', { agent }) : coded('agent.gaveUp', { what: coded('agent.blocked', { agent }), how: coded('agent.blockedHow') }))
   }
 
+  orca.panels.handle('agent.picker', async ({ github, choice }, { panel }) => {
+    const ws = await place(panel.id, github)
+    const current = await agentPicker(orca, ws.id)
+    if (!choice) return current
+    if (!current.agents?.some((a) => a.id === choice.id)) throw new Error(coded('agent.choiceUnavailable', { agent: choice.id }))
+    if (choice.model) {
+      const model = (await agentModels(orca, ws.id, choice.id))?.find((m) => m.id === choice.model)
+      if (!model || (choice.effort && !model.efforts.some((e) => e.value === choice.effort))) throw new Error(coded('agent.modelUnavailable', { agent: choice.id, model: choice.model }))
+    }
+    await orca.settings.set('fixAgent', choice.model ? JSON.stringify({ id: choice.id, model: choice.model, effort: choice.effort }) : choice.id)
+    return { ...current, choice }
+  })
+
+  orca.panels.handle('agent.models', async ({ github, agent }, { panel }) => {
+    const ws = await place(panel.id, github)
+    const { agents } = await agentPicker(orca, ws.id)
+    return { models: agents?.some((a) => a.id === agent) ? await agentModels(orca, ws.id, agent) : undefined }
+  })
+
   orca.panels.handle('agent.attach', async ({ github, start, pr }, { panel }) => {
     const ws = await place(panel.id, github)
     const live = await liveAgent(orca, ws)
@@ -156,9 +175,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       if (live && start) await orca.host.call('terminal.focus', { terminalId: live.terminalId })
       return { workspace: { id: ws.id, name: ws.name }, ...(live ? { agent: live } : {}) }
     }
-    const runner = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), 'explain').agent
-    const { terminalId } = await launch(orca, ws.id, runner, SESSION_PROMPT(pr ?? ws.name))
-    return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: runner, state: 'working' }, launched: true }
+    const { terminalId, agent } = await launch(orca, ws.id, SESSION_PROMPT(pr ?? ws.name))
+    return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent, state: 'working' }, launched: true }
   })
 
   async function watchQuestion({ ws, file, read }: Awaited<ReturnType<typeof locate>>, terminalId: string, findingId: string, requestId: string, panel: string) {
@@ -249,10 +267,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
           fitQuestion(prompt, 1024)
         ].join('\n\n'), 4096)
         : fitQuestion(args ? `Record your answer with the ${MCP_NAME} MCP tool review_answer using ${JSON.stringify(args)} plus text.\n\n${prompt}` : prompt, 4096)
-      const runner = target ? undefined : await orca.settings.get('agentRunner').catch(() => undefined)
       orca.log(`${tag}: delivering in ${ws.id}${target ? ` to ${target}` : ''}${at ? ` for ${at.file}#${findingId}` : ''}`)
       if (!target) await focused()
-      const sent = await deliver(orca, ws, text, { anyLive: true, ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), fixAgent: resolveAgent(runner, 'explain').agent, focused, idleWaitMs: 0 })
+      const sent = await deliver(orca, ws, text, { anyLive: true, ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), focused, idleWaitMs: 0 })
       orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
       if (at && findingId && request)
         void watchQuestion(at, sent.terminalId, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))

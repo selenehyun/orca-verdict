@@ -19,7 +19,7 @@ const SHOTS = join(root, '.shots')
 const OUT = resolve(root, process.env.SHOTS_DIR || SHOTS) // relative: the checkout's, as build.sh reads it
 mkdirSync(OUT, { recursive: true })
 process.chdir(here)
-const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json' }
+const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' }
 // REAL_DIRECTOR=1: director.open / director.plan go to the real director (src/director.ts, bundled for node) and
 // the `claude` CLI on PATH, as the worker runs them (stub.js forwards them here with ?real=1). Costs model calls.
 const real = process.env.REAL_DIRECTOR ? await realDirector() : null
@@ -452,6 +452,120 @@ if (process.argv[5] === 'order') {
     }
   }
   console.log(`PASS review order ${tag} ${level}`)
+  process.exit(0)
+}
+if (process.argv[5] === 'agent-picker') {
+  const assert = (await import('node:assert/strict')).default
+  const pressKey = async (key, virtual) => {
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: virtual })
+  }
+  const name = `${process.env.LOC ?? 'ko'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}`
+  const capture = async (stage) => {
+    const { data } = await cdp('Page.captureScreenshot', { clip: { x: 0, y: 0, width: Number(process.env.W ?? 1400), height: 520, scale: 1 } })
+    writeFileSync(join(OUT, `agent-picker-${stage}-${name}.png`), Buffer.from(data, 'base64'))
+  }
+  await sleep(600)
+  if (process.env.BEFORE) {
+    assert.equal(await ev("!!document.querySelector('.agent-chip')"), true)
+    await capture('before')
+    process.exit(0)
+  }
+  await ev(`window.__handlers['agent.picker'] = async ({ choice }) => {
+    if (choice) window.__choice = choice
+    return { choice: window.__choice ?? { id: 'claude' }, agents: [
+      { id: 'claude', name: 'Claude', default: true },
+      { id: 'codex', name: 'Codex', default: false },
+      { id: 'claude-agent-teams', name: 'Claude Agent Teams', default: false },
+      { id: 'antigravity', name: 'Antigravity', default: false },
+      { id: 'grok', name: 'Grok', default: false, tools: 'settings' },
+      ...(window.__unknownAgent ? [{ id: 'unknown-agent', name: 'Unknown agent', default: false }] : [])
+    ] }
+  }
+  window.__handlers['agent.models'] = async ({ agent }) => {
+    if (agent === 'codex') await new Promise((resolve) => { window.__releaseCodexModels = resolve })
+    await new Promise((r) => setTimeout(r, 300))
+    return { models: agent === 'claude' ? [
+      { id: 'opus', label: 'Opus 5.6', efforts: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] },
+      ...['Opus 5.5', 'Fable 5.2', 'Sonnet 5.6', 'Sonnet 5.5', 'Haiku 5.2', 'Sonnet 4.6', 'Haiku 4.5'].map((label) => ({ id: label, label, efforts: [] }))
+    ] : undefined }
+  }
+  window.__handlers['agent.attach'] = async ({ start }) => {
+    if (start) window.__launches = (window.__launches ?? 0) + 1
+    return { workspace: { id: 'ws1', name: 'sample' } }
+  }`)
+  await ev("document.querySelector('.agent-picker-toggle')?.focus()")
+  await pressKey('Enter', 13)
+  await sleep(700)
+  assert.equal(await ev("document.activeElement.matches('.agent-picker input')"), true, logs.join("\n"))
+  assert.equal(await ev(`!!document.querySelector('[data-pick="model:claude:opus"]')`), true)
+  const iconFiles = () => ev(`[...document.querySelectorAll('.agent-picker-rail .agent-picker-mark')].map((mark) => {
+    const url = mark instanceof HTMLImageElement ? mark.currentSrc : mark.style.maskImage
+    return url.match(/[-a-z]+\\.(?:svg|png)/)?.[0] ?? mark.textContent
+  })`)
+  assert.deepEqual(await iconFiles(), ['claude.svg', 'codex.svg', 'claude.svg', 'antigravity.png', 'grok.svg'])
+  assert.equal(await ev("document.querySelector('.agent-chip img').currentSrc.endsWith('/claude.svg')"), true)
+  assert.equal(await ev("[...document.querySelectorAll('.agent-picker img')].every((img) => img.complete && img.naturalWidth > 0)"), true)
+  assert.equal(await ev("document.querySelectorAll('.agent-picker-row').length"), 9)
+  assert.equal(await ev("document.querySelector('.agent-picker-rows').scrollHeight > document.querySelector('.agent-picker-rows').clientHeight"), true)
+  await pressKey('ArrowDown', 40)
+  await pressKey('ArrowDown', 40)
+  await pressKey('Enter', 13)
+  await sleep(150)
+  assert.equal(await ev("window.__choice?.model"), 'opus')
+  await ev("document.querySelector('.agent-picker-effort input[type=range]').focus()")
+  const rangeKey = (type, repeat = false) => cdp('Input.dispatchKeyEvent', {
+    type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, autoRepeat: repeat
+  })
+  await rangeKey('keyDown')
+  await rangeKey('keyDown', true)
+  assert.equal(await ev("window.__choice.effort"), undefined)
+  assert.equal(await ev("document.querySelector('.agent-picker-effort input').getAttribute('aria-valuetext')"), 'Medium')
+  await rangeKey('keyUp')
+  await sleep(150)
+  assert.equal(await ev("window.__choice.effort"), 'medium')
+  assert.equal(await ev("document.querySelector('.agent-picker-effort span').textContent"), 'Medium')
+  await ev(`document.querySelector('[data-pick="agent:codex"]').click()
+    document.querySelector('[data-pick="agent:claude"]').click()`)
+  const end = await ev(`(() => {
+    window.__dragSlider = document.querySelector('.agent-picker-effort input')
+    const rect = window.__dragSlider.getBoundingClientRect()
+    return [rect.right - 2, (rect.top + rect.bottom) / 2]
+  })()`)
+  await mouse('mousePressed', ...end)
+  await ev('window.__releaseCodexModels()')
+  await sleep(420)
+  assert.equal(await ev('window.__dragSlider === document.activeElement && window.__dragSlider.isConnected'), true)
+  assert.equal(await ev("window.__choice.effort"), 'medium')
+  await mouse('mouseReleased', ...end, 1, 0)
+  await sleep(150)
+  assert.equal(await ev("window.__choice.effort"), 'high')
+  await ev(`document.querySelector('[data-pick="model:claude:opus"]').click()`)
+  await sleep(150)
+  assert.equal(await ev("window.__choice.effort"), 'high', 'Reselecting a model preserves its effort')
+
+  await ev("document.querySelector('.agent-picker-rows').scrollTop = 0; document.querySelector('.agent-picker input[type=search]').focus()")
+  await capture('open')
+  await pressKey('Escape', 27)
+  await sleep(100)
+  assert.equal(await ev("document.activeElement.matches('.agent-picker-toggle')"), true)
+  assert.equal(await ev("document.querySelector('.agent-chip').textContent.includes('Opus 5.6')"), true)
+  await capture('closed')
+  await pressKey('Enter', 13)
+  await sleep(120)
+  await cdp('Input.insertText', { text: 'Grok' })
+  assert.equal(await ev("document.querySelectorAll('.agent-picker-row').length"), 1)
+  await pressKey('Enter', 13)
+  await sleep(150)
+  assert.equal(await ev("window.__choice?.id"), 'grok')
+  assert.equal(await ev("document.querySelector('.agent-chip .monochrome').style.maskImage.includes('/grok.svg')"), true)
+  await ev('window.__unknownAgent = true')
+  await pressKey('Enter', 13)
+  await sleep(150)
+  assert.deepEqual(await iconFiles(), ['claude.svg', 'codex.svg', 'claude.svg', 'antigravity.png', 'grok.svg', '?'])
+  assert.equal(await ev(`document.querySelector('[aria-label="Unknown agent"] .neutral')?.textContent`), '?')
+
+  assert.equal(await ev("window.__launches ?? 0"), 0)
+  console.log(`PASS agent-picker (${name})`)
   process.exit(0)
 }
 if (process.argv[5] === 'explanation-toggle-copy') {
@@ -2122,7 +2236,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     }
   })()`)
   await press('[data-anchor="header.agent"]')
-  await until(`document.querySelector('[data-anchor="header.agent"]').textContent.includes('claude')`, 'fake agent did not attach')
+  await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot.done') && document.querySelector('[data-anchor="header.agent"]').textContent.toLowerCase().includes('claude')`, 'fake agent did not attach')
   await press('[data-anchor="row.sleep-already-aborted"]')
   await ev('document.activeElement.blur()')
   await key('e', 'KeyE')
@@ -3831,10 +3945,19 @@ if (process.argv[5] === 'gh') {
   }
   if (scene === 'moved') await shot('head-moved')
   if (scene === 'agent') {
-    await press('header button', '에이전트 열기'); await sleep(600)
+    const assert = (await import('node:assert/strict')).default
+    await press('header button.agent-chip'); await sleep(600)
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
-    await press('button', '질문'); await type('이 스레드가 가리키는 TEN 분기는 최신 커밋에서 어디로 옮겨졌나요?')
+    const question = '이 스레드가 가리키는 TEN 분기는 최신 커밋에서 어디로 옮겨졌나요?'
+    await press('button', '질문'); await type(question)
     await shot('agent-ask')
+    await ev(`window.__workingAsk = window.__handlers['agent.ask']; window.__handlers['agent.ask'] = async () => {
+      throw new Error('\u2063i18n:agent.choiceUnavailable{"agent":"Grok"}')
+    }`)
+    await press('.gh-ask button.primary'); await sleep(500)
+    assert.equal(await ev("document.querySelector('.gh-ask textarea')?.value"), question)
+    assert.equal(await ev("document.querySelector('.agent-picker-error')?.textContent.includes('Grok')"), true)
+    await ev("window.__handlers['agent.ask'] = window.__workingAsk")
     await press('.gh-ask button.primary'); await sleep(800); await shot('agent-sent')
   }
   // 고치게 하기 while the agent that wrote the review waits for input: the wait says so and offers its terminal.

@@ -50,6 +50,8 @@ Drag a finding card's bottom edge to set its height for that review. Double-clic
 
 Save with `⌘S` while you review and the agent can answer your comments, in the card, before you finish. If you are elsewhere in Orca when it answers, attaches a fix or finishes a new review round, you get a desktop notification, as you do when a skill run waits for you to open its workspace.
 
+Use the arrow beside **Open agent** to choose which Orca agent starts for a question, fix hand-off, or review job. Choose a model and effort when Orca offers them. The chip focuses an agent that is already running in the workspace.
+
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed.
 
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
@@ -91,7 +93,7 @@ The keys for reviewing are in the [key table](docs/reference.md#using-it).
 
 ## MCP tools
 
-Agents that Orca launches get the `verdict` MCP server. Its instructions are short; the agent fetches the full guide with `review_guide` when it starts working with Verdict. The tools:
+The agent picker shows when an agent needs the `verdict` MCP server enabled or answers in its terminal. Its instructions are short; the agent fetches the full guide with `review_guide` when it starts working with Verdict. The tools:
 
 <!-- generated:tools (scripts/docs.mjs; do not edit) -->
 
@@ -121,7 +123,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Check on the spot: effort | `medium` | `low`, `medium`, `high` |
 | claude CLI path | empty | text |
 | codex CLI path | empty | text |
-| Hand to agent: new agent | `claude` | text |
+| Agent to open | empty | text |
 | Open the PR's review in a new workspace | on | on, off |
 | Agent cursor: record director traces | off | on, off |
 
@@ -149,4 +151,4 @@ The single steps are in the [reference](docs/reference.md#develop), and the rule
 
 ## License
 
-[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE) and [Mermaid](vendor/mermaid/LICENSE) carry their own MIT licenses.
+[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices.

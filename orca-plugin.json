@@ -155,10 +155,10 @@
       },
       {
         "key": "fixAgent",
-        "title": "Hand to agent: new agent",
-        "description": "The agent started when neither the session that wrote the review nor an earlier one in its workspace can take the fix (claude, codex, ...).",
+        "title": "Agent to open",
+        "description": "Orca agent ID for new Verdict sessions. Leave empty to use Orca’s default, or choose an agent and model in the review header.",
         "type": "string",
-        "default": "claude"
+        "default": ""
       },
       {
         "key": "autoOpenPr",

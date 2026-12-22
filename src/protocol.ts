@@ -30,6 +30,11 @@ export type PrWhere = { owner: string; repo: string; headRef?: string; number?: 
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
 export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
 
+export type AgentChoice = { id: string; model?: string; effort?: string }
+export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
+export type AgentPicker = { choice: AgentChoice; agents?: InstalledAgent[] }
+export type AgentModel = { id: string; label: string; efforts: { value: string; label: string }[] }
+
 export type SelectionTrace = {
   commits: { sha: string; author: string; date: string; subject: string; pull?: { number: number; title: string; url: string } }[]
   decisions: { title: string; state: 'accepted' | 'dismissed'; line: number; date: string; reason?: import('./format').DismissReason; text?: string }[]
@@ -135,6 +140,8 @@ declare module 'orca' {
       input: { github?: PrWhere; start: boolean; pr?: string }
       output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
     }
+    'agent.picker': { input: { github?: PrWhere; choice?: AgentChoice }; output: AgentPicker }
+    'agent.models': { input: { github?: PrWhere; agent: string }; output: { models?: AgentModel[] } }
     /** Finding questions go to the attached terminal and use review_answer; other questions can resume or launch. */
     'agent.ask': {
       input: { github?: PrWhere; prompt: string; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded

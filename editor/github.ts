@@ -3,6 +3,7 @@
 // threads in the file header, the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
+import type { AgentChoice, AgentModel, AgentPicker, InstalledAgent } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
 import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
@@ -2074,7 +2075,244 @@ const sessionWhere = () => {
   const pr = loadHere()?.pr
   return review?.github ? { github: { owner: review.github.owner, repo: review.github.repo, number: review.github.number, ...(pr?.headRef ? { headRef: pr.headRef } : {}) } } : {}
 }
+let picker: AgentPicker | undefined
+let pickerKey = ''
+let pickerRevision = 0
+let pickerPanel: HTMLElement | undefined
+const shownChoice = () => picker?.choice ?? { id: 'claude' }
+const displayAgent = (id: string) => picker?.agents?.find((a) => a.id === id)?.name ?? (id === 'claude' ? 'Claude' : id)
+// Keep this map with the bundled Orca AgentIcon assets and aliases (vendor/orca-agent-icons/README.md).
+const agentIconAliases = new Map([['claude-agent-teams', 'claude'], ['dsb', 'dsh'], ['opencode2', 'opencode'], ['qoder-cn', 'qoder']])
+const agentPngIcons = new Set([
+  'amp', 'ante', 'antigravity', 'aug', 'autohand', 'cline', 'codebuddy', 'codebuff', 'command-code', 'continue',
+  'crush', 'cursor', 'devin', 'dsh', 'freebuff', 'gemini', 'goose', 'hermes', 'jcode', 'kimi', 'kiro', 'mimo-code',
+  'minimax-code', 'mistral-vibe', 'muse', 'openclaude', 'openclaw', 'prime-agent', 'qoder', 'qwen-code', 'reasonix', 'rovo', 'trae', 'zcode'
+])
+const agentColorIcons = new Set(['claude', 'droid', 'kilo', 'omp'])
+const agentThemeIcons = new Set(['aider', 'codex', 'copilot', 'grok', 'opencode', 'pi'])
+function agentIcon(agent: string) {
+  const id = agentIconAliases.get(agent) ?? agent
+  const png = agentPngIcons.has(id)
+  const theme = agentThemeIcons.has(id)
+  const attrs = { class: 'agent-picker-mark', 'aria-hidden': 'true' }
+  if (!png && !theme && !agentColorIcons.has(id)) return h('span', { ...attrs, class: `${attrs.class} neutral` }, '?')
+  const url = new URL(`../vendor/orca-agent-icons/${id}.${png ? 'png' : 'svg'}`, import.meta.url)
+  return theme
+    ? h('span', { ...attrs, class: `${attrs.class} monochrome`, style: `mask-image: url("${url.href}")` })
+    : h('img', { ...attrs, src: url.href, alt: '', width: '16', height: '16' })
+}
+const pickerButton = () => document.querySelector<HTMLButtonElement>('.agent-picker-toggle')
+const modelRows = new Map<string, AgentModel[] | undefined>()
+const modelKey = (agent: string) => JSON.stringify([pickerKey, agent])
+const choiceError = (s?: string) => {
+  const key = codeOf(s)
+  return key === 'agent.choiceUnavailable' || key === 'agent.modelUnavailable' || key === 'agent.launchUnconfirmed'
+}
+
+async function readPicker(key: string) {
+  const revision = ++pickerRevision
+  const out = await tab('agent.picker', sessionWhere()).catch(() => undefined)
+  if (key !== pickerKey || revision !== pickerRevision || !out) return
+  picker = out
+  host.render()
+}
+
+orca.settings.onDidChange(({ key }) => {
+  if (key === 'fixAgent' && pickerKey) void readPicker(pickerKey)
+})
+
+function pickAgent(button: HTMLButtonElement) {
+  if (pickerPanel) return pickerPanel.hidePopover()
+  const context = pickerKey
+  const where = sessionWhere()
+  let preview = shownChoice().id
+  let saving = false
+  let problem = ''
+  const waiting = new Set<string>()
+  const search = h('input', { type: 'search', placeholder: t('agent.searchChoice'), 'aria-label': t('agent.searchChoice') }) as HTMLInputElement
+  const content = h('div', { class: 'agent-picker-content' })
+  const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), popover: 'auto' }, search, content)
+  const position = () => {
+    const bounds = (pickerButton() ?? button).getBoundingClientRect()
+    panel.style.left = `${Math.max(8, Math.min(bounds.right - 360, innerWidth - 368))}px`
+    panel.style.top = `${bounds.bottom + 6}px`
+    panel.style.maxHeight = `calc(100vh - ${bounds.bottom + 14}px)`
+  }
+  pickerPanel = panel
+  panel.addEventListener('toggle', () => {
+    if (panel.matches(':popover-open')) return
+    panel.remove()
+    removeEventListener('resize', position)
+    if (pickerPanel === panel) pickerPanel = undefined
+    const trigger = pickerButton()
+    trigger?.setAttribute('aria-expanded', 'false')
+    if (context === pickerKey && (!document.activeElement || document.activeElement === document.body)) trigger?.focus()
+  })
+
+  async function save(choice: AgentChoice, close = true) {
+    if (saving || pickerKey !== context) return
+    saving = true
+    pickerRevision++
+    try {
+      const out = await tab('agent.picker', { ...where, choice }, LONG)
+      if (pickerKey !== context) return
+      picker = out
+      session = { ...session, error: undefined }
+      problem = ''
+      host.render()
+      if (close) {
+        panel.hidePopover()
+        pickerButton()?.focus()
+      } else draw()
+    } catch (e) {
+      problem = textOf(why(e))
+      draw()
+    } finally {
+      saving = false
+    }
+  }
+
+  function browse(agent: string) {
+    preview = agent
+    draw()
+    if (!picker?.agents?.some((a) => a.id === agent) || waiting.has(agent)) return
+    waiting.add(agent)
+    void tab('agent.models', { ...where, agent }, LONG).then(({ models }) => models, () => undefined).then((models) => {
+      if (context !== pickerKey || !panel.isConnected) return
+      modelRows.set(modelKey(agent), models)
+      // A late catalog must not replace the control while it is receiving pointer or key input.
+      if (!content.querySelector('.agent-picker-effort input:focus')) draw()
+    }).finally(() => waiting.delete(agent))
+  }
+
+  function draw() {
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.pick : undefined
+    const current = shownChoice()
+    const agents = picker?.agents
+    const options = agents ?? [{ id: current.id, name: displayAgent(current.id), default: false }]
+    const query = search.value.trim().toLocaleLowerCase()
+    const matches = (value: string) => value.toLocaleLowerCase().includes(query)
+    const row = (label: string, id: string, active: boolean, action: () => void) => btn([
+      h('span', {}, label), active ? h('span', { 'aria-hidden': 'true' }, '✓') : null
+    ], { class: 'agent-picker-row', 'aria-pressed': String(active), 'data-pick': id }, action)
+    const rail = h('div', { class: 'agent-picker-rail' }, ...options.map((a) => btn(agentIcon(a.id), {
+      title: a.name, 'aria-label': a.name, 'aria-pressed': String(a.id === preview), 'data-pick': `agent:${a.id}`
+    }, () => browse(a.id))))
+    const toolsNote = (a?: InstalledAgent) => a?.tools ? h('p', {}, t(a.tools === 'settings' ? 'agent.toolsSettings' : 'agent.toolsTerminal')) : null
+    const menu = h('div', { class: 'agent-picker-rows' })
+    for (const a of options) {
+      if (!query && a.id !== preview) continue
+      const cacheKey = modelKey(a.id)
+      const models = modelRows.get(cacheKey)
+      const matchingAgent = !query || matches(a.name) || matches(a.id)
+      const shown = models?.filter((m) => matchingAgent || matches(m.label) || matches(m.id)) ?? []
+      if (!matchingAgent && !shown.length) continue
+      const group = h('div', { role: 'group', 'aria-label': a.name }, h('p', { class: 'agent-picker-name' }, a.name))
+      if (matchingAgent && agents) group.append(row(t('agent.modelDefault'), `default:${a.id}`, current.id === a.id && !current.model, () => void save({ id: a.id })))
+      for (const model of shown) {
+        const active = current.id === a.id && current.model === model.id
+        group.append(row(model.label, `model:${a.id}:${model.id}`, active, () => {
+          if (!active) void save({ id: a.id, model: model.id }, model.efforts.length === 0)
+        }))
+      }
+      if (!query && agents && !modelRows.has(cacheKey)) group.append(h('p', { role: 'status' }, t('agent.loadingModels')))
+      if (!query && agents && modelRows.has(cacheKey) && !models) group.append(h('p', {}, t('agent.modelsMissing')))
+      const note = toolsNote(a)
+      if (note) group.append(note)
+      menu.append(group)
+    }
+    if (!menu.childElementCount) menu.append(h('p', {}, t('agent.noChoiceMatches')))
+    const selected = current.id === preview && modelRows.get(modelKey(preview))?.find((m) => m.id === current.model)
+    let footer: HTMLElement | undefined
+    if (selected && selected.efforts.length) {
+      const levels = [{ value: '', label: t('agent.modelDefault') }, ...selected.efforts]
+      const index = Math.max(0, levels.findIndex((level) => level.value === current.effort))
+      const label = h('span', {}, levels[index]!.label)
+      const slider = h('input', {
+        type: 'range', min: '0', max: String(levels.length - 1), step: '1', value: String(index), list: 'agent-effort-stops',
+        'aria-label': t('agent.effort'), 'aria-valuetext': levels[index]!.label, 'data-pick': 'effort'
+      })
+      let adjusting = false
+      const commit = () => {
+        adjusting = false
+        const value = levels[slider.valueAsNumber]?.value
+        if (value !== undefined && value !== (current.effort ?? '')) void save({ id: current.id, model: current.model, effort: value || undefined }, false)
+      }
+      slider.addEventListener('input', () => {
+        const level = levels[slider.valueAsNumber]!
+        label.textContent = level.label
+        slider.setAttribute('aria-valuetext', level.label)
+      })
+      const stepKey = (key: string) => /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(key)
+      slider.addEventListener('pointerdown', (e) => { if (saving) e.preventDefault() })
+      slider.addEventListener('keydown', (e) => {
+        if (!stepKey(e.key)) return
+        if (saving) e.preventDefault()
+        else adjusting = true
+      })
+      slider.addEventListener('keyup', (e) => { if (adjusting && stepKey(e.key)) commit() })
+      slider.addEventListener('blur', () => { if (adjusting) commit() })
+      slider.addEventListener('change', () => { if (!adjusting) commit() })
+      footer = h('label', { class: 'agent-picker-effort' }, label, slider,
+        h('datalist', { id: 'agent-effort-stops' }, ...levels.map((_, i) => h('option', { value: String(i) }))))
+    }
+    content.replaceChildren(
+      ...(!agents ? [h('p', { role: 'status' }, t('agent.listMissing'))] : []),
+      ...(session.agent ? [h('p', {}, t('agent.choiceNext'))] : []),
+      ...(problem ? [h('p', { role: 'alert' }, problem)] : []),
+      h('div', { class: 'agent-picker-grid' }, rail, menu),
+      ...footer ? [footer] : []
+    )
+    if (focused) ([...content.querySelectorAll<HTMLElement>('[data-pick]')].find((el) => el.dataset.pick === focused) ?? search).focus()
+  }
+
+  search.addEventListener('input', draw)
+  panel.addEventListener('keydown', (e) => {
+    e.stopPropagation()
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      panel.hidePopover()
+      pickerButton()?.focus()
+    }
+    if (e.target === panel.querySelector('input[type=range]')) return
+    const rail = e.target instanceof HTMLElement && !!e.target.closest('.agent-picker-rail')
+    const rows = [...panel.querySelectorAll<HTMLButtonElement>(rail ? '.agent-picker-rail button' : '.agent-picker-row')]
+    const at = rows.indexOf(document.activeElement as HTMLButtonElement)
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const next = e.key === 'ArrowDown' ? (at + 1) % rows.length : (at < 1 ? rows.length - 1 : at - 1)
+      rows[next]?.focus()
+    }
+    if (e.key === 'Enter' && (e.target === search || e.target instanceof HTMLButtonElement)) {
+      e.preventDefault()
+      if (!e.repeat) (e.target instanceof HTMLButtonElement ? e.target : rows[0])?.click()
+    }
+  })
+  position()
+  addEventListener('resize', position)
+  document.body.append(panel)
+  browse(preview)
+  button.setAttribute('aria-expanded', 'true')
+  panel.showPopover()
+  search.focus()
+  const revision = ++pickerRevision
+  void tab('agent.picker', where).then((out) => {
+    if (pickerKey !== context || revision !== pickerRevision || !panel.isConnected || saving) return
+    picker = out
+    if (!out.agents?.some((a) => a.id === preview)) preview = out.choice.id
+    host.render()
+    browse(preview)
+  }, () => undefined)
+}
+
 const sessionReady = () => !!session.agent
+onFrame('handoff.done', ({ error, of }) => {
+  const review = r()
+  if (review && of && sameReview(of, review) && choiceError(error)) {
+    session = { ...session, error }
+    host.render()
+  }
+})
 const openKey = () => `agent.open ${r() ? prOf(r()!) : ''}`
 const pending = pendingActions(() => host.render())
 /** 에이전트 열기 (the chip, the skills popover): agent.launch can take seconds, so the chip shows it at once and one press launches one. */
@@ -2084,7 +2322,7 @@ async function lookSession(start: boolean) {
   const here = () => !!r() && prOf(r()!) === of
   const ask = { ...sessionWhere(), start, ...(loadHere() ? { pr: loadHere()!.pr.url } : {}) }
   try {
-    const out = await tab('agent.attach', ask)
+    const out = await tab('agent.attach', ask, start ? LONG : undefined)
     if (!here()) return
     session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
@@ -2115,13 +2353,38 @@ function sessionChip(): HTMLElement | null {
   const key = JSON.stringify([sessionWhere(), host.where()])
   if (key !== sessionLooked && (active() || !review.github)) {
     sessionLooked = key
+    if (pickerKey !== key) {
+      pickerPanel?.hidePopover()
+      pickerKey = key
+      picker = undefined
+      modelRows.clear()
+      void readPicker(key)
+    }
     void lookSession(false)
   }
   const a = session.agent
-  const label = a ? t('agent.chip', { agent: a.agent, state: t(`agent.state.${(['working', 'blocked', 'waiting', 'done'].includes(a.state) ? a.state : 'done') as 'working' | 'blocked' | 'waiting' | 'done'}`) }) : t('agent.open')
+  const choice = shownChoice()
+  const name = displayAgent(choice.id)
+  const model = modelRows.get(modelKey(choice.id))?.find((m) => m.id === choice.model)
+  const effort = model?.efforts.find((e) => e.value === choice.effort)?.label ?? choice.effort
+  const label = a ? t('agent.chip', { agent: displayAgent(a.agent), state: t(`agent.state.${(['working', 'blocked', 'waiting', 'done'].includes(a.state) ? a.state : 'done') as 'working' | 'blocked' | 'waiting' | 'done'}`) }) : t('agent.openChoice', { agent: name })
   const title = a ? t('agent.chipTitle', { workspace: session.workspace?.name ?? '' }) : session.error ? textOf(session.error) : t('agent.openTitle', { workspace: session.workspace?.name ?? '' })
   const opening = pending.busy(openKey())
-  return busyBtn(opening ? label : [h('span', { class: `agent-dot ${a ? a.state : 'none'}`, 'aria-hidden': 'true' }), label], { class: 'btn agent-chip', title, 'data-anchor': 'header.agent' }, opening, () => void openSession())
+  const open = busyBtn([
+    agentIcon(a?.agent ?? choice.id),
+    a ? h('span', { class: `agent-dot ${a.state}`, 'aria-hidden': 'true' }) : null,
+    h('span', { class: 'agent-chip-label' }, label, !a && choice.model ? ` · ${model?.label ?? choice.model}` : null),
+    !a && effort ? h('span', { class: 'agent-chip-effort' }, effort) : null
+  ], { class: 'btn agent-chip', title: `${label}${!a && choice.model ? ` · ${model?.label ?? choice.model}` : ''} · ${title}`, 'data-anchor': 'header.agent' }, opening, () => void openSession())
+  const toggle = btn('⌄', { class: 'btn agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': String(!!pickerPanel) }, () => pickAgent(toggle))
+  toggle.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.repeat) return
+    e.preventDefault()
+    toggle.click()
+  })
+  const unavailable = picker?.agents && !picker.agents.some((a) => a.id === choice.id)
+  const problem = choiceError(session.error) ? textOf(session.error) : unavailable ? t('agent.choiceUnavailable', { agent: name }) : ''
+  return h('div', { class: 'agent-picker-control' }, open, toggle, problem ? h('span', { class: 'agent-picker-error', role: 'status', title: problem }, problem) : null)
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
 async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string): Promise<{ terminalId: string } | undefined> {
@@ -2155,7 +2418,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     }
     const ask = (tags: string[]) => {
       dispatched = false
-      return sent('agent.ask', { ...where, prompt, ...(terminalId ? { terminalId } : {}), ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) }, undefined, () => { dispatched = true }, stillHere)
+      return sent('agent.ask', { ...where, prompt, ...(terminalId ? { terminalId } : {}), ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) }, LONG, () => { dispatched = true }, stillHere)
     }
     const out = await (finding ? ofTab(ask) : ask([]))
     if (!here()) return out
@@ -2165,6 +2428,10 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     return out
   } catch (e) {
     const error = why(e)
+    if (here() && choiceError(error)) {
+      session = { ...session, error }
+      host.render()
+    }
     if (finding?.failed) finding.failed(error, dispatched)
     else if (here()) host.flash(textOf(error))
     else live(on).notice = error

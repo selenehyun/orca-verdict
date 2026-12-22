@@ -109,7 +109,7 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
   let traceSelector
   async function ask(phase, question, panel = 'initial') {
     flow.phase(phase)
-    await until(() => ev(`${query('[data-anchor="header.agent"]')}?.innerText.includes('codex')`), 'Codex session did not attach')
+    await until(() => ev(`${query('[data-anchor="header.agent"]')}?.innerText.toLowerCase().includes('codex')`), 'Codex session did not attach')
     const last = await ev('window.__review().findings[0].explain?.requests.at(-1)?.id')
     await focus('negative-total')
     await ev('document.activeElement.blur()')
@@ -158,7 +158,7 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
   if (progress) {
     await open('initial')
     await focus('negative-total')
-    await until(() => ev(`${query('[data-anchor="header.agent"]')}?.innerText.includes('codex')`), 'attached agent is missing')
+    await until(() => ev(`${query('[data-anchor="header.agent"]')}?.innerText.toLowerCase().includes('codex')`), 'attached agent is missing')
     for (const [name, selector] of [['finding', '.card'], ['walkthrough', '.walk:not([hidden])']]) {
       const reduced = name === 'walkthrough'
       await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] })
