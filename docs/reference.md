@@ -19,6 +19,20 @@ sequenceDiagram
   E->>W: plugin.request: openFile / status / refreshDiff
 ```
 
+## Installation details
+
+Orca selects the newest release tag. Verdict runs a worker, a custom editor and an MCP server. The printed approval command uses `--approve`. The fingerprint belongs to the selected release and changes with each version.
+
+### Agent CLIs
+
+Use a signed-in [Claude Code](https://claude.com/claude-code) CLI (`claude`) for the cursor director, Explain and Check. Verdict looks for `claude` on `PATH`, then in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`. You can also set the path in settings. The `codex` CLI (0.145 or newer) also works for explain and check; it runs there without your own MCP servers, apps, plugins, hooks and saved command rules. A check may search the web, so its search queries can leave your computer. With some Codex models a search also sends recent text of the check, which can include code it has read.
+
+Without a signed-in CLI, reviewing still works. The editor says the CLI is missing or signed out, the cursor falls back to its built-in rules, and explain and check are not available.
+
+### How the MCP server is found
+
+The installed Verdict worker writes its server path to `~/.verdict/mcp-server` when Orca starts it. Verdict Dev's generated manifest points straight to its own server. If a Claude session is missing the server, enable it for Claude and the workspace in Orca's MCP Servers settings, start a fresh Claude terminal there, and check `/mcp` before refreshing **Review skills**.
+
 ## Layout
 
 | Path | What it is |
@@ -156,7 +170,20 @@ If an update waits while you compose text, your next decision or undo draws the 
 
 The list on the left shows the big count of findings not decided (handed-over ones included) with `에이전트 답변 대기 n · 판정 완료 n` under it, then one section per scale level in rank order (e.g. blocking, warning, then nit and info). A `batch` level (e.g. nit, info) lists its rows like the others and is headed by one line that says what it does and for how many: `15개 모두 수락` / `15개 모두 기각…` (the dismiss asks for one reason for all of them in the card; `U` undoes the findings shown; findings waiting on the agent are left out). Then one collapsed 판정 완료 line, and last 지적 없는 파일 k개 (folded, one row per file). Opening such a file (its row, or expanding its section in the diff) marks it seen; the bottom line counts them: `지적 없는 파일 2/6 봄`.
 
-Decisions are written to the document as you make them. Orca keeps custom-editor edits in the tab until it is saved, so save (`⌘S`) for the agent to read them.
+Drag a finding card's bottom edge to change its height for this review. Double-click the edge to restore automatic height.
+
+Decisions are written to the document as you make them. Orca keeps custom-editor edits in the tab until you save (`⌘S`), so save to let the agent read comments before you finish.
+
+The agent uses the decision ledger and writes a review in `.orca/reviews/`. It can also bring in an existing self-review or Claude Code review. See [the MCP review loop](#for-agents-the-review-loop).
+
+When you are elsewhere in Orca, a desktop notification tells you when the agent answers, attaches a fix or completes a review round.
+
+Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace.
+
+**Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed.
+
+If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
+Unsent questions, comments and dismiss notes stay on this computer. When you reopen the same agent review file, matching boxes return and other drafts are available to copy or discard. If you leave a tab before a submission finishes saving, Verdict can restore its edits when you reopen the same review file and offers anything it cannot safely restore as text to copy or discard.
 
 ### 마지막으로 본 이후
 
@@ -182,17 +209,26 @@ Where lines go on **새로고침** has one answer, `place()` in `src/gh-model.ts
 
 A review file takes 8 MiB at most. Lines a finding (its edits and steps too), a note or an open box is on may use all of it; the lines of other files are kept only while the whole file stays within 7 MiB, so later findings and answers have room. The biggest of those files go without their lines first. One rule (`fitted()` in `src/gh-model.ts`) wherever Verdict adds lines: a new PR review, 새로고침 (which tells the worker what is on which file before it measures), lines read in for a review written without them, and a merge with an outside write. When lines something is on would not fit, the review stays as it was and says so; after a refused merge, saving the tab writes over the outside change.
 
+## GitHub pull requests
+
+The PR picker accepts a URL, an `owner/repo#123` reference or a PR number for the current repository. Comments stay pending until you submit the review unless you choose to post them immediately.
+
+- Comment on lines or files, reply to and resolve threads, and mark files as viewed. On a finding, `C` includes a short description of the problem and offers a suggested fix when available. Insert the suggestion with `Tab` and edit it before posting.
+- Select a thread in the sidebar to jump to its comments. For a thread on a diff line, this opens the file and exits any walkthrough. To reply to or reopen a resolved thread, open the PR in a worktree.
+- Select lines to ask an agent about them; the answer shows under the lines, with clickable citations, a walkthrough for multiple locations, and inline Mermaid flowcharts and sequence diagrams.
+- When the PR gets new commits, **Refresh** moves the review to the new head, keeps your decisions and text, and marks any suggested edit or note whose place it could not confirm.
+
 ### The PR of a branch
 
 Every lookup by branch is `prOfHead()` in `src/github.ts`: the review's GitHub panel, the checks, the status bar, opening a new workspace's review and finding a PR's workspace. It asks where git says the branch lives: what it follows (`branch.<name>.remote` and `.merge`), and where `git push` sends it (the remote git names, its push URLs, and each destination its push refspecs give). A branch renamed locally is found by the name it follows. When more than one open PR fits, the branch may only have been started on the PR's branch, or one of the places could not be read, nothing is guessed: the PRs are named with their title and state and the person picks. That is in the review's banner, and in the open-PR form when the status bar or a new workspace's automatic open asked. The pick holds until the worker restarts. Verdict checks it again before GitHub writes and asks again if it no longer fits. A branch choice made in another tab stops an older write before it posts, and an older refresh before it changes the review. **PR 변경** beside the PR's number stays available after refresh. Once the checkout review shows a PR diff, choosing a different PR opens a separate review and preserves the current review. `gh` lists the 30 newest PRs of a branch name; past that the open ones are read too, up to 100, and more than that is said.
 
 Unsent text, open boxes, question cards and the chosen verdict belong to one review round, its PR and its `gh` account (without a PR, to the checkout's branch). They come back with that review, with its submit box open again, for as long as the editor tab lives. Meanwhile their texts are listed above the diff with their PR and account, to read, copy or discard, even when the input box is closed or the PR cannot be loaded. Undo and redo while a comment or review is sending still keep track of which text went to GitHub.
 
-### 에이전트에게 고치게 하기
+## 에이전트에게 고치게 하기
 
 **리뷰 완료** shows the decision counts. Enter starts with the first undecided finding, then opens the next unchecked file, then sends when both counts are clear. Expand **파일 N개 보기** to see files by folder with counts for available diffs. Click a row or move with ↑/↓ and press Enter to open the file. **다음 미확인 파일** continues through the remaining files from the bottom bar. You can also choose **에이전트에게 전달** while items remain. Esc closes the dialog.
 
-**에이전트에게 전달** saves the submitted review before handing the fix to an agent in its workspace, once per submission (and once more on **수정 n건 다시 요청**, below). A save failure appears in the dialog and stops delivery.
+**에이전트에게 전달** saves the submitted review before handing the fix to an agent in its workspace, once per submission (and once more on **수정 n건 다시 요청**, below). A save failure appears in the dialog and stops delivery. If Verdict hands off the review but cannot keep the decisions in the branch ledger, the dialog stays open and warns that dismissed findings can come back.
 
 1. **기존 세션에 보냈습니다**: the session that wrote the review (`createdBy.sessionId`) is open in an Orca terminal. It gets the prompt with `terminal.sendText` at once, also while it works: the summary then says `작업 중인 에이전트에게 전달했어요. 진행 중인 작업을 마치면 읽어요.` (`handoff.queued`). Measured on scratch agents: Claude Code shows the typed prompt as `Queued` and runs it as its next turn when the current one ends; Codex takes it into the running turn and answers it there. Only a `blocked` agent (a permission or question prompt on screen, where typing would answer it) is waited for (15 min at most), and the summary says so.
 2. **이전 세션을 다시 열었습니다**: that session is closed, so it is resumed with `agent.resume`, then given the prompt. A review without `createdBy` resumes the workspace's newest session that no terminal runs; the summary names it.
@@ -249,7 +285,7 @@ A selection in either diff side, or text selected in a card or walkthrough step,
 
 Labels on code lines and the offer sit after the end of the selected line, never on code (removed lines included), a card, a finding row or each other: each slides right past what it touches, and goes above or below the lines at the view's right edge only when the row has no room (`placeBeside` in `src/cursor/geometry.ts`). A single click on an identifier only paints its uses. Next to the selection a small `선택한 코드로 질문하기` (`?`) opens the ask box with the selection quoted as code above the text box (its lines kept, common indent removed, `file:line` on top, a few lines then scroll, × drops it); the request carries it as a fenced block. A settled code selection turns the agent cursor into an explanation card, including at Minimal. If the cursor is already guiding you, a second cursor brings the answer while the guide continues. With reduced motion, the card opens beside the selection. Selecting walkthrough text also opens the explanation. The cursor shows a reading state while the director gets ready and answers. If the answer times out, Retry sends the selection again. The explanation opens above or below the selection, with its sharp corner pointing at the selected text. The card's Ask button opens a question with the selection attached. Expand **Code history** (**이 코드의 이력**) for available blame commits and merged PRs, nearby Verdict decisions and nearby comments. History starts loading alongside the answer and uses the reviewed commit in this tab's workspace. Esc closes the card. Off disables it.
 
-An **Explain** is the answer saved with the range you dragged across. Selecting the same range and text at the same head reopens the saved answer. **Explain again** replaces the answer for that mark. An agent's reply to a selection outside a finding is saved with the question and range. In a finding review the cursor waits beside those lines, and in a PR without findings the inline conversation remains available for follow-ups. **New answer** jumps to the saved reply. Several replies or explains on a line appear as up to three dots that overlap horizontally within the existing gutter. Hover to see the count or click to choose by selected text and summary. Hover a dot or highlighted range for a short summary, or click it to reopen the answer. The card marks an explanation **Code changed** when the reviewed HEAD or the saved text differs. If the start line is unavailable in the current diff view, the mark appears in the file header. The **Explains** toolbar control or `M` cycles the display mode. Verdict remembers the mode across reviews.
+An **Explain** is the answer saved with the range you dragged across. Selecting the same range and text at the same head reopens the saved answer. **Explain again** replaces the answer for that mark. An agent's reply to a selection outside a finding is saved with the question and range. In a finding review the cursor waits beside those lines, and in a PR without findings the inline conversation remains available for follow-ups. **New answer** jumps to the saved reply. Several replies or explains on a line appear as up to three dots that overlap horizontally within the existing gutter. Hover to see the count or click to choose by selected text and summary. Hover a dot or highlighted range for a short summary, or click it to reopen the answer. The card marks an explanation **Code changed** when the reviewed HEAD or the saved text differs. If the start line is unavailable in the current diff view, the mark appears in the file header. The **Explains** toolbar control or `M` cycles the display mode. Verdict remembers the mode across reviews. If the selection is too long, the bubble says it read only part of it. An idle session reconnects while the bubble is still reading. If the CLI needs attention, the bubble shows the reason beside **Retry**.
 
 A label is a short note: one line up to 320 px, then wrapped at words up to 4 lines with an ellipsis (`labelBox`). A label that only repeats the open card on screen (half of it one run of the card's title or claim, or 70% of its words in them: `repeatsCard` in `src/cursor/interact.ts`) loses its words and shows as its arrival shape or the pointer, for rules and the director alike (`repeat` in the trace). No label covers the ask offer, the open ask box or a finding row: it moves above or below, else shows as the pointer without words.
 
@@ -416,7 +452,10 @@ A `decide` finding comes back `accepted` with `decision.choice`: fix it that way
 
 ## Develop
 
+Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` files, the `verdict-dev` MCP server and `Mod+Alt+Shift+G`. It keeps a separate decision ledger and leaves PR auto-open off by default.
+
 ```sh
+orca plugin types .                # generate the types tsc needs in a fresh clone
 sh scripts/check.sh                # no symlinks, tsc, test, check, validate, release-entry, the stale bundle and README checks and smoke, once before pushing
 npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
@@ -430,7 +469,7 @@ node scripts/dev.mjs --watch       # sync files into .dev-plugin/
 orca plugin dev reload .dev-plugin --json   # owner only, for live checks
 ```
 
-There is no build step for the editor and the worker. Two things are bundled and committed: the MCP server, and Monaco (`scripts/vendor-monaco.sh`, run in a `mktemp -d` npm folder). The plugin ships no `node_modules`.
+There is no build step for the editor and the worker. The MCP server, Monaco and Mermaid bundles are committed. Their build scripts are in `scripts/`. The plugin ships no `node_modules`.
 
 Orca mounts only the shown file tab's custom editor: switching to another file tab drops the frame, and coming back loads it again (a tab hidden behind a terminal is kept as `display:none` for up to a minute first). The frame only keeps what was written to `orca.storage`. Agent review drafts and the per-review prefs survive there. The prefs also hold the list tab and where the diff and list were scrolled; on a return within the hour that scroll is put back while the editors settle (until every file's lines and computed diff are in), and the diff stays transparent until its layout holds still for 150 ms (1.5 s at most), so it shows once, in place. Later opens scroll to the focused finding as before. Prefs are written 300 ms after the last change and on `pagehide`, since the frame can go at any moment. An outside document with the text already on screen is not drawn again.
 
