@@ -841,7 +841,7 @@ document.body.replaceChildren(slots.top, slots.hint, h('div', { class: 'body' },
 // scrolls; on the next load it is put back while the editors settle (in place of scrolling to the current
 // finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
-type ScrollRestore = Scroll & { anchor?: () => number | undefined }
+type ScrollRestore = Scroll & { anchor?: () => { scroller: HTMLElement; top: number } | undefined }
 export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
@@ -856,7 +856,9 @@ diffEl.addEventListener('scroll', keepScroll, { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
-  diffEl.scrollTop = at.anchor?.() ?? at.diff
+  const anchor = at.anchor?.()
+  if (anchor) anchor.scroller.scrollTop = anchor.top
+  else diffEl.scrollTop = at.diff
   const l = plist()
   if (l) l.scrollTop = at.list
 }
@@ -882,7 +884,8 @@ function restoreScroll(saved: ScrollRestore) {
     const now = performance.now()
     // Lines still loading: shown after the cap anyway (with their placeholders), and put back again once in.
     if (!ready && diffsIn()) ((ready = true), (still = stillness(150, 1500)))
-    const quiet = still(`${diffEl.scrollHeight}:${diffEl.scrollTop}:${diffEl.clientHeight}`, now)
+    const scroller = saved.anchor?.()?.scroller ?? diffEl
+    const quiet = still(`${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}`, now)
     if (quiet) diffEl.style.opacity = ''
     if ((quiet && (ready || saved.anchor)) || now - begun > 10_000) return endRestore()
     requestAnimationFrame(tick)
@@ -971,7 +974,10 @@ export const hub = mountGithub({
     anchor: () => {
       const thread = target()
       const title = thread?.querySelector('.gh-th-head')
-      if (thread && title && zoneIsDrawn(thread) && title.getClientRects().length) return diffEl.scrollTop + title.getBoundingClientRect().top - y
+      if (thread && title && zoneIsDrawn(thread) && title.getClientRects().length) {
+        const scroller = thread.closest<HTMLElement>('.gh-apart-list') ?? diffEl
+        return { scroller, top: scroller.scrollTop + title.getBoundingClientRect().top - y }
+      }
     }
   }),
   // The inline box's 질문: about the finding in view, at the current stop when walking.
@@ -1875,7 +1881,7 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   render()
   revealTarget({ kind: 'lines', path: file.path, side: side === 'LEFT' ? 'old' : 'new', line: place.line, endLine: place.line })
 }
-function revealDiffZone(path: string, target: () => HTMLElement | null, height?: (target: HTMLElement, top: number) => number, shown?: () => void) {
+function revealDiffZone(path: string, target: () => HTMLElement | null, height?: (target: HTMLElement, top: number) => number) {
   const jump = ++answerJump
   const source = review
   const deadline = performance.now() + 1000
@@ -1888,7 +1894,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height?:
     const now = performance.now()
     if (section && element && scrollToZone(section, element, height ? (top) => height(element, top) : undefined)) {
       const box = element.getBoundingClientRect()
-      if (still(`${box.top}:${box.height}:${diffEl.scrollHeight}`, now) || now >= deadline) return shown?.()
+      if (still(`${box.top}:${box.height}:${diffEl.scrollHeight}`, now) || now >= deadline) return
     }
     if (now < deadline) requestAnimationFrame(reveal)
   }
@@ -1896,20 +1902,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height?:
 }
 function revealTarget(ref: AnchorRef) {
   const behavior = scrollBehavior()
-  if (ref.kind === 'element') {
-    const target = () => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(ref.id)}"]`)
-    const el = target()
-    const card = el?.closest<HTMLElement>('.zone-inner > *')
-    const path = card?.closest('.file')?.getAttribute('aria-label')
-    if (path) return revealDiffZone(path, () => target()?.closest<HTMLElement>('.zone-inner > *') ?? null, undefined, () => {
-      const el = target()
-      const body = el?.closest('.card-body')
-      if (!el || !body) return
-      const box = body.getBoundingClientRect(), item = el.getBoundingClientRect()
-      body.scrollTop += item.top < box.top ? item.top - box.top : Math.max(0, item.bottom - box.bottom)
-    })
-    return el?.scrollIntoView({ block: 'center', behavior })
-  }
+  if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
   if (ref.kind !== 'lines') return
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
   if (folded.delete(ref.path)) render() // the person asked to go there

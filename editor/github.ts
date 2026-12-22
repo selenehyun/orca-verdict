@@ -1284,7 +1284,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     else {
       openResolved.delete(x.id)
       const top = disclosure?.parentElement?.getBoundingClientRect().top
-      if (!apart && top !== undefined) host.keepZonePosition(() => document.getElementById(`ght-${x.id}`), top)
+      if (top !== undefined) host.keepZonePosition(() => document.getElementById(`ght-${x.id}`), top)
     }
     host.render()
     if (focused) document.getElementById(`ght-${x.id}`)?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
@@ -1831,7 +1831,7 @@ function reveal(id: string) {
     const visible = head && box && head.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
     if (picked === id && visible && openResolved.has(id)) {
       collapse = openResolved.delete(id)
-      if (collapse && p.kind !== 'apart') host.keepZonePosition(() => document.getElementById(`ght-${id}`), box.top)
+      if (collapse) host.keepZonePosition(() => document.getElementById(`ght-${id}`), box.top)
     }
     else (openResolved.add(id), void checkCheckout())
   }

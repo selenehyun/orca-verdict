@@ -2415,6 +2415,18 @@ if (process.argv[5] === 'gh') {
     const row = '[data-anchor="ghrow.seed-thread"]'
     const header = '#ght-seed-thread .gh-th-head'
     const comment = '#ght-seed-thread .gh-c p'
+    if (scenario === 'stacked' || scenario === 'card-target') {
+      await ev(`(() => {
+        const card = document.getElementById('card-stacked')
+        const style = document.createElement('style')
+        style.textContent = '#card-stacked { min-height: 1150px; max-height: none; }'
+        document.head.append(style)
+        const viewport = document.querySelector('.diff')
+        const file = document.querySelector('${section}')
+        viewport.scrollTop += file.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+        return !!card
+      })()`)
+    }
     if (scenario === 'composer') {
       await ev("document.querySelector('.diff').scrollTop = document.querySelector('.diff').scrollHeight")
       let line
@@ -2475,7 +2487,8 @@ if (process.argv[5] === 'gh') {
       let previous, still = performance.now()
       const deadline = still + 2000
       const sample = () => {
-        const diff = document.querySelector('.diff'), title = document.querySelector('${header}')
+        const title = document.querySelector('${header}')
+        const diff = title?.closest('.gh-apart-list') ?? document.querySelector('.diff')
         const result = { y: title?.getBoundingClientRect().top, top: diff.scrollTop, max: diff.scrollHeight - diff.clientHeight }
         const state = JSON.stringify(result), now = performance.now()
         if (previous !== state) { previous = state; still = now }
@@ -2497,7 +2510,14 @@ if (process.argv[5] === 'gh') {
       assert.ok(before.stable)
       const other = scenario === 'interrupt-thread' && await rectOf('[data-anchor="ghrow.other-thread"]')
       if (scenario === 'interrupt-thread') assert.ok(other, 'the other sidebar thread is visible')
-      await click(...point)
+      const again = await ev(`(() => {
+        const el = document.querySelector('${row}')
+        el.scrollIntoView({ block: 'nearest' })
+        const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2
+        return el.contains(document.elementFromPoint(x, y)) && [x, y]
+      })()`)
+      assert.ok(again, 'the sidebar row can be clicked after opening the thread')
+      await click(...again)
       if (scenario === 'interrupt-wheel') {
         await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 650, y: 400, deltaY: -500, deltaX: 0 })
         const after = await settled()

@@ -19,6 +19,10 @@ const findings = ['undrawn', 'walk'].includes(mode) ? [{
   id: 'seed', file: path(0), line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [],
   explain: { steps: [{ id: 'seed-line', kind: 'code', ref: 'head', path: path(0), line: 2, note: 'Read this widget.' }] }
 }] : []
+if (mode === 'stacked') findings.push({
+  id: 'stacked', file: path(24), line: 184, endLine: 185, severity: 'blocking', title: 'Check the widget footer',
+  message: 'Review the footer. '.repeat(60), thread: []
+})
 export const review = { version: 4, title: 'Widget cleanup', status: 'open', github, files, findings, notes: [] }
 export const recording = {
   pr: { ...github, id: 'seed-pr', title: review.title, state: 'OPEN', isDraft: false, viewer: 'reviewer', author: 'contributor' },
@@ -38,4 +42,15 @@ if (mode === 'interrupt-thread') {
     ...thread, id: 'other-thread', path: path(0), startLine: 8, line: 10, isResolved: false,
     comments: [{ ...thread.comments[0], id: 'other-comment', body: 'Check this other widget.' }]
   })
+}
+if (mode === 'stacked') {
+  recording.threads[0].line = 185
+}
+if (mode === 'apart-fold') {
+  const thread = recording.threads[0]
+  thread.isOutdated = true
+  recording.threads.unshift(...Array.from({ length: 9 }, (_, i) => ({
+    ...thread, id: `earlier-thread-${i}`, isResolved: false,
+    comments: [{ ...thread.comments[0], id: `earlier-comment-${i}`, body: 'Earlier feedback.' }]
+  })))
 }
