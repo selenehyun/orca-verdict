@@ -46,9 +46,9 @@ async function answer(n, user) {
     out({ type: 'result', is_error: false, structured_output: { checks: [] } })
     return
   }
-  if (mode === 'behavior') {
+  if (mode === 'behavior' || mode === 'behavior-empty') {
     const failed = log + '.failed'
-    if (!existsSync(failed)) {
+    if (mode === 'behavior' && !existsSync(failed)) {
       appendFileSync(failed, '')
       out({ type: 'result', is_error: true, result: 'temporary failure' })
     } else out({ type: 'result', is_error: false, structured_output: { checks: [] } })

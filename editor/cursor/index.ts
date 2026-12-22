@@ -7,7 +7,7 @@ import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside,
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
-import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, behaviorAnchor, behaviorCacheKey, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck } from '../../src/pr-digest'
+import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, behaviorAnchor, behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck } from '../../src/pr-digest'
 import { findingState, progress, looseHunks } from '../../src/decisions'
 import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
 import { waitingForAgent } from '../../src/panel-model'
@@ -32,6 +32,7 @@ export { behaviorAnchor, type PrCheck }
 export type CursorHost = AnchorHost & {
   changedBehavior(r: Review, checks: PrCheck[]): void
   hideChangedBehavior(): void
+  behaviorDiffReady(): boolean
   orderPoint?(): HTMLElement | undefined
   orderModeChanged?(): void
   review(): Review | undefined
@@ -1430,14 +1431,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     told = codeNow()
     void openDirector()
   }
-  let behaviorAttempt = ''
+  let behaviorAttempt: { identity: string; controller: AbortController } | undefined
+  let behaviorSnapshot: { files: ReviewFile[]; url: string; head: string; identity: string; input: ReturnType<typeof prChecksOf> } | undefined
   let behaviorEnabled = false
   let behaviorVersion = 0
-  let behaviorSending = new AbortController()
   function stopBehavior() {
-    behaviorSending.abort()
-    behaviorSending = new AbortController()
-    behaviorAttempt = ''
+    behaviorAttempt?.controller.abort()
+    behaviorAttempt = undefined
   }
   async function updateBehaviorSetting() {
     const version = ++behaviorVersion
@@ -1452,20 +1452,29 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   function changedBehavior() {
     const r = host.review()
-    if (!opened || !behaviorEnabled || !r?.github?.headSha || !r.files.some((file) => file.hunks?.length)) return
-    const { url, headSha: head } = r.github
-    const key = behaviorCacheKey(url, head)
-    const attempt = JSON.stringify([key, codeOfReview(r)])
-    if (behaviorAttempt === attempt) return
+    let snapshot: typeof behaviorSnapshot
+    if (r && opened && behaviorEnabled && r.github?.headSha && host.behaviorDiffReady()) {
+      const { files } = r
+      const { url, headSha: head } = r.github
+      if (behaviorSnapshot?.files !== files || behaviorSnapshot.url !== url || behaviorSnapshot.head !== head) {
+        const input = prChecksOf(files)
+        behaviorSnapshot = { files, url, head, identity: behaviorIdentity(url, head, input.hunks), input }
+      }
+      snapshot = behaviorSnapshot
+    }
+    const identity = snapshot?.input.hunks.length ? snapshot.identity : undefined
+    if (identity === behaviorAttempt?.identity) return
     stopBehavior()
-    behaviorAttempt = attempt
-    const { signal } = behaviorSending
+    if (!r || !snapshot || !identity) return host.hideChangedBehavior()
+    const { url, head, input: { hunks, omitted } } = snapshot
+    const controller = new AbortController()
+    behaviorAttempt = { identity, controller }
+    host.hideChangedBehavior()
+    const { signal } = controller
     requestAnimationFrame(() => requestAnimationFrame(async () => {
       if (signal.aborted) return
-      const cached = await orca.storage.get(key).catch(() => null)
+      const cached = await behaviorCacheKey(identity).then((key) => orca.storage.get(key)).catch(() => null)
       if (signal.aborted) return
-      const { hunks, omitted } = prChecksOf(r.files)
-      if (!hunks.length) return
       const answer = Array.isArray(cached) ? { checks: cached } :
         await sent('explain.changedBehavior', { url, head, title: r.title, locale: locale(), hunks, omitted, cost: host.cost() }, { timeoutMs: 75_000, signal }).catch(() => null)
       if (!signal.aborted && Array.isArray(answer?.checks)) host.changedBehavior(r, validateChecks(answer, hunks))
@@ -1812,7 +1821,10 @@ export function mountCursor(host: CursorHost): CursorApi {
       view: () => anchors.view()
     })
   }
-  addEventListener('pagehide', () => start?.dispose())
+  addEventListener('pagehide', () => {
+    stopBehavior()
+    start?.dispose()
+  })
 
   return {
     orderMode: () => tutorial === undefined ? 'loading' : level === 'off' ? 'off' : 'enabled',

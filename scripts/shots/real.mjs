@@ -441,6 +441,27 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev('window.__behavior.count'), 1, 'no retry after turning off')
     finish()
   }
+  if (scenario === 'retry-head') {
+    await wait('window.__behavior?.count === 1')
+    await ev(`(() => {
+      const doc = JSON.parse(window.__text)
+      doc.github.headSha = 'f'.repeat(40)
+      doc.repo = { base: doc.github.baseSha, head: doc.github.headSha }
+      for (const file of doc.files) delete file.hunks
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await sleep(800)
+    assert.equal(await ev('window.__behavior.count'), 1, 'no retry for the previous head while the new diff is unread')
+    finish()
+  }
+  if (scenario === 'staged') {
+    for (const count of [0, 2, 3]) {
+      await ev(`window.__stageBehavior(${count})`)
+      await sleep(250)
+      assert.equal(await ev('window.__behavior?.count ?? 0'), 0, 'no analysis while files are still unread')
+    }
+    await ev('window.__stageBehavior(Infinity)')
+  }
   await wait('!!window.__finishBehavior')
   assert.equal(await ev('window.__behavior.count'), 1)
   if (level === 'off' || scenario === 'decided') assert.equal(await ev('window.__behavior.card'), false)
@@ -543,7 +564,7 @@ if (process.argv[5] === 'changed-behavior') {
     await cdp('Page.reload')
     await wait("!!document.querySelector('.changed-behavior-row')")
     assert.equal(await ev('!!window.__behavior'), false)
-  }
+  } else assert.equal(await ev('window.__behavior.count'), 1)
   finish()
 }
 if (process.argv[5] === 'agent-picker-pr') {

@@ -361,10 +361,10 @@ let onFile = false
 /** Where J, K and the next one go on from: on such a file, the finding shown before it. */
 const lastId = () => currentId ?? prefs.lastFocused
 type Behavior = { path: string; line: number; side: 'old' | 'new'; text: string }
-let behavior: { url: string; head: string; checks: PrCheck[] } | undefined
+let behavior: { review: Review; checks: PrCheck[] } | undefined
 export let pickedBehavior: Behavior | undefined
 export function changedPlaces(): Behavior[] {
-  if (!review || !behavior || review.github?.url !== behavior.url || review.github?.headSha !== behavior.head) return []
+  if (!review || !behavior || !sameReview(review, behavior.review) || review.github?.headSha !== behavior.review.github?.headSha) return []
   return behavior.checks.flatMap((check) => {
     const at = behaviorAnchor(review!.files, check)
     if (!at || (at.side === 'new' && review!.findings.some((x) => x.file === at.path && at.line >= x.line && at.line <= (x.endLine ?? x.line)))) return []
@@ -2095,10 +2095,12 @@ function revealTarget(ref: AnchorRef) {
   }))
 }
 cursor = mountCursor({
+  // refreshDiff paints its files before its pending flag clears.
+  behaviorDiffReady: () => !!review && !diffLoad.busy('diff') && review.files.every((file) => file.hunks),
   changedBehavior: (r, checks) => {
     if (!review || !r.github?.headSha || !sameReview(r, review) || r.github.headSha !== review.github?.headSha) return
-    if (behavior?.url !== r.github.url || behavior?.head !== r.github.headSha) pickedBehavior = undefined
-    behavior = { url: r.github.url, head: r.github.headSha, checks }
+    pickedBehavior = undefined
+    behavior = { review: r, checks }
     panel.render(review)
     refreshBehaviorWidgets()
   },

@@ -6,6 +6,8 @@ import { textTag, type ReviewFile } from './format'
 import { mkdir, readdir, lstat, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { PluginRequestInput, PluginRequestOutput } from 'orca'
+import type { PanelRequestContext } from 'orca/worker'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import { cliGone, makeRepo, until } from './test-repo'
 import { callTool } from '../mcp/tools'
@@ -45,11 +47,11 @@ const hostFor = (path: string) =>
   })
 
 /** A review in `dir`'s .orca/reviews, and the test's tab (its default panel) bound to it, as the editor does on open. */
-async function bindIn(w: TestWorker, dir: string) {
+async function bindIn(w: TestWorker, dir: string, panel?: string) {
   const text = JSON.stringify({ version: 4, id: 't', title: 'T', files: [{ path: 'a.ts', hunks: [] }], findings: [] })
   await mkdir(join(dir, '.orca', 'reviews'), { recursive: true })
   await writeFile(join(dir, '.orca', 'reviews', `t${REVIEW_EXT}`), text)
-  await w.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: [textTag(text)] })
+  await w.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: [textTag(text)] }, panel ? { panel } : undefined)
 }
 
 test('the PR launcher is recognized by its editor contribution and skipped by latest review', async () => {
@@ -171,7 +173,7 @@ test('the status item: back to the open review and its next finding; a review ou
 })
 
 // ---- the agent cursor's director, through the worker with a fake `claude` (src/fixtures/fake-claude.mjs) ----
-async function fakeCli(mode: string) {
+async function fakeCli(mode: string, holdLogin = false) {
   const { mkdtemp, chmod } = await import('node:fs/promises')
   const { tmpdir } = await import('node:os')
   const { fileURLToPath } = await import('node:url')
@@ -179,18 +181,20 @@ async function fakeCli(mode: string) {
   cleanup = dir
   const bin = join(dir, 'claude')
   const stub = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
-  await writeFile(bin, `#!/bin/sh\nif [ "$1" = auth ]; then printf '%s\\n' '{"loggedIn":true}'; exit; fi\nexec "${process.execPath}" "${stub}" ${mode} 20 "${join(dir, 'log.jsonl')}" "$@"\n`)
+  const loginGate = holdLogin ? `: > "${dir}/auth-waiting"; while [ ! -f "${dir}/auth-go" ]; do sleep 0.05; done; ` : ''
+  await writeFile(bin, `#!/bin/sh\nif [ "$1" = auth ]; then ${loginGate}printf '%s\\n' '{"loggedIn":true}'; exit; fi\nexec "${process.execPath}" "${stub}" ${mode} 20 "${join(dir, 'log.jsonl')}" "$@"\n`)
   await chmod(bin, 0o755)
   return bin
 }
 /** One local workspace (a throwaway repo) and the test's tab bound to a review there: the director runs in its checkout. */
-async function withTab(settings: Record<string, string | boolean>, observe?: (orca: Parameters<typeof main.default>[0]) => void) {
+type WorkerApi = Parameters<typeof main.default>[0]
+async function withTab(settings: Record<string, string | boolean>, observe?: (orca: WorkerApi) => WorkerApi | void) {
   const { root } = await makeRepo()
   roots.push(root)
   const host = mockHost({ settings, results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false } } })
-  const w = await mountWorker({ ...main, default: (orca) => { observe?.(orca); return main.default(orca) } }, { host })
+  const w = await mountWorker({ ...main, default: (orca) => main.default(observe?.(orca) ?? orca) }, { host })
   await bindIn(w, root)
-  return { host, w }
+  return { host, w, root }
 }
 const brief = { title: 'Retry', findings: [{ id: 'f1', severity: 'warning', title: 'fetch resolves', claim: 'fetch는 5xx에서 reject하지 않아요.', file: 'src/api/client.ts', line: 8 }] }
 const screen = {
@@ -203,21 +207,37 @@ const screen = {
   anchors: ['card']
 }
 
+const behaviorInput = { url: 'https://github.com/o/r/pull/1', head: 'a'.repeat(40), title: 'Change', hunks: [
+  { hunk: 'a.ts#0', header: '@@ -1 +1 @@', lines: [['+', 'return null'] as [string, string]] }
+], omitted: 0 }
+const readBehaviorLog = () => readFile(join(cleanup!, 'log.jsonl'), 'utf8').catch(() => '')
+const behaviorTurns = async () => (await readBehaviorLog()).split('\n').filter(Boolean).flatMap((row) => {
+  const { user } = JSON.parse(row)
+  return typeof user === 'string' ? [user] : []
+})
+const behaviorCache = (host: ReturnType<typeof mockHost>) =>
+  Object.entries(host.data().storage).filter(([key]) => key.startsWith('changed-behavior:')).map(([, value]) => value)
+const withBehaviorSignals = (signalFor: (panel: string) => AbortSignal | undefined) => (api: WorkerApi): WorkerApi => {
+  const handle = api.panels.handle.bind(api.panels)
+  type Name = 'explain.changedBehavior'
+  type Handler = (input: PluginRequestInput<Name>, context: PanelRequestContext) => Promise<PluginRequestOutput<Name>>
+  const intercept = ((name: Name, fn: Handler) => handle(name, (input, context) => {
+    const signal = name === 'explain.changedBehavior' ? signalFor(context.panel.id) : undefined
+    return fn(input, signal ? { ...context, signal } : context)
+  })) as typeof api.panels.handle
+  return { ...api, panels: { ...api.panels, handle: intercept } }
+}
+
 test('changed behavior retries a failed head on demand and caches a successful empty result', async () => {
   const bin = await fakeCli('behavior')
   const { host, w } = await withTab({ directorCliPath: bin, changedBehavior: true })
   worker = w
-  const input = { url: 'https://github.com/o/r/pull/1', head: 'a'.repeat(40), title: 'Change', hunks: [
-    { hunk: 'a.ts#0', header: '@@ -1 +1 @@', lines: [['+', 'return null'] as [string, string]] }
-  ], omitted: 0 }
-  const key = `changed-behavior:${input.url}@${input.head}`
-  assert.deepEqual(await w.request('explain.changedBehavior', input), {})
-  assert.equal(host.data().storage[key], undefined)
-  assert.deepEqual(await w.request('explain.changedBehavior', input), { checks: [] })
-  assert.deepEqual(host.data().storage[key], [])
-  assert.deepEqual(await w.request('explain.changedBehavior', input), { checks: [] })
-  const turns = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((row) => JSON.parse(row).user)
-  assert.equal(turns.length, 2)
+  assert.deepEqual(await w.request('explain.changedBehavior', behaviorInput), {})
+  assert.deepEqual(behaviorCache(host), [])
+  assert.deepEqual(await w.request('explain.changedBehavior', behaviorInput), { checks: [] })
+  assert.deepEqual(behaviorCache(host), [[]])
+  assert.deepEqual(await w.request('explain.changedBehavior', behaviorInput), { checks: [] })
+  assert.equal((await behaviorTurns()).length, 2)
 })
 
 test('switching changed behavior off stops its running CLI and stores nothing', async () => {
@@ -225,16 +245,82 @@ test('switching changed behavior off stops its running CLI and stores nothing', 
   let set!: Parameters<typeof main.default>[0]['settings']['set']
   const { w, host } = await withTab({ directorCliPath: bin, changedBehavior: true }, (api) => { set = (...args) => api.settings.set(...args) })
   worker = w
-  const input = { url: 'https://github.com/o/r/pull/1', head: 'a'.repeat(40), title: 'Change', hunks: [
-    { hunk: 'a.ts#0', header: '@@ -1 +1 @@', lines: [['+', 'return null'] as [string, string]] }
-  ], omitted: 0 }
-  const request = w.request('explain.changedBehavior', input)
-  const saw = async (marker: string) => (await readFile(join(cleanup!, 'log.jsonl'), 'utf8').catch(() => '')).includes(marker)
-  await until(() => saw('behaviorRunning'), 'the fake CLI is running', 5000)
+  const request = w.request('explain.changedBehavior', behaviorInput)
+  await until(async () => (await readBehaviorLog()).includes('behaviorRunning'), 'the fake CLI is running', 5000)
   await set('changedBehavior', false)
   assert.deepEqual(await request, {})
-  await until(() => saw('behaviorStopped'), 'the fake CLI received SIGTERM', 5000)
-  assert.equal(host.data().storage[`changed-behavior:${input.url}@${input.head}`], undefined)
+  await until(async () => (await readBehaviorLog()).includes('behaviorStopped'), 'the fake CLI received SIGTERM', 5000)
+  assert.deepEqual(behaviorCache(host), [])
+})
+
+test('changed behavior cancelled during login never starts a model', async () => {
+  const bin = await fakeCli('behavior-empty', true)
+  const caller = new AbortController()
+  const { w, host } = await withTab({ directorCliPath: bin, changedBehavior: true }, withBehaviorSignals(() => caller.signal))
+  worker = w
+  const request = w.request('explain.changedBehavior', behaviorInput)
+  await until(() => stat(join(cleanup!, 'auth-waiting')).then(() => true, () => false), 'the CLI is waiting for login', 5000)
+  caller.abort()
+  await writeFile(join(cleanup!, 'auth-go'), '')
+  assert.deepEqual(await request, {})
+  assert.deepEqual(await behaviorTurns(), [])
+  assert.deepEqual(behaviorCache(host), [])
+})
+
+test('changed behavior stops a shared model only after both tabs leave', async () => {
+  const bin = await fakeCli('behavior-slow')
+  const first = new AbortController()
+  const second = new AbortController()
+  const { w, root, host } = await withTab({ directorCliPath: bin, changedBehavior: true }, withBehaviorSignals((panel) =>
+    panel === 'second' ? second.signal : first.signal))
+  worker = w
+  await bindIn(w, root, 'second')
+  const left = w.request('explain.changedBehavior', behaviorInput)
+  const right = w.request('explain.changedBehavior', behaviorInput, { panel: 'second' })
+  await until(async () => (await readBehaviorLog()).includes('behaviorRunning'), 'the model is running for the two tabs', 5000)
+  first.abort()
+  assert.deepEqual(await left, {})
+  assert.equal((await readBehaviorLog()).includes('behaviorStopped'), false)
+  second.abort()
+  assert.deepEqual(await right, {})
+  await until(async () => (await readBehaviorLog()).includes('behaviorStopped'), 'the last tab ended the model', 5000)
+  assert.equal((await behaviorTurns()).length, 1)
+  assert.deepEqual(behaviorCache(host), [])
+})
+
+test('changed behavior OFF then ON starts one new run shared by two tabs', async () => {
+  const bin = await fakeCli('behavior-empty', true)
+  let set!: Parameters<typeof main.default>[0]['settings']['set']
+  const { w, root, host } = await withTab({ directorCliPath: bin, changedBehavior: true }, (api) => { set = (...args) => api.settings.set(...args) })
+  worker = w
+  await bindIn(w, root, 'second')
+  const old = w.request('explain.changedBehavior', behaviorInput)
+  await until(() => stat(join(cleanup!, 'auth-waiting')).then(() => true, () => false), 'the old login is waiting', 5000)
+  await set('changedBehavior', false)
+  assert.deepEqual(await w.request('explain.changedBehavior', behaviorInput), {})
+  assert.deepEqual(await behaviorTurns(), [])
+  await set('changedBehavior', true)
+  const current = [w.request('explain.changedBehavior', behaviorInput), w.request('explain.changedBehavior', behaviorInput, { panel: 'second' })]
+  await writeFile(join(cleanup!, 'auth-go'), '')
+  assert.deepEqual(await old, {})
+  assert.deepEqual(await Promise.all(current), [{ checks: [] }, { checks: [] }])
+  assert.equal((await behaviorTurns()).length, 1)
+  assert.deepEqual(behaviorCache(host), [[]])
+})
+
+test('changed behavior analyzes completed hunks for a head whose partial diff was cached', async () => {
+  const bin = await fakeCli('behavior-empty')
+  const { w, host } = await withTab({ directorCliPath: bin, changedBehavior: true })
+  worker = w
+  assert.deepEqual(await w.request('explain.changedBehavior', behaviorInput), { checks: [] })
+  const complete = { ...behaviorInput, hunks: [...behaviorInput.hunks, { hunk: 'b.ts#0', header: '@@ -1 +1 @@', lines: [['-', 'removed code'] as [string, string]] }] }
+  assert.deepEqual(await w.request('explain.changedBehavior', complete), { checks: [] })
+  assert.deepEqual(await w.request('explain.changedBehavior', complete), { checks: [] })
+  const turns = await behaviorTurns()
+  assert.equal(turns.length, 2)
+  assert.equal(turns[0].includes('removed code'), false)
+  assert.match(turns[1], /removed code/)
+  assert.deepEqual(behaviorCache(host), [[], []])
 })
 
 test('director: open warms one CLI process per editor, plans come back validated', async () => {

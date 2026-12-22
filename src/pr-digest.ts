@@ -445,7 +445,14 @@ export function validateChecks(raw: unknown, hunks: CheckHunk[]): PrCheck[] {
 }
 
 export const BEHAVIOR_SETTING = 'changedBehavior'
-export const behaviorCacheKey = (url: string, head: string) => `changed-behavior:${url}@${head}`
+export const behaviorIdentity = (url: string, head: string, hunks: CheckHunk[]) =>
+  JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
+
+export async function behaviorCacheKey(identity: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `changed-behavior:v2:${hex}`
+}
 
 export function behaviorAnchor(files: ReviewFile[], check: PrCheck): { path: string; line: number; side: 'old' | 'new' } | undefined {
   if (!check || typeof check.hunk !== 'string' || typeof check.basis !== 'string' || typeof check.text !== 'string') return

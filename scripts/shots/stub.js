@@ -84,6 +84,16 @@ if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17
 if (!q.has('order')) mem['verdict.reviewOrder.guide'] = true
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
 const behaviorScenario = q.get('behavior')
+if (behaviorScenario === 'staged') {
+  const full = JSON.parse(text)
+  full.repo = { base: full.github.baseSha, head: full.github.headSha }
+  const stage = (n) => JSON.stringify({ ...full, files: full.files.map((file, i) => {
+    const { hunks, ...unread } = file
+    return i < n ? file : unread
+  }) })
+  text = stage(0)
+  window.__stageBehavior = (n) => window.__replace(stage(n))
+}
 if (behaviorScenario === 'decided') {
   const doc = JSON.parse(text)
   for (const finding of doc.findings) finding.decision = { state: 'accepted', at: '2026-12-18T09:00:00Z' }
@@ -162,10 +172,10 @@ const handlers = {
   'checks.pr': async () => ({ items: [] }),
   'delta.snap': async () => ({}),
   'delta.changes': async () => ({ files: [] }),
-  'explain.changedBehavior': async ({ url, head }) => {
+  'explain.changedBehavior': async ({ url, head, hunks }) => {
     if (!q.has('behavior')) return {}
     window.__behavior = { count: (window.__behavior?.count ?? 0) + 1, card: !!document.querySelector('.ac-start.in:not([hidden])') }
-    if (behaviorScenario === 'retry-off' && window.__behavior.count === 1) {
+    if (['retry-off', 'retry-head'].includes(behaviorScenario) && window.__behavior.count === 1) {
       throw Object.assign(new Error('retry later'), { code: 'rate_limited', retryAfterMs: 650 })
     }
     await new Promise((done) => { window.__finishBehavior = done })
@@ -180,7 +190,10 @@ const handlers = {
       : { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return Math.max(0, total - 10)", text: eng ? 'The TEN discount could go negative before, but now stops at zero.' : '전에는 TEN 할인 후 음수가 됐지만 이제 0에서 멈춰요.' },
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
     ]
-    mem[`changed-behavior:${url}@${head}`] = checks
+    const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    mem[`changed-behavior:v2:${hex}`] = checks
     sessionStorage.setItem('mem', JSON.stringify(mem))
     return { checks }
   },
