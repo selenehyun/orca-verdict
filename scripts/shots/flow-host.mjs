@@ -68,6 +68,7 @@ export async function flowHost(root, temp, out) {
   const contribution = 'review'
   const agent = { terminalId: 'flow-agent', sessionId: 'flow-session', agent: 'codex', state: 'idle', stateStartedAt: 0, workspaceId: ws.id }
   const requests = new Map(), commands = new Map(), storage = new Map([['welcome.seen', true]]), posts = new Map(), logs = [], usage = [], listeners = new Set()
+  const reported = new Set()
   let job, opened, unavailable, receiving = file
   let phase = 'plain'
   let permitSend, permitAnswer, readGuide = false
@@ -194,7 +195,7 @@ export async function flowHost(root, temp, out) {
   const rpc = async ({ name, input, panel }) => {
     const path = files.get(panel)
     assert.ok(path, 'unknown flow panel')
-    if (name === 'host.read') { posts.set(panel, []); return text(path) }
+    if (name === 'host.read') { posts.set(panel, []); reported.delete(panel); return text(path) }
     if (name === 'host.write') {
       const disk = text(path)
       if (disk !== input.base) return { disk }
@@ -216,11 +217,12 @@ export async function flowHost(root, temp, out) {
       const keep = name === 'review.reload' && holdReload
       if (keep) holdReload = false
       const result = await fn(input, { panel: { id: contribution } })
+      if (name === 'review.status' && input.review) reported.add(panel)
       if (keep) await new Promise((resolve) => { permitReload = resolve })
       return result
     } catch (e) { log(name + ': ' + e.message); throw e }
   }
-  return { rpc, logs, usage, decide, steps, read: (panel) => JSON.parse(text(files.get(panel))),
+  return { rpc, logs, usage, decide, steps, reported: (panel) => reported.has(panel), read: (panel) => JSON.parse(text(files.get(panel))),
     holdReload: (watchOnly) => { holdReload = true; watcherOnly = watchOnly },
     reloadHeld: () => !!permitReload,
     releaseReload: () => { permitReload?.(); permitReload = undefined },

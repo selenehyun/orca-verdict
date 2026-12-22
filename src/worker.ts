@@ -236,7 +236,18 @@ export default function activate(host: OrcaWorkerApi): void {
   // 30 s while visible) and only for the focused workspace: another workspace's review never shows or wins.
   type Report = { panel: string; at: number; review: { title: string; findingIds: string[]; id?: string; tags?: string[] } }
   const reports = new Map<string, Report>()
-  const fresh = () => [...reports.values()].filter((r) => Date.now() - r.at < STATUS_TTL_MS).sort((a, b) => b.at - a.at)
+  const fresh = () => {
+    // A replaced frame's report can outlive it. Keep the newest report for each bound file.
+    const seen = new Set<string>()
+    return [...reports.values()].reverse().filter(({ panel, at }) => {
+      if (Date.now() - at >= STATUS_TTL_MS) return false
+      const real = provenOf(panel)?.real
+      if (!real) return true
+      if (seen.has(real)) return false
+      seen.add(real)
+      return true
+    })
+  }
   let expiry: ReturnType<typeof setTimeout> | undefined
   life.signal.addEventListener('abort', () => clearTimeout(expiry), { once: true })
   const plain = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + 'Review', icon: 'check', tone: 'neutral', tooltip: STATUS_PREFIX + 'Verdict: open the latest review', visible: true }).catch(() => null)
@@ -266,6 +277,7 @@ export default function activate(host: OrcaWorkerApi): void {
     if (review) {
       // A closed tab's report never comes again: dropped once it no longer counts.
       for (const [k, r] of reports) if (Date.now() - r.at >= STATUS_TTL_MS) reports.delete(k)
+      reports.delete(panel.id)
       reports.set(panel.id, { panel: panel.id, at: Date.now(), review })
       // Awaited: what the review holds now is the baseline before this report answers, so news right after it counts.
       await watch(review, panel.id).catch((e: unknown) => orca.log(`watch: ${String(e)}`))
@@ -1059,7 +1071,7 @@ export default function activate(host: OrcaWorkerApi): void {
     })) : []
     const [panel, other] = candidates.filter((id) => id !== undefined)
     if (!panel) return notice(t('finish.noReview'), t('finish.openLatest'), 'info')
-    // shortcut: reports can outlive a tab and the host exposes no active editor; ask the user when several tabs qualify.
+    // shortcut: reports can outlive a tab and the host exposes no active editor; ask the user when several files qualify.
     if (other) return notice(t('finish.multipleReviews'), t('finish.useTab'), 'info')
     orca.panels.post('review.finish', {}, { panel })
     return 'Sent the finish request to the review editor'
