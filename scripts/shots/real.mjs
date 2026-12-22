@@ -6054,11 +6054,13 @@ if (process.argv[5] === 'popup') {
         }
         const labels = texts.map(lineCount)
         const edges = rows.map(row => row.querySelector('small').getBoundingClientRect().left)
+        const swatchRows = new Set([...menu.querySelectorAll('.ac-colors button')].map(button => button.getBoundingClientRect().top)).size
         const { left, right } = menu.getBoundingClientRect()
-        return { labels, edges, inFrame: left >= 0 && right <= innerWidth }
+        return { labels, edges, swatchRows, inFrame: left >= 0 && right <= innerWidth }
       })()`)
       check(layout.labels.length === 5 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
       check(new Set(layout.edges).size === 1 && layout.inFrame, `cursor descriptions share a left edge inside the frame: ${layout.edges}`)
+      check(layout.swatchRows === 1, 'cursor colour swatches stay on one row')
       if (process.argv[6] === 'cursor-menu') process.exit(0)
       await press('.ac-colors button:nth-of-type(3)')
       check(await focusIn(pop), 'the colour just pressed keeps the focus')

@@ -90,6 +90,7 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-menu:lang(ko) small { word-break: keep-all; }
 .ac-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .ac-menu .ac-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; font-size: 11px; color: var(--orca-muted-foreground); }
+.ac-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .ac-menu .ac-colors button { flex: none; width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
 .ac-menu .ac-colors button::before { content: none !important; }
 .ac-menu .ac-colors button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3.5px var(--orca-foreground); }

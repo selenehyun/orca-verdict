@@ -1612,7 +1612,9 @@ export function mountCursor(host: CursorHost): CursorApi {
         row.className = 'ac-colors'
         row.setAttribute('role', 'group')
         row.setAttribute('aria-label', t('color.title'))
-        row.append(Object.assign(document.createElement('span'), { textContent: t('color.title') }))
+        const swatches = document.createElement('div')
+        swatches.className = 'ac-swatches'
+        row.append(Object.assign(document.createElement('span'), { textContent: t('color.title') }), swatches)
         for (const c of COLORS) {
           const b = document.createElement('button')
           b.type = 'button'
@@ -1621,7 +1623,7 @@ export function mountCursor(host: CursorHost): CursorApi {
           b.title = b.ariaLabel = t(`color.${c}`)
           b.style.background = c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill
           b.addEventListener('click', () => setColor(c))
-          row.append(b)
+          swatches.append(b)
         }
         return row
       })(),
