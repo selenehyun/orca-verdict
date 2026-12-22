@@ -49,7 +49,7 @@ html.dark {
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--orca-background); color: var(--orca-foreground); }
-body { font: 13px/1.5 var(--orca-font-sans); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto auto; overflow: hidden; }
+body { font: 13px/1.5 var(--orca-font-sans); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; overflow: hidden; }
 .list-slot { display: contents; }
 button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

@@ -171,7 +171,7 @@ export function cleanFiles(r: Review, opened: readonly string[]) {
   return { files, seen: files.filter((f) => f.seen).length, total: files.length }
 }
 
-export const FILES_PER_COLUMN = 6
+const FILES_PER_COLUMN = 6
 
 const labels = ['types', 'core', 'callers', 'tests', 'skim'] as const
 

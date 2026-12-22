@@ -266,6 +266,7 @@ if (process.argv[5] === 'order') {
     await sleep(200)
   }
   assert.equal(await ev("document.querySelector('.review-order').hidden"), mode === 'one')
+  assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
   if (mode !== 'one') {
     assert.equal(await ev("document.querySelectorAll('.review-order-step').length"), 5)
     assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), level === 'off')

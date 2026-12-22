@@ -850,7 +850,7 @@ const readingOrder = mountReviewOrder({
     savePrefs()
   }
 })
-document.body.replaceChildren(slots.top, readingOrder.bar, slots.hint, h('div', { class: 'body' }, slots.list, diffEl, walkEl), slots.bar, slots.overlay)
+document.body.replaceChildren(slots.top, h('div', { class: 'slot' }, readingOrder.bar), slots.hint, h('div', { class: 'body' }, slots.list, diffEl, walkEl), slots.bar, slots.overlay)
 
 // ---- coming back to the tab ----
 // Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
