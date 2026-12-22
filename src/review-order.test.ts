@@ -23,6 +23,14 @@ test('orders a PR diff without consulting a checkout', () => {
   assert.deepEqual(order.relations, [[core, ui], [core, 'src/exports.ts']])
 })
 
+test('an import outside the repository does not link to a similarly named changed file', () => {
+  const order = ruleOrder([
+    { path: 'quote.ts' },
+    { path: 'src/app.ts', hunks: [{ header: '', lines: [{ type: 'add', text: "import { quote } from '../../quote'" }] }] }
+  ], 'en')
+  assert.deepEqual(order.relations, [])
+})
+
 test('unknown and duplicate paths are ignored, missing files stay in their rule group, relations require diff evidence', () => {
   const result = refineOrder(ruleOrder(files, 'en'), {
     steps: [{ id: 0, paths: ['missing.ts', ui, ui] }, { id: 1, paths: [ui] }],

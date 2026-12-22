@@ -213,13 +213,14 @@ function relationsOf(files: ReviewFile[]): [string, string][] {
   for (const file of files) {
     for (const { type, text } of patch(file)) {
       if (type === 'del') continue
-      const spec = text.match(/^\s*(?:(?:import|export)\b.*?\bfrom\s*|import\s*|(?:const|let|var)\b.*?\brequire\s*\(\s*)['"](\.[^'"]+)['"]/)?.[1]
+      const spec = text.match(/^\s*(?:(?:import|export)\b.*?\bfrom\s*|import\s*|(?:const|let|var)\b.*?\brequire\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/)?.[1]
       if (!spec) continue
-      const parts: string[] = []
-      for (const part of (folder(file.path) + spec).split('/')) {
-        if (part === '..') parts.pop()
+      const parts = folder(file.path).split('/').filter(Boolean)
+      for (const part of spec.split('/')) {
+        if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop()
         else if (part && part !== '.') parts.push(part)
       }
+      if (parts[0] === '..') continue
       const source = modules.get(parts.join('/'))
       if (source && source !== file.path) edges.set(JSON.stringify([source, file.path]), [source, file.path])
     }
