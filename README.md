@@ -50,7 +50,7 @@ Drag a finding card's bottom edge to set its height for that review. Double-clic
 
 Save with `⌘S` while you review and the agent can answer your comments, in the card, before you finish. If you are elsewhere in Orca when it answers, attaches a fix or finishes a new review round, you get a desktop notification, as you do when a skill run waits for you to open its workspace.
 
-Use the arrow beside **Open agent** to choose which Orca agent starts for a question, fix hand-off, or review job. Choose a model and effort when Orca offers them. The chip focuses an agent that is already running in the workspace.
+Use the arrow beside **Open agent** to choose which Orca agent starts for a question, fix hand-off, or review job. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent that is already running in the workspace.
 
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed.
 
@@ -85,7 +85,7 @@ The **agent cursor** shows where to look without moving your pointer. It can sug
 | --- | --- |
 | **Verdict: open latest review** |  |
 | **Verdict: open pull request…** | `⌘⌥G` (`Ctrl+Alt+G` on Windows and Linux) |
-| **Verdict: finish** |  |
+| **Verdict: finish review…** |  |
 
 <!-- /generated:commands -->
 

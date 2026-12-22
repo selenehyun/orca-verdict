@@ -121,7 +121,12 @@ if (args[1] === 'models') {
   }
 
   const host = await mount('picker-raw', 'grok')
-  const picker = await worker!.request('agent.picker', {}, panel) as { agents: { id: string }[] }
+  const github = { owner: 'uncloned', repo: 'sample', number: 1, headRef: 'feature' }
+  const picker = await worker!.request('agent.picker', { github }, panel) as { agents: { id: string }[] }
+  await assert.rejects(worker!.request('agent.attach', { github, start: true }, panel), /agent.noWorkspace/)
+  await worker!.request('agent.models', { github, agent: 'grok' }, panel)
+  await worker!.request('agent.picker', { github, choice: { id: 'grok', model: 'grok-4', effort: 'high' } }, panel)
+  await worker!.request('agent.picker', { github, choice: { id: 'grok' } }, panel)
   assert.deepEqual(picker.agents.map((a) => a.id), ['claude', 'grok'])
   await paths()
   assert.deepEqual(host.callsOf('agent.launch').map((p) => (p as { agent: string }).agent), ['grok', 'grok', 'grok'])
@@ -147,10 +152,13 @@ if (args[1] === 'models') {
   await assert.rejects(worker!.request('agent.ask', { prompt: 'Keep this question' }, panel), /agent\.modelUnavailable.*grok-3/)
   assert.deepEqual(oldModel.callsOf('agent.launch'), [])
 
-  for (const [id, reply] of [['bad', "console.log('not json')"], ['slow', 'setTimeout(() => {}, 5000)'], ['missing', 'process.exit(1)']]) {
+  for (const [id, reply] of [['bad', "console.log('not json')"], ['slow', `setTimeout(() => { ${listed} }, 2000)`], ['missing', 'process.exit(1)']]) {
     await writeFile(cli, script(reply!))
     const fallback = await mount(`picker-${id}`, 'grok', id === 'missing')
-    assert.deepEqual(await worker!.request('agent.picker', {}, panel), { choice: { id: 'grok' }, agents: undefined })
+    const result = await worker!.request('agent.picker', {}, panel) as { agents?: unknown[]; error?: string; choice: { id: string } }
+    assert.equal(result.choice.id, 'grok')
+    if (id === 'slow') assert.equal(result.agents?.length, 2)
+    else assert.equal(result.error, id === 'bad' ? 'invalid response' : '1')
     const open = worker!.request('agent.attach', { start: true }, panel)
     if (id === 'missing') await assert.rejects(open, /agent\.choiceUnavailable.*grok/)
     else await open

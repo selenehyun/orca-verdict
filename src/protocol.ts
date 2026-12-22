@@ -32,7 +32,7 @@ export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's fi
 
 export type AgentChoice = { id: string; model?: string; effort?: string }
 export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
-export type AgentPicker = { choice: AgentChoice; agents?: InstalledAgent[] }
+export type AgentPicker = { choice: AgentChoice; agents?: InstalledAgent[]; error?: string }
 export type AgentModel = { id: string; label: string; efforts: { value: string; label: string }[] }
 
 export type SelectionTrace = {

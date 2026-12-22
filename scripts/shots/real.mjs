@@ -280,7 +280,61 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : ''}` })
+if (process.argv[5] === 'agent-picker-pr') {
+  const assert = (await import('node:assert/strict')).default
+  const mode = process.env.PICKER_PR ?? 'ok'
+  const wait = async (expr) => {
+    for (let i = 0; i < 120; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr + '\n' + logs.join('\n'))
+  }
+  const capture = async (stage) => {
+    const { data } = await cdp('Page.captureScreenshot', { clip: { x: 0, y: 0, width: Number(process.env.W ?? 1400), height: 490, scale: 1 } })
+    writeFileSync(join(OUT, `agent-picker-pr-${stage}.png`), Buffer.from(data, 'base64'))
+  }
+  await wait("!!document.querySelector('.agent-picker-toggle') && document.querySelector('header').innerText.includes('GitHub')")
+  await ev(`document.querySelector('.agent-picker-toggle').click()
+    window.__pickerElement = document.querySelector('.agent-picker')
+    window.__pickerOrigin = window.__pickerElement.getBoundingClientRect()`)
+  assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading .spin')"), true)
+  assert.equal(await ev("!!window.__pickerElement.querySelector('[role=alert]')"), false)
+  assert.ok(await ev("window.__pickerElement.scrollWidth === window.__pickerElement.clientWidth"))
+  assert.match(await ev("window.__pickerElement.querySelector('[role=status]').textContent"), /불러오는 중/)
+  assert.ok(await ev(`(() => {
+    const button = document.querySelector('.agent-picker-toggle').getBoundingClientRect()
+    const svg = document.querySelector('.agent-picker-toggle svg')?.getBoundingClientRect()
+    return svg && Math.abs(button.x + button.width / 2 - svg.x - svg.width / 2) <= 1
+      && Math.abs(button.y + button.height / 2 - svg.y - svg.height / 2) <= 1
+  })()`))
+  if (mode === 'slow') {
+    await sleep(1950)
+    assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading') && !window.__pickerElement.querySelector('[role=alert]')"), true)
+    if (process.env.SELECTION_REDUCED) assert.equal(await ev("getComputedStyle(window.__pickerElement.querySelector('.spin')).display"), 'none')
+  }
+  if (mode === 'ok') await capture('loading')
+  if (mode === 'fail') {
+    await wait("window.__pickerElement.querySelector('[role=alert]')?.innerText.includes('unavailable')")
+    await capture('failure')
+    await ev("window.__pickerElement.querySelector('[data-pick=retry]').click()")
+    await wait("!!window.__pickerElement.querySelector('.agent-picker-loading')")
+  }
+  await wait("window.__pickerElement.querySelectorAll('.agent-picker-rail button').length === 5")
+  await wait("window.__pickerElement.querySelector('[role=status]').textContent.includes('모델') && !!window.__pickerElement.querySelector('.agent-picker-loading .spin')")
+  await wait("!!window.__pickerElement.querySelector('[data-pick=\"model:claude:opus\"]')")
+  await wait("!document.querySelector('header').innerText.includes('불러오는 중')")
+  assert.equal(await ev("window.__pickerElement === document.querySelector('.agent-picker:popover-open')"), true)
+  assert.ok(await ev(`(() => {
+    const { x, y, width, height } = window.__pickerElement.getBoundingClientRect()
+    const start = window.__pickerOrigin
+    return x === start.x && y === start.y && width === start.width && Math.abs(height - start.height) <= 12
+  })()`))
+  if (mode === 'ok') await capture(process.env.GH === 'checkout' ? 'ready' : 'uncloned')
+  console.log(`PASS agent-picker-pr (${process.env.GH}, ${mode})`)
+  process.exit(0)
+}
 await sleep(4000)
 if (process.argv[5] === 'order') {
   const assert = (await import('node:assert/strict')).default
@@ -495,6 +549,7 @@ if (process.argv[5] === 'agent-picker') {
   }`)
   await ev("document.querySelector('.agent-picker-toggle')?.focus()")
   await pressKey('Enter', 13)
+  await ev("document.querySelector('.agent-picker [data-pick=retry]')?.click()")
   await sleep(700)
   assert.equal(await ev("document.activeElement.matches('.agent-picker input')"), true, logs.join("\n"))
   assert.equal(await ev(`!!document.querySelector('[data-pick="model:claude:opus"]')`), true)
@@ -2025,6 +2080,86 @@ if (process.argv[5] === 'answer-recovery') {
     await sleep(120)
   }
   if (!await ev("!!document.querySelector('.walk-note')") || logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n') || 'The walkthrough did not open')
+  process.exit(0)
+}
+if (process.argv[5] === 'finish-command') {
+  const assert = (await import('node:assert/strict')).default
+  const { writeFileSync } = await import('node:fs')
+  bundle('src/worker.ts')
+  const { default: activate } = await import(join(OUT, 'rd', 'worker.mjs'))
+  const requests = new Map(), commands = new Map(), posts = []
+  const workspaces = ['front', 'back'].map((id) => ({ id, path: join(profile, id), name: id, kind: 'folder', hostId: 'local' }))
+  let notice
+  activate({
+    host: { call: async (name, args) => {
+      if (name === 'workspace.list') return { workspaces }
+      if (name === 'workspace.readContext') return { workspaceId: 'front' }
+      if (name === 'statusBar.update') notice = args
+    } },
+    panels: { handle: (name, fn) => requests.set(name, fn), post: (event, payload, target) => posts.push({ event, payload, target }) },
+    commands: { register: (name, fn) => commands.set(name, fn) },
+    hooks: { on() {} }, events: { on() {} }, log() {},
+    storage: { get: async () => undefined, set: async () => {} },
+    settings: { get: async () => undefined }
+  })
+  const context = { panel: { id: 'review', surface: 'editor' } }
+  await requests.get('review.status')({ text: 'Review', tone: 'neutral', locale: 'ko', verdictFrame: 'locale-only' }, context)
+  const launch = async (frames) => {
+    posts.length = 0
+    const result = await commands.get('review.finish')()
+    for (const { event, payload, target } of posts) {
+      if (target && target.panel !== 'review') continue
+      await ev(`[${frames.join(',')}].forEach(w => w.__pon['${event}']?.forEach(f => f(${JSON.stringify(payload)})))`)
+    }
+    return { result, notice: notice?.text, tooltip: notice?.tooltip, dialogs: await ev(`[${frames.join(',')}].map(w => w.document.querySelectorAll('.summary').length)`) }
+  }
+  const empty = await launch([])
+  const bind = async (frame, workspace, name) => {
+    const { input, text } = await ev(`(async () => {
+      const w = ${frame}
+      if (!w.__pon?.['review.rebind']) return null
+      const input = await new Promise(resolve => {
+        setTimeout(() => resolve(null), 3000)
+        w.__handlers['review.bind'] = async (data) => {
+          resolve(data)
+          return { file: '/ws/sample', workspacePath: '/ws' }
+        }
+        w.__pon['review.rebind'].forEach(f => f({}))
+      })
+      return { input, text: w.__text }
+    })()`)
+    assert.ok(input?.verdictFrame, 'the seeded editor must bind with a frame id')
+    const dir = workspaces[workspace].path
+    mkdirSync(dir, { recursive: true })
+    const chosen = join(dir, name + REVIEW_EXT)
+    writeFileSync(chosen, text)
+    await requests.get('review.bind')({ ...input, chosen }, context)
+    await requests.get('review.status')({ text: 'Review', tone: 'neutral', locale: 'ko', verdictFrame: input.verdictFrame,
+      review: { title: input.title, findingIds: input.findingIds, tags: input.tags } }, context)
+  }
+  await bind('window', 0, 'first')
+  const one = await launch(['window'])
+  if (one.dialogs[0]) await key('Escape', 'Escape')
+  await ev(`new Promise(resolve => {
+    const frame = document.createElement('iframe')
+    frame.onload = resolve
+    frame.src = location.href
+    document.body.append(frame)
+    window.other = frame.contentWindow
+  })`)
+  for (let i = 0; i < 80 && !await ev("!!other.__pon?.['review.finish']"); i++) await sleep(50)
+  await bind('other', 1, 'second')
+  const two = await launch(['window', 'other'])
+  if (two.dialogs[0]) await key('Escape', 'Escape')
+  // A second live frame in the same workspace is ambiguous. Keep both dialogs closed.
+  await bind('other', 0, 'third')
+  const ambiguous = await launch(['window', 'other'])
+  assert.deepEqual([one.dialogs, two.dialogs, ambiguous.dialogs], [[1], [1, 0], [0, 0]])
+  assert.equal(empty.notice, '열린 리뷰가 없습니다')
+  assert.match(empty.tooltip, /Verdict: open latest review/)
+  assert.match(empty.result, /^열린 리뷰가 없습니다/)
+  assert.match(ambiguous.notice, /리뷰 탭/)
+  console.log('PASS finish-command')
   process.exit(0)
 }
 if (process.argv[5] === 'review-frames') {

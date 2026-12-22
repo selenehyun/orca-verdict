@@ -149,8 +149,20 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     throw new Error(shown ? coded('agent.blockedAsk', { agent }) : coded('agent.gaveUp', { what: coded('agent.blocked', { agent }), how: coded('agent.blockedHow') }))
   }
 
-  orca.panels.handle('agent.picker', async ({ github, choice }, { panel }) => {
-    const ws = await place(panel.id, github)
+  // Catalogs belong to the tab's verified host. A PR checkout is required only to launch or attach.
+  async function catalogRequest<T>(kind: string, read: () => Promise<T>) {
+    try {
+      return await read()
+    } catch (e) {
+      const error = e as Error & { code?: string }
+      const code = codeOf(error.message) ?? (/^[a-z0-9_]{1,64}$/i.test(error.code ?? '') ? error.code : 'unknown')
+      orca.log(`agent picker: ${kind} request failed (${code})`)
+      throw e
+    }
+  }
+
+  orca.panels.handle('agent.picker', async ({ choice }, { panel }) => catalogRequest('picker', async () => {
+    const ws = await deps.tabWs(panel.id)
     const current = await agentPicker(orca, ws.id)
     if (!choice) return current
     if (!current.agents?.some((a) => a.id === choice.id)) throw new Error(coded('agent.choiceUnavailable', { agent: choice.id }))
@@ -160,13 +172,13 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     }
     await orca.settings.set('fixAgent', choice.model ? JSON.stringify({ id: choice.id, model: choice.model, effort: choice.effort }) : choice.id)
     return { ...current, choice }
-  })
+  }))
 
-  orca.panels.handle('agent.models', async ({ github, agent }, { panel }) => {
-    const ws = await place(panel.id, github)
+  orca.panels.handle('agent.models', async ({ agent }, { panel }) => catalogRequest('models', async () => {
+    const ws = await deps.tabWs(panel.id)
     const { agents } = await agentPicker(orca, ws.id)
     return { models: agents?.some((a) => a.id === agent) ? await agentModels(orca, ws.id, agent) : undefined }
-  })
+  }))
 
   orca.panels.handle('agent.attach', async ({ github, start, pr }, { panel }) => {
     const ws = await place(panel.id, github)

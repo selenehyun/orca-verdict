@@ -34,7 +34,7 @@ Object.assign(window.__handlers, {
     say('open'); await slow(500); return { file: 'x', workspaceId: 'ws-new', created: true }
   },
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
-  'gh.load': async () => (await slow(150), answer()),
+  'gh.load': async () => (await slow(q.get('pickerPr') ? 3000 : 150), answer()),
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await slow(100), answer()),
   'gh.page': async () => ({ items: [] }),
@@ -67,3 +67,19 @@ Object.assign(window.__handlers, {
   // review_reply's answers: the harness puts { [id]: text } in window.__replies; each is handed over once.
   'ask.replies': async ({ ids }) => { const r = window.__replies ?? {}; const replies = {}; for (const id of ids) if (r[id]) (replies[id] = { text: r[id], at: now() }), delete r[id]; return { replies } }
 })
+
+if (q.get('pickerPr')) {
+  let reads = 0
+  window.__handlers['agent.picker'] = async ({ choice }) => {
+    if (!choice) {
+      await slow(q.get('pickerPr') === 'slow' ? 2200 : 1400)
+      if (++reads === 1 && q.get('pickerPr') === 'fail') throw Object.assign(new Error('unavailable'), { code: 'unavailable' })
+    }
+    return { choice: choice ?? { id: 'claude' }, agents: [
+      { id: 'claude', name: 'Claude', default: true }, { id: 'codex', name: 'Codex', default: false },
+      { id: 'claude-agent-teams', name: 'Claude Agent Teams', default: false },
+      { id: 'antigravity', name: 'Antigravity', default: false }, { id: 'grok', name: 'Grok', default: false }
+    ] }
+  }
+  window.__handlers['agent.models'] = async () => (await slow(1400), { models: [{ id: 'opus', label: 'Opus 5.6', efforts: [] }] })
+}

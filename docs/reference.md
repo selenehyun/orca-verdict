@@ -144,6 +144,8 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `L` | Cycle how often the agent cursor steps in: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also the header's `커서 …` menu) |
 | `⌘↵` | Finish: summary, then **에이전트에게 고치게 하기** (marks every decision `submitted`, status `submitted`) or **저장만** (keeps drafts) |
 
+**Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**.
+
 The open card reads top to bottom: title, a muted meta line (severity dot, `file:line`, status as `✓ 수락함` / `◐ 수정됨 · a1b2c3d`), the claim (3 lines, `더 보기`), the step chain, `▸ 제안된 변경 (N줄)`, then a footer with one sentence of what to do and the buttons (`설명 따라가기 E`, `수락 A`, `기각 D`, `댓글 C`, all the same weight; `C` opens the comment box inside the card). The bottom bar keeps the key legend and `지금까지 보내기 ⌘↵`, filled only when nothing is left.
 
 If the review already includes the step’s changes, the walkthrough shows them while it reads the whole file. If that read fails, the changes stay visible with a retry button.
@@ -455,7 +457,7 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 The scheduled Refresh README images workflow captures the seeded scenes in `scripts/shots/readme.mjs` on Ubuntu at a fixed viewport, device pixel ratio, language and clock. It skips rendering when the changes since `assets/shots.sha` or the last no-change capture cannot affect the scenes. When more than 10 pixels in an image differ, the workflow updates the image in its rolling PR. A no-change capture records the checked commit on `bot/readme-images-checked` without an image PR. Dispatch the workflow from `main` for an immediate refresh.
 
-The workflow checks the README, build constants, catalog policy, MCP bundle and smoke test before publishing the image PR. It enables auto-merge only after checking that the PR changes only the four generated PNGs and `assets/shots.sha` and that GitHub reports the tested head. On an unprotected base branch, it merges that exact head immediately. This image PR skips `ponytail-review`. If branch rules require PR checks, a maintainer may need to approve the workflow runs created by the bot token.
+The workflow checks the README, build constants, catalog policy, MCP bundle and smoke test before publishing the image PR. It enables auto-merge only after checking that the PR changes only the four generated PNGs and `assets/shots.sha` and that GitHub reports the tested head. On an unprotected base branch, it merges that exact head immediately. PRs that change only those five paths skip the `docs` workflow. Human-authored PRs still follow the review gate below.
 
 ## Parallel development
 
