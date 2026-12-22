@@ -854,7 +854,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
       const point = level !== 'off' && host.orderPoint?.()
-      if (point && !host.blocked()) return present(null, 'pointer', toRect(point.getBoundingClientRect()))
+      if (point && !host.blocked()) {
+        const rect = toRect(point.getBoundingClientRect())
+        return present(null, 'pointer', { ...rect, h: rect.h + 10 })
+      }
       if (host.blocked()) return hide()
       // The next cue is about to start: stay where we are rather than going home and straight back.
       if (shown?.cue && engine.waiting && at !== null && at - performance.now() <= RESPONSE_GAP_MS) return

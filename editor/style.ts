@@ -623,6 +623,7 @@ export const reviewOrderCss = String.raw`
 .review-order-box.done { color: var(--add); }
 .review-order-box[aria-current="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, var(--surface)); }
 .review-order-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; fill: none; stroke: var(--orca-muted-foreground); stroke-width: 1; }
+.review-order-arrows .across { stroke: color-mix(in srgb, var(--orca-muted-foreground) 64%, var(--orca-card)); stroke-linejoin: round; }
 .review-order-step:focus-visible, .review-order-box:focus-visible, .review-order-disclosure:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .review-order-group { padding: 2px 6px; }
 .review-order-group .files { padding-bottom: 2px; }

@@ -13,7 +13,7 @@ import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmi
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
-import { button, codeSel, h, now, selHere } from './diff'
+import { button, codeSel, filesShown, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
@@ -1011,8 +1011,9 @@ function renderDismiss() {
 function nextUncheckedFile(r: Review, unchecked: string[], after?: string) {
   if (unchecked.length <= 1) return unchecked[0]
   const remaining = new Set(unchecked)
-  const at = r.files.findIndex((f) => f.path === after)
-  return r.files.slice(at + 1).find((f) => remaining.has(f.path))?.path ?? unchecked[0]
+  const ordered = filesShown(r)
+  const at = ordered.findIndex((f) => f.path === after)
+  return (ordered.slice(at + 1).find((f) => remaining.has(f.path)) ?? ordered.find((f) => remaining.has(f.path)))?.path
 }
 
 export function renderBar() {

@@ -204,7 +204,7 @@ Capabilities it needs: `agent:read` (`agents.list`: find the author's terminal a
 
 ### Review order
 
-The bar below the header groups changed files into contracts, core logic, callers, tests and files you can skim. Generated files, lockfiles, pure renames and import-only edits still count toward the file total. Select a step to open its first unseen file. A review with one step only uses the group in the **Files** tab.
+The bar below the header groups changed files into contracts, core logic, callers, tests and files you can skim. Generated files, lockfiles, pure renames and import-only edits still count toward the file total. The diff, file keys and **Next unchecked file** follow the same order. Select a step to open its first unseen file. A review with one step only uses the group in the **Files** tab.
 
 **Expand map** keeps the steps at the top and shows connections supported by the diff. Select a file to open it or a bundle to expand it in the Files tab. A step with more than six files groups them by folder, using feature names for files that share a folder. The map shows up to three bundles per step. The Files tab starts with the current step and bundle open and remembers manual changes. In a review with findings, the Findings tab keeps its existing layout.
 

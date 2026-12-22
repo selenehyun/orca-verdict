@@ -18,10 +18,10 @@ if (q.has('order')) {
   const source = JSON.parse(text)
   const names = ['src/types/quote.ts', 'src/quote.ts', 'src/views/Quote.tsx', 'src/quote.test.ts', 'pnpm-lock.yaml']
   const many = Array.from({ length: 43 }, (_, i) => `src/views/feature${i % 5}/Screen${i}.tsx`)
-  const paths = q.get('order') === 'one' ? names.slice(0, 1) : q.get('order') === 'many' ? [...names, ...many] : names
+  const paths = q.get('order') === 'one' ? names.slice(0, 1) : ['many', 'refined'].includes(q.get('order')) ? [...names, ...many] : names
   const imports = [null, './types/quote', '../quote', './quote']
   text = JSON.stringify({
-    ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '', repo: undefined, github: undefined, findings: [],
+    ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '', repo: undefined, github: undefined, findings: [], notes: [],
     files: paths.map((path, i) => ({
       path, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
         { type: 'ctx', oldNo: 1, newNo: 1, text: imports[i] ? `import { quote } from '${imports[i]}'` : '// Quote lookup' },
@@ -116,6 +116,13 @@ const handlers = {
 }
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
+if (q.get('order') === 'refined') handlers['review.order'] = async (input) => {
+  await new Promise((resolve) => { window.__releaseOrder = resolve })
+  const response = await fetch('/selection/review.order', { method: 'POST', body: JSON.stringify(input) })
+  const { output, error } = await response.json()
+  if (error) throw new Error(error)
+  return output
+}
 if (q.get('selection')) {
   const names = ['cursor.selectionTrace', ...(q.get('selection') === 'live' ? ['director.open', 'director.plan', 'explain.warm', 'explain.ask'] : [])]
   for (const name of names) handlers[name] = async (input) => {

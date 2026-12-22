@@ -6,7 +6,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // side. Shots go to .shots/ at the repo root (gitignored).
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
@@ -66,18 +66,42 @@ async function realDirector() {
 // go through the real worker handlers, scoped to a local verdict-sandbox checkout.
 const sandbox = process.env.SELECTION_SANDBOX
 const selectionRequests = new Map()
-if (sandbox) {
-  const remote = execFileSync('git', ['-C', sandbox, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim()
-  if (!/^(?:git@github\.com:|https:\/\/github\.com\/)selenehyun\/verdict-sandbox(?:\.git)?$/.test(remote)) throw new Error('Selection shots require the verdict-sandbox checkout')
+const orderModel = process.argv[5] === 'order' && process.argv[6] === 'refined'
+let orderCalls = 0
+if (sandbox || orderModel) {
+  if (sandbox) {
+    const remote = execFileSync('git', ['-C', sandbox, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim()
+    if (!/^(?:git@github\.com:|https:\/\/github\.com\/)selenehyun\/verdict-sandbox(?:\.git)?$/.test(remote)) throw new Error('Selection shots require the verdict-sandbox checkout')
+  }
+  const fixtureDir = orderModel ? mkdtempSync(join(tmpdir(), 'verdict-order-cli-')) : undefined
+  const orderCli = fixtureDir && join(fixtureDir, 'claude')
+  if (orderCli) {
+    writeFileSync(orderCli, `#!${process.execPath}
+const readline = require('node:readline')
+readline.createInterface({ input: process.stdin }).once('line', () => {
+  console.log(JSON.stringify({ type: 'result', structured_output: {
+    steps: [{ id: 1, name: 'Quote retry', reason: 'Review how retry reaches the quote screen.', paths: ['src/views/feature0/Screen0.tsx'], bundles: [] }],
+    relations: []
+  } }))
+})
+`, { mode: 0o700 })
+    process.on('exit', () => rmSync(fixtureDir, { recursive: true, force: true }))
+  }
   bundle('src/agent-session.ts')
   const { directorRequests } = await import(join(OUT, 'rd', 'agent-session.mjs'))
   const storage = new Map()
   directorRequests({
     panels: { handle: (name, fn) => selectionRequests.set(name, fn), post: (name, data) => selectionEvents?.(name, data) },
-    settings: { get: async (key) => key.endsWith('CliPath') ? process.env.SHOT_CLAUDE : undefined },
+    settings: { get: async (key) => key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined },
     storage: { get: async (key) => storage.get(key), set: async (key, value) => { storage.set(key, value); if (key.startsWith('cost:')) selectionEvents?.('storage', { key, value }) } },
-    log: (message) => console.log('WORKER', message)
-  }, { tabWs: async () => ({ path: sandbox, name: 'verdict-sandbox' }) })
+    log: (message) => {
+      if (message.startsWith('review order:')) orderCalls++
+      console.log('WORKER', message)
+    }
+  }, { tabWs: async () => {
+    if (!sandbox) throw new Error('No checkout')
+    return { path: sandbox, name: 'verdict-sandbox' }
+  } })
 }
 let selectionEvents
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
@@ -116,7 +140,7 @@ const server = createServer(async (req, res) => {
   const selectionName = req.url?.slice('/selection/'.length)
   const trace = selectionName === 'cursor.selectionTrace'
   const models = process.env.SELECTION_LIVE && ['director.open', 'director.plan', 'explain.warm', 'explain.ask'].includes(selectionName)
-  if (sandbox && req.method === 'POST' && req.url.startsWith('/selection/') && (trace || models)) {
+  if (req.method === 'POST' && req.url.startsWith('/selection/') && ((sandbox && (trace || models)) || (orderModel && selectionName === 'review.order'))) {
     if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
     let input = ''
     for await (const c of req) {
@@ -267,10 +291,33 @@ if (process.argv[5] === 'order') {
   }
   assert.equal(await ev("document.querySelector('.review-order').hidden"), mode === 'one')
   assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
+  const diffOrder = () => ev("[...document.querySelectorAll('.diff .file')].map(el => el.getAttribute('aria-label'))")
+  if (orderModel) {
+    await press('.review-order-step:nth-child(1)')
+    await press('[data-anchor="bar.nextUnchecked"]')
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /quote.ts/)
+    const before = await diffOrder()
+    assert.deepEqual(before.slice(0, 4), ['src/types/quote.ts', 'src/quote.ts', 'src/views/Quote.tsx', 'src/views/feature0/Screen0.tsx'])
+    await ev('window.__releaseOrder()')
+    for (let i = 0; i < 60 && !(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent.includes('Quote retry')")); i++) await sleep(100)
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote retry.*quote.ts/)
+    assert.deepEqual((await diffOrder()).slice(0, 4), ['src/types/quote.ts', 'src/quote.ts', 'src/views/feature0/Screen0.tsx', 'src/views/Quote.tsx'])
+    assert.equal(orderCalls, 1)
+    await cdp('Page.reload')
+    for (let i = 0; i < 50 && !(await ev('typeof window.__releaseOrder === "function"')); i++) await sleep(100)
+    await ev('window.__releaseOrder()')
+    for (let i = 0; i < 60 && !(await ev("document.querySelector('.review-order-step:nth-child(2)')?.textContent.includes('Quote retry')")); i++) await sleep(100)
+    assert.match(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent"), /Quote retry/)
+    assert.equal(orderCalls, 1)
+    console.log('PASS review order from worker and cached head')
+    process.exit(0)
+  }
   if (mode !== 'one') {
     assert.equal(await ev("document.querySelectorAll('.review-order-step').length"), 5)
     assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), level === 'off')
     if (level !== 'off') {
+      const edge = await ev("(() => { const pointer = document.querySelector('.ac'); return [pointer.hidden, pointer.getBoundingClientRect().top, document.querySelector('[data-order-focus=toggle]').getBoundingClientRect().bottom] })()")
+      assert.ok(!edge[0] && edge[1] >= edge[2] - 1, `The guide pointer clears the toggle label: ${edge}`)
       await shot('guide')
       await press('[data-order-focus=guide-action]')
       assert.equal(await ev("document.querySelector('.review-order-guide strong').textContent"), 'quote.ts')
@@ -289,11 +336,24 @@ if (process.argv[5] === 'order') {
     assert.ok(await ev("document.activeElement.matches('.review-order-step')"))
     await press('[data-order-focus=toggle]')
     assert.equal(await ev("document.querySelector('.review-order-map').inert"), false)
+    assert.equal(await ev("document.activeElement.dataset.orderFocus"), 'toggle')
+    await shot('open')
+    await key(' ', 'Space')
+    assert.equal(await ev("document.querySelector('.review-order-map').inert"), true)
+    assert.equal(await ev("document.activeElement.dataset.orderFocus"), 'toggle')
+    await key(' ', 'Space')
+    assert.equal(await ev("document.querySelector('.review-order-map').inert"), false)
+    assert.equal(await ev("document.activeElement.dataset.orderFocus"), 'toggle')
     await key('Tab', 'Tab')
     assert.equal(await ev("document.activeElement.matches('.review-order-box[aria-label]')"), true)
     assert.ok(await ev("document.querySelectorAll('.review-order-arrows path').length") >= 1)
-    await shot('open')
     if (mode === 'many') {
+      assert.deepEqual((await diffOrder()).slice(-2), ['src/quote.test.ts', 'pnpm-lock.yaml'])
+      assert.match((await diffOrder())[3], /src\/views\/feature0/)
+      await press('.review-order-step:nth-child(2)')
+      await key('j', 'KeyJ')
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote.tsx/)
+
       assert.match(await ev("document.querySelector('.review-order-column:nth-of-type(3)').textContent"), /외 3개/)
       await press('.review-order-column:nth-of-type(3) .review-order-box:nth-child(2)')
       assert.equal(await ev("document.querySelectorAll('.review-order-bundles > .review-order-group > button[aria-expanded=true]').length"), 2)
@@ -4172,6 +4232,15 @@ if (process.argv[5] === 'gh') {
       await press(`[data-anchor="ghrow.${id}"]`)
       assert.equal(await ev(`document.querySelector('.file[aria-label="${path}"]:not(.collapsed) #ght-${id} .gh-c p')?.textContent`), body)
     }
+    const file = '.file[aria-label="src/checkout.ts"]'
+    const id = 'PRRT_kwDOWX9GK87F8EWF'
+    await press(`#ght-${id} button`, '해결')
+    await press(`${file} .file-head .name`)
+    assert.ok(await ev(`!!document.querySelector('${file}.collapsed')`))
+    await press(`[data-anchor="ghrow.${id}"]`)
+    assert.equal(await ev(`document.querySelector('${file}:not(.collapsed) #ght-${id} .gh-c p')?.textContent`), 'kept file 03:58:02')
+    assert.ok(await ev("!!document.querySelector('.review-order-groups')"))
+    console.log('PASS resolved thread opens the folded file from the grouped list')
   }
   if (scene === 'resolved-thread') {
     const assert = (await import('node:assert/strict')).default

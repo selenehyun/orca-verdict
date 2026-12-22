@@ -833,11 +833,12 @@ export const slots = { top: h('div', { class: 'slot' }), hint: h('div', { class:
 export const diffEl = h('main', { class: 'diff' })
 // The walkthrough takes the diff's place while it is open (E).
 export const walkEl = h('section', { class: 'walk', hidden: true })
-const readingOrder = mountReviewOrder({
+export const readingOrder = mountReviewOrder({
   show: showFile,
   showFiles: () => {
     tabPicked = prefs.tab = 'files'
     prefs.listCollapsed = false
+    listForced = true
     savePrefs()
     render()
   },

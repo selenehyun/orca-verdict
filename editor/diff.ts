@@ -11,7 +11,7 @@ import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -74,7 +74,7 @@ export const sections = new Map<string, Section>()
 export function filesShown(r: Review): ReviewFile[] {
   const rest = [...r.findings.filter((f) => !needsDecision(f)), ...r.notes].map((x) => x.file)
   if (explanationMarks !== 'off') rest.push(...(r.selectionExplanations ?? []).map((x) => x.path))
-  return [...r.files, ...[...new Set(rest)].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))]
+  return [...readingOrder.orderedFiles(r), ...[...new Set(rest)].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))]
 }
 /** Open until the person folds it: every file in the files tab, and one outside the diff. Else a file with findings is open
  *  and one without opens on a click. */
@@ -967,6 +967,7 @@ export function mountReviewOrder(host: {
   let files: Review['files'] | undefined
   let language = locale()
   let requested = ''
+  let turn = 0
   let done: boolean | undefined
   let guide: 'offer' | 'start' | undefined
   let eligible = false
@@ -987,8 +988,7 @@ export function mountReviewOrder(host: {
     } else if (guide === 'start') guide = undefined
     open = next
     host.draw()
-    if (guide === 'start') bubble.querySelector('button')?.focus()
-    else toggle.focus()
+    toggle.focus({ preventScroll: true })
   }
 
   orca.storage.onDidChange(({ key }) => {
@@ -1043,10 +1043,19 @@ export function mountReviewOrder(host: {
       const ay = vertical ? down ? -5 : 5 : 0
       const long = !vertical && Math.abs(x2 - x1) > 24
       const edge = right ? 5 : -5
-      const lane = bounds.height - 4
+      const lane = 3
+      const firstRow = long && Math.abs(a.top - b.top) < 1 && a.top - bounds.top < 20
+      if (long) path.classList.add('across')
       const route = long
         ? `H${x1 + edge} V${lane} H${x2 - edge} V${y2} H${x2}`
         : `C${x1 + dx} ${y1 + dy} ${x2 - dx} ${y2 - dy} ${x2} ${y2}`
+      if (firstRow) {
+        const start = a.left + a.width / 2 - bounds.left
+        const end = b.left + b.width / 2 - bounds.left
+        const bottom = b.top - bounds.top
+        path.setAttribute('d', `M${start} ${a.top - bounds.top} V${lane} H${end} V${bottom} m-3 -4 l3 4 l3 -4`)
+        return path
+      }
       path.setAttribute('d', `M${x1} ${y1} ${route} M${x2 + ax + (vertical ? -3 : 0)} ${y2 + ay + (vertical ? 0 : -3)} L${x2} ${y2} L${x2 + ax + (vertical ? 3 : 0)} ${y2 + ay + (vertical ? 0 : 3)}`)
       return path
     }))
@@ -1130,7 +1139,11 @@ export function mountReviewOrder(host: {
         h('p', {}, offer ? t('order.intro') : leading.reason),
         h('div', { class: 'review-order-guide-actions' },
           button(offer ? t('order.show') : t('order.start'), { class: 'btn sm review-order-guide-primary', 'data-order-focus': 'guide-action' }, () => {
-            if (offer) return changeMap(true)
+            if (offer) {
+              changeMap(true)
+              bubble.querySelector('button')?.focus({ preventScroll: true })
+              return
+            }
             endGuide()
             open = false
             host.show(path)
@@ -1142,7 +1155,7 @@ export function mountReviewOrder(host: {
             toggle.focus()
           }) : null))
       const rect = target.getBoundingClientRect()
-      bubble.style.top = `${rect.bottom + 8}px`
+      bubble.style.top = `${rect.bottom + 12}px`
       bubble.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - bubble.offsetWidth - 8))}px`
     }
     if (focused) bar.querySelector<HTMLElement>(`[data-order-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
@@ -1151,14 +1164,24 @@ export function mountReviewOrder(host: {
   return {
     bar,
     point: () => guidePoint,
+    orderedFiles(r: Review) {
+      const ordered = files === r.files ? order : ruleOrder(r.files, locale())
+      const byPath = new Map(r.files.map((file) => [file.path, file]))
+      return ordered.steps.flatMap(({ paths }) => paths.flatMap((path) => byPath.get(path) ?? []))
+    },
     update(r: Review, head: string, canAsk: boolean, cursorReady: boolean, cost?: string) {
       if (key !== head) {
         key = head
+        turn++
         files = undefined
         open = false
         guide = undefined
       }
       if (files !== r.files || language !== locale()) {
+        if (files && (files.length !== r.files.length || files.some((file, i) => file.path !== r.files[i]?.path))) {
+          requested = ''
+          turn++
+        }
         files = r.files
         language = locale()
         basis = ruleOrder(files, locale())
@@ -1169,6 +1192,7 @@ export function mountReviewOrder(host: {
       draw()
       if (!canAsk || requested === key || !basis.steps.length || (r.repo && !r.files.every((file) => file.hunks))) return
       requested = key
+      const own = ++turn
       const byPath = new Map(r.files.map((file) => [file.path, file]))
       const input = basis.steps.flatMap(({ id, paths }) => paths.map((path) => ({
         path, step: id, excerpt: (byPath.get(path)?.hunks?.flatMap(({ lines }) => lines.filter(({ type }) => type !== 'ctx').slice(0, 5).map(({ type, text }) => `${type}: ${text.slice(0, 100)}`)).slice(0, 5).join('\n') ?? '')
@@ -1177,9 +1201,12 @@ export function mountReviewOrder(host: {
         const pinned = seen()
         const current = currentPath()
         if (current) pinned.add(current)
+        const view = diffEl.getBoundingClientRect()
+        const reading = document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')?.getAttribute('aria-label')
+        if (reading) pinned.add(reading)
         return pinned
       }).then((refined) => {
-        if (key !== head) return
+        if (own !== turn) return
         order = refined
         host.draw()
       })
