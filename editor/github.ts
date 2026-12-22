@@ -330,7 +330,8 @@ let openedOnce = false
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher }
+  return { sync, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher,
+    selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
 const r = () => host.review()
@@ -844,16 +845,18 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     const path = here ? x.path : (next.files.find((f) => f.previousPath === x.path)?.path ?? x.path)
     return { ...x, path, anchor: here && x.anchor ? carryAnchor(was, next, x.path, x.anchor) : undefined }
   }
+  const moveRange = (selection: SelectionRange, moved: { path: string; anchor?: LineAnchor }) => {
+    const origin = lineOrigin(moved.path, moved.anchor)
+    if (!origin) return
+    const range = {
+      ...selection, path: moved.path, line: origin.line, endLine: origin.endLine ?? origin.line,
+      head: selectionHead(next), baseRevision: origin.ref === 'base' ? selectionBase(next) : undefined
+    }
+    if (rangeCode(next.files.find((f) => f.path === range.path), range) === range.code) return range
+  }
   const moveBox = (box: Composer): Composer => {
     const moved = move(box)
-    if (box.selection && moved !== box) {
-      const origin = lineOrigin(moved.path, moved.anchor)
-      const range = origin && {
-        ...box.selection, path: moved.path, line: origin.line, endLine: origin.endLine ?? origin.line,
-        head: selectionHead(next), baseRevision: origin.ref === 'base' ? selectionBase(next) : undefined
-      }
-      moved.selection = range && rangeCode(next.files.find((f) => f.path === range.path), range) === range.code ? range : undefined
-    }
+    if (box.selection && moved !== box) moved.selection = moveRange(box.selection, moved)
     if (!box.gh || !box.anchor || moved === box) return moved
     const id = box.finding ?? box.suggestedFinding
     if (!id) return moved
@@ -908,7 +911,10 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   for (const a of desk.asked) {
     if (!sameReview(was, next) || !sameReview(a.review, next)) continue
     const to = a.thread ? a : move(a)
-    if (to !== a) Object.assign(a, to, { title: askTitle(to), context: askContext(placeOf(to), a.code ?? '') })
+    if (to !== a) {
+      if (to.selection) to.selection = moveRange(to.selection, to) ?? { ...to.selection, path: to.path }
+      Object.assign(a, to, { title: askTitle(to), context: askContext(placeOf(to), a.code ?? '') })
+    }
   }
 }
 
@@ -1434,7 +1440,7 @@ function commentRange(path: string, side: LineAnchor['side']) {
   return c?.gh && c.path === path && c.anchor?.side === side ? c.anchor : undefined
 }
 
-function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false, selection?: SelectionRange, inlineSelection?: true) {
+function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false, selection?: SelectionRange) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()
   if (why && !(action === 'ask' ? quote : r()?.github || loadHere())) return host.flash(why)
@@ -1456,6 +1462,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const found = prior ?? source ?? matches.find((f) => f.id === host.finding()) ?? (matches.length === 1 ? matches[0] : undefined)
   const contained = quote && anchor?.side === side ? r()?.findings.filter((f) => f.file === path && !f.unconfirmed && f.line <= (anchor.startLine ?? anchor.line) && (f.endLine ?? f.line) >= anchor.line) ?? [] : []
   const finding = posts ? adjusted ? open.finding : source?.id : source?.id ?? contained.find((f) => f.id === host.finding())?.id ?? contained[0]?.id
+  const inlineSelection = active() && !r()?.findings.length ? true : undefined
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.

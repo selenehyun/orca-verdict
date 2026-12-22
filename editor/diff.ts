@@ -108,7 +108,7 @@ export function renderDiff(r: Review, returning = false) {
     if (explanationMarks !== 'off') {
       const sides = s.drawn === file.hunks ? s.sides : buildSides(file)
       for (const x of r.selectionExplanations ?? []) {
-        if (x.path !== file.path || (!collapsed && file.hunks && markRows(sides, file, splitOnScreen(file.path), x).some(([no]) => no === x.line))) continue
+        if (x.path !== file.path || (!collapsed && file.hunks && markRows(r, sides, file, splitOnScreen(file.path), x).some(([no]) => no === x.line))) continue
         head.append(markButton(r, x, true))
       }
     }
@@ -180,7 +180,7 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
   const { plus, minus } = lineCounts(file)
   return h(
     'header',
-    { class: 'file-head' },
+    { class: 'file-head', 'data-anchor': `code-file.${file.path}` },
     button(file.path, { class: 'name', 'aria-expanded': String(!collapsed), 'aria-label': collapsed ? t('file.expand', { path: file.path }) : t('file.collapse', { path: file.path }) }, () => {
       if (review && opensItself(review, file.path)) collapsed ? folded.delete(file.path) : folded.add(file.path)
       if (collapsed) openFileSection(file.path)
@@ -464,7 +464,7 @@ function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to
   const selection = action === 'ask' && review && (endCol > 1 || line !== endLine)
     ? { path, side, line, endLine, col: 1, endCol, head: selectionHead(review), baseRevision: side === 'old' ? selectionBase(review) : undefined, code: text } as const
     : undefined
-  hub.compose(path, anchor, undefined, quote, action, extend, selection, review && !review.findings.length ? true : undefined)
+  hub.compose(path, anchor, undefined, quote, action, extend, selection)
 }
 
 /** GitHub's gutter "+": hover a line for the button, press and drag over lines of one side and one hunk,
@@ -633,7 +633,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
     const groups = new Map<string, { old: boolean; line: number; marks: SelectionExplanation[] }>()
     for (const [i, x] of (r.selectionExplanations ?? []).filter((x) => x.path === path).entries()) {
       const changed = selectionChanged(r, x) ? ' changed' : ''
-      const rows = markRows(sides, ghFile, s.split, x)
+      const rows = markRows(r, sides, ghFile, s.split, x)
       const old = x.side === 'old' && s.split && fileStatus(ghFile) !== 'deleted'
       const first = rows.find(([n]) => n === x.line)
       if (first) {
@@ -672,7 +672,8 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   deco.original.set(orig)
 }
 
-function markRows(sides: Sides, file: ReviewFile, split: boolean, x: SelectionExplanation): [number, number][] {
+function markRows(r: Review, sides: Sides, file: ReviewFile, split: boolean, x: SelectionExplanation): [number, number][] {
+  if (x.question && selectionChanged(r, x)) return []
   const map = x.side === 'old' && fileStatus(file) !== 'deleted' ? sides.oldNos : sides.newNos
   return map.flatMap((no, i) => {
     if (no === undefined || no < x.line || no > x.endLine) return []

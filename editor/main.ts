@@ -1883,6 +1883,7 @@ cursor = mountCursor({
   review: () => review,
   saveExplanation,
   followSelectionAnswer: openAnswerWalk,
+  selectionRange: hub.selectionRange,
   cycleExplanationMarks,
   cost: () => costKey,
   current,

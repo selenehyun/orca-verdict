@@ -60,6 +60,7 @@ export type CursorHost = AnchorHost & {
   flash(text: string): void
   questionAnswer(finding: Finding, request: ExplainRequest): HTMLElement | undefined
   followSelectionAnswer(id: string, question: string, steps: Step[], source: Review): void
+  selectionRange(id: string): SelectionRange | undefined
   showQuestionFinding(id: string): void
 }
 export type CursorApi = {
@@ -305,9 +306,14 @@ export function mountCursor(host: CursorHost): CursorApi {
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
   let answerDot: Shape | undefined
-  type LineQuestion = { finding?: string; id: string; target: LineTarget }
+  type LineQuestion = { finding?: string; id: string; target: LineTarget; range?: SelectionRange }
   const questions: LineQuestion[] = []
   const selectionTarget = ({ path, side, line, endLine }: SelectionRange): LineTarget => ({ kind: 'lines', path, side, line, endLine })
+  const questionAnchor = (q: LineQuestion, review: Review | undefined): AnchorRef => {
+    const range = review?.selectionExplanations?.find((entry) => entry.id === q.id) ?? host.selectionRange(q.id) ?? q.range
+    if (!range || !review) return q.target
+    return selectionChanged(review, range) ? { kind: 'element', id: `code-file.${range.path}` } : selectionTarget(range)
+  }
   const bubble = document.createElement('section')
   bubble.className = 'ac-selection ac-question'
   bubble.hidden = true
@@ -351,7 +357,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (questions.length) resetQuestion()
       questions.unshift(question)
     }
-    const { target } = question
+    const target = questionAnchor(question, host.review())
     if (!anchors.rect(target) || anchors.offscreen(target)) host.reveal(target)
     draw()
     return true
@@ -423,12 +429,14 @@ export function mountCursor(host: CursorHost): CursorApi {
     bubble.style.maxHeight = `min(55vh, ${Math.max(0, view.h - 16)}px)`
     const w = bubble.offsetWidth
     const h = bubble.offsetHeight
-    const target = anchors.rect(q.target) ?? anchors.rect({ kind: 'element', id: `file.${q.target.path}` })
+    const ref = questionAnchor(q, review)
+    const target = anchors.rect(ref) ?? anchors.rect({ kind: 'element', id: `code-file.${q.target.path}` })
     const edge = target ? edgeOf(target, view) : 'top'
-    const beside = !edge && besideFor(q.target)
+    const beside = !edge && besideFor(ref)
     const x = Math.max(view.x + 8, view.x + view.w - w - 8)
     const inset = { x: view.x + 8, y: view.y + 8, w: view.w - 16, h: view.h - 16 }
-    const position = beside ? placeBeside(beside, w, h, inset, 8) : { x, y: edge === 'bottom' ? view.y + view.h - h - 8 : view.y + 8 }
+    const y = target && !edge ? Math.max(inset.y, Math.min(target.y, view.y + view.h - h - 8)) : edge === 'bottom' ? view.y + view.h - h - 8 : inset.y
+    const position = beside ? placeBeside(beside, w, h, inset, 8) : { x, y }
     const from = renderer.visible ? undefined : { x, y: view.y + view.h - POINTER - 8, w: POINTER, h: POINTER }
     const dot = { ...shapeFor('pointer', target ?? view, view), ...position }
     renderer.selection({ ...dot, w, h, r1: 10, r2: 10, r3: 10, r4: 10 }, dot, target ?? view, from)
@@ -472,7 +480,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   close.setAttribute('aria-keyshortcuts', 'Escape')
   bubble.addEventListener('click', (e) => e.stopPropagation())
   addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.repeat || bubble.hidden || !response || host.blocked() || host.composing() || inPopup(e)) return
+    if (e.key !== 'Escape' || e.repeat || bubble.hidden || !response || answer || host.blocked() || host.composing() || inPopup(e)) return
     e.preventDefault()
     e.stopImmediatePropagation()
     closeQuestion()
@@ -587,6 +595,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     card.style.maxHeight = verticalRoom >= 96 ? `min(337px, 55vh, ${verticalRoom}px)` : ''
     const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
     const avoid = [...keepClear(), ...chips]
+    if (!bubble.hidden) avoid.push(toRect(renderer.el.getBoundingClientRect()))
     const w = card.offsetWidth + 3
     const h = card.offsetHeight + 3
     const candidates = [first, last].flatMap((row, i) => [false, true].map((right) => {
@@ -626,7 +635,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const picked = old ? sel : !sel.side && stop?.ref === 'base' ? stop : undefined
     const origin = picked?.path && picked.line ? { path: picked.path, ref: 'base' as const, line: picked.line, endLine: picked.endLine } : undefined
     const head = r ? headOf(r) : ''
-    const busy = renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk())
+    const busy = questions.length || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
@@ -1097,7 +1106,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     else if (e.kind === 'scroll-settled') fast = false
     start?.event(e, level)
     if (e.kind === 'select') {
-      if (holdBack() || level === 'off' || questions.length) return
+      if (holdBack() || level === 'off') return
       if (answer && selKey(answer.event.sel) === selKey(e.sel)) {
         return
       }
@@ -1711,9 +1720,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     },
     reopenExplanation(entry, fallback) {
       if (entry.question) {
-        return queueQuestion({ id: entry.id, target: selectionTarget(entry) }, true)
+        return queueQuestion({ id: entry.id, target: selectionTarget(entry), range: entry }, true)
       }
-      if (holdBack() || questions.length) return
+      if (holdBack()) return
       signals.dismissSelection()
       clearSelection()
       const { path, side, line, endLine, col, endCol, code } = entry
@@ -1741,7 +1750,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       queueQuestion({ finding, id, target }, reveal)
     },
     selectionQuestion(id, range) {
-      queueQuestion({ id, target: selectionTarget(range) })
+      queueQuestion({ id, target: selectionTarget(range), range })
     },
     forgetQuestion(id) {
       const index = questions.findIndex((q) => q.id === id)

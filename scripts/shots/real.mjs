@@ -2684,6 +2684,12 @@ if (process.argv[5] === 'gh') {
     await shot('selection-question-sent')
     assert.ok(id, 'selection in another file must have its own reply ID')
     await until("!!document.querySelector('.ac-question.waiting:not([hidden])')")
+    const nextStart = await at('const base =', 'const')
+    const nextEnd = await at('const base =', 'base', true)
+    assert.ok(nextStart && nextEnd, 'another line remains reachable while waiting')
+    await drag(nextStart, nextEnd)
+    await until("!!document.querySelector('.ac-selection:not(.ac-question):not([hidden]) .ac-selection-actions button.primary') && !!document.querySelector('.ac-question.waiting:not([hidden])')")
+    await key('Escape', 'Escape')
     await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes(${JSON.stringify(id)}) ? {
       ${JSON.stringify(id)}: { text: ${JSON.stringify(answer)}, steps: [{ id: 'checkout-total', kind: 'code', ref: 'head', path: 'src/checkout.ts', line: 6, note: '세금을 더합니다.' }] }
     } : {} })`)
@@ -3576,13 +3582,14 @@ if (process.argv[5] === 'gh') {
       }
       assert.fail(expr)
     }
-    const insert = (side) => ev(`(() => {
+    const insert = (side, revision = side === 'oldNo' ? 'a' : 'b') => ev(`(() => {
       const review = JSON.parse(window.__text)
       const hunk = review.files.find(f => f.path === 'src/cart.ts').hunks[0]
       const side = ${JSON.stringify(side)}
-      if (side === 'oldNo') review.github.mergeBase = review.github.baseSha = 'a'.repeat(40)
-      else review.github.headSha = 'b'.repeat(40)
-      hunk.header = hunk.header.replace(side === 'oldNo' ? /-1,/ : /\\+1,/, side === 'oldNo' ? '-2,' : '+2,')
+      const sha = ${JSON.stringify(revision)}.repeat(40)
+      if (side === 'oldNo') review.github.mergeBase = review.github.baseSha = sha
+      else review.github.headSha = sha
+      hunk.header = hunk.header.replace(side === 'oldNo' ? /-(\\d+),/ : /\\+(\\d+),/, (match, start) => match[0] + (Number(start) + 1) + ',')
       for (const row of hunk.lines) if (row[side]) row[side]++
       window.__replace(JSON.stringify(review))
     })()`)
@@ -3598,20 +3605,21 @@ if (process.argv[5] === 'gh') {
     await key('?', 'Slash', 8)
     await waitFor(`document.querySelector('.gh-compose textarea')?.dataset.key`)
     await type('이 줄은 왜 문제가 되나요?')
-    await insert('oldNo')
+    await insert('oldNo', 'a')
     await waitFor(`document.querySelector('.gh-compose textarea')?.dataset.key.endsWith('LEFT-14')`)
     await press('.gh-compose button', '질문')
     const prompt = await waitFor('window.__asked?.at(-1)')
     const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)?.[1]
     assert.ok(id, 'The base selection has its own reply ID')
     assert.match(prompt, /src\/cart\.ts:-14 \(base\)/, 'The carried quote uses the relocated base line')
+    await insert('oldNo', 'c')
     await insert('newNo')
     await sleep(500)
     await ev(`window.__replies = { ${JSON.stringify(id)}: '이전 답변: src/cart.ts:10, src/checkout.ts:3.' }`)
     await waitFor(`document.querySelector('.ac-question:not([hidden])')?.textContent.includes('이전 답변')`)
     const saved = JSON.parse(await ev('window.__ackBuffer()')).selectionExplanations.find((entry) => entry.id === id)
-    assert.equal(saved.line, 14, 'The saved mark follows the relocated base line')
-    assert.equal(saved.baseRevision, 'a'.repeat(40))
+    assert.equal(saved.line, 15, 'The saved mark follows a second relocation while waiting')
+    assert.equal(saved.baseRevision, 'c'.repeat(40))
     assert.equal(await ev(`document.querySelectorAll('.ac-question .answer-ref').length`), 0, 'A delayed answer cannot open old lines in the refreshed diff')
     process.exit(0)
   }
