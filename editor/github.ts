@@ -2179,7 +2179,8 @@ function pickAgent(button: HTMLButtonElement) {
     void tab('agent.models', { ...where, agent }, LONG).then(({ models }) => models, () => undefined).then((models) => {
       if (context !== pickerKey || !panel.isConnected) return
       modelRows.set(modelKey(agent), models)
-      draw()
+      // A late catalog must not replace the control while it is receiving pointer or key input.
+      if (!content.querySelector('.agent-picker-effort input:focus')) draw()
     }).finally(() => waiting.delete(agent))
   }
 
@@ -2207,7 +2208,12 @@ function pickAgent(button: HTMLButtonElement) {
       if (!matchingAgent && !shown.length) continue
       const group = h('div', { role: 'group', 'aria-label': a.name }, h('p', { class: 'agent-picker-name' }, a.name))
       if (matchingAgent && agents) group.append(row(t('agent.modelDefault'), `default:${a.id}`, current.id === a.id && !current.model, () => void save({ id: a.id })))
-      for (const model of shown) group.append(row(model.label, `model:${a.id}:${model.id}`, current.id === a.id && current.model === model.id, () => void save({ id: a.id, model: model.id }, model.efforts.length === 0)))
+      for (const model of shown) {
+        const active = current.id === a.id && current.model === model.id
+        group.append(row(model.label, `model:${a.id}:${model.id}`, active, () => {
+          if (!active) void save({ id: a.id, model: model.id }, model.efforts.length === 0)
+        }))
+      }
       if (!query && agents && !modelRows.has(cacheKey)) group.append(h('p', { role: 'status' }, t('agent.loadingModels')))
       if (!query && agents && modelRows.has(cacheKey) && !models) group.append(h('p', {}, t('agent.modelsMissing')))
       const note = toolsNote(a)

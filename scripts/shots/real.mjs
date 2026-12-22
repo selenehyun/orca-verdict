@@ -278,6 +278,7 @@ if (process.argv[5] === 'agent-picker') {
     ] }
   }
   window.__handlers['agent.models'] = async ({ agent }) => {
+    if (agent === 'codex') await new Promise((resolve) => { window.__releaseCodexModels = resolve })
     await new Promise((r) => setTimeout(r, 300))
     return { models: agent === 'claude' ? [
       { id: 'opus', label: 'Opus 5.6', efforts: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] },
@@ -319,15 +320,24 @@ if (process.argv[5] === 'agent-picker') {
   await sleep(150)
   assert.equal(await ev("window.__choice.effort"), 'medium')
   assert.equal(await ev("document.querySelector('.agent-picker-effort span').textContent"), 'Medium')
+  await ev(`document.querySelector('[data-pick="agent:codex"]').click()
+    document.querySelector('[data-pick="agent:claude"]').click()`)
   const end = await ev(`(() => {
-    const rect = document.querySelector('.agent-picker-effort input').getBoundingClientRect()
+    window.__dragSlider = document.querySelector('.agent-picker-effort input')
+    const rect = window.__dragSlider.getBoundingClientRect()
     return [rect.right - 2, (rect.top + rect.bottom) / 2]
   })()`)
   await mouse('mousePressed', ...end)
+  await ev('window.__releaseCodexModels()')
+  await sleep(420)
+  assert.equal(await ev('window.__dragSlider === document.activeElement && window.__dragSlider.isConnected'), true)
   assert.equal(await ev("window.__choice.effort"), 'medium')
   await mouse('mouseReleased', ...end, 1, 0)
   await sleep(150)
   assert.equal(await ev("window.__choice.effort"), 'high')
+  await ev(`document.querySelector('[data-pick="model:claude:opus"]').click()`)
+  await sleep(150)
+  assert.equal(await ev("window.__choice.effort"), 'high', 'Reselecting a model preserves its effort')
 
   await ev("document.querySelector('.agent-picker-rows').scrollTop = 0; document.querySelector('.agent-picker input[type=search]').focus()")
   await capture('open')

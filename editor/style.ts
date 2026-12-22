@@ -591,7 +591,6 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-picker-content [role=alert] { color: var(--orca-destructive); }
 .agent-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); }
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
-.agent-dot.none { background: none; box-shadow: inset 0 0 0 1px var(--orca-muted-foreground); }
 .skills-wrap { position: relative; display: inline-flex; }
 .skills-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: max-content; min-width: 280px; max-width: min(440px, calc(100vw - 24px)); padding: 10px 12px; background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 1.5); box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.2); font-size: 12px; }
 .skills-pop .hint { margin: 4px 0; color: var(--orca-muted-foreground); }
