@@ -6039,6 +6039,52 @@ if (process.argv[5] === 'popup') {
   for (const [opener, pop] of [['[data-anchor="header.level"]', '.ac-menu'], ['.cost', '.cost-pop'], ['.checks', '.checks-pop'], ['.skills-btn', '.skills-pop']]) {
     await press(opener)
     if (pop === '.ac-menu') {
+      if (process.argv[6] === 'cursor-menu') {
+        const shot = await cdp('Page.captureScreenshot')
+        writeFileSync(join(OUT, `cursor-menu-${process.env.LOC ?? 'ko'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from(shot.data, 'base64'))
+      }
+      const layout = await ev(`(() => {
+        const menu = document.querySelector('.ac-menu')
+        const rows = [...menu.querySelectorAll(':scope > [role="menuitemradio"]')]
+        const texts = [...rows, menu.querySelector('.ac-colors')].map(row => row.firstChild)
+        const lineCount = (node) => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return new Set([...range.getClientRects()].map(rect => rect.top)).size
+        }
+        const labels = texts.map(lineCount)
+        const edges = rows.map(row => row.querySelector('small').getBoundingClientRect().left)
+        const swatchRows = new Set([...menu.querySelectorAll('.ac-colors button')].map(button => button.getBoundingClientRect().top)).size
+        const { left, right } = menu.getBoundingClientRect()
+        return { labels, edges, swatchRows, inFrame: left >= 0 && right <= innerWidth }
+      })()`)
+      check(layout.labels.length === 5 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
+      check(new Set(layout.edges).size === 1 && layout.inFrame, `cursor descriptions share a left edge inside the frame: ${layout.edges}`)
+      check(layout.swatchRows === 1, 'cursor colour swatches stay on one row')
+      if (process.argv[6] === 'cursor-menu') {
+        const redraw = await ev(`(async () => {
+          const header = document.querySelector('[data-anchor="header"]')
+          const menu = header.querySelector('.ac-menu')
+          const controls = menu.parentElement
+          const before = controls.getBoundingClientRect().right
+          // Move the open controls far enough that the old offset would clip the menu.
+          controls.style.marginLeft = '24px'
+          const review = JSON.parse(window.__text)
+          review.checks.items[0].status = 'fail'
+          window.__replace(JSON.stringify(review))
+          await new Promise(resolve => setTimeout(resolve, 500))
+          const { left, right } = menu.getBoundingClientRect()
+          return {
+            moved: Math.abs(controls.getBoundingClientRect().right - before) > 8,
+            redrawn: !header.isConnected,
+            inFrame: menu.isConnected && !menu.hidden && left >= 0 && right <= innerWidth,
+            left, right
+          }
+        })()`)
+        check(redraw.redrawn && redraw.moved, 'header redraw moves the open cursor controls')
+        check(redraw.inFrame, `open cursor menu stays inside the frame after header redraw: ${redraw.left}, ${redraw.right}`)
+        process.exit(0)
+      }
       await press('.ac-colors button:nth-of-type(3)')
       check(await focusIn(pop), 'the colour just pressed keeps the focus')
     }

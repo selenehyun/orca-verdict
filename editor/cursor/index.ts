@@ -1563,11 +1563,19 @@ export function mountCursor(host: CursorHost): CursorApi {
   helpBtn.setAttribute('aria-keyshortcuts', 'H')
   helpBtn.addEventListener('click', () => startTutorial(true))
   ctl.append(notice, levelBtn, menu, helpBtn)
+  const placeMenu = () => {
+    if (menu.hidden) return
+    const { right } = ctl.getBoundingClientRect()
+    const edge = Math.max(menu.offsetWidth + 8, Math.min(right, innerWidth - 8))
+    menu.style.right = `${right - edge}px`
+  }
   const openMenu = (open: boolean) => {
     menu.hidden = !open
     levelBtn.setAttribute('aria-expanded', String(open))
+    placeMenu()
     if (open) menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
   }
+  addEventListener('resize', placeMenu)
   levelBtn.addEventListener('click', () => openMenu(menu.hidden !== false))
   document.addEventListener('pointerdown', (e) => !menu.hidden && !ctl.contains(e.target as Node) && openMenu(false), true)
 
@@ -1591,7 +1599,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         b.type = 'button'
         b.setAttribute('role', 'menuitemradio')
         b.setAttribute('aria-checked', String(l === level))
-        b.append(levelLabel(l), Object.assign(document.createElement('small'), { textContent: t(`level.help.${l}`) }))
+        b.append(Object.assign(document.createElement('span'), { textContent: levelLabel(l) }), Object.assign(document.createElement('small'), { textContent: t(`level.help.${l}`) }))
         b.addEventListener('click', () => {
           openMenu(false)
           setLevel(l)
@@ -1600,12 +1608,13 @@ export function mountCursor(host: CursorHost): CursorApi {
       }),
       document.createElement('hr'),
       (() => {
-        // One row of swatches: the cursor's colour, saved to the same setting as Settings shows.
         const row = document.createElement('div')
         row.className = 'ac-colors'
         row.setAttribute('role', 'group')
         row.setAttribute('aria-label', t('color.title'))
-        row.append(t('color.title'))
+        const swatches = document.createElement('div')
+        swatches.className = 'ac-swatches'
+        row.append(Object.assign(document.createElement('span'), { textContent: t('color.title') }), swatches)
         for (const c of COLORS) {
           const b = document.createElement('button')
           b.type = 'button'
@@ -1614,7 +1623,7 @@ export function mountCursor(host: CursorHost): CursorApi {
           b.title = b.ariaLabel = t(`color.${c}`)
           b.style.background = c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill
           b.addEventListener('click', () => setColor(c))
-          row.append(b)
+          swatches.append(b)
         }
         return row
       })(),
@@ -1636,6 +1645,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     notice.hidden = !off
     notice.textContent = off ? t('cursor.rulesOnly') : ''
     notice.title = off ? t('cursor.rulesOnlyTitle', { reason: director!.reason ? textOf(director!.reason) : t('cursor.noCli') }) : ''
+    placeMenu()
   }
   renderControls()
 
@@ -1790,7 +1800,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       selected = { where: 'code', how: 'click', text: code.slice(0, 4000), path, side, line, endLine, col, endCol }
       showSelection({ kind: 'select', sel: selected }, entry, fallback)
     },
-    controls: () => (drawnIn !== locale() && renderControls(), ctl),
+    controls: () => {
+      if (drawnIn !== locale()) renderControls()
+      if (!menu.hidden) requestAnimationFrame(placeMenu)
+      return ctl
+    },
     user: onUser,
     dropSelection: () => (signals.drop(), clearSelection()),
     selectionQuote: () => {

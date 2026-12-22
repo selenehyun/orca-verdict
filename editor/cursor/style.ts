@@ -77,16 +77,21 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-ctl { position: relative; display: inline-flex; align-items: center; gap: 8px; }
 .ac-ctl .ac-mark { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--agent)); flex: none; }
 .ac-ctl .ac-mark.off { background: transparent; box-shadow: inset 0 0 0 1.5px rgb(var(--agent)); }
-.ac-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 220px; padding: 4px; border-radius: 8px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.25); display: grid; }
+.ac-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(324px, calc(100vw - 16px)); padding: 4px; border-radius: 8px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.25); display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); column-gap: 8px; }
 .ac-menu[hidden] { display: none; }
+.ac-menu > * { grid-column: 1 / -1; }
 .ac-menu button { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.ac-menu > [role="menuitemradio"] { display: grid; grid-template-columns: subgrid; }
+.ac-menu :is([role="menuitemradio"], .ac-colors) > span { white-space: nowrap; }
 .ac-menu button:hover, .ac-menu button:focus-visible { background: var(--ctl-hover); }
 .ac-menu button[aria-checked="true"]::before { content: '●'; color: rgb(var(--agent)); font-size: 9px; }
 .ac-menu button[aria-checked="false"]::before { content: '●'; visibility: hidden; font-size: 9px; }
-.ac-menu small { color: var(--orca-muted-foreground); font-size: 11px; }
+.ac-menu small { color: var(--orca-muted-foreground); font-size: 11px; overflow-wrap: anywhere; }
+.ac-menu:lang(ko) small { word-break: keep-all; }
 .ac-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
-.ac-menu .ac-colors { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 11px; color: var(--orca-muted-foreground); }
-.ac-menu .ac-colors button { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.ac-menu .ac-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; font-size: 11px; color: var(--orca-muted-foreground); }
+.ac-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.ac-menu .ac-colors button { flex: none; width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
 .ac-menu .ac-colors button::before { content: none !important; }
 .ac-menu .ac-colors button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3.5px var(--orca-foreground); }
 /* PR mode's start card (editor/cursor/start-card.ts): the agent's outline on a popover, top-right of the code. */
