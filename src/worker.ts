@@ -536,7 +536,6 @@ export default function activate(host: OrcaWorkerApi): void {
       if (sub?.ok && disk.ok && sameReview(sub.review, disk.review) && disk.review.handoff && !resend(sub.review, disk.review.handoff.key).changed) throw new Error(coded('handoff.duplicate'))
       // Written here, so the agent reads the decisions without ⌘S; always, since the editor already put its tab back.
       const written = submitted && (await writeSubmitted(file, submitted.text, submitted.base, send, ws.path))
-      const fixAgent = await fixAgentSetting()
       const to = { panel: panel.id }
       const inFocus = () => resolveWorkspace(orca).then((w) => w.id === ws.id, () => false)
       let waitingOn: string | undefined
@@ -555,7 +554,7 @@ export default function activate(host: OrcaWorkerApi): void {
           if (entriesOf(r, '').length) unrecorded = { unrecorded: true } // nothing to keep: nothing to tell
         })
       }
-      const job = handOff(orca, ws, file, { fixAgent, focused: inFocus, say, record, ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
+      const job = handOff(orca, ws, file, { focused: inFocus, say, record, ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
       const handed = written || (disk.ok ? disk.review : undefined)
       const target = handed ? { of: nameOf(handed) } : {}
       going = true // from here its end frees the file
@@ -592,7 +591,6 @@ export default function activate(host: OrcaWorkerApi): void {
   const jobs = new Map<string, Promise<void>>()
   const jobOf = (ws: Workspace, id: string) => join(ws.path, REVIEWS, `${id}${REVIEW_EXT}`.toLowerCase())
   const exists = (path: string) => stat(path).then(() => true, () => false)
-  const fixAgentSetting = () => orca.settings.get('fixAgent').then((v) => (typeof v === 'string' && v.trim() ? v.trim() : 'claude'), () => 'claude')
   /** Gets `prompt` to the agent (deliver's rules), then opens `rel` once the agent has written it. Once per id. */
   async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive' | 'before'>, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void }) {
     const rel = join(REVIEWS, `${id}${REVIEW_EXT}`)
@@ -616,7 +614,7 @@ export default function activate(host: OrcaWorkerApi): void {
       let waitedOn: string | undefined
       try {
         const say = (_: string, w?: { terminalId: string; agent: string }) => void (w && callFor(ws, (waitedOn = w.terminalId), t('agent.blocked', { agent: w.agent }), t('agent.blockedHow'), true))
-        const sent = await deliver(orca, ws, prompt, { fixAgent: await fixAgentSetting(), focused, say, ...who })
+        const sent = await deliver(orca, ws, prompt, { focused, say, ...who })
         release(waitedOn)
         term = sent.terminalId
         const agent = sent.agent

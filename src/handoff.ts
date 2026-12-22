@@ -8,7 +8,8 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, isPrForm, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
-import type { Grows, Uploaded } from './protocol'
+import { execProgram } from './git'
+import type { AgentChoice, AgentModel, AgentPicker, Grows, InstalledAgent, Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview, type Named, promptReview, sameFinding, sameReview } from './merge'
 import { canAskAgain, handedOver, needsDecision, newSend, resend, stillToSend, submissionKey } from './decisions'
@@ -157,7 +158,7 @@ export const stillHolds = (file: string, of: Named, o: { holds?: (r: Review) => 
 }
 
 export type HandoffOptions = {
-  fixAgent: string
+  fixAgent?: string
   /** Whether the review's workspace is Orca's focused one: Orca types into terminals only there. */
   focused: () => Promise<boolean>
   pollMs?: number
@@ -323,10 +324,131 @@ export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, termina
   const sent = await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true }).catch((e: Error) => REFUSED.has(codeOfCall(e)) || /outside the active worktree|no active worktree/.test(e.message) ? nothingTyped(e) : Promise.reject(e))
   if (!sent.accepted) return nothingTyped(new Error(coded('handoff.notTyped')))
 }
-/** A new agent in the workspace, started with `prompt`. Orca answers once the terminal is there and sends the prompt after,
- *  so a launch it says failed (action_failed) sent nothing; an answer that never came leaves it open. */
-export const launch = (orca: OrcaWorkerApi, workspaceId: string, agent: string, prompt: string) =>
-  orca.host.call('agent.launch', { workspaceId, agent, prompt: typable(prompt) }).catch((e: Error) => (REFUSED.has(codeOfCall(e)) || codeOfCall(e) === 'action_failed' ? nothingTyped(e) : Promise.reject(e)))
+// Orca 1.4.315's plugin MCP launch wiring and Settings → MCP servers file integrations.
+const AUTO_TOOLS = new Set(['claude', 'claude-agent-teams', 'codex', 'copilot', 'amp', 'opencode', 'opencode2', 'pi'])
+const FILE_TOOLS = new Set(['grok', 'cursor', 'droid', 'antigravity'])
+
+const workspaceSelector = (id: string) => /^(identity|folder):/.test(id) ? id : `id:${id}`
+const agentName = (choice: AgentChoice, agents?: InstalledAgent[]) => agents?.find((a) => a.id === choice.id)?.name ?? (choice.id === 'claude' ? 'Claude' : choice.id)
+
+function orcaAgent(command: string, workspaceId: string, args: string[], timeout: number): Promise<Record<string, unknown>> {
+  const resources = (process as typeof process & { resourcesPath?: string }).resourcesPath
+  const bundled = resources ?? (process.platform === 'darwin' ? '/Applications/Orca.app/Contents/Resources' : undefined)
+  const name = process.platform === 'linux' ? 'orca-ide' : process.platform === 'win32' ? 'orca.exe' : 'orca'
+  const cli = process.env.ORCA_CLI_COMMAND || (bundled && join(bundled, 'bin', process.platform === 'win32' ? name : 'orca'))
+  const flags = ['agent', command, '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json', ...args]
+  return new Promise((resolve, reject) => {
+    const run = (program: string) => execProgram(program, flags, { timeout, maxBuffer: 256 * 1024 }, (error, out) => {
+      if (program !== name && (error as { code?: string } | null)?.code === 'ENOENT') return run(name)
+      try {
+        const response = JSON.parse(String(out))
+        if (response.ok === true && response.result && typeof response.result === 'object') return resolve(response.result)
+        if (typeof response.error?.code === 'string') return reject(Object.assign(new Error(response.error.code), { code: response.error.code }))
+      } catch {
+        // An older CLI or an interrupted call may return plain text.
+      }
+      reject(error ?? new Error('Invalid Orca agent response'))
+    })
+    run(cli || name)
+  })
+}
+
+function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: () => Promise<T>, cache: Map<string, { until: number; value: Promise<T | undefined> }>, key: string) {
+  const hit = cache.get(key)
+  if (hit && hit.until > Date.now()) return hit.value
+  if (cache.size >= 64) cache.delete(cache.keys().next().value!)
+  const start = Date.now()
+  const entry = { until: Infinity, value: read().then((value): T | undefined => {
+    entry.until = Date.now() + 30_000
+    orca.log(`agent picker: ${kind} read ${value.length} in ${Date.now() - start} ms`)
+    return value
+  }, (error: Error & { code?: string | number; killed?: boolean }) => {
+    entry.until = Date.now() + 3_000
+    const code = String(error.code ?? '')
+    const reason = error.killed ? 'timeout' : /^[a-z0-9_]{1,64}$/i.test(code) ? code : 'invalid response'
+    orca.log(`agent picker: ${kind} failed in ${Date.now() - start} ms (${reason})`)
+    return undefined
+  }) }
+  cache.set(key, entry)
+  return entry.value
+}
+
+const installed = new Map<string, { until: number; value: Promise<InstalledAgent[] | undefined> }>()
+const catalogs = new Map<string, { until: number; value: Promise<AgentModel[] | undefined> }>()
+
+function installedAgents(orca: OrcaWorkerApi, id: string) {
+  return briefly(orca, 'installed list', async () => {
+    const result = await orcaAgent('installed', id, [], 1500)
+    const list = result?.agents
+    if (!Array.isArray(list) || !list.every((a) => a && typeof a.id === 'string' && a.id && typeof a.name === 'string' && a.name && typeof a.default === 'boolean')) throw new Error('Invalid installed list')
+    return list.map(({ id, name, default: preferred }): InstalledAgent => ({
+      id, name, default: preferred, ...(AUTO_TOOLS.has(id) ? {} : { tools: FILE_TOOLS.has(id) ? 'settings' : 'terminal' })
+    })).sort((a, b) => Number(b.default) - Number(a.default))
+  }, installed, id)
+}
+
+export function agentModels(orca: OrcaWorkerApi, id: string, agent: string) {
+  return briefly(orca, 'model list', async () => {
+    const result = await orcaAgent('models', id, [`--agent=${agent}`], 95_000)
+    const rows = result?.models
+    if (!Array.isArray(rows) || !rows.every((m) => m && typeof m.id === 'string' && m.id && typeof m.label === 'string')) throw new Error('Invalid model list')
+    return rows.map((m): AgentModel => {
+      const option = Array.isArray(m.options) ? m.options.find((o: { id?: string } | null) => o?.id === 'effort') : undefined
+      const efforts = Array.isArray(option?.kind?.choices) ? option.kind.choices.filter((c: { value?: string; label?: string } | null) => typeof c?.value === 'string' && typeof c.label === 'string') : []
+      return { id: m.id, label: m.label, efforts }
+    })
+  }, catalogs, JSON.stringify([id, agent]))
+}
+
+export async function agentPicker(orca: OrcaWorkerApi, id: string): Promise<AgentPicker> {
+  const [value, agents] = await Promise.all([orca.settings.get('fixAgent'), installedAgents(orca, id)])
+  const saved = typeof value === 'string' ? value.trim() : ''
+  if (saved.startsWith('{')) {
+    try {
+      const { id, model, effort } = JSON.parse(saved)
+      if (typeof id === 'string' && id && typeof model === 'string' && model) return { choice: { id, model, ...(typeof effort === 'string' && effort ? { effort } : {}) }, agents }
+    } catch {
+      // A free-form setting is still the agent ID the person entered.
+    }
+  }
+  return { choice: { id: saved || agents?.find((a) => a.default)?.id || 'claude' }, agents }
+}
+
+/** Only called once a new session is needed. An uncertain CLI result is never retried as another launch. */
+export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string, before?: () => Promise<unknown>) {
+  const { choice, agents } = agent === undefined ? await agentPicker(orca, workspaceId) : { choice: { id: agent } as AgentChoice, agents: undefined }
+  const name = agentName(choice, agents)
+  const refused = (key: 'agent.choiceUnavailable' | 'agent.modelUnavailable', detail = '') =>
+    nothingTyped(new Error(coded(key, { agent: name, model: choice.model ?? '', detail: detail ? ` ${detail}` : '' })))
+  if (agents && !agents.some((a) => a.id === choice.id)) return refused('agent.choiceUnavailable')
+  if (choice.model) {
+    const cached = catalogs.get(JSON.stringify([workspaceId, choice.id]))
+    // Model discovery can take seconds. Use completed catalog evidence when available; Orca checks the launch too.
+    const models = cached && cached.until !== Infinity && cached.until > Date.now() ? await cached.value : undefined
+    if (models && !models.some((m) => m.id === choice.model)) return refused('agent.modelUnavailable')
+    await before?.().catch(nothingTyped)
+    const out = await orcaAgent('launch', workspaceId, [
+      `--agent=${choice.id}`, `--model=${choice.model}`, ...(choice.effort ? [`--effort=${choice.effort}`] : []),
+      '--surface=terminal', `--prompt=${typable(prompt)}`
+    ], 110_000).catch((e: Error) => {
+      const code = codeOfCall(e)
+      if (['agent_unconfigured', 'agent_not_installed', 'agent_disabled'].includes(code)) return refused('agent.choiceUnavailable')
+      if (/^(invalid_(argument|params)|capability_unsupported|unsupported_.*|.*model.*)$/.test(code)) return refused('agent.modelUnavailable')
+      throw new Error(coded('agent.launchUnconfirmed', { agent: name }))
+    })
+    const outcome = out.outcome as { kind?: string; handle?: string } | undefined
+    const delivery = out.prompt as { outcome?: string } | undefined
+    if (delivery?.outcome === 'not-delivered') return nothingTyped(new Error(coded('handoff.notTyped')))
+    if (outcome?.kind !== 'terminal' || !outcome.handle || delivery?.outcome !== 'handed-to-terminal') throw new Error(coded('agent.launchUnconfirmed', { agent: name }))
+    return { terminalId: outcome.handle, agent: choice.id }
+  }
+  await before?.().catch(nothingTyped)
+  const out = await orca.host.call('agent.launch', { workspaceId, agent: choice.id, prompt: typable(prompt) }).catch((e: Error) => {
+    if (REFUSED.has(codeOfCall(e)) || codeOfCall(e) === 'action_failed') return agent === undefined ? refused('agent.choiceUnavailable', e.message) : nothingTyped(e)
+    throw e
+  })
+  return { ...out, agent: choice.id }
+}
 
 /** How long an open terminal may go without an agent reporting from it. */
 export const STARTING_MS = 60_000
@@ -360,8 +482,8 @@ export const asksPerson = (a: { terminalId: string | null; agent: string | null 
  *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
   const to = await reach(orca, ws, o).catch(nothingTyped)
+  if (!to) return { path: 'launch', ...await launch(orca, ws.id, prompt, o.fixAgent, o.before) }
   await o.before?.().catch(nothingTyped) // reach can wait minutes
-  if (!to) return { path: 'launch', agent: o.fixAgent, terminalId: (await launch(orca, ws.id, o.fixAgent, prompt)).terminalId }
   // A pinned agent can exit while before() saves the request, leaving a shell in the same panel.
   await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined)
   return to

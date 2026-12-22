@@ -111,7 +111,7 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | `investigateEffort` | `medium` | `low`, `medium`, `high` | **Check on the spot: effort.** Reasoning effort for checks. Each check stops after 3 minutes. |
 | `directorCliPath` | empty | string | **claude CLI path.** Leave empty to find `claude` on PATH, then ~/.local/bin, ~/.claude/local, /opt/homebrew/bin and /usr/local/bin. Used by every claude call (cursor, explain, check). |
 | `codexCliPath` | empty | string | **codex CLI path.** Leave empty to find `codex` on PATH, then ~/.local/bin, /opt/homebrew/bin and /usr/local/bin. |
-| `fixAgent` | `claude` | string | **Hand to agent: new agent.** The agent started when neither the session that wrote the review nor an earlier one in its workspace can take the fix (claude, codex, ...). |
+| `fixAgent` | empty | string | **Agent to open.** Orca agent ID for new Verdict sessions. Leave empty to use Orca’s default, or choose an agent and model in the review header. |
 | `autoOpenPr` | `true` | boolean | **Open the PR's review in a new workspace.** When Orca creates a workspace whose branch heads an open GitHub PR (for example its worktree palette's create from a PR), Verdict opens that PR's review in it, without switching to it. |
 | `directorTrace` | `false` | boolean | **Agent cursor: record director traces.** Writes each director call (event in, plan out, latency) to ~/.verdict/traces/director-&lt;workspace>-&lt;time>.json, outside your checkouts, for tuning. Kept for 30 days. |
 
