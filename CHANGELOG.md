@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- On first use, the Get Started tab helps you open a GitHub pull request or ask an agent to review your changes.
+- Review files in a suggested reading order. Use the map to see how changed files relate and jump to a file.
+- Choose which Orca agent and model Verdict uses. Answer cards show which agent replied.
+- Pull request details and GitHub threads reappear when you return to a review tab. Open resolved threads from the thread list. Refresh after new commits to load the new diff and keep your decisions and unsent text.
+- Explain reads the whole selection for typical code ranges. For very long selections, it keeps both ends and tells you when it uses an excerpt.
+- The agent cursor shows line questions and replies beside the code.
+- Verdict has a new icon. Use **Verdict: finish review…** in the command palette to open the finish dialog.
+
 ## 0.5.0
 
 - Line questions show answers beside the code, render Mermaid diagrams inline, and offer a Follow button to follow the agent's walkthrough.
