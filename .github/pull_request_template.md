@@ -29,3 +29,4 @@
 - [ ] README checked against this change (`node scripts/docs.mjs`, then the `readme-check` skill)
 - [ ] Shots use seeded data only
 - [ ] Self-reviewed for correctness (code-review)
+- [ ] Passed ponytail-review on the final diff (no Must fix or Should fix left)

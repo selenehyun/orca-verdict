@@ -453,6 +453,8 @@ The workflow checks the README, build constants, catalog policy, MCP bundle and 
 
 The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree generates Orca types and the dev copy from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so `sh scripts/check.sh` works at once; use `scripts/shots/` for anything visual.
 
+Before merging a PR, follow the `ponytail-review` merge gate in [AGENTS.md](../AGENTS.md#repo-rules).
+
 Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Verdict. All development copies share that key, but each generated manifest names its own server file. Load only the owner’s copy. Live checks in Orca happen on `main` after the PR is merged.
 
 `orca plugin validate` checks host calls only in the first 64 files the entries load (it does not follow a folder import such as `./cursor`), and the repo is at that limit: `src/validate.test.ts` fails on the warning. A change that adds a loaded file folds a small helper into its neighbour instead.
