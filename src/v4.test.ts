@@ -5,9 +5,9 @@ import { parseReview, serializeReview, type Finding, type Review } from './forma
 import { finishSummary, progress, reduce, statusLine } from './decisions'
 import { navOrder, panelModel } from './panel-model'
 import { hasLineRef, readsAsDefectName, sectionOf } from './decisions'
-import { rulesFor } from './cursor/rules'
+import { rulesFor } from './cursor/screen'
 import { entriesOf, ledgerName, emptyLedger, addEntries } from './ledger-io'
-import { detectImport } from './import'
+import { detectImport } from './ledger-io'
 import { setLocale } from './i18n'
 
 const at = '2026-12-18T10:00:00Z'

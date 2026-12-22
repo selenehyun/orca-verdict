@@ -7111,7 +7111,7 @@ async function gitSnapshot(cwd) {
 var lineOf = (out) => out.replace(/\r?\n$/, "");
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
 
-// src/cursor/rules.ts
+// src/cursor/screen.ts
 var P = PRIORITY.tutorial;
 
 // src/cursor/interact.ts
@@ -7562,8 +7562,6 @@ function sameSymptom(e, f) {
   const theirs = [f.title, f.shortTitle ?? ""].filter(Boolean);
   return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs));
 }
-
-// src/import.ts
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
 var hasBasis = (v) => isObj3(v) && !!(str(v.quote) || str(v.ref));

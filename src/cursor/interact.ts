@@ -3,8 +3,7 @@
 // the settle rule (nothing fires while a selection is still being adjusted) and the instant answers
 // (<100 ms, no model) read only the review's own hunks, so they are tested without a screen.
 import { PRIORITY, type AnchorRef, type Cue, type Side } from './cue'
-import { atLeast, shorten } from './rules'
-import type { Level } from './screen'
+import { atLeast, shorten, type Level } from './screen'
 import { type CitationOrigin, readHead, type Review, type ReviewFile, type SelectionRange } from '../format'
 import { t } from '../i18n'
 import { promptPath } from '../pr-digest'

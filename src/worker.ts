@@ -18,15 +18,14 @@ import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions
 import { ASKS } from './skills'
 import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
-import { entriesOf, excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
-import { importId, reportId } from './import'
+import { entriesOf, excludeReviews, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
 import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
-import { sidebarRequests } from './sidebar-prs'
+import { sidebarRequests } from './pr-local'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */

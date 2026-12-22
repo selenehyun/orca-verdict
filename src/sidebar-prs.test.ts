@@ -1,7 +1,7 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { jsonSize } from './gh-model'
 import { githubCom, type Exec } from './github'
-import { sidebarRequests } from './sidebar-prs'
+import { sidebarRequests } from './pr-local'
 
 const project = (id: string, name: string, hostId = 'local') => ({ id, name, hostId, path: `/seed/${id}`, kind: 'git' })
 const workspace = (id: string, projectId: string, path: string) => ({ id, name: id, path, projectId, branch: 'main', hostId: 'local', kind: 'worktree' })

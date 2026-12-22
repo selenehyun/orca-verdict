@@ -3,8 +3,7 @@
 import { t } from '../i18n'
 import type { AnchorRef, Cue } from './cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned } from './engine'
-import { rulesFor } from './rules'
-import type { CursorEvent, Level } from './screen'
+import { rulesFor, type CursorEvent, type Level } from './screen'
 
 type Engine = Pick<CueEngine, 'changeScreen' | 'user' | 'update' | 'nextWakeAt' | 'arrive' | 'toGuide' | 'current' | 'budget'> & {
   offer(cues: Cue[], source: Planned['source'], screen?: number, askedAt?: number): number
