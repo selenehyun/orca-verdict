@@ -742,12 +742,16 @@ return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: fal
   })
 })
 
-test('a remounted PR reads the worker snapshot, scoped to its head, workspace and active account', async () => {
-  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; pr: { title: string } } | null>> = {}
+test('a remounted PR reads the worker snapshot, scoped to its head, review and active account', async () => {
+  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; pr: { title: string }; view?: unknown } | null>> = {}
   const reads: string[] = []
   const ws = { path: tmpdir(), id: 'snapshot-test', name: 'snapshot-test' }
-  githubRequests({ log: (line: string) => reads.push(line), panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
-    tabWs: async (panel: string) => ({ ...ws, id: panel === 'other-workspace' ? 'other' : ws.id })
+  githubRequests({ log: (line: string) => { if (line.startsWith('gh.load ')) reads.push(line) }, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+    tabWs: async (panel: string) => {
+      if (panel === 'unbound') throw new Error('no file')
+      return { ...ws, id: panel === 'other-workspace' ? 'other' : ws.id }
+    },
+    tabPath: async (panel: string) => panel === 'copy' ? '/copy' : '/original'
   } as never)
   const github = { owner: 'o', repo: 'app', number: 31, url: 'https://github.com/o/app/pull/31', headSha: 'a', baseSha: 'b' }
   const fixture = `if (args[0] === 'auth') throw new Error('no authentication subcommand belongs in a PR read')
@@ -763,6 +767,8 @@ const title = fs.existsSync(log + '.written') ? 'Updated review' : 'Seeded revie
 const pr = { id: 'PR', number: variables?.number, title, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none }
 return api({ data: { viewer, repository: { pullRequest: pr } } })`
   const peek = (panel: string, target = github) => handlers['gh.peek']!({ github: target }, { panel: { id: panel } })
+  const early = { github, review: 'fixture', tag: 'fixture-tag' }
+  const unbound = { panel: { id: 'unbound' } }
   await withGh(fixture.replace('LOCAL_ACCOUNT', 'alice').replace('SYNTHETIC_ACCOUNT', 'alice'), async () => {
     const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => handlers['gh.load']!({ github, mode: 'restore' }, { panel: { id: `frame-${i}` } })))
     assert.deepEqual(responses.map((value) => value?.pr.title), Array(10).fill('Seeded review'))
@@ -771,6 +777,16 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
     assert.equal(await peek('other-workspace'), null)
     assert.equal(await peek('next-frame', { ...github, headSha: 'c' }), null)
     assert.equal(await peek('next-frame', { ...github, number: 32 }), null)
+    const bound = { panel: { id: 'original' } }
+    const saved = await handlers['gh.load']!(early, bound)
+    const view = { resolved: [], apart: false, picker: false, drafts: [['reply:T', 'Local draft']] }
+    await handlers['gh.view']!({ key: saved!.key, review: early.review, view, at: 1 }, bound)
+    const warm = await handlers['gh.peek']!(early, unbound)
+    assert.equal(warm?.pr.title, 'Seeded review')
+    assert.equal(warm?.view, undefined)
+    assert.equal(await handlers['gh.peek']!({ ...early, tag: 'different' }, unbound), null)
+    assert.deepEqual((await handlers['gh.load']!(early, bound))?.view, view)
+    assert.equal((await handlers['gh.load']!(early, { panel: { id: 'copy' } }))?.view, undefined)
     const next = await handlers['gh.load']!({ github, mode: 'force' }, { panel: { id: 'next-frame' } })
     assert.equal(reads.length, 2)
     await handlers['gh.mutate']!({ key: next!.key, id: 'resolve-cached', viewer: 'alice', expectedHead: 'a', diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, { panel: { id: 'next-frame' } })
@@ -780,6 +796,7 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
   })
   await withGh(fixture.replace('LOCAL_ACCOUNT', 'bob').replace('SYNTHETIC_ACCOUNT', 'bob'), async () => {
     assert.equal(await peek('next-frame'), null)
+    assert.equal(await handlers['gh.peek']!(early, unbound), null)
   })
   const other = { ...github, number: 33 }
   await withGh(fixture.replace('LOCAL_ACCOUNT', 'alice').replace('SYNTHETIC_ACCOUNT', 'bob'), async () => {

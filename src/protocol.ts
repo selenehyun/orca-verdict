@@ -119,11 +119,11 @@ declare module 'orca' {
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
      *  whether the review's diff is the PR's. */
-    'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string }; output: GhLoaded | null }
+    'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
     'gh.view': { input: { key: string; review: string; view: GhView; at: number }; output: { ok: true } }
-    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; previous?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
+    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
     'gh.checkout': { input: { github: GithubSource }; output: { ok: boolean } }
-    'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice'; code: string }; output: { ok: true } }
+    'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice' | 'gh.peek' | 'agent.peek' | 'review.bind'; code: string; ms?: number }; output: { ok: true } }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
     'gh.checkChoice': { input: { key: string; hold?: { id: string; deadline: number }; release?: string }; output: { ok: true } }
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
@@ -150,7 +150,7 @@ declare module 'orca' {
     }
     'welcome.github': { input: { workspacePath: string }; output: { error?: string } }
     'welcome.review': { input: { workspacePath: string; action?: 'start' | 'open' }; output: { branch?: string; count?: number; state?: 'working' | 'ready'; error?: string } }
-    'agent.peek': { input: Record<string, never>; output: { picker: AgentPicker; models?: AgentModel[] } }
+    'agent.peek': { input: { workspacePath?: string; review?: string; tag?: string }; output: { picker?: AgentPicker; models?: AgentModel[] } }
     'agent.picker': { input: { workspacePath?: string; github?: PrWhere; choice?: AgentChoice; restore?: true }; output: AgentPicker }
     'agent.models': { input: { workspacePath?: string; github?: PrWhere; agent: string; restore?: true }; output: { models?: AgentModel[]; stale?: true } }
     /** Finding questions go to the attached terminal and use review_answer; other questions can resume or launch. */

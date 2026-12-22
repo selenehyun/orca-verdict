@@ -40,6 +40,7 @@ type Deps = {
   /** The verified workspace of the file the panel's tab is bound to (worker.ts): every tab request runs there, never in the
    *  focused workspace nor one the editor names. */
   tabWs: (panel: string) => Promise<Ws>
+  peekWorkspace?: (review?: string, tag?: string) => string | undefined
   sessionWrite: typeof updateReview
 }
 export type SessionAgent = { terminalId: string; agent: string; state: string }
@@ -161,12 +162,21 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     }
   }
 
-  orca.panels.handle('agent.peek', async (_, { panel }) => {
-    const ws = await deps.tabWs(panel.id)
-    // A cold catalog is already on its way. Only the locally saved choice can draw until it arrives.
-    const picker = await agentPicker(orca, ws.id, 0, true)
-    const models = cachedModels(ws.id, picker.choice.id)
-    return { picker, ...(models ? { models } : {}) }
+  orca.panels.handle('agent.peek', async ({ workspacePath, review, tag }) => {
+    const started = performance.now()
+    const miss = (reason: string) => (orca.log(`agent.peek ${reason} ${Math.round(performance.now() - started)} ms`), {})
+    const path = workspacePath || deps.peekWorkspace?.(review, tag)
+    if (!path) return miss('workspace_unknown')
+    try {
+      const ws = await deps.resolveWorkspace(path)
+      const picker = await agentPicker(orca, ws.id, undefined, 'peek')
+      if (!picker.agents) return miss('cache_miss')
+      const models = cachedModels(ws.id, picker.choice.id)
+      orca.log(`agent.peek ${models ? 'cache_hit' : 'model_miss'} ${Math.round(performance.now() - started)} ms`)
+      return { picker, ...(models ? { models } : {}) }
+    } catch {
+      return miss('workspace_unavailable')
+    }
   })
 
   orca.panels.handle('agent.picker', async ({ choice, restore, workspacePath }, { panel }) => catalogRequest('picker', async () => {

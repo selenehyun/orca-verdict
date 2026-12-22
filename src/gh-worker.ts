@@ -12,7 +12,7 @@ import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
 import { writeAtomic } from './ask-reply'
-import { coded } from './i18n'
+import { codeOf, coded } from './i18n'
 import { changedFiles } from './gh-model'
 import { remotesOf } from './agent-session'
 import { cachedSnapshot, forgetSnapshots, readSnapshot, rememberSnapshot, unpack } from './handoff'
@@ -26,6 +26,7 @@ type Deps = {
   openInEditor: (ws: Workspace, rel: string) => Promise<void>
   /** The verified workspace of the file a review tab is bound to (worker.ts): a tab's requests run there only. */
   tabWs: (panel: string, tell?: boolean) => Promise<Workspace>
+  tabPath?: (panel: string) => Promise<string>
 }
 type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
@@ -323,14 +324,29 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     forgetSnapshots('github:')
   }
 
-  const load = async ({ github, repo, pick, ask, mode, review, previous }: PluginRequests['gh.load']['input'], panel: string, peek = false) => {
+  const load = async ({ github, repo, pick, ask, mode, review, tag, previous }: PluginRequests['gh.load']['input'], panel: string, peek = false) => {
     const t0 = Date.now()
+    const peekTime = (reason: string) => orca.log(`gh.peek ${reason} ${Date.now() - t0} ms`)
+    const miss = (reason: string) => (peekTime(reason), null)
     try {
-      if (peek && writing.size) return null
+      if (peek && writing.size) return miss('write_pending')
       while (writing.size) await Promise.all(writing.values())
       const pinned = !!github
+      const warmScope = (account: string) => `github:warm:${JSON.stringify([github, repo, review, tag, account])}`
+      if (peek && review && tag) {
+        if (!github && !repo?.workspacePath) return miss('workspace_unknown')
+        const account = await githubAccount(ghExec())
+        if (!account) return miss('account_unknown')
+        const scope = cachedSnapshot<string>(warmScope(account), true)?.value
+        const result = scope && cachedSnapshot<{ binding: Entry; key: string; pr: PrMeta; lists: Lists; count: number; unpushed: number }>(scope, true)
+        if (writing.size || !result) return miss(writing.size ? 'write_pending' : 'cache_miss')
+        const { binding, key, pr, lists, count, unpushed } = result.value
+        binding.choice?.check()
+        peekTime('cache_hit')
+        return { key, pr, threads: count, files: lists.viewed.length, snap: snapOf(lists), first: firstPages(lists), ...(unpushed ? { unpushed } : {}), stale: true as const }
+      }
       const ws = await deps.tabWs(panel, false).catch(() => undefined)
-      if (peek && !ws) return null
+      if (peek && !ws) return miss('unbound')
       const cwd = repo || !github || pick || ask ? (ws ?? await deps.tabWs(panel)).path : undefined
       const exec = ghExec(cwd)
       if (pick) changed()
@@ -346,7 +362,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
         const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
         const localHead = !github && cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
         const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
-        orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
+        orca.log(`gh.load ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
         return { binding: { ref, cwd, head: repo?.head, pinned, choice }, lists, key, pr, count: threads.length, unpushed }
       }
 
@@ -354,6 +370,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const localHead = cwd && repo && !github ? await revParse(cwd, repo.head) : undefined
       const account = ws && (pinned || localHead) && !ask && !pick
         ? await githubAccount(exec) : undefined
+      const path = !peek && account && review ? await deps.tabPath?.(panel).catch(() => undefined) : undefined
       const before = previous ? cache.get(previous)?.account : undefined
       if (before && account && before !== account) throw new GhError('account', '')
       const remotes = account && cwd && !github ? await remotesOf(cwd) : undefined
@@ -366,15 +383,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
           return value
         }, mode)
         : { value: await read(), stale: undefined }
-      if (!result) return null
+      if (!result) return peek ? miss(account ? 'cache_miss' : 'account_unknown') : null
       if (generation !== ghGeneration || (account && writing.size)) throw new GhError('changed', 'review updated')
       const { binding, lists, key, pr, count, unpushed } = result.value
       if (peek) binding.choice?.check()
-      const view = account && review ? cachedSnapshot<{ view: PluginRequests['gh.view']['input']['view'] }>(`gh-view:${scope}:${review}`, true)?.value.view : undefined
+      if (!peek && account && review && tag && (pinned || repo?.workspacePath === ws?.path)) rememberSnapshot(warmScope(account), scope, 300_000)
+      const view = path ? cachedSnapshot<{ view: PluginRequests['gh.view']['input']['view'] }>(`gh-view:${JSON.stringify([scope, path, review])}`, true)?.value.view : undefined
       cache.set(key, { ...binding, ...(account ? { scope, workspace: ws?.id, account } : {}) })
       return { key, ...(view ? { view } : {}), snap: snapOf(lists), pr, threads: count, files: lists.viewed.length, first: firstPages(lists), ...(unpushed ? { unpushed } : {}), ...(result.stale ? { stale: true as const } : {}) }
     } catch (e) {
-      orca.log(`gh.load failed in ${Date.now() - t0} ms: ${(e as Error).message}`)
+      if (peek) return miss(codeOf((e as Error).message) ?? 'read_failed')
+      orca.log(`gh.load failed (${codeOf((e as Error).message) ?? 'read_failed'}) in ${Date.now() - t0} ms`)
       throw toError(e)
     }
   }
@@ -384,7 +403,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   orca.panels.handle('gh.view', async ({ key, review, view, at }, { panel }) => {
     const e = entry(key)
     const ws = await deps.tabWs(panel.id, false)
-    if (view && typeof view === 'object' && e.scope && ws.id === e.workspace && Number.isFinite(at) && typeof review === 'string' && review.length <= 512 &&
+    const path = await deps.tabPath?.(panel.id)
+    if (path && view && typeof view === 'object' && e.scope && ws.id === e.workspace && Number.isFinite(at) && typeof review === 'string' && review.length <= 512 &&
       JSON.stringify(view).length <= 48_000 && Array.isArray(view.resolved) && view.resolved.every((id) => typeof id === 'string') &&
       Array.isArray(view.drafts) && view.drafts.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === 'string')) &&
       typeof view.apart === 'boolean' && typeof view.picker === 'boolean' &&
@@ -394,14 +414,15 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
         Array.isArray(q.turns) && q.turns.length && q.turns.every((turn) => turn && typeof turn.id === 'string' && typeof turn.q === 'string' && Number.isFinite(turn.since)))) &&
       [view.focus, view.draftFocus, view.composer, view.editing].every((part) => part === undefined || typeof part === 'string') &&
       (view.submit === undefined || ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(view.submit))) {
-      const slot = `gh-view:${e.scope}:${review}`
+      const slot = `gh-view:${JSON.stringify([e.scope, path, review])}`
       if ((cachedSnapshot<{ at: number }>(slot, true)?.value.at ?? 0) <= at) rememberSnapshot(slot, { at, view }, 300_000)
     }
     return { ok: true as const }
   })
 
-  orca.panels.handle('gh.readFailed', ({ request, code }) => {
-    orca.log(`${request} failed (${code})`)
+  orca.panels.handle('gh.readFailed', ({ request, code, ms }) => {
+    if (['gh.load', 'gh.reload', 'gh.page', 'gh.checkChoice', 'gh.peek', 'agent.peek', 'review.bind'].includes(request))
+      orca.log(`${request} (${/^[a-z0-9_.]{1,80}$/i.test(code) ? code : 'unknown'})${Number.isSafeInteger(ms) && ms! >= 0 ? ` ${ms} ms` : ''}`)
     return { ok: true as const }
   })
 

@@ -4,7 +4,7 @@
 // once per submission, so a second press or a reopen shows the same handoff.
 import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, isPrForm, welcomeWorkspace, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
@@ -64,21 +64,49 @@ async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, foun
 /** Whether a review is the tab's: the same review id when the tab knows it, else the same title and finding ids. */
 export const holdsReview = (r: Review, title: string, ids: string[], id: string | undefined) =>
   id !== undefined ? r.id === id : r.title === title && [...r.findings.map((f) => f.id)].sort().join('\n') === [...ids].sort().join('\n')
+const reviewStamps = new Map<string, { stamp: string; review?: Pick<Review, 'id' | 'title'> & { ids: string[]; tag: string } }>()
 /** The review file a tab opens by itself (review.bind; later requests use the file it found): the one file in all the
  *  workspaces that holds this review (holdsReview), and only when its text is one the tab last had from disk or wrote (`tags`,
  *  editor/sync.ts diskTags), else handoff.notThisFile. Orca gives the editor's frame no path, so with more than one such file
  *  nothing is picked, by focus or by text: all of them are returned and the person picks. Undefined when no file holds the
  *  review; a tab from a build that sends no tags is told to reload. Explicit recovery may return a unique stale match for read-only access. */
-export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined, recover = false): Promise<string | string[] | undefined> {
-  const hits = new Map<string, string>() // file → its text's tag
-  for (const dir of new Set(dirs)) {
-    for (const file of await reviewFiles(dir)) {
-      if (hits.has(file)) continue // a workspace inside another
-      const text = await readFile(file, 'utf8').catch(() => '')
-      if (id !== undefined && !text.includes(id)) continue // most files are not it: skip their parse
-      const r = parseReview(text)
-      if (r.ok && holdsReview(r.review, title, ids, id)) hits.set(file, textTag(text))
+export async function findReviewFile(dirs: string[], title: string, ids: string[], id: string | undefined, tags: string[] | undefined, recover = false, preferred?: string): Promise<string | string[] | undefined> {
+  const lookup = async (file: string) => {
+    const s = await lstat(file).catch(() => undefined)
+    if (!s?.isFile()) return
+    const stamp = `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${(s as typeof s & { ctimeMs: number }).ctimeMs}`
+    let saved = reviewStamps.get(file)
+    if (saved?.stamp !== stamp) {
+      const text = await readFile(file, 'utf8').catch(() => undefined)
+      if (text === undefined) return
+      const parsed = parseReview(text)
+      saved = { stamp, ...(parsed.ok ? { review: { id: parsed.review.id, title: parsed.review.title, ids: parsed.review.findings.map((f) => f.id).sort(), tag: textTag(text) } } : {}) }
     }
+    reviewStamps.delete(file)
+    reviewStamps.set(file, saved)
+    // shortcut: keep metadata for the 2,000 most recently seen paths, raise it when normal workspaces exceed that.
+    if (reviewStamps.size > 2_000) reviewStamps.delete(reviewStamps.keys().next().value!)
+    return saved.review
+  }
+  const hinted = preferred ? lookup(preferred) : undefined
+  const hits = new Map<string, string>() // file → its text's tag
+  const roots = [...new Set(dirs)]
+  const files = new Set<string>()
+  for (let i = 0; i < roots.length; i += 8) {
+    for (const group of await Promise.all(roots.slice(i, i + 8).map((root) => reviewFiles(root))))
+      for (const file of group) files.add(file)
+  }
+  const paths = [...files]
+  const findingIds = [...ids].sort().join('\n')
+  for (let i = 0; i < paths.length; i += 8) {
+    const reviews = await Promise.all(paths.slice(i, i + 8).map(async (file) => {
+      // Recheck the hint once reached by the scan, in case it changed during directory enumeration.
+      if (file === preferred) await hinted
+      return lookup(file)
+    }))
+    reviews.forEach((r, offset) => {
+      if (r && (id !== undefined ? r.id === id : r.title === title && r.ids.join('\n') === findingIds)) hits.set(paths[i + offset], r.tag)
+    })
   }
   if (!hits.size) return undefined
   if (!tags) throw new Error(coded('handoff.olderTab'))
@@ -455,8 +483,11 @@ export function modelCatalog(orca: OrcaWorkerApi, id: string, agent: string, res
   }, modelsKey(id, agent), restore)
 }
 
-export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?: number, restore?: true): Promise<AgentPicker> {
-  const list: Promise<Omit<AgentPicker, 'choice'>> = installedAgents(orca, id, restore).then(({ value: agents, stale }) => ({ agents, ...(stale ? { stale } : {}) }), (e: Error) => ({ error: e.message }))
+export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?: number, restore?: true | 'peek'): Promise<AgentPicker> {
+  const cached = restore === 'peek' ? cachedSnapshot<InstalledAgent[]>(`installed:${id}`, true) : undefined
+  const list: Promise<Omit<AgentPicker, 'choice'>> = restore === 'peek'
+    ? Promise.resolve(cached ? { agents: cached.value, stale: true } : {})
+    : installedAgents(orca, id, restore).then(({ value: agents, stale }) => ({ agents, ...(stale ? { stale } : {}) }), (e: Error) => ({ error: e.message }))
   let timer: ReturnType<typeof setTimeout> | undefined
   // Keep the previous launch budget while the picker can wait for a busier Orca instance.
   const catalog = launchBudget === undefined ? list : Promise.race([list, new Promise<Omit<AgentPicker, 'choice'>>((resolve) => {
