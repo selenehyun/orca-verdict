@@ -1885,11 +1885,13 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   const jump = ++answerJump
   const source = review
   if (!source) return
-  const deadline = performance.now() + 1000
+  const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
+  // Monaco allows up to five seconds to compute a split diff before laying out its zones.
+  const deadline = performance.now() + 6000
   const still = stillness(80, 1000)
   endRestore()
   const reveal = () => {
-    if (jump !== answerJump || !shows(source) || review?.github?.headSha !== source.github?.headSha || walk) return
+    if (jump !== answerJump || !shows(source) || head(review) !== head(source) || walk) return
     const section = sections.get(path)
     const element = target()
     const now = performance.now()

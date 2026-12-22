@@ -1,5 +1,6 @@
 // Invented PR with enough diff content to keep the target zone outside Monaco's viewport.
-const mode = new URLSearchParams(location.search).get('local')
+const params = new URLSearchParams(location.search)
+const mode = params.get('local')
 const path = (index) => `src/widget-${String(index).padStart(2, '0')}.tsx`
 const added = (newNo) => ({ type: 'add', newNo, text: `const widget${newNo} = "Example ${newNo}";` })
 const files = Array.from({ length: 28 }, (_, index) => ({
@@ -21,7 +22,7 @@ if (mode === 'left-zone') {
   for (const line of hunk.lines.slice(-3)) line.oldNo += 6
 }
 const github = { owner: 'fixture', repo: 'widgets', number: 42, url: 'https://github.com/fixture/widgets/pull/42', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
-const findings = ['undrawn', 'walk'].includes(mode) ? [{
+const findings = ['undrawn', 'slow-diff', 'walk'].includes(mode) ? [{
   id: 'seed', file: path(0), line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [],
   explain: { steps: [{ id: 'seed-line', kind: 'code', ref: 'head', path: path(0), line: 2, note: 'Read this widget.' }] }
 }] : []
@@ -29,9 +30,12 @@ if (mode === 'stacked') findings.push({
   id: 'stacked', file: path(24), line: 184, endLine: 185, severity: 'blocking', title: 'Check the widget footer',
   message: 'Review the footer. '.repeat(60), thread: []
 })
-export const review = { version: 4, title: 'Widget cleanup', status: 'open', github, files, findings, notes: [] }
+const source = params.get('gh') === 'checkout'
+  ? { repo: { base: github.baseSha, head: github.headSha, headSha: github.headSha, mergeBase: github.baseSha } }
+  : { github }
+export const review = { version: 4, title: 'Widget cleanup', status: 'open', ...source, files, findings, notes: [] }
 export const recording = {
-  pr: { ...github, id: 'seed-pr', title: review.title, state: 'OPEN', isDraft: false, viewer: 'reviewer', author: 'contributor' },
+  pr: { ...github, mergeBase: github.baseSha, id: 'seed-pr', title: review.title, state: 'OPEN', isDraft: false, viewer: 'reviewer', author: 'contributor' },
   viewed: Object.fromEntries(files.map(f => [f.path, 'UNVIEWED'])),
   threads: [{
     id: 'seed-thread', path: path(24), subjectType: 'LINE', diffSide: 'RIGHT', startDiffSide: 'RIGHT',

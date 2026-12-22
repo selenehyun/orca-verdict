@@ -2415,6 +2415,23 @@ if (process.argv[5] === 'gh') {
     const row = '[data-anchor="ghrow.seed-thread"]'
     const header = '#ght-seed-thread .gh-th-head'
     const comment = '#ght-seed-thread .gh-c'
+    if (process.env.GH === 'checkout') {
+      const fixture = JSON.parse(await ev('window.__text'))
+      assert.equal(fixture.github, undefined)
+      assert.equal(fixture.repo?.headSha, 'a'.repeat(40), 'a checkout review uses its pinned workspace diff')
+    }
+    if (scenario === 'slow-diff') await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      const create = editor.createDiffEditor
+      editor.createDiffEditor = (host, ...args) => {
+        const diff = create(host, ...args)
+        if (host.closest('${section}')) {
+          const updated = diff.onDidUpdateDiff
+          diff.onDidUpdateDiff = (fn) => updated(() => setTimeout(fn, 1300))
+        }
+        return diff
+      }
+    })()`)
     if (scenario === 'stacked') {
       await ev(`(() => {
         const card = document.getElementById('card-stacked')
@@ -2432,7 +2449,7 @@ if (process.argv[5] === 'gh') {
       assert.ok(await ev("document.querySelector('.diff').classList.contains('focus')"))
     }
     if (scenario === 'folded') await press(section + ' .file-head .name')
-    if (scenario === 'undrawn') assert.equal(await ev(`!!document.querySelector('${section} .monaco-editor')`), false)
+    if (['undrawn', 'slow-diff'].includes(scenario)) assert.equal(await ev(`!!document.querySelector('${section} .monaco-editor')`), false)
     if (scenario === 'walk') {
       await press('[data-anchor="row.seed"]')
       await key('e', 'KeyE')
@@ -2493,6 +2510,9 @@ if (process.argv[5] === 'gh') {
     if (scenario === 'line' || scenario === 'bottom' || !(await visible(header) && await visible(comment))) await shot(`thread-scroll-${scenario}`)
     assert.ok(await visible(header), 'thread header is on screen')
     assert.ok(await visible(comment), 'first comment is on screen')
+    if (!['outdated', 'apart-fold'].includes(scenario)) {
+      assert.ok(await ev(`!!document.querySelector('${section} ${comment}')`), 'the line thread is in the diff')
+    }
     if (scenario === 'apart-fold') {
       assert.ok(await ev(`new Promise((resolve) => {
         const list = document.querySelector('#gh-apart .gh-apart-list')
