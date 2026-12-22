@@ -72,19 +72,19 @@ const literal = (text: string): Block => ({ kind: 'literal', text })
 const overflow = Symbol('markdown output budget')
 const maxDepth = 24
 
-// Marked drops surplus cells. Match its retained cells before appending the raw suffix.
-function surplusCells(line: string, cells: Token[]): string | undefined {
-  const text = line.trim()
+// Marked drops surplus cells; preserve the original suffix after the final visible cell.
+function surplusCells(line: string, width: number): string {
+  // Marked treats a non-breaking space at either edge as cell content.
+  const text = line.replace(/^[ 	]+|(?<=[^ 	])[ 	]+$/g, '')
   const pipes = [...text.matchAll(/\\.|\|/g)].filter(m => m[0] === '|').map(m => m.index!)
-  let start = text.startsWith('|') ? pipes.shift()! + 1 : 0
+  if (text.startsWith('|')) pipes.shift()
   const end = pipes.at(-1) === text.length - 1 ? pipes.pop()! : text.length
-  for (let i = 0; i < cells.length; i++) {
-    const stop = pipes[i] ?? end
-    if (text.slice(start, stop).trim().replace(/\\\|/g, '|') !== cells[i].text) return
-    start = pipes[i] === undefined ? end : stop + 1
-  }
-  const surplus = pipes[cells.length - 1]
+  const surplus = pipes[width - 1]
   return surplus === undefined ? '' : text.slice(text.slice(0, surplus).trimEnd().length, end)
+}
+
+function hasVisibleText(parts: Inline[]): boolean {
+  return parts.some(part => 'text' in part ? /[^\s\p{Cf}]/u.test(part.text) : hasVisibleText(part.children))
 }
 
 class ReviewLexer extends Lexer {
@@ -122,23 +122,29 @@ export function parseMarkdown(src: string): Block[] {
     if (--nodes < 0) throw overflow
   }
 
-  function inlines(parts: Token[] = [], depth = 0): Inline[] {
+  function inlines(parts: Token[] = [], depth = 0, label = false): Inline[] {
     const out: Inline[] = []
     for (const part of parts) {
       useNode()
       const { type, raw, text = raw } = part
       if (depth >= maxDepth) out.push({ t: 'text', text: raw })
       else if (type === 'strong' || type === 'em' || type === 'del') {
-        out.push({ t: type === 'strong' ? 'b' : type === 'em' ? 'i' : 'del', children: inlines(part.tokens, depth + 1) })
+        out.push({ t: type === 'strong' ? 'b' : type === 'em' ? 'i' : 'del', children: inlines(part.tokens, depth + 1, label) })
       } else if (type === 'link' || type === 'image') {
+        if (label) {
+          out.push({ t: 'text', text: decode(text) })
+          continue
+        }
         const href = safeHref(part.autolink ? part.href ?? '' : decode(part.href ?? ''))
-        if (href) out.push({
-          t: 'link', href, title: part.title ? decode(part.title) : undefined,
-          children: type === 'link' && !part.autolink && part.tokens
-            ? inlines(part.tokens, depth + 1)
+        if (href) {
+          const children: Inline[] = type === 'link' && !part.autolink && part.tokens
+            ? inlines(part.tokens, depth + 1, true)
             : [{ t: 'text', text: part.autolink ? text : decode(text) }]
-        })
-        else out.push({ t: 'text', text: raw })
+          out.push({
+            t: 'link', href, title: part.title ? decode(part.title) : undefined,
+            children: hasVisibleText(children) ? children : [{ t: 'text', text: href }]
+          })
+        } else out.push({ t: 'text', text: raw })
       } else if (type === 'codespan') out.push({ t: 'code', text })
       else if (type === 'br') out.push({ t: 'br', text: '\n' })
       else if (type !== 'checkbox') out.push({ t: 'text', text: type === 'text' ? decode(text) : text })
@@ -151,11 +157,14 @@ export function parseMarkdown(src: string): Block[] {
       useNode()
       if (depth >= maxDepth) out.push(literal(token.raw))
       else if (token.type === 'blockquote') out.push({ kind: 'quote', blocks: blocks(token.tokens ?? [], depth + 1) })
-      else if (token.type === 'details') out.push({
-        kind: 'details', raw: token.raw, open: !!token.open, summary: token.summary && inlines(token.summary),
-        blocks: blocks(token.tokens ?? [], depth + 1)
-      })
-      else if (token.type === 'list') out.push({
+      else if (token.type === 'details') {
+        const summary = inlines(token.summary)
+        out.push({
+          kind: 'details', raw: token.raw, open: !!token.open, summary: hasVisibleText(summary) ? summary : undefined,
+          blocks: blocks(token.tokens ?? [], depth + 1)
+        })
+      }
+      else if (token.type === 'list' && token.items?.some(item => item.tokens?.length)) out.push({
         kind: 'list', ordered: !!token.ordered, start: typeof token.start === 'number' ? token.start : undefined,
         items: (token.items ?? []).map(item => {
           useNode()
@@ -171,11 +180,7 @@ export function parseMarkdown(src: string): Block[] {
           out.push(literal(token.raw))
           continue
         }
-        const tails = lines.map((line, i) => surplusCells(line, rows[i]))
-        if (tails.some(tail => tail === undefined)) {
-          out.push(literal(token.raw))
-          continue
-        }
+        const tails = lines.map(line => surplusCells(line, header.length))
         cells -= count
         out.push({
           kind: 'table', align: token.align ?? [], header: header.map(t => inlines(t.tokens)),
@@ -187,7 +192,10 @@ export function parseMarkdown(src: string): Block[] {
           }))
         })
       } else if (token.type === 'code') out.push({ kind: 'code', lang: token.lang?.trim().split(/\s+/)[0] ?? '', text: token.text ?? '' })
-      else if (token.type === 'heading') out.push({ kind: 'h', depth: token.depth ?? 4, inline: inlines(token.tokens) })
+      else if (token.type === 'heading') {
+        const inline = inlines(token.tokens)
+        out.push(hasVisibleText(inline) ? { kind: 'h', depth: token.depth ?? 4, inline } : literal(token.raw))
+      }
       else if (token.type === 'paragraph' || token.type === 'text') {
         if (token.tokens?.length === 1 && token.tokens[0].type === 'literalInline') out.push(literal(token.raw))
         else out.push({ kind: 'p', inline: inlines(token.tokens ?? [token]) })

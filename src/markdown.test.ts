@@ -18,6 +18,17 @@ test('HTML stays text, dangerous links are refused and entities are decoded once
   assert.equal(safeHref('http://example.com'), undefined)
 })
 
+test('links and images without visible labels show their safe destination', () => {
+  const href = 'https://example.com/open'
+  for (const markdown of [`![](${href})`, `[](${href})`, `[ \t ](${href})`, `[&nbsp;](${href})`,
+    `[![](https://example.com/shot.png)](${href})`]) {
+    const [block] = parseMarkdown(markdown)
+    assert.ok(block.kind === 'p')
+    assert.deepEqual(block.inline, [{ t: 'link', href, title: undefined, children: [{ t: 'text', text: href }] }], markdown)
+  }
+  assert.equal(visible(parseMarkdown('![](javascript:void(0))')).trim(), '![](javascript:void(0))')
+})
+
 test('tables keep empty headings, align cells, and preserve code backslashes', () => {
   const src = ['Before', '', '| | Keyboard | Button |', '| --- | :---: | ---: |', '| 1 | `key\\|tap C:\\\\file` | [Run](https://example.com/run) |', '', 'After'].join('\r\n')
   const result = parseMarkdown(src)
@@ -37,6 +48,21 @@ test('a table keeps the whole lone HTML tag that follows it', () => {
     const blocks = parseMarkdown(html)
     assert.equal(blocks.length, 1)
     assert.ok(blocks[0].kind === 'literal' && blocks[0].text.includes(html))
+  }
+})
+
+test('non-breaking spaces keep their text and table formatting inside containers', () => {
+  const source = '| Plan | Result |\n| --- | --- |\n| Build | Passed\u00a0 |'
+  for (const input of [source, source.replace(/^/gm, '> '), '- ' + source.replace(/\n/g, '\n  ')]) {
+    const [block] = parseMarkdown(input)
+    const table = block.kind === 'quote' ? block.blocks[0] : block.kind === 'list' ? block.items[0].blocks[0] : block
+    assert.ok(table.kind === 'table')
+    assert.deepEqual(table.rows[0][1], [{ t: 'text', text: 'Passed\u00a0' }])
+  }
+  for (const row of ['\u00a0| Build | Passed |', '| Build | Passed |\u00a0', '\u2003| Build | Passed | Verified |']) {
+    const [table] = parseMarkdown('| Plan | Result |\n| --- | --- |\n' + row)
+    assert.ok(table.kind === 'table')
+    assert.deepEqual(visible(table.rows).match(/[a-z]+/gi), row.match(/[a-z]+/gi))
   }
 })
 
@@ -177,6 +203,34 @@ function visible(value: unknown): string {
   if ('text' in value && typeof value.text === 'string') return value.text
   return Object.values(value).map(visible).join(' ')
 }
+
+test('Markdown keeps visible text in reference, footnote and empty-marker edge cases', () => {
+  const samples = [
+    ['[Named][ref]\n\n[ref]: https://example.com/ "Reference title"', ['Named', 'Reference title']],
+    ['[unused]: https://example.com/defined', ['https://example.com/defined']],
+    ['Here[^note]\n\n[^note]: Footnote payload', ['Here', 'Footnote payload']],
+    ['<!-- hidden note -->', ['<!-- hidden note -->']],
+    ['#', ['#']],
+    ['-', ['-']],
+    ['1.', ['1.']],
+    ['[Visible](https://example.com/ "Tooltip")', ['Visible']],
+    ['Before  \nAfter', ['Before', 'After']],
+    ['Before\\\nAfter', ['Before', 'After']]
+  ] as const
+  for (const [source, expected] of samples) {
+    const text = visible(parseMarkdown(source))
+    for (const fragment of expected) assert.ok(text.includes(fragment), source)
+  }
+  const [details] = parseMarkdown('<details><summary></summary>Body</details>')
+  assert.ok(details.kind === 'details' && details.summary === undefined, 'a blank summary uses the native label')
+  assert.equal(visible(details.blocks).trim(), 'Body')
+  const [link] = parseMarkdown('[Visible](https://example.com/ "Tooltip")')
+  assert.ok(link.kind === 'p' && link.inline[0].t === 'link' && link.inline[0].title === 'Tooltip')
+  const [breaks] = parseMarkdown('Before  \nAfter\\\nEnd')
+  assert.ok(breaks.kind === 'p')
+  assert.deepEqual(breaks.inline.map(part => part.t), ['text', 'br', 'text', 'br', 'text'])
+  assert.deepEqual(parseMarkdown('---'), [{ kind: 'hr' }])
+})
 
 test('short, surplus, escaped and HTML table rows keep every source word', () => {
   for (const row of ['| Solo |', '| First | Second | Third | Fourth |', '| Escaped\\|Pipe | More | Last |',

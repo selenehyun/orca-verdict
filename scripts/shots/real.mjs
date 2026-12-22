@@ -3495,6 +3495,7 @@ if (process.argv[5] === 'gh') {
         checkboxes: [...box.querySelectorAll('input[type=checkbox]:disabled')].map(input => input.checked),
         nested: box.querySelector('li ul li')?.textContent.trim(),
         strike: box.querySelector('del')?.textContent,
+        imageLabel: box.querySelector('a[href="https://example.com/preview.png"]')?.textContent,
         closed: details?.open === false && details.getBoundingClientRect().height <= details.querySelector('summary').getBoundingClientRect().height + 1,
         fits: !!zone && tail.getBoundingClientRect().bottom < reply.getBoundingClientRect().top &&
           reply.getBoundingClientRect().bottom <= zone.getBoundingClientRect().bottom
@@ -3504,7 +3505,7 @@ if (process.argv[5] === 'gh') {
       headings: ['', 'Keyboard', 'Button'], code: 'key|tap', link: 'https://example.com/run',
       inert: true, stripe: true, border: 'solid', scroll: true, visible: true,
       tail: 'Both runs use the same fixture.', checkboxes: [true, false], nested: 'Nested item',
-      strike: 'Old results', closed: true, fits: true
+      strike: 'Old results', imageLabel: 'https://example.com/preview.png', closed: true, fits: true
     })
     const height = () => ev(`document.querySelector('${md}').closest('.zone').getBoundingClientRect().height`)
     const closedHeight = await height()

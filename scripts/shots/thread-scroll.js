@@ -83,6 +83,7 @@ if (mode === 'markdown') {
       '',
       '~~Old results~~',
       '![Widget](https://example.com/widget.png)',
+      '![](https://example.com/preview.png)',
       'https://example.com/report',
       '',
       '```suggestion',
