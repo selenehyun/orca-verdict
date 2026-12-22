@@ -62,6 +62,6 @@ jobs:
       - name: README blocks, links and image descriptions
         run: node scripts/docs.mjs --check
       - name: README and screenshot policy regression
-        run: node --test scripts/docs-policy.test.mjs
+        run: node --test scripts/docs-policy.test.mjs scripts/dev.test.mjs
       - name: The bundled MCP server works
         run: node scripts/smoke.mjs

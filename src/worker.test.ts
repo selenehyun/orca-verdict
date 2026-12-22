@@ -1,5 +1,7 @@
 // Runs src/worker.ts's activate(orca) with the orca object Orca passes, over a mock host.
-import { REVIEW_EXT, DATA_DIR } from './build.mjs'
+import { REVIEW_EXT, DATA_DIR, PR_FORM_EXT } from './build.mjs'
+import { newestReviewFile } from './handoff'
+import { FRAME_KEY } from './protocol'
 import { textTag, type ReviewFile } from './format'
 import { mkdir, readdir, lstat, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -49,6 +51,20 @@ async function bindIn(w: TestWorker, dir: string) {
   await writeFile(join(dir, '.orca', 'reviews', `t${REVIEW_EXT}`), text)
   await w.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: [textTag(text)] })
 }
+
+test('the PR launcher is recognized by its editor contribution and skipped by latest review', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  worker = await mountWorker(main, { host: hostFor(root) })
+  await bindIn(worker, root)
+  const review = join(root, '.orca', 'reviews', `t${REVIEW_EXT}`)
+  await utimes(review, new Date(1), new Date(1))
+  await writeFile(join(root, `untitled${PR_FORM_EXT}`), '')
+  const frame = { [FRAME_KEY]: 'pr-launcher-test' }
+  assert.equal(await worker.request('gh.isPrLauncher', frame, { panel: 'pr-launcher' }), true)
+  assert.equal(await worker.request('gh.isPrLauncher', frame, { panel: 'review-tour' }), false)
+  assert.equal((await newestReviewFile(root))?.file, review)
+})
 
 test('refreshDiff runs git diff in the workspace of the tab’s file', async () => {
   const { root } = await makeRepo()

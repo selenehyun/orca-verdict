@@ -211,6 +211,7 @@ A review file takes 8 MiB at most. Lines a finding (its edits and steps too), a 
 
 ## GitHub pull requests
 
+In Orca’s tab bar, choose **+ → Open GitHub pull request…** to open the PR picker.
 The PR picker accepts a URL, an `owner/repo#123` reference or a PR number for the current repository. Comments stay pending until you submit the review unless you choose to post them immediately.
 
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. On a finding, `C` includes a short description of the problem and offers a suggested fix when available. Insert the suggestion with `Tab` and edit it before posting.

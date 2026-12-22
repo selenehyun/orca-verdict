@@ -183,6 +183,7 @@ function editorPanels(panels: PanelsApi): PanelsApi {
 
 export default function activate(host: OrcaWorkerApi): void {
   const orca = { ...host, panels: editorPanels(host.panels) }
+  orca.panels.handle('gh.isPrLauncher', (_, { panel }) => panel.contributionId === 'pr-launcher')
   const welcomeKey = 'welcome.seen'
   const eligible = orca.storage.keys().then(async (keys) => {
     if (await orca.storage.get(welcomeKey) === true) return false

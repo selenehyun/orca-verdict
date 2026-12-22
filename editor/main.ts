@@ -1426,11 +1426,13 @@ setInterval(() => {
   if (review && document.visibilityState === 'visible' && innerWidth > 0) ((statusSent = ''), pushStatus(review))
 }, 30_000)
 
-function renderError(errors: string[]) {
+function renderError(errors: string[], retry?: () => void) {
   slots.top.replaceChildren()
   slots.bar.replaceChildren()
   slots.overlay.replaceChildren(
-    h('div', { class: 'error', role: 'alert' }, h('h1', {}, t('error.cantShow')), h('p', {}, t('error.fixInSource')), h('ul', {}, ...errors.map((e) => h('li', {}, e))))
+    h('div', { class: 'error', role: 'alert' }, h('h1', {}, t('error.cantShow')),
+      ...(retry ? [] : [h('p', {}, t('error.fixInSource'))]), h('ul', {}, ...errors.map((e) => h('li', {}, e))),
+      ...(retry ? [button(t('action.retry'), { class: 'btn' }, retry)] : []))
   )
 }
 
@@ -1696,6 +1698,7 @@ function reloadDisk() {
     if (backup) flash(t('sync.backup', { path: backup }), 10000)
   })
 }
+let prLauncher: Promise<boolean> | undefined
 function show(result: ParseResult, same = false) {
   if (!result.ok) {
     if (review) return markDiskChanged()
@@ -1705,14 +1708,28 @@ function show(result: ParseResult, same = false) {
     const no = ++opens // a first draw on its way shows nothing
     documentPending = true
     const { text, errors } = result
-    const error = () => {
+    const error = async () => {
+      let emptyLauncher = false
+      if (text === '') {
+        try {
+          emptyLauncher = await (prLauncher ??= frameRequest('gh.isPrLauncher', {}).catch((e: unknown) => {
+            prLauncher = undefined
+            throw e
+          }))
+        } catch (e) {
+          if (no !== opens) return
+          documentPending = false
+          shownReview = undefined
+          return renderError([textOf(why(e))], () => show(docApi.value))
+        }
+      }
       if (no !== opens) return
       documentPending = false
       shownReview = undefined
-      if (!welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
+      if (!emptyLauncher && !welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
       slots.top.replaceChildren()
       slots.bar.replaceChildren()
-      return slots.overlay.replaceChildren(hub.openForm(result.text))
+      return slots.overlay.replaceChildren(hub.openForm(emptyLauncher ? '{}' : text))
     }
     return void (waitsForText(error) || error())
   }
