@@ -61,6 +61,9 @@ if [ "$(uname)" = Darwin ]; then
   for scene in popup decision-autosave answer-recovery disk-recovery review-frames finish-command finding-answers self-review-github walk-question-local agent-picker; do
     node scripts/shots/real.mjs off sample unified "$scene"
   done
+  for theme in dark light; do
+    THEME="$theme" W=320 node scripts/shots/real.mjs off sample unified popup cursor-menu
+  done
   GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
   node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
   for pr in remote checkout; do
