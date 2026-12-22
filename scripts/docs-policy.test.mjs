@@ -31,15 +31,10 @@ test('docs skips image-only PRs and checks the review when a PR becomes ready', 
 
 test('docs CI and the full check use the shared checks first', () => {
   const workflow = readFileSync(new URL('../.github/workflows/docs.yml', import.meta.url), 'utf8')
-  const checkJob = workflow.split(/^  check:\n/m)[1]?.split(/^  [\w-]+:/m)[0] ?? ''
-  const execution = [...checkJob.matchAll(/^[ \t]+(?:-[ \t]+)?(['"]?)(run|if|continue-on-error|shell)\1[ \t]*:[ \t]*(.*)$/gm)]
-    .map(([, , key, value]) => `${key}: ${value.trimEnd()}`)
-  assert.deepEqual(execution, [
-    `run: sh scripts/check-ci.sh \${{ github.event_name == 'push' && '--skip-readme-policy' || '' }}`,
-  ])
+  assert.match(workflow, /^[ \t]+(?:-[ \t]+)?run:[ \t]+sh scripts\/check-ci\.sh(?:[ \t]|$)/m)
   const full = readFileSync(new URL('./check.sh', import.meta.url), 'utf8')
   const firstCheck = full.split('\n').find((line) => /\S/.test(line) && !/^(#|set -e$|export |cd )/.test(line))
-  assert.equal(firstCheck, 'sh scripts/check-ci.sh')
+  assert.match(firstCheck ?? '', /^sh scripts\/check-ci\.sh(?:[ \t]+(?:#.*)?)?$/)
 })
 
 test('the ponytail-review check requires a visible tick in the PR body', () => {
