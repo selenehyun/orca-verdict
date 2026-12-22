@@ -1303,7 +1303,7 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
       const handle = card.querySelector('[data-anchor="card.resize"]')
       const range = [...document.querySelectorAll('.editor.modified .zone-link')].find(el => el.getBoundingClientRect().height)
       return {
-        height: card.offsetHeight, content: card.offsetHeight + body.scrollHeight - body.clientHeight,
+        at: Math.round(performance.now()), height: card.offsetHeight, content: card.offsetHeight + body.scrollHeight - body.clientHeight,
         otherHeight: document.querySelector('#card-delivery-brief.card')?.offsetHeight,
         viewport: innerHeight, top: card.getBoundingClientRect().top,
         zone: card.closest('.zone-inner')?.offsetHeight,
@@ -1451,6 +1451,41 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     assert.ok(await ev(`(() => {
       const body = document.querySelector('#card-delivery .card-body')
       body.scrollTop = 100
+      const card = () => document.querySelector('#card-delivery')
+      const grip = () => card()?.querySelector('.card-resize')
+      const ids = new WeakMap()
+      let count = 0
+      const id = el => el && (ids.get(el) ?? (ids.set(el, ++count), count))
+      const describe = el => el && [id(el), el.nodeName, el.id, el.getAttribute?.('class')]
+      const snapshot = () => ({
+        card: describe(card()), handle: describe(grip()),
+        height: card()?.style.getPropertyValue('--finding-card-height')
+      })
+      const events = []
+      const log = (type, data) => events.push({ type, at: Math.round(performance.now()), ...data, ...snapshot() })
+      let lastGrip = grip(), header = card()?.closest('.file')?.firstElementChild
+      const observer = new MutationObserver(() => {
+        const nextGrip = grip(), nextHeader = card()?.closest('.file')?.firstElementChild
+        if (nextGrip !== lastGrip || nextHeader !== header) {
+          log('redraw', { handleReplaced: nextGrip !== lastGrip, headerReplaced: nextHeader !== header })
+          lastGrip = nextGrip
+          header = nextHeader
+        }
+      })
+      observer.observe(document.querySelector('.diff'), { childList: true, subtree: true })
+      const controller = new AbortController()
+      for (const type of ['pointerdown', 'mousedown', 'gotpointercapture', 'pointermove', 'pointerup', 'lostpointercapture', 'click', 'dblclick', 'finding-card-resize', 'scroll']) {
+        addEventListener(type, e => log(type, {
+          target: describe(e.target), point: e instanceof MouseEvent ? [e.clientX, e.clientY] : undefined,
+          detail: e.detail, eventAt: Math.round(e.timeStamp), pointer: e.pointerId, buttons: e.buttons,
+          primary: e.isPrimary, captured: e instanceof PointerEvent ? grip()?.hasPointerCapture(e.pointerId) : undefined,
+          top: type === 'pointerdown' ? grip()?.getBoundingClientRect().top : undefined
+        }), { capture: true, signal: controller.signal })
+      }
+      log('ready')
+      window.__findingDragTrace = {
+        finish() { observer.disconnect(); controller.abort(); return events }
+      }
       return body.clientHeight >= 48 && body.scrollTop > 0
     })()`), 'the body stays readable and scrollable at the minimum')
 
@@ -1462,18 +1497,26 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
       review.findings[0].thread.push({ id: ${JSON.stringify(id)}, from: 'agent', at: '2026-12-18T12:02:00Z', text: ${JSON.stringify(text)} })
       window.__replace(JSON.stringify(review))
     })()`)
-    await mouse('mousePressed', x, y)
-    await ev(`window.__oldResizeHandle = document.querySelector('#card-delivery .card-resize'); true`)
-    await deliverReply('late-answer', 'Late reply')
-    await mouse('mouseMoved', x, y + 100)
-    const interrupted = await read()
-    near(interrupted.height - minimum.height, 100)
-    assert.equal(await ev('window.__oldResizeHandle.isConnected'), true)
-    await mouse('mouseReleased', x, y + 100, 1, 0)
-    const replyShown = `!window.__oldResizeHandle.isConnected && document.querySelector('#card-delivery .card-body')?.textContent.includes('Late reply')`
-    for (let i = 0; i < 40 && !await ev(replyShown); i++) await sleep(50)
-    assert.equal(await ev(replyShown), true)
-    near((await read()).height, interrupted.height)
+    let press, move, interrupted
+    try {
+      press = await mouse('mousePressed', x, y)
+      await ev(`window.__oldResizeHandle = document.querySelector('#card-delivery .card-resize'); true`)
+      await deliverReply('late-answer', 'Late reply')
+      move = await mouse('mouseMoved', x, y + 100)
+      interrupted = await read()
+      near(interrupted.height - minimum.height, 100)
+      assert.equal(await ev('window.__oldResizeHandle.isConnected'), true)
+      await mouse('mouseReleased', x, y + 100, 1, 0)
+      const replyShown = `!window.__oldResizeHandle.isConnected && document.querySelector('#card-delivery .card-body')?.textContent.includes('Late reply')`
+      for (let i = 0; i < 40 && !await ev(replyShown); i++) await sleep(50)
+      assert.equal(await ev(replyShown), true)
+      near((await read()).height, interrupted.height)
+    } catch (error) {
+      console.error('finding-height drag:', JSON.stringify({ point: [x, y], minimum, interrupted, press: press ?? null,
+        move: move ?? null, events: await ev('window.__findingDragTrace.finish()').catch(() => null) }))
+      throw error
+    }
+    await ev('window.__findingDragTrace.finish(); true')
     for (let i = 0; i < 40; i++) {
       if (i === 2) await deliverReply('keyboard-answer', 'Another reply')
       await key('ArrowDown', 'ArrowDown')
