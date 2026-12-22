@@ -3,7 +3,13 @@
 name: docs
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+    paths-ignore:
+      - assets/screenshot-dark.png
+      - assets/screenshot-light.png
+      - assets/pr-dark.png
+      - assets/pr-light.png
+      - assets/shots.sha
   push:
     branches: [main]
 permissions:
@@ -11,10 +17,7 @@ permissions:
 jobs:
   ponytail-review:
     name: ponytail-review
-    if: >-
-      github.event_name == 'pull_request' &&
-      !(github.head_ref == 'bot/refresh-readme-images' && github.base_ref == 'main' &&
-        github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
