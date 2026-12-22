@@ -52,6 +52,9 @@ if [ "$(uname)" = Darwin ]; then
   # External imports must resolve from the browser's /.shots/ URL.
   export SHOTS_DIR=.shots
   sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
+  W=1400 THEME=dark node scripts/shots/real.mjs off get-started unified welcome
+  W=1400 THEME=light node scripts/shots/real.mjs off get-started unified welcome
+  W=600 THEME=dark node scripts/shots/real.mjs off get-started unified welcome
   W=900 node scripts/shots/real.mjs off sample unified finish-dialog
   W=900 node scripts/shots/real.mjs off sample unified finish-dialog ready
   W=1440 THEME=light node scripts/shots/real.mjs off sample unified finish-dialog files

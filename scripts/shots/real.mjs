@@ -508,6 +508,58 @@ if (process.argv[5] === 'order') {
   console.log(`PASS review order ${tag} ${level}`)
   process.exit(0)
 }
+if (process.argv[5] === 'welcome') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expression) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expression)) return
+      await sleep(30)
+    }
+    assert.fail(expression + '\n' + logs.join('\n'))
+  }
+  const press = async (selector, n = 1) => {
+    const point = await ev(`(() => {
+      const button = document.querySelector(${JSON.stringify(selector)})
+      button.scrollIntoView({ block: 'nearest' })
+      const r = button.getBoundingClientRect()
+      return [r.x + r.width / 2, r.y + r.height / 2]
+    })()`)
+    await click(...point, n)
+  }
+  const shot = async (state) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `welcome-${state}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+  }
+  const pr = '.welcome-card:first-child'
+  const agent = '.welcome-card:last-child'
+  await wait('typeof window.__checkWelcome === "function"')
+  assert.match(await ev(`document.querySelector('${pr} [role=status]:not(:empty)').textContent`), /확인 중/)
+  await ev('window.__checkWelcome()')
+  await wait(`document.querySelector('${pr} .welcome-state').textContent.includes('gh auth login')`)
+  await wait(`document.querySelector('${agent} .welcome-state').textContent.includes('변경이 없어요')`)
+  const stacked = await ev("document.querySelectorAll('.welcome-card')[0].getBoundingClientRect().top < document.querySelectorAll('.welcome-card')[1].getBoundingClientRect().top")
+  assert.equal(stacked, Number(process.env.W ?? 1400) < 710)
+  await shot('blocked')
+  await ev('window.__welcomeReady()')
+  await press(`${pr} .welcome-state button`)
+  await press(`${agent} .welcome-state button`)
+  await wait(`!document.querySelector('${pr} input').disabled && !document.querySelector('${agent} .primary').disabled`)
+  await shot('ready')
+  await ev(`document.querySelector('${pr} input').focus()`)
+  await cdp('Input.insertText', { text: '42' })
+  await key('Enter', 'Enter')
+  await wait("window.__welcomePr === '42'")
+  await press(`${agent} .primary`, 2)
+  await wait(`document.querySelector('${agent} [role=status]').textContent.includes('리뷰 진행 중')`)
+  assert.equal(await ev('window.__welcomeStarts'), 1)
+  await ev('window.__welcomeDone()')
+  await wait(`document.querySelector('${agent} .primary').textContent === '리뷰 열기'`)
+  await press(`${agent} .primary`)
+  await wait('window.__welcomeOpened === true')
+  assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [])
+  console.log('PASS welcome')
+  process.exit(0)
+}
 if (process.argv[5] === 'agent-picker') {
   const assert = (await import('node:assert/strict')).default
   const pressKey = async (key, virtual) => {

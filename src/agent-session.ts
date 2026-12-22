@@ -161,8 +161,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     }
   }
 
-  orca.panels.handle('agent.picker', async ({ choice }, { panel }) => catalogRequest('picker', async () => {
-    const ws = await deps.tabWs(panel.id)
+  orca.panels.handle('agent.picker', async ({ choice, workspacePath }, { panel }) => catalogRequest('picker', async () => {
+    const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
     const current = await agentPicker(orca, ws.id)
     if (!choice) return current
     if (!current.agents?.some((a) => a.id === choice.id)) throw new Error(coded('agent.choiceUnavailable', { agent: choice.id }))
@@ -174,8 +174,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { ...current, choice }
   }))
 
-  orca.panels.handle('agent.models', async ({ agent }, { panel }) => catalogRequest('models', async () => {
-    const ws = await deps.tabWs(panel.id)
+  orca.panels.handle('agent.models', async ({ agent, workspacePath }, { panel }) => catalogRequest('models', async () => {
+    const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
     const { agents } = await agentPicker(orca, ws.id)
     return { models: agents?.some((a) => a.id === agent) ? await agentModels(orca, ws.id, agent) : undefined }
   }))

@@ -21,6 +21,10 @@ Orca selects the newest release tag. Verdict runs a worker, a custom editor and 
 
 After you approve it, leave the plugin enabled. Then start a fresh agent terminal in that workspace so the agent gets the `verdict` MCP server.
 
+## Get started
+
+On first use, Verdict opens a tab where you can open a GitHub pull request or ask an agent to review your changes. Reopen it with **Verdict: get started**.
+
 ## Requirements
 
 <!-- generated:requirements (scripts/docs.mjs; do not edit) -->
@@ -83,6 +87,7 @@ The **agent cursor** shows where to look without moving your pointer. It can sug
 
 | Command | Shortcut |
 | --- | --- |
+| **Verdict: get started** |  |
 | **Verdict: open latest review** |  |
 | **Verdict: open pull request…** | `⌘⌥G` (`Ctrl+Alt+G` on Windows and Linux) |
 | **Verdict: finish review…** |  |

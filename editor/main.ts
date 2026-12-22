@@ -15,7 +15,7 @@ import { focusSoon, mountGithub } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
-import { inferLevel, isPrForm, levelOf } from '../src/format'
+import { inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
@@ -1656,7 +1656,7 @@ function show(result: ParseResult, same = false) {
       if (no !== opens) return
       documentPending = false
       shownReview = undefined
-      if (!isPrForm(text)) return renderError(errors)
+      if (!welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
       slots.top.replaceChildren()
       slots.bar.replaceChildren()
       return slots.overlay.replaceChildren(hub.openForm(result.text))

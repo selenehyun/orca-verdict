@@ -27,7 +27,7 @@ afterEach(async () => {
 type Ctx = { workspaceId?: string; branch: string; displayName: string; terminals: [] } | null
 function hostOn(repo: string, bot: string, focus: { ctx: Ctx }, extra: Record<string, unknown> = {}, storage = {}) {
   return mockHost({
-    storage,
+    storage: { 'welcome.seen': true, ...storage },
     results: {
       'workspace.list': {
         workspaces: [

@@ -12,9 +12,9 @@ import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, workspacePath as pathInWorkspace } from './git'
+import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
 import { ghChecks } from './checks'
-import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, newestReviewFile, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
+import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
 import { isRepoPath, isRepoSlug, isTreePath, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { FRAME_KEY } from './protocol'
@@ -23,7 +23,7 @@ import { entriesOf, excludeReviews, realReviewsDir, recordDecisions } from './le
 import { importId, reportId } from './import'
 import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, mergeBaseOf } from './github'
-import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, resolvePrInput } from './gh-worker'
+import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
@@ -173,6 +173,29 @@ function editorPanels(panels: PanelsApi): PanelsApi {
 
 export default function activate(host: OrcaWorkerApi): void {
   const orca = { ...host, panels: editorPanels(host.panels) }
+  const welcomeKey = 'welcome.seen'
+  const eligible = orca.storage.keys().then(async (keys) => {
+    if (await orca.storage.get(welcomeKey) === true) return false
+    const used = keys.some((key) => [BOUND_KEY, 'skills.drives', 'director.prWarm', 'openPrMode', 'gh.recent'].includes(key) ||
+      key.startsWith('view:') || key.startsWith('draft:'))
+    // Orca returns an empty key list for an unreadable store. A write then fails; false keeps the next start eligible.
+    await orca.storage.set(welcomeKey, used)
+    return !used
+  }).catch((e: unknown) => (orca.log(`welcome storage: ${String(e)}`), false))
+  let welcomeShown = false
+  let openingWelcome: Promise<boolean> | undefined
+  function openWelcome(ws: Workspace, manual = false): Promise<boolean> {
+    if (openingWelcome) return openingWelcome
+    openingWelcome = (async () => {
+      const auto = await eligible
+      if (!manual && (!auto || welcomeShown)) return false
+      await openPrForm(orca, manual ? (home, rel) => openInEditor(orca, home, rel) : openQuietly(orca), ws, undefined, true)
+      welcomeShown = true
+      await orca.storage.set(welcomeKey, true).catch((e: unknown) => orca.log(`welcome storage: ${String(e)}`))
+      return true
+    })().finally(() => { openingWelcome = undefined })
+    return openingWelcome
+  }
   // Orca's plugin host supplies the profile path on Node and Bun. Its test runner sets ORCA_PLUGIN_TEST_ROOT.
   if (process.env.ORCA_USER_DATA_PATH && !process.env.ORCA_PLUGIN_TEST_ROOT && !process.env.VERDICT_SKIP_MCP_POINTER && MCP_POINTER_PATH) void recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
@@ -592,7 +615,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const jobOf = (ws: Workspace, id: string) => join(ws.path, REVIEWS, `${id}${REVIEW_EXT}`.toLowerCase())
   const exists = (path: string) => stat(path).then(() => true, () => false)
   /** Gets `prompt` to the agent (deliver's rules), then opens `rel` once the agent has written it. Once per id. */
-  async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive' | 'before'>, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void }) {
+  async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive' | 'before'>, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void; launchOnly?: true }) {
     const rel = join(REVIEWS, `${id}${REVIEW_EXT}`)
     const key = jobOf(ws, id)
     // Checked and set with no await between: a second click while the first is still starting adds no second job.
@@ -614,7 +637,7 @@ export default function activate(host: OrcaWorkerApi): void {
       let waitedOn: string | undefined
       try {
         const say = (_: string, w?: { terminalId: string; agent: string }) => void (w && callFor(ws, (waitedOn = w.terminalId), t('agent.blocked', { agent: w.agent }), t('agent.blockedHow'), true))
-        const sent = await deliver(orca, ws, prompt, { focused, say, ...who })
+        const sent = o.launchOnly ? { ...await launch(orca, ws.id, prompt), path: 'launch' } : await deliver(orca, ws, prompt, { focused, say, ...who })
         release(waitedOn)
         term = sent.terminalId
         const agent = sent.agent
@@ -645,6 +668,7 @@ export default function activate(host: OrcaWorkerApi): void {
           if (await exists(join(ws.path, rel))) {
             release(term)
             // Asked before the open, which shows the workspace and so would always count as looking.
+            if (o.launchOnly) return
             const away = o.opened && !(await looking(ws))
             await openInEditor(orca, ws, rel)
             if (away && o.opened) await show(ws, o.opened.head, o.opened.review)
@@ -856,6 +880,7 @@ export default function activate(host: OrcaWorkerApi): void {
       if (doneRound(await readFile(newest, 'utf8').catch(() => ''))) return notice(t('again.offer'), t('again.offerHow'), 'refresh', 'neutral')
       return `Opened ${relative(ws.path, newest)}`
     }
+    if (await openWelcome(ws)) return 'Opened Verdict Get Started'
     // No review of its own: the branch's GitHub PR opens as a GitHub-only review.
     const pr = await branchPrOf(ws.path).catch((e: GhError) => e)
     if (pr instanceof GhError) return `Opened ${await openPrForm(orca, ghDeps.openInEditor, ws, pr.message)}`
@@ -868,6 +893,86 @@ export default function activate(host: OrcaWorkerApi): void {
       (rel) => rel && orca.log(`opened ${rel} for the new workspace ${e.path}`),
       (x: Error) => orca.log(`auto-open for ${e.path} failed: ${x.message}`)
     )
+  })
+
+  const welcomeJobs = new Map<string, { id: string; state?: 'working' | 'ready'; error?: string }>()
+  const welcomeHome = async (path: string) => {
+    const ws = await resolveWorkspace(orca)
+    if (ws.path !== path) throw new Error(coded('handoff.notFocused', { workspace: path }))
+    return ws
+  }
+  orca.panels.handle('welcome.github', async ({ workspacePath }) => {
+    const ws = await welcomeHome(workspacePath)
+    try {
+      const result = await ghExec(ws.path, 10_000)(['auth', 'status', '--hostname', 'github.com'])
+      return result.missing ? { error: new GhError('noGh', 'gh').message }
+        : result.code === 0 ? {} : { error: new GhError('auth', '').message }
+    } catch (e) {
+      return { error: (e as Error).message }
+    }
+  })
+  orca.panels.handle('welcome.review', async ({ workspacePath, action }) => {
+    const ws = await welcomeHome(workspacePath)
+    const job = welcomeJobs.get(ws.id)
+    if (job?.state === 'ready') {
+      const rel = join(REVIEWS, job.id + REVIEW_EXT)
+      if (await exists(join(ws.path, rel))) {
+        if (action === 'open') await openInEditor(orca, ws, rel)
+        return { state: job.state }
+      }
+      if (welcomeJobs.get(ws.id) === job) welcomeJobs.delete(ws.id)
+    }
+    if (job?.state === 'working') return { state: job.state }
+    const inGit = await git(ws.path, ['rev-parse', '--is-inside-work-tree']).catch(() => '')
+    if (inGit.trim() !== 'true') return { error: coded('welcome.noGit') }
+    const branch = await git(ws.path, ['rev-parse', '--abbrev-ref', 'HEAD']).then((s) => s.trim(), () => undefined)
+    const target = branch ?? (await git(ws.path, ['symbolic-ref', '--short', 'HEAD']).catch(() => 'HEAD')).trim()
+    let base = ''
+    if (branch) {
+      for (const ref of ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']) {
+        base = (await git(ws.path, ['merge-base', 'HEAD', ref]).catch(() => '')).trim()
+        if (base) break
+      }
+    }
+    const [tracked, untracked] = await Promise.all([
+      branch ? git(ws.path, ['diff', '--name-only', '-z', base || 'HEAD', '--', '.']) : '',
+      git(ws.path, ['ls-files', '-z', ...(branch ? [] : ['--cached']), '--others', '--exclude-standard', '--', '.'])
+    ])
+    const count = new Set((tracked + untracked).split('\0').filter(Boolean)).size
+    if (!count) return { error: coded('welcome.noChanges') }
+    if (action !== 'start') return { branch: target, count, ...(job?.error ? { error: job.error } : {}) }
+    const running = welcomeJobs.get(ws.id)
+    if (running?.state) return { state: running.state }
+    const next = { id: `first-review-${randomUUID()}`, state: 'working' as 'working' | 'ready' | undefined, error: undefined as string | undefined }
+    welcomeJobs.set(ws.id, next)
+    const busy = () => notice(t('welcome.working'), t('welcome.agentDesc'), 'bot', 'neutral')
+    const scope = branch ? `Review changes from ${base || 'HEAD'} through the working tree, including untracked files.` : 'Review the staged and untracked files in this unborn branch.'
+    await agentJob(ws, next.id, `Review the changes in this workspace. ${scope} Call the ${MCP_NAME} MCP tool review_guide first, then save the review with review_create using id "${next.id}". Provide explicit files and hunks for uncommitted changes. Do not change code, commit, push or post to GitHub.`, {}, 'first review', {
+      launchOnly: true,
+      busy,
+      ended: (error) => {
+        next.error = error
+        next.state = error ? undefined : 'ready'
+        orca.panels.post('welcome.done', { workspacePath })
+      }
+    })
+    await paint().catch(notPainted)
+    return { state: 'working' as const }
+  })
+
+  void eligible.then(async (open) => {
+    if (!open || life.signal.aborted) return
+    const ws = await resolveWorkspace(orca).catch(() => undefined)
+    if (ws && !life.signal.aborted && !(await newestReviewFile(ws.path)) && (await resolveWorkspace(orca).catch(() => undefined))?.id === ws.id) await openWelcome(ws)
+  }).catch((e: unknown) => orca.log(`welcome open: ${String(e)}`))
+
+  orca.commands.register('review.getStarted', async () => {
+    try {
+      await openWelcome(await resolveWorkspace(orca), true)
+      return 'Opened Verdict Get Started'
+    } catch (e) {
+      return notice(t('statusbar.failed'), textOf((e as Error).message), 'warning')
+    }
   })
 
   orca.commands.register('review.openLatest', () =>

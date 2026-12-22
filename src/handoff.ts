@@ -6,7 +6,7 @@ import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import { type Handoff, type HandoffResult, isPrForm, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
+import { type Handoff, type HandoffResult, isPrForm, welcomeWorkspace, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
 import { execProgram } from './git'
 import type { AgentChoice, AgentModel, AgentPicker, Grows, InstalledAgent, Uploaded } from './protocol'
@@ -100,7 +100,10 @@ export async function newestReviewFile(root: string, nested: string[] = []): Pro
   // One deleted since the walk is passed over.
   const dated = await Promise.all(files.map((file) => stat(file).then((x) => [{ file, t: x.mtimeMs }], () => [])))
   // The open-PR form (review.openPr) is no review; told by its text, since a review may have any name.
-  for (const x of dated.flat().sort((a, b) => b.t - a.t)) if (!isPrForm(await readFile(x.file, 'utf8').catch(() => ''))) return x
+  for (const x of dated.flat().sort((a, b) => b.t - a.t)) {
+    const raw = await readFile(x.file, 'utf8').catch(() => '')
+    if (!isPrForm(raw) && !welcomeWorkspace(raw)) return x
+  }
   return undefined
 }
 

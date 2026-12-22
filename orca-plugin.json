@@ -44,6 +44,7 @@
       }
     ],
     "commands": [
+      { "id": "review.getStarted", "title": "Verdict: get started", "when": "workspace" },
       { "id": "review.openLatest", "title": "Verdict: open latest review", "when": "workspace" },
       { "id": "review.openPr", "title": "Verdict: open pull request…", "when": "workspace" },
       { "id": "review.finish", "title": "Verdict: finish review…", "when": "workspace" }

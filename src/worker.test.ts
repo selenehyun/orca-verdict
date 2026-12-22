@@ -25,6 +25,7 @@ afterEach(async () => {
 
 const hostFor = (path: string) =>
   mockHost({
+    storage: { 'welcome.seen': true },
     results: {
       'workspace.list': {
         workspaces: [

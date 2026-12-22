@@ -341,6 +341,15 @@ const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => type
 
 /** A review id as a file may hold it: an older one may start with `-` or `_`, which review_create refuses for a new one. */
 export const REVIEW_ID_RE = /^[A-Za-z0-9_-]{1,80}$/
+export function welcomeWorkspace(text: string): string | undefined {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (isObj(value) && value.verdict === 'get-started' && typeof value.workspacePath === 'string') return value.workspacePath
+  } catch {
+    return undefined
+  }
+}
+
 /** The open-PR form can also carry the PR choices and the workspace they belong to. */
 export function isPrForm(text: string): boolean {
   try {
