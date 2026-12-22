@@ -5,7 +5,13 @@ function json(value, seen = new Set()) {
   if (typeof value !== 'object' || seen.has(value)) return false
   const proto = Object.getPrototypeOf(value)
   const array = Array.isArray(value)
-  if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return false
+  const local = array ? Array.prototype : Object.prototype
+  // Structured cloning a cross-frame plain object gives it the receiver's prototype.
+  if (proto !== local && (array || proto !== null)) {
+    const constructor = proto && Object.getOwnPropertyDescriptor(proto, 'constructor')?.value
+    if (typeof constructor !== 'function' || constructor.prototype !== proto ||
+      Function.prototype.toString.call(constructor) !== Function.prototype.toString.call(local.constructor)) return false
+  }
   seen.add(value)
   const valid = (array ? Array.from(value) : Object.values(value)).every((item) => json(item, seen))
   seen.delete(value)

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { REVIEW_EXT } from '../../src/build.mjs'
 import { answer, hostAnswer, requestBody } from './wire.mjs'
 
@@ -97,6 +98,9 @@ console.log('HTTP/1.1 200 OK\\nContent-Type: application/json\\n\\n' + (typeof b
   }
   const preflight = async () => {
     assert.equal(answer('probe', undefined), null)
+    const foreign = runInNewContext('({ files: [] })')
+    assert.equal(answer('probe', foreign), foreign)
+    assert.throws(() => answer('probe', runInNewContext('new (class File {})()')), { code: 'action_failed' })
     assert.throws(() => answer('probe', 'x'.repeat(1_048_577)), { code: 'too_large' })
     assert.throws(() => answer('probe', Array.from({ length: 10_000 }, () => ({}))), { code: 'too_large' })
     for (const invalid of [{ missing: undefined }, [undefined], () => {}, NaN, new Date(), new Set()]) {
