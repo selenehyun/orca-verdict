@@ -5802,9 +5802,6 @@ function addAgentUsage(a, b) {
   return out;
 }
 
-// src/markdown.ts
-var commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
-
 // src/cursor/cue.ts
 var FORMS = ["pointer", "label", "ring", "spotlight", "highlight", "scroll-hint", "idle"];
 var PR_KINDS = ["summary", "risk", "test-gap"];
@@ -6814,6 +6811,7 @@ var repoOfRemote = (url) => {
   return at2 && (at2.ssh ? ["github.com", "ssh.github.com"] : ["github.com", "www.github.com"]).includes(at2.host.toLowerCase()) ? at2.repo : void 0;
 };
 var inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g;
+var commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 var commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, "g");
 var reviewExtension = REVIEW_EXT8.replace(/^\.dev/, ".");
 var diffKey = (files) => JSON.stringify(files.map((f) => [f.path, f.previousPath ?? "", (f.hunks ?? []).map((h) => h.lines.map((l) => [l.type, l.oldNo ?? 0, l.newNo ?? 0, l.text]))]));
@@ -7113,7 +7111,7 @@ async function gitSnapshot(cwd) {
 var lineOf = (out) => out.replace(/\r?\n$/, "");
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
 
-// src/cursor/rules.ts
+// src/cursor/screen.ts
 var P = PRIORITY.tutorial;
 
 // src/cursor/interact.ts
@@ -7564,8 +7562,6 @@ function sameSymptom(e, f) {
   const theirs = [f.title, f.shortTitle ?? ""].filter(Boolean);
   return theirs.some((x) => repeatsCard(x, mine)) || mine.some((x) => repeatsCard(x, theirs));
 }
-
-// src/import.ts
 var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
 var hasBasis = (v) => isObj3(v) && !!(str(v.quote) || str(v.ref));

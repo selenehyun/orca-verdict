@@ -142,6 +142,9 @@ if [ "$(uname)" = Darwin ]; then
   for scenario in stacked apart-fold left-zone refresh focus slow-diff; do
     GH=remote LOCAL="$scenario" node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
   done
+  for theme in dark light; do
+    GH=remote LOCAL=markdown THEME="$theme" LOC=en W=1100 node scripts/shots/real.mjs off thread-scroll unified gh markdown
+  done
   sh scripts/shots/drafts.sh
 fi
 for theme in dark light; do

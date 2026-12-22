@@ -3457,6 +3457,90 @@ if (process.argv[5] === 'gh') {
     console.log('Optimistic Viewed passed')
     process.exit(0)
   }
+  if (scene === 'markdown') {
+    const assert = (await import('node:assert/strict')).default
+    const card = '#ght-seed-thread'
+    const md = `${card} .gh-c .md`
+    for (let i = 0; i < 40 && !await ev(`!!document.querySelector('${md}')`); i++) await sleep(100)
+    await sleep(400)
+    await ev(`document.querySelector('${card}').scrollIntoView({ block: 'center' })`)
+    await sleep(400)
+    await shot(`markdown-${process.env.THEME ?? 'dark'}`)
+    const state = await ev(`(() => {
+      const box = document.querySelector('${md}')
+      const table = box.querySelector('table')
+      const reply = document.querySelector('${card} .gh-reply textarea')
+      const zone = box.closest('.view-zones .zone')
+      const diff = document.querySelector('.diff').getBoundingClientRect()
+      if (!table) return null
+      const wide = box.querySelectorAll('table')[1]
+      const scroller = wide.parentElement
+      const right = scroller.getBoundingClientRect().right
+      const tail = table.parentElement.nextElementSibling
+      const secondRow = table.tBodies[0].rows[1]
+      const untrusted = wide.tBodies[0].rows[0]
+      const details = box.querySelector('details')
+      scroller.scrollLeft = scroller.scrollWidth
+      const tableBox = table.getBoundingClientRect()
+      return {
+        headings: [...table.tHead.rows[0].cells].map(cell => cell.textContent),
+        code: table.querySelector('code').textContent,
+        link: table.querySelector('a').getAttribute('href'),
+        inert: untrusted.cells[1].textContent.includes('<script>') && !untrusted.querySelector('img, script, a') && !window.tableRan,
+        stripe: getComputedStyle(secondRow).backgroundColor !== getComputedStyle(secondRow.previousElementSibling).backgroundColor,
+        border: getComputedStyle(secondRow.cells[0]).borderTopStyle,
+        scroll: scroller.scrollLeft > 0 && right <= Math.min(box.getBoundingClientRect().right + 1, diff.right),
+        visible: tableBox.height > 0 && tableBox.top >= diff.top && tableBox.bottom <= diff.bottom,
+        tail: tail.textContent,
+        checkboxes: [...box.querySelectorAll('input[type=checkbox]:disabled')].map(input => input.checked),
+        nested: box.querySelector('li ul li')?.textContent.trim(),
+        strike: box.querySelector('del')?.textContent,
+        imageLabel: box.querySelector('a[href="https://example.com/preview.png"]')?.textContent,
+        closed: details?.open === false && details.getBoundingClientRect().height <= details.querySelector('summary').getBoundingClientRect().height + 1,
+        fits: !!zone && tail.getBoundingClientRect().bottom < reply.getBoundingClientRect().top &&
+          reply.getBoundingClientRect().bottom <= zone.getBoundingClientRect().bottom
+      }
+    })()`)
+    assert.deepEqual(state, {
+      headings: ['', 'Keyboard', 'Button'], code: 'key|tap', link: 'https://example.com/run',
+      inert: true, stripe: true, border: 'solid', scroll: true, visible: true,
+      tail: 'Both runs use the same fixture.', checkboxes: [true, false], nested: 'Nested item',
+      strike: 'Old results', imageLabel: 'https://example.com/preview.png', closed: true, fits: true
+    })
+    const height = () => ev(`document.querySelector('${md}').closest('.zone').getBoundingClientRect().height`)
+    const closedHeight = await height()
+    await press(`${md} summary`, 'More about the fixture')
+    const expanded = await ev(`(() => {
+      const details = document.querySelector('${md} details')
+      const zone = details.closest('.view-zones .zone').getBoundingClientRect()
+      const reply = document.querySelector('${card} .gh-reply textarea').getBoundingClientRect()
+      return details.open && details.querySelector('strong').textContent === 'seeded widget' &&
+        details.getBoundingClientRect().bottom < reply.top && reply.bottom <= zone.bottom
+    })()`)
+    assert.ok(expanded && await height() > closedHeight, 'opening details grows the diff zone and leaves room for the reply')
+    await ev(`[...document.querySelectorAll('${md} summary')].find(node => node.textContent === 'Fixture defaults').focus()`)
+    await key(' ', 'Space')
+    await sleep(400)
+    assert.equal(await ev(`[...document.querySelectorAll('${md} details')][1].open`), false, 'Space closes the initially open details')
+    const documentNode = await cdp('DOM.getDocument')
+    const inputs = await cdp('DOM.querySelectorAll', { nodeId: documentNode.root.nodeId, selector: `${md} input[type=checkbox]` })
+    const names = []
+    for (const nodeId of inputs.nodeIds) {
+      const ax = await cdp('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false })
+      names.push(ax.nodes.find(node => node.role?.value === 'checkbox')?.name?.value)
+    }
+    await ev(`window.__detailsBeforeAsk = document.querySelector('${md} details')`)
+    await press(`${card} .gh-th-head button`, 'Ask')
+    const stateAfterAsk = await ev(`({
+      redrawn: window.__detailsBeforeAsk !== document.querySelector('${md} details'),
+      open: [...document.querySelectorAll('${md} details')].map(item => item.open)
+    })`)
+    assert.deepEqual({ ...stateAfterAsk, names }, { redrawn: true, open: [true, false], names: ['Measured', 'Compare again'] },
+      'Ask keeps both details states and checkbox names exclude nested items')
+    await ev(`document.querySelector('${card} .gh-reply textarea').scrollIntoView({ block: 'nearest' })`)
+    await sleep(300)
+    await shot(`markdown-open-${process.env.THEME ?? 'dark'}`)
+  }
   if (scene === 'thread-scroll') {
     const assert = (await import('node:assert/strict')).default
     const scenario = process.env.LOCAL ?? 'line'

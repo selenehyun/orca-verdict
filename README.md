@@ -166,4 +166,4 @@ See the [development commands](docs/reference.md#develop) and [worktree rules](A
 
 ## License
 
-[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices.
+[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), [Marked](vendor/marked/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices.

@@ -1,7 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { isBox, uncaptioned, validateCue, type Cue } from './cue'
-import { lookAt, rulesFor, shorten, tutorialCues, tutorialStep, type RuleContext } from './rules'
-import { screenKey, summarize, type ScreenState } from './screen'
+import { lookAt, rulesFor, shorten, tutorialCues, tutorialStep, type RuleContext, screenKey, summarize, type ScreenState } from './screen'
 import { setLocale } from '../i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).

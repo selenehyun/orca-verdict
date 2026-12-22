@@ -697,7 +697,7 @@ function walkHeadline(f: Finding, track?: string) {
     'div',
     { class: 'claim-line', 'data-anchor': 'walk.claim' },
     h('span', { class: 'dot', 'aria-hidden': 'true' }),
-    ...(a ? [h('span', { class: 'track-q' }, questionLabel(a)), ' ', a.answer ? answerMarkdown(a.answer, a.steps, a.citationsStale || request?.citationsStale ? null : review, questionOrigin(request ?? { text: a.question }, review?.files)) : ''] : [claimOf(f)?.text ?? f.title])
+    ...(a ? [h('span', { class: 'track-q' }, questionLabel(a)), ' ', a.answer ? answerMarkdown(a.answer, a.steps, a.citationsStale || request?.citationsStale ? null : review, questionOrigin(request ?? { text: a.question }, review?.files), `walk-answer:${f.id}:${a.id}`) : ''] : [claimOf(f)?.text ?? f.title])
   )
 }
 

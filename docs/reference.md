@@ -40,8 +40,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `orca-plugin.json` | Manifest: custom editor, worker, commands, status bar item, setting, MCP server |
 | `src/format.ts` | The `.orcareview` format: types, v1→v2 loading, validator, and the severity scale (given or inferred). Shared by every part |
 | `src/decisions.ts` | Pure reducer (accept, dismiss, choose, undo, ask, note, submit) and progress counts; what counts as news for a notification; 마지막으로 본 이후 (what is new since the person's snapshot); and the rules for v4 findings: summary length, soft warnings (title too long or a defect name, message too long, Never Review categories), which action section a finding goes to, the fix hunks no finding claims (`looseHunks`) |
-| `src/ledger-io.ts` | The per-branch decision ledger: entries from submitted decisions, matching a new finding to an old decision (`sameSymptom`), and (Node) reading, writing and `git diff` since the decision's commit |
-| `src/import.ts` | Maps a self-review `10_report.json` or Claude Code code-review findings to `review_create` input |
+| `src/ledger-io.ts` | The per-branch decision ledger: entries from submitted decisions, matching a new finding to an old decision (`sameSymptom`), and (Node) reading, writing and `git diff` since the decision's commit. Also maps a self-review `10_report.json` or Claude Code code-review findings to `review_create` input |
 | `src/git.ts` | `git diff base...head` → files and hunks (worker and MCP only) |
 | `src/explain.ts` | Walkthrough stops (claim, code, each trace hop) and the check that a step's file, lines and snippet are real |
 | `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
@@ -52,8 +51,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/worker.ts` | Worker: `review.bind` (binds a tab to the one local file that holds its review; with several, the person picks; every later request is served from that file, never the focus), `review.openFile`, `review.status`, `review.refreshDiff`, palette commands (open latest: the open review, else the focused workspace's newest review, a self-review `10_report.json` imported, or a Markdown-only self-review handed to an agent to `review_create`; every outcome shows on the status item), the director requests |
 | `src/cursor/cue.ts` | The agent cursor's cue language: forms, anchors (`data-anchor` ids, line ranges, viewport edges), validator, the CLI's JSON schema |
 | `src/cursor/engine.ts` | The cue queue and scheduler: priority, rate limits per quietness level, no repeats, yield to typing, stale cancel, rules first then the director's plan |
-| `src/cursor/rules.ts` | The instant fallback rules per event, and the tutorial script (7 steps locally with findings; a pull-request review gets its own) |
-| `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs, line-rect math, guides to off-screen targets and the colour palettes |
+| `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs, line-rect math, guides to off-screen targets and the colour palettes. Also holds the instant fallback rules per event and the tutorial scripts |
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
 | `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer), `anchors.ts` (targets → screen rects), `signals.ts` (discrete events), `index.ts` (wiring, header controls), `style.ts` |
 | `editor/sync.ts` | The only code that talks to the document: `session({ decode, encode, merge })`, merge by id |
@@ -216,6 +214,8 @@ Open **Verdict** in the right sidebar to see review requests, your PRs and all o
 Choose a PR to open its Verdict review without checking out the branch. Verdict reads the current PR from GitHub and reuses its last workspace if it still belongs to the project. Otherwise it uses the focused workspace if it belongs to the project, or the project's main workspace.
 
 In Orca’s tab bar, choose **+ → Open GitHub pull request…** to open the PR picker.
+
+Review comments display Markdown tables, nested lists, read-only checkboxes, strikethrough, and simple collapsible details. Oversized content is shown as source text.
 The PR picker accepts a URL, an `owner/repo#123` reference or a PR number for the current repository. Comments stay pending until you submit the review unless you choose to post them immediately.
 
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. On a finding, `C` includes a short description of the problem and offers a suggested fix when available. Insert the suggestion with `Tab` and edit it before posting.

@@ -1,8 +1,16 @@
+import { parseMarkdown } from './markdown'
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { answerPlaces, citationPlace, citationRevision, diagramRefs, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
-import { parseReview, serializeReview, type Finding, type Step } from './format'
+import { answerPlaces as blockPlaces, citationPlace, citationRevision, diagramRefs, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
+
+const answerPlaces = (text: string, files: ReviewFile[], steps?: Step[], origin?: CitationOrigin) => blockPlaces(parseMarkdown(text), files, steps, origin)
+
+test('answer citations include code inside details and nested lists', () => {
+  const text = '<details>\n<summary>Notes</summary>\n- First\n  - See `src/widget.ts:4`\n</details>'
+  assert.deepEqual(answerPlaces(text, [{ path: 'src/widget.ts' }]).map(step => step.id), ['head:src/widget.ts:4'])
+})
+import { parseReview, serializeReview, type Finding, type ReviewFile, type Step, type CitationOrigin } from './format'
 import { setLocale, text as shown } from './i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).

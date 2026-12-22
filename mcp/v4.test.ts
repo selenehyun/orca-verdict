@@ -11,7 +11,7 @@ import { parseReview, serializeReview, type Review } from '../src/format'
 import { checkout, ledgerPath } from '../src/ledger-io'
 import { makeRepo, strict } from '../src/test-repo'
 import { callTool } from './tools'
-import { importId, reportId } from '../src/import'
+import { importId, reportId } from '../src/ledger-io'
 
 const now = () => '2026-12-18T10:00:00Z'
 // Run inside a Claude Code session or not, reviews here record no session of their own.

@@ -8,8 +8,8 @@ import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
 import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
-import { answerPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
-import { parseMarkdown, type Inline } from '../src/gh-model'
+import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
+import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
@@ -118,13 +118,14 @@ function refNodes(text: string, jump: Jump | undefined, refs: ReturnType<typeof 
 }
 function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>): (Node | string)[] {
   return parts.flatMap((p): (Node | string)[] => {
-    const contents = jump && p.t !== 'link' ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
-    if (p.t === 'text') return contents
-    if (p.t === 'code') return [h('code', {}, ...contents)]
-    if (p.t === 'b') return [h('strong', {}, ...contents)]
-    if (p.t === 'i') return [h('em', {}, ...contents)]
-    const href = (p as Extract<Inline, { t: 'link' }>).href
-    const a = h('a', { href, title: href, rel: 'noreferrer' }, p.text)
+    if (p.t === 'br') return [h('br')]
+    if ('text' in p) {
+      const contents = jump ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
+      return p.t === 'code' ? [h('code', {}, ...contents)] : contents
+    }
+    if (p.t !== 'link') return [h(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : 'del', {}, ...inlineNodes(p.children, jump, paths))]
+    const href = p.href
+    const a = h('a', { href, title: p.title ?? href, rel: 'noreferrer' }, ...inlineNodes(p.children))
     a.addEventListener('click', (e) => {
       e.preventDefault()
       void orca.shell?.openExternal(href).catch(() => null)
@@ -132,18 +133,61 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>):
     return [a]
   })
 }
-export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>): HTMLElement {
-  const box = h('div', { class: 'md' })
-  for (const b of parseMarkdown(src)) {
-    if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) box.append(renderDiagram(b.text, jump, paths))
-    else if (b.kind === 'code') box.append(h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))))
-    else if (b.kind === 'list') box.append(h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it, jump, paths)))))
-    else box.append(h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline, jump, paths)))
+export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
+  let detailIndex = 0
+  const scope = desk.scope
+  function render(b: Block): HTMLElement {
+    if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
+    if (b.kind === 'code') return h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text])))
+    if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
+    if (b.kind === 'hr') return h('hr')
+    if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => {
+      const content = it.blocks.map(render)
+      if (it.checked === undefined) return h('li', {}, ...content)
+      const label = content.find(el => el.tagName === 'P' && el.textContent?.trim())
+      if (label) label.id = `md-task-${nextId++}`
+      return h('li', { class: 'md-task' },
+        h('input', { type: 'checkbox', disabled: true, checked: it.checked, 'aria-labelledby': label?.id }), ...content)
+    }))
+    if (b.kind === 'details') {
+      const key = cardId && `${scope}:${cardId}:${detailIndex++}`
+      const saved = key ? openMarkdownDetails.get(key) : undefined
+      const content = b.raw.trimEnd()
+      if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
+      let open = saved?.content === content ? saved.open : b.open
+      const el = h('details', { open },
+        b.summary ? h('summary', {}, ...inlineNodes(b.summary, jump, paths)) : null, ...b.blocks.map(render))
+      if (key) el.addEventListener('toggle', () => {
+        if (!el.isConnected || open === el.open) return
+        open = el.open
+        openMarkdownDetails.delete(key)
+        if (open !== b.open) openMarkdownDetails.set(key, { content, open })
+        if (openMarkdownDetails.size > 128) {
+          const oldest = openMarkdownDetails.keys().next()
+          if (!oldest.done) openMarkdownDetails.delete(oldest.value)
+        }
+      })
+      return el
+    }
+    if (b.kind === 'table') {
+      const row = (cells: Inline[][], tag: 'th' | 'td') => h('tr', {}, ...cells.map((cell, col) =>
+        h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined }, ...inlineNodes(cell, jump, paths))))
+      return h('div', { class: 'md-table' }, h('table', {},
+        h('thead', {}, row(b.header, 'th')),
+        b.rows.length ? h('tbody', {}, ...b.rows.map(cells => row(cells, 'td'))) : null))
+    }
+    if (b.kind === 'quote') return h('blockquote', {}, ...b.blocks.map(render))
+    return h(b.kind === 'h' ? 'h4' : 'p', {}, ...inlineNodes(b.inline, jump, paths))
   }
+  const box = h('div', { class: 'md' })
+  for (const b of parseMarkdown(src)) box.append(render(b))
   return box
 }
-export function answerMarkdown(src: string, steps: Step[] = [], source: Review | null | undefined = r(), origin?: CitationOrigin) {
-  return markdown(src, source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined, true, source ? new Set(source.files.map((file) => file.path)) : undefined)
+export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin) {
+  return steps.length ? steps : blockPlaces(parseMarkdown(text), files, [], origin)
+}
+export function answerMarkdown(src: string, steps: Step[] = [], source: Review | null | undefined = r(), origin?: CitationOrigin, cardId?: string) {
+  return markdown(src, source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined, true, source ? new Set(source.files.map((file) => file.path)) : undefined, cardId)
 }
 
 let nextId = 0
@@ -270,6 +314,7 @@ const turnSources = new WeakMap<Turn, { review: Review | null; origin?: Citation
 const REPLY_WAIT_MS = 60_000
 let apartOpen = false
 const openResolved = new Set<string>()
+const openMarkdownDetails = new Map<string, { content: string; open: boolean }>()
 /** Open and unsent text for one review, PR and account. The desk of the loaded PR is the only one that can write. */
 type Desk = {
   /** The PR and account (deskOf); until a load said so, which review it is for (prOf) and no `named`. */
@@ -1324,7 +1369,7 @@ function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
         textBox(key, t('gh.editPlaceholder'), () => save(), c.body),
         h('div', { class: 'gh-row' }, btn(t('gh.save'), { class: 'btn primary sm', disabled: !!busy }, () => save()), btn(t('action.cancel'), { class: 'btn sm' }, () => ((desk.editing = undefined), desk.drafts.delete(key), host.render())))
       )
-    : markdown(c.body)
+    : markdown(c.body, undefined, false, undefined, `comment:${c.id}`)
   // What an edit or a delete goes by: the comment as this card shows it.
   const was = { body: c.body, state: c.state }
   function save() {
@@ -1347,7 +1392,7 @@ function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
       own && !isEditing && c.viewerCanDelete ? btn(t('gh.delete'), { class: 'link danger', disabled: !!busy }, () => void write(on, 'delete', { op: 'delete', commentId: c.id, was })) : null
     ),
     // Edited on GitHub while its box is open here: that text too, as saving replaces it.
-    isEditing && desk.editFrom !== c.body ? markdown(c.body) : null,
+    isEditing && desk.editFrom !== c.body ? markdown(c.body, undefined, false, undefined, `comment:${c.id}`) : null,
     body
   )
 }
@@ -2228,7 +2273,7 @@ function askedEl(a: Asked): HTMLElement {
   const turnEl = (x: Turn) => {
     const { review: source, origin } = turnSources.get(x)!
     const steps = !source || x.answer === undefined ? [] : answerPlaces(x.answer, source.files, x.steps, origin)
-    const reply = x.answer === undefined ? undefined : answerMarkdown(x.answer, x.steps, source, origin)
+    const reply = x.answer === undefined ? undefined : answerMarkdown(x.answer, x.steps, source, origin, `thread-answer:${x.id}`)
     const first = reply?.firstElementChild
     if (reply) (first?.tagName === 'P' ? first : reply).prepend(agentWho(x.agentId))
     return h(

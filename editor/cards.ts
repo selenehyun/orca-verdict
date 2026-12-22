@@ -1,7 +1,7 @@
 // The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
-import { answerPlaces, answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
+import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
 import { toggleAll } from '../src/diff-model'
 import { unread } from '../src/gh-model'
@@ -11,7 +11,7 @@ import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
-import { agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
+import { answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, filesShown, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -664,7 +664,7 @@ function questionReply(f: Finding, q: ExplainRequest, reply?: Finding['thread'][
     ? `${t('answer.steps', { n: step.hops.length })} · ${step.hops.slice(0, 3).map((hop) => hop.symbol ?? hop.path.split('/').at(-1)).join(' → ')}${step.hops.length > 3 ? ' → …' : ''}
 ${step.hops[0].note}`
     : step?.kind === 'claim' ? step.text : step?.note
-  const body = answer || summary ? () => h('div', { class: 'answer-text' }, answer ? answerMarkdown(answer, steps, source, origin) : null, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null) : undefined
+  const body = answer || summary ? () => h('div', { class: 'answer-text' }, answer ? answerMarkdown(answer, steps, source, origin, `finding-question:${f.id}:${q.id}`) : null, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null) : undefined
   return { answer, steps, source, origin, step, body }
 }
 
@@ -683,7 +683,7 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at || q.walkOrigin === at))
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
-    h('div', { class: `msg ${m.from}` }, m.from === 'human' ? h('span', { class: 'who' }, t(m.handoff === false ? 'who.me' : 'who.meHanded')) : agentWho(m.agentId), m.from === 'agent' ? answerMarkdown(m.text, [], m.citationsStale ? null : review) : m.text)
+    h('div', { class: `msg ${m.from}` }, m.from === 'human' ? h('span', { class: 'who' }, t(m.handoff === false ? 'who.me' : 'who.meHanded')) : agentWho(m.agentId), m.from === 'agent' ? answerMarkdown(m.text, [], m.citationsStale ? null : review, undefined, `finding-message:${f.id}:${m.id}`) : m.text)
   return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
     ...[
       ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
@@ -889,7 +889,7 @@ function answerRow(f: Finding, a: Answer) {
       `${stepLabel(f, a.stepId)}${head}${stops.length ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`,
       l?.state === 'thinking' ? h('span', { class: 'more-coming' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` ${t('answer.coming')}`) : null
     ),
-    a.answer || a.verdict ? h('div', { class: 'answer-text' }, a.verdict ? h('span', { class: `verdict v-${a.verdict}` }, verdictLabel(a.verdict)) : null, a.verdict ? ' ' : null, a.answer ? answerMarkdown(a.answer, a.steps, source, origin) : null) : null,
+    a.answer || a.verdict ? h('div', { class: 'answer-text' }, a.verdict ? h('span', { class: `verdict v-${a.verdict}` }, verdictLabel(a.verdict)) : null, a.verdict ? ' ' : null, a.answer ? answerMarkdown(a.answer, a.steps, source, origin, `finding-answer:${f.id}:${a.id}`) : null) : null,
     a.evidence?.length
       ? h(
           'ul',

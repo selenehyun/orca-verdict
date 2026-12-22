@@ -1,8 +1,8 @@
-import { hasMermaidFence } from '../markdown'
-
 // The agent cursor's cue language: what the cursor may show, where, and for how long. Declarative
 // JSON from a fixed catalog, so the rules table, the tutorial script and the LLM director all speak
 // it and one validator guards it. Pure: shared by the editor, the worker and the tests.
+
+export const hasMermaidFence = (text: string) => /^\s*(?:```+|~~~+)\s*mermaid[ \t]*$/im.test(text)
 
 export const FORMS = ['pointer', 'label', 'ring', 'spotlight', 'highlight', 'scroll-hint', 'idle'] as const
 export type Form = (typeof FORMS)[number]
