@@ -154,6 +154,20 @@ test('the selection uses the review commit and preserves the diagram in streamed
   assert.match((await lines()).at(-1)?.user ?? '', /Use commit a{40}/)
 })
 
+test('explicit explanations see the whole selection or both ends of an oversized selection', async () => {
+  const { d, lines } = await make('diagram', 0)
+  const names = Array.from({ length: 20 }, (_, i) => `EVENT_CATEGORY_${i + 1}`).join('\n')
+  const selected = (text: string) => screen({ kind: 'select', sel: { where: 'code', how: 'drag', text } })
+  await d.plan(selected(names), 'remark')
+  await d.plan(selected(names), 'whole', false, undefined, { context: '22 ].includes(event.type)) {', onText() {} })
+  await d.plan(selected('FIRST_EVENT\n' + 'x'.repeat(16_000) + '\nLAST_EVENT'), 'clipped', false, undefined, { onText() {} })
+  const [remark, whole, clipped] = (await lines()).filter((l) => l.turn).slice(-3).map((l) => l.user!)
+  assert.ok(!remark.includes('EVENT_CATEGORY_20'))
+  for (const part of ['EVENT_CATEGORY_1', 'EVENT_CATEGORY_20', '22 ].includes(event.type)) {']) assert.ok(whole.includes(part), part)
+  for (const part of ['FIRST_EVENT', 'LAST_EVENT', 'selection characters omitted']) assert.ok(clipped.includes(part), part)
+  assert.ok(!clipped.includes('x'.repeat(16_000)))
+})
+
 test('nothing streamed by the deadline: a fallback with no cues (the rules stay)', async () => {
   const { d } = await make('ok', 400, { turnTimeoutMs: 100 })
   const s = screen({ kind: 'dwell', seconds: 8 })

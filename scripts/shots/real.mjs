@@ -1080,6 +1080,128 @@ if (process.argv[5] === 'self-review-github') {
   console.log('PASS: self-review GitHub state after opening and polling checks')
   process.exit(0)
 }
+if (process.argv[5] === 'drag-explain') {
+  const { writeFileSync } = await import('node:fs')
+  const assert = (await import('node:assert/strict')).default
+  const names = ['AURORA_STARTED', ...Array.from({ length: 18 }, (_, i) => 'OBSERVATORY_SIGNAL_' + (i + 1)), 'ZENITH_FINISHED']
+  const code = ['function accepts(event) {', '  if (![',
+    ...names.map(name => `    "${name}",`), '  ].includes(event.type)) {', '    return false', '  }', '}',
+    'const OVERSIZE_START = [', '  "' + 'x'.repeat(16_000) + '",', '  OVERSIZE_END', ']']
+  const review = { version: 3, id: 'drag-explain', title: 'Event routing', files: [{ path: 'events.ts',
+    content: { head: code.join('\n') }, hunks: [{ header: '@@ -0,0 +3,26 @@',
+      lines: code.slice(2).map((text, i) => ({ type: 'add', newNo: i + 3, text })) }] }], findings: [] }
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify(review))})`)
+  const card = '.ac-selection:not(.ac-question):not([hidden])'
+  const view = `document.querySelector('${card}')`
+  const until = async (condition, ms = 2500) => {
+    const end = performance.now() + ms
+    do {
+      if (await ev(condition)) return true
+      await sleep(25)
+    } while (performance.now() < end)
+    return false
+  }
+  assert.ok(await until('window.__opens && !!document.querySelector(".editor.modified .view-line")'), (await ev('document.body.innerText')) + '\n' + logs.slice(-8).join('\n'))
+  await ev(`(() => {
+    const h = window.__handlers
+    const open = h['director.open']
+    window.__dragPlans = []
+    window.__failure = []
+    window.__reopens = 0
+    h['director.open'] = async (input) => {
+      window.__reopens++
+      if (window.__holdOpen) await new Promise(resolve => { window.__releaseOpen = resolve })
+      return open(input)
+    }
+    h['director.plan'] = async ({ screen, context, selectionId, verdictFrame }) => {
+      if (!selectionId) return { cues: [], dropped: [], source: 'director', ms: 0 }
+      const plan = { sel: screen.event.sel, context, at: performance.now(),
+        partialWhileReading: ${view}?.innerText.includes('선택한 코드의 일부만 읽었어요') }
+      window.__dragPlans.push(plan)
+      const reason = window.__failure.shift()
+      if (reason) return { cues: [], dropped: [], source: 'fallback', reason, ms: 0 }
+      const text = plan.sel.text.includes('ZENITH_FINISHED')
+        ? context?.includes('includes(event.type)') ? '이벤트 이름 목록으로 처리할 이벤트를 고릅니다.' : '이벤트 이름 목록입니다.'
+        : '선택 설명 ' + plan.sel.line
+      await new Promise(resolve => setTimeout(resolve, 200))
+      for (const fn of window.__pon['cursor.selectionAnswer'] ?? []) fn({ id: selectionId, text, verdictFrame })
+      plan.first = performance.now()
+      await new Promise(resolve => setTimeout(resolve, 100))
+      plan.done = performance.now()
+      return { cues: [{ form: 'label', text }], dropped: [], source: 'director', ms: 300 }
+    }
+  })()`)
+  const select = async (first, last = first, close = true) => {
+    if (close) await key('Escape', 'Escape')
+    const a = await at(first, first)
+    const b = await at(last, last, true)
+    assert.ok(a && b, `Missing drag endpoints: ${first}, ${last}`)
+    await drag(a, b)
+  }
+  const retry = `${view}?.querySelector('.ac-selection-actions button:last-child')`
+  const bubble = `${view}?.querySelector('[role=status]')?.textContent`
+  const done = () => until(`${view}?.querySelector('[aria-busy=false]') && !${retry}.hidden`)
+  const shot = async (name) => {
+    await sleep(300) // let the cursor finish opening the bubble before capturing it
+    writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}drag-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  }
+  const failures = []
+  const expect = (ok, name) => { console.log(ok ? 'PASS' : 'FAIL', name); if (!ok) failures.push(name) }
+  for (const [name, first, last] of [['short', 'AURORA_STARTED', 'AURORA_STARTED'], ['20-line', 'AURORA_STARTED', 'ZENITH_FINISHED']]) {
+    const count = await ev('window.__dragPlans.length')
+    await select(first, last)
+    assert.ok(await until(`window.__dragPlans.length > ${count} && window.__dragPlans.at(-1).done && ${bubble}`))
+    const plan = await ev('window.__dragPlans.at(-1)')
+    console.log(name, 'first text / total (ms)', Math.round(plan.first - plan.at), Math.round(plan.done - plan.at))
+    if (name === '20-line') {
+      await shot('20-line')
+      expect(plan.sel.text.includes(first) && plan.sel.text.includes(last) &&
+        plan.context?.includes('].includes(event.type)) {') && plan.context.includes('function accepts(event)'), name)
+    }
+  }
+  const count = await ev('window.__dragPlans.length')
+  await select('OVERSIZE_START', 'OVERSIZE_END')
+  assert.ok(await until(`window.__dragPlans.length > ${count} && window.__dragPlans.at(-1).done && ${bubble}`))
+  await shot('oversize')
+  expect(await ev(`!window.__dragPlans.at(-1).partialWhileReading &&
+    window.__dragPlans.at(-1).sel.text.length === 8000 &&
+    window.__dragPlans.at(-1).sel.text.startsWith('OVERSIZE_START') &&
+    window.__dragPlans.at(-1).sel.text.endsWith('OVERSIZE_END') &&
+    ${view}?.textContent.includes('선택한 코드의 일부만 읽었어요')`), 'oversize keeps both ends and shows notice')
+  await ev(`window.__failure = ['director not open']; window.__holdOpen = true`)
+  await select('OBSERVATORY_SIGNAL_1')
+  const reading = await until(`window.__releaseOpen && ${view}?.querySelector('[aria-busy=true]') && ${retry}?.hidden`, 800)
+  await ev('window.__holdOpen = false; window.__releaseOpen?.(); delete window.__releaseOpen')
+  assert.ok(await until(`${view}?.querySelector('[aria-busy=false]')`))
+  await shot('idle')
+  expect(reading && await ev(`window.__reopens === 1 && ${bubble} === '선택 설명 4' &&
+    window.__dragPlans.filter(plan => plan.sel.line === 4).length === 2`), 'idle retries once')
+  await ev(`window.__failure = ['error 1', 'error 2', '\\u2063i18n:cli.failing{"agent":"claude","error":"error 3"}']`)
+  for (const n of [2, 3, 4]) {
+    await select('OBSERVATORY_SIGNAL_' + n)
+    assert.ok(await done())
+  }
+  await select('OBSERVATORY_SIGNAL_5')
+  expect(await until(`window.__reopens === 2 && ${bubble} === '선택 설명 8'`), 'new drag after three failures')
+  await ev(`window.__failure = ['director not open']; window.__holdOpen = true; window.__beforeRace = window.__dragPlans.length`)
+  await select('OBSERVATORY_SIGNAL_6')
+  const held = await until('window.__releaseOpen', 800)
+  await select('OBSERVATORY_SIGNAL_7', 'OBSERVATORY_SIGNAL_7', false)
+  if (held) await ev('window.__holdOpen = false; window.__releaseOpen()')
+  expect(held && await until(`window.__dragPlans.length === window.__beforeRace + 2 && ${bubble} === '선택 설명 10'`), 'selection changes during reopen')
+  await ev(`window.__failure = ['\\u2063i18n:cli.signedOut{"agent":"claude"}'];
+    window.__beforeSignOut = [window.__reopens, window.__dragPlans.length]`)
+  await select('OBSERVATORY_SIGNAL_8')
+  assert.ok(await done())
+  await select('OBSERVATORY_SIGNAL_9')
+  assert.ok(await done())
+  await shot('signed-out')
+  expect(await ev(`window.__reopens === window.__beforeSignOut[0] &&
+    window.__dragPlans.length === window.__beforeSignOut[1] + 1 &&
+    ${bubble}?.includes('CLI에 로그인하지 않았어요') && !${retry}?.hidden`), 'signed out shows reason and Retry')
+  assert.deepEqual(failures, [])
+  process.exit(0)
+}
 if (process.argv[5] === 'step-selection') {
   if (process.env.ANSWER_BOX) {
     await ev(`(() => {

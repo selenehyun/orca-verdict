@@ -86,6 +86,7 @@ if [ "$(uname)" = Darwin ]; then
   GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding split gh finding-answer-refresh
   GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation
   ANSWER_BOX=1 node scripts/shots/real.mjs quiet sample-ex unified step-selection
+  node scripts/shots/real.mjs quiet sample unified drag-explain
   (
     test_home=$(mktemp -d)
     trap 'rm -rf "$test_home"' EXIT

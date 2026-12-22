@@ -402,6 +402,7 @@ export const en = {
   'select.trace': 'Code history',
   'select.noHistory': 'No history found',
   'select.noAnswer': 'The explanation is unavailable.',
+  'select.partial': 'Only part of the selection was read.',
   'select.accepted': 'Accepted',
   'select.dismissed': 'Dismissed',
   'select.ask': 'Ask about the selection',

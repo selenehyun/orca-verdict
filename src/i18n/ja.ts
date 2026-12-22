@@ -392,6 +392,7 @@ export const ja: Catalog = {
   'select.trace': 'なぜここにある？',
   'select.noHistory': '履歴が見つかりませんでした',
   'select.noAnswer': '説明を取得できませんでした。',
+  'select.partial': '選択範囲の一部のみを読み取りました。',
   'select.accepted': '承認',
   'select.dismissed': '却下',
   'select.ask': '選択したコードで質問',

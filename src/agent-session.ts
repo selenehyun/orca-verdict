@@ -712,7 +712,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     if (r.dropped.length) orca.log(`director cues dropped (${key}): ${r.dropped.join('; ')}`)
     if (r.reason && r.source === 'fallback' && r.reason !== 'superseded') orca.log(`director fallback (${key}): ${r.reason}`)
     if (s.trace) {
-      s.trace.doc.calls.push({ at: new Date().toISOString(), key, prefetch: prefetch === true, event: screen.event, in: summarize(screen), out: r.raw ?? null, cues: r.cues, dropped: r.dropped, source: r.source, ms: r.ms, firstCueMs: r.firstCueMs ?? null, reason: r.reason ?? null })
+      s.trace.doc.calls.push({ at: new Date().toISOString(), key, prefetch: prefetch === true, event: screen.event, in: summarize(screen, !!selectionId), out: r.raw ?? null, cues: r.cues, dropped: r.dropped, source: r.source, ms: r.ms, firstCueMs: r.firstCueMs ?? null, reason: r.reason ?? null })
       await writeTrace(s.trace)
     }
     if (r.source === 'fallback' && s.director.unavailable) s.status = { ...s.status, available: false, reason: s.director.unavailable }

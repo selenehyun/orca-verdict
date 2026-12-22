@@ -214,8 +214,9 @@ const EXPLICIT_SELECTION = `
 
 ## Explicit code explanation
 An explicit code explanation request (marked below): even at quiet, return exactly one label.
- In one or two short sentences, say what the selected code does here and its likely purpose,
- grounded in the selection and nearby code. Use the language configured above. Qualify uncertain intent.
+ In one or two short sentences, explain the selection as a whole and how the surrounding code uses it before any details.
+ Ground the answer in the supplied code. If the middle was omitted, qualify what you can tell from the excerpts.
+ Use the language configured above. Qualify uncertain intent.
  Do not invent history or judge a finding. Use the selected lines or walk.note as the target. This is a direct
  answer, exempt from the passive cue and repetition rules above. Keep prose-only answers within 90 characters.
  If a flowchart or sequence diagram clarifies the selected code, put it in a fenced mermaid block within
@@ -503,7 +504,7 @@ export class Director {
     const h = screen.hunk
     const explicit = sel && selection
     const deadline = explicit ? 8500 : this.opts.turnTimeoutMs
-    const snapshot = summarize(screen)
+    const snapshot = summarize(screen, !!explicit)
     const user = explicit ? [
       'Explicit code explanation request.',
       screen.selectionRevision ? `Use ${codeLine(screen.selectionRevision)} for the selection and code citations.` : '',

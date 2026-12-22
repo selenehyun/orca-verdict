@@ -26,7 +26,7 @@ import { LONG, answerMarkdown } from './github'
 type FileText = { text?: string; error?: string; path?: string; ref?: CodeRef; preferred?: true }
 /** Whole-file text read from git per (workspace, actual ref, path), for this editor session only; a failed
  *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
-const fileCache = new Map<string, Promise<FileText>>()
+const fileCache = new Map<string, { pending: Promise<FileText>; text?: string }>()
 /** Where `fileText` reads one side of `path`: embedded text, a checkout ref, or a pinned PR commit. */
 function sourceOf(ref: CodeRef, path: string, r = review!) {
   const file = r.files.find((f) => f.path === path)
@@ -44,6 +44,11 @@ function sourceOf(ref: CodeRef, path: string, r = review!) {
 }
 const contentIds = new WeakMap<object, number>()
 let contentCount = 0
+export function cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined {
+  const { text, where } = sourceOf(ref, path, source)
+  const at = citationRef(source, ref)
+  return text ?? (where && at ? fileCache.get(JSON.stringify([{ ...where, ref: at }, false]))?.text : undefined)
+}
 /** `sourceOf` as a key: embedded text by its object (a review written again gets new ones: checked again, never stale). */
 function sourceKey(ref: CodeRef, path: string, source?: Review): string {
   const { content, where } = sourceOf(ref, path, source)
@@ -63,23 +68,26 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
     return Promise.resolve(match && embedded !== undefined ? { path: match.path, text: embedded } : { error: coded('error.noSource') })
   }
   const key = JSON.stringify([{ ...where, ref: at }, resolveSuffix])
-  let got = fileCache.get(key)
-  if (!got) {
-    const limit = new AbortController()
-    let timer = 0
-    // Cover waiting for the tab to bind as well as the worker request.
-    const deadline = new Promise<never>((_, reject) => {
-      timer = window.setTimeout(() => {
-        reject(new Error(coded('error.host.timeout')))
-        limit.abort()
-      }, 30_000)
-    })
-    got = Promise.race([whole('file.read', { ref: at, path: where.path, ...(resolveSuffix ? { resolveSuffix } : {}), ...('github' in where && where.github ? { github: where.github } : {}) }, { signal: limit.signal }), deadline])
-      .then((file) => file, (e: unknown) => (fileCache.delete(key), { error: why(e) }))
-      .finally(() => clearTimeout(timer))
-    fileCache.set(key, got)
-  }
-  return got
+  const cached = fileCache.get(key)
+  if (cached) return cached.pending
+  const limit = new AbortController()
+  let timer = 0
+  // Cover waiting for the tab to bind as well as the worker request.
+  const deadline = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => {
+      reject(new Error(coded('error.host.timeout')))
+      limit.abort()
+    }, 30_000)
+  })
+  const pending = Promise.race([whole('file.read', { ref: at, path: where.path, ...(resolveSuffix ? { resolveSuffix } : {}), ...('github' in where && where.github ? { github: where.github } : {}) }, { signal: limit.signal }), deadline])
+    .then((file) => {
+      entry.text = file.text
+      return file
+    }, (e: unknown) => (fileCache.delete(key), { error: why(e) }))
+    .finally(() => clearTimeout(timer))
+  const entry: { pending: Promise<FileText>; text?: string } = { pending }
+  fileCache.set(key, entry)
+  return pending
 }
 /** Each code step and hop, checked against the real file, by the text it was read from, its finding and its place: a step
  *  the agent moved (same id), or a file read elsewhere now (other commit, old path, embedded text), is checked again. A read

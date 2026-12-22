@@ -392,6 +392,7 @@ export const ko: Catalog = {
   'select.trace': '이 코드의 이력',
   'select.noHistory': '변경 이력을 찾지 못했어요.',
   'select.noAnswer': '설명을 가져오지 못했어요.',
+  'select.partial': '선택한 코드의 일부만 읽었어요.',
   'select.accepted': '수락',
   'select.dismissed': '기각',
   'select.ask': '선택한 코드로 질문하기',

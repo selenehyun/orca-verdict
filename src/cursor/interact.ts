@@ -13,6 +13,7 @@ import { promptPath } from '../pr-digest'
 export type Selected = {
   how: 'drag' | 'click' | 'double' | 'copy'
   text: string
+  omitted?: number
   where: 'code' | 'card' | 'step'
   path?: string
   side?: Side
@@ -23,6 +24,14 @@ export type Selected = {
   endCol?: number
   /** The card the text is in (card/step selections). */
   findingId?: string
+}
+
+export const MAX_EXPLAIN_SELECTION = 8_000
+export function selectionExcerpt(text: string) {
+  const omitted = text.length - MAX_EXPLAIN_SELECTION
+  if (omitted <= 0) return { text }
+  const half = MAX_EXPLAIN_SELECTION / 2
+  return { text: text.slice(0, half) + text.slice(-half), omitted }
 }
 export type Place = { path: string; side: Side; line: number; col: number; len: number }
 

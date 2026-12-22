@@ -3,7 +3,7 @@
 import type { AnchorRef } from '../../src/cursor/cue'
 import type { UserKind } from '../../src/cursor/engine'
 import type { CursorEvent } from '../../src/cursor/screen'
-import { selKey, Settle, type Selected } from '../../src/cursor/interact'
+import { selectionExcerpt, selKey, Settle, type Selected } from '../../src/cursor/interact'
 import { modKey, type Rect } from '../../src/cursor/geometry'
 import { PrClock, type HunkInView } from '../../src/cursor/pr-signals'
 import { fileLine, type Anchors, type CodeView } from './anchors'
@@ -214,12 +214,13 @@ export class Signals {
       if (w) end.column = w.endColumn
       if (w && line) next = { how: this.clicks >= 2 ? 'double' : 'click', text: w.word, where: 'code', path: cv.path, side: cv.side, line, endLine: line, col: w.startColumn, endCol: w.endColumn }
     } else {
-      const text = model.getValueInRange(sel).slice(0, TEXT_MAX)
+      const excerpt = selectionExcerpt(model.getValueInRange(sel))
+      const { text } = excerpt
       // A drag that ends at column 1 does not take that line.
       const last = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
       const line = fileLine(cv, sel.startLineNumber, 1)
       const endLine = fileLine(cv, last, -1)
-      if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', text, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line), col: cv.fromModel(sel.startLineNumber) ? sel.startColumn : 1, endCol: last === sel.endLineNumber && cv.fromModel(last) ? sel.endColumn : model.getLineMaxColumn(cv.toModel(endLine ?? line) ?? last) }
+      if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', ...excerpt, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line), col: cv.fromModel(sel.startLineNumber) ? sel.startColumn : 1, endCol: last === sel.endLineNumber && cv.fromModel(last) ? sel.endColumn : model.getLineMaxColumn(cv.toModel(endLine ?? line) ?? last) }
     }
     return next
   }
@@ -229,9 +230,9 @@ export class Signals {
     const s = getSelection()
     const at = s?.anchorNode ? (s.anchorNode instanceof Element ? s.anchorNode : s.anchorNode.parentElement) : null
     if (at?.closest('textarea, input') || inCode(at) || inCode(document.activeElement)) return
-    const text = s && !s.isCollapsed ? s.toString().trim().slice(0, TEXT_MAX) : ''
     const card = at?.closest<HTMLElement>('article.card')
     const step = at?.closest('[data-anchor^="walk."], .walk-note')
+    const text = s && !s.isCollapsed && (card || step) ? s.toString().trim() : ''
     if (!text || (!card && !step)) {
       // Only a text selection is cleared here: a click into the editor collapses it too.
       if (this.seen && this.seen.where !== 'code') this.changed(null)
@@ -248,7 +249,7 @@ export class Signals {
       const r = rs[rs.length - 1]
       return r ? { x: r.right, y: r.top, h: r.height } : null
     }
-    this.changed({ how: this.clicks >= 2 && !/\s/.test(text) ? 'double' : 'drag', text, where: card ? 'card' : 'step', ...(card ? { findingId: card.id.replace(/^card-/, '') } : {}) })
+    this.changed({ how: this.clicks >= 2 && !/\s/.test(text) ? 'double' : 'drag', where: card ? 'card' : 'step', ...(card ? { text: text.slice(0, TEXT_MAX), findingId: card.id.replace(/^card-/, '') } : selectionExcerpt(text)) })
   }
 
   dismissSelection() {
