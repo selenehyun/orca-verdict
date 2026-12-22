@@ -123,7 +123,7 @@ declare module 'orca' {
     'gh.view': { input: { key: string; review: string; view: GhView; at: number }; output: { ok: true } }
     'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
     'gh.checkout': { input: { github: GithubSource }; output: { ok: boolean } }
-    'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice' | 'gh.peek' | 'agent.peek' | 'review.bind'; code: string; ms?: number }; output: { ok: true } }
+    'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice' | 'gh.peek' | 'agent.peek' | 'gh.fresh' | 'review.bind'; code: string; ms?: number }; output: { ok: true } }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
     'gh.checkChoice': { input: { key: string; hold?: { id: string; deadline: number }; release?: string }; output: { ok: true } }
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }

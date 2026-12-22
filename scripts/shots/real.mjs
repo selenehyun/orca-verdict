@@ -5980,6 +5980,55 @@ if (process.argv[5] === 'popup') {
 }
 // Switch to another file and recreate the review frame. The host's in-memory fixture survives
 // both navigations while the old review's DOM and all of its module variables are destroyed.
+// GH=remote HOME_WS=1 DIRECTOR=off node real.mjs quiet sandbox-pr1 unified refresh-pinned
+if (process.argv[5] === 'refresh-pinned') {
+  const assert = (await import('node:assert/strict')).default
+  const head = '1111111111111111111111111111111111111111'
+  await ev(`(() => {
+    const old = JSON.parse(window.__text)
+    for (let i = old.files.length; i < 28; i++) old.files.push({ path: 'seed/image-' + i + '.png', hunks: [], note: 'binary' })
+    window.__replace(JSON.stringify(old))
+    const fresh = structuredClone(old)
+    fresh.files.push({ path: 'seed/new.png', hunks: [], note: 'binary' })
+    fresh.github.headSha = ${JSON.stringify(head)}
+    fresh.files.find((file) => file.path === 'src/cart.ts').hunks[0].lines[2].text += ' // refreshed head'
+    const load = window.__handlers['gh.load']
+    window.__handlers['gh.load'] = async (input) => {
+      window.__refreshLoad = true
+      const next = await load(input)
+      return { ...next, pr: { ...next.pr, headSha: fresh.github.headSha } }
+    }
+    window.__handlers['gh.fresh'] = async (input) => {
+      window.__freshRequest = input
+      return { review: fresh }
+    }
+  })()`)
+  assert.equal(await ev(`(() => {
+    const reply = document.querySelector('.gh-thread .gh-reply textarea')
+    if (!reply) return false
+    reply.value = 'Unsent reply across the refresh'
+    reply.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`), true, 'The seeded thread accepts a draft')
+  assert.equal(await ev(`(() => {
+    const button = document.querySelector('[data-anchor="header.github"] > button:last-child')
+    if (!button || button.disabled) return false
+    button.click()
+    return true
+  })()`), true, 'The refresh button is available')
+  for (let i = 0; i < 50 && !await ev(`window.__doc?.review?.github?.headSha === ${JSON.stringify(head)}`); i++) await sleep(50)
+  assert.equal(await ev("!!window.__freshRequest"), true, 'A pinned PR refresh reached the worker: ' + await ev(`JSON.stringify({
+    loaded: window.__refreshLoad,
+    banners: Array.from(document.querySelectorAll('.gh-banner'), (x) => x.textContent)
+  })`))
+  assert.equal(await ev("window.__doc?.review?.github?.headSha"), head, 'The review shows the new diff')
+  assert.equal(await ev("window.__doc?.review?.files.length"), 29, 'The added file is part of the refreshed diff')
+  const draft = "Array.from(document.querySelectorAll('.gh-thread .gh-reply textarea')).some((box) => box.value === 'Unsent reply across the refresh')"
+  for (let i = 0; i < 50 && !await ev(draft); i++) await sleep(50)
+  assert.equal(await ev(draft), true, 'The draft follows the refreshed diff')
+  console.log('PASS refresh-pinned')
+  process.exit(0)
+}
 if (process.argv[5] === 'tabswitch-cache') {
   const assert = (await import('node:assert/strict')).default
   const initial = await ev(`location.href`)

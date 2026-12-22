@@ -9,7 +9,8 @@ import { caughtUp, diskTags } from './sync'
 
 const frame = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 export const frameRequest = ((name: string, input?: object, options?: PluginRequestOptions) =>
-  orca.plugin.request(name, { ...input, [FRAME_KEY]: frame }, options)) as typeof orca.plugin.request
+  // Orca validates the object before serializing it, including optional fields inside nested payloads.
+  orca.plugin.request(name, JSON.parse(JSON.stringify({ ...input, [FRAME_KEY]: frame })), options)) as typeof orca.plugin.request
 
 export const onFrame = ((event: string, receive: (payload: unknown) => void) =>
   orca.plugin.on(event, (payload) => {
