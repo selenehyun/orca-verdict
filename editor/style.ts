@@ -570,7 +570,7 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-chip-effort { color: var(--orca-muted-foreground); }
 .agent-picker-control .agent-picker-toggle { display: grid; place-items: center; flex: none; width: 28px; padding: 0; border-radius: 0 99px 99px 0; }
 .agent-picker-toggle svg { display: block; }
-.agent-picker-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.agent-picker-announcement { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .agent-picker-loading { display: flex; align-items: center; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .agent-picker-loading .spin { display: none; } }
 .agent-picker-mark { display: block; flex: none; width: 16px; height: 16px; border-radius: 2px; }

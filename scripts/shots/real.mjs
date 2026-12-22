@@ -264,11 +264,11 @@ if (process.argv[5] === 'agent-picker-pr') {
     writeFileSync(join(OUT, `agent-picker-pr-${stage}.png`), Buffer.from(data, 'base64'))
   }
   await wait("!!document.querySelector('.agent-picker-toggle') && document.querySelector('header').innerText.includes('GitHub')")
-  await ev(`window.__pickerOpened = performance.now()
-    document.querySelector('.agent-picker-toggle').click()
+  await ev(`document.querySelector('.agent-picker-toggle').click()
     window.__pickerElement = document.querySelector('.agent-picker')`)
   assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading .spin')"), true)
   assert.equal(await ev("!!window.__pickerElement.querySelector('[role=alert]')"), false)
+  assert.ok(await ev("window.__pickerElement.scrollWidth === window.__pickerElement.clientWidth"))
   assert.match(await ev("window.__pickerElement.querySelector('[role=status]').textContent"), /불러오는 중/)
   assert.ok(await ev(`(() => {
     const button = document.querySelector('.agent-picker-toggle').getBoundingClientRect()
@@ -289,6 +289,7 @@ if (process.argv[5] === 'agent-picker-pr') {
     await wait("!!window.__pickerElement.querySelector('.agent-picker-loading')")
   }
   await wait("window.__pickerElement.querySelectorAll('.agent-picker-rail button').length === 5")
+  await wait("window.__pickerElement.querySelector('[role=status]').textContent.includes('모델') && !!window.__pickerElement.querySelector('.agent-picker-loading .spin')")
   await wait("!!window.__pickerElement.querySelector('[data-pick=\"model:claude:opus\"]')")
   await wait("!document.querySelector('header').innerText.includes('불러오는 중')")
   assert.equal(await ev("window.__pickerElement === document.querySelector('.agent-picker:popover-open')"), true)

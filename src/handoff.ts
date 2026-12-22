@@ -353,12 +353,12 @@ function orcaAgent(command: string, workspaceId: string, args: string[], timeout
   })
 }
 
-function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: () => Promise<T>, cache: Map<string, { until: number; value: Promise<T | undefined> }>, key: string) {
+function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: () => Promise<T>, cache: Map<string, { until: number; value: Promise<T> }>, key: string) {
   const hit = cache.get(key)
   if (hit && hit.until > Date.now()) return hit.value
   if (cache.size >= 64) cache.delete(cache.keys().next().value!)
   const start = Date.now()
-  const entry = { until: Infinity, value: read().then((value): T | undefined => {
+  const entry = { until: Infinity, value: read().then((value) => {
     entry.until = Date.now() + 30_000
     orca.log(`agent picker: ${kind} read ${value.length} in ${Date.now() - start} ms`)
     return value
@@ -373,8 +373,8 @@ function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: (
   return entry.value
 }
 
-const installed = new Map<string, { until: number; value: Promise<InstalledAgent[] | undefined> }>()
-const catalogs = new Map<string, { until: number; value: Promise<AgentModel[] | undefined> }>()
+const installed = new Map<string, { until: number; value: Promise<InstalledAgent[]> }>()
+const catalogs = new Map<string, { until: number; value: Promise<AgentModel[]> }>()
 
 function installedAgents(orca: OrcaWorkerApi, id: string) {
   return briefly(orca, 'installed list', async () => {
@@ -401,14 +401,13 @@ export function agentModels(orca: OrcaWorkerApi, id: string, agent: string) {
 }
 
 export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?: number): Promise<AgentPicker> {
-  const list = installedAgents(orca, id).then((agents) => ({ agents }), (e: Error) => ({ error: e.message }))
+  const list: Promise<Omit<AgentPicker, 'choice'>> = installedAgents(orca, id).then((agents) => ({ agents }), (e: Error) => ({ error: e.message }))
   let timer: ReturnType<typeof setTimeout> | undefined
   // Keep the previous launch budget while the picker can wait for a busier Orca instance.
-  const catalog = launchBudget === undefined ? list : Promise.race([list, new Promise<{}>((resolve) => {
+  const catalog = launchBudget === undefined ? list : Promise.race([list, new Promise<Omit<AgentPicker, 'choice'>>((resolve) => {
     timer = setTimeout(() => resolve({}), launchBudget)
   })]).finally(() => clearTimeout(timer))
   const [value, info] = await Promise.all([orca.settings.get('fixAgent'), catalog])
-  const agents = 'agents' in info ? info.agents : undefined
   const saved = typeof value === 'string' ? value.trim() : ''
   if (saved.startsWith('{')) {
     try {
@@ -418,7 +417,7 @@ export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?
       // A free-form setting is still the agent ID the person entered.
     }
   }
-  return { choice: { id: saved || agents?.find((a) => a.default)?.id || 'claude' }, ...info }
+  return { choice: { id: saved || info.agents?.find((a) => a.default)?.id || 'claude' }, ...info }
 }
 
 /** Only called once a new session is needed. An uncertain CLI result is never retried as another launch. */

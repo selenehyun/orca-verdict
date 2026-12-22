@@ -2136,7 +2136,7 @@ async function readPicker(key: string) {
   pickerFailure = ''
   pickerUpdated?.()
   try {
-    const out = await tab('agent.picker', {})
+    const out = await tab('agent.picker', {}, LONG)
     if (key !== pickerKey || revision !== pickerRevision) return
     picker = out
     pickerFailure = out.error ?? ''
