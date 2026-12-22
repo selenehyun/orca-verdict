@@ -69,10 +69,10 @@ export const ELEMENT_ANCHORS = {
   'btn.ghSubmit': 'button Pending n · Submit review: sends the pending GitHub comments as one review',
   'header.agent': 'button Open agent: starts or focuses the agent session for this review'
 } as const
-/** Per-item anchors: list rows `row.<findingId>`, `group.<leadFindingId>`, `file.<path>`, and a closed card in the diff `chip.<findingId>`. */
-export type ItemAnchor = `row.${string}` | `group.${string}` | `file.${string}` | `chip.${string}`
+/** Per-item anchors: list rows, diff file headers and closed finding cards. */
+export type ItemAnchor = `row.${string}` | `group.${string}` | `file.${string}` | `chip.${string}` | `code-file.${string}`
 export type ElementAnchor = keyof typeof ELEMENT_ANCHORS | ItemAnchor
-const ITEM_ANCHOR = /^(row|group|file|chip)\.[^\s"\\]{1,200}$/
+const ITEM_ANCHOR = /^(row|group|file|chip|code-file)\.[^\s"\\]{1,200}$/
 export const isElementAnchor = (id: string): id is ElementAnchor => Object.hasOwn(ELEMENT_ANCHORS, id) || ITEM_ANCHOR.test(id)
 
 export type Side = 'old' | 'new'

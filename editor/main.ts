@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { type Decision, DISMISS_REASONS, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, serializeReview, textTag } from '../src/format'
+import { type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -25,7 +25,7 @@ import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, r
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
+import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
 const style = document.createElement('style')
@@ -234,6 +234,32 @@ export function setReview(next: Review) {
   if (was) followReview(was, next)
   docApi.change({ ok: true, review: next })
   render()
+}
+
+export function openSelectionAnswer(entry: SelectionExplanation) {
+  if (entry.question && walk) leaveWalk()
+  const opened = cursor?.reopenExplanation(entry)
+  if (opened && entry.unread && review?.selectionExplanations && !docApi.readOnly) {
+    setReview({ ...review, selectionExplanations: review.selectionExplanations.map((item) => {
+      if (item.id !== entry.id) return item
+      const { unread: _, ...read } = item
+      return read
+    }) })
+  }
+}
+
+function saveExplanation(entry: SelectionExplanation, source: Review) {
+  if (!review || !sameReview(source, review) || docApi.readOnly) return false
+  const entries = review.selectionExplanations ?? []
+  const previous = entries.find((x) => selectionMarkKey(x) === selectionMarkKey(entry))
+  if (previous?.text === entry.text && previous.baseRevision === entry.baseRevision) return true
+  const next = { ...review, selectionExplanations: previous ? entries.map((x) => x.id === previous.id ? { ...entry, id: previous.id } : x) : [...entries, entry] }
+  if (new TextEncoder().encode(serializeReview(next)).length > MAX_REVIEW_BYTES) {
+    flash(t('error.tooBig'), 4000)
+    return false
+  }
+  setReview(next)
+  return true
 }
 /** Whether the action was taken: what the person wrote for it is cleared only then. */
 export function act(action: Action): boolean {
@@ -940,11 +966,23 @@ export const hub = mountGithub({
   follow: openAnswerWalk,
   jump: jumpToAnswerRef,
   ask: (id, quote, text) => {
-    const f = current()
-    if (f?.id !== id) return false
+    const f = review?.findings.find((finding) => finding.id === id)
+    if (!f) return false
+    if (currentId !== id) focusFinding(id)
     const stop = stopNow()
     void askLive(f, 'more', text, stop?.stepId, quote, stop)
     return true
+  },
+  selectionWaiting: (id, range) => cursor?.selectionQuestion(id, range),
+  selectionCancelled: (id) => cursor?.forgetQuestion(id),
+  selectionReplied: (entry, source, settled) => {
+    const write = () => {
+      const saved = saveExplanation(entry, source)
+      settled(saved)
+      render()
+    }
+    if (shows(source)) write()
+    else later.push({ of: source, write })
   },
   snippet
 })
@@ -1843,15 +1881,9 @@ function revealTarget(ref: AnchorRef) {
 }
 cursor = mountCursor({
   review: () => review,
-  saveExplanation(entry, source) {
-    if (!review || !sameReview(source, review) || docApi.readOnly) return
-    const entries = review.selectionExplanations ?? []
-    const previous = entries.find((x) => selectionMarkKey(x) === selectionMarkKey(entry))
-    if (previous?.text === entry.text && previous.baseRevision === entry.baseRevision) return
-    const next = { ...review, selectionExplanations: previous ? entries.map((x) => x.id === previous.id ? { ...entry, id: previous.id } : x) : [...entries, entry] }
-    if (new TextEncoder().encode(serializeReview(next)).length > MAX_REVIEW_BYTES) return flash(t('error.tooBig'), 4000)
-    setReview(next)
-  },
+  saveExplanation,
+  followSelectionAnswer: openAnswerWalk,
+  selectionRange: hub.selectionRange,
   cycleExplanationMarks,
   cost: () => costKey,
   current,
@@ -1865,13 +1897,23 @@ cursor = mountCursor({
   // A focused text box counts too: a thread reply or any box the person is writing in.
   composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
   pr: hub.prFacts,
+  questionAnswer,
+  showQuestionFinding: (id) => {
+    if (walk) leaveWalk()
+    focusFinding(id, false)
+  },
   ensure: ensureTarget,
   reveal: revealTarget,
   ask: (quote, sel) => {
-    if (walk || current() || !sel?.path || !sel.line) return requestMore(quote)
+    if (walk || !sel) return requestMore(quote)
+    const f = current()
+    const file = review?.files.find((item) => item.path === sel.path)
+    const found = f?.file === sel.path && !f.unconfirmed && sel.line >= f.line && sel.endLine <= (f.endLine ?? f.line) &&
+      sel.side === (file && fileStatus(file) === 'deleted' ? 'old' : 'new')
+    if (found || (f && !hub.sessionReady())) return requestMore(quote)
     const side = sel.side === 'old' ? 'LEFT' as const : 'RIGHT' as const
-    const line = sel.endLine ?? sel.line
-    hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote, 'ask')
+    const line = sel.endLine
+    hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote, 'ask', false, sel)
   },
   flash: (text) => flash(text, 3000),
   codeViews,

@@ -86,6 +86,11 @@ if [ "$(uname)" = Darwin ]; then
   GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding split gh finding-answer-refresh
   GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation
   ANSWER_BOX=1 node scripts/shots/real.mjs quiet sample-ex unified step-selection
+  (
+    test_home=$(mktemp -d)
+    trap 'rm -rf "$test_home"' EXIT
+    HOME="$test_home" USERPROFILE="$test_home" GH=remote AGENT=working ANSWER_BOX=1 PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh selection-question
+  )
   GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
   GH=remote AGENT=working ANSWER_SELF=1 PREFIX=self- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
   GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=edited PREFIX=edited- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
