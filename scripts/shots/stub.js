@@ -182,7 +182,7 @@ if (file === `get-started${REVIEW_EXT}`) {
   let checks = 0
   handlers['welcome.github'] = async () => {
     if (++checks === 1) await new Promise((resolve) => { window.__checkWelcome = resolve })
-    return signedIn ? {} : { error: '\u2063i18n:gh.err.auth' }
+    return signedIn ? {} : { error: '\u2063i18n:gh.err.' + (window.__welcomeMissingGh ? 'noGh' : 'auth') }
   }
   handlers['welcome.review'] = async ({ action }) => {
     if (action === 'start') {

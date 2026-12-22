@@ -494,6 +494,8 @@ export const fr: Catalog = {
   'welcome.checking': "Vérification…",
   'welcome.ghReady': "GitHub CLI connecté",
   'welcome.recheck': "Vérifier à nouveau",
+  'welcome.ghAuth': "gh n'est pas connecté à GitHub. Lancez gh auth login dans un terminal, puis cliquez sur « {recheck} ».",
+  'welcome.ghMissing': "GitHub CLI (gh) n'est pas installé. Installez-le avec brew install gh dans un terminal, lancez gh auth login, puis cliquez sur « {recheck} ».",
   'welcome.prInput': "URL ou numéro de PR",
   'welcome.open': "Ouvrir",
   'welcome.start': "Lancer la revue avec {agent}",

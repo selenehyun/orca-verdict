@@ -506,6 +506,8 @@ export const en = {
   'welcome.checking': "Checking…",
   'welcome.ghReady': "GitHub CLI signed in",
   'welcome.recheck': "Check again",
+  'welcome.ghAuth': "gh isn't signed in to GitHub. Run gh auth login in a terminal, then click “{recheck}”.",
+  'welcome.ghMissing': "GitHub CLI (gh) isn't installed. Install it (brew install gh), run gh auth login, then click “{recheck}”.",
   'welcome.prInput': "PR URL or number",
   'welcome.open': "Open",
   'welcome.start': "Start review with {agent}",

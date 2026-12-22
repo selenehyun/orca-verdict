@@ -643,10 +643,30 @@ if (process.argv[5] === 'welcome') {
   const agent = '.welcome-card:last-child'
   await wait('typeof window.__checkWelcome === "function"')
   assert.match(await ev(`document.querySelector('${pr} [role=status]:not(:empty)').textContent`), /확인 중/)
-  await ev('window.__checkWelcome()')
-  await wait(`document.querySelector('${pr} .welcome-state').textContent.includes('gh auth login')`)
+  const url = new URL(await ev('location.href'))
+  const retry = `${pr} .welcome-state button`
+  const status = `${pr} .welcome-state [role=status]`
+  const recovery = []
+  for (const locale of ['en', 'ja', 'zh', 'es', 'fr', 'pt', 'ko']) {
+    url.searchParams.set('locale', locale)
+    await cdp('Page.navigate', { url: url.href })
+    await wait(`document.documentElement.lang === '${locale}' && typeof window.__checkWelcome === 'function'`)
+    await ev('window.__checkWelcome()')
+    await wait(`document.querySelector('${status} code')?.textContent === 'gh auth login'`)
+    if (locale === 'en' || locale === 'ko') await shot(`blocked-${locale}`)
+    const check = async (error) => {
+      const label = await ev(`document.querySelector('${retry}').textContent`)
+      const message = await ev(`document.querySelector('${status}').textContent`)
+      if (!label || !message.includes(label)) recovery.push(`${locale} ${error}: ${JSON.stringify(label)} missing from ${JSON.stringify(message)}`)
+    }
+    await check('auth')
+    await ev('window.__welcomeMissingGh = true')
+    await press(retry)
+    await wait(`document.querySelector('${status} code')?.textContent === 'brew install gh'`)
+    await check('noGh')
+  }
+  assert.deepEqual(recovery, [], 'Each recovery message names its retry button')
   await wait(`document.querySelector('${agent} .welcome-state').textContent.includes('변경이 없어요')`)
-  assert.equal(await ev(`document.querySelector('${pr} .welcome-state code').textContent`), 'gh auth login')
   assert.deepEqual(await ev(`Array.from(document.querySelectorAll('.welcome-state button'), (button) => {
     const label = new Range()
     label.selectNodeContents(button)
@@ -657,7 +677,6 @@ if (process.argv[5] === 'welcome') {
   })`), [true, true])
   const stacked = await ev("document.querySelectorAll('.welcome-card')[0].getBoundingClientRect().top < document.querySelectorAll('.welcome-card')[1].getBoundingClientRect().top")
   assert.equal(stacked, Number(process.env.W ?? 1400) < 710)
-  await shot('blocked')
   await ev('window.__welcomeReady()')
   await press(`${pr} .welcome-state button`)
   await press(`${agent} .welcome-state button`)

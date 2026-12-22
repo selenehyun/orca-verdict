@@ -494,6 +494,8 @@ export const zh: Catalog = {
   'welcome.checking': "正在检查…",
   'welcome.ghReady': "GitHub CLI 已登录",
   'welcome.recheck': "重新检查",
+  'welcome.ghAuth': "gh 未登录 GitHub。请在终端运行 gh auth login，然后点击“{recheck}”。",
+  'welcome.ghMissing': "未安装 GitHub CLI (gh)。请在终端运行 brew install gh 安装，再运行 gh auth login，然后点击“{recheck}”。",
   'welcome.prInput': "PR 链接或编号",
   'welcome.open': "打开",
   'welcome.start': "使用 {agent} 开始审查",

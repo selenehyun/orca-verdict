@@ -494,6 +494,8 @@ export const ja: Catalog = {
   'welcome.checking': "確認中…",
   'welcome.ghReady': "GitHub CLI にログイン済み",
   'welcome.recheck': "再確認",
+  'welcome.ghAuth': "gh が GitHub にログインしていません。ターミナルで gh auth login を実行してから「{recheck}」を押してください。",
+  'welcome.ghMissing': "GitHub CLI (gh) がインストールされていません。ターミナルで brew install gh を実行してインストールし、gh auth login を実行してから「{recheck}」を押してください。",
   'welcome.prInput': "PR の URL または番号",
   'welcome.open': "開く",
   'welcome.start': "{agent} でレビューを開始",
