@@ -10,7 +10,7 @@ import { PLAN_SCHEMA } from './cursor/cue'
 import { screenKey, type ScreenState } from './cursor/screen'
 import { cliArgs, CliProcess, completeCues, Director, findCli, isMissing, isSignedOut, systemPrompt, type ReviewBrief } from './director'
 import { setLocale, text } from './i18n'
-import { PR_SCHEMA } from './pr-prompt'
+import { PR_SCHEMA } from './pr-digest'
 import { cliGone, until } from './test-repo'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).

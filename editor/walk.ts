@@ -1,9 +1,8 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
-import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
-import { answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead } from '../src/format'
+import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
-import { fixAnswers, orderFindings } from '../src/decisions'
+import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
 import { diffSource } from '../src/gh-model'
 import type { InvestigateResult } from '../src/investigator'
@@ -13,8 +12,6 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
-import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
-import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, fitHeight, h, newId, now, scrollDiffTo, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
@@ -1084,7 +1081,7 @@ export function costButton() {
   )
 }
 
-// ---- 검사: the project's checks in the header (src/checks.ts) ----
+// ---- 검사: the project's checks in the header ----
 // What the fix agent reported (review.checks) and, when the review names a branch, GitHub's checks on its
 // PR (worker: gh pr checks) while the PR's head is the commit the review is pinned to. Read again every 30 s while any still runs, never faster; stops when all ended.
 export let gh: { head: string; source: string; /** The commit they ran on. */ sha?: string; items: ProjectCheck[]; reason?: 'noGh' | 'noPr'; at: number } | undefined

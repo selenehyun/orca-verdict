@@ -35,9 +35,9 @@ function bundle(...entries) {
   execFileSync('npx', ['-y', 'esbuild@0.28.2', ...entries, '--bundle', '--platform=node', '--format=esm', `--outdir=${join(OUT, 'rd')}`, '--out-extension:.js=.mjs', '--log-level=error'], { cwd: root, stdio: 'inherit' })
 }
 async function realDirector() {
-  bundle('src/director.ts', 'src/pr-prompt.ts')
+  bundle('src/director.ts', 'src/pr-digest.ts')
   const { Director, findCli } = await import(join(OUT, 'rd', 'director.mjs'))
-  const { validateWarm } = await import(join(OUT, 'rd', 'pr-prompt.mjs'))
+  const { validateWarm } = await import(join(OUT, 'rd', 'pr-digest.mjs'))
   let d = null
   let usage
   let status = null
