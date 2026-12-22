@@ -203,6 +203,32 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
   await rm(root, { recursive: true, force: true })
 })
 
+test('a GitHub snapshot recognizes its PR branch even when the worktree is ahead', async () => {
+  const { root, git } = await makeRepo()
+  try {
+    const headSha = await sha(root, 'feature')
+    const baseSha = await sha(root, 'main')
+    const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha, baseSha }
+    const handlers: Record<string, (i: object, at: object) => Promise<{ ok: boolean }>> = {}
+    const ws = { id: 'w', name: 'w', path: root }
+    githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ws, openInEditor: async () => {}, tabWs: async () => ws })
+    await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+    await git('config', 'branch.feature.remote', 'origin')
+    await git('config', 'branch.feature.merge', 'refs/pull/3/head')
+    await git('commit', '--allow-empty', '-m', 'local commit')
+    await withGh(`if (args[0] === 'pr') return [0, JSON.stringify(args[1] === 'view' ? { url: '${github.url}', state: 'OPEN' } : [])]
+return api({ full_name: 'o/app' })`, async () => {
+      const load = () => handlers['gh.checkout']!({ github }, { panel: { id: 'tab' } })
+      await git('switch', 'main')
+      assert.equal((await load()).ok, false)
+      await git('switch', 'feature')
+      assert.equal((await load()).ok, true)
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test("a PR typed in another case is the same PR: its earlier file is opened again with the person's notes, and a new one has GitHub's casing", async () => {
   const { root } = await makeRepo()
   const open = (owner: string, repo: string) => openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') }, { owner, repo, number: 3 }, root)

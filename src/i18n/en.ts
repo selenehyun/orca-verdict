@@ -560,6 +560,7 @@ export const en = {
   'gh.state.unresolved': "Unresolved",
   'gh.state.outdated': "Outdated",
   'gh.state.resolved': "Resolved",
+  'gh.resolvedReadOnly': "Open the PR in a worktree to reply or reopen this thread.",
   'gh.apart.unanchored': "No current line",
   'gh.apart.headDiffers': "Other version",
   'gh.apart.noFile': "File not in this review",

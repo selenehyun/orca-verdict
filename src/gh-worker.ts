@@ -25,7 +25,7 @@ type Deps = {
   resolveWorkspace: (path?: string) => Promise<Workspace>
   openInEditor: (ws: Workspace, rel: string) => Promise<void>
   /** The verified workspace of the file a review tab is bound to (worker.ts): a tab's requests run there only. */
-  tabWs: (panel: string) => Promise<Workspace>
+  tabWs: (panel: string, tell?: boolean) => Promise<Workspace>
 }
 type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
@@ -264,6 +264,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     return e
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
+  // Both ways of opening a PR write a GitHub snapshot. A reused worktree can be ahead of or behind it.
+  orca.panels.handle('gh.checkout', async ({ github }, { panel }) => {
+    const ws = await deps.tabWs(panel.id, false).catch(() => undefined)
+    if (!ws) return { ok: false }
+    try {
+      return { ok: samePr(await prOfHead(ws.path, undefined, { about: github }), github) }
+    } catch (e) {
+      if (e instanceof GhError && (e.code === 'noPr' || (e.code === 'whichPr' && !e.detail))) return { ok: false }
+      throw toError(e)
+    }
+  })
 
   const recheck = async (e: Entry) => {
     let choice: PrChoiceGuard | undefined

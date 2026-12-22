@@ -4106,6 +4106,51 @@ if (process.argv[5] === 'gh') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
     await press('button', '해결'); await sleep(900); await shot('resolved')
   }
+  if (scene === 'thread-in-folded-file') {
+    const assert = (await import('node:assert/strict')).default
+    for (const [path, id, body] of [
+      ['src/cart.ts', 'PRRT_kwDOWX9GK87F8EU-', 'kept range 03:58:02'],
+      ['src/checkout.ts', 'PRRT_kwDOWX9GK87F8EWF', 'kept file 03:58:02']
+    ]) {
+      await press(`.file[aria-label="${path}"] .file-head .name`)
+      assert.ok(await ev(`document.querySelector('.file[aria-label="${path}"].collapsed') !== null`))
+      await press(`[data-anchor="ghrow.${id}"]`)
+      assert.equal(await ev(`document.querySelector('.file[aria-label="${path}"]:not(.collapsed) #ght-${id} .gh-c p')?.textContent`), body)
+    }
+  }
+  if (scene === 'resolved-thread') {
+    const assert = (await import('node:assert/strict')).default
+    const thread = '#ght-PRRT_kwDOWX9GK87F8ETg'
+    const comments = () => ev(`[...document.querySelectorAll('${thread} .gh-c')].map(c => c.querySelector('p')?.textContent)`)
+    const expected = ['kept 03:58:02', 'pending reply 03:58:02', 'standalone reply 03:58:02']
+    await press('#gh-apart > button')
+    assert.deepEqual(await comments(), [])
+    await press(`${thread} .gh-where`)
+    await shot('resolved-thread')
+    assert.deepEqual(await comments(), expected)
+    assert.ok(await ev(`!!document.querySelector('${thread} .gh-badge.ok')`))
+    const writable = process.env.GH === 'checkout'
+    const canReply = () => ev(`!!document.querySelector('${thread} .gh-reply textarea')`)
+    assert.equal(await canReply(), writable)
+    if (writable) {
+      await ev(`window.__handlers['gh.checkout'] = () => new Promise(r => { window.__olderCheckout = r }); window.dispatchEvent(new Event('focus'))`)
+      for (const ok of [false, true]) {
+        await ev(`window.__handlers['gh.checkout'] = async () => { await new Promise(r => setTimeout(r, 200)); return { ok: ${ok} } }; window.dispatchEvent(new Event('focus'))`)
+        for (let i = 0; i < 30 && (await canReply()) !== ok; i++) await sleep(50)
+        assert.equal(await canReply(), ok, 'returning to the tab checks the current branch')
+        assert.equal(await ev(`document.activeElement.matches('${thread} .gh-disclosure')`), true, 'the disclosure keeps keyboard focus after the branch check')
+      }
+      await ev('window.__olderCheckout({ ok: false })')
+      assert.equal(await canReply(), true, 'a slower check cannot replace the current branch result')
+    }
+    await press(`${thread} .gh-where`)
+    assert.deepEqual(await comments(), [])
+    await press('.gh-row-resolved')
+    assert.deepEqual(await comments(), expected)
+    assert.ok(await ev("document.activeElement.matches('.gh-row-resolved')"))
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
+    assert.deepEqual(await comments(), [])
+  }
   console.log(JSON.stringify(await ev('window.__gh?.writes')), logs.filter((l) => /EXC|rror/.test(l)).join('\n'))
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0) // shots.sh and the others go by this status
 }

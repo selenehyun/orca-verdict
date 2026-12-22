@@ -548,6 +548,7 @@ export const pt: Catalog = {
   'gh.state.unresolved': "Não resolvidas",
   'gh.state.outdated': "Desatualizadas",
   'gh.state.resolved': "Resolvidas",
+  'gh.resolvedReadOnly': "Abra a PR em uma árvore de trabalho para responder ou reabrir esta conversa.",
   'gh.apart.unanchored': "Sem linha atual",
   'gh.apart.headDiffers': "Outra versão",
   'gh.apart.noFile': "Arquivo fora desta revisão",

@@ -548,6 +548,7 @@ export const ja: Catalog = {
   'gh.state.unresolved': "未解決",
   'gh.state.outdated': "古いコード",
   'gh.state.resolved': "解決済み",
+  'gh.resolvedReadOnly': "返信またはスレッドの再開には、PR をワークツリーで開いてください。",
   'gh.apart.unanchored': "現在の行なし",
   'gh.apart.headDiffers': "別バージョン",
   'gh.apart.noFile': "このレビューにないファイル",
