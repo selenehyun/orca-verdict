@@ -80,6 +80,8 @@ test('details parse a Markdown body and keep unusual tags as text', () => {
   for (const html of ['<details><summary>Unclosed</summary>Keep', '<details onclick="alert(1)">bad</details>']) {
     assert.deepEqual(parseMarkdown(html), [{ kind: 'literal', text: html }])
   }
+  const fenced = parseMarkdown('<details>\n\n```html\n</details>\n```\n</details>')
+  assert.deepEqual(fenced.find(block => block.kind === 'code'), { kind: 'code', lang: 'html', text: '</details>' })
 })
 
 test('size guards preserve source while letting ordinary long answers through', () => {

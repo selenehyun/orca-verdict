@@ -1,4 +1,6 @@
 import { Lexer, Marked, type Token } from '../vendor/marked/marked.js'
+import { answerRefs, citationPlace, type CitationRead, diagramRefs, mermaidSourceRefs } from './explain'
+import type { CitationOrigin, ReviewFile, Step } from './format'
 
 export type Inline =
   | { t: 'text' | 'code' | 'br'; text: string }
@@ -23,8 +25,6 @@ export function safeHref(raw: string): string | undefined {
     return undefined
   }
 }
-
-export const commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g
 
 const entities: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
@@ -53,11 +53,19 @@ const markdown = /* @__PURE__ */ new Marked({ extensions: [{
     const label = /^\s*<summary>([^\n]*?)<\/summary>[ \t]*\n?/i.exec(body)
     const content = body.slice(label?.[0].length ?? 0)
     if (/<\/?summary(?=[\s>])/i.test(content)) return
+    const tokens = this.lexer.blockTokens(content)
+    const last = tokens.at(-1)
+    const fence = last?.type === 'code' ? /^ {0,3}(```+|~~~+)[^\n]*\n/.exec(last.raw) : null
+    // A closing tag inside an open fence is still example code.
+    if (fence && last) {
+      const close = last.raw.slice(fence[0].length).trimEnd().split('\n').at(-1)?.trimStart() ?? ''
+      if (!close.startsWith(fence[1]) || close.replaceAll(fence[1][0], '')) return
+    }
     const summary: Token[] | undefined = label ? [] : undefined
     if (summary && label) this.lexer.inline(label[1], summary)
     return {
       type: 'details', raw: source.slice(0, start[0].length + end.index + end[0].length),
-      open: !!start[1], summary, tokens: this.lexer.blockTokens(content)
+      open: !!start[1], summary, tokens
     }
   }
 }] })
@@ -73,7 +81,7 @@ export function parseMarkdown(src: string): Block[] {
   let width = 1
   for (const line of lines) width = Math.max(width, line.split('|').length)
   // Marked pads short table rows before exposing their tokens.
-  if (width * lines.length > 100_000) return [literal(src)]
+  if (width * lines.length > 80_000) return [literal(src)]
   let tokens: Token[]
   // A failed lexer must still leave the answer readable.
   try { tokens = markdown.lexer(src) } catch { return [literal(src)] }
@@ -170,4 +178,24 @@ export function parseMarkdown(src: string): Block[] {
   return result
 }
 
-export const hasMermaidFence = (text: string) => /^\s*(?:```+|~~~+)\s*mermaid[ \t]*$/im.test(text)
+export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin): (Step & CitationRead)[] {
+  if (steps.length) return steps
+  const places = new Map<string, Step & CitationRead>()
+  const paths = new Set(files.map((file) => file.path))
+  const inlineRefs = (parts: Inline[]): ReturnType<typeof diagramRefs> => parts.flatMap(p =>
+    p.t === 'link' ? [] : 'children' in p ? inlineRefs(p.children) : answerRefs(p.text, p.t === 'code', paths))
+  const blockRefs = (block: Block): ReturnType<typeof diagramRefs> => {
+    if (block.kind === 'code') return block.lang.toLowerCase() === 'mermaid'
+      ? mermaidSourceRefs(block.text, paths)
+      : answerRefs(block.text, false, paths)
+    if (block.kind === 'list') return block.items.flatMap(item => item.blocks.flatMap(blockRefs))
+    if ('blocks' in block) return [...(block.kind === 'details' ? inlineRefs(block.summary ?? []) : []), ...block.blocks.flatMap(blockRefs)]
+    return inlineRefs(block.kind === 'table' ? [block.header, ...block.rows].flat(2) : 'inline' in block ? block.inline : [])
+  }
+  for (const ref of parseMarkdown(text).flatMap(blockRefs)) {
+    const place = citationPlace(ref.path, ref.line, files, [], origin, ref.pathHint)
+    const id = `${place.ref}:${ref.pathHint ?? (place.preferred ? ref.path : place.path)}:${place.line}`
+    if (!places.has(id)) places.set(id, { ...place, id, kind: 'code' })
+  }
+  return [...places.values()]
+}

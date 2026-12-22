@@ -1,7 +1,8 @@
 // The agent cursor, wired: signals → rules (instant) + director (a moment later) → engine → renderer.
 // editor/main.ts only reports what happened (`signal`), places the header controls and calls
 // `refresh` after it renders; everything else about the cursor lives here.
-import { anchorKey, BASIS_MAX, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
+import { answerPlaces } from '../../src/markdown'
+import { anchorKey, BASIS_MAX, hasMermaidFence, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
 import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
@@ -10,14 +11,13 @@ import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkI
 import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts } from '../../src/pr-digest'
 import { asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { findingState, progress, looseHunks } from '../../src/decisions'
-import { answerPlaces, type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
+import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
 import { waitingForAgent } from '../../src/panel-model'
 import { isTreePath, levelOf, selectionMarkKey, textTag, type CodeRef, type ExplainRequest, type Finding, type GithubSource, type Review, type ReviewFile, type SelectionExplanation, type SelectionRange, type Step } from '../../src/format'
 import { diffSource } from '../../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
-import { hasMermaidFence } from '../../src/markdown'
 import { answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'

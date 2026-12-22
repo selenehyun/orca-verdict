@@ -1,7 +1,8 @@
+import { answerPlaces } from './markdown'
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { answerPlaces, citationPlace, citationRevision, diagramRefs, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
+import { citationPlace, citationRevision, diagramRefs, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
 
 test('answer citations include code inside details and nested lists', () => {
   const text = '<details>\n<summary>Notes</summary>\n- First\n  - See `src/widget.ts:4`\n</details>'

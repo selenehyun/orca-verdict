@@ -5,7 +5,6 @@ import { type AgentChecks, bothSides, type CodePlace, type DiffLine, fileStatus,
 import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, paramsOf } from './i18n'
-import { commentLink } from './markdown'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -426,6 +425,7 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
 
 const inlineCommentCode = /(`+)[\s\S]*?(?<!`)\1(?!`)/g
 const commentCodeBlock = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*(?=\n|$)|(?![\s\S]))/gm
+const commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g
 const commentCodeOrLink = new RegExp(`${inlineCommentCode.source}|${commentLink.source}`, 'g')
 function commentSentences(text: string): string[] {
   // Keep offsets while skipping sentence punctuation inside code and link targets.
@@ -1030,5 +1030,3 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   const at = follow(sides, from, a.line)
   return at?.sure ? { ...a, line: at.at + a.line - from, ...(a.startLine !== undefined ? { startLine: at.at } : {}) } : undefined
 }
-
-export { parseMarkdown, safeHref, type Block, type Inline } from './markdown'
