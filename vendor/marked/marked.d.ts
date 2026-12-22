@@ -20,16 +20,18 @@ export interface Token {
 }
 
 export class Lexer {
-  static lexInline(source: string): Token[]
+  constructor(options?: object)
+  lex(source: string): Token[]
   blockTokens(source: string): Token[]
   inline(source: string, tokens: Token[]): void
+  inlineTokens(source: string, tokens?: Token[]): Token[]
 }
 
 export class Marked {
+  defaults: object
   constructor(options: { extensions: {
     name: string
     level: 'block'
     tokenizer(this: { lexer: Lexer }, source: string): Token | undefined
   }[] })
-  lexer(source: string): Token[]
 }

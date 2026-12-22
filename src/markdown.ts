@@ -72,9 +72,25 @@ const literal = (text: string): Block => ({ kind: 'literal', text })
 const overflow = Symbol('markdown output budget')
 const maxDepth = 24
 
+class ReviewLexer extends Lexer {
+  private inlineCost = 0
+
+  override inlineTokens(source: string, tokens: Token[] = []): Token[] {
+    // Marked scans emphasis delimiters within an inline run; fenced code never enters this path.
+    const markers = source.match(/[*_~]/g)?.length ?? 0
+    const cost = markers * markers
+    if (markers > 768 || this.inlineCost + cost > 1_000_000) {
+      tokens.push({ type: 'literalInline', raw: source })
+      return tokens
+    }
+    this.inlineCost += cost
+    return super.inlineTokens(source, tokens)
+  }
+}
+
 export function parseMarkdown(src: string): Block[] {
-  // Raw length and ambiguous inline delimiters also bound the work of the synchronous lexer.
-  if (src.length > 32_768 || (src.match(/[*_~]/g)?.length ?? 0) > 768) return [literal(src)]
+  // Allow a full GitHub comment while bounding the synchronous lexer input.
+  if (src.length > 98_304) return [literal(src)]
   const lines = src.split(/\r\n?|\n/)
   let width = 1
   for (const line of lines) width = Math.max(width, line.split('|').length)
@@ -82,9 +98,10 @@ export function parseMarkdown(src: string): Block[] {
   if (width * lines.length > 80_000) return [literal(src)]
   let tokens: Token[]
   // A failed lexer must still leave the answer readable.
-  try { tokens = markdown.lexer(src) } catch { return [literal(src)] }
+  try { tokens = new ReviewLexer({ ...markdown.defaults }).lex(src) } catch { return [literal(src)] }
 
-  let nodes = 4_000
+  // Leave room for text in 10,000 cells as well as the surrounding comment.
+  let nodes = 16_000
   let cells = 10_000
   function useNode() {
     if (--nodes < 0) throw overflow
@@ -140,8 +157,8 @@ export function parseMarkdown(src: string): Block[] {
           if (inDetails && text.split('|').length - Number(text.startsWith('|')) - Number(text.endsWith('|')) > header.length) return true
           if (!/^ {0,3}<\/?[A-Za-z]/.test(line) || !line.includes('|')) return false
           try {
-            const parts = Lexer.lexInline(text)
-            return parts.length === 1 && parts[0].type === 'html'
+            const parts = new ReviewLexer({ ...markdown.defaults }).inlineTokens(text)
+            return parts.length === 1 && (parts[0].type === 'html' || parts[0].type === 'literalInline')
           } catch {
             return true
           }
@@ -159,7 +176,10 @@ export function parseMarkdown(src: string): Block[] {
         }
       } else if (token.type === 'code') out.push({ kind: 'code', lang: token.lang?.trim().split(/\s+/)[0] ?? '', text: token.text ?? '' })
       else if (token.type === 'heading') out.push({ kind: 'h', depth: token.depth ?? 4, inline: inlines(token.tokens) })
-      else if (token.type === 'paragraph' || token.type === 'text') out.push({ kind: 'p', inline: inlines(token.tokens ?? [token]) })
+      else if (token.type === 'paragraph' || token.type === 'text') {
+        if (token.tokens?.length === 1 && token.tokens[0].type === 'literalInline') out.push(literal(token.raw))
+        else out.push({ kind: 'p', inline: inlines(token.tokens ?? [token]) })
+      }
       else if (token.type === 'hr') out.push({ kind: 'hr' })
       else if (token.type !== 'space' && token.type !== 'checkbox') out.push(literal(token.raw))
     }

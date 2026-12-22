@@ -91,6 +91,55 @@ test('size guards preserve source while letting ordinary long answers through', 
   }
   const normal = '# Title\n\n```\n' + '|'.repeat(40) + '\n```\n\n' + 'Line of explanation.\n'.repeat(294)
   assert.deepEqual(parseMarkdown(normal).map(b => b.kind), ['h', 'code', 'p'])
+  const noisy = '**_a '.repeat(6400)
+  const [fence, fallback, tail] = parseMarkdown('```\n' + noisy + '\n```\n\n' + noisy + '\n\n**Formatted tail**')
+  assert.deepEqual(fence, { kind: 'code', lang: '', text: noisy })
+  assert.ok(fallback.kind === 'literal' && fallback.text.trimEnd() === noisy.trimEnd())
+  assert.ok(tail.kind === 'p' && tail.inline[0].t === 'b')
+})
+
+function longMarkdownSamples() {
+  const paragraphs = Array.from({ length: 40 }, (_, section) => Array.from({ length: 10 }, (_, item) =>
+    `**Finding ${section + 1}.${item + 1}** The check for widget_result_${section}_${item} compares the cached value with the seeded result.`
+  ).join(' '))
+  const code = Array.from({ length: 10 }, (_, block) =>
+    '```ts\n' + Array.from({ length: 12 }, (_, row) => `const widget_result_${block}_${row} = expected_result_${row}`).join('\n') + '\n```')
+  const rows = Array.from({ length: 200 }, (_, row) => `| Widget ${row} | Ready | 42 ms | pass | local | checked |`)
+  const review = [
+    '## Widget review', ...paragraphs, '## Examples', ...code, '## Measurements',
+    ['| Widget | State | Time | Result | Scope | Notes |', '| --- | --- | --- | --- | --- | --- |', ...rows].join('\n'),
+    '## Follow-up',
+    '- [x] Verify numbers\n- [ ] Repeat after the next change',
+    '<details>\n<summary>Build notes</summary>\n\nThe fixture uses **seeded widgets**.\n</details>'
+  ].join('\n\n')
+  const answer = '## Answer\n\nThe **trace** follows the seeded worker.\n\n```ts\n' +
+    'const worker_result = await next_widget(expected_widget_result)\n'.repeat(640)
+  return {
+    review: review + '\n\n' + 'Review complete. '.repeat(1600).slice(0, 60 * 1024 - review.length - 2),
+    answer: answer.slice(0, 40 * 1024 - 4) + '\n```'
+  }
+}
+
+test('a 60 KiB review and a 40 KiB code-heavy answer keep their Markdown', () => {
+  const { review, answer } = longMarkdownSamples()
+  assert.equal(review.length, 60 * 1024)
+  assert.equal(answer.length, 40 * 1024)
+  const result = parseMarkdown(review)
+  assert.deepEqual(result.filter(block => block.kind !== 'p').map(block => block.kind),
+    ['h', 'h', ...Array(10).fill('code'), 'h', 'table', 'h', 'list', 'details'])
+  assert.equal(result.filter(block => block.kind === 'p').flatMap(block => block.inline).filter(part => part.t === 'b').length, 400)
+  const bigTable = result.find(block => block.kind === 'table')
+  assert.ok(bigTable?.kind === 'table')
+  assert.equal(bigTable.rows.length, 200)
+  assert.equal(bigTable.header.length, 6)
+  assert.deepEqual(parseMarkdown(answer).map(block => block.kind), ['h', 'p', 'code'])
+})
+
+test('10,000 rendered cells fit with room for non-table content', () => {
+  const source = ['| A | B | C | D |', '|---|---|---|---|', ...Array(2499).fill('| 1 | 2 | 3 | 4 |'), '', '## Tail'].join('\n')
+  const [full, tail] = parseMarkdown(source)
+  assert.ok(full.kind === 'table' && tail.kind === 'h')
+  assert.equal(full.header.length * (full.rows.length + 1), 10_000)
 })
 
 test('the rendered cell limit retains the raw table and the following block', () => {
@@ -110,13 +159,14 @@ function visible(value: unknown): string {
 
 test('mixed content, deep lists and long token runs keep source words once', () => {
   const nested = Array.from({ length: 60 }, (_, i) => '  '.repeat(i) + '- Depth' + String(i).padStart(2, '0')).join('\n')
-  const long = Array.from({ length: 4200 }, (_, i) => 'Word' + String(i).padStart(4, '0')).join('\n\n')
+  const long = Array.from({ length: 6100 }, (_, i) => 'Word' + String(i).padStart(4, '0')).join('\n\n')
   const sample = '## Heading\n\n- [x] Checked\n  - Nested\n\n~~Strike~~\n\n<details>\n<summary>Label</summary>\nBody\n</details>\n\n' + table + '\n' + image
   const mixed = visible(parseMarkdown(sample))
   for (const word of ['Heading', 'Checked', 'Nested', 'Strike', 'Label', 'Body', 'item', 'Before', 'After']) {
     assert.equal(mixed.split(word).length, 2, word)
   }
-  for (const [source, words] of [[nested, /Depth\d\d/g], [long, /Word\d{4}/g]] as const) {
-    assert.deepEqual(visible(parseMarkdown(source)).match(words), source.match(words))
-  }
+  assert.deepEqual(visible(parseMarkdown(nested)).match(/Depth\d\d/g), nested.match(/Depth\d\d/g))
+  const overflow = parseMarkdown(long)
+  assert.equal(overflow.at(-1)?.kind, 'literal')
+  assert.deepEqual(visible(overflow).match(/Word\d{4}/g), long.match(/Word\d{4}/g))
 })
