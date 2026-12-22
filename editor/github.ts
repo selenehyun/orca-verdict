@@ -15,7 +15,7 @@ import { held } from './sync'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from '../src/gh-model'
-import type { Quote } from '../src/cursor/interact'
+import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { fileStatus, parseExplain, parseReview, readHead, serializeReview, type SelectionExplanation, type SelectionRange } from '../src/format'
@@ -39,7 +39,7 @@ export type HubHost = {
   ask(id: string, quote: Quote, text: string): boolean
   selectionWaiting(id: string, range: SelectionRange): void
   selectionCancelled(id: string): void
-  selectionReplied(entry: SelectionExplanation, source: Review): void
+  selectionReplied(entry: SelectionExplanation, source: Review, settled: (saved: boolean) => void): void
   follow(id: string, title: string, steps: Step[], source: Review): void
   jump(place: CitationPlace, source: Review): void
   finding(): string | undefined
@@ -266,7 +266,7 @@ type Turn = { id: string; q: string; since: number; sent?: boolean; answer?: str
 const turnSources = new WeakMap<Turn, { review: Review | null; origin?: CitationOrigin; context: string; selectionReview?: Review }>()
 /** Under its lines (`anchor`), or inside a GitHub thread's card (`thread`). `stale`: the session's Verdict
  *  tools predate review_reply, so its answers go to the terminal until it is restarted. */
-type Asked = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; context: string; turns: Turn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange }
+type Asked = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; context: string; turns: Turn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; fallback?: true }
 const REPLY_WAIT_MS = 60_000
 let apartOpen = false
 const openResolved = new Set<string>()
@@ -308,7 +308,7 @@ let deskNumber = 0
 const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const asksHere = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
-const cards = () => asksHere().filter((a) => !a.selection)
+const cards = () => asksHere().filter((a) => !a.selection || a.fallback || a.turns.some((turn) => turn.late))
 /** The files the person's boxes and cards are on: their lines are the last to be left out of a review too big for its file. */
 const boxPaths = () => [
   ...(desk.composer ? [desk.composer.path] : []),
@@ -846,6 +846,14 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   }
   const moveBox = (box: Composer): Composer => {
     const moved = move(box)
+    if (box.selection && moved !== box) {
+      const origin = lineOrigin(moved.path, moved.anchor)
+      const range = origin && {
+        ...box.selection, path: moved.path, line: origin.line, endLine: origin.endLine ?? origin.line,
+        head: selectionHead(next), baseRevision: origin.ref === 'base' ? selectionBase(next) : undefined
+      }
+      moved.selection = range && rangeCode(next.files.find((f) => f.path === range.path), range) === range.code ? range : undefined
+    }
     if (!box.gh || !box.anchor || moved === box) return moved
     const id = box.finding ?? box.suggestedFinding
     if (!id) return moved
@@ -1912,8 +1920,13 @@ function poll() {
           const selection = allAsked().find((a) => a.selection && a.turns.includes(x))
           const source = turnSources.get(x)?.selectionReview
           if (selection?.selection && source) {
-            host.selectionReplied({ ...selection.selection, id: x.id, summary: x.q, question: x.q, text: reply.text, unread: true }, source)
-            drop(selection)
+            host.selectionReplied({ ...selection.selection, id: x.id, summary: x.q, question: x.q, text: reply.text, unread: true, ...(x.steps?.length ? { steps: x.steps } : {}) }, source, (saved) => {
+              if (saved) drop(selection)
+              else {
+                selection.fallback = true
+                host.selectionCancelled(x.id)
+              }
+            })
           }
           got = true
         }

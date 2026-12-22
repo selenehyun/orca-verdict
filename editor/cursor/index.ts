@@ -13,12 +13,12 @@ import { codeLines, prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { findingState, progress } from '../../src/decisions'
-import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
+import { answerPlaces, type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
 import { waitingForAgent } from '../../src/panel-model'
 import { looseHunks } from '../../src/decisions'
 import { isTreePath, levelOf, selectionMarkKey } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
-import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, SelectionExplanation, SelectionRange } from '../../src/format'
+import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, SelectionExplanation, SelectionRange, Step } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
 import { hasMermaidFence } from '../../src/markdown'
@@ -58,6 +58,7 @@ export type CursorHost = AnchorHost & {
   /** A short message in the bottom bar. */
   flash(text: string): void
   questionAnswer(finding: Finding, request: ExplainRequest): HTMLElement | undefined
+  followSelectionAnswer(id: string, question: string, steps: Step[], source: Review): void
   showQuestionFinding(id: string): void
 }
 export type CursorApi = {
@@ -372,12 +373,26 @@ export function mountCursor(host: CursorHost): CursorApi {
         const saved = review?.selectionExplanations?.find((entry) => entry.id === q.id)
         if (saved?.question) {
           response = document.createElement('div')
+          const text = saved.question
           const question = document.createElement('p')
           question.className = 'gh-q'
-          question.textContent = saved.question
+          question.textContent = text
           const source = review && !selectionChanged(review, saved) ? review : null
           const { path, side, line, endLine } = saved
-          response.append(question, answerMarkdown(saved.text, [], source, { path, ref: side === 'old' ? 'base' : 'head', line, endLine }))
+          const origin = { path, ref: side === 'old' ? 'base' as const : 'head' as const, line, endLine }
+          response.append(question, answerMarkdown(saved.text, saved.steps, source, origin))
+          const places = source && answerPlaces(saved.text, source.files, saved.steps, origin)
+          if (source && places && (saved.steps?.length || places.length >= 2)) {
+            const follow = document.createElement('button')
+            follow.type = 'button'
+            follow.className = 'btn sm'
+            follow.textContent = t('answer.follow')
+            follow.onclick = () => {
+              closeQuestion()
+              host.followSelectionAnswer(saved.id, text, places, source)
+            }
+            response.append(follow)
+          }
         }
       }
       if (!response && q.finding && (!f || (request ? !waitingForAgent(request) : seenRequest))) {

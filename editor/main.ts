@@ -249,13 +249,17 @@ export function openSelectionAnswer(entry: SelectionExplanation) {
 }
 
 function saveExplanation(entry: SelectionExplanation, source: Review) {
-  if (!review || !sameReview(source, review) || docApi.readOnly) return
+  if (!review || !sameReview(source, review) || docApi.readOnly) return false
   const entries = review.selectionExplanations ?? []
   const previous = entries.find((x) => selectionMarkKey(x) === selectionMarkKey(entry))
-  if (previous?.text === entry.text && previous.baseRevision === entry.baseRevision) return
+  if (previous?.text === entry.text && previous.baseRevision === entry.baseRevision) return true
   const next = { ...review, selectionExplanations: previous ? entries.map((x) => x.id === previous.id ? { ...entry, id: previous.id } : x) : [...entries, entry] }
-  if (new TextEncoder().encode(serializeReview(next)).length > MAX_REVIEW_BYTES) return flash(t('error.tooBig'), 4000)
+  if (new TextEncoder().encode(serializeReview(next)).length > MAX_REVIEW_BYTES) {
+    flash(t('error.tooBig'), 4000)
+    return false
+  }
   setReview(next)
+  return true
 }
 /** Whether the action was taken: what the person wrote for it is cleared only then. */
 export function act(action: Action): boolean {
@@ -971,8 +975,12 @@ export const hub = mountGithub({
   },
   selectionWaiting: (id, range) => cursor?.selectionQuestion(id, range),
   selectionCancelled: (id) => cursor?.forgetQuestion(id),
-  selectionReplied: (entry, source) => {
-    const write = () => saveExplanation(entry, source)
+  selectionReplied: (entry, source, settled) => {
+    const write = () => {
+      const saved = saveExplanation(entry, source)
+      settled(saved)
+      render()
+    }
     if (shows(source)) write()
     else later.push({ of: source, write })
   },
@@ -1874,6 +1882,7 @@ function revealTarget(ref: AnchorRef) {
 cursor = mountCursor({
   review: () => review,
   saveExplanation,
+  followSelectionAnswer: openAnswerWalk,
   cycleExplanationMarks,
   cost: () => costKey,
   current,

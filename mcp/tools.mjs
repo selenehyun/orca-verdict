@@ -5568,12 +5568,13 @@ function parseReview(text2) {
       err("$.selectionExplanations: expected an object");
       continue;
     }
-    const { id, path, side, line, endLine, col, endCol, head: head2, baseRevision, code, summary: summary2, text: text3, question, unread } = entry;
+    const { id, path, side, line, endLine, col, endCol, head: head2, baseRevision, code, summary: summary2, text: text3, question, unread, steps } = entry;
     if (typeof id !== "string" || !id || selectionExplanations.has(id) || !isTreePath(path) || side !== "old" && side !== "new" || !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || line === endLine && endCol <= col || typeof head2 !== "string" || typeof code !== "string" || typeof summary2 !== "string" || !summary2 || typeof text3 !== "string" || !text3) {
       err("$.selectionExplanations: invalid entry");
       continue;
     }
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...typeof question === "string" && question ? { question, ...unread === true ? { unread } : {} } : {} });
+    const parsedSteps = steps === void 0 ? void 0 : parseExplain({ steps }, "$.selectionExplanations", err)?.steps;
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...typeof question === "string" && question ? { question, ...unread === true ? { unread } : {}, ...parsedSteps?.length ? { steps: parsedSteps } : {} } : {} });
   }
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
