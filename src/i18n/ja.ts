@@ -660,6 +660,7 @@ export const ja: Catalog = {
   'agent.searchChoice': "エージェントとモデルを検索",
   'agent.modelDefault': "既定",
   'agent.effort': "推論の強度",
+  'agent.loadingList': "エージェントを読み込み中…",
   'agent.loadingModels': "モデルを読み込み中…",
   'agent.modelsMissing': "モデルを読み込めませんでした。",
   'agent.listMissing': "インストール済みのエージェントを取得できませんでした。",

@@ -363,11 +363,11 @@ function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: (
     orca.log(`agent picker: ${kind} read ${value.length} in ${Date.now() - start} ms`)
     return value
   }, (error: Error & { code?: string | number; killed?: boolean }) => {
-    entry.until = Date.now() + 3_000
+    entry.until = 0
     const code = String(error.code ?? '')
     const reason = error.killed ? 'timeout' : /^[a-z0-9_]{1,64}$/i.test(code) ? code : 'invalid response'
     orca.log(`agent picker: ${kind} failed in ${Date.now() - start} ms (${reason})`)
-    return undefined
+    throw new Error(reason)
   }) }
   cache.set(key, entry)
   return entry.value
@@ -378,7 +378,7 @@ const catalogs = new Map<string, { until: number; value: Promise<AgentModel[] | 
 
 function installedAgents(orca: OrcaWorkerApi, id: string) {
   return briefly(orca, 'installed list', async () => {
-    const result = await orcaAgent('installed', id, [], 1500)
+    const result = await orcaAgent('installed', id, [], 8000)
     const list = result?.agents
     if (!Array.isArray(list) || !list.every((a) => a && typeof a.id === 'string' && a.id && typeof a.name === 'string' && a.name && typeof a.default === 'boolean')) throw new Error('Invalid installed list')
     return list.map(({ id, name, default: preferred }): InstalledAgent => ({
@@ -397,26 +397,33 @@ export function agentModels(orca: OrcaWorkerApi, id: string, agent: string) {
       const efforts = Array.isArray(option?.kind?.choices) ? option.kind.choices.filter((c: { value?: string; label?: string } | null) => typeof c?.value === 'string' && typeof c.label === 'string') : []
       return { id: m.id, label: m.label, efforts }
     })
-  }, catalogs, JSON.stringify([id, agent]))
+  }, catalogs, JSON.stringify([id, agent])).catch(() => undefined)
 }
 
-export async function agentPicker(orca: OrcaWorkerApi, id: string): Promise<AgentPicker> {
-  const [value, agents] = await Promise.all([orca.settings.get('fixAgent'), installedAgents(orca, id)])
+export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?: number): Promise<AgentPicker> {
+  const list = installedAgents(orca, id).then((agents) => ({ agents }), (e: Error) => ({ error: e.message }))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // Keep the previous launch budget while the picker can wait for a busier Orca instance.
+  const catalog = launchBudget === undefined ? list : Promise.race([list, new Promise<{}>((resolve) => {
+    timer = setTimeout(() => resolve({}), launchBudget)
+  })]).finally(() => clearTimeout(timer))
+  const [value, info] = await Promise.all([orca.settings.get('fixAgent'), catalog])
+  const agents = 'agents' in info ? info.agents : undefined
   const saved = typeof value === 'string' ? value.trim() : ''
   if (saved.startsWith('{')) {
     try {
       const { id, model, effort } = JSON.parse(saved)
-      if (typeof id === 'string' && id && typeof model === 'string' && model) return { choice: { id, model, ...(typeof effort === 'string' && effort ? { effort } : {}) }, agents }
+      if (typeof id === 'string' && id && typeof model === 'string' && model) return { choice: { id, model, ...(typeof effort === 'string' && effort ? { effort } : {}) }, ...info }
     } catch {
       // A free-form setting is still the agent ID the person entered.
     }
   }
-  return { choice: { id: saved || agents?.find((a) => a.default)?.id || 'claude' }, agents }
+  return { choice: { id: saved || agents?.find((a) => a.default)?.id || 'claude' }, ...info }
 }
 
 /** Only called once a new session is needed. An uncertain CLI result is never retried as another launch. */
 export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string, before?: () => Promise<unknown>) {
-  const { choice, agents } = agent === undefined ? await agentPicker(orca, workspaceId) : { choice: { id: agent } as AgentChoice, agents: undefined }
+  const { choice, agents } = agent === undefined ? await agentPicker(orca, workspaceId, 1500) : { choice: { id: agent } as AgentChoice, agents: undefined }
   const name = agentName(choice, agents)
   const refused = (key: 'agent.choiceUnavailable' | 'agent.modelUnavailable', detail = '') =>
     nothingTyped(new Error(coded(key, { agent: name, model: choice.model ?? '', detail: detail ? ` ${detail}` : '' })))

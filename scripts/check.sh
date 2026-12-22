@@ -58,6 +58,9 @@ if [ "$(uname)" = Darwin ]; then
   for scene in popup decision-autosave answer-recovery disk-recovery review-frames finding-answers self-review-github walk-question-local agent-picker; do
     node scripts/shots/real.mjs off sample unified "$scene"
   done
+  GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
+  GH=remote W=760 PICKER_PR=fail node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
+  GH=remote W=760 PICKER_PR=slow node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
   for theme in dark light; do
     THEME="$theme" node scripts/shots/real.mjs off sample unified walk-question
     THEME="$theme" node scripts/shots/real.mjs off sample split monaco-icons

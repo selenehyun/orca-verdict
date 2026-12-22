@@ -2093,6 +2093,10 @@ const sessionWhere = () => {
 }
 let picker: AgentPicker | undefined
 let pickerKey = ''
+let pickerLoading = false
+let pickerFailure = ''
+let pickerUpdated: (() => void) | undefined
+let pickerPosition: (() => void) | undefined
 let pickerRevision = 0
 let pickerPanel: HTMLElement | undefined
 const shownChoice = () => picker?.choice ?? { id: 'claude' }
@@ -2126,11 +2130,26 @@ const choiceError = (s?: string) => {
 }
 
 async function readPicker(key: string) {
+  if (pickerLoading) return
   const revision = ++pickerRevision
-  const out = await tab('agent.picker', sessionWhere()).catch(() => undefined)
-  if (key !== pickerKey || revision !== pickerRevision || !out) return
-  picker = out
-  host.render()
+  pickerLoading = true
+  pickerFailure = ''
+  pickerUpdated?.()
+  try {
+    const out = await tab('agent.picker', {})
+    if (key !== pickerKey || revision !== pickerRevision) return
+    picker = out
+    pickerFailure = out.error ?? ''
+  } catch (e) {
+    if (key !== pickerKey || revision !== pickerRevision) return
+    pickerFailure = textOf(why(e))
+  } finally {
+    if (key === pickerKey && revision === pickerRevision) {
+      pickerLoading = false
+      host.render()
+      pickerUpdated?.()
+    }
+  }
 }
 
 orca.settings.onDidChange(({ key }) => {
@@ -2140,14 +2159,14 @@ orca.settings.onDidChange(({ key }) => {
 function pickAgent(button: HTMLButtonElement) {
   if (pickerPanel) return pickerPanel.hidePopover()
   const context = pickerKey
-  const where = sessionWhere()
   let preview = shownChoice().id
   let saving = false
   let problem = ''
   const waiting = new Set<string>()
   const search = h('input', { type: 'search', placeholder: t('agent.searchChoice'), 'aria-label': t('agent.searchChoice') }) as HTMLInputElement
   const content = h('div', { class: 'agent-picker-content' })
-  const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), popover: 'auto' }, search, content)
+  const announcement = h('span', { class: 'agent-picker-announcement', role: 'status' })
+  const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), popover: 'auto' }, search, announcement, content)
   const position = () => {
     const bounds = (pickerButton() ?? button).getBoundingClientRect()
     panel.style.left = `${Math.max(8, Math.min(bounds.right - 360, innerWidth - 368))}px`
@@ -2155,11 +2174,15 @@ function pickAgent(button: HTMLButtonElement) {
     panel.style.maxHeight = `calc(100vh - ${bounds.bottom + 14}px)`
   }
   pickerPanel = panel
+  pickerPosition = position
   panel.addEventListener('toggle', () => {
     if (panel.matches(':popover-open')) return
     panel.remove()
     removeEventListener('resize', position)
-    if (pickerPanel === panel) pickerPanel = undefined
+    if (pickerPanel === panel) {
+      pickerPanel = undefined
+      pickerPosition = pickerUpdated = undefined
+    }
     const trigger = pickerButton()
     trigger?.setAttribute('aria-expanded', 'false')
     if (context === pickerKey && (!document.activeElement || document.activeElement === document.body)) trigger?.focus()
@@ -2169,8 +2192,9 @@ function pickAgent(button: HTMLButtonElement) {
     if (saving || pickerKey !== context) return
     saving = true
     pickerRevision++
+    pickerLoading = false
     try {
-      const out = await tab('agent.picker', { ...where, choice }, LONG)
+      const out = await tab('agent.picker', { choice }, LONG)
       if (pickerKey !== context) return
       picker = out
       session = { ...session, error: undefined }
@@ -2190,16 +2214,22 @@ function pickAgent(button: HTMLButtonElement) {
 
   function browse(agent: string) {
     preview = agent
-    draw()
-    if (!picker?.agents?.some((a) => a.id === agent) || waiting.has(agent)) return
+    if (!picker?.agents?.some((a) => a.id === agent) || waiting.has(agent)) {
+      draw()
+      return
+    }
     waiting.add(agent)
-    void tab('agent.models', { ...where, agent }, LONG).then(({ models }) => models, () => undefined).then((models) => {
+    draw()
+    void tab('agent.models', { agent }, LONG).then(({ models }) => models, () => undefined).then((models) => {
       if (context !== pickerKey || !panel.isConnected) return
+      waiting.delete(agent)
       modelRows.set(modelKey(agent), models)
       // A late catalog must not replace the control while it is receiving pointer or key input.
       if (!content.querySelector('.agent-picker-effort input:focus')) draw()
-    }).finally(() => waiting.delete(agent))
+    })
   }
+
+  const loading = (label: string) => h('p', { class: 'agent-picker-loading', 'aria-hidden': 'true' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), label)
 
   function draw() {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.pick : undefined
@@ -2231,12 +2261,16 @@ function pickAgent(button: HTMLButtonElement) {
           if (!active) void save({ id: a.id, model: model.id }, model.efforts.length === 0)
         }))
       }
-      if (!query && agents && !modelRows.has(cacheKey)) group.append(h('p', { role: 'status' }, t('agent.loadingModels')))
-      if (!query && agents && modelRows.has(cacheKey) && !models) group.append(h('p', {}, t('agent.modelsMissing')))
+      if (!query && agents && !models && waiting.has(a.id)) group.append(loading(t('agent.loadingModels')))
+      if (!query && agents && modelRows.has(cacheKey) && !models && !waiting.has(a.id)) group.append(h('p', {}, t('agent.modelsMissing')))
       const note = toolsNote(a)
       if (note) group.append(note)
       menu.append(group)
     }
+    if (!agents || pickerFailure && !pickerLoading) menu.prepend(pickerLoading || !pickerFailure
+      ? loading(t('agent.loadingList'))
+      : h('div', {}, h('p', { role: 'alert' }, t('agent.listMissing'), ' ', pickerFailure),
+        btn(t('action.retry'), { class: 'btn sm', 'data-pick': 'retry' }, () => void readPicker(context))))
     if (!menu.childElementCount) menu.append(h('p', {}, t('agent.noChoiceMatches')))
     const selected = current.id === preview && modelRows.get(modelKey(preview))?.find((m) => m.id === current.model)
     let footer: HTMLElement | undefined
@@ -2273,12 +2307,13 @@ function pickAgent(button: HTMLButtonElement) {
         h('datalist', { id: 'agent-effort-stops' }, ...levels.map((_, i) => h('option', { value: String(i) }))))
     }
     content.replaceChildren(
-      ...(!agents ? [h('p', { role: 'status' }, t('agent.listMissing'))] : []),
       ...(session.agent ? [h('p', {}, t('agent.choiceNext'))] : []),
       ...(problem ? [h('p', { role: 'alert' }, problem)] : []),
       h('div', { class: 'agent-picker-grid' }, rail, menu),
       ...footer ? [footer] : []
     )
+    const loadingLabel = content.querySelector('.agent-picker-loading')?.textContent ?? ''
+    if (announcement.textContent !== loadingLabel) announcement.textContent = loadingLabel
     if (focused) ([...content.querySelectorAll<HTMLElement>('[data-pick]')].find((el) => el.dataset.pick === focused) ?? search).focus()
   }
 
@@ -2311,14 +2346,14 @@ function pickAgent(button: HTMLButtonElement) {
   button.setAttribute('aria-expanded', 'true')
   panel.showPopover()
   search.focus()
-  const revision = ++pickerRevision
-  void tab('agent.picker', where).then((out) => {
-    if (pickerKey !== context || revision !== pickerRevision || !panel.isConnected || saving) return
-    picker = out
-    if (!out.agents?.some((a) => a.id === preview)) preview = out.choice.id
-    host.render()
-    browse(preview)
-  }, () => undefined)
+  pickerUpdated = () => {
+    if (picker?.agents && !pickerLoading) {
+      if (!picker.agents.some((a) => a.id === preview)) preview = picker.choice.id
+      if (!modelRows.has(modelKey(preview))) return browse(preview)
+    }
+    draw()
+  }
+  if (picker?.agents && !pickerFailure) void readPicker(context)
 }
 
 const sessionReady = () => !!session.agent
@@ -2367,17 +2402,20 @@ function sessionChip(): HTMLElement | null {
   if (!review) return null
   if (sessionOf !== prOf(review)) (sessionOf = prOf(review)), (session = {}), (sessionLooked = '')
   const key = JSON.stringify([sessionWhere(), host.where()])
+  if (pickerKey !== sessionOf) {
+    pickerPanel?.hidePopover()
+    pickerUpdated = pickerPosition = undefined
+    pickerKey = sessionOf
+    picker = undefined
+    pickerLoading = false
+    modelRows.clear()
+    void readPicker(pickerKey)
+  }
   if (key !== sessionLooked && (active() || !review.github)) {
     sessionLooked = key
-    if (pickerKey !== key) {
-      pickerPanel?.hidePopover()
-      pickerKey = key
-      picker = undefined
-      modelRows.clear()
-      void readPicker(key)
-    }
     void lookSession(false)
   }
+  if (pickerPosition) queueMicrotask(pickerPosition)
   const a = session.agent
   const choice = shownChoice()
   const name = displayAgent(choice.id)
@@ -2392,7 +2430,9 @@ function sessionChip(): HTMLElement | null {
     h('span', { class: 'agent-chip-label' }, label, !a && choice.model ? ` · ${model?.label ?? choice.model}` : null),
     !a && effort ? h('span', { class: 'agent-chip-effort' }, effort) : null
   ], { class: 'btn agent-chip', title: `${label}${!a && choice.model ? ` · ${model?.label ?? choice.model}` : ''} · ${title}`, 'data-anchor': 'header.agent' }, opening, () => void openSession())
-  const toggle = btn('⌄', { class: 'btn agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': String(!!pickerPanel) }, () => pickAgent(toggle))
+  const chevron = h('span', { 'aria-hidden': 'true' })
+  chevron.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
+  const toggle = btn(chevron, { class: 'btn agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': String(!!pickerPanel) }, () => pickAgent(toggle))
   toggle.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.repeat) return
     e.preventDefault()

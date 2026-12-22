@@ -660,6 +660,7 @@ export const fr: Catalog = {
   'agent.searchChoice': "Rechercher des agents et des modèles",
   'agent.modelDefault': "Par défaut",
   'agent.effort': "Effort",
+  'agent.loadingList': "Chargement des agents…",
   'agent.loadingModels': "Chargement des modèles…",
   'agent.modelsMissing': "Impossible de lire les modèles de cet agent.",
   'agent.listMissing': "Impossible de lire la liste des agents installés.",

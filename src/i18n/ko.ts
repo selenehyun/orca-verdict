@@ -660,6 +660,7 @@ export const ko: Catalog = {
   'agent.searchChoice': "에이전트 및 모델 검색",
   'agent.modelDefault': "기본값",
   'agent.effort': "추론 강도",
+  'agent.loadingList': "에이전트를 불러오는 중…",
   'agent.loadingModels': "모델을 불러오는 중…",
   'agent.modelsMissing': "이 에이전트의 모델을 불러오지 못했어요.",
   'agent.listMissing': "설치된 에이전트 목록을 불러오지 못했어요.",
