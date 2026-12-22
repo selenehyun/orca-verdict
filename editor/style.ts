@@ -614,7 +614,8 @@ export const reviewOrderCss = String.raw`
 .review-order-file::before { content: '· '; }
 .review-order-map { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 160ms ease; }
 .review-order-map.open { grid-template-rows: 1fr; }
-.review-order-clip { min-height: 0; overflow: hidden; }
+.review-order-clip { min-height: 0; max-height: min(360px, 32vh); overflow: hidden; }
+.review-order-map.open .review-order-clip { overflow: auto; }
 .review-order-graph { align-items: start; position: relative; margin: 0 128px 0 12px; padding: 8px 0 12px; border-top: 1px solid var(--orca-border); }
 .review-order-column { min-width: 0; display: grid; gap: 8px; }
 .review-order-box { position: relative; min-width: 0; min-height: 34px; display: grid; gap: 2px; align-content: center; padding: 5px 7px; background: var(--ctl); border: 1px solid var(--orca-border); border-radius: 6px; color: var(--orca-foreground); text-align: left; }

@@ -18,10 +18,16 @@ if (q.has('order')) {
   const source = JSON.parse(text)
   const names = ['src/types/quote.ts', 'src/quote.ts', 'src/views/Quote.tsx', 'src/quote.test.ts', 'pnpm-lock.yaml']
   const many = Array.from({ length: 43 }, (_, i) => `src/views/feature${i % 5}/Screen${i}.tsx`)
-  const paths = q.get('order') === 'one' ? names.slice(0, 1) : ['many', 'refined', 'retry'].includes(q.get('order')) ? [...names, ...many] : names
+  const orderMode = q.get('order')
+  const short = ['src/types/quote.ts', ...Array.from({ length: 5 }, (_, i) => `src/types/model${i}.ts`), ...names.slice(1)]
+  const paths = orderMode === 'one' ? names.slice(0, 1) : orderMode === 'short' ? short : orderMode === 'findings' ? [...names, 'src/retry.ts'] : ['many', 'refined', 'retry'].includes(orderMode) ? [...names, ...many] : names
   const imports = [null, './types/quote', '../quote', './quote']
   text = JSON.stringify({
-    ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '', repo: undefined, github: q.get('order') === 'head' ? source.github : undefined, findings: [], notes: [],
+    ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '',
+    repo: ['refined', 'retry'].includes(orderMode) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
+    github: orderMode === 'head' ? source.github : undefined,
+    findings: orderMode === 'findings' ? [{ id: 'review-order-finding', file: 'src/quote.ts', line: 2, title: 'Retry can fail', severity: 'major', message: 'Handle the retry failure.' }] : [],
+    notes: [],
     files: paths.map((path, i) => ({
       path, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
         { type: 'ctx', oldNo: 1, newNo: 1, text: imports[i] ? `import { quote } from '${imports[i]}'` : '// Quote lookup' },

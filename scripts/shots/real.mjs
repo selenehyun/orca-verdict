@@ -248,7 +248,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 // README images (scene readme): nothing may depend on when or where they are taken.
 if (process.argv[5] === 'readme') {
   await cdp('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
@@ -359,7 +359,36 @@ if (process.argv[5] === 'order') {
     assert.deepEqual((await diffOrder()).slice(0, 4), updated)
     assert.equal(await ev('typeof window.__releaseOrder'), 'undefined')
     assert.equal(orderCalls, orderRetry ? 2 : 1)
+    const attempts = orderCalls
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.files[1].hunks[0].lines = [{ type: 'add', newNo: 1, text: "import './types/quote'" }]
+      window.__replace(JSON.stringify(review))
+    })()`)
+    for (let i = 0; i < 50 && !(await ev('typeof window.__releaseOrder === "function"')); i++) await sleep(100)
+    assert.deepEqual((await diffOrder()).slice(-2), ['src/quote.ts', 'pnpm-lock.yaml'])
+    await ev('window.__releaseOrder()')
+    for (let i = 0; i < 60 && orderCalls === attempts; i++) await sleep(100)
+    assert.equal(orderCalls, attempts + 1, 'A changed diff at the same head asks for a fresh order')
     console.log('PASS review order from worker and cached head')
+    process.exit(0)
+  }
+  if (mode === 'findings') {
+    await press('.review-order-step:nth-child(2)')
+    assert.match(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent"), /1\/2.*quote.ts/)
+    await press('.review-order-step:nth-child(2)')
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /2\/2.*retry.ts/)
+    console.log('PASS opening a local finding advances its step')
+    process.exit(0)
+  }
+  if (mode === 'short') {
+    await press('[data-order-focus=toggle]')
+    await press('.review-order-column .review-order-box')
+    assert.ok(await ev("document.querySelector('.review-order-clip').scrollHeight > document.querySelector('.review-order-clip').clientHeight"))
+    assert.ok(await ev("document.querySelector('.diff').clientHeight >= 80"))
+    assert.equal(await ev("document.querySelector('.review-order-box[aria-current=true]').title"), 'src/types/quote.ts')
+    await shot('open')
+    console.log('PASS the map and selected diff fit a 320px editor')
     process.exit(0)
   }
   if (mode !== 'one') {
