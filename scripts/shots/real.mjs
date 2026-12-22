@@ -1373,19 +1373,20 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     const { handle } = minimum
     const x = handle.left + handle.width / 2, y = handle.top + handle.height / 2
     await mouse('mousePressed', x, y)
-    await mouse('mouseMoved', x, y + 100)
-    const interrupted = await read()
-    near(interrupted.height - minimum.height, 100)
     await ev(`(() => {
       window.__oldResizeHandle = document.querySelector('#card-delivery .card-resize')
       const review = JSON.parse(window.__text)
       review.findings[0].thread.push({ id: 'late-answer', from: 'agent', at: '2026-12-18T12:02:00Z', text: 'Late reply' })
       window.__replace(JSON.stringify(review))
     })()`)
-    for (let i = 0; i < 40 && await ev('window.__oldResizeHandle.isConnected'); i++) await sleep(50)
-    assert.equal(await ev('window.__oldResizeHandle.isConnected'), false)
+    await mouse('mouseMoved', x, y + 100)
+    const interrupted = await read()
+    near(interrupted.height - minimum.height, 100)
+    assert.equal(await ev('window.__oldResizeHandle.isConnected'), true)
     await mouse('mouseReleased', x, y + 100, 1, 0)
-    await sleep(150)
+    const replyShown = `!window.__oldResizeHandle.isConnected && document.querySelector('#card-delivery .card-body')?.textContent.includes('Late reply')`
+    for (let i = 0; i < 40 && !await ev(replyShown); i++) await sleep(50)
+    assert.equal(await ev(replyShown), true)
     near((await read()).height, interrupted.height)
     await ev(`document.querySelector('#card-delivery .card-resize').focus({ preventScroll: true })`)
     for (let i = 0; i < 40; i++) await key('ArrowDown', 'ArrowDown')
