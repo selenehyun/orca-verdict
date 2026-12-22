@@ -5,9 +5,9 @@
 - Browse open GitHub pull requests by project in the Verdict sidebar. Open a review there without checking out the branch.
 - Choose **Open GitHub pull request…** from the **+** menu in Orca’s tab bar to open a pull request by URL.
 - **Viewed** checkboxes update as soon as you click them. If GitHub can’t save a change, Verdict restores the previous check and shows the error.
-- GitHub thread comments and replies, and agent answers that use Markdown, display tables, read-only task lists, nested lists, strikethrough, and collapsible details. Images appear as links.
-- Turn on **Changed behavior** in Settings → Plugins → Verdict to see up to three AI suggestions in a pull request’s Findings tab. It’s off by default. It uses your Claude login and tokens and can miss important changes.
-- Cursor guide level names and the colour label stay on one line, even when the descriptions wrap.
+- GitHub thread comments, replies, and Markdown agent answers display tables, read-only task lists, nested lists, strikethrough, and collapsible details, even in long comments. Images become links only for HTTPS addresses, and Markdown over the size limit appears as its original text.
+- Enable **Changed behavior** in Settings → Plugins → Verdict to see up to three suggestions in a pull request’s Findings tab, each linked to its line in the diff. This setting is off by default, uses your Claude login and tokens, and can miss important changes.
+- Cursor guide labels stay on one line while descriptions wrap. The menu stays within the editor in narrow windows.
 - Verdict’s Orca plugin listing has new cover art and screenshots.
 
 ## 0.6.1
