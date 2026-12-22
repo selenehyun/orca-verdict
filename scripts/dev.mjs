@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import * as installed from '../src/build.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const out = join(root, '.dev-plugin')
+const out = resolve(root, process.argv.slice(2).find((arg) => arg !== '--watch') ?? '.dev-plugin')
 const constants = 'src/build.mjs'
 const manifest = 'orca-plugin.json'
 const dev = {
