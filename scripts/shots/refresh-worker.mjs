@@ -35,8 +35,9 @@ export function refreshWorker(activate, review, large) {
   const head = commit(newText)
   const patch = git('diff', '--no-color', base, head, '--', cartPath).split('\n').slice(4).join('\n')
   const cart = { filename: cartPath, status: 'modified', patch }
-  const files = large ? [cart, { filename: 'seed/large.txt', status: 'added', patch: '@@ -0,0 +1,2400 @@\n' + '+large answer\n'.repeat(2400) }] : [cart]
+  const files = large ? [cart, { filename: 'seed/large.txt', status: 'added', patch: '@@ -0,0 +1,2400 @@\n' + ('+' + 'large answer '.repeat(42) + '\n').repeat(2400) }] : [cart]
   const pull = { title: 'Seeded refresh', body: null, html_url: github.url, changed_files: files.length, head: { sha: head }, base: { sha: base, ref: 'main' } }
+  writeFileSync(join(fixture, 'files.json'), JSON.stringify(files))
   writeFileSync(join(fixture, 'gh'), `#!${process.execPath}
 const args = process.argv.slice(2)
 const endpoint = args.find((arg) => arg.startsWith('repos/')) ?? ''
@@ -56,7 +57,7 @@ if (args.includes('graphql')) {
   body = { data: { viewer, repository: { pullRequest: pull } } }
 }
 else if (endpoint.includes('/compare/')) body = { merge_base_commit: { sha: ${JSON.stringify(base)} } }
-else if (endpoint.includes('/files?')) body = ${JSON.stringify(files)}
+else if (endpoint.includes('/files?')) body = JSON.parse(require('node:fs').readFileSync(__dirname + '/files.json', 'utf8'))
 else if (endpoint.includes('/contents/')) body = endpoint.endsWith(${JSON.stringify(head)}) ? ${JSON.stringify(newText)} : endpoint.endsWith(${JSON.stringify(old)}) ? ${JSON.stringify(oldText)} : ${JSON.stringify(baseText)}
 else if (endpoint.endsWith('/pulls/${github.number}')) body = ${JSON.stringify(pull)}
 else { console.error('Unexpected seeded gh command', process.argv.slice(2)); process.exit(2) }
@@ -94,7 +95,10 @@ console.log('HTTP/1.1 200 OK\\nContent-Type: application/json\\n\\n' + (typeof b
     }
   }
   const preflight = async () => {
-    for (const invalid of [undefined, { missing: undefined }, [undefined], () => {}, NaN, new Date(), new Set()]) {
+    assert.equal(answer('probe', undefined), null)
+    assert.throws(() => answer('probe', 'x'.repeat(1_048_577)), { code: 'too_large' })
+    assert.throws(() => answer('probe', Array.from({ length: 10_000 }, () => ({}))), { code: 'too_large' })
+    for (const invalid of [{ missing: undefined }, [undefined], () => {}, NaN, new Date(), new Set()]) {
       assert.throws(() => answer('probe', invalid), { message: 'probe answered with a non-JSON value' })
     }
     const input = { github, verdictFrame: 'seed-refresh' }

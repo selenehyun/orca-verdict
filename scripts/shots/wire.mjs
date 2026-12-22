@@ -17,7 +17,43 @@ export function requestBody(input) {
   return JSON.stringify(input)
 }
 
+// Orca's installed app.asar, PluginPanelBridge.request and measureStructuredCloneMessage.
+const ANSWER_BYTES = 1024 * 1024
+const MAX_OBJECTS = 10_000
+const MAX_DEPTH = 100
+const utf8 = new TextEncoder()
+
+function answerLimit(value) {
+  const seen = new WeakSet()
+  let bytes = 0
+  let objects = 0
+  let refusal
+  function measure(item, depth) {
+    if (typeof item === 'number') bytes += 8
+    else if (typeof item === 'string') bytes += utf8.encode(item).length
+    else if (item === null || typeof item !== 'object') bytes += 1
+    else if (seen.has(item)) bytes += 8
+    else {
+      if (++objects > MAX_OBJECTS) return void (refusal = 'answer has more than 10,000 objects')
+      if (depth > MAX_DEPTH) return void (refusal = 'answer exceeds 100 levels of nesting')
+      seen.add(item)
+      const array = Array.isArray(item)
+      if (array) bytes += 8
+      for (const key of Object.keys(item)) {
+        bytes += 4 + (array ? 0 : utf8.encode(key).length)
+        measure(item[key], depth + 1)
+        if (refusal || bytes > ANSWER_BYTES) break
+      }
+    }
+  }
+  measure(value, 0)
+  return refusal ?? (bytes > ANSWER_BYTES ? 'answered with more than 1 MiB' : undefined)
+}
+
 export function answer(name, value) {
-  if (!json(value)) throw Object.assign(new Error(name + ' answered with a non-JSON value'), { code: 'action_failed' })
-  return value
+  const result = value ?? null
+  const refusal = answerLimit(result)
+  if (refusal) throw Object.assign(new Error(name + ' ' + refusal), { code: 'too_large' })
+  if (!json(result)) throw Object.assign(new Error(name + ' answered with a non-JSON value'), { code: 'action_failed' })
+  return result
 }

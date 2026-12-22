@@ -582,7 +582,7 @@ if (process.argv[5] === 'order') {
       window.__gh.viewed['src/types/quote.ts'] = 'UNVIEWED'
       old.github.headSha = headSha
       old.files[0].hunks[0].lines[2].text += ' // second head'
-      window.__handlers['gh.fresh'] = async ({ key }) => ({ review: old, key })
+      window.__handlers['gh.fresh'] = async ({ key }) => ({ review: old, ...(key === undefined ? {} : { key }) })
     })()`)
     await press('.gh-pr .icon-btn:last-child')
     for (let i = 0; i < 80 && await count() !== '0/1'; i++) await sleep(100)
@@ -6105,7 +6105,14 @@ if (process.argv[5] === 'refresh-pinned') {
   assert.equal(typeof fresh.input.key, checkout ? 'string' : 'undefined')
   assert.equal(Boolean(fresh.input.checkout), checkout)
   assert.equal(Boolean(fresh.value.parts), large)
-  assert.equal(calls.some(({ name }) => name === 'answer.part'), large)
+  const parts = calls.filter(({ name, input }) => name === 'answer.part' && input.token === fresh.value.parts)
+  if (large) {
+    assert.ok(parts.length > 1, 'The editor read several answer parts')
+    const joined = JSON.parse(parts.map(({ value }) => value.text).join(''))
+    assert.equal(joined.review.github.headSha, head)
+    assert.throws(() => answer('gh.fresh', joined), { code: 'too_large' })
+    assert.equal(await ev("window.__doc.review.files.find((file) => file.path === 'seed/large.txt').hunks[0].lines.length"), 2400)
+  } else assert.equal(parts.length, 0)
   assert.ok(calls.some(({ name, value }) => name === 'gh.lines' && Object.keys(value.maps).length), 'The worker mapped a place outside the old hunks')
 
   const count = calls.filter(({ name }) => name === 'gh.fresh').length
