@@ -99,7 +99,7 @@ if [ "$(uname)" = Darwin ]; then
   GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
   GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-in-folded-file
   for mode in remote checkout; do
-    GH="$mode" PREFIX="$mode-" node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
+    GH="$mode" HOME_WS=1 PREFIX="$mode-" node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
   done
   sh scripts/shots/drafts.sh
 fi

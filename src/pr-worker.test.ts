@@ -203,7 +203,7 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
   await rm(root, { recursive: true, force: true })
 })
 
-test('a GitHub snapshot reports a checkout only when its workspace is on the PR head', async () => {
+test('a GitHub snapshot recognizes its PR branch even when the worktree is ahead', async () => {
   const { root, git } = await makeRepo()
   try {
     const headSha = await sha(root, 'feature')
@@ -212,7 +212,12 @@ test('a GitHub snapshot reports a checkout only when its workspace is on the PR 
     const handlers: Record<string, (i: object, at: object) => Promise<{ checkedOut?: boolean }>> = {}
     const ws = { id: 'w', name: 'w', path: root }
     githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ws, openInEditor: async () => {}, tabWs: async () => ws })
-    await withGh(`const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
+    await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+    await git('config', 'branch.feature.remote', 'origin')
+    await git('config', 'branch.feature.merge', 'refs/pull/3/head')
+    await git('commit', '--allow-empty', '-m', 'local commit')
+    await withGh(`if (args[0] === 'pr') return api(args[1] === 'view' ? { url: '${github.url}', state: 'OPEN' } : [])
+const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
 return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
   id: 'PR', number: 3, title: 'Pull request', body: '', url: '${github.url}', state: 'OPEN', isDraft: false,
   baseRefOid: '${baseSha}', headRefOid: '${headSha}', reviews: empty, reviewThreads: empty, files: empty

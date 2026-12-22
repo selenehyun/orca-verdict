@@ -1405,6 +1405,7 @@ function bindHome(r: Review, again = false): Promise<void> {
 }
 function bindEnded(x: Bound, pick: string | undefined) {
   const was = bound
+  const wasHome = home
   binding = undefined
   bindingDisk = undefined
   if ('refused' in x) {
@@ -1428,7 +1429,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     }
   }
   render()
-  if (!loaded || (bound && !was) || loadedFrom !== (waits.now() ?? '')) void loads()
+  if (!loaded || (bound && (!was || home !== wasHome)) || loadedFrom !== (waits.now() ?? '')) void loads()
   if (rebindAfter) (rebindAfter = false), void rebind()
 }
 async function bindOnce(r: Review, pick: string | undefined, turn: [string, number], over: AbortSignal): Promise<Bound> {

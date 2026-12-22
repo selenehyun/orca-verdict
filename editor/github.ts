@@ -434,7 +434,7 @@ const onePr = (a: Review, b: Review) =>
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. `again`: a load that `failed` (the tab had no
  *  file then) is read once more, or `all` (the worker that gave this load's key is gone). */
 const loadSource = (review: Review) => review.github
-  ? `${review.github.url}@${review.github.headSha}`
+  ? `${review.github.url}@${review.github.headSha}:${host.where().workspacePath ?? ''}`
   : `ws:${review.repo?.head ?? ''}@${readHead(review.repo) ?? ''}:${host.where().workspacePath ?? ''}`
 function sync(review: Review, again?: 'failed' | 'all') {
   void ownCheck()
@@ -462,7 +462,8 @@ async function fromCache(key: string) {
 function toCache() {
   if (!load) return
   const key = `gh:${source}`
-  const value = { load, head: snapshotHead, threads, viewed }
+  const { checkedOut: _checkout, ...cached } = load
+  const value = { load: cached, head: snapshotHead, threads, viewed }
   if (new TextEncoder().encode(JSON.stringify(value)).length <= CACHE_MAX) void prune(source).catch(() => {}).then(() => orca.storage.set(key, value)).catch(() => {})
 }
 /** Keeps the newest CACHE_KEEP loads, making room before a new one goes in (the whole store holds 5 MiB, shared with
@@ -568,6 +569,7 @@ async function pages(l: GhLoad) {
 let started = 0
 let shown = 0
 let wantFull = false
+let checkoutFor: string | undefined
 async function refresh(full: boolean) {
   const review = r()
   if (!review) return
@@ -602,6 +604,7 @@ async function refresh(full: boolean) {
     const now = r()!
     const beforePr = active() ? loadHere()?.pr : undefined
     load = next
+    checkoutFor = next.checkedOut ? here : undefined
     if (all) loadedFor = prOf(now)
     if (all) snapshotHead = now.github?.headSha ?? next.pr.headSha
     threads = got.threads
@@ -1219,7 +1222,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
   const on = desk
   const state = threadState(x)
   const folded = x.isResolved && !openResolved.has(x.id)
-  const readOnly = x.isResolved && remote() && !r()?.repo && !load?.checkedOut
+  const readOnly = x.isResolved && remote() && !r()?.repo && checkoutFor !== loadSource(r()!)
   const replyKey = `reply:${x.id}`
   const reply = () => {
     const text = draftOf(replyKey)
@@ -1849,7 +1852,7 @@ function sig(path: string): string {
   const cut = cuts.get(path)
   if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, sending, cut]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, load?.checkedOut])
+  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, checkoutFor === loadSource(r()!)])
 }
 
 // ---- questions about selected lines, answered in place ----

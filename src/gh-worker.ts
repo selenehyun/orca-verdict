@@ -264,11 +264,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     return e
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
-  // Both ways of opening a PR write a GitHub snapshot. Its bound workspace may already be on the PR's head.
-  const checkedOut = async (panel: string, snapshot: string | undefined, head: string) => {
+  // Both ways of opening a PR write a GitHub snapshot. A reused worktree can be ahead of or behind it.
+  const checkedOut = async (panel: string, ref: PrRef) => {
     const ws = await deps.tabWs(panel, false).catch(() => undefined)
-    const at = ws && await revParse(ws.path, 'HEAD')
-    return at === head || (!!snapshot && at === snapshot)
+    return !!ws && samePr(await prOfHead(ws.path, undefined, { about: ref }).catch(() => undefined), ref)
   }
 
   const recheck = async (e: Entry) => {
@@ -330,7 +329,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const localHead = !github && cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
       // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
       const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
-      const checkout = github && !repo && await checkedOut(panel.id, github.headSha, pr.headSha)
+      const checkout = github && !repo && await checkedOut(panel.id, ref)
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
       return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(unpushed ? { unpushed } : {}), ...(checkout ? { checkedOut: true } : {}) }
     } catch (e) {
@@ -494,7 +493,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const { meta, threads, viewed } = await readPr(gh, e.ref)
       const pr = await movedBase(gh, e.ref, meta, since)
       const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
-      const checkout = e.pinned && await checkedOut(panel.id, since?.head, pr.headSha)
+      const checkout = e.pinned && await checkedOut(panel.id, e.ref)
       return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(checkout ? { checkedOut: true } : {}) }
     } catch (err) {
       throw toError(err)
