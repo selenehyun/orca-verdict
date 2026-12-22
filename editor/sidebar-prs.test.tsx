@@ -137,8 +137,52 @@ test('keeps 50 groups with 20 matches each within the render budget, including d
     assert.equal(view.findAll({ type: 'ListItem' }).length, 50)
     await view.type({ type: 'Input' }, 'Shared PR')
     assert.equal(view.findAll({ type: 'ListItem' }).length, 50)
-    assert.ok(view.find({ type: 'Collapsible', label: 'Project 49 (20)' }))
+    assert.ok(view.find({ type: 'Collapsible', label: '(20) Project 49' }))
     assert.deepEqual([...view.refusals, ...view.errors], [])
+  } finally {
+    view.unmount()
+  }
+})
+
+test('keeps the display name in search through successive PR pages', async () => {
+  const project = { ...seeded.value.list.review.projects[0]!, name: 'Display name', count: 3, next: 'first' }
+  const value = { ...seeded.value, list: { review: { ...seeded.value.list.review, projects: [project] } } }
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
+    ...listRequests,
+    'prs.read': { ok: true, value },
+    'prs.more': ({ after }) => ({ ok: true, value: {
+      ...project, name: project.key, next: after === 'first' ? 'second' : null,
+      rows: [{ ...project.rows[0]!, number: after === 'first' ? 319 : 320, title: after === 'first' ? 'Next result' : 'Last result' }]
+    } })
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.type({ type: 'Input' }, 'Display name')
+    for (const title of ['Next result', 'Last result']) {
+      await view.press({ type: 'Button', text: 'Load more' })
+      assert.ok(view.find({ type: 'Collapsible', label: /Display name/ }))
+      assert.ok(view.find({ type: 'ListItem', text: new RegExp(title) }))
+    }
+  } finally {
+    view.unmount()
+  }
+})
+
+test('updates the selected PR when leaving and returning to its workspace with a loaded list', async () => {
+  const id = seeded.value.current
+  let current: string | null = id
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
+    ...listRequests, 'prs.current': () => current
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    const row = { type: 'ListItem', text: /Retry only failed uploads/ }
+    assert.equal(view.find(row)?.props.current, true)
+    for (const [workspaceId, selected] of [['other', false], ['original', true]] as const) {
+      current = selected ? id : null
+      await view.emit('workspace.changed', { context: { workspaceId, displayName: workspaceId, branch: 'main', terminals: [] } })
+      assert.equal(view.find(row)?.props.current, selected)
+    }
   } finally {
     view.unmount()
   }

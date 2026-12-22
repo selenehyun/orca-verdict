@@ -211,7 +211,7 @@ A review file takes 8 MiB at most. Lines a finding (its edits and steps too), a 
 
 ## GitHub pull requests
 
-Open **Verdict** in the right sidebar to see review requests, your PRs and all open PRs grouped by local GitHub project. The sidebar checks your GitHub CLI account when shown or refreshed and loads each tab when selected. Search matches loaded titles, PR numbers, authors and projects. Expand a project and use **Load more** for earlier PRs. Large lists also offer **Load more** to page through projects.
+Open **Verdict** in the right sidebar to see review requests, your PRs and all open PRs grouped by local GitHub project. The sidebar checks your GitHub CLI account when shown or refreshed and loads each tab when selected. If you switch accounts with `gh` in a terminal while Verdict stays open, the previous list may remain visible until you refresh the sidebar. Search matches loaded titles, PR numbers, authors and projects. Expand a project and use **Load more** for earlier PRs. Large lists also offer **Load more** to page through projects.
 
 Choose a PR to open its Verdict review without checking out the branch. Verdict uses the focused workspace when it belongs to that project, or the project's main workspace otherwise. A review already tracked in the running worker can be opened again from its existing tab.
 

@@ -50,9 +50,13 @@ async function refresh(force = true, offset = 0) {
       clear()
       offset = 0
     }
-    set(checking, false)
     const selected = read(tab)
-    if (!force && read(state).list[selected]) return
+    if (!force && read(state).list[selected]) {
+      const current = await plugin.request('prs.current', {}, { signal }).catch(() => null)
+      if (!signal.aborted) set(state, { ...read(state), current })
+      return
+    }
+    set(checking, false)
     const result = await plugin.request('prs.read', { tab: selected, account, offset }, { signal, timeoutMs: 120000 })
     if (signal.aborted) return
     if (!result.ok) return fail(result.error)
@@ -131,7 +135,7 @@ async function loadMore(project: PrProject, key: PrTab, limit: number) {
       const offset = Math.max(0, Math.ceil(project.rows.length / limit) - 1) * limit
       if (rows.length > offset + limit) set(offsets, { ...read(offsets), [`${key}:${project.key}`]: offset + limit })
       set(state, { ...current, list: { ...current.list, [key]: {
-        ...latest, projects: latest.projects.map(p => p.key === project.key ? { ...next, rows } : p)
+        ...latest, projects: latest.projects.map(p => p.key === project.key ? { ...p, count: next.count, next: next.next, rows } : p)
       } } })
     }
   } catch (e) {
@@ -151,7 +155,7 @@ function group(project: PrProject, key: PrTab, rows: SidebarPr[], current: strin
   const moreRows = offset + limit < rows.length
   const failure = read(openError)
   const failedPr = rows.find(pr => failure?.id === `${project.key}#${pr.number}`)
-  return <Collapsible key={project.key} title={`${project.name} (${project.count.toLocaleString(env.locale)})`} open={expanded}
+  return <Collapsible key={project.key} title={`(${project.count.toLocaleString(env.locale)}) ${project.name}`} open={expanded}
     onChange={next => set(folded, { ...read(folded), [project.key]: !next })}>
     {expanded && <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}
