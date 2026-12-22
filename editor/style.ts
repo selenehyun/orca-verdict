@@ -564,7 +564,28 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-open [role=alert] { color: var(--orca-destructive); }
 .gh-open h1 { margin: 0; font-size: 16px; }
 .gh-url { flex: none; height: 34px; }
-.agent-chip { gap: var(--ctl-gap); }
+.agent-picker-control { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.agent-picker-control .agent-chip { gap: var(--ctl-gap); min-width: 0; max-width: 220px; border-radius: 99px 0 0 99px; border-inline-end: 0; }
+.agent-chip-label, .agent-picker-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-chip-effort { color: var(--orca-muted-foreground); }
+.agent-picker-control .agent-picker-toggle { flex: none; width: 28px; padding: 0; border-radius: 0 99px 99px 0; }
+.agent-picker-mark, .agent-picker-rail button { display: grid; place-items: center; flex: none; width: 19px; height: 19px; border-radius: 5px; background: var(--orca-accent); font-weight: 600; }
+.agent-picker-error { margin-inline-start: 6px; max-width: 180px; color: var(--orca-destructive); font-size: 11px; }
+.agent-picker { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 112px); overflow: auto; padding: 0; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.24); font-size: 12px; }
+.agent-picker > input { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--orca-border); background: transparent; color: inherit; font: inherit; }
+.agent-picker-grid { display: grid; grid-template-columns: 46px minmax(0, 1fr); }
+.agent-picker-rail { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-inline-end: 1px solid var(--orca-border); }
+.agent-picker-rail button, .agent-picker-row { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.agent-picker-rail button { width: 34px; height: 34px; border-radius: 7px; font-weight: 600; }
+.agent-picker-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: 34px; width: 100%; padding: 6px 10px; text-align: start; border-radius: 6px; overflow-wrap: anywhere; }
+.agent-picker button:is(:hover, [aria-pressed=true]) { background: var(--orca-accent); }
+.agent-picker :is(button, input, select):focus-visible { outline: 2px solid var(--orca-ring); outline-offset: -2px; }
+.agent-picker-content p { margin: 8px 10px; color: var(--orca-muted-foreground); overflow-wrap: anywhere; }
+.agent-picker-rows { min-width: 0; padding: 4px; }
+.agent-picker-rows .agent-picker-name { color: inherit; font-weight: 600; }
+.agent-picker-effort { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--orca-border); }
+.agent-picker-effort select { color: inherit; background: var(--orca-popover); border: 1px solid var(--orca-border); border-radius: 5px; font: inherit; padding: 4px; }
+.agent-picker-content [role=alert] { color: var(--orca-destructive); }
 .agent-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); }
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
 .agent-dot.none { background: none; box-shadow: inset 0 0 0 1px var(--orca-muted-foreground); }

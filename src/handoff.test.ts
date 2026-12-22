@@ -25,8 +25,11 @@ setLocale('ko')
 const CAPS = ['workspace:read', 'workspace:write', 'storage:own', 'settings:own', 'agent:launch', 'agent:read', 'terminal:send', 'history:read']
 let worker: TestWorker | undefined
 let cleanup: string | undefined
+let cleanupPicker: (() => Promise<void>) | undefined
 afterEach(async () => {
   mock.timers.reset()
+  await cleanupPicker?.()
+  cleanupPicker = undefined
   await worker?.deactivate()
   worker = undefined
   if (cleanup) await rm(cleanup, { recursive: true, force: true })
@@ -67,6 +70,93 @@ async function orcaOn(host: MockHost): Promise<OrcaWorkerApi> {
 }
 const session = (sessionId: string, running = false, agent = 'claude') => ({ sessionId, agent, title: 't', workspaceId: 'ws-1', hostId: 'local', branch: 'feature', createdAt: 1, updatedAt: 2, messageCount: 3, totalTokens: 4, running })
 const opts = { fixAgent: 'claude', pollMs: 1, focused: async () => true }
+
+test('the review opens and hands off to the saved Orca agent independently of its headless runner', async () => {
+  const { root, file } = await reviewFile()
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-agent-picker-'))
+  const cli = join(dir, 'orca')
+  const calls = join(dir, 'calls')
+  const script = (listing: string) => `#!/usr/bin/env node
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+if (args[1] === 'installed') { ${listing}; return }
+if (args[1] === 'models') {
+  console.log(JSON.stringify({ ok: true, result: { models: [{ id: 'grok-4', label: 'Grok 4', options: [{ id: 'effort', kind: { choices: [{ value: 'high', label: 'High' }] } }] }] } }))
+} else {
+  fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n')
+  console.log(JSON.stringify({ ok: true, result: { outcome: { kind: 'terminal', handle: 't-model' }, prompt: { outcome: 'handed-to-terminal' } } }))
+}
+`
+  const before = process.env.ORCA_CLI_COMMAND
+  process.env.ORCA_CLI_COMMAND = cli
+  cleanupPicker = async () => {
+    if (before === undefined) delete process.env.ORCA_CLI_COMMAND
+    else process.env.ORCA_CLI_COMMAND = before
+    await rm(dir, { recursive: true, force: true })
+  }
+  const listed = "console.log(JSON.stringify({ ok: true, result: { agents: [{ id: 'grok', name: 'Grok', default: false }, { id: 'claude', name: 'Claude', default: true }] } }))"
+  await writeFile(cli, script(listed), { mode: 0o700 })
+  const mount = async (id: string, fixAgent: string, fail = false) => {
+    await worker?.deactivate()
+    const listed = workspaces(root)
+    listed.workspaces[0]!.id = id
+    const host = mockHost({
+      capabilities: CAPS, settings: { fixAgent, agentRunner: 'codex' }, results: {
+        'workspace.list': listed, 'workspace.open': { opened: true }, 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false },
+        'agent.launch': () => { if (fail) throw hostError('action_failed', 'unavailable'); return { terminalId: 't-new' } }
+      }
+    })
+    worker = await mountWorker(main, { host })
+    await bindTab(file)
+    return host
+  }
+  const panel = { panel: 'review-tour' }
+  const paths = async () => {
+    await worker!.request('agent.attach', { start: true }, panel)
+    await worker!.request('agent.ask', { prompt: 'Why caps?' }, panel)
+    await submit(file)
+    await bindTab(file)
+    await worker!.request('review.handoff', { tags: await tagsOf(file) }, panel)
+    await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
+  }
+
+  const host = await mount('picker-raw', 'grok')
+  const picker = await worker!.request('agent.picker', {}, panel) as { agents: { id: string }[] }
+  assert.deepEqual(picker.agents.map((a) => a.id), ['claude', 'grok'])
+  await paths()
+  assert.deepEqual(host.callsOf('agent.launch').map((p) => (p as { agent: string }).agent), ['grok', 'grok', 'grok'])
+
+  // Each case gets a fresh review round.
+  const prior = await read(file)
+  await writeFile(file, serializeReview({ ...prior, handoff: undefined }))
+  const modelHost = await mount('picker-model', JSON.stringify({ id: 'grok', model: 'grok-4', effort: 'high' }))
+  await worker!.request('agent.models', { agent: 'grok' }, panel)
+  await paths()
+  assert.deepEqual(modelHost.callsOf('agent.launch'), [])
+  const launches = (await readFile(calls, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as string[])
+  assert.equal(launches.length, 3)
+  for (const args of launches) {
+    assert.ok(args.includes('--agent=grok') && args.includes('--model=grok-4') && args.includes('--effort=high'))
+  }
+
+  const gone = await mount('picker-gone', 'old-agent')
+  await assert.rejects(worker!.request('agent.ask', { prompt: 'Keep this question' }, panel), /agent\.choiceUnavailable.*old-agent/)
+  assert.deepEqual(gone.callsOf('agent.launch'), [])
+  const oldModel = await mount('picker-old-model', JSON.stringify({ id: 'grok', model: 'grok-3' }))
+  await worker!.request('agent.models', { agent: 'grok' }, panel)
+  await assert.rejects(worker!.request('agent.ask', { prompt: 'Keep this question' }, panel), /agent\.modelUnavailable.*grok-3/)
+  assert.deepEqual(oldModel.callsOf('agent.launch'), [])
+
+  for (const [id, reply] of [['bad', "console.log('not json')"], ['slow', 'setTimeout(() => {}, 5000)'], ['missing', 'process.exit(1)']]) {
+    await writeFile(cli, script(reply!))
+    const fallback = await mount(`picker-${id}`, 'grok', id === 'missing')
+    assert.deepEqual(await worker!.request('agent.picker', {}, panel), { choice: { id: 'grok' }, agents: undefined })
+    const open = worker!.request('agent.attach', { start: true }, panel)
+    if (id === 'missing') await assert.rejects(open, /agent\.choiceUnavailable.*grok/)
+    else await open
+    assert.deepEqual(fallback.callsOf('agent.launch').map((p) => (p as { agent: string }).agent), ['grok'])
+  }
+})
 
 test('(1) the live session that wrote the review: a working agent gets the prompt at once (queued), a blocked one only once answered', async () => {
   for (const [states, queued, polls, says] of [

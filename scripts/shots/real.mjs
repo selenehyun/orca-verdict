@@ -6,7 +6,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // side. Shots go to .shots/ at the repo root (gitignored).
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
@@ -250,6 +250,66 @@ if (flow) {
 }
 await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
 await sleep(4000)
+if (process.argv[5] === 'agent-picker') {
+  const assert = (await import('node:assert/strict')).default
+  const pressKey = async (key, virtual) => {
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: virtual })
+  }
+  const name = `${process.env.LOC ?? 'ko'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}`
+  const capture = async (stage) => {
+    const { data } = await cdp('Page.captureScreenshot', { clip: { x: 0, y: 0, width: Number(process.env.W ?? 1400), height: 365, scale: 1 } })
+    writeFileSync(join(OUT, `agent-picker-${stage}-${name}.png`), Buffer.from(data, 'base64'))
+  }
+  await sleep(600)
+  if (process.env.BEFORE) {
+    assert.equal(await ev("!!document.querySelector('.agent-chip')"), true)
+    await capture('before')
+    process.exit(0)
+  }
+  await ev(`window.__handlers['agent.picker'] = async ({ choice }) => {
+    if (choice) window.__choice = choice
+    return { choice: window.__choice ?? { id: 'claude' }, agents: [
+      { id: 'claude', name: 'Claude', default: true },
+      { id: 'codex', name: 'Codex', default: false },
+      { id: 'grok', name: 'Grok', default: false, tools: 'settings' }
+    ] }
+  }
+  window.__handlers['agent.models'] = async ({ agent }) => {
+    await new Promise((r) => setTimeout(r, 300))
+    return { models: agent === 'claude' ? [{ id: 'opus', label: 'Opus 5.6', efforts: [{ value: 'high', label: 'High' }] }] : undefined }
+  }
+  window.__handlers['agent.attach'] = async ({ start }) => {
+    if (start) window.__launches = (window.__launches ?? 0) + 1
+    return { workspace: { id: 'ws1', name: 'sample' } }
+  }`)
+  await ev("document.querySelector('.agent-picker-toggle')?.focus()")
+  await pressKey('Enter', 13)
+  await sleep(700)
+  assert.equal(await ev("document.activeElement.matches('.agent-picker input')"), true, logs.join("\n"))
+  assert.equal(await ev(`!!document.querySelector('[data-pick="model:claude:opus"]')`), true)
+  await pressKey('ArrowDown', 40)
+  await pressKey('ArrowDown', 40)
+  await pressKey('Enter', 13)
+  await sleep(150)
+  assert.equal(await ev("window.__choice?.model"), 'opus')
+  assert.equal(await ev("!!document.querySelector('.agent-picker-effort select')"), true)
+  await capture('open')
+  await pressKey('Escape', 27)
+  await sleep(100)
+  assert.equal(await ev("document.activeElement.matches('.agent-picker-toggle')"), true)
+  assert.equal(await ev("document.querySelector('.agent-chip').textContent.includes('Opus 5.6')"), true)
+  await capture('closed')
+  await pressKey('Enter', 13)
+  await sleep(120)
+  await cdp('Input.insertText', { text: 'Grok' })
+  assert.equal(await ev("document.querySelectorAll('.agent-picker-row').length"), 1)
+  await pressKey('Enter', 13)
+  await sleep(150)
+  assert.equal(await ev("window.__choice?.id"), 'grok')
+  assert.equal(await ev("window.__launches ?? 0"), 0)
+  console.log(`PASS agent-picker (${name})`)
+  process.exit(0)
+}
 if (process.argv[5] === 'explanation-toggle-copy') {
   const assert = (await import('node:assert/strict')).default
   const { writeFileSync } = await import('node:fs')
@@ -3614,10 +3674,19 @@ if (process.argv[5] === 'gh') {
   }
   if (scene === 'moved') await shot('head-moved')
   if (scene === 'agent') {
-    await press('header button', '에이전트 열기'); await sleep(600)
+    const assert = (await import('node:assert/strict')).default
+    await press('header button.agent-chip'); await sleep(600)
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
-    await press('button', '질문'); await type('이 스레드가 가리키는 TEN 분기는 최신 커밋에서 어디로 옮겨졌나요?')
+    const question = '이 스레드가 가리키는 TEN 분기는 최신 커밋에서 어디로 옮겨졌나요?'
+    await press('button', '질문'); await type(question)
     await shot('agent-ask')
+    await ev(`window.__workingAsk = window.__handlers['agent.ask']; window.__handlers['agent.ask'] = async () => {
+      throw new Error('\u2063i18n:agent.choiceUnavailable{"agent":"Grok"}')
+    }`)
+    await press('.gh-ask button.primary'); await sleep(500)
+    assert.equal(await ev("document.querySelector('.gh-ask textarea')?.value"), question)
+    assert.equal(await ev("document.querySelector('.agent-picker-error')?.textContent.includes('Grok')"), true)
+    await ev("window.__handlers['agent.ask'] = window.__workingAsk")
     await press('.gh-ask button.primary'); await sleep(800); await shot('agent-sent')
   }
   // 고치게 하기 while the agent that wrote the review waits for input: the wait says so and offers its terminal.
