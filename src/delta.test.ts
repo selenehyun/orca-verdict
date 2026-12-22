@@ -1,4 +1,4 @@
-// "마지막으로 본 이후" and fix verdicts (src/decisions.ts) and the header checks (src/checks.ts).
+// "마지막으로 본 이후" and fix verdicts (src/decisions.ts) and the header checks (src/format.ts).
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'

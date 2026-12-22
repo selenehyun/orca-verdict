@@ -46,7 +46,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/explain.ts` | Walkthrough stops (claim, code, each trace hop) and the check that a step's file, lines and snippet are real |
 | `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판정 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
-| `src/checks.ts` | The header's project checks (validation, gh rows, the one-word summary) |
+| `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
 | `editor/panel/` | The left panel's DOM, keys (J/K, Enter, Tab), resize handle and its CSS |
 | `src/protocol.ts` | The typed editor ↔ worker contract (`PluginRequests`, `PluginPanelEvents`) |
 | `src/worker.ts` | Worker: `review.bind` (binds a tab to the one local file that holds its review; with several, the person picks; every later request is served from that file, never the focus), `review.openFile`, `review.status`, `review.refreshDiff`, palette commands (open latest: the open review, else the focused workspace's newest review, a self-review `10_report.json` imported, or a Markdown-only self-review handed to an agent to `review_create`; every outcome shows on the status item), the director requests |
