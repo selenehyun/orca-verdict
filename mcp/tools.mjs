@@ -5606,24 +5606,69 @@ function addAgentUsage(a, b) {
   return out;
 }
 
-// src/checks.ts
-var CHECK_STATUSES = ["pass", "fail", "pending", "skipped"];
-var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-function checksOf(v) {
-  if (!Array.isArray(v)) return "expected an array of { name, status, url? }";
-  if (v.length > 100) return "at most 100 checks";
-  const out = [];
-  for (const [i, c] of v.entries()) {
-    if (!isObj(c) || typeof c.name !== "string" || !c.name.trim() || c.name.length > 200) return `[${i}].name: expected a non-empty string (at most 200 characters)`;
-    if (!CHECK_STATUSES.includes(c.status)) return `[${i}].status: expected "pass", "fail", "pending" or "skipped"`;
-    if (c.url !== void 0 && !(typeof c.url === "string" && /^https?:\/\/\S+$/.test(c.url) && c.url.length <= 2e3)) return `[${i}].url: expected an http(s) URL`;
-    out.push({ name: c.name.trim(), status: c.status, ...c.url ? { url: c.url } : {} });
-  }
-  return out;
-}
-
 // src/markdown.ts
 var commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
+
+// src/cursor/cue.ts
+var FORMS = ["pointer", "label", "ring", "spotlight", "highlight", "scroll-hint", "idle"];
+var PR_KINDS = ["summary", "risk", "test-gap"];
+var ARRIVES = ["pointer", "ring", "highlight"];
+var PRIORITY = { answer: 90, tutorial: 80, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 };
+var DIRECTOR_PRIORITY = { pointer: PRIORITY.move, label: PRIORITY.hint, ring: PRIORITY.move, spotlight: PRIORITY.move, highlight: PRIORITY.hint, "scroll-hint": PRIORITY.offscreen, idle: PRIORITY.idle };
+var PLAN_SCHEMA = {
+  type: "object",
+  properties: {
+    cues: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          form: { type: "string", enum: [...FORMS] },
+          target: { type: "string" },
+          text: { type: "string" },
+          durationMs: { type: "integer" },
+          until: { type: "string", enum: ["time", "click", "key", "input", "scroll"] },
+          arrive: { type: "string", enum: ["", ...ARRIVES] }
+        },
+        required: ["form", "target", "text", "durationMs", "until", "arrive"],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ["cues"],
+  additionalProperties: false
+};
+var ITEM = PLAN_SCHEMA.properties.cues.items;
+var PR_PLAN_SCHEMA = {
+  ...PLAN_SCHEMA,
+  properties: {
+    cues: {
+      type: "array",
+      items: {
+        ...ITEM,
+        properties: { ...ITEM.properties, kind: { type: "string", enum: ["", ...PR_KINDS] }, basis: { type: "string" }, reason: { type: "string" } },
+        required: [...ITEM.required, "kind", "basis", "reason"]
+      }
+    }
+  }
+};
+
+// src/pr-digest.ts
+var PR_SCHEMA = {
+  ...PR_PLAN_SCHEMA,
+  properties: {
+    ...PR_PLAN_SCHEMA.properties,
+    start: {
+      type: "array",
+      items: { type: "object", properties: { path: { type: "string" }, reason: { type: "string" } }, required: ["path", "reason"], additionalProperties: false }
+    },
+    summaries: {
+      type: "array",
+      items: { type: "object", properties: { hunk: { type: "string" }, text: { type: "string" } }, required: ["hunk", "text"], additionalProperties: false }
+    }
+  },
+  required: ["cues", "start", "summaries"]
+};
 
 // src/explain.ts
 var CHOICES = [{ choice: "why" }, { choice: "path" }, { choice: "fix" }];
@@ -5660,7 +5705,7 @@ function liftLiveSteps(f) {
 
 // src/skills.ts
 import { MCP_NAME as MCP_NAME5 } from "../src/build.mjs";
-var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var STATUSES = ["queued", "running", "done", "failed", "cancelled"];
 var NAME_MAX = 120;
 var DESC_MAX = 300;
@@ -5672,7 +5717,7 @@ function skillsOf(raw) {
   if (!Array.isArray(raw) || raw.length > 100) return "expected an array of at most 100 { name, description }";
   const out = [];
   for (const [i, s] of raw.entries()) {
-    const name = isObj2(s) && typeof s.name === "string" ? s.name.trim() : void 0;
+    const name = isObj(s) && typeof s.name === "string" ? s.name.trim() : void 0;
     if (!isName(name)) return `[${i}].name: a skill name (at most ${NAME_MAX} characters, no quotes or control characters)`;
     const description = typeof s.description === "string" ? s.description.trim().split("\n")[0].slice(0, DESC_MAX) : "";
     if (!out.some((x) => x.name === name)) out.push({ name, description });
@@ -5680,15 +5725,15 @@ function skillsOf(raw) {
   return out;
 }
 function parseSkillList(raw) {
-  if (!isObj2(raw) || !isSession(raw.session) || typeof raw.at !== "string") return "expected { session, at, list }";
+  if (!isObj(raw) || !isSession(raw.session) || typeof raw.at !== "string") return "expected { session, at, list }";
   const list = skillsOf(raw.list);
   return typeof list === "string" ? `list${list}` : { session: raw.session, at: raw.at, list };
 }
 function parseSkillRun(raw) {
-  if (!isObj2(raw) || !isSession(raw.session) || !Array.isArray(raw.items)) return "expected { session, items: [{ name, status }] }";
+  if (!isObj(raw) || !isSession(raw.session) || !Array.isArray(raw.items)) return "expected { session, items: [{ name, status }] }";
   const items = [];
   for (const [i, x] of raw.items.entries()) {
-    if (!isObj2(x) || !isName(x.name) || !STATUSES.includes(x.status)) return `items[${i}]: expected { name, status: ${STATUSES.join("|")} }`;
+    if (!isObj(x) || !isName(x.name) || !STATUSES.includes(x.status)) return `items[${i}]: expected { name, status: ${STATUSES.join("|")} }`;
     items.push({ name: x.name, status: x.status, ...x.typed === true ? { typed: true } : {}, ...typeof x.note === "string" && x.note.trim() ? { note: x.note.slice(0, 300) } : {} });
   }
   return { session: raw.session, ...typeof raw.id === "string" && /^[a-z0-9]{1,20}$/.test(raw.id) ? { id: raw.id } : {}, items };
@@ -5756,7 +5801,7 @@ var isTreePath = (v) => typeof v === "string" && isRepoPath(v.replace(/^\\+/, ""
 var isRepoSlug = (owner, repo) => typeof owner === "string" && /^[A-Za-z0-9_-]+$/.test(owner) && typeof repo === "string" && /^[A-Za-z0-9._-]+$/.test(repo) && repo !== "." && repo !== "..";
 var unconfirmedOf = (o) => o.unconfirmed === true ? { unconfirmed: true } : {};
 var MAX_ERRORS = 20;
-var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isLineNo = (v) => Number.isSafeInteger(v) && v > 0;
 var textTag = (text2) => {
   let h = 5381;
@@ -5803,7 +5848,7 @@ var REVIEW_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 function welcomeWorkspace(text2) {
   try {
     const value = JSON.parse(text2);
-    if (isObj3(value) && value.verdict === "get-started" && typeof value.workspacePath === "string") return value.workspacePath;
+    if (isObj2(value) && value.verdict === "get-started" && typeof value.workspacePath === "string") return value.workspacePath;
   } catch {
     return void 0;
   }
@@ -5811,7 +5856,7 @@ function welcomeWorkspace(text2) {
 function isPrForm(text2) {
   try {
     const o = JSON.parse(text2);
-    return isObj3(o) && o.verdict === "open-pull-request" && (Object.keys(o).length === 1 || Object.keys(o).length === 3 && typeof o.which === "string" && typeof o.workspacePath === "string");
+    return isObj2(o) && o.verdict === "open-pull-request" && (Object.keys(o).length === 1 || Object.keys(o).length === 3 && typeof o.which === "string" && typeof o.workspacePath === "string");
   } catch {
     return false;
   }
@@ -5845,13 +5890,13 @@ function parseReview(text2) {
     }
     raw.forEach((h, hi) => {
       const hat = `${at2}[${hi}]`;
-      if (!isObj3(h)) return err(`${hat}: expected an object`);
+      if (!isObj2(h)) return err(`${hat}: expected an object`);
       const header = str2(h, "header", hat, true) ?? "";
       if (!Array.isArray(h.lines)) return err(`${hat}.lines: expected an array`);
       const lines2 = [];
       h.lines.forEach((l, li) => {
         const lat = `${hat}.lines[${li}]`;
-        if (!isObj3(l)) return err(`${lat}: expected an object`);
+        if (!isObj2(l)) return err(`${lat}: expected an object`);
         if (!oneOf(LINE_TYPES, l.type)) return err(`${lat}.type: expected "add", "del" or "ctx"`);
         if (typeof l.text !== "string") return err(`${lat}.text: expected a string`);
         for (const key of ["oldNo", "newNo"])
@@ -5870,7 +5915,7 @@ function parseReview(text2) {
     });
     return hunks;
   };
-  if (!isObj3(data)) return { ok: false, errors: ["The document must be a JSON object."], text: text2 };
+  if (!isObj2(data)) return { ok: false, errors: ["The document must be a JSON object."], text: text2 };
   const version = data.version ?? 1;
   if (typeof version === "number" && version > FORMAT_VERSION)
     err(`$.version: this file was written by a newer Verdict (format ${version}); this one reads up to ${FORMAT_VERSION}. Update the plugin, then restart the agent session (or reconnect its ${MCP_NAME6} MCP server) to load the current tools.`);
@@ -5881,7 +5926,7 @@ function parseReview(text2) {
   if (!oneOf(STATUSES2, status)) err(`$.status: expected one of ${STATUSES2.join(", ")}`);
   let repo;
   if (data.repo !== void 0) {
-    if (!isObj3(data.repo)) err("$.repo: expected an object");
+    if (!isObj2(data.repo)) err("$.repo: expected an object");
     else {
       const base = str2(data.repo, "base", "$.repo");
       const head2 = str2(data.repo, "head", "$.repo");
@@ -5897,7 +5942,7 @@ function parseReview(text2) {
   else
     data.files.forEach((f, fi) => {
       const at2 = `files[${fi}]`;
-      if (!isObj3(f)) return err(`${at2}: expected an object`);
+      if (!isObj2(f)) return err(`${at2}: expected an object`);
       const path = str2(f, "path", at2);
       if (path && newLines.has(path)) err(`${at2}.path: "${path}" is listed twice`);
       let fstatus;
@@ -5907,7 +5952,7 @@ function parseReview(text2) {
       }
       let content;
       if (f.content !== void 0) {
-        if (!isObj3(f.content) || Object.entries(f.content).some(([k, v]) => !oneOf(REFS, k) || typeof v !== "string"))
+        if (!isObj2(f.content) || Object.entries(f.content).some(([k, v]) => !oneOf(REFS, k) || typeof v !== "string"))
           err(`${at2}.content: expected { base?: string, head?: string }`);
         else content = f.content;
       }
@@ -5942,7 +5987,7 @@ function parseReview(text2) {
   else
     data.findings.forEach((f, i) => {
       const at2 = `findings[${i}]`;
-      if (!isObj3(f)) return err(`${at2}: expected an object`);
+      if (!isObj2(f)) return err(`${at2}: expected an object`);
       const id = str2(f, "id", at2);
       if (id && ids.has(id)) err(`${at2}.id: "${id}" is used twice`);
       if (id) ids.add(id);
@@ -5972,7 +6017,7 @@ function parseReview(text2) {
       const thread = parseThread(f.thread, `${at2}.thread`, err);
       let fix;
       if (f.fix !== void 0) {
-        if (!isObj3(f.fix)) err(`${at2}.fix: expected an object`);
+        if (!isObj2(f.fix)) err(`${at2}.fix: expected an object`);
         else {
           const commit = str2(f.fix, "commit", `${at2}.fix`, true);
           const fbase = str2(f.fix, "base", `${at2}.fix`, true);
@@ -6022,7 +6067,7 @@ function parseReview(text2) {
   else
     (data.notes ?? []).forEach((n, i) => {
       const at2 = `notes[${i}]`;
-      if (!isObj3(n)) return err(`${at2}: expected an object`);
+      if (!isObj2(n)) return err(`${at2}: expected an object`);
       const id = str2(n, "id", at2);
       const file = str2(n, "file", at2);
       const ntext = str2(n, "text", at2);
@@ -6035,7 +6080,7 @@ function parseReview(text2) {
   const selectionExplanations = /* @__PURE__ */ new Map();
   if (data.selectionExplanations !== void 0 && !Array.isArray(data.selectionExplanations)) err("$.selectionExplanations: expected an array");
   else for (const entry of data.selectionExplanations ?? []) {
-    if (!isObj3(entry)) {
+    if (!isObj2(entry)) {
       err("$.selectionExplanations: expected an object");
       continue;
     }
@@ -6051,7 +6096,7 @@ function parseReview(text2) {
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
   if (data.createdBy !== void 0) {
-    if (!isObj3(data.createdBy)) err("$.createdBy: expected { agent?, sessionId? }");
+    if (!isObj2(data.createdBy)) err("$.createdBy: expected { agent?, sessionId? }");
     else createdBy = { ...opt(data.createdBy, "agent"), ...opt(data.createdBy, "sessionId") };
   }
   let scale;
@@ -6061,7 +6106,7 @@ function parseReview(text2) {
       scale = [];
       data.scale.forEach((l, i) => {
         const lat = `$.scale[${i}]`;
-        if (!isObj3(l)) return err(`${lat}: expected an object`);
+        if (!isObj2(l)) return err(`${lat}: expected an object`);
         if (typeof l.id !== "string" || !l.id.trim() || l.id.length > 40) return err(`${lat}.id: expected a short word`);
         if (scale.some((x) => x.id === l.id)) return err(`${lat}.id: "${l.id}" is declared twice`);
         if (typeof l.rank !== "number" || !Number.isFinite(l.rank)) return err(`${lat}.rank: expected a number (lower = more important)`);
@@ -6072,14 +6117,14 @@ function parseReview(text2) {
       });
     }
   }
-  const ledgerFrom = isObj3(data.ledgerFrom) && typeof data.ledgerFrom.name === "string" && data.ledgerFrom.name && !data.ledgerFrom.name.includes("/") && isObj3(data.ledgerFrom.marks) ? { name: data.ledgerFrom.name, marks: Object.fromEntries(Object.entries(data.ledgerFrom.marks).flatMap(([id, marks]) => Array.isArray(marks) ? [[id, marks.filter((mark) => typeof mark === "string")]] : [])) } : void 0;
+  const ledgerFrom = isObj2(data.ledgerFrom) && typeof data.ledgerFrom.name === "string" && data.ledgerFrom.name && !data.ledgerFrom.name.includes("/") && isObj2(data.ledgerFrom.marks) ? { name: data.ledgerFrom.name, marks: Object.fromEntries(Object.entries(data.ledgerFrom.marks).flatMap(([id, marks]) => Array.isArray(marks) ? [[id, marks.filter((mark) => typeof mark === "string")]] : [])) } : void 0;
   const rid = typeof data.id === "string" && REVIEW_ID_RE.test(data.id) ? data.id : void 0;
   if (data.id !== void 0 && !rid) err('$.id: letters, digits, "-" and "_" only (max 80)');
   const previous = typeof data.previous === "string" && data.previous.trim() && !/[\\/\0]/.test(data.previous) ? data.previous : void 0;
   if (data.previous !== void 0 && !previous) err("$.previous: a review id or file name");
   let agentUsage;
   if (data.agentUsage !== void 0) {
-    if (!isObj3(data.agentUsage)) err("$.agentUsage: expected { review?, fix? }");
+    if (!isObj2(data.agentUsage)) err("$.agentUsage: expected { review?, fix? }");
     else
       for (const k of ["review", "fix"]) {
         if (data.agentUsage[k] === void 0) continue;
@@ -6091,14 +6136,14 @@ function parseReview(text2) {
   let checks;
   if (data.checks !== void 0) {
     const c = data.checks;
-    const items = isObj3(c) && typeof c.at === "string" ? checksOf(c.items) : "expected { at, items }";
+    const items = isObj2(c) && typeof c.at === "string" ? checksOf(c.items) : "expected { at, items }";
     if (typeof items === "string") err(`$.checks: ${items}`);
     else checks = { at: c.at, items, ...typeof c.commit === "string" ? { commit: c.commit } : {}, ...c.earlier === true ? { earlier: true } : {} };
   }
   let github;
   if (data.github !== void 0) {
     const g = data.github;
-    const ok = isObj3(g) && typeof g.url === "string" && /^https:\/\/github\.com\//.test(g.url) && isRepoSlug(g.owner, g.repo) && Number.isInteger(g.number) && g.number > 0 && typeof g.headSha === "string" && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === "string" && /^[0-9a-f]{40}$/.test(g.baseSha);
+    const ok = isObj2(g) && typeof g.url === "string" && /^https:\/\/github\.com\//.test(g.url) && isRepoSlug(g.owner, g.repo) && Number.isInteger(g.number) && g.number > 0 && typeof g.headSha === "string" && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === "string" && /^[0-9a-f]{40}$/.test(g.baseSha);
     if (!ok) err("$.github: expected { url: https://github.com/\u2026, owner, repo, number, headSha, baseSha, mergeBase?, baseRef?, filesCapped? }");
     else github = { url: g.url, owner: g.owner, repo: g.repo, number: g.number, headSha: g.headSha, baseSha: g.baseSha, ...typeof g.mergeBase === "string" && /^[0-9a-f]{40}$/.test(g.mergeBase) ? { mergeBase: g.mergeBase } : {}, ...typeof g.baseRef === "string" ? { baseRef: g.baseRef } : {}, ...Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped } : {} };
   }
@@ -6109,12 +6154,12 @@ function parseReview(text2) {
   let handoff;
   if (data.handoff !== void 0) {
     const o = data.handoff;
-    if (!isObj3(o) || !["live", "resume", "launch"].includes(o.path) || ["at", "agent", "terminalId", "workspace", "key"].some((k) => typeof o[k] !== "string"))
+    if (!isObj2(o) || !["live", "resume", "launch"].includes(o.path) || ["at", "agent", "terminalId", "workspace", "key"].some((k) => typeof o[k] !== "string"))
       err("$.handoff: expected { at, path: live|resume|launch, agent, sessionId?, terminalId, workspace, key }");
     else handoff = { at: o.at, path: o.path, agent: o.agent, ...opt(o, "sessionId"), terminalId: o.terminalId, workspace: o.workspace, key: o.key, ...opt(o, "send"), ...o.queued === true ? { queued: true } : {} };
   }
   const d = data.delivering;
-  const delivering = isObj3(d) && typeof d.key === "string" && typeof d.gen === "string" ? { key: d.key, gen: d.gen, ...opt(d, "send") } : void 0;
+  const delivering = isObj2(d) && typeof d.key === "string" && typeof d.gen === "string" ? { key: d.key, gen: d.gen, ...opt(d, "send") } : void 0;
   const sends = Array.isArray(data.sends) ? data.sends.filter((x) => typeof x === "string").slice(-SENDS) : [];
   const head = {};
   for (const k of ["whatItDoes", "verdict", "notChecked"]) {
@@ -6158,7 +6203,7 @@ function parseV4(f, at2, err) {
   if (f.confidence !== void 0) oneOf(CONFIDENCES, f.confidence) ? out.confidence = f.confidence : err(`${at2}.confidence: expected one of ${CONFIDENCES.join(", ")}`);
   if (f.basis !== void 0) {
     const b = f.basis;
-    if (!isObj3(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== "string" || !b.quote.trim() || b.ref !== void 0 && typeof b.ref !== "string")
+    if (!isObj2(b) || !oneOf(BASIS_KINDS, b.kind) || typeof b.quote !== "string" || !b.quote.trim() || b.ref !== void 0 && typeof b.ref !== "string")
       err(`${at2}.basis: expected { kind: ${BASIS_KINDS.join("|")}, quote, ref? }`);
     else out.basis = { kind: b.kind, quote: b.quote, ...typeof b.ref === "string" && b.ref.trim() ? { ref: b.ref } : {}, .../^[a-f0-9]{7,40}$/i.test(typeof b.sha === "string" ? b.sha : "") ? { sha: b.sha } : {}, ...b.file === false || b.file === true && isRepoPath(b.ref) ? { file: b.file } : {} };
   }
@@ -6174,14 +6219,14 @@ function parseV4(f, at2, err) {
     if (!Array.isArray(f.edits)) err(`${at2}.edits: expected an array`);
     else
       out.edits = f.edits.flatMap((e, i) => {
-        if (!isObj3(e) || !isRepoPath(e.path) || !isLineNo(e.line) || typeof e.before !== "string" || typeof e.after !== "string")
+        if (!isObj2(e) || !isRepoPath(e.path) || !isLineNo(e.line) || typeof e.before !== "string" || typeof e.after !== "string")
           return err(`${at2}.edits[${i}]: expected { path, line, before, after }`), [];
         return [{ path: e.path, line: e.line, before: e.before, after: e.after, ...unconfirmedOf(e) }];
       });
   }
   if (f.revisit !== void 0) {
     const r = f.revisit;
-    if (!isObj3(r) || r.state !== "dismissed" && r.state !== "chosen" || typeof r.commit !== "string" || typeof r.at !== "string") err(`${at2}.revisit: expected { state: dismissed|chosen, commit, at, reason?, text?, choice? }`);
+    if (!isObj2(r) || r.state !== "dismissed" && r.state !== "chosen" || typeof r.commit !== "string" || typeof r.at !== "string") err(`${at2}.revisit: expected { state: dismissed|chosen, commit, at, reason?, text?, choice? }`);
     else
       out.revisit = {
         state: r.state,
@@ -6199,13 +6244,13 @@ function parseFixNotes(raw, hunks, at2, err) {
   if (!Array.isArray(raw) || raw.length !== hunks) return err(`${at2}: expected one entry per hunk (${hunks})`), void 0;
   return raw.map((n, i) => {
     if (n === null) return null;
-    if (!isObj3(n) || n.findingId !== void 0 && typeof n.findingId !== "string" || n.reason !== void 0 && typeof n.reason !== "string") return err(`${at2}[${i}]: expected { findingId?, reason? } or null`), null;
+    if (!isObj2(n) || n.findingId !== void 0 && typeof n.findingId !== "string" || n.reason !== void 0 && typeof n.reason !== "string") return err(`${at2}[${i}]: expected { findingId?, reason? } or null`), null;
     const note = { ...typeof n.findingId === "string" && n.findingId ? { findingId: n.findingId } : {}, ...typeof n.reason === "string" && n.reason.trim() ? { reason: n.reason } : {} };
     return note.findingId || note.reason ? note : null;
   });
 }
 function parseDecision(raw, at2, err) {
-  if (!isObj3(raw)) return err(`${at2}: expected an object`), void 0;
+  if (!isObj2(raw)) return err(`${at2}: expected an object`), void 0;
   if (raw.state !== "accepted" && raw.state !== "dismissed") return err(`${at2}.state: expected "accepted" or "dismissed"`), void 0;
   if (typeof raw.at !== "string") return err(`${at2}.at: expected a string`), void 0;
   if (raw.reason !== void 0 && !oneOf(DISMISS_REASONS, raw.reason))
@@ -6227,7 +6272,7 @@ function parseThread(raw, at2, err) {
   const out = [];
   raw.forEach((e, i) => {
     const eat = `${at2}[${i}]`;
-    if (!isObj3(e)) return err(`${eat}: expected an object`);
+    if (!isObj2(e)) return err(`${eat}: expected an object`);
     if (e.from !== "human" && e.from !== "agent") return err(`${eat}.from: expected "human" or "agent"`);
     if (typeof e.text !== "string" || !e.text.trim()) return err(`${eat}.text: expected a non-empty string`);
     if (typeof e.at !== "string") return err(`${eat}.at: expected a string`);
@@ -6241,7 +6286,7 @@ function parseThread(raw, at2, err) {
 }
 function parseExplain(raw, at2, err, fix = () => {
 }, shown = () => false) {
-  if (!isObj3(raw)) return err(`${at2}: expected { steps, requests }`), void 0;
+  if (!isObj2(raw)) return err(`${at2}: expected { steps, requests }`), void 0;
   const list = (key) => raw[key] === void 0 ? [] : Array.isArray(raw[key]) ? raw[key] : (err(`${at2}.${key}: expected an array`), []);
   const place = (o, pat) => {
     const bad = (m) => (err(`${pat}${m}`), void 0);
@@ -6266,7 +6311,7 @@ function parseExplain(raw, at2, err, fix = () => {
     const steps2 = [];
     raw2.forEach((s, i) => {
       const sat = `${sat0}[${i}]`;
-      if (!isObj3(s)) return err(`${sat}: expected an object`);
+      if (!isObj2(s)) return err(`${sat}: expected an object`);
       const id = idOf(s, `${prefix}${i + 1}`, sat);
       const live = s.live === true ? { live: true } : {};
       if (s.kind === "claim") {
@@ -6281,7 +6326,7 @@ function parseExplain(raw, at2, err, fix = () => {
         const hops = [];
         s.hops.forEach((h, hi) => {
           const hat = `${sat}.hops[${hi}]`;
-          if (!isObj3(h)) return err(`${hat}: expected an object`);
+          if (!isObj2(h)) return err(`${hat}: expected an object`);
           if (h.symbol !== void 0 && typeof h.symbol !== "string") return err(`${hat}.symbol: expected a string`);
           const p = place(h, hat);
           if (p) hops.push({ ...p, ...typeof h.id === "string" && h.id ? { id: h.id } : {}, ...typeof h.symbol === "string" && h.symbol ? { symbol: h.symbol } : {} });
@@ -6295,14 +6340,14 @@ function parseExplain(raw, at2, err, fix = () => {
   const answers = [];
   list("answers").forEach((a, i) => {
     const aat = `${at2}.answers[${i}]`;
-    if (!isObj3(a)) return err(`${aat}: expected an object`);
+    if (!isObj2(a)) return err(`${aat}: expected an object`);
     const id = plainId(a, `answer-${i + 1}`);
     if (!oneOf(ANSWER_CHOICES, a.choice)) return err(`${aat}.choice: expected one of ${ANSWER_CHOICES.join(", ")}`);
     if (typeof a.at !== "string") return err(`${aat}.at: expected a string`);
     for (const k2 of ["requestId", "question", "answer", "stepId"]) if (a[k2] !== void 0 && typeof a[k2] !== "string") return err(`${aat}.${k2}: expected a string`);
     if (a.mode !== void 0 && a.mode !== "investigate") return err(`${aat}.mode: expected "investigate"`);
     if (a.verdict !== void 0 && !oneOf(VERDICTS, a.verdict)) return err(`${aat}.verdict: expected one of ${VERDICTS.join(", ")}`);
-    const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e) => isObj3(e) && typeof e.text === "string" && !!e.text.trim()).map((e) => ({ text: e.text, ...typeof e.url === "string" && /^https?:\/\//.test(e.url) ? { url: e.url } : {} })) : [];
+    const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e) => isObj2(e) && typeof e.text === "string" && !!e.text.trim()).map((e) => ({ text: e.text, ...typeof e.url === "string" && /^https?:\/\//.test(e.url) ? { url: e.url } : {} })) : [];
     const asteps = a.steps === void 0 ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), []);
     const opt = (k2) => typeof a[k2] === "string" && a[k2].trim() ? { [k2]: a[k2] } : {};
     const next = {
@@ -6327,7 +6372,7 @@ function parseExplain(raw, at2, err, fix = () => {
   const requests = [];
   list("requests").forEach((q, i) => {
     const qat = `${at2}.requests[${i}]`;
-    if (!isObj3(q)) return err(`${qat}: expected an object`);
+    if (!isObj2(q)) return err(`${qat}: expected an object`);
     const id = plainId(q, `request-${i + 1}`);
     if (!oneOf(REQUEST_KINDS, q.kind)) return err(`${qat}.kind: expected "more", "trace" or "question"`);
     if (typeof q.at !== "string") return err(`${qat}.at: expected a string`);
@@ -6342,7 +6387,7 @@ function parseExplain(raw, at2, err, fix = () => {
     const agentId = answerAgentId(q.agentId);
     const recipientId = answerAgentId(q.recipientId);
     const next = { id, ...agentId ? { agentId } : {}, ...recipientId ? { recipientId } : {}, ...Array.isArray(q.stepIds) ? { stepIds: q.stepIds } : {}, ...typeof q.retryOf === "string" ? { retryOf: q.retryOf } : {}, ...typeof q.walkStop === "string" ? { walkStop: q.walkStop } : {}, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
-    if (isObj3(q.origin)) {
+    if (isObj2(q.origin)) {
       const { path, line, endLine, ref } = q.origin;
       if (isRepoPath(path) && isLineNo(line) && (ref === "base" || ref === "head") && (endLine === void 0 || isLineNo(endLine) && endLine >= line)) {
         next.origin = { path, line, ref, ...typeof endLine === "number" ? { endLine } : {} };
@@ -6401,6 +6446,19 @@ function scaleOf(r) {
   return levels.sort((a, b) => a.rank - b.rank);
 }
 var mustLevels = (r) => scaleOf(r).filter((l) => l.tone === "critical");
+var CHECK_STATUSES = ["pass", "fail", "pending", "skipped"];
+function checksOf(v) {
+  if (!Array.isArray(v)) return "expected an array of { name, status, url? }";
+  if (v.length > 100) return "at most 100 checks";
+  const out = [];
+  for (const [i, c] of v.entries()) {
+    if (!isObj2(c) || typeof c.name !== "string" || !c.name.trim() || c.name.length > 200) return `[${i}].name: expected a non-empty string (at most 200 characters)`;
+    if (!CHECK_STATUSES.includes(c.status)) return `[${i}].status: expected "pass", "fail", "pending" or "skipped"`;
+    if (c.url !== void 0 && !(typeof c.url === "string" && /^https?:\/\/\S+$/.test(c.url) && c.url.length <= 2e3)) return `[${i}].url: expected an http(s) URL`;
+    out.push({ name: c.name.trim(), status: c.status, ...c.url ? { url: c.url } : {} });
+  }
+  return out;
+}
 
 // src/gh-model.ts
 import { REVIEW_EXT as REVIEW_EXT8 } from "../src/build.mjs";
@@ -6859,50 +6917,6 @@ async function gitSnapshot(cwd) {
 var lineOf = (out) => out.replace(/\r?\n$/, "");
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
 
-// src/cursor/cue.ts
-var FORMS = ["pointer", "label", "ring", "spotlight", "highlight", "scroll-hint", "idle"];
-var PR_KINDS = ["summary", "risk", "test-gap"];
-var ARRIVES = ["pointer", "ring", "highlight"];
-var PRIORITY = { answer: 90, tutorial: 80, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 };
-var DIRECTOR_PRIORITY = { pointer: PRIORITY.move, label: PRIORITY.hint, ring: PRIORITY.move, spotlight: PRIORITY.move, highlight: PRIORITY.hint, "scroll-hint": PRIORITY.offscreen, idle: PRIORITY.idle };
-var PLAN_SCHEMA = {
-  type: "object",
-  properties: {
-    cues: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          form: { type: "string", enum: [...FORMS] },
-          target: { type: "string" },
-          text: { type: "string" },
-          durationMs: { type: "integer" },
-          until: { type: "string", enum: ["time", "click", "key", "input", "scroll"] },
-          arrive: { type: "string", enum: ["", ...ARRIVES] }
-        },
-        required: ["form", "target", "text", "durationMs", "until", "arrive"],
-        additionalProperties: false
-      }
-    }
-  },
-  required: ["cues"],
-  additionalProperties: false
-};
-var ITEM = PLAN_SCHEMA.properties.cues.items;
-var PR_PLAN_SCHEMA = {
-  ...PLAN_SCHEMA,
-  properties: {
-    cues: {
-      type: "array",
-      items: {
-        ...ITEM,
-        properties: { ...ITEM.properties, kind: { type: "string", enum: ["", ...PR_KINDS] }, basis: { type: "string" }, reason: { type: "string" } },
-        required: [...ITEM.required, "kind", "basis", "reason"]
-      }
-    }
-  }
-};
-
 // src/cursor/rules.ts
 var P = PRIORITY.tutorial;
 
@@ -7356,9 +7370,9 @@ function sameSymptom(e, f) {
 }
 
 // src/import.ts
-var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObj3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (v) => typeof v === "string" && v.trim() ? v : void 0;
-var hasBasis = (v) => isObj4(v) && !!(str(v.quote) || str(v.ref));
+var hasBasis = (v) => isObj3(v) && !!(str(v.quote) || str(v.ref));
 var cut = (s, n) => s.length > n ? s.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "") + "\u2026" : s;
 var clip = (s, n = SUMMARY_MAX) => cut(s.replace(/\s+/g, " ").trim(), n);
 var SELF_REVIEW_SCALE = [
@@ -7374,9 +7388,9 @@ var CODE_REVIEW_SCALE = [
 ];
 var SELF_REVIEW_SCHEMA = "self-review-report/1";
 function detectImport(data) {
-  if (isObj4(data) && data.schema === SELF_REVIEW_SCHEMA) return "self-review";
-  const list = Array.isArray(data) ? data : isObj4(data) ? data.findings : void 0;
-  if (Array.isArray(list) && list.every((f) => isObj4(f) && typeof f.file === "string" && typeof f.summary === "string")) return "code-review";
+  if (isObj3(data) && data.schema === SELF_REVIEW_SCHEMA) return "self-review";
+  const list = Array.isArray(data) ? data : isObj3(data) ? data.findings : void 0;
+  if (Array.isArray(list) && list.every((f) => isObj3(f) && typeof f.file === "string" && typeof f.summary === "string")) return "code-review";
   return void 0;
 }
 function importReview(data) {
@@ -7390,9 +7404,9 @@ function fromSelfReview(r) {
   const skipped = [];
   const findings = [];
   for (const it of Array.isArray(r.items) ? r.items : []) {
-    if (!isObj4(it)) continue;
+    if (!isObj3(it)) continue;
     const n = it.n;
-    const locations = (Array.isArray(it.locations) ? it.locations.filter(isObj4) : []).filter((l) => typeof l.path === "string" && Number.isInteger(l.line));
+    const locations = (Array.isArray(it.locations) ? it.locations.filter(isObj3) : []).filter((l) => typeof l.path === "string" && Number.isInteger(l.line));
     const loc = locations[0];
     const title = str(it.title);
     if (!loc || !title) {
@@ -7403,8 +7417,8 @@ function fromSelfReview(r) {
     const sev = typeof it.severity === "string" ? it.severity : "none";
     const options = (Array.isArray(it.options) ? it.options : []).filter(str);
     const kind = (section === "decide" && options.length < 2 ? void 0 : SECTION_KIND[section]) ?? (sev === "red" || sev === "yellow" ? "defect" : "improvement");
-    const fix = isObj4(it.fix) ? it.fix : {};
-    const ag = isObj4(it.agreement) ? it.agreement : {};
+    const fix = isObj3(it.fix) ? it.fix : {};
+    const ag = isObj3(it.agreement) ? it.agreement : {};
     const agreedBy = [ag.codex === true ? "codex" : "", ag.claudeCode === true ? "claude-code" : ""].filter(Boolean);
     findings.push({
       // The report's numbers never repeat on a target, so they are stable ids across re-reviews.
@@ -7429,7 +7443,7 @@ function fromSelfReview(r) {
       ...agreedBy.length ? { agreedBy } : {}
     });
   }
-  const ild = isObj4(r.ildukm) ? r.ildukm : void 0;
+  const ild = isObj3(r.ildukm) ? r.ildukm : void 0;
   return {
     input: {
       // Cut to review_create's limits (title 200, summary 2000, verdict 300): one long text must not lose the report.
@@ -7444,7 +7458,7 @@ function fromSelfReview(r) {
   };
 }
 function fromCodeReview(data) {
-  const list = (Array.isArray(data) ? data : data.findings).filter(isObj4);
+  const list = (Array.isArray(data) ? data : data.findings).filter(isObj3);
   const skipped = [];
   const findings = [];
   list.forEach((f, i) => {
@@ -7479,7 +7493,7 @@ var ToolError = class extends Error {
 var fail = (message) => {
   throw new ToolError(message);
 };
-var isObj5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObj4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var MAX_TEXT = 1e4;
 function text(args, key, { optional = false, max = MAX_TEXT } = {}) {
   const v = args[key];
@@ -7646,7 +7660,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
   if (!Array.isArray(args.findings) || args.findings.length > 500) fail("findings: expected an array of at most 500");
   let repo = into?.repo && { ...into.repo, headSha: readHead(into.repo) };
   if (!into && args.repo !== void 0) {
-    if (!isObj5(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
+    if (!isObj4(args.repo) || !isSafeRef(args.repo.base) || !isSafeRef(args.repo.head)) fail("repo: expected { base, head } git refs");
     repo = { base: args.repo.base, head: args.repo.head };
   }
   const { root, dir } = into ? { root: target.root, dir: dirname4(target.file) } : await reviewsDir(args, ctx, true);
@@ -7678,9 +7692,9 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const given = /* @__PURE__ */ new Map();
   const toTop = async (path) => given.get(path) ?? named2(path);
   if (!fromGit && !into && Array.isArray(files)) {
-    const quoted2 = args.findings.filter(isObj5).filter((f) => Number.isInteger(f.line) && typeof f.quote === "string");
-    for (const f of files) if (isObj5(f) && typeof f.path === "string") given.set(f.path, await fromTop(f.path, quoted2.filter((q) => q.file === f.path)));
-    files = await Promise.all(files.map(async (f) => isObj5(f) && typeof f.path === "string" ? { ...f, path: await toTop(f.path), ...typeof f.previousPath === "string" ? { previousPath: await toTop(f.previousPath) } : {} } : f));
+    const quoted2 = args.findings.filter(isObj4).filter((f) => Number.isInteger(f.line) && typeof f.quote === "string");
+    for (const f of files) if (isObj4(f) && typeof f.path === "string") given.set(f.path, await fromTop(f.path, quoted2.filter((q) => q.file === f.path)));
+    files = await Promise.all(files.map(async (f) => isObj4(f) && typeof f.path === "string" ? { ...f, path: await toTop(f.path), ...typeof f.previousPath === "string" ? { previousPath: await toTop(f.previousPath) } : {} } : f));
   }
   const shaped = parseReview(JSON.stringify({ version: 4, title, files, findings: [], ...repo ? { repo } : {} }));
   if (!shaped.ok) return fail(`invalid review:
@@ -7730,7 +7744,7 @@ ${shaped.errors.join("\n")}`);
   const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join4(top, path), "utf8").catch(() => void 0)).get(path);
   const items = [];
   for (const [i, raw] of args.findings.entries()) {
-    if (!isObj5(raw)) {
+    if (!isObj4(raw)) {
       items.push({ raw, f: {}, at: "" });
       continue;
     }
@@ -7747,7 +7761,7 @@ ${shaped.errors.join("\n")}`);
       if (typeof f.quote !== "string" || !f.quote.trim()) bad("quote: required, the flagged line copied verbatim from the file");
     }
     if (!opts.strict && Array.isArray(f.locations)) {
-      const places = await Promise.all(f.locations.filter(isObj5).map(async (l) => ({ ...l, path: typeof l.path === "string" ? await pathOf(l.path) : void 0 })));
+      const places = await Promise.all(f.locations.filter(isObj4).map(async (l) => ({ ...l, path: typeof l.path === "string" ? await pathOf(l.path) : void 0 })));
       delete f.locations;
       const fits2 = (l, endLine) => isPlace(shown, l.path, l.line, f.kind === "pre-existing", endLine);
       const whole = places.find((l) => fits2(l, l.endLine));
@@ -7760,7 +7774,7 @@ ${shaped.errors.join("\n")}`);
     }
     const asGiven = f.file;
     if (typeof f.file === "string") f.file = await pathOf(f.file, Number.isInteger(f.line) && typeof f.quote === "string" ? [{ line: f.line, quote: f.quote }] : []);
-    if (isObj5(f.explain) && Array.isArray(f.explain.steps)) f.explain = { ...f.explain, steps: await stepsFromTop(f.explain.steps, async (p) => p === asGiven ? f.file : toTop(p)) };
+    if (isObj4(f.explain) && Array.isArray(f.explain.steps)) f.explain = { ...f.explain, steps: await stepsFromTop(f.explain.steps, async (p) => p === asGiven ? f.file : toTop(p)) };
     const file2 = typeof f.file === "string" ? f.file : void 0;
     const line = Number.isInteger(f.line) ? f.line : void 0;
     if (file2 && line && typeof f.quote === "string" && f.quote.trim()) {
@@ -7776,7 +7790,7 @@ ${shaped.errors.join("\n")}`);
       }
     }
     if (opts.strict || f.basis !== void 0) {
-      const basis = isObj5(f.basis) ? f.basis : {};
+      const basis = isObj4(f.basis) ? f.basis : {};
       const rawRef = typeof basis.ref === "string" ? basis.ref : "";
       const ref = rawRef.trim();
       const quote = typeof basis.quote === "string" ? basis.quote.trim() : "";
@@ -7813,8 +7827,8 @@ ${shaped.errors.join("\n")}`);
     if (Array.isArray(f.edits)) {
       const kept2 = [];
       for (const [j, raw2] of f.edits.entries()) {
-        const e = isObj5(raw2) && typeof raw2.path === "string" ? { ...raw2, path: await pathOf(raw2.path, Number.isInteger(raw2.line) && typeof raw2.before === "string" ? [{ line: raw2.line, quote: raw2.before }] : []) } : raw2;
-        if (!isObj5(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
+        const e = isObj4(raw2) && typeof raw2.path === "string" ? { ...raw2, path: await pathOf(raw2.path, Number.isInteger(raw2.line) && typeof raw2.before === "string" ? [{ line: raw2.line, quote: raw2.before }] : []) } : raw2;
+        if (!isObj4(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
           warnings.push(`${at3}.edits[${j}]: expected { path, line, before, after }; dropped`);
           continue;
         }
@@ -7886,11 +7900,11 @@ ${errors.join("\n")}`);
       f.id = id2;
     }
     if (!linked.has(k) && typeof f.id === "string") taken.add(f.id);
-    findings.push({ ...pick(f, FINDING_KEYS), ...skill ? { skill } : {}, thread: [], ...isObj5(f.revisit) ? { revisit: f.revisit } : {}, ...isObj5(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {} });
+    findings.push({ ...pick(f, FINDING_KEYS), ...skill ? { skill } : {}, thread: [], ...isObj4(f.revisit) ? { revisit: f.revisit } : {}, ...isObj4(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {} });
   });
   if (into) return appendFindings(target, findings, { warnings, dropped }, into);
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
-  const createdBy = isObj5(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
+  const createdBy = isObj4(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
   const doc = { version: 4, id, ...previous?.id ?? args.previous ? { previous: previous?.id ?? args.previous } : {}, ...branch !== void 0 ? { branch } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...kept ? { repo: kept } : {}, files, findings, notes: [] };
@@ -8162,7 +8176,7 @@ async function reviewAttachFix(args, ctx) {
   const { file, root, review: r, update } = await locate(args, ctx);
   if (args.commit !== void 0 && !isSafeRef(args.commit)) fail("commit: expected a git ref");
   const resolved = args.commit === void 0 ? void 0 : (await run(root, ["rev-parse", "--verify", "--quiet", `${args.commit}^{commit}`]).catch(() => "")).trim();
-  const complete = Array.isArray(args.fixes) && args.fixes.every((fx) => isObj5(fx) && (fx.hunks !== void 0 || fx.noChange !== void 0));
+  const complete = Array.isArray(args.fixes) && args.fixes.every((fx) => isObj4(fx) && (fx.hunks !== void 0 || fx.noChange !== void 0));
   const sha = String(args.commit).toLowerCase();
   const commit = resolved || (args.commit !== void 0 && complete && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha) ? sha : args.commit === void 0 ? void 0 : fail(`commit: ${String(args.commit)} names no commit in ${root}`));
   const status = args.status ?? "fixing";
@@ -8178,7 +8192,7 @@ async function reviewAttachFix(args, ctx) {
   const unexplained = [];
   const unlinked = [];
   for (const fx of args.fixes) {
-    if (!isObj5(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes } or { findingId, noChange }");
+    if (!isObj4(fx) || typeof fx.findingId !== "string") fail("fixes[]: expected { findingId, hunks?, changes } or { findingId, noChange }");
     const f = r.findings.find((x) => x.id === fx.findingId) ?? fail(`fixes[]: no finding ${fx.findingId}`);
     if (byId.has(f.id)) fail(`fixes[]: ${f.id} is given twice; give one entry per finding, with the file that fixes it, and name the other files in its changes[].reason`);
     let hunks = fx.hunks;
@@ -8190,7 +8204,7 @@ async function reviewAttachFix(args, ctx) {
       byId.set(f.id, { ...commit !== void 0 ? { commit } : now ? { base: now } : {}, hunks: [], noChange: why.trim() });
       continue;
     }
-    if (hunks !== void 0 && !(Array.isArray(hunks) && hunks.every((h) => isObj5(h) && typeof h.header === "string" && Array.isArray(h.lines) && h.lines.every(isObj5))))
+    if (hunks !== void 0 && !(Array.isArray(hunks) && hunks.every((h) => isObj4(h) && typeof h.header === "string" && Array.isArray(h.lines) && h.lines.every(isObj4))))
       fail("fixes[].hunks: expected [{ header, lines: [{ type, oldNo?, newNo?, text }] }]");
     const path = await toTop(f.file);
     const where = fx.path;
@@ -8286,7 +8300,7 @@ function hunkRange(h) {
   return [start, start + Math.max(len, 1) - 1];
 }
 function explainHunks(f, hunks, raw, r, unexplained, unlinked) {
-  const changes = Array.isArray(raw) ? raw.filter(isObj5) : [];
+  const changes = Array.isArray(raw) ? raw.filter(isObj4) : [];
   return hunks.map((h) => {
     const [a, b] = hunkRange(h);
     const where = `${f.file} ${h.header || `lines ${a}-${b}`} (new lines ${a}-${b})`;
@@ -8318,8 +8332,8 @@ async function reviewGetExplainRequests(args, ctx) {
 }
 var reviewPaths = (root, r) => topPaths(root, r.repo ? [readHead(r.repo) ?? r.repo.head, r.repo.mergeBase ?? r.repo.base].filter(isSafeRef) : ["HEAD"]);
 var stepsFromTop = (steps, toTop) => {
-  const place = async (o) => isObj5(o) && typeof o.path === "string" ? { ...o, path: await toTop(o.path) } : o;
-  return Promise.all(steps.map(async (s) => isObj5(s) && Array.isArray(s.hops) ? { ...s, hops: await Promise.all(s.hops.map(place)) } : place(s)));
+  const place = async (o) => isObj4(o) && typeof o.path === "string" ? { ...o, path: await toTop(o.path) } : o;
+  return Promise.all(steps.map(async (s) => isObj4(s) && Array.isArray(s.hops) ? { ...s, hops: await Promise.all(s.hops.map(place)) } : place(s)));
 };
 async function reviewAddExplainSteps(args, ctx) {
   const { file, root, review: r, update } = await locate(args, ctx);
@@ -8335,7 +8349,7 @@ async function reviewAddExplainSteps(args, ctx) {
   if (wrong) fail(wrong);
   const toTop = await reviewPaths(root, r);
   const input = await stepsFromTop(args.steps, toTop);
-  if (input.some((s) => !isObj5(s))) fail("steps: expected step objects");
+  if (input.some((s) => !isObj4(s))) fail("steps: expected step objects");
   const at2 = (/* @__PURE__ */ new Date()).toISOString();
   let total = 0;
   await update((now) => (now.findings.some((x) => x.id === f.id) ? unasked(now.findings.find((x) => x.id === f.id).explain?.requests ?? []) : `findingId: no finding ${f.id} any more`) ?? {
@@ -8701,7 +8715,7 @@ var HANDLERS = {
 };
 async function callTool(name, args, ctx) {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`);
-  if (args !== void 0 && !isObj5(args)) fail("arguments: expected an object");
+  if (args !== void 0 && !isObj4(args)) fail("arguments: expected an object");
   const input = args ?? {};
   if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string" || typeof input.skill !== "string") return handler(input, ctx);
   const skill = input.skill;

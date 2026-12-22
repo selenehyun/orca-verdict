@@ -4,8 +4,7 @@ import { assert, test } from 'orca/testing'
 import { PLAN_SCHEMA } from './cursor/cue'
 import { startKey } from './cursor/pr-signals'
 import { cliArgs, systemPrompt, type ReviewBrief } from './director'
-import { prDigest } from './pr-digest'
-import { fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prBriefOf, systemPromptPr, validateWarm, type PrBrief } from './pr-prompt'
+import { prDigest, fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prBriefOf, systemPromptPr, validateWarm, type PrBrief } from './pr-digest'
 
 const pr = {
   url: 'https://github.com/o/r/pull/7',

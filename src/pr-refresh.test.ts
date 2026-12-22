@@ -1,7 +1,6 @@
 // 새로고침's carry-over (src/gh-model.ts): the new diff and head in, the person's work kept.
 import { assert, test } from 'orca/testing'
-import { agentItems } from './checks'
-import { type DiffLine, type Finding, parseReview, type Review, type ReviewFile, serializeReview } from './format'
+import { agentItems, type DiffLine, type Finding, parseReview, type Review, type ReviewFile, serializeReview } from './format'
 import { carryAnchor, carryReview, changedFiles, fitted, partsOf } from './gh-model'
 import { codeOf } from './i18n'
 import { mergeReview } from './merge'

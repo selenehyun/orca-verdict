@@ -2,10 +2,9 @@
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { checkSummary, checksOf, ghChecks } from './checks'
+import { checkSummary, checksOf, ghChecks, parseReview, serializeReview, type Review, type ReviewFile } from './format'
 import { reduce } from './decisions'
 import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './decisions'
-import { parseReview, serializeReview, type Review, type ReviewFile } from './format'
 import { resend, roundDone, submissionKey, unfixed } from './decisions'
 
 const load = (): Review => {

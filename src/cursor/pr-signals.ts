@@ -3,7 +3,7 @@
 import type { GithubSource, Hunk, Review } from '../format'
 import type { AnchorRef, Side } from './cue'
 import type { CursorEvent, Level } from './screen'
-import type { StartRow } from '../pr-prompt'
+import type { StartRow } from '../pr-digest'
 import { ledgerKey } from '../cost'
 import { textId } from '../pr-digest'
 
