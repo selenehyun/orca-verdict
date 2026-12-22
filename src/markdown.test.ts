@@ -118,3 +118,69 @@ test('table cells preserve backslashes except when escaping a pipe', () => {
   assert.ok(table.kind === 'table')
   assert.deepEqual(table.rows, [[[{ t: 'code', text: 'C:\\\\temp\\file|name' }]]])
 })
+
+test('table boundaries preserve surrounding source inside and outside quotes at either budget', () => {
+  const header = '| Header |'
+  const separator = '| --- |'
+  const row = '| [label](https://example.com/) and `sample` |'
+  const wideRow = `|${'x|'.repeat(1000)}`
+  const fullBudget = [wideRow, `|${'---|'.repeat(1000)}`, ...Array(9).fill(wideRow)].join('\n') + '\n\n'
+  const boundaries = [
+    { line: '', visible: '', suffix: '' },
+    { line: '    code | tail', visible: '    code | tail', suffix: '' },
+    { line: ' > quote | tail', visible: 'quote | tail', suffix: '' },
+    { line: '```txt', visible: 'fenced content', suffix: '\nfenced content\n```' },
+    { line: '# heading | tail', visible: 'heading | tail', suffix: '' },
+    { line: '- item | tail', visible: 'item | tail', suffix: '' },
+    { line: '---', visible: '---', suffix: '' },
+    ...['<script>', '<!--', '<?', '<!DOCTYPE', '<![CDATA[', '<div>', '<UL>', '</ol>', '<li>', '<h1>', '<h6>', '<summary>', '<dl>']
+      .map(tag => ({ line: `${tag} html | tail`, visible: `${tag} html | tail`, suffix: '' }))
+  ]
+  function inspect(blocks: ReturnType<typeof parseMarkdown>): { tables: number; text: string } {
+    let tables = 0
+    let text = ''
+    for (const block of blocks) {
+      if ('blocks' in block) {
+        const inner = inspect(block.blocks)
+        tables += inner.tables
+        text += inner.text
+      } else if (block.kind === 'table') {
+        tables++
+        text += [block.header, ...block.rows].flat(2).map(part => part.text).join(' ')
+      } else if (block.kind === 'code') text += block.text
+      else text += ('items' in block ? block.items.flat() : block.inline).map(part => part.text).join('')
+      text += '\n'
+    }
+    return { tables, text }
+  }
+  const failures: string[] = []
+  for (const prefix of ['', '> ', ' > ', '  > ', '   > ', '    > ']) {
+    for (const exhausted of [false, true]) {
+      const counts = (text: string) => {
+        const source = text.split('\n').map(line => prefix + line).join('\n')
+        return inspect(parseMarkdown((exhausted ? fullBudget : '') + source))
+      }
+      const existing = Number(exhausted)
+      const tableCount = existing + Number(!exhausted && prefix !== '    > ')
+      for (const { line, visible, suffix } of boundaries) {
+        for (const [position, input, expectedTables] of [
+          ['header', `${line}\n--- | ---${suffix}`, existing],
+          ['separator', `| Header | Other |\n${line}${suffix}`, existing],
+          ['body', `${header}\n${separator}\n${row}\n${line}${suffix}`, tableCount]
+        ] as const) {
+          const result = counts(input)
+          const marker = position === 'header' ? '--- | ---' : 'Header'
+          if (result.tables !== expectedTables || !result.text.includes(marker) ||
+              !result.text.includes(prefix === '    > ' && suffix ? 'fenced content' : visible)) {
+            failures.push(`${JSON.stringify(prefix)} / ${exhausted} / ${position} / ${line}`)
+          }
+        }
+      }
+      if (exhausted && counts(`${header}\n${separator}\n${row}`).text.split(row).length !== 2) {
+        // Four spaces are the existing indented text path, which still applies inline Markdown.
+        if (prefix !== '    > ') failures.push(`${JSON.stringify(prefix)} / literal overflow`)
+      }
+    }
+  }
+  assert.deepEqual(failures, [])
+})

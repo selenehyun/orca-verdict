@@ -73,21 +73,25 @@ const fenceLine = /^\s*(```+|~~~+)\s*([\w+-]*)/
 const headingLine = /^#{1,6}\s+(.*)$/
 const listLine = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/
 const indentedCode = /^(?: {4}| {0,3}\t)/
+const quotePrefix = /^ {0,3}>[ \t]?/
 const thematicBreak = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
-const htmlBlock = /^(?:<!--|<\?|<![A-Z]|<\/?(?:script|pre|style|textarea|details|div|table|section|blockquote|p)(?=[\s/>]|$))/i
+// GFM HTML block starts, types 1–6. HTML itself stays in the text renderer.
+const htmlBlockTag = /^(?:<(?:script|pre|style|textarea)(?=[ \t>]|$)|<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[ \t>]|\/>|$))/i
+const htmlBlockMarker = /^(?:<!--|<\?|<![A-Z]|<!\[CDATA\[)/
 
-function endsTable(line: string) {
+function startsBlock(line: string) {
   const text = line.trim()
-  return !text || indentedCode.test(line) || text.startsWith('>') || fenceLine.test(text) ||
-    headingLine.test(text) || /^#{1,6}$/.test(text) || listLine.test(text) || thematicBreak.test(text) || htmlBlock.test(text)
+  return !text || indentedCode.test(line) || quotePrefix.test(line) || fenceLine.test(text) ||
+    headingLine.test(text) || /^#{1,6}$/.test(text) || listLine.test(text) || thematicBreak.test(text) ||
+    htmlBlockTag.test(text) || htmlBlockMarker.test(text)
 }
 
 export function parseMarkdown(src: string): Block[] {
   // Bound all rendered cells, including padding, across one comment or answer.
-  return parseBlocks(src.replace(/\r\n?/g, '\n').split('\n'), { cells: 10_000 })
+  return parseBlocks(src.replace(/\r\n?/g, '\n').split('\n'), { cells: 10_000, tables: 0 })
 }
 
-function parseBlocks(lines: string[], budget: { cells: number }, quoted = false): Block[] {
+function parseBlocks(lines: string[], budget: { cells: number; tables: number }, quoted = false): Block[] {
   const blocks: Block[] = []
   let para: string[] = []
   let listIndent = 0
@@ -110,14 +114,14 @@ function parseBlocks(lines: string[], budget: { cells: number }, quoted = false)
     const item = listLine.exec(l)
     if (!l.trim()) flush()
     else if (head) flush(), blocks.push({ kind: 'h', inline: inline(head[1]) })
-    else if (l.startsWith('>')) {
+    else if (quotePrefix.test(l)) {
       flush()
       const q: string[] = []
-      for (; i < lines.length && lines[i].startsWith('>'); i++) q.push(lines[i].replace(/^>\s?/, ''))
+      for (; i < lines.length && quotePrefix.test(lines[i]); i++) q.push(lines[i].replace(quotePrefix, ''))
       i--
-      const cells = budget.cells
+      const tables = budget.tables
       const contents = quoted ? [] : parseBlocks(q, budget, true)
-      blocks.push(budget.cells < cells
+      blocks.push(budget.tables > tables
         ? { kind: 'quote', blocks: contents }
         : { kind: 'quote', inline: inline(q.join('\n')) })
     } else if (item) {
@@ -133,14 +137,15 @@ function parseBlocks(lines: string[], budget: { cells: number }, quoted = false)
       i--
       blocks.push({ kind: 'list', ordered, items })
     } else {
-      const header = listIndent || indentedCode.test(l) ? undefined : tableCells(l)
+      const header = listIndent || startsBlock(l) ? undefined : tableCells(l)
       const next = lines[i + 1] ?? ''
-      const separator = header?.length && !indentedCode.test(next) ? tableCells(next) : undefined
+      const separator = header?.length && !startsBlock(next) ? tableCells(next) : undefined
       if (!header?.length || header.length !== separator?.length || !separator.every(cell => /^:?-+:?$/.test(cell))) {
         para.push(l)
         continue
       }
       flush()
+      budget.tables++
       const start = i
       i += 2
       let overflow = start
@@ -148,7 +153,7 @@ function parseBlocks(lines: string[], budget: { cells: number }, quoted = false)
         budget.cells -= header.length
         const align = separator.map(cell => cell.endsWith(':') ? cell.startsWith(':') ? 'center' : 'right' : cell.startsWith(':') ? 'left' : null)
         const rows: Inline[][][] = []
-        for (; i < lines.length && budget.cells >= header.length && !endsTable(lines[i]); i++) {
+        for (; i < lines.length && budget.cells >= header.length && !startsBlock(lines[i]); i++) {
           budget.cells -= header.length
           const cells = tableCells(lines[i]) ?? [unescapeCell(lines[i])]
           rows.push(header.map((_, col) => inline(cells[col] ?? '')))
@@ -156,7 +161,7 @@ function parseBlocks(lines: string[], budget: { cells: number }, quoted = false)
         blocks.push({ kind: 'table', align, header: header.map(inline), rows })
         overflow = i
       }
-      for (; i < lines.length && !endsTable(lines[i]); i++) {}
+      for (; i < lines.length && !startsBlock(lines[i]); i++) {}
       if (overflow < i) blocks.push({ kind: 'p', inline: [{ t: 'text', text: lines.slice(overflow, i).join('\n') }] })
       i--
     }
