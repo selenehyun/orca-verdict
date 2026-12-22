@@ -139,8 +139,12 @@ export function parseMarkdown(src: string): Block[] {
           // A tight HTML details body can contain text that only resembles an excess table cell.
           if (inDetails && text.split('|').length - Number(text.startsWith('|')) - Number(text.endsWith('|')) > header.length) return true
           if (!/^ {0,3}<\/?[A-Za-z]/.test(line) || !line.includes('|')) return false
-          const parts = Lexer.lexInline(text)
-          return parts.length === 1 && parts[0].type === 'html'
+          try {
+            const parts = Lexer.lexInline(text)
+            return parts.length === 1 && parts[0].type === 'html'
+          } catch {
+            return true
+          }
         }) : -1
         const rows = rawStart < 0 ? token.rows : token.rows.slice(0, rawStart)
         const count = header.length * (rows.length + 1)
