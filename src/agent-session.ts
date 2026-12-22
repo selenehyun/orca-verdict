@@ -616,7 +616,7 @@ const explainers = new Map<string, { explainer: Explainer; used: number }>()
 /** Investigations in flight, by request id. */
 const checks = new Map<string, Investigator>()
 type BehaviorAnswer = { checks?: PrCheck[] }
-type BehaviorRun = { controller: AbortController; waiting: number; work: Promise<BehaviorAnswer> }
+type BehaviorRun = { controller: AbortController; waiting: number; ready: (checkout: string) => void; work: Promise<BehaviorAnswer> }
 const behaviorRuns = new Map<string, BehaviorRun>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
@@ -964,24 +964,27 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     const workerGeneration = generation
     const retired = () => version !== behaviorGeneration || workerGeneration !== generation
     const gone = () => signal.aborted || retired()
-    if (gone() || !await behaviorEnabled() || gone()) return {}
+    if (gone()) return {}
     const { url, head, title, locale, hunks, omitted, cost } = unpack(input, panel.id, 'explain.changedBehavior')
     if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(url) || !/^[0-9a-f]{40}$/i.test(head) ||
         typeof title !== 'string' || !Array.isArray(hunks) || !hunks.length ||
         new TextEncoder().encode(JSON.stringify(hunks)).length > CHECK_BUDGET_BYTES || (!Number.isSafeInteger(omitted) || omitted < 0) ||
         hunks.some((h) => !h || typeof h.hunk !== 'string' || typeof h.header !== 'string' || !Array.isArray(h.lines) ||
           h.lines.some((l) => !Array.isArray(l) || !['+', '-', ' '].includes(l[0]) || typeof l[1] !== 'string'))) return {}
-    const key = await behaviorCacheKey(behaviorIdentity(url, head, hunks))
-    if (gone()) return {}
-    const checkout = (await deps.tabWs(panel.id).catch(() => null))?.path
-    if (gone() || !checkout) return {}
-    const activeKey = `${workerGeneration}:${version}:${key}`
+    const identity = behaviorIdentity(url, head, hunks)
+    const activeKey = `${workerGeneration}:${version}:${identity}`
     let run = behaviorRuns.get(activeKey)
     if (!run || run.controller.signal.aborted) {
       const controller = new AbortController()
       const active = controller.signal
       const stopped = () => active.aborted || retired()
+      let ready!: (checkout: string) => void
+      const workspace = new Promise<string>((resolve) => { ready = resolve })
+      active.addEventListener('abort', () => ready(''), { once: true })
       const work = async (): Promise<BehaviorAnswer> => {
+        const checkout = await workspace
+        if (stopped() || !checkout) return {}
+        const key = await behaviorCacheKey(identity)
         if (stopped()) return {}
         const stored = await orca.storage.get(key).catch(() => null)
         if (stopped()) return {}
@@ -1017,11 +1020,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
         await orca.storage.set(key, result.checks).catch(() => {})
         return stopped() ? {} : result
       }
-      const next: BehaviorRun = { controller, waiting: 0, work: Promise.resolve().then(work).catch(() => ({})).finally(() => {
-        if (behaviorRuns.get(activeKey) === next) behaviorRuns.delete(activeKey)
-      }) }
-      behaviorRuns.set(activeKey, next)
-      run = next
+      run = { controller, waiting: 0, ready, work: work().catch(() => ({})) }
+      behaviorRuns.set(activeKey, run)
     }
     const waiting = run
     waiting.waiting++
@@ -1030,12 +1030,25 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     return new Promise<BehaviorAnswer>((done) => {
       const finish = (answer: BehaviorAnswer) => {
         cancelled.removeEventListener('abort', cancel)
-        if (--waiting.waiting === 0) waiting.controller.abort()
+        if (--waiting.waiting === 0) {
+          if (behaviorRuns.get(activeKey) === waiting) behaviorRuns.delete(activeKey)
+          waiting.controller.abort()
+        }
         done(answer)
       }
       const cancel = () => finish({})
       cancelled.addEventListener('abort', cancel, { once: true })
-      void waiting.work.then((answer) => { if (!cancelled.aborted) finish(answer) })
+      void (async () => {
+        const enabled = await behaviorEnabled()
+        if (cancelled.aborted) return
+        if (!enabled) return finish({})
+        const workspace = await deps.tabWs(panel.id).catch(() => null)
+        if (cancelled.aborted) return
+        if (!workspace?.path) return finish({})
+        waiting.ready(workspace.path)
+        const answer = await waiting.work
+        if (!cancelled.aborted) finish(answer)
+      })()
     })
   })
 

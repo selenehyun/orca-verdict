@@ -61,7 +61,7 @@ if [ "$(uname)" = Darwin ]; then
   for view in unified split; do
     GH=remote HOME_WS=1 PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1 "$view" changed-behavior delete
   done
-  for scenario in default toggle toggle-slow retry-off retry-head staged failed malformed stale stale-review; do
+  for scenario in default toggle toggle-slow retry-off retry-head staged partial failed malformed stale stale-review; do
     GH=remote HOME_WS=1 PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior "$scenario"
   done
   W=1400 THEME=dark node scripts/shots/real.mjs off get-started unified welcome

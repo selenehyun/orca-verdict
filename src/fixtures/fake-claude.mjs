@@ -42,7 +42,7 @@ async function answer(n, user) {
   if (mode === 'behavior-slow') {
     process.once('SIGTERM', () => { note({ behaviorStopped: true }); process.exit(0) })
     note({ behaviorRunning: true })
-    await sleep(2_000)
+    while (!existsSync(log + '.go')) await sleep(delay)
     out({ type: 'result', is_error: false, structured_output: { checks: [] } })
     return
   }

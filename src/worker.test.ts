@@ -222,8 +222,9 @@ const withBehaviorSignals = (signalFor: (panel: string) => AbortSignal | undefin
   type Name = 'explain.changedBehavior'
   type Handler = (input: PluginRequestInput<Name>, context: PanelRequestContext) => Promise<PluginRequestOutput<Name>>
   const intercept = ((name: Name, fn: Handler) => handle(name, (input, context) => {
-    const signal = name === 'explain.changedBehavior' ? signalFor(context.panel.id) : undefined
-    return fn(input, signal ? { ...context, signal } : context)
+    const panel = { ...context.panel, id: context.panel.contributionId }
+    const signal = name === 'explain.changedBehavior' ? signalFor(panel.id) : undefined
+    return fn(input, { panel, signal: signal ?? context.signal })
   })) as typeof api.panels.handle
   return { ...api, panels: { ...api.panels, handle: intercept } }
 }
@@ -267,31 +268,48 @@ test('changed behavior cancelled during login never starts a model', async () =>
   assert.deepEqual(behaviorCache(host), [])
 })
 
-test('changed behavior stops a shared model only after both tabs leave', async () => {
+test('changed behavior keeps one model while its remaining tab verifies its workspace', async () => {
   const bin = await fakeCli('behavior-slow')
   const first = new AbortController()
-  const second = new AbortController()
-  const { w, root, host } = await withTab({ directorCliPath: bin, changedBehavior: true }, withBehaviorSignals((panel) =>
-    panel === 'second' ? second.signal : first.signal))
+  let entered!: () => void
+  let release!: () => void
+  const checking = new Promise<void>((resolve) => { entered = resolve })
+  const workspace = new Promise<void>((resolve) => { release = resolve })
+  let hold = false
+  const { w, root } = await withTab({ directorCliPath: bin, changedBehavior: true }, (api) => {
+    const observed = withBehaviorSignals((panel) => panel === 'second' ? undefined : first.signal)(api)
+    const call = api.host.call.bind(api.host)
+    return { ...observed, host: { ...api.host, call: (async (...args: Parameters<typeof call>) => {
+      if (hold && args[0] === 'workspace.list') {
+        entered()
+        await workspace
+      }
+      return call(...args)
+    }) as typeof call } }
+  })
   worker = w
   await bindIn(w, root, 'second')
   const left = w.request('explain.changedBehavior', behaviorInput)
+  await until(async () => (await readBehaviorLog()).includes('behaviorRunning'), 'the first tab started the model', 5000)
+  hold = true
   const right = w.request('explain.changedBehavior', behaviorInput, { panel: 'second' })
-  await until(async () => (await readBehaviorLog()).includes('behaviorRunning'), 'the model is running for the two tabs', 5000)
+  await checking
   first.abort()
   assert.deepEqual(await left, {})
-  assert.equal((await readBehaviorLog()).includes('behaviorStopped'), false)
-  second.abort()
-  assert.deepEqual(await right, {})
-  await until(async () => (await readBehaviorLog()).includes('behaviorStopped'), 'the last tab ended the model', 5000)
+  await writeFile(join(cleanup!, 'log.jsonl.go'), '')
+  release()
+  assert.deepEqual(await right, { checks: [] })
   assert.equal((await behaviorTurns()).length, 1)
-  assert.deepEqual(behaviorCache(host), [])
+  assert.equal((await readBehaviorLog()).includes('behaviorStopped'), false)
 })
 
 test('changed behavior OFF then ON starts one new run shared by two tabs', async () => {
   const bin = await fakeCli('behavior-empty', true)
   let set!: Parameters<typeof main.default>[0]['settings']['set']
-  const { w, root, host } = await withTab({ directorCliPath: bin, changedBehavior: true }, (api) => { set = (...args) => api.settings.set(...args) })
+  const { w, root, host } = await withTab({ directorCliPath: bin, changedBehavior: true }, (api) => {
+    set = (...args) => api.settings.set(...args)
+    return withBehaviorSignals(() => undefined)(api)
+  })
   worker = w
   await bindIn(w, root, 'second')
   const old = w.request('explain.changedBehavior', behaviorInput)

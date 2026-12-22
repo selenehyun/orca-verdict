@@ -84,15 +84,18 @@ if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17
 if (!q.has('order')) mem['verdict.reviewOrder.guide'] = true
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
 const behaviorScenario = q.get('behavior')
-if (behaviorScenario === 'staged') {
+if (['staged', 'partial'].includes(behaviorScenario)) {
   const full = JSON.parse(text)
   full.repo = { base: full.github.baseSha, head: full.github.headSha }
   const stage = (n) => JSON.stringify({ ...full, files: full.files.map((file, i) => {
     const { hunks, ...unread } = file
     return i < n ? file : unread
   }) })
-  text = stage(0)
-  window.__stageBehavior = (n) => window.__replace(stage(n))
+  text = stage(behaviorScenario === 'partial' ? full.files.length - 1 : 0)
+  window.__stageBehavior = (n) => {
+    window.__replace(stage(n))
+    if (n === Infinity) window.__finishDiff?.({ files: full.files })
+  }
 }
 if (behaviorScenario === 'decided') {
   const doc = JSON.parse(text)
@@ -199,6 +202,7 @@ const handlers = {
   },
   'explain.warm': async () => null,
   'review.refreshDiff': async () => {
+    if (behaviorScenario === 'staged') return new Promise((done) => { window.__finishDiff = done })
     if (seeded) return { files: seeded.files }
     if (!q.get('nohunks')) return { files: [] }
     await new Promise((r) => setTimeout(r, 1500))

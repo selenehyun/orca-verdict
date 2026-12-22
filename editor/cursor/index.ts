@@ -1453,7 +1453,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   function changedBehavior() {
     const r = host.review()
     let snapshot: typeof behaviorSnapshot
-    if (r && opened && behaviorEnabled && r.github?.headSha && host.behaviorDiffReady()) {
+    if (r && opened && behaviorEnabled && r.github?.headSha) {
       const { files } = r
       const { url, headSha: head } = r.github
       if (behaviorSnapshot?.files !== files || behaviorSnapshot.url !== url || behaviorSnapshot.head !== head) {
@@ -1465,7 +1465,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const identity = snapshot?.input.hunks.length ? snapshot.identity : undefined
     if (identity === behaviorAttempt?.identity) return
     stopBehavior()
-    if (!r || !snapshot || !identity) return host.hideChangedBehavior()
+    if (!r || !snapshot || !identity || !host.behaviorDiffReady()) return host.hideChangedBehavior()
     const { url, head, input: { hunks, omitted } } = snapshot
     const controller = new AbortController()
     behaviorAttempt = { identity, controller }

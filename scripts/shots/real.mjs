@@ -383,8 +383,6 @@ if (process.argv[5] === 'changed-behavior') {
     }
     throw new Error(`Missing ${expr}\n${logs.join('\n')}`)
   }
-  const tag = [input, process.env.THEME ?? 'dark', process.env.LOC ?? 'ko', process.env.W ?? '1400'].join('-')
-  const shot = async (name) => writeFileSync(join(OUT, `behavior-${tag}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const scenario = process.argv[6] ?? 'on'
   const finish = () => {
     assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
@@ -399,39 +397,13 @@ if (process.argv[5] === 'changed-behavior') {
   })`)
   await wait("!!document.querySelector('.file-head')")
   const before = await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent")
-  if (scenario === 'settings') {
-    const manifest = JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8'))
-    const setting = manifest.contributes.settings.find((s) => s.key === 'changedBehavior')
-    assert.equal(setting.default, false)
-    await ev(`(() => {
-      const setting = ${JSON.stringify(setting)}
-      document.body.replaceChildren()
-      document.body.style.cssText = 'background: var(--orca-background); color: var(--orca-foreground); padding: 60px; font: 14px var(--orca-font-sans); display: block'
-      const title = document.createElement('h1')
-      title.textContent = 'Verdict · Settings preview'
-      const label = document.createElement('label')
-      const toggle = document.createElement('input')
-      toggle.type = 'checkbox'
-      label.append(toggle, ' ', setting.title)
-      const desc = document.createElement('p')
-      desc.style.cssText = 'line-height: 1.65; max-width: 56em'
-      desc.textContent = setting.description
-      document.body.append(title, label, desc)
-    })()`)
-    await shot('settings')
-    finish()
-  }
   if (scenario === 'default' || scenario === 'toggle') {
     await wait(shown)
     await sleep(220)
     assert.equal(await ev('!!window.__behavior'), false)
     assert.equal(await ev(present), false)
     assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .changed-behavior-box')"), false)
-    if (scenario === 'default') {
-      await shot('off')
-      if (process.env.VERDICT_BEHAVIOR_SNAPSHOT) writeFileSync(process.env.VERDICT_BEHAVIOR_SNAPSHOT, await shape())
-      finish()
-    }
+    if (scenario === 'default') finish()
     await ev('window.__behaviorSetting(true)')
   }
   if (scenario === 'retry-off') {
@@ -455,6 +427,7 @@ if (process.argv[5] === 'changed-behavior') {
     finish()
   }
   if (scenario === 'staged') {
+    await wait('!!window.__finishDiff')
     for (const count of [0, 2, 3]) {
       await ev(`window.__stageBehavior(${count})`)
       await sleep(250)
@@ -530,7 +503,6 @@ if (process.argv[5] === 'changed-behavior') {
     assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')") }, { fits: true, closed: true })
     finish()
   }
-  await shot('open')
   if (scenario === 'toggle') {
     await ev(`[...document.querySelectorAll('.file-head button')].find(b => ['Comment on file', '파일 댓글'].includes(b.textContent.trim()))?.click()`)
     await wait("!!document.querySelector('.gh-compose textarea')")
@@ -546,7 +518,6 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await position(), currentScroll)
     assert.equal(await ev('window.__text'), documentBefore)
     assert.equal(await draft(), 'Unsent text survives switching')
-    await shot('off')
     await ev('window.__behaviorSetting(true)')
     await wait(present)
     assert.equal(await draft(), 'Unsent text survives switching')

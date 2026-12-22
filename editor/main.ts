@@ -1482,6 +1482,7 @@ function renderError(errors: string[], retry?: () => void) {
  *  why a failed read failed, with 다시 시도 (editor/diff.ts). */
 export const diffLoad = pendingActions(() => render())
 let diffAsked = false
+let diffRead: Review | undefined
 export function loadDiff(again = false, after?: Promise<boolean>) {
   const r = review
   if (!r?.repo || r.files.every((f) => f.hunks) || (diffAsked && !again)) return
@@ -1500,6 +1501,7 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>, still =
   const at = (x: Review) => JSON.stringify([inWorkspace(x), diffSource(x)])
   if (!still()) return
   if (!review || at(review) !== at(r)) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo, still) : undefined
+  diffRead = review
   if (read instanceof Error) throw read
   // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
   const was = review
@@ -2096,7 +2098,8 @@ function revealTarget(ref: AnchorRef) {
 }
 cursor = mountCursor({
   // refreshDiff paints its files before its pending flag clears.
-  behaviorDiffReady: () => !!review && !diffLoad.busy('diff') && review.files.every((file) => file.hunks),
+  behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
+    (review.files.every((file) => file.hunks) || !!diffRead && sameReview(review, diffRead) && review.github?.headSha === diffRead.github?.headSha),
   changedBehavior: (r, checks) => {
     if (!review || !r.github?.headSha || !sameReview(r, review) || r.github.headSha !== review.github?.headSha) return
     pickedBehavior = undefined
