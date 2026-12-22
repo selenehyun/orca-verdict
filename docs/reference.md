@@ -504,7 +504,7 @@ rsvg-convert -w 256 -h 256 -o assets/icon.png assets/symbol.svg
 rsvg-convert -w 256 -h 256 -o assets/icon-blue.png assets/symbol-blue.svg
 ```
 
-`node scripts/docs.mjs` rebuilds the MCP bundle and writes the generated blocks. `node scripts/docs.mjs --check` checks those blocks, links and image descriptions. A PR with user-facing changes updates the README or explains why it needs no change.
+`node scripts/docs.mjs` rebuilds the MCP bundle and writes the generated blocks. `node scripts/docs.mjs --check` checks those blocks, links and images. Neither draws an image: the workflow below draws the seeded ones, and the pictures in `assets/readme/` are updated by hand. A PR with user-facing changes updates the README or explains why it needs no change.
 
 The scheduled Refresh README images workflow captures the seeded scenes in `scripts/shots/readme.mjs` on Ubuntu at a fixed viewport, device pixel ratio, language and clock. It skips rendering when the changes since `assets/shots.sha` or the last no-change capture cannot affect the scenes. When more than 10 pixels in an image differ, the workflow updates the image in its rolling PR. A no-change capture records the checked commit on `bot/readme-images-checked` without an image PR. Dispatch the workflow from `main` for an immediate refresh.
 

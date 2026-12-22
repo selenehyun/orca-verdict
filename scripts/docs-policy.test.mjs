@@ -53,7 +53,7 @@ test('the ponytail-review check requires a visible tick in the PR body', () => {
   }
 })
 
-test('README pictures in assets/readme/ need no scene; unused ones and other images without a scene fail', (t) => {
+test('README pictures in assets/readme/ need no scene but all their versions; unused, unknown and missing images fail', (t) => {
   const root = join(import.meta.dirname, '..')
   const cwd = mkdtempSync(join(tmpdir(), 'verdict-docs-images-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
@@ -63,8 +63,8 @@ test('README pictures in assets/readme/ need no scene; unused ones and other ima
     mkdirSync(join(cwd, dirname(path)), { recursive: true })
     cpSync(join(root, 'assets/icon.png'), join(cwd, path))
   }
-  const check = (image) => {
-    writeFileSync(join(cwd, 'README.md'), `${readme}\n<img src="${image}" alt="Example">\n`)
+  const check = (image, text = readme) => {
+    writeFileSync(join(cwd, 'README.md'), `${text}\n<img src="${image}" alt="Example">\n`)
     return spawnSync(process.execPath, ['scripts/docs.mjs', '--check'], { cwd, encoding: 'utf8' })
   }
 
@@ -85,6 +85,33 @@ test('README pictures in assets/readme/ need no scene; unused ones and other ima
     assert.match(other.stderr, new RegExp(`^${path} has no scene`, 'm'))
     rmSync(join(cwd, path))
   }
+
+  picture('assets/readme/nested/used.png')
+  const nested = check('assets/readme/nested/used.png', `${readme}\n<img src="assets/readme/used.png" alt="Example">`)
+  assert.equal(nested.status, 0, nested.stderr)
+  rmSync(join(cwd, 'assets/readme/nested'), { recursive: true })
+
+  // The line and its file go together, so no link breaks and nothing is left unused.
+  for (const [file, lost] of [
+    ['hero-light.png', 'light source'],
+    ['hero-dark.png', 'dark fallback img'],
+    ['ask-light.webp', 'light source'],
+    ['ask-dark.webp', 'dark fallback img'],
+    ['ask-still-light.png', 'still light source'],
+    ['ask-still-dark.png', 'still dark source'],
+  ]) {
+    const path = join(cwd, 'assets/readme', file)
+    rmSync(path)
+    const less = check('assets/readme/used.png', readme.split('\n').filter((line) => !line.includes(file)).join('\n'))
+    assert.equal(less.status, 1, file)
+    assert.match(less.stderr, new RegExp(`^README\\.md: a picture has no ${lost}:`, 'm'))
+    cpSync(join(root, 'assets/readme', file), path)
+  }
+
+  rmSync(join(cwd, 'assets/pr-dark.png'))
+  const undrawn = check('assets/readme/used.png')
+  assert.equal(undrawn.status, 1)
+  assert.match(undrawn.stderr, /^assets\/pr-dark\.png is missing/m)
 })
 
 test('README exceptions and screenshot skip use the committed diff', (t) => {
