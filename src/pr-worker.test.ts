@@ -212,7 +212,11 @@ test('a GitHub snapshot reports a checkout only when its workspace is on the PR 
     const handlers: Record<string, (i: object, at: object) => Promise<{ checkedOut?: boolean }>> = {}
     const ws = { id: 'w', name: 'w', path: root }
     githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ws, openInEditor: async () => {}, tabWs: async () => ws })
-    await withGh(prApi('o', headSha, baseSha), async () => {
+    await withGh(`const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
+return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
+  id: 'PR', number: 3, title: 'Pull request', body: '', url: '${github.url}', state: 'OPEN', isDraft: false,
+  baseRefOid: '${baseSha}', headRefOid: '${headSha}', reviews: empty, reviewThreads: empty, files: empty
+} } } })`, async () => {
       const load = () => handlers['gh.load']!({ github }, { panel: { id: 'tab' } })
       await git('switch', 'main')
       assert.equal((await load()).checkedOut, undefined)
