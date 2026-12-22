@@ -2,7 +2,7 @@
 
 ## 0.7.1
 
-- Open pull requests in the Verdict sidebar show an open or draft icon, labels, the author, when they were opened and last updated, review and check status when available, and the comment count when there are comments. Each row shows up to ten labels, with a shared limit across visible rows. A `+N` count shows how many labels are hidden.
+- Pull requests in the Verdict sidebar now show an open or draft icon and, when available, labels, the author, when the pull request was opened and last updated, review and check status, and the comment count. Each row shows up to ten labels, with a shared limit across visible rows. `+N` counts the hidden labels.
 
 ## 0.7.0
 
