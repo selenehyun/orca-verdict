@@ -4,7 +4,7 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { AgentChoice, AgentModel, AgentPicker, InstalledAgent } from '../src/protocol'
-import { MCP_NAME } from '../src/build.mjs'
+import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
 import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
@@ -19,7 +19,7 @@ import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from 
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modKey } from '../src/cursor/geometry'
-import { fileStatus, parseExplain, parseReview, readHead, serializeReview, textTag, type SelectionExplanation, type SelectionRange } from '../src/format'
+import { fileStatus, parseExplain, parseReview, readHead, serializeReview, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 export type HubHost = {
   review(): Review | undefined
@@ -2092,6 +2092,12 @@ const sessionWhere = () => {
   const pr = loadHere()?.pr
   return review?.github ? { github: { owner: review.github.owner, repo: review.github.repo, number: review.github.number, ...(pr?.headRef ? { headRef: pr.headRef } : {}) } } : {}
 }
+let welcomePicker: { workspacePath: string; paint(): void; refresh(): void } | undefined
+onFrame('welcome.done', ({ workspacePath }) => {
+  if (welcomePicker?.workspacePath === workspacePath) welcomePicker.refresh()
+})
+const pickerWhere = () => welcomePicker && !r() ? { workspacePath: welcomePicker.workspacePath } : {}
+const paintPicker = () => welcomePicker && !r() ? welcomePicker.paint() : host.render()
 let picker: AgentPicker | undefined
 let pickerKey = ''
 let pickerLoading = false
@@ -2135,7 +2141,7 @@ async function readPicker(key: string) {
   pickerFailure = ''
   pickerUpdated?.()
   try {
-    const out = await tab('agent.picker', {}, LONG)
+    const out = await tab('agent.picker', pickerWhere(), LONG)
     if (key !== pickerKey || revision !== pickerRevision) return
     picker = out
     pickerFailure = out.error ?? ''
@@ -2145,7 +2151,7 @@ async function readPicker(key: string) {
   } finally {
     if (key === pickerKey && revision === pickerRevision) {
       pickerLoading = false
-      host.render()
+      paintPicker()
       pickerUpdated?.()
     }
   }
@@ -2158,6 +2164,7 @@ orca.settings.onDidChange(({ key }) => {
 function pickAgent(button: HTMLButtonElement) {
   if (pickerPanel) return pickerPanel.hidePopover()
   const context = pickerKey
+  const where = pickerWhere()
   let preview = shownChoice().id
   let saving = false
   let problem = ''
@@ -2193,12 +2200,12 @@ function pickAgent(button: HTMLButtonElement) {
     pickerRevision++
     pickerLoading = false
     try {
-      const out = await tab('agent.picker', { choice }, LONG)
+      const out = await tab('agent.picker', { ...where, choice }, LONG)
       if (pickerKey !== context) return
       picker = out
       session = { ...session, error: undefined }
       problem = ''
-      host.render()
+      paintPicker()
       if (close) {
         panel.hidePopover()
         pickerButton()?.focus()
@@ -2219,7 +2226,7 @@ function pickAgent(button: HTMLButtonElement) {
     }
     waiting.add(agent)
     draw()
-    void tab('agent.models', { agent }, LONG).then(({ models }) => models, () => undefined).then((models) => {
+    void tab('agent.models', { ...where, agent }, LONG).then(({ models }) => models, () => undefined).then((models) => {
       if (context !== pickerKey || !panel.isConnected) return
       waiting.delete(agent)
       modelRows.set(modelKey(agent), models)
@@ -2428,6 +2435,12 @@ function sessionChip(): HTMLElement | null {
     h('span', { class: 'agent-chip-label' }, label, !a && choice.model ? ` · ${model?.label ?? choice.model}` : null),
     !a && effort ? h('span', { class: 'agent-chip-effort' }, effort) : null
   ], { class: 'btn agent-chip', title: `${label}${!a && choice.model ? ` · ${model?.label ?? choice.model}` : ''} · ${title}`, 'data-anchor': 'header.agent' }, opening, () => void openSession())
+  const toggle = agentToggle()
+  const unavailable = picker?.agents && !picker.agents.some((a) => a.id === choice.id)
+  const problem = choiceError(session.error) ? textOf(session.error) : unavailable ? t('agent.choiceUnavailable', { agent: name }) : ''
+  return h('div', { class: 'agent-picker-control' }, open, toggle, problem ? h('span', { class: 'agent-picker-error', role: 'status', title: problem }, problem) : null)
+}
+function agentToggle() {
   const chevron = h('span', { 'aria-hidden': 'true' })
   chevron.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
   const toggle = btn(chevron, { class: 'btn agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': String(!!pickerPanel) }, () => pickAgent(toggle))
@@ -2436,9 +2449,7 @@ function sessionChip(): HTMLElement | null {
     e.preventDefault()
     toggle.click()
   })
-  const unavailable = picker?.agents && !picker.agents.some((a) => a.id === choice.id)
-  const problem = choiceError(session.error) ? textOf(session.error) : unavailable ? t('agent.choiceUnavailable', { agent: name }) : ''
-  return h('div', { class: 'agent-picker-control' }, open, toggle, problem ? h('span', { class: 'agent-picker-error', role: 'status', title: problem }, problem) : null)
+  return toggle
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
 async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string): Promise<{ terminalId: string } | undefined> {
@@ -2520,8 +2531,9 @@ const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
  *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
 function openForm(text: string): HTMLElement {
   const { which: options, workspacePath } = launcher(text)
+  const welcome = welcomeWorkspace(text)
   const choices = h('div', { class: 'gh-choices', role: 'group', 'aria-label': t('gh.changePr') })
-  const input = h('input', { type: 'text', class: 'gh-url', placeholder: 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123', 'aria-label': t('gh.openUrlAria'), spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement
+  const input = h('input', { type: 'text', class: 'gh-url', placeholder: welcome ? t('welcome.prInput') : 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123', 'aria-label': t(welcome ? 'welcome.prInput' : 'gh.openUrlAria'), spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement
   const preview = h('p', { class: 'gh-preview' })
   const note = h('p', { class: 'gh-hint' })
   const pick = h('select', { class: 'gh-pick' }) as HTMLSelectElement
@@ -2529,20 +2541,22 @@ function openForm(text: string): HTMLElement {
   const status = (formStatus = h('p', { class: 'gh-hint', role: 'status', 'aria-live': 'polite' }))
   let info: PrInfo | undefined
   let mode: 'local' | 'remote' = 'local'
-  void orca.storage.get('openPrMode').then((v) => ((mode = v === 'remote' ? 'remote' : 'local'), paint())).catch(() => null)
+  if (!welcome) void orca.storage.get('openPrMode').then((v) => ((mode = v === 'remote' ? 'remote' : 'local'), paint())).catch(() => null)
   const local = btn(t('gh.local.open'), {}, () => void go('local')) as HTMLButtonElement
-  const remote = btn(t('gh.local.remote'), {}, () => void go('remote')) as HTMLButtonElement
+  const remote = btn(t(welcome ? 'welcome.open' : 'gh.local.remote'), {}, () => void go('remote')) as HTMLButtonElement
   const localOk = () => !!info && (!!info.existing || info.projects.length > 0)
-  const enterDoes = () => (mode === 'local' && (localOk() || !info) ? 'local' : 'remote')
+  const enterDoes = () => (!welcome && mode === 'local' && (localOk() || !info) ? 'local' : 'remote')
   function showChoices(which: string) {
     const buttons = choiceBtns(which, (pr) => void go('remote', `${pr.owner}/${pr.repo}#${pr.number}`))
     choices.hidden = !buttons.length
     choices.replaceChildren(...(buttons.length ? [h('p', {}, textOf(which)), ...buttons] : []))
     return buttons[0]
   }
+  let ghReady = !welcome
   function paint() {
+    if (welcome) input.disabled = !ghReady || formBusy
     local.disabled = formBusy || !localOk()
-    remote.disabled = formBusy || !parsePrInput(input.value)
+    remote.disabled = !ghReady || formBusy || !parsePrInput(input.value)
     local.className = enterDoes() === 'local' ? 'btn primary' : 'btn'
     remote.className = enterDoes() === 'remote' ? 'btn primary' : 'btn'
     local.title = info && !localOk() ? t('gh.local.noProject', { repo: `${info.github.owner}/${info.github.repo}` }) : ''
@@ -2581,15 +2595,15 @@ function openForm(text: string): HTMLElement {
   /** `picked`: one of `choices`, opened here as the branch's only PR would have been; what Enter does stays as it was. */
   const go = async (which: 'local' | 'remote', picked?: string) => {
     const v = picked ?? input.value.trim()
-    if (formBusy || !parsePrInput(v) || (which === 'local' && !localOk())) return
-    if (!picked) (mode = which), void orca.storage.set('openPrMode', which).catch(() => null)
+    if (!ghReady || formBusy || !parsePrInput(v) || (which === 'local' && !localOk())) return
+    if (!picked && !welcome) (mode = which), void orca.storage.set('openPrMode', which).catch(() => null)
     formBusy = true
     paint()
     status.setAttribute('role', 'status')
     status.textContent = which === 'local' ? t('gh.local.looking') : t('gh.opening')
     try {
       if (which === 'local') await frameRequest('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) }, LONG)
-      else await frameRequest('gh.openPr', { url: v, focused: true, ...(picked ? { picked: true as const, ...(typeof workspacePath === 'string' && workspacePath ? { workspacePath } : {}) } : {}) }, LONG)
+      else await frameRequest('gh.openPr', { url: v, focused: true, ...(picked ? { picked: true as const } : {}), ...((picked || welcome) && workspacePath ? { workspacePath } : {}) }, LONG)
       status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
     } catch (e) {
       status.setAttribute('role', 'alert')
@@ -2608,6 +2622,45 @@ function openForm(text: string): HTMLElement {
     if (e.key === 'Escape' && !formBusy) (input.value = ''), input.dispatchEvent(new Event('input'))
   })
   paint()
+  if (welcome) {
+    const ghState = h('p', { role: 'status' })
+    const retry = btn(t('welcome.recheck'), { class: 'btn' }, () => void check()) as HTMLButtonElement
+    const ghStatus = h('div', { class: 'welcome-state' }, ghState, retry)
+    const check = async () => {
+      ghStatus.classList.remove('blocked')
+      ghReady = false
+      retry.hidden = true
+      ghState.textContent = t('welcome.checking')
+      paint()
+      const result = await frameRequest('welcome.github', { workspacePath: welcome }).catch((error) => ({ error: why(error) }))
+      ghReady = !result.error
+      if (result.error) {
+        const parts = textOf(result.error).split(/(gh auth login|brew install gh)/)
+        ghState.replaceChildren(...parts.map((part, i) => i % 2 ? h('code', {}, part) : part))
+      } else {
+        ghState.replaceChildren(h('span', { class: 'codicon codicon-check', 'aria-hidden': 'true' }), ' ', t('welcome.ghReady'))
+      }
+      retry.hidden = ghReady
+      ghStatus.classList.toggle('blocked', !ghReady)
+      paint()
+    }
+    void check()
+    const docs = h('a', { href: 'https://github.com/selenehyun/orca-verdict#readme' }, t('welcome.docs'))
+    docs.addEventListener('click', (e) => {
+      e.preventDefault()
+      void orca.shell?.openExternal(docs.getAttribute('href')!).catch(() => null)
+    })
+    const keys = [['A', t('action.accept')], ['D', t('action.dismiss')], ['C', t('keys.comment')], ['?', t('agent.ask')], [keyLabel('⌘↵'), t('finish')]]
+    return h('main', { class: 'gh welcome' },
+      h('h1', {}, t('welcome.title')), h('p', {}, t('welcome.desc')),
+      h('div', { class: 'welcome-cards' },
+        h('section', { class: 'welcome-card', 'aria-labelledby': 'welcome-pr' },
+          h('h2', { id: 'welcome-pr' }, t('welcome.github')), h('p', {}, t('welcome.ghDesc')),
+          h('div', { class: 'welcome-actions' }, input, remote), preview, status, ghStatus),
+        welcomeAgent(welcome)),
+      h('div', { class: 'welcome-keys' }, h('strong', {}, t('welcome.keys')), ...keys.map(([key, label]) => h('span', {}, h('kbd', {}, key), ' ', label))),
+      h('footer', {}, h('span', {}, t('welcome.reopen', { command: `${STATUS_PREFIX}Verdict: get started` })), docs))
+  }
   const first = showChoices(options ?? '')
   focusSoon(() => { if (input.isConnected) (first ?? input).focus() })
   return h(
@@ -2627,4 +2680,63 @@ function openForm(text: string): HTMLElement {
       status
     )
   )
+}
+
+
+function welcomeAgent(workspacePath: string) {
+  const status = h('p', { role: 'status' })
+  const retry = btn(t('welcome.recheck'), { class: 'btn' }, () => void check()) as HTMLButtonElement
+  const agentStatus = h('div', { class: 'welcome-state' }, status, retry)
+  const start = btn('', { class: 'btn primary agent-chip' }, () => void check(state?.state === 'ready' ? 'open' : 'start')) as HTMLButtonElement
+  const toggle = agentToggle()
+  const controls = h('div', { class: 'agent-picker-control' }, start, toggle)
+  let state: Awaited<ReturnType<typeof request>> | undefined
+  const request = (action?: 'start' | 'open') => frameRequest('welcome.review', { workspacePath, ...(action ? { action } : {}) }, LONG)
+  let checking = false
+  let revision = 0
+  function refresh() {
+    const { id } = shownChoice()
+    const selected = picker?.agents?.find((a) => a.id === id)
+    const unavailable = picker?.agents && !selected
+    const label = t('welcome.start', { agent: displayAgent(id) })
+    start.textContent = state?.state === 'ready' ? t('welcome.openReview') : label
+    start.disabled = checking || (state?.state !== 'ready' && (!state?.count || !!unavailable || !picker || !!state.state))
+    toggle.disabled = checking || !!state?.state || !state?.count
+    const summary = state?.count ? t('welcome.target', { branch: state.branch ?? '', count: state.count }) : ''
+    const tools = selected?.tools && t(selected.tools === 'settings' ? 'agent.toolsSettings' : 'agent.toolsTerminal')
+    const problem = unavailable ? t('agent.choiceUnavailable', { agent: displayAgent(id) }) : ''
+    status.textContent = checking || !state || !!state.count && pickerLoading ? t('welcome.checking')
+      : state.state === 'working' ? t('welcome.working') : state.state === 'ready' ? ''
+        : [summary, state.error && textOf(state.error), pickerFailure, problem, tools].filter(Boolean).join(' · ')
+    retry.hidden = checking || !(state?.error || pickerFailure)
+    agentStatus.classList.toggle('blocked', !retry.hidden)
+  }
+  async function check(action?: 'start' | 'open') {
+    const n = ++revision
+    checking = true
+    refresh()
+    try {
+      const fresh = request(action)
+      if (!action && (!picker || pickerFailure) && !pickerLoading) void readPicker(pickerKey)
+      const next = await fresh
+      if (n === revision) state = next
+    } catch (e) {
+      if (n === revision) state = { error: why(e) }
+    } finally {
+      if (n === revision) {
+        checking = false
+        refresh()
+      }
+    }
+  }
+  picker = undefined
+  pickerLoading = false
+  pickerFailure = ''
+  pickerKey = 'welcome:' + workspacePath
+  const card = h('section', { class: 'welcome-card', 'aria-labelledby': 'welcome-agent' },
+    h('h2', { id: 'welcome-agent' }, t('welcome.agent')), h('p', {}, t('welcome.agentDesc')),
+    controls, agentStatus)
+  welcomePicker = { workspacePath, paint: refresh, refresh: () => { if (card.isConnected) void check() } }
+  void check()
+  return card
 }

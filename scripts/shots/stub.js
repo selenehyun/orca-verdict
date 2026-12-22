@@ -155,6 +155,31 @@ if (q.get('selection')) {
     }
   }
 }
+if (file === `get-started${REVIEW_EXT}`) {
+  let signedIn = false
+  let reviewState
+  let checks = 0
+  handlers['welcome.github'] = async () => {
+    if (++checks === 1) await new Promise((resolve) => { window.__checkWelcome = resolve })
+    return signedIn ? {} : { error: '\u2063i18n:gh.err.auth' }
+  }
+  handlers['welcome.review'] = async ({ action }) => {
+    if (action === 'start') {
+      window.__welcomeStarts = (window.__welcomeStarts ?? 0) + 1
+      reviewState = 'working'
+    }
+    if (action === 'open') window.__welcomeOpened = true
+    return reviewState ? { state: reviewState } : signedIn ? { branch: 'feature/login', count: 12 } : { error: '\u2063i18n:welcome.noChanges' }
+  }
+  window.__welcomeReady = () => { signedIn = true }
+  window.__welcomeDone = () => {
+    reviewState = 'ready'
+    for (const handle of window.__pon?.['welcome.done'] ?? []) handle({ workspacePath: '/ws/sample' })
+  }
+  handlers['agent.picker'] = async () => ({ choice: { id: 'claude' }, agents: [{ id: 'claude', name: 'Claude', default: true }] })
+  handlers['gh.prInfo'] = async () => ({ github: { owner: 'sample', repo: 'test', number: 42 }, title: 'Seeded PR', headRef: 'feature/login', projects: [] })
+  handlers['gh.openPr'] = async ({ url }) => (window.__welcomePr = url, { file: 'pr' + REVIEW_EXT })
+}
 window.__handlers = handlers
 if (q.get('gh')) {
   if (panel) {

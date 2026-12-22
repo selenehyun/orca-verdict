@@ -10,7 +10,7 @@ import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, s
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
-import { isPrForm, parseReview, readHead, serializeReview, type Review } from './format'
+import { isPrForm, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
 import { writeAtomic } from './ask-reply'
 import { coded } from './i18n'
 import { changedFiles } from './gh-model'
@@ -189,22 +189,23 @@ export async function openCreatedPr(
 /** A failed lookup is no PR, but for one that names those it may be: the person picks. */
 const unlessWhich = (e: unknown) => (e instanceof GhError && e.code === 'whichPr' ? Promise.reject(e) : undefined)
 /** Opens the form where a PR is named or picked (editor/github.ts openForm). `which`: a `whichPr` message, whose PRs it offers. */
-export async function openPrForm(orca: OrcaWorkerApi, openInEditor: Deps['openInEditor'], ws: Workspace, which?: string): Promise<string> {
+export async function openPrForm(orca: OrcaWorkerApi, openInEditor: Deps['openInEditor'], ws: Workspace, which?: string, welcome = false): Promise<string> {
   await excludeReviews(ws.path, (m) => orca.log(m))
   const dir = await realReviewsDir(ws.path)
-  const form = JSON.stringify({ verdict: 'open-pull-request', ...(which ? { which, workspacePath: ws.path } : {}) }) + '\n'
+  const form = JSON.stringify(welcome ? { verdict: 'get-started', workspacePath: ws.path } : { verdict: 'open-pull-request', ...(which ? { which, workspacePath: ws.path } : {}) }) + '\n'
   const available = async (name: string) => {
     const file = join(dir, name)
     const st = await lstat(file).catch((e: { code?: string }) => e.code === 'ENOENT' ? undefined : Promise.reject(e))
     if (st) {
-      if (!st.isFile() || !isPrForm(await readFile(file, 'utf8'))) return false
+      if (!st.isFile() || !(welcome ? welcomeWorkspace(await readFile(file, 'utf8')) : isPrForm(await readFile(file, 'utf8')))) return false
       await writeAtomic(file, form)
       return true
     }
     return writeFile(file, form, { flag: 'wx' }).then(() => true, (e: { code?: string }) => e.code === 'EEXIST' ? false : Promise.reject(e))
   }
-  let name = PR_FORM
-  for (let n = 2; !(await available(name)); n++) name = `open-pull-request-${n}${REVIEW_EXT}`
+  const stem = welcome ? "Verdict Get Started" : "open-pull-request"
+  let name = welcome ? stem + REVIEW_EXT : PR_FORM
+  for (let n = 2; !(await available(name)); n++) name = `${stem}-${n}${REVIEW_EXT}`
   const rel = join('.orca', 'reviews', name)
   await openInEditor(ws, rel)
   return rel
@@ -387,7 +388,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
 
   // The launcher names where choices were offered; only the host's focused workspace can be their destination.
   orca.panels.handle('gh.openPr', async ({ url, focused, picked, workspacePath }, { panel }) => {
-    const offeredIn = picked && typeof workspacePath === 'string' ? workspacePath : undefined
+    const offeredIn = typeof workspacePath === 'string' ? workspacePath : undefined
     const ws = focused ? await deps.resolveWorkspace() : await deps.tabWs(panel.id)
     if (offeredIn && ws.path !== offeredIn) throw new Error(coded('handoff.reopen', { files: join(offeredIn, '.orca', 'reviews') }))
     const ref = await resolvePrInput(url, async () => ws.path)

@@ -551,6 +551,26 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-compose .gh-banner { margin: 6px 0; }
 .gh-submit .gh-input { min-height: 72px; }
 .gh-submit > .gh-row { margin-top: 8px; }
+.welcome { position: fixed; inset: 0; overflow: auto; padding: clamp(20px, 5vw, 56px); background: var(--orca-background); }
+.welcome > * { max-width: 1060px; margin-inline: auto; }
+.welcome h1 { margin-block: 0 8px; font-size: clamp(23px, 4vw, 35px); }
+.welcome p, .welcome footer { color: var(--orca-muted-foreground); overflow-wrap: anywhere; }
+.welcome-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-block: 24px; }
+.welcome-card { min-width: 0; padding: 18px; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--surface); }
+.welcome-card h2 { margin: 0; font-size: 17px; }
+.welcome-actions, .welcome-state, .welcome-keys, .welcome footer { display: flex; gap: 8px 14px; align-items: center; }
+.welcome-actions .gh-url { flex: 1; min-width: 0; }
+.welcome :is(.gh-preview, [role=status], [role=alert]):empty { display: none; }
+.welcome [role=alert] { color: var(--orca-destructive); }
+.welcome-state .btn[hidden] { display: none; }
+.welcome-state code { white-space: nowrap; font-family: var(--orca-font-mono); }
+.welcome-state.blocked { border: 1px solid var(--orca-border); border-radius: var(--ctl-radius); padding-inline: 8px; margin-top: 10px; justify-content: space-between; flex-wrap: wrap; }
+.welcome-state.blocked [role=status] { flex: 1 1 65%; color: var(--orca-foreground); }
+.welcome footer a { color: var(--orca-foreground); }
+.welcome .agent-picker-control { width: fit-content; max-width: 100%; }
+.welcome-keys { border-top: 1px solid var(--orca-border); padding-block: 16px; flex-wrap: wrap; }
+.welcome-keys span { white-space: nowrap; }
+.welcome footer { justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
 .gh-modal { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 14vh; background: color-mix(in srgb, #000 45%, transparent); }
 .gh-open { width: min(560px, calc(100vw - 32px)); padding: 20px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--orca-border); border-radius: 10px; box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
 .gh-open .gh-preview { margin: 0; min-height: 1.5em; font-size: 12px; overflow-wrap: anywhere; }

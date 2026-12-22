@@ -140,8 +140,10 @@ declare module 'orca' {
       input: { github?: PrWhere; start: boolean; pr?: string }
       output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
     }
-    'agent.picker': { input: { github?: PrWhere; choice?: AgentChoice }; output: AgentPicker }
-    'agent.models': { input: { github?: PrWhere; agent: string }; output: { models?: AgentModel[] } }
+    'welcome.github': { input: { workspacePath: string }; output: { error?: string } }
+    'welcome.review': { input: { workspacePath: string; action?: 'start' | 'open' }; output: { branch?: string; count?: number; state?: 'working' | 'ready'; error?: string } }
+    'agent.picker': { input: { workspacePath?: string; github?: PrWhere; choice?: AgentChoice }; output: AgentPicker }
+    'agent.models': { input: { workspacePath?: string; github?: PrWhere; agent: string }; output: { models?: AgentModel[] } }
     /** Finding questions go to the attached terminal and use review_answer; other questions can resume or launch. */
     'agent.ask': {
       input: { github?: PrWhere; prompt: string; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
@@ -167,6 +169,7 @@ declare module 'orca' {
     'director.close': { input: { turn?: [string, number] }; output: { ok: true } }
   }
   interface PluginPanelEvents {
+    'welcome.done': { workspacePath: string }
     'gh.choiceHeld': { id: string }
     /** The "Review: finish" palette command: open review editors show their finish screen. */
     'review.finish': Record<string, never>
