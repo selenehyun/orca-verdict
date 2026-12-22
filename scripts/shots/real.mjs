@@ -6039,6 +6039,27 @@ if (process.argv[5] === 'popup') {
   for (const [opener, pop] of [['[data-anchor="header.level"]', '.ac-menu'], ['.cost', '.cost-pop'], ['.checks', '.checks-pop'], ['.skills-btn', '.skills-pop']]) {
     await press(opener)
     if (pop === '.ac-menu') {
+      if (process.argv[6] === 'cursor-menu') {
+        const shot = await cdp('Page.captureScreenshot')
+        writeFileSync(join(OUT, `cursor-menu-${process.env.LOC ?? 'ko'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from(shot.data, 'base64'))
+      }
+      const layout = await ev(`(() => {
+        const menu = document.querySelector('.ac-menu')
+        const rows = [...menu.querySelectorAll(':scope > [role="menuitemradio"]')]
+        const texts = [...rows, menu.querySelector('.ac-colors')].map(row => row.firstChild)
+        const lineCount = (node) => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return new Set([...range.getClientRects()].map(rect => rect.top)).size
+        }
+        const labels = texts.map(lineCount)
+        const edges = rows.map(row => row.querySelector('small').getBoundingClientRect().left)
+        const { left, right } = menu.getBoundingClientRect()
+        return { labels, edges, inFrame: left >= 0 && right <= innerWidth }
+      })()`)
+      check(layout.labels.length === 5 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
+      check(new Set(layout.edges).size === 1 && layout.inFrame, `cursor descriptions share a left edge inside the frame: ${layout.edges}`)
+      if (process.argv[6] === 'cursor-menu') process.exit(0)
       await press('.ac-colors button:nth-of-type(3)')
       check(await focusIn(pop), 'the colour just pressed keeps the focus')
     }
