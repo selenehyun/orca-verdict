@@ -2367,7 +2367,7 @@ if (process.argv[5] === 'answer-recovery') {
 }
 if (process.argv[5] === 'finish-command') {
   const assert = (await import('node:assert/strict')).default
-  const { writeFileSync } = await import('node:fs')
+  const { symlinkSync, unlinkSync, writeFileSync } = await import('node:fs')
   bundle('src/worker.ts')
   const { default: activate } = await import(join(OUT, 'rd', 'worker.mjs'))
   const requests = new Map(), commands = new Map(), posts = []
@@ -2397,7 +2397,7 @@ if (process.argv[5] === 'finish-command') {
     return { result, notice: notice?.text, tooltip: notice?.tooltip, dialogs: await ev(`[${frames.join(',')}].map(w => w.document.querySelectorAll('.summary').length)`) }
   }
   const empty = await launch([])
-  const bind = async (frame, workspace, name) => {
+  const bind = async (frame, workspace, name, linkTo) => {
     const { input, text } = await ev(`(async () => {
       const w = ${frame}
       if (!w.__pon?.['review.rebind']) return null
@@ -2415,10 +2415,12 @@ if (process.argv[5] === 'finish-command') {
     const dir = workspaces[workspace].path
     mkdirSync(dir, { recursive: true })
     const chosen = join(dir, name + REVIEW_EXT)
-    writeFileSync(chosen, text)
+    if (linkTo) symlinkSync(linkTo + REVIEW_EXT, chosen)
+    else writeFileSync(chosen, text)
     await requests.get('review.bind')({ ...input, chosen }, context)
     await requests.get('review.status')({ text: 'Review', tone: 'neutral', locale: 'ko', verdictFrame: input.verdictFrame,
       review: { title: input.title, findingIds: input.findingIds, tags: input.tags } }, context)
+    return chosen
   }
   const mount = async (name) => {
     await ev(`new Promise(resolve => {
@@ -2443,6 +2445,11 @@ if (process.argv[5] === 'finish-command') {
   await bind('reopened', 0, 'first')
   const sameFile = await launch(['reopened', 'other'])
   assert.deepEqual(sameFile.dialogs, [1, 0], `reopened review should get the finish dialog: ${sameFile.result}`)
+  await dismiss('reopened')
+  await mount('alias')
+  unlinkSync(await bind('alias', 0, 'alias', 'first'))
+  const missingAlias = await launch(['reopened', 'alias', 'other'])
+  assert.deepEqual(missingAlias.dialogs, [1, 0, 0], `reachable review should get the finish dialog: ${missingAlias.result}`)
   await dismiss('reopened')
   // A second live frame in the same workspace is ambiguous. Keep both dialogs closed.
   await bind('other', 0, 'third')
