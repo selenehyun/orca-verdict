@@ -216,7 +216,7 @@ test('a GitHub snapshot recognizes its PR branch even when the worktree is ahead
     await git('config', 'branch.feature.remote', 'origin')
     await git('config', 'branch.feature.merge', 'refs/pull/3/head')
     await git('commit', '--allow-empty', '-m', 'local commit')
-    await withGh(`if (args[0] === 'pr') return api(args[1] === 'view' ? { url: '${github.url}', state: 'OPEN' } : [])
+    await withGh(`if (args[0] === 'pr') return [0, JSON.stringify(args[1] === 'view' ? { url: '${github.url}', state: 'OPEN' } : [])]
 const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
 return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
   id: 'PR', number: 3, title: 'Pull request', body: '', url: '${github.url}', state: 'OPEN', isDraft: false,
