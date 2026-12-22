@@ -107,7 +107,7 @@ readline.createInterface({ input: process.stdin }).once('line', () => {
   const storage = new Map()
   directorRequests({
     panels: { handle: (name, fn) => selectionRequests.set(name, fn), post: (name, data) => selectionEvents?.(name, data) },
-    settings: { get: async (key) => key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined },
+    settings: { get: async (key) => key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined, onDidChange: () => ({ dispose() {} }) },
     storage: { get: async (key) => storage.get(key), set: async (key, value) => { storage.set(key, value); if (key.startsWith('cost:')) selectionEvents?.('storage', { key, value }) } },
     log: (message) => {
       if (/^review order: (?:ok|cli_error) /.test(message)) orderCalls++
@@ -2680,7 +2680,7 @@ if (process.argv[5] === 'finish-command') {
     commands: { register: (name, fn) => commands.set(name, fn) },
     hooks: { on() {} }, events: { on() {} }, log() {},
     storage: { keys: async () => ['welcome.seen'], get: async (key) => key === 'welcome.seen' ? true : undefined, set: async () => {} },
-    settings: { get: async () => undefined }
+    settings: { get: async () => undefined, onDidChange: () => ({ dispose() {} }) }
   })
   const context = { panel: { id: 'review', surface: 'editor' } }
   await requests.get('review.status')({ text: 'Review', tone: 'neutral', locale: 'ko', verdictFrame: 'locale-only' }, context)

@@ -77,7 +77,7 @@ console.log('HTTP/1.1 200 OK\\nContent-Type: application/json\\n\\n' + (typeof b
     } },
     commands: { register() {} }, hooks: { on() {} }, events: { on() {} }, log() {},
     storage: { keys: async () => ['welcome.seen'], get: async () => true, set: async (_, value) => requestBody(value) },
-    settings: { get: async () => undefined },
+    settings: { get: async () => undefined, onDidChange: () => ({ dispose() {} }) },
     host: { async call(name) {
       if (name === 'workspace.list') return { workspaces: [workspace] }
       if (name === 'workspace.readContext') return { workspaceId: workspace.id }
