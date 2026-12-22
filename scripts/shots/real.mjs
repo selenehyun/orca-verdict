@@ -1372,23 +1372,27 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     const minimum = await read()
     const { handle } = minimum
     const x = handle.left + handle.width / 2, y = handle.top + handle.height / 2
+    const deliverReply = (id, text) => ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.findings[0].thread.push({ id: ${JSON.stringify(id)}, from: 'agent', at: '2026-12-18T12:02:00Z', text: ${JSON.stringify(text)} })
+      window.__replace(JSON.stringify(review))
+    })()`)
     await mouse('mousePressed', x, y)
+    await ev(`window.__oldResizeHandle = document.querySelector('#card-delivery .card-resize'); true`)
+    await deliverReply('late-answer', 'Late reply')
     await mouse('mouseMoved', x, y + 100)
     const interrupted = await read()
     near(interrupted.height - minimum.height, 100)
-    await ev(`(() => {
-      window.__oldResizeHandle = document.querySelector('#card-delivery .card-resize')
-      const review = JSON.parse(window.__text)
-      review.findings[0].thread.push({ id: 'late-answer', from: 'agent', at: '2026-12-18T12:02:00Z', text: 'Late reply' })
-      window.__replace(JSON.stringify(review))
-    })()`)
-    for (let i = 0; i < 40 && await ev('window.__oldResizeHandle.isConnected'); i++) await sleep(50)
-    assert.equal(await ev('window.__oldResizeHandle.isConnected'), false)
+    assert.equal(await ev('window.__oldResizeHandle.isConnected'), true)
     await mouse('mouseReleased', x, y + 100, 1, 0)
-    await sleep(150)
+    const replyShown = `!window.__oldResizeHandle.isConnected && document.querySelector('#card-delivery .card-body')?.textContent.includes('Late reply')`
+    for (let i = 0; i < 40 && !await ev(replyShown); i++) await sleep(50)
+    assert.equal(await ev(replyShown), true)
     near((await read()).height, interrupted.height)
-    await ev(`document.querySelector('#card-delivery .card-resize').focus({ preventScroll: true })`)
-    for (let i = 0; i < 40; i++) await key('ArrowDown', 'ArrowDown')
+    for (let i = 0; i < 40; i++) {
+      if (i === 2) await deliverReply('keyboard-answer', 'Another reply')
+      await key('ArrowDown', 'ArrowDown')
+    }
     const tall = await read()
     near(tall.height, 935)
     await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 701, deviceScaleFactor: 1, mobile: false })

@@ -556,6 +556,16 @@ export function carryCardHeights(was: Review, next: Review) {
   }
 }
 
+const activeResizes = new WeakMap<HTMLElement, { of: Review; file: string; redraw?: boolean }>()
+
+export function deferFindingCardRedraw(section: HTMLElement, next: Review) {
+  const card = document.getElementById(`card-${currentId}`)
+  const active = card && activeResizes.get(card)
+  if (!active || !section.contains(card) || !sameReview(active.of, next) ||
+      !next.findings.some(f => f.id === currentId && f.file === active.file)) return false
+  return active.redraw = true
+}
+
 function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
   const of = review
   const remembered = of ? readHeight(heightKey(of, f)) : undefined
@@ -612,6 +622,9 @@ function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, han
     if (drag?.pointer !== e.pointerId) return
     drag = undefined
     restoreHeight()
+    const active = activeResizes.get(card)
+    activeResizes.delete(card)
+    if (active?.redraw) setTimeout(() => render())
   })
   handle.addEventListener('pointerdown', (e) => {
     if (drag || !e.isPrimary || e.button !== 0) return
@@ -619,6 +632,7 @@ function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, han
     handle.focus({ preventScroll: true })
     handle.setPointerCapture(e.pointerId)
     drag = { pointer: e.pointerId, y: e.clientY, height: card.offsetHeight, previous: chosen }
+    if (of) activeResizes.set(card, { of, file: f.file })
   })
   handle.addEventListener('pointermove', (e) => {
     if (drag?.pointer !== e.pointerId) return

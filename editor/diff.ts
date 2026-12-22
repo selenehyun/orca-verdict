@@ -14,7 +14,7 @@ import { codeOf, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
 import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
-import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
+import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
 type Child = Node | string | false | undefined | null
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
@@ -86,7 +86,7 @@ export const fileFolded = (r: Review, path: string) =>
 
 const splitOnScreen = (path: string) => splitRoom() && isSplit(path)
 
-export function renderDiff(r: Review, returning = false) {
+export function renderDiff(r: Review, returning = false, resizeCard?: string) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
   const files = filesShown(r)
@@ -128,7 +128,11 @@ export function renderDiff(r: Review, returning = false) {
     if (!collapsed && file.hunks && !note) {
       // A file's editor is only redone when something it shows changed (each redo relays its zones).
       const sig = sectionSig(file, r, fixed, news)
-      if (s.sig !== sig || !s.editor || s.drawn !== file.hunks) updateEditor(s, file, r, news)
+      if (s.sig !== sig || !s.editor || s.drawn !== file.hunks) {
+        // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
+        if (deferFindingCardRedraw(s.host, r)) return
+        updateEditor(s, file, r, news)
+      }
       s.sig = sig
       s.drawn = file.hunks
       if (returning) {
@@ -145,6 +149,13 @@ export function renderDiff(r: Review, returning = false) {
       s.section.remove()
       sections.delete(path)
     }
+  if (resizeCard && document.activeElement === document.body) {
+    const card = document.getElementById(resizeCard)
+    if (!card) return
+    // Monaco hides a new zone until it has rendered its layout.
+    zoneOf.get(card)?.editor.render(true)
+    card.querySelector<HTMLElement>('.card-resize')?.focus({ preventScroll: true })
+  }
 }
 
 /** A failed read of the files' lines, in each such file head with 다시 시도. Quiet: the bar announces it once

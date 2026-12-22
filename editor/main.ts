@@ -1256,6 +1256,9 @@ export function render() {
   counts.renders++
   const refocus = keepPopupFocus()
   const r = review
+  const resizeHandle = document.activeElement?.closest('.card-resize')
+  const resizeCard = resizeHandle && shownReview && sameReview(shownReview, r)
+    ? resizeHandle.closest('.card')?.id : undefined
   shownReview = r
   shownPressContext = pressContext()
   diffEl.setAttribute('aria-label', t('aria.changes'))
@@ -1326,7 +1329,7 @@ export function render() {
   redrawWalkAfterPress = !!walkPress && walkPress.review === r && walkPress.walk === walk && walkPress.button.isConnected
   if (!redrawWalkAfterPress) renderWalk()
   // Monaco needs the visible diff width before swapping models or laying out its zones.
-  if (!diffEl.hidden) renderDiff(r, returningFromWalk)
+  if (!diffEl.hidden) renderDiff(r, returningFromWalk, resizeCard)
   updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())
   const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
