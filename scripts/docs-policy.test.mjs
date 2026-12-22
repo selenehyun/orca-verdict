@@ -78,7 +78,7 @@ test('README pictures in assets/readme/ need no scene but all their versions; un
   assert.match(unused.stderr, /^assets\/readme\/unused\.png is used nowhere/m)
   rmSync(join(cwd, 'assets/readme/unused.png'))
 
-  for (const path of ['assets/other.png', 'docs/other.png']) {
+  for (const path of ['assets/other.png', 'assets/plugin-page/other.png', 'docs/other.png']) {
     picture(path)
     const other = check(path)
     assert.equal(other.status, 1)

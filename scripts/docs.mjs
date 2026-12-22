@@ -1,5 +1,5 @@
 // Brings README.md and docs/reference.md up to date: the generated blocks (docs-parts.mjs) and the images
-// scripts/shots/readme.mjs draws. Pictures in assets/readme/ are composed and committed by hand.
+// scripts/shots/readme.mjs draws. Pictures in assets/readme/ and assets/plugin-page/ are composed and committed by hand.
 // `node scripts/docs.mjs` writes; `--check` writes nothing in the checkout (it builds into a folder of the system's
 // temp dir, one per checkout, and keeps its cache there, so a read-only checkout passes) and fails on anything stale,
 // on a missing link target or drawn image, on a README picture without all its versions and on an image nobody uses,
@@ -80,7 +80,7 @@ for (const [block] of readme.matchAll(/<picture>[\s\S]*?<\/picture>/g)) {
   for (const [name, version] of Object.entries(versions)) if (!version.test(block)) broken.push(`README.md: a picture has no ${name}: ${block}`)
 }
 for (const p of new Set(shown))
-  if (!IMAGES.includes(p) && !p.startsWith('assets/readme/') && !broken.some((b) => b.includes(p))) broken.push(`${p} has no scene in scripts/shots/readme.mjs`)
+  if (!IMAGES.includes(p) && !p.startsWith('assets/readme/') && !(p.startsWith('assets/plugin-page/') && pictures.includes(p)) && !broken.some((b) => b.includes(p))) broken.push(`${p} has no scene in scripts/shots/readme.mjs`)
 for (const f of readdirSync(join(root, 'assets'), { recursive: true })) {
   const p = `assets/${f}`
   if (!statSync(join(root, p)).isDirectory() && p !== manifest.icon && f !== 'shots.sha' && !IMAGES.includes(p) && !referenced.has(p)) broken.push(`${p} is used nowhere: delete it`)
