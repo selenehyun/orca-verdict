@@ -4134,9 +4134,10 @@ if (process.argv[5] === 'gh') {
     assert.equal(await canReply(), writable)
     if (writable) {
       for (const ok of [false, true]) {
-        await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: ${ok} }); window.dispatchEvent(new Event('focus'))`)
+        await ev(`window.__handlers['gh.checkout'] = async () => { await new Promise(r => setTimeout(r, 200)); return { ok: ${ok} } }; window.dispatchEvent(new Event('focus'))`)
         for (let i = 0; i < 30 && (await canReply()) !== ok; i++) await sleep(50)
         assert.equal(await canReply(), ok, 'returning to the tab checks the current branch')
+        assert.equal(await ev(`document.activeElement.matches('${thread} .gh-disclosure')`), true, 'the disclosure keeps keyboard focus after the branch check')
       }
     }
     await press(`${thread} .gh-where`)

@@ -267,7 +267,13 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   // Both ways of opening a PR write a GitHub snapshot. A reused worktree can be ahead of or behind it.
   orca.panels.handle('gh.checkout', async ({ github }, { panel }) => {
     const ws = await deps.tabWs(panel.id, false).catch(() => undefined)
-    return { ok: !!ws && samePr(await prOfHead(ws.path, undefined, { about: github }).catch(() => undefined), github) }
+    if (!ws) return { ok: false }
+    try {
+      return { ok: samePr(await prOfHead(ws.path, undefined, { about: github }), github) }
+    } catch (e) {
+      if (e instanceof GhError && (e.code === 'noPr' || (e.code === 'whichPr' && !e.detail))) return { ok: false }
+      throw toError(e)
+    }
   })
 
   const recheck = async (e: Entry) => {

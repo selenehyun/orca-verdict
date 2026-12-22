@@ -437,6 +437,7 @@ const loadSource = (review: Review) => review.github
   ? `${review.github.url}@${review.github.headSha}:${host.where().workspacePath ?? ''}`
   : `ws:${review.repo?.head ?? ''}@${readHead(review.repo) ?? ''}:${host.where().workspacePath ?? ''}`
 let checkoutFor: string | undefined
+let checkoutFailure: { source: string; message: string } | undefined
 let checkingCheckout: { source: string; done: Promise<boolean> } | undefined
 const hasCheckout = () => {
   const review = r()
@@ -447,15 +448,18 @@ function checkCheckout(fresh = false) {
   if (!review?.github || review.repo) return Promise.resolve(true)
   const key = loadSource(review)
   if (!fresh && checkingCheckout?.source === key) return checkingCheckout.done
-  const done = tab('gh.checkout', { github: review.github }, LONG).then(({ ok }) => ok, () => false).then((ok) => {
+  const done = tab('gh.checkout', { github: review.github }, LONG).then(({ ok }) => ({ ok, message: '' }), (e: unknown) => ({ ok: false, message: why(e) })).then(({ ok, message }) => {
     if (checkingCheckout?.done !== done) return false
     checkingCheckout = undefined
     const now = r()
     if (!now || key !== loadSource(now)) return false
     const next = ok ? key : undefined
-    if (checkoutFor !== next) {
+    if (checkoutFor !== next || checkoutFailure?.message !== (message || undefined)) {
       checkoutFor = next
+      checkoutFailure = message ? { source: key, message } : undefined
+      const anchor = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.gh-disclosure, .gh-row-resolved')?.dataset.anchor
       host.render()
+      if (anchor) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
     }
     return ok
   })
@@ -987,6 +991,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     (m.op === 'reply' || m.op === 'unresolve') ? m.threadId === x.id :
       (m.op === 'edit' || m.op === 'delete') && x.comments.some((c) => c.id === m.commentId)
   ))
+  if (resolved) host.render()
   const writable = !resolved || await checkCheckout(true)
   // The diff's head only once the files are known to be that commit's.
   await ownCheck()
@@ -1001,7 +1006,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const seen = { ...saw, diff: diffShown(true) }
   host.render()
   try {
-    if (!writable) throw new Error(coded('gh.resolvedReadOnly'))
+    if (!writable) throw new Error(checkoutFailure?.message ?? coded('gh.resolvedReadOnly'))
     const out = await answered((again) => sent('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? from.inflight : undefined
@@ -1254,6 +1259,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
   const state = threadState(x)
   const folded = x.isResolved && !openResolved.has(x.id)
   const readOnly = x.isResolved && remote() && !hasCheckout()
+  const checkoutError = readOnly && checkoutFailure?.source === loadSource(r()!) ? checkoutFailure.message : ''
   const replyKey = `reply:${x.id}`
   const reply = () => {
     const text = draftOf(replyKey)
@@ -1269,7 +1275,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     apart && apart !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${apart as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
     folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0].slice(0, 80)}`) : null
   ]
-  const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'aria-expanded': String(!folded) }, () => {
+  const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
     if (folded) (openResolved.add(x.id), void checkCheckout())
     else openResolved.delete(x.id)
@@ -1285,12 +1291,12 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
       ...(disclosure ? [disclosure] : [...heading, h('span', { class: 'spacer' })]),
       folded ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)) }, () => (on.askOpen.has(x.id) ? on.askOpen.delete(x.id) : (on.askOpen.add(x.id), (focusKey = `ask:${x.id}`)), host.render())),
       x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
-      x.viewerCanUnresolve && x.isResolved && !readOnly ? btn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy }, () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
+      x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
     ),
     ...(folded
       ? cards().filter((a) => a.thread === x.id).map(askedEl) // a question in flight stays in view when the thread folds
       : [
-          readOnly ? h('p', { class: 'gh-hint' }, t('gh.resolvedReadOnly')) : null,
+          checkoutError ? h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, textOf(checkoutError)), btn(t('action.retry'), { class: 'btn sm' }, () => void checkCheckout())) : readOnly ? h('p', { class: 'gh-hint' }, t('gh.resolvedReadOnly')) : null,
           view ? host.snippet(x.id, view) : hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, hunk) : null,
           ...x.comments.map((c) => commentEl(x, c, readOnly)),
           ...cards().filter((a) => a.thread === x.id).map(askedEl),
@@ -1300,7 +1306,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
                 'div',
                 { class: 'gh-reply' },
                 textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply),
-                h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), btn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-send': replyKey }, reply))
+                h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))
               )
             : null
         ])
@@ -1883,7 +1889,7 @@ function sig(path: string): string {
   const cut = cuts.get(path)
   if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, sending, cut]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout()])
+  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
 }
 
 // ---- questions about selected lines, answered in place ----
