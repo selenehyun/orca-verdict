@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "verdict",
   "name": "Verdict",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Judge an agent's code review in Orca: accept, dismiss or question each finding on the diff, then hand the decisions back to the agent through its MCP tools.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",
