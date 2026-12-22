@@ -89,8 +89,8 @@ class ReviewLexer extends Lexer {
 }
 
 export function parseMarkdown(src: string): Block[] {
-  // Allow a full GitHub comment while bounding the synchronous lexer input.
-  if (src.length > 98_304) return [literal(src)]
+  // Leave room for a full GitHub comment even when its characters use two UTF-16 units.
+  if (src.length > 98_304 && (src.length > 131_072 || [...src].length > 98_304)) return [literal(src)]
   const lines = src.split(/\r\n?|\n/)
   let width = 1
   for (const line of lines) width = Math.max(width, line.split('|').length)

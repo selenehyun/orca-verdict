@@ -96,6 +96,8 @@ test('size guards preserve source while letting ordinary long answers through', 
   assert.deepEqual(fence, { kind: 'code', lang: '', text: noisy })
   assert.ok(fallback.kind === 'literal' && fallback.text.trimEnd() === noisy.trimEnd())
   assert.ok(tail.kind === 'p' && tail.inline[0].t === 'b')
+  const heading = '## Title\n\n'
+  assert.deepEqual(parseMarkdown(heading + '🧪'.repeat(65_536 - heading.length)).map(block => block.kind), ['h', 'p'])
 })
 
 function longMarkdownSamples() {
