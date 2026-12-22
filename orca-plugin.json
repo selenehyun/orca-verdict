@@ -98,6 +98,13 @@
         "enumLabels": ["Off", "Minimal", "Normal", "Detailed"]
       },
       {
+        "key": "changedBehavior",
+        "title": "Changed behavior / 달라진 동작",
+        "description": "AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. AI가 PR의 diff를 읽고 놓치기 쉬운 동작 변화 최대 3개를 보여줘요. 중요한 변경을 놓칠 수 있고 도움이 되지 않는 문장도 나올 수 있어요. PR마다 본인의 Claude 로그인과 토큰을 사용해요.",
+        "type": "boolean",
+        "default": false
+      },
+      {
         "key": "cursorColor",
         "title": "Agent cursor: colour",
         "description": "The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in the header's cursor menu.",

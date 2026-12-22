@@ -13,6 +13,7 @@ export type StartCardHost = {
   review(): Review | undefined
   /** The start order from the browsing warm-up (`DirectorStatus.prWarm.start`); undefined while it has none. */
   order(): readonly StartRow[] | undefined
+  shown?(): void
   reveal(ref: AnchorRef): void
   point(ref: AnchorRef): void
   /** A modal (the finish summary) or another key mode (ask, comment) is up: the card steps back for good. */
@@ -123,7 +124,10 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
       ? [{ path: finding.file, name: levelOf(now, finding.severity).label, reason: finding.title, target: { kind: 'lines', path: finding.file, side: 'new', line: finding.line, endLine: finding.line } as const }]
       : startRows(order, now.files.filter((f) => fileStart(now, f.path)).map((f) => f.path)).map((f) => ({ ...f, name: f.path.split('/').pop()!, target: fileStart(now, f.path)! }))
     if (!rows.length) return suppress('no-jumpable-files')
-    if (was && !back) return suppress(r.github && !withFindings ? 'already-shown-for-head' : 'already-shown-for-review')
+    if (was && !back) {
+      host.shown?.()
+      return suppress(r.github && !withFindings ? 'already-shown-for-head' : 'already-shown-for-review')
+    }
     void orca.storage.set(key, 'shown').catch(() => {})
     targets = rows.map((f) => f.target)
     const title = finding ? t('start.finding') : t('start.title')
@@ -150,7 +154,11 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
     place()
     if (finding) host.point(targets[0])
     // Next frame: the entrance transition starts from the hidden state.
-    requestAnimationFrame(() => el.classList.add('in'))
+    requestAnimationFrame(() => {
+      if (el.hidden) return
+      el.classList.add('in')
+      requestAnimationFrame(() => { if (!el.hidden && mine === turn) host.shown?.() })
+    })
   }
 
   function hide() {

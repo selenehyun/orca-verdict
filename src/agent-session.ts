@@ -15,7 +15,7 @@ import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { summarize } from './cursor/screen'
 import { cliArgs, CliProcess, DEFAULT_MODEL, Director, findCli } from './director'
-import { fenceUntrusted, type PrWarm, validateWarm } from './pr-digest'
+import { behaviorCacheKey, BEHAVIOR_SETTING, CHECK_BUDGET_BYTES, fenceUntrusted, prChecksPrompt, type PrCheck, type PrWarm, validateChecks, validateWarm } from './pr-digest'
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
@@ -947,6 +947,48 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     startReaper()
     return explainer
   }
+
+  const behaviorEnabled = async () => await orca.settings.get(BEHAVIOR_SETTING).catch(() => undefined) === true &&
+    await orca.settings.get('cursorLevel').catch(() => undefined) !== 'off'
+  const behaviorCalls = new Map<string, Promise<{ checks?: PrCheck[] }>>()
+  orca.panels.handle('explain.changedBehavior', async (input, { panel }) => {
+    if (!await behaviorEnabled()) return {}
+    const { url, head, title, locale, hunks, omitted, cost } = unpack(input, panel.id, 'explain.changedBehavior')
+    if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(url) || !/^[0-9a-f]{40}$/i.test(head) ||
+        typeof title !== 'string' || !Array.isArray(hunks) || !hunks.length ||
+        new TextEncoder().encode(JSON.stringify(hunks)).length > CHECK_BUDGET_BYTES || (!Number.isSafeInteger(omitted) || omitted < 0) ||
+        hunks.some((h) => !h || typeof h.hunk !== 'string' || typeof h.header !== 'string' || !Array.isArray(h.lines) ||
+          h.lines.some((l) => !Array.isArray(l) || !['+', '-', ' '].includes(l[0]) || typeof l[1] !== 'string'))) return {}
+    const key = behaviorCacheKey(url, head)
+    const running = behaviorCalls.get(key)
+    if (running) return running
+    const work = (async (): Promise<{ checks?: PrCheck[] }> => {
+      const stored = await orca.storage.get(key).catch(() => null)
+      if (Array.isArray(stored)) return { checks: validateChecks({ checks: stored }, hunks) }
+      const checkout = (await deps.tabWs(panel.id)).path
+      const cli = checkout && await findCli(await str('directorCliPath', ''), undefined, 'claude', checkout)
+      if (!cli || !checkout || !outside(cli, checkout)) return {}
+      const login = await new Promise<boolean>((done) => {
+        execProgram(cli, ['auth', 'status', '--json'], { cwd: homedir(), timeout: 5000 }, (err, out) => {
+          try { done(!err && JSON.parse(String(out)).loggedIn === true) } catch { done(false) }
+        })
+      })
+      if (!login || !await behaviorEnabled()) return {}
+      const prompt = prChecksPrompt(locale, title, hunks, omitted)
+      return new Promise((done) => {
+        const process = new CliProcess([cli], cliArgs('claude-sonnet-5-5', 'low', { title, findings: [] }, prompt), () => {}, { checkout })
+        const timer = setTimeout(() => process.kill(), 60_000)
+        process.send(prompt.turn, (r) => {
+          clearTimeout(timer)
+          process.close()
+          const checks = r.error ? [] : validateChecks(r.raw, hunks)
+          void orca.storage.set(key, checks).catch(() => {}).then(() => done({ checks }))
+        }, undefined, undefined, false, costTo(orca, cost, 'explain'))
+      })
+    })().catch(() => ({}))
+    behaviorCalls.set(key, work)
+    try { return await work } finally { behaviorCalls.delete(key) }
+  })
 
   orca.panels.handle('explain.warm', async ({ cost }, { panel }) => {
     const e = await explainerFor(panel.id)

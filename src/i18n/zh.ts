@@ -678,6 +678,7 @@ export const zh: Catalog = {
   'gh.opening': "正在从 GitHub 读取 PR…",
   'gh.opened': "已在新标签页打开。",
   'tabs.aria': "列表",
+  'behavior.title': '行为变化',
   'tabs.findings': "意见 {n}",
   'tabs.files': "文件 {n}",
   'order.title': "审阅顺序",

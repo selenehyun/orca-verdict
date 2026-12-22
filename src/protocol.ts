@@ -7,7 +7,7 @@ import type { Named } from './merge'
 import type { Cue } from './cursor/cue'
 import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
-import type { PrWarm } from './pr-digest'
+import type { CheckHunk, PrCheck, PrWarm } from './pr-digest'
 import type { GhLoad, LineAnchor, Maps, Parts, Versions } from './gh-model'
 import type { Applied, Mutation, Seen } from './github'
 
@@ -20,7 +20,7 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace'
+export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -82,6 +82,7 @@ declare module 'orca' {
     /** Starts this editor's explainer process early (the person opened the "이해 안 됨" question). */
     'explain.warm': { input: { cost?: string }; output: { ok: boolean; reason?: string } }
     /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
+    'explain.changedBehavior': { input: { url: string; head: string; title: string; locale?: string; hunks: CheckHunk[]; omitted: number; cost?: string } | Uploaded; output: { checks?: PrCheck[] } }
     'explain.ask': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: ExplainResult & { model: string } }
     /** 확인을 맡기기: starts a read-only check in the review's workspace. It can outlast a request, so it
      *  streams `explain.live` progress lines and ends as `explain.done`. */

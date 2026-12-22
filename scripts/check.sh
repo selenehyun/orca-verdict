@@ -52,6 +52,13 @@ if [ "$(uname)" = Darwin ]; then
   # External imports must resolve from the browser's /.shots/ URL.
   export SHOTS_DIR=.shots
   sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
+  GH=remote HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior reopen
+  GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=en node scripts/shots/real.mjs normal sandbox-pr1-finding unified changed-behavior
+  GH=remote HOME_WS=1 PERSIST=1 W=760 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior
+  GH=remote HOME_WS=1 PERSIST=1 node scripts/shots/real.mjs off sandbox-pr1 unified changed-behavior
+  for scenario in default toggle toggle-slow failed malformed stale stale-review; do
+    GH=remote HOME_WS=1 PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior "$scenario"
+  done
   W=1400 THEME=dark node scripts/shots/real.mjs off get-started unified welcome
   W=1400 THEME=light node scripts/shots/real.mjs off get-started unified welcome
   W=600 THEME=dark node scripts/shots/real.mjs off get-started unified welcome

@@ -4,6 +4,15 @@
 // Scale: 8px spacing (4px only inside dense rows); UI text 13px and 11px, plus the code font.
 // Controls share one size set (--ctl-*): buttons, toggles and inputs, and one for chips/badges (--chip-*).
 export const css = String.raw`
+.changed-behavior-head { color: var(--orca-muted-foreground); font-size: 11px; padding: 8px 12px 4px; }
+.plist .row.changed-behavior-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 12px; text-align: left; }
+.changed-behavior-row .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changed-behavior-row small { max-width: 42%; min-width: 0; margin-left: auto; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changed-behavior-inline { margin-left: 8px; border: 0; background: var(--orca-card); color: var(--orca-muted-foreground); padding: 0 4px; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.changed-behavior-inline:hover, .changed-behavior-inline[aria-expanded="true"] { color: var(--orca-foreground); }
+.changed-behavior-box { width: min(380px, 55vw); box-sizing: border-box; padding: 8px 12px; background: var(--orca-card); color: var(--orca-foreground); border: 1px solid var(--orca-border); border-radius: 6px; white-space: normal; overflow-wrap: anywhere; }
+.changed-behavior-box strong { display: block; color: var(--orca-muted-foreground); margin-bottom: 4px; font-size: 11px; }
+
 .selection-mark-gutter { display: flex; align-items: center; justify-content: center; }
 .selection-mark-dot { position: relative; border: 0; border-radius: 3px; background: transparent; color: var(--orca-primary); cursor: pointer; }
 .selection-mark-gutter .selection-mark-dot { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; }

@@ -12,7 +12,7 @@ import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { codeOf, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -60,6 +60,7 @@ export type Section = {
    *  pad back, and the space grew with every layout (a file thousands of pixels tall, mostly blank). */
   twins: string[]
   deco?: { original: monaco.editor.IEditorDecorationsCollection; modified: monaco.editor.IEditorDecorationsCollection }
+  behaviorWidgets?: { editor: monaco.editor.ICodeEditor; widgets: monaco.editor.IContentWidget[]; key: string }
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
   split: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
@@ -69,6 +70,42 @@ export type Section = {
   drawn?: Hunk[]
 }
 export const sections = new Map<string, Section>()
+
+export function refreshBehaviorWidgets() {
+  const places = changedPlaces()
+  for (const [path, s] of sections) {
+    const editor = s.editor?.getModifiedEditor()
+    const selected = pickedBehavior?.path === path ? pickedBehavior.line : undefined
+    const entries = places.filter((p) => p.path === path)
+    if (!entries.length && !s.behaviorWidgets) continue
+    const key = JSON.stringify([selected ?? null, entries])
+    if (s.behaviorWidgets?.editor === editor && s.behaviorWidgets?.key === key) continue
+    if (s.behaviorWidgets?.editor === editor) for (const widget of s.behaviorWidgets?.widgets ?? []) editor?.removeContentWidget(widget)
+    if (!editor || !s.models) continue
+    const widgets: monaco.editor.IContentWidget[] = []
+    for (const place of entries) {
+      const lineNumber = modelLine(s.sides, place.line)
+      if (!lineNumber) continue
+      const column = s.models.modified.getLineContent(lineNumber).length + 1
+      const note = button(selected === place.line ? '…' : place.text, { class: 'changed-behavior-inline', title: t('behavior.title'), 'aria-label': selected === place.line ? t('behavior.title') : place.text,
+        'aria-expanded': String(selected === place.line) }, () => focusBehavior(place))
+      note.addEventListener('mousedown', (event) => event.stopPropagation())
+      widgets.push({
+        getId: () => `behavior-${place.line}`, getDomNode: () => note,
+        getPosition: () => {
+          const position = { lineNumber, column }
+          const at = editor.getScrolledVisiblePosition(position)
+          const available = (editor.getDomNode()?.clientWidth ?? 0) - (at?.left ?? 0) - 15
+          note.style.maxWidth = `${Math.max(0, available)}px`
+          return at && available >= 18 ? { position, preference: [0] } : null
+        }
+      })
+
+    }
+    s.behaviorWidgets = { editor, widgets, key }
+    for (const widget of widgets) editor.addContentWidget(widget)
+  }
+}
 
 /** The files the review shows, the diff's and then the rest: a finding seen outside the change, or a note whose file left the
  *  diff, gets a section of its cards. */
@@ -149,6 +186,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       s.section.remove()
       sections.delete(path)
     }
+  refreshBehaviorWidgets()
   if (resizeCard && document.activeElement === document.body) {
     const card = document.getElementById(resizeCard)
     if (!card) return
@@ -178,6 +216,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id), pendingAgentRequests(f)]),
     hub.sig(file.path),
     explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
+    pickedBehavior?.path === file.path ? pickedBehavior : null,
     splitOnScreen(file.path),
     focusMode,
     typography,
@@ -238,6 +277,7 @@ const editorOptions = (): monaco.editor.IDiffEditorOptions => ({
 })
 
 function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>) {
+  if (s.behaviorWidgets) s.behaviorWidgets.key = ''
   const key = JSON.stringify(file.hunks)
   const split = splitOnScreen(file.path)
   if (!s.editor) {
@@ -269,8 +309,12 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     }
     ed.getOriginalEditor().onDidContentSizeChange(fit)
     mod.onDidContentSizeChange(fit)
+    const positionBehavior = () => { for (const w of s.behaviorWidgets?.widgets ?? []) mod.layoutContentWidget(w) }
+    mod.onDidLayoutChange(positionBehavior)
+    mod.onDidScrollChange(positionBehavior)
     ed.onDidUpdateDiff(() => {
       s.diffed = true
+      positionBehavior()
       requestAnimationFrame(() => { if (s.editor === ed) revealAnchors(s, file.path) })
       fit()
     })
@@ -811,6 +855,13 @@ function placeZones(s: Section, path: string, r: Review) {
     } else put(afterLine, card)
   }
   for (const n of r.notes.filter((x) => x.file === path)) put(modelLine(s.sides, n.line) ?? Math.max(s.sides.newNos.length, 1), renderNote(n))
+  if (pickedBehavior?.path === path) {
+    const at = modelLine(s.sides, pickedBehavior.line)
+    if (at && changedPlaces().some((p) => p.path === path && p.line === pickedBehavior?.line)) {
+      put(at, h('div', { class: 'changed-behavior-box', role: 'note' },
+        h('strong', {}, t('behavior.title')), h('div', {}, pickedBehavior.text)))
+    }
+  }
   const ghFile = r.files.find((f) => f.path === path)
   // Split: a thread on deleted (LEFT) rows goes under its last deleted row on the left editor, with a twin on
   // the right on the same row. Unified keeps it on the line above the deletion (see placeThread's oldLine).

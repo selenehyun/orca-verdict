@@ -373,7 +373,147 @@ if (process.argv[5] === 'pr-launcher') {
   console.log(`PASS pr-launcher ${theme}`)
   process.exit(0)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}` : ''}` })
+if (process.argv[5] === 'changed-behavior') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 145; i++) {
+      if (await ev(expr)) return
+      await sleep(75)
+    }
+    throw new Error(`Missing ${expr}\n${logs.join('\n')}`)
+  }
+  const tag = [input, process.env.THEME ?? 'dark', process.env.LOC ?? 'ko', process.env.W ?? '1400'].join('-')
+  const shot = async (name) => writeFileSync(join(OUT, `behavior-${tag}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const scenario = process.argv[6] ?? 'on'
+  const present = "!!document.querySelector('.changed-behavior-row')"
+  const shown = "!!document.querySelector('.ac-start.in:not([hidden])')"
+  const shape = () => ev(`JSON.stringify({
+    files: [...document.querySelectorAll('.file-head .name')].map(e => e.textContent),
+    tabs: [...document.querySelectorAll('.tabs .tab')].map(e => [e.textContent, e.getAttribute('aria-selected')]),
+    code: [...document.querySelectorAll('.editor.modified .view-line')].slice(0, 12).map(e => e.textContent)
+  })`)
+  await wait("!!document.querySelector('.file-head')")
+  const before = await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent")
+  if (level === 'off') {
+    await sleep(1800)
+    assert.equal(await ev('!!window.__behavior'), false)
+    process.exit(0)
+  }
+  if (scenario === 'settings') {
+    const manifest = JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8'))
+    const setting = manifest.contributes.settings.find((s) => s.key === 'changedBehavior')
+    assert.equal(setting.default, false)
+    await ev(`(() => {
+      const setting = ${JSON.stringify(setting)}
+      document.body.replaceChildren()
+      document.body.style.cssText = 'background: var(--orca-background); color: var(--orca-foreground); padding: 60px; font: 14px var(--orca-font-sans); display: block'
+      const title = document.createElement('h1')
+      title.textContent = 'Verdict · Settings preview'
+      const label = document.createElement('label')
+      const toggle = document.createElement('input')
+      toggle.type = 'checkbox'
+      label.append(toggle, ' ', setting.title)
+      const desc = document.createElement('p')
+      desc.style.cssText = 'line-height: 1.65; max-width: 56em'
+      desc.textContent = setting.description
+      document.body.append(title, label, desc)
+    })()`)
+    await shot('settings')
+    process.exit(0)
+  }
+  if (scenario === 'default' || scenario === 'toggle') {
+    await wait(shown)
+    await sleep(220)
+    assert.equal(await ev('!!window.__behavior'), false)
+    assert.equal(await ev(present), false)
+    assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .changed-behavior-box')"), false)
+    if (scenario === 'default') {
+      await shot('off')
+      if (process.env.VERDICT_BEHAVIOR_SNAPSHOT) writeFileSync(process.env.VERDICT_BEHAVIOR_SNAPSHOT, await shape())
+      process.exit(0)
+    }
+    await ev('window.__behaviorSetting(true)')
+  }
+  await wait('!!window.__finishBehavior')
+  assert.deepEqual(await ev('window.__behavior'), { count: 1, card: true })
+  const beforeAnswer = await shape()
+  await sleep(300)
+  assert.equal(await shape(), beforeAnswer)
+  assert.equal(await ev(present), false)
+  const position = () => ev("document.querySelector('main.diff').scrollTop")
+  const scroll = await position()
+  if (scenario === 'toggle-slow') {
+    await ev('window.__behaviorSetting(false)')
+    await sleep(100)
+    await ev('window.__finishBehavior()')
+    await sleep(300)
+    assert.equal(await ev(present), false)
+    assert.equal(await shape(), beforeAnswer)
+    assert.equal(await position(), scroll)
+    process.exit(0)
+  }
+  if (['stale', 'stale-review'].includes(scenario)) {
+    await ev(`(() => { const doc = JSON.parse(window.__text);
+      if (${process.argv[6] === 'stale'}) doc.github.headSha = 'f'.repeat(40);
+      else { doc.github.url = doc.github.url.replace(/\\d+$/, '9'); doc.github.number = 9 }
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await sleep(200)
+    await ev('window.__finishBehavior()')
+    await sleep(300)
+    assert.equal(await ev("!!document.querySelector('.changed-behavior-row')"), false)
+    process.exit(0)
+  }
+  await ev('window.__finishBehavior()')
+  if (scenario === 'failed' || scenario === 'malformed') {
+    await sleep(350)
+    assert.equal(await ev(present), false)
+    assert.equal(await shape(), beforeAnswer)
+    assert.equal(await position(), scroll)
+    process.exit(0)
+  }
+  await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
+  assert.equal(await position(), scroll)
+  assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), 1)
+  await key('Escape', 'Escape')
+  await key('j', 'KeyJ')
+  await wait("!!document.querySelector('.changed-behavior-box')")
+  await sleep(250)
+  assert.deepEqual(await ev(`({
+    overflowX: getComputedStyle(document.querySelector('.plist')).overflowX,
+    expandedInline: document.querySelector('.changed-behavior-inline[aria-expanded=true]').textContent
+  })`), { overflowX: 'hidden', expandedInline: '…' })
+  await shot('open')
+  if (scenario === 'toggle') {
+    await ev(`[...document.querySelectorAll('.file-head button')].find(b => ['Comment on file', '파일 댓글'].includes(b.textContent.trim()))?.click()`)
+    await wait("!!document.querySelector('.gh-compose textarea')")
+    await ev("document.querySelector('.gh-compose textarea').focus()")
+    await cdp('Input.insertText', { text: 'Unsent text survives switching' })
+    await sleep(450)
+    const draft = () => ev("document.querySelector('.gh-compose textarea')?.value")
+    assert.equal(await draft(), 'Unsent text survives switching')
+    const currentScroll = await position()
+    const documentBefore = await ev('window.__text')
+    await ev('window.__behaviorSetting(false)')
+    await wait("!document.querySelector('.changed-behavior-row, .changed-behavior-inline, .changed-behavior-box')")
+    assert.equal(await position(), currentScroll)
+    assert.equal(await ev('window.__text'), documentBefore)
+    assert.equal(await draft(), 'Unsent text survives switching')
+    await shot('off')
+    await ev('window.__behaviorSetting(true)')
+    await wait(present)
+    assert.equal(await draft(), 'Unsent text survives switching')
+    assert.equal(await ev('window.__behavior.count'), 1)
+  }
+  if (scenario === 'reopen') {
+    await cdp('Page.reload')
+    await wait("!!document.querySelector('.changed-behavior-row')")
+    assert.equal(await ev('!!window.__behavior'), false)
+  }
+  process.exit(0)
+}
 if (process.argv[5] === 'agent-picker-pr') {
   const assert = (await import('node:assert/strict')).default
   const mode = process.env.PICKER_PR ?? 'ok'

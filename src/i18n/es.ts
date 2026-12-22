@@ -678,6 +678,7 @@ export const es: Catalog = {
   'gh.opening': "Leyendo el PR desde GitHub…",
   'gh.opened': "Abierto en una pestaña nueva.",
   'tabs.aria': "Lista",
+  'behavior.title': 'Cambios de comportamiento',
   'tabs.findings': "Observaciones {n}",
   'tabs.files': "Archivos {n}",
   'order.title': "Orden de revisión",

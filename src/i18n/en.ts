@@ -690,6 +690,7 @@ export const en = {
   'gh.opening': "Reading the PR from GitHub…",
   'gh.opened': "Opened in a new tab.",
   'tabs.aria': "List",
+  'behavior.title': 'Changed behavior',
   'tabs.findings': "Findings {n}",
   'tabs.files': "Files {n}",
   'order.title': "Review order",

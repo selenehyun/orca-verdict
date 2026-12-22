@@ -7,7 +7,7 @@ import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside,
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
-import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts } from '../../src/pr-digest'
+import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, behaviorAnchor, behaviorCacheKey, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck } from '../../src/pr-digest'
 import { findingState, progress, looseHunks } from '../../src/decisions'
 import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
 import { waitingForAgent } from '../../src/panel-model'
@@ -27,7 +27,11 @@ import * as monaco from '../../vendor/monaco/monaco.js'
 
 type LineTarget = Extract<AnchorRef, { kind: 'lines' }>
 
+export { behaviorAnchor, type PrCheck }
+
 export type CursorHost = AnchorHost & {
+  changedBehavior(r: Review, checks: PrCheck[]): void
+  hideChangedBehavior(): void
   orderPoint?(): HTMLElement | undefined
   orderModeChanged?(): void
   review(): Review | undefined
@@ -1426,8 +1430,45 @@ export function mountCursor(host: CursorHost): CursorApi {
     told = codeNow()
     void openDirector()
   }
+  let behaviorAttempt = ''
+  let behaviorCard = ''
+  let behaviorEnabled = false
+  let behaviorVersion = 0
+  async function updateBehaviorSetting() {
+    const version = ++behaviorVersion
+    const enabled = await orca.settings.get(BEHAVIOR_SETTING).catch(() => false) === true
+    if (version !== behaviorVersion) return
+    behaviorEnabled = enabled
+    if (enabled) void changedBehavior()
+    else host.hideChangedBehavior()
+  }
+  async function changedBehavior(cardShown = false) {
+    const r = host.review()
+    if (!r?.github?.url || !r.github.headSha || atOff()) return
+    const { url, headSha: head } = r.github
+    const key = behaviorCacheKey(url, head)
+    if (cardShown) behaviorCard = key
+    if (!behaviorEnabled) return
+    const code = codeOfReview(r)
+    const gen = opening
+    const version = behaviorVersion
+    const current = () => behaviorEnabled && version === behaviorVersion && gen === opening && !atOff() && code === codeNow() && host.review()?.github?.url === url
+    const cached = await orca.storage.get(key).catch(() => null)
+    if (!current()) return
+    if (Array.isArray(cached)) return host.changedBehavior(r, cached as PrCheck[])
+    if (behaviorCard !== key || behaviorAttempt === key) return
+    const { hunks, omitted } = prChecksOf(r.files)
+    if (!hunks.length) return
+    behaviorAttempt = key
+    const { signal } = sending
+    const answer = await sent('explain.changedBehavior', { url, head, title: r.title, locale: locale(), hunks, omitted, cost: host.cost() }, { timeoutMs: 75_000, signal }).catch(() => null)
+    if (answer?.checks && current()) host.changedBehavior(r, answer.checks)
+    else if (answer?.checks && behaviorEnabled && version !== behaviorVersion) void changedBehavior()
+  }
+
   function setDirector(next: DirectorStatus, r: Review) {
     director = next
+    void changedBehavior()
     start?.ready(level)
     summaries = new Map(
       r.files.flatMap((f) => (f.hunks ?? []).flatMap((h, i) => ((text) => (text ? [[hunkKey(headOf(r), f.path, h), text] as const] : []))(next.prWarm?.summaries[`${f.path}#${i}`])))
@@ -1719,6 +1760,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
 
   // ---- start ----
+  void updateBehaviorSetting()
   void (async () => {
     const [lv, tut, tags, col] = await Promise.all([
       orca.settings.get(LEVEL_KEY).catch(() => undefined),
@@ -1733,6 +1775,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     setLevel(savedLevel, false)
   })()
   orca.settings.onDidChange(({ key }) => {
+    if (key === BEHAVIOR_SETTING) void updateBehaviorSetting()
     if (key === COLOR_KEY) void orca.settings.get(COLOR_KEY).then((v) => asColor(v) !== color && setColor(asColor(v), false))
     if (key !== LEVEL_KEY) return
     void orca.settings.get(LEVEL_KEY).then((v) => {
@@ -1751,6 +1794,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     start = mountStartCard({
       review: () => host.review(),
       order: () => director?.prWarm?.start,
+      shown: () => void changedBehavior(true),
       reveal: (ref) => host.reveal(ref),
       point: (ref) => {
         if (!anchors.rect(ref) || anchors.offscreen(ref)) return debug('start-card-finding-offscreen')
