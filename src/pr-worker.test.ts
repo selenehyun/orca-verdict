@@ -791,7 +791,7 @@ test('changing PR choices reuses one picker file', async () => {
   }
 })
 
-test('a Viewed write and a reply pass the real worker checks independently', async () => {
+test('Viewed and review writes pass the real worker checks independently', async () => {
   const root = await mkdtemp(join(tmpdir(), 'verdict-state-'))
   const held = join(root, 'held'), release = join(root, 'release')
   const replyHeld = join(root, 'reply-held'), releaseReply = join(root, 'release-reply')
@@ -825,7 +825,7 @@ const viewer = { login: 'alice' }
 const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
 return api({ data: { viewer, repository: { pullRequest: {
   id: 'P', number: 3, url: '${github.url}', title: 'T', state: 'OPEN', isDraft: false,
-  headRefOid: '${headSha}', baseRefOid: '${baseSha}', reviews: { nodes: [] }, reviewThreads: empty, files: empty
+  headRefOid: '${headSha}', baseRefOid: '${baseSha}', reviews: empty, reviewThreads: empty, files: empty
 } } } })`, async () => {
       const { key } = await handlers['gh.load']!({ github }, panel)
       const seen = { key, expectedHead: headSha, diff: { head: headSha, baseSha }, pending: null, viewer: 'alice' }
@@ -836,7 +836,7 @@ return api({ data: { viewer, repository: { pullRequest: {
         await assert.rejects(handlers['gh.mutate']!({ ...reply, id: 'wrong-head', expectedHead: 'c'.repeat(40) }, panel), /gh.err.stale/)
         await assert.rejects(handlers['gh.mutate']!({ ...reply, id: 'wrong-account', viewer: 'bob' }, panel), /gh.err.account/)
         assert.deepEqual(await handlers['gh.mutate']!(reply, panel), {})
-        assert.deepEqual(await handlers['gh.mutate']!({ ...seen, id: 'submit', mutation: { op: 'submit', event: 'COMMENT', body: '' } }, panel), {})
+        assert.deepEqual(await handlers['gh.mutate']!({ ...seen, id: 'submit', mutation: { op: 'submit', event: 'COMMENT', body: 'Summary' } }, panel), {})
       } finally {
         await writeFile(release, '')
         assert.deepEqual(await viewed, {})
