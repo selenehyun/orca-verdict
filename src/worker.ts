@@ -13,9 +13,9 @@ import { constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
+import { ghChecks, isRepoPath, isRepoSlug, isTreePath, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
-import { ghChecks, isRepoPath, isRepoSlug, isTreePath, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { entriesOf, excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
@@ -26,6 +26,7 @@ import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, open
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
+import { sidebarRequests } from './sidebar-prs'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
@@ -229,6 +230,16 @@ export default function activate(host: OrcaWorkerApi): void {
   })
   const sessionDeps = { ...ghDeps, peekWorkspace, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite }
   directorRequests(orca, sessionDeps)
+  const noteSidebarReview = sidebarRequests(orca,
+    (ref, path) => openPullRequest(orca, ghDeps, ref, path, true),
+    async (id, rel) => {
+      const ws = (await orca.host.call('workspace.list')).workspaces.find(w => w.id === id && isLocal(w))
+      if (!ws) return false
+      const target = join(await realReviewsDir(ws.path), basename(rel))
+      if (resolve(ws.path, rel) !== resolve(ws.path, REVIEWS, basename(rel)) || !(await lstat(target).catch(() => undefined))?.isFile()) return false
+      await openInEditor(orca, ws, rel)
+      return true
+    })
   githubRequests(orca, ghDeps)
   const { adopt } = sessionRequests(orca, sessionDeps, life.signal)
 
@@ -309,6 +320,8 @@ export default function activate(host: OrcaWorkerApi): void {
     const { file, ws } = at ?? {}
     const r = at && parseReview(at.text)
     if (!ws || !file || !r || !r.ok) return void watching.delete(tab)
+    const focus = await resolveWorkspace(orca).catch(() => undefined)
+    if (focus?.id === ws.id) noteSidebarReview(r.review.github, ws.id, relative(ws.path, file))
     const had = watched.get(file)
     if (had) watched.delete(file)
     // Already watched under another key or tab: its marks stay, so news not yet told is not taken as seen.

@@ -4,7 +4,7 @@ import { REVIEW_EXT, AUTO_OPEN_PR } from './build.mjs'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat, readdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
 import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
@@ -76,13 +76,22 @@ let opens = 0
 /** Per folder and PR: the latest-started open whose file was written, and that file. */
 const written = new Map<string, { no: number; rel: string }>()
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. */
-export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string): Promise<string> {
+export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string, fromSidebar = false): Promise<string> {
   const ws = await deps.resolveWorkspace(workspacePath)
   // Opens of one PR in one folder (a URL, a local worktree, the auto-open) overlap: a build started earlier that lands after a later
   // one was written is older GitHub, so the later one's file is opened instead of being refreshed back.
   const slot = `${ws.path}\0${`${ref.owner}/${ref.repo}`.toLowerCase()}#${ref.number}`
+  const kept = fromSidebar && written.get(slot)
+  if (kept) {
+    const dir = await realReviewsDir(ws.path)
+    if ((await lstat(join(dir, basename(kept.rel))).catch(() => undefined))?.isFile()) {
+      await deps.openInEditor(ws, kept.rel)
+      return kept.rel
+    }
+  }
   const no = ++opens
-  const review = await buildRemoteReview(new GitHub(ghExec(ws.path)), ref)
+  const exec = ghExec(ws.path)
+  const review = await buildRemoteReview(fromSidebar ? githubCom(exec) : new GitHub(exec), ref)
   const newer = () => ((written.get(slot)?.no ?? 0) > no ? written.get(slot) : undefined)
   const dir = await realReviewsDir(ws.path)
   await excludeReviews(ws.path, (m) => orca.log(m))

@@ -38,6 +38,15 @@
     { "kind": "workspace:create" }
   ],
   "contributes": {
+    "panels": [
+      {
+        "id": "pull-requests",
+        "title": "Verdict",
+        "entry": "editor/sidebar-prs.tsx",
+        "ui": "components",
+        "icon": { "path": "M46.3 57.0L86.3 57.0L98.2 84.0L58.2 84.0z M65.7 101.0L105.7 101.0L117.6 128.0L77.6 128.0z M85.0 145.0L114.9 145.0L103.0 172.0L96.9 172.0z M173.0 57.0L213.0 57.0L149.6 201.0L109.6 201.0z", "viewBox": "0 0 256 256", "mode": "fill" }
+      }
+    ],
     "customEditors": [
       {
         "id": "review-tour",
