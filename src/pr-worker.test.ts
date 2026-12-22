@@ -791,6 +791,74 @@ test('changing PR choices reuses one picker file', async () => {
   }
 })
 
+test('Viewed and review writes pass the real worker checks independently', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'verdict-state-'))
+  const held = join(root, 'held'), release = join(root, 'release')
+  const replyHeld = join(root, 'reply-held'), releaseReply = join(root, 'release-reply')
+  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string }>> = {}
+  const ws = { path: root, id: 'state-ws', name: 'state-ws' }
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+    resolveWorkspace: async () => ws, openInEditor: async () => {}, tabWs: async () => ws
+  })
+  const panel = { panel: { id: 'tab' } }
+  const headSha = 'a'.repeat(40), baseSha = 'b'.repeat(40)
+  const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha, baseSha }
+  try {
+    await withGh(`const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
+if (query.startsWith('mutation') && query.includes('markFileAsViewed')) {
+  fs.writeFileSync(${JSON.stringify(held)}, '')
+  const wait = new Int32Array(new SharedArrayBuffer(4))
+  for (let i = 0; i < 100 && !fs.existsSync(${JSON.stringify(release)}); i++) Atomics.wait(wait, 0, 0, 100)
+  if (!fs.existsSync(${JSON.stringify(release)})) return [1, '', 'fixture did not release Viewed']
+  return api({ data: { markFileAsViewed: { clientMutationId: null } } })
+}
+if (query.startsWith('mutation') && query.includes('addPullRequestReviewThreadReply')) {
+  if (variables.body === 'blocking reply') {
+    fs.writeFileSync(${JSON.stringify(replyHeld)}, '')
+    const wait = new Int32Array(new SharedArrayBuffer(4))
+    for (let i = 0; i < 100 && !fs.existsSync(${JSON.stringify(releaseReply)}); i++) Atomics.wait(wait, 0, 0, 100)
+  }
+  return api({ data: { addPullRequestReviewThreadReply: { comment: { id: 'C' } } } })
+}
+if (query.startsWith('mutation') && query.includes('addPullRequestReview')) return api({ data: { addPullRequestReview: { pullRequestReview: { id: 'S' } } } })
+const viewer = { login: 'alice' }
+const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
+return api({ data: { viewer, repository: { pullRequest: {
+  id: 'P', number: 3, url: '${github.url}', title: 'T', state: 'OPEN', isDraft: false,
+  headRefOid: '${headSha}', baseRefOid: '${baseSha}', reviews: empty, reviewThreads: empty, files: empty
+} } } })`, async () => {
+      const { key } = await handlers['gh.load']!({ github }, panel)
+      const seen = { key, expectedHead: headSha, diff: { head: headSha, baseSha }, pending: null, viewer: 'alice' }
+      const viewed = handlers['gh.mutate']!({ ...seen, id: 'viewed', mutation: { op: 'viewed', path: 'a.ts', viewed: true } }, panel)
+      try {
+        await until(() => readFile(held, 'utf8').then(() => true, () => false), 'Viewed reached the fake GitHub')
+        const reply = { ...seen, id: 'reply', mutation: { op: 'reply', threadId: 'T', body: 'comment' } }
+        await assert.rejects(handlers['gh.mutate']!({ ...reply, id: 'wrong-head', expectedHead: 'c'.repeat(40) }, panel), /gh.err.stale/)
+        await assert.rejects(handlers['gh.mutate']!({ ...reply, id: 'wrong-account', viewer: 'bob' }, panel), /gh.err.account/)
+        assert.deepEqual(await handlers['gh.mutate']!(reply, panel), {})
+        assert.deepEqual(await handlers['gh.mutate']!({ ...seen, id: 'submit', mutation: { op: 'submit', event: 'COMMENT', body: 'Summary' } }, panel), {})
+      } finally {
+        await writeFile(release, '')
+        assert.deepEqual(await viewed, {})
+      }
+      const reply = handlers['gh.mutate']!({ ...seen, id: 'blocking-reply',
+        mutation: { op: 'reply', threadId: 'T', body: 'blocking reply' } }, panel)
+      try {
+        await until(() => readFile(replyHeld, 'utf8').then(() => true, () => false), 'Reply reached the fake GitHub')
+        assert.deepEqual(await handlers['gh.mutate']!({ ...seen, id: 'second-viewed',
+          mutation: { op: 'viewed', path: 'b.ts', viewed: true } }, panel), {})
+        await assert.rejects(handlers['gh.mutate']!({ ...seen, id: 'resolve',
+          mutation: { op: 'resolve', threadId: 'T' } }, panel), /gh.err.busy/)
+      } finally {
+        await writeFile(releaseReply, '')
+        assert.deepEqual(await reply, {})
+      }
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test("a PR read straddling an account change is discarded, during the pages or after them", async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ pr: { viewer: string }; first: { viewed: { items: unknown[] } } }>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('no workspace'), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') })

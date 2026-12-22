@@ -288,7 +288,7 @@ function fileTree(rows: FileRow[], directories = true): HTMLElement {
     }
     const viewedBox = f.viewed && host?.toggleViewed
       ? (() => {
-          const c = h('input', { type: 'checkbox', 'aria-label': t('files.viewedAria', { path: f.path }), title: t('files.viewedAria', { path: f.path }) }) as HTMLInputElement
+          const c = h('input', { type: 'checkbox', 'data-anchor': `file.viewed.${f.path}`, 'aria-label': t('files.viewedAria', { path: f.path }), title: t('files.viewedAria', { path: f.path }) }) as HTMLInputElement
           c.checked = f.viewed === 'VIEWED'
           c.addEventListener('change', () => host!.toggleViewed!(f.path))
           return h('label', { class: 'cb' }, c)

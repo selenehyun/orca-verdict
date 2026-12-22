@@ -3249,6 +3249,214 @@ if (process.argv[5] === 'gh') {
     const p = await rectOf(sel, text); if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  if (scene === 'optimistic') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => {
+      for (let i = 0; i < 100; i++) {
+        const value = await ev(expr)
+        if (value) return value
+        await sleep(50)
+      }
+      throw new Error('Timed out: ' + expr)
+    }
+    const clickIt = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).click(); true`)
+    const paths = ['src/cart.ts', 'src/checkout.ts', 'src/legacy.ts']
+    const head = (path) => `.file[aria-label="${path}"] .gh-viewed input`
+    const focusHead = (path) => ev(`document.querySelector('${head(path)}').focus(); true`)
+    const headFocused = (path) => ev(`document.activeElement === document.querySelector('${head(path)}')`)
+    const row = (path) => `[data-anchor="file.${path}"] input`
+    const checked = (sel) => ev(`document.querySelector('${sel}').checked`)
+    const thread = '#ght-PRRT_kwDOWX9GK87F8EU-'
+    const reply = thread + ' .gh-reply'
+    const refreshButton = '.gh-pr button:last-child'
+    const fresh = async () => {
+      await clickIt(refreshButton)
+      await wait(`!document.querySelector('${refreshButton}').disabled`)
+    }
+    const banner = (text) => wait(`document.querySelector('.gh-banner.err')?.textContent.includes(${JSON.stringify(text)})`)
+    const hold = (...keys) => ev(`window.__hold = ${JSON.stringify(keys)}; window.__release = {}; true`)
+    const release = (...keys) => ev(`for (const key of ${JSON.stringify(keys)}) window.__release[key](); true`)
+    const flags = (path) => ev(`window.__wire.filter(m => m.path === '${path}').map(m => m.viewed)`)
+    await wait(`!!document.querySelector('${head(paths[0])}')`)
+    await clickIt('[data-anchor="tab.files"]')
+    await ev(`(() => {
+      const api = window.__handlers, mutate = api['gh.mutate']
+      window.__wire = []
+      window.__viewReads = 0
+      api['gh.mutate'] = async (input) => {
+        const m = input.mutation, key = m.path ?? m.op
+        window.__wire.push(m)
+        if (window.__hold.includes(key)) await new Promise(resolve => { window.__release[key] = resolve })
+        if (window.__fail === key) {
+          window.__finished = key
+          throw new Error('\\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}')
+        }
+        if (window.__lose === key) {
+          await mutate(input)
+          throw new Error('\\u2063i18n:gh.err.unknownOutcome{"detail":"Seeded lost answer"}')
+        }
+        const out = await mutate(input)
+        window.__finished = key
+        return out
+      }
+      for (const name of ['gh.load', 'gh.reload']) {
+        const read = api[name]
+        api[name] = async (input) => {
+          window.__viewReads++
+          const before = structuredClone(await read(input))
+          if (window.__omitViewed) before.first.viewed.items = before.first.viewed.items.filter(([path]) => path !== window.__omitViewed)
+          if (window.__holdRead) {
+            window.__holdRead = false
+            await new Promise(resolve => { window.__releaseRead = resolve })
+          }
+          if (window.__lag) {
+            before.first.viewed.items.find(([path]) => path === window.__lag)[1] = 'UNVIEWED'
+            window.__lag = null
+            window.__holdRead = true
+            window.__releaseRead = null
+          }
+          return before
+        }
+      }
+    })()`)
+    await hold(...paths)
+    await ev('window.__holdRead = true')
+    await clickIt(refreshButton)
+    await wait('!!window.__releaseRead')
+    await ev(`document.addEventListener('click', function start(e) {
+      if (!e.target.matches('${row(paths[0])}')) return
+      document.removeEventListener('click', start, true)
+      const began = performance.now()
+      const paint = () => document.querySelector('${head(paths[0])}')?.checked && document.querySelector('${row(paths[0])}')?.checked
+        ? window.__paintMs = Math.round(performance.now() - began) : requestAnimationFrame(paint)
+      requestAnimationFrame(paint)
+    }, true)`)
+    await clickIt(row(paths[0]))
+    assert.equal(await checked(head(paths[0])), true)
+    console.log('Press to paint (ms):', await wait('window.__paintMs'))
+    await wait(`!!window.__release['${paths[0]}']`)
+    await clickIt(row(paths[0]))
+    await clickIt(row(paths[0]))
+    await focusHead(paths[1])
+    await key(' ', 'Space')
+    const headerKeepsFocus = await headFocused(paths[1])
+    await clickIt(row(paths[2]))
+    await wait('Object.keys(window.__release).length === 3')
+    assert.deepEqual(await flags(paths[0]), [true], 'only one request while changing intent')
+    assert.equal(await ev("document.querySelectorAll('.frow.mute input:checked').length"), 3)
+    await shot('state-sending')
+    await focusHead(paths[0])
+    await ev('window.__focusedBeforeSuccess = document.activeElement')
+    await release(paths[0])
+    await wait(`window.__finished === '${paths[0]}'`)
+    const sameHeaderAfterSuccess = await ev('document.activeElement === window.__focusedBeforeSuccess')
+    await focusHead(paths[1])
+    await ev(`window.__fail = '${paths[1]}'`)
+    await release(paths[1])
+    await banner(`${paths[1]}: GitHub error: Seeded refusal`)
+    const focusAfterFailure = await headFocused(paths[1])
+    await release(paths[2])
+    await wait(`window.__gh.viewed['${paths[0]}'] === 'VIEWED' && window.__gh.viewed['${paths[2]}'] === 'VIEWED'`)
+    assert.deepEqual(await flags(paths[0]), [true], 'the confirmed value already matches the last press')
+    assert.deepEqual(await Promise.all(paths.map((p) => checked(row(p)))), [true, false, true])
+    await shot('state-failed')
+    await ev('window.__releaseRead(); true')
+    await wait(`!document.querySelector('${refreshButton}').disabled`)
+    assert.equal(await checked(row(paths[0])), true, 'a read begun before settlement must not reverse the flag')
+    // This read starts after acknowledgement. Keep On while its one retry is held.
+    await ev(`window.__lag = '${paths[0]}'; window.__releaseRead = null; true`)
+    await clickIt(refreshButton)
+    await wait('!!window.__releaseRead')
+    assert.equal(await checked(row(paths[0])), true, 'a stale post-acknowledgement read must not flash Off')
+    await ev('window.__releaseRead(); true')
+
+    // On another file, both reads agree that GitHub changed the acknowledged value.
+    await hold()
+    await ev('window.__fail = null')
+    await clickIt(row(paths[1]))
+    await wait(`window.__finished === '${paths[1]}'`)
+    await ev(`window.__gh.viewed['${paths[1]}'] = 'UNVIEWED'; window.__lag = '${paths[1]}'; window.__releaseRead = null; true`)
+    await clickIt(refreshButton)
+    await wait('!!window.__releaseRead')
+    assert.equal(await checked(row(paths[1])), true)
+    await ev('window.__releaseRead(); true')
+    await wait(`!document.querySelector('${row(paths[1])}').checked`)
+    await ev(`window.__fail = null; window.__gh.viewed['${paths[0]}'] = 'UNVIEWED'; true`)
+    await fresh()
+    assert.equal(await checked(row(paths[0])), false, 'the next refresh reflects GitHub')
+
+    await hold(paths[0])
+    await clickIt(row(paths[0]))
+    await wait(`!!window.__release['${paths[0]}']`)
+    await clickIt(row(paths[0]))
+    await ev(`window.__lose = '${paths[0]}'; window.__hold = []; window.__holdRead = true; window.__releaseRead = null; true`)
+    await release(paths[0])
+    await banner('Seeded lost answer')
+    await wait('!!window.__releaseRead')
+    await focusHead(paths[0])
+    await ev('window.__releaseRead(); true')
+    await wait(`document.querySelector('${row(paths[0])}').checked`)
+    const focusAfterReread = await headFocused(paths[0])
+    assert.deepEqual(await flags(paths[0]), [true, true], 'its waiting Off is discarded after the lost answer')
+    await ev('window.__lose = null')
+    await clickIt(row(paths[0]))
+    await wait(`window.__gh.viewed['${paths[0]}'] === 'UNVIEWED'`)
+
+    await hold('src/text.ts')
+    await clickIt(row('src/text.ts'))
+    await wait("!!window.__release['src/text.ts']")
+    await press(reply + ' textarea')
+    await type('Reply while Viewed waits')
+    await clickIt(reply + ' button')
+    await wait("window.__gh.threads().some(t => t.comments.some(c => c.body === 'Reply while Viewed waits'))")
+    await release('src/text.ts')
+    await wait(`document.querySelector('${thread}').textContent.includes('Reply while Viewed waits')`)
+    await fresh()
+
+    const afterDiffChange = async (path, other, fails) => {
+      await hold(path)
+      await ev(`window.__fail = ${fails ? JSON.stringify(path) : 'null'}; window.__finished = null; true`)
+      const before = (await flags(path)).length
+      await clickIt(row(path))
+      await wait(`!!window.__release['${path}']`)
+      if (!fails) await clickIt(row(path))
+      await ev(`(() => {
+        const review = JSON.parse(window.__text)
+        review.title = 'Loaded ${other}'
+        review.files.find(f => f.path === '${other}').hunks[0].lines[0].text += ' // diff loaded'
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await wait(`document.querySelector('[data-anchor="header.title"]').textContent === 'Loaded ${other}'`)
+      assert.equal(await checked(row(path)), fails, 'the displayed intent survives the diff update until the reply')
+      await release(path)
+      await wait(`window.__finished === '${path}'`)
+      return { checked: await checked(row(path)), writes: (await flags(path)).slice(before) }
+    }
+    const refusal = await afterDiffChange(paths[0], paths[1], true)
+    const abandoned = await afterDiffChange(paths[1], paths[0], false)
+
+    const beforeOmission = await ev(`window.__omitViewed = '${paths[1]}'; window.__viewReads`)
+    await fresh()
+    const omissionReads = (await ev('window.__viewReads')) - beforeOmission
+    await ev(`window.__omitViewed = null; window.__lag = '${paths[1]}'; window.__releaseRead = null; true`)
+    await clickIt(refreshButton)
+    await wait(`!!window.__releaseRead || document.querySelector('${row(paths[1])}')?.checked === false`)
+    const preservesAfterOmission = await checked(row(paths[1]))
+    await ev('window.__releaseRead?.(); true')
+    assert.deepEqual({ refusal, abandoned, omissionReads, preservesAfterOmission, headerKeepsFocus, sameHeaderAfterSuccess, focusAfterFailure, focusAfterReread }, {
+      refusal: { checked: false, writes: [true] },
+      abandoned: { checked: true, writes: [true] },
+      omissionReads: 1,
+      preservesAfterOmission: true,
+      headerKeepsFocus: true,
+      sameHeaderAfterSuccess: true,
+      focusAfterFailure: true,
+      focusAfterReread: true,
+    })
+    assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
+    console.log('Optimistic Viewed passed')
+    process.exit(0)
+  }
   if (scene === 'thread-scroll') {
     const assert = (await import('node:assert/strict')).default
     const scenario = process.env.LOCAL ?? 'line'

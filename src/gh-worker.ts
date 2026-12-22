@@ -450,6 +450,15 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
   const mutateOnce = async ({ key, mutation, expectedHead, diff, pending, viewer }: PluginRequests['gh.mutate']['input']): Promise<Applied> => {
     const e = entry(key)
+    const write = async () => {
+      const choice = await recheck(e)
+      return mutate(new GitHub(ghExec(e.cwd, undefined, choice?.check)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
+    }
+    // Viewed is independent of the pending review and review-thread writes.
+    if (mutation.op === 'viewed') {
+      try { return await write() } catch (err) { throw toError(err) }
+      finally { forgetSnapshots('github:') }
+    }
     // One write per PR, whichever tab sends it.
     const lock = `${e.ref.owner}/${e.ref.repo}#${e.ref.number}`.toLowerCase()
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
@@ -457,8 +466,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     writing.set(lock, new Promise((done) => { finished = done }))
     changed()
     try {
-      const choice = await recheck(e)
-      return await mutate(new GitHub(ghExec(e.cwd, undefined, choice?.check)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
+      return await write()
     } catch (err) {
       throw toError(err)
     } finally {
