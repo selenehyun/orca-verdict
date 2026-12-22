@@ -144,6 +144,8 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `L` | Cycle how often the agent cursor steps in: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also the header's `커서 …` menu) |
 | `⌘↵` | Finish: summary, then **에이전트에게 고치게 하기** (marks every decision `submitted`, status `submitted`) or **저장만** (keeps drafts) |
 
+**Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**.
+
 The open card reads top to bottom: title, a muted meta line (severity dot, `file:line`, status as `✓ 수락함` / `◐ 수정됨 · a1b2c3d`), the claim (3 lines, `더 보기`), the step chain, `▸ 제안된 변경 (N줄)`, then a footer with one sentence of what to do and the buttons (`설명 따라가기 E`, `수락 A`, `기각 D`, `댓글 C`, all the same weight; `C` opens the comment box inside the card). The bottom bar keeps the key legend and `지금까지 보내기 ⌘↵`, filled only when nothing is left.
 
 If the review already includes the step’s changes, the walkthrough shows them while it reads the whole file. If that read fails, the changes stay visible with a retry button.

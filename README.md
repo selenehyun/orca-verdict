@@ -84,7 +84,7 @@ The **agent cursor** shows where to look without moving your pointer. It can sug
 | --- | --- |
 | **Verdict: open latest review** |  |
 | **Verdict: open pull request…** | `⌘⌥G` (`Ctrl+Alt+G` on Windows and Linux) |
-| **Verdict: finish** |  |
+| **Verdict: finish review…** |  |
 
 <!-- /generated:commands -->
 

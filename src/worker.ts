@@ -890,8 +890,17 @@ export default function activate(host: OrcaWorkerApi): void {
     }
   })
 
-  orca.commands.register('review.finish', () => {
-    orca.panels.post('review.finish', {})
-    return 'Showing the finish screen in the open review'
+  orca.commands.register('review.finish', async () => {
+    const ws = await resolveWorkspace(orca).catch(() => undefined)
+    const candidates = ws ? await Promise.all(fresh().map(async ({ panel }) => {
+      const home = await tabWs(panel, false).catch(() => undefined)
+      return home?.id === ws.id ? panel : undefined
+    })) : []
+    const [panel, other] = candidates.filter((id) => id !== undefined)
+    if (!panel) return notice(t('finish.noReview'), t('finish.openLatest'), 'info')
+    // shortcut: reports can outlive a tab and the host exposes no active editor; ask the user when several tabs qualify.
+    if (other) return notice(t('finish.multipleReviews'), t('finish.useTab'), 'info')
+    orca.panels.post('review.finish', {}, { panel })
+    return 'Sent the finish request to the review editor'
   })
 }

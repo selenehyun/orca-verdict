@@ -55,7 +55,7 @@ if [ "$(uname)" = Darwin ]; then
   W=900 node scripts/shots/real.mjs off sample unified finish-dialog
   W=900 node scripts/shots/real.mjs off sample unified finish-dialog ready
   W=1440 THEME=light node scripts/shots/real.mjs off sample unified finish-dialog files
-  for scene in popup decision-autosave answer-recovery disk-recovery review-frames finding-answers self-review-github walk-question-local agent-picker; do
+  for scene in popup decision-autosave answer-recovery disk-recovery review-frames finish-command finding-answers self-review-github walk-question-local agent-picker; do
     node scripts/shots/real.mjs off sample unified "$scene"
   done
   GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
