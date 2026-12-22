@@ -494,6 +494,8 @@ export const ko: Catalog = {
   'welcome.checking': "확인 중…",
   'welcome.ghReady': "GitHub CLI 로그인됨",
   'welcome.recheck': "다시 확인",
+  'welcome.ghAuth': "gh가 GitHub에 로그인되어 있지 않아요. 터미널에서 gh auth login을 실행한 뒤 ‘{recheck}’을 누르세요.",
+  'welcome.ghMissing': "GitHub CLI(gh)가 설치되어 있지 않아요. 터미널에서 brew install gh로 설치하고 gh auth login을 실행한 뒤 ‘{recheck}’을 누르세요.",
   'welcome.prInput': "PR 주소 또는 번호",
   'welcome.open': "열기",
   'welcome.start': "리뷰 시작 · {agent}",

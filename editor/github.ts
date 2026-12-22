@@ -2750,7 +2750,8 @@ function openForm(text: string): HTMLElement {
   paint()
   if (welcome) {
     const ghState = h('p', { role: 'status' })
-    const retry = btn(t('welcome.recheck'), { class: 'btn' }, () => void check()) as HTMLButtonElement
+    const recheck = t('welcome.recheck')
+    const retry = btn(recheck, { class: 'btn' }, () => void check()) as HTMLButtonElement
     const ghStatus = h('div', { class: 'welcome-state' }, ghState, retry)
     const check = async () => {
       ghStatus.classList.remove('blocked')
@@ -2761,7 +2762,10 @@ function openForm(text: string): HTMLElement {
       const result = await frameRequest('welcome.github', { workspacePath: welcome }).catch((error) => ({ error: why(error) }))
       ghReady = !result.error
       if (result.error) {
-        const parts = textOf(result.error).split(/(gh auth login|brew install gh)/)
+        const code = codeOf(result.error)
+        const message = code === 'gh.err.auth' ? t('welcome.ghAuth', { recheck })
+          : code === 'gh.err.noGh' ? t('welcome.ghMissing', { recheck }) : textOf(result.error)
+        const parts = message.split(/(gh auth login|brew install gh)/)
         ghState.replaceChildren(...parts.map((part, i) => i % 2 ? h('code', {}, part) : part))
       } else {
         ghState.replaceChildren(h('span', { class: 'codicon codicon-check', 'aria-hidden': 'true' }), ' ', t('welcome.ghReady'))
