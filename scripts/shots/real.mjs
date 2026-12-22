@@ -3262,6 +3262,8 @@ if (process.argv[5] === 'gh') {
     const clickIt = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).click(); true`)
     const paths = ['src/cart.ts', 'src/checkout.ts', 'src/legacy.ts']
     const head = (path) => `.file[aria-label="${path}"] .gh-viewed input`
+    const focusHead = (path) => ev(`document.querySelector('${head(path)}').focus(); true`)
+    const headFocused = (path) => ev(`document.activeElement === document.querySelector('${head(path)}')`)
     const row = (path) => `[data-anchor="file.${path}"] input`
     const checked = (sel) => ev(`document.querySelector('${sel}').checked`)
     const thread = '#ght-PRRT_kwDOWX9GK87F8EU-'
@@ -3335,17 +3337,25 @@ if (process.argv[5] === 'gh') {
     await wait(`!!window.__release['${paths[0]}']`)
     await clickIt(row(paths[0]))
     await clickIt(row(paths[0]))
-    await ev(`document.querySelector('${head(paths[1])}').focus()`)
+    await focusHead(paths[1])
     await key(' ', 'Space')
-    const headerKeepsFocus = await ev(`document.activeElement === document.querySelector('${head(paths[1])}')`)
+    const headerKeepsFocus = await headFocused(paths[1])
     await clickIt(row(paths[2]))
     await wait('Object.keys(window.__release).length === 3')
     assert.deepEqual(await flags(paths[0]), [true], 'only one request while changing intent')
     assert.equal(await ev("document.querySelectorAll('.frow.mute input:checked').length"), 3)
     await shot('state-sending')
+    await focusHead(paths[0])
+    await ev('window.__focusedBeforeSuccess = document.activeElement')
+    await release(paths[0])
+    await wait(`window.__finished === '${paths[0]}'`)
+    const sameHeaderAfterSuccess = await ev('document.activeElement === window.__focusedBeforeSuccess')
+    await focusHead(paths[1])
     await ev(`window.__fail = '${paths[1]}'`)
-    await release(...paths)
+    await release(paths[1])
     await banner(`${paths[1]}: GitHub error: Seeded refusal`)
+    const focusAfterFailure = await headFocused(paths[1])
+    await release(paths[2])
     await wait(`window.__gh.viewed['${paths[0]}'] === 'VIEWED' && window.__gh.viewed['${paths[2]}'] === 'VIEWED'`)
     assert.deepEqual(await flags(paths[0]), [true], 'the confirmed value already matches the last press')
     assert.deepEqual(await Promise.all(paths.map((p) => checked(row(p)))), [true, false, true])
@@ -3379,10 +3389,14 @@ if (process.argv[5] === 'gh') {
     await clickIt(row(paths[0]))
     await wait(`!!window.__release['${paths[0]}']`)
     await clickIt(row(paths[0]))
-    await ev(`window.__lose = '${paths[0]}'; window.__hold = []; true`)
+    await ev(`window.__lose = '${paths[0]}'; window.__hold = []; window.__holdRead = true; window.__releaseRead = null; true`)
     await release(paths[0])
     await banner('Seeded lost answer')
+    await wait('!!window.__releaseRead')
+    await focusHead(paths[0])
+    await ev('window.__releaseRead(); true')
     await wait(`document.querySelector('${row(paths[0])}').checked`)
+    const focusAfterReread = await headFocused(paths[0])
     assert.deepEqual(await flags(paths[0]), [true, true], 'its waiting Off is discarded after the lost answer')
     await ev('window.__lose = null')
     await clickIt(row(paths[0]))
@@ -3429,12 +3443,15 @@ if (process.argv[5] === 'gh') {
     await wait(`!!window.__releaseRead || document.querySelector('${row(paths[1])}')?.checked === false`)
     const preservesAfterOmission = await checked(row(paths[1]))
     await ev('window.__releaseRead?.(); true')
-    assert.deepEqual({ refusal, abandoned, omissionReads, preservesAfterOmission, headerKeepsFocus }, {
+    assert.deepEqual({ refusal, abandoned, omissionReads, preservesAfterOmission, headerKeepsFocus, sameHeaderAfterSuccess, focusAfterFailure, focusAfterReread }, {
       refusal: { checked: false, writes: [true] },
       abandoned: { checked: true, writes: [true] },
       omissionReads: 1,
       preservesAfterOmission: true,
       headerKeepsFocus: true,
+      sameHeaderAfterSuccess: true,
+      focusAfterFailure: true,
+      focusAfterReread: true,
     })
     assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
     console.log('Optimistic Viewed passed')

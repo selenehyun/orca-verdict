@@ -653,7 +653,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const wasProvisional = provisional
     provisional = false
     const retryViewed = reconcileViewed(next, got, no)
-    if (applyLoad(next, got, r()!, all) || wasProvisional) host.render()
+    if (applyLoad(next, got, r()!, all) || wasProvisional) renderKeepingAnchor()
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
     if (late()) return
@@ -663,7 +663,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const code = codeOf(msg)
     status = code === 'gh.err.noPr' ? 'off' : loadHere() && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : 'error'
     error = status === 'off' ? '' : msg
-    host.render()
+    renderKeepingAnchor()
   }
 }
 
@@ -1825,6 +1825,13 @@ function reconcileViewed(next: GhLoad, got: Awaited<ReturnType<typeof pages>>, r
   return retry
 }
 
+function renderKeepingAnchor(draw = () => host.render()) {
+  const anchor = (document.activeElement as HTMLElement | null)?.dataset.anchor
+  draw()
+  if (anchor && document.activeElement === document.body)
+    document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
+}
+
 /** V and both Viewed checkboxes use the same per-file write. */
 function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
   const review = r(), on = desk, confirmed = viewed[path]
@@ -1838,10 +1845,7 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
   write.desired = desired
   viewedWrites.set(path, write)
   viewed[path] = desired
-  const anchor = (document.activeElement as HTMLElement | null)?.dataset.anchor
-  host.render()
-  if (anchor && document.activeElement === document.body)
-    document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
+  renderKeepingAnchor()
   if (checked) host.viewed?.()
   if (queued) return
 
@@ -1853,7 +1857,7 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
   const guard = () => { if (!current()) throw new Error(coded('gh.diffMoved')) }
 
   void (async () => {
-    let reread = false
+    let reread = false, noticeChanged = false
     try {
       do {
         await ownCheck()
@@ -1871,18 +1875,21 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
         })
         write.confirmed = value
         write.verify = true
-        if (result.reconciled) host.flash(t('gh.reconciled'))
+        if (result.reconciled) renderKeepingAnchor(() => host.flash(t('gh.reconciled')))
       } while (current() && write.desired !== write.confirmed)
     } catch (e) {
       const message = why(e)
-      on.notice = `${path}: ${textOf(message)}`
-      if (on !== desk) host.flash(on.notice)
+      const notice = `${path}: ${textOf(message)}`
+      noticeChanged = notice !== on.notice
+      on.notice = notice
+      if (on !== desk) renderKeepingAnchor(() => host.flash(notice))
       reread = ['gh.err.unknownOutcome', 'gh.err.account', 'gh.err.stale', 'gh.err.notApplied'].includes(codeOf(message) ?? '')
     } finally {
       write.settled = started
       if (stillShown()) {
+        const changed = viewed[path] !== write.confirmed
         viewed[path] = write.confirmed
-        host.render()
+        if (changed || noticeChanged) renderKeepingAnchor()
         if (reread) void refresh(false)
       }
     }
