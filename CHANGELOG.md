@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Pull requests in the Verdict sidebar now show an open or draft icon and, when available, labels, the author, when the pull request was opened and last updated, review and check status, and the comment count. Each row shows up to ten labels, with a shared limit across visible rows. `+N` counts the hidden labels.
+
 ## 0.7.0
 
 - Browse open GitHub pull requests by project in the Verdict sidebar. Open a review there without checking out the branch.
