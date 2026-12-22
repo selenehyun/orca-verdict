@@ -144,11 +144,26 @@ const handlers = {
 }
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
-if (q.get('order') === 'model-pr') handlers['review.orderStatus'] = (input) =>
-  fetch('/selection/review.orderStatus', { method: 'POST', body: JSON.stringify(input) })
+const modelPr = q.get('order') === 'model-pr'
+let orderAttempts = 0
+const editorRequestBody = (input) => {
+  if (!/^[A-Za-z0-9-]{8,80}$/.test(input.verdictFrame ?? '')) throw new Error('handoff.olderTab')
+  const { verdictFrame, ...body } = input
+  return JSON.stringify(body, (key, value) => {
+    if (value === undefined) throw Object.assign(new Error(`input.${key}: Invalid input`), { code: 'invalid_params' })
+    return value
+  })
+}
+if (modelPr) handlers['review.orderStatus'] = async (input) => {
+  const body = editorRequestBody(input)
+  const result = await (await fetch('/selection/review.orderStatus', { method: 'POST', body })).json()
+  if (result.output?.ok) window.__orderStatus = input.reason
+}
 if (['refined', 'retry', 'model-pr'].includes(q.get('order'))) handlers['review.order'] = async (input) => {
+  const body = modelPr ? editorRequestBody(input) : JSON.stringify(input)
+  if (modelPr && ++orderAttempts === 1) throw Object.assign(new Error('plugin worker is not running'), { code: 'unavailable', retryable: true })
   await new Promise((resolve) => { window.__releaseOrder = resolve })
-  const response = await fetch('/selection/review.order', { method: 'POST', body: JSON.stringify(input) })
+  const response = await fetch('/selection/review.order', { method: 'POST', body })
   const { output, error } = await response.json()
   if (error) throw new Error(error)
   return output

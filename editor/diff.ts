@@ -1,5 +1,5 @@
 import type { PluginRequestInput } from 'orca'
-import { sent } from './pending'
+import { frameRequest, sent } from './pending'
 import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
@@ -10,7 +10,7 @@ import { agentQuestionError, bundlesOf, latestAgentAnswer, type OrderStep, reque
 import * as monaco from '../vendor/monaco/monaco.js'
 import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
-import { locale, t } from '../src/i18n'
+import { codeOf, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
 import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
@@ -1018,13 +1018,24 @@ export function mountReviewOrder(host: {
   let requested = ''
   let orderReason: PluginRequestInput<'review.orderStatus'>['reason'] | undefined
   let orderStarted = performance.now()
+  function warnOrderRequest(error: unknown, request: 'review.order' | 'review.orderStatus', start: number, files: number) {
+    const { code, message } = (error ?? {}) as { code?: string; message?: string }
+    const codes = ['invalid_request', 'invalid_params', 'unknown_method', 'capability_denied', 'consent_required',
+      'not_permitted', 'rate_limited', 'unavailable', 'action_failed', 'cancelled', 'timeout', 'conflict', 'too_large']
+    const reason = code && codes.includes(code) ? code : 'unknown'
+    // Worker errors can contain paths, upload tokens or diff text. Keep only fixed host diagnostics.
+    const detail = codeOf(message) === 'handoff.olderTab' ? 'handoff.olderTab'
+      : typeof message === 'string' && message === message.trim() && /^(?:host did not answer|too many calls in flight|plugin worker is not running|input(?:\.(?:author|cost|files|relations|key|language))?: Invalid input)$/.test(message)
+        ? message : 'message omitted'
+    console.warn(`review order: ${request} ${reason} ${Math.round(performance.now() - start)} ms ${files} files (${detail})`)
+  }
   function logOrder(reason: NonNullable<typeof orderReason>, files: number) {
     if (orderReason === reason) return
     orderReason = reason
     const ms = Math.round(performance.now() - orderStarted)
-    void orca.plugin.request('review.orderStatus', { reason, files, ms }).catch(() => {
-      console.warn(`review order: ${reason} ${ms} ms ${files} files`)
-    })
+    const start = performance.now()
+    void frameRequest('review.orderStatus', { reason, files, ms }).catch((error: unknown) =>
+      warnOrderRequest(error, 'review.orderStatus', start, files))
   }
   let turn = 0
   let done: boolean | undefined
@@ -1367,12 +1378,23 @@ export function mountReviewOrder(host: {
         path, step: id, excerpt: (byPath.get(path)?.hunks?.flatMap(({ lines }) => lines.filter(({ type }) => type !== 'ctx').slice(0, 5).map(({ type, text }) => `${type}: ${text.slice(0, 100)}`)).slice(0, 5).join('\n') ?? '')
       })))
       void requestOrder(initial, async () => {
-        try {
-          return (await sent('review.order', { key: head, language: locale(), files: input, relations: initial.relations.slice(0, 250), author: r.createdBy?.agent, cost }, { timeoutMs: 28_000 })).result
-        } catch {
-          if (own === turn) logOrder('bridge_error', input.length)
-          return null
+        const author = r.createdBy?.agent
+        const payload = {
+          key: head, language: locale(), files: input, relations: initial.relations.slice(0, 250),
+          ...(author === undefined ? {} : { author }), ...(cost === undefined ? {} : { cost })
         }
+        for (const delay of [0, 300, 900]) {
+          if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+          if (own !== turn || cursor?.orderMode() !== 'enabled') return null
+          const start = performance.now()
+          try {
+            return (await sent('review.order', payload, { timeoutMs: 28_000, signal: AbortSignal.timeout(30_000) })).result
+          } catch (error) {
+            warnOrderRequest(error, 'review.order', start, input.length)
+            if ((error as { code?: string } | undefined)?.code !== 'unavailable') return null
+          }
+        }
+        return null
       }, () => {
         const pinned = new Set([...host.historicallySeen(), ...host.seen()])
         const current = currentPath()
