@@ -956,9 +956,9 @@ export const hub = mountGithub({
     if (!still()) loadDiff(true) // a read of its own for the review shown now, which had to wait for this one
   },
   picked: () => void refreshChecks(), // of the PR before
-  openFiles: (paths) => {
+  openFiles: (paths, unfold) => {
     for (const p of paths) if (review?.files.some((f) => f.path === p)) {
-      folded.delete(p)
+      if (unfold) folded.delete(p)
       expanded.add(p)
     }
     render()

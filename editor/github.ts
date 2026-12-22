@@ -34,7 +34,7 @@ export type HubHost = {
   /** The person picked another PR for the review's branch. */
   picked(): void
   /** Opens a file's section (once threads load, files with threads open). */
-  openFiles(paths: string[]): void
+  openFiles(paths: string[], unfold?: boolean): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
   ask(id: string, quote: Quote, text: string): boolean
   selectionWaiting(id: string, range: SelectionRange): void
@@ -1761,7 +1761,7 @@ function listSection(): HTMLElement | null {
       sec.append(
         btn(
           [h('span', { class: 'g', 'aria-hidden': 'true' }, s === 'resolved' ? '✓' : s === 'outdated' ? '↺' : '●'), h('span', { class: 't' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0]}`), h('span', { class: 'm' }, lineLabel(x))],
-          { class: `row compact gh-row-${s}${s === 'resolved' ? ' mute' : ''}`, 'data-anchor': `ghrow.${x.id}`, 'aria-expanded': x.isResolved ? String(openResolved.has(x.id)) : undefined },
+          { class: `row compact gh-row-${s}${s === 'resolved' ? ' mute' : ''}`, 'data-anchor': `ghrow.${x.id}` },
           () => reveal(x.id)
         )
       )
@@ -1775,20 +1775,23 @@ function reveal(id: string) {
   const x = threads.find((y) => y.id === id)
   if (!x) return
   const p = placementOf(x)
-  const thread = () => document.getElementById(`ght-${id}`)
+  const header = () => document.getElementById(`ght-${id}`)?.querySelector('.gh-th-head')
   const row = document.activeElement as HTMLElement | null
   const focused = row?.dataset.anchor === `ghrow.${id}`
   if (x.isResolved) {
-    if (picked === id && thread()?.offsetWidth && openResolved.has(id)) openResolved.delete(id)
+    const head = header()
+    const box = head?.getBoundingClientRect()
+    const visible = head && box && head.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+    if (picked === id && visible && openResolved.has(id)) openResolved.delete(id)
     else openResolved.add(id)
   }
   if (p.kind === 'apart') apartOpen = true
   picked = id
   hover(hovered)
-  if (p.kind !== 'apart') host.openFiles([x.path])
+  if (p.kind !== 'apart') host.openFiles([x.path], true)
   else host.render()
   if (focused) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(row.dataset.anchor!)}"]`)?.focus({ preventScroll: true })
-  requestAnimationFrame(() => requestAnimationFrame(() => thread()?.scrollIntoView({ block: 'center' })))
+  requestAnimationFrame(() => requestAnimationFrame(() => header()?.scrollIntoView({ block: 'center' })))
 }
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
