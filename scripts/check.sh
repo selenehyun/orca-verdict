@@ -80,6 +80,7 @@ if [ "$(uname)" = Darwin ]; then
     done
   done
   for theme in dark light; do
+    LOC=en THEME="$theme" W=900 WRAP=on node scripts/shots/real.mjs off answer-agents unified answer-agents
     THEME="$theme" node scripts/shots/real.mjs off sample unified walk-question
     THEME="$theme" node scripts/shots/real.mjs off sample split monaco-icons
     for mode in split unified; do

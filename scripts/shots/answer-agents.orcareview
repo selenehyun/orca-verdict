@@ -1,0 +1,266 @@
+{
+  "version": 4,
+  "title": "Add retry with exponential backoff to ApiClient",
+  "summary": "ApiClient.get/post now retry failed fetches through a new withRetry helper. 3 files, +43 −7.",
+  "status": "open",
+  "repo": {
+    "base": "main",
+    "head": "feature/api-retry"
+  },
+  "files": [
+    {
+      "path": "src/api/retry.ts",
+      "hunks": [
+        {
+          "header": "@@ -1,0 +1,32 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "export type RetryOptions = {"
+            },
+            {
+              "type": "add",
+              "newNo": 2,
+              "text": "  retries?: number"
+            },
+            {
+              "type": "add",
+              "newNo": 3,
+              "text": "  baseDelayMs?: number"
+            },
+            {
+              "type": "add",
+              "newNo": 4,
+              "text": "  signal?: AbortSignal"
+            },
+            {
+              "type": "add",
+              "newNo": 5,
+              "text": "}"
+            },
+            {
+              "type": "add",
+              "newNo": 6,
+              "text": ""
+            },
+            {
+              "type": "add",
+              "newNo": 7,
+              "text": "const sleep = (ms: number, signal?: AbortSignal) =>"
+            },
+            {
+              "type": "add",
+              "newNo": 8,
+              "text": "  new Promise<void>((resolve, reject) => {"
+            },
+            {
+              "type": "add",
+              "newNo": 9,
+              "text": "    const timer = setTimeout(resolve, ms)"
+            },
+            {
+              "type": "add",
+              "newNo": 10,
+              "text": "    signal?.addEventListener('abort', () => {"
+            },
+            {
+              "type": "add",
+              "newNo": 11,
+              "text": "      clearTimeout(timer)"
+            },
+            {
+              "type": "add",
+              "newNo": 12,
+              "text": "      reject(signal.reason)"
+            },
+            {
+              "type": "add",
+              "newNo": 13,
+              "text": "    })"
+            },
+            {
+              "type": "add",
+              "newNo": 14,
+              "text": "  })"
+            },
+            {
+              "type": "add",
+              "newNo": 15,
+              "text": ""
+            },
+            {
+              "type": "add",
+              "newNo": 16,
+              "text": "export async function withRetry<T>("
+            },
+            {
+              "type": "add",
+              "newNo": 17,
+              "text": "  task: () => Promise<T>,"
+            },
+            {
+              "type": "add",
+              "newNo": 18,
+              "text": "  { retries = 3, baseDelayMs = 200, signal }: RetryOptions = {}"
+            },
+            {
+              "type": "add",
+              "newNo": 19,
+              "text": "): Promise<T> {"
+            },
+            {
+              "type": "add",
+              "newNo": 20,
+              "text": "  let lastError: unknown"
+            },
+            {
+              "type": "add",
+              "newNo": 21,
+              "text": "  for (let attempt = 0; attempt <= retries; attempt++) {"
+            },
+            {
+              "type": "add",
+              "newNo": 22,
+              "text": "    try {"
+            },
+            {
+              "type": "add",
+              "newNo": 23,
+              "text": "      return await task()"
+            },
+            {
+              "type": "add",
+              "newNo": 24,
+              "text": "    } catch (error) {"
+            },
+            {
+              "type": "add",
+              "newNo": 25,
+              "text": "      lastError = error"
+            },
+            {
+              "type": "add",
+              "newNo": 26,
+              "text": "      if (attempt === retries) break"
+            },
+            {
+              "type": "add",
+              "newNo": 27,
+              "text": "      const delay = baseDelayMs * Math.pow(2, attempt)"
+            },
+            {
+              "type": "add",
+              "newNo": 28,
+              "text": "      await sleep(delay, signal)"
+            },
+            {
+              "type": "add",
+              "newNo": 29,
+              "text": "    }"
+            },
+            {
+              "type": "add",
+              "newNo": 30,
+              "text": "  }"
+            },
+            {
+              "type": "add",
+              "newNo": 31,
+              "text": "  throw lastError"
+            },
+            {
+              "type": "add",
+              "newNo": 32,
+              "text": "}"
+            }
+          ]
+        }
+      ],
+      "content": {
+        "head": "export type RetryOptions = {\n  retries?: number\n  baseDelayMs?: number\n  signal?: AbortSignal\n}\n\nconst sleep = (ms: number, signal?: AbortSignal) =>\n  new Promise<void>((resolve, reject) => {\n    const timer = setTimeout(resolve, ms)\n    signal?.addEventListener('abort', () => {\n      clearTimeout(timer)\n      reject(signal.reason)\n    })\n  })\n\nexport async function withRetry<T>(\n  task: () => Promise<T>,\n  { retries = 3, baseDelayMs = 200, signal }: RetryOptions = {}\n): Promise<T> {\n  let lastError: unknown\n  for (let attempt = 0; attempt <= retries; attempt++) {\n    try {\n      return await task()\n    } catch (error) {\n      lastError = error\n      if (attempt === retries) break\n      const delay = baseDelayMs * Math.pow(2, attempt)\n      await sleep(delay, signal)\n    }\n  }\n  throw lastError\n}\n"
+      }
+    }
+  ],
+  "findings": [
+    {
+      "id": "abort-listener-leak",
+      "file": "src/api/retry.ts",
+      "line": 10,
+      "endLine": 13,
+      "severity": "warning",
+      "title": "Every retry leaves an abort listener behind, so memory grows",
+      "message": "When sleep ends normally, the listener it put on the signal stays.",
+      "suggestion": "signal?.addEventListener('abort', onAbort, { once: true })",
+      "thread": [
+        {
+          "id": "t1",
+          "from": "human",
+          "text": "Isn't the listener collected once sleep ends? Does it really pile up?",
+          "at": "2026-12-17T09:14:00Z"
+        },
+        {
+          "id": "t2",
+          "from": "agent",
+          "text": "The caller keeps the signal for a long time, so the listener stays on it after sleep ends. Three retries leave three, and an abort calls reject for timers that already ended.",
+          "at": "2026-12-17T09:15:30Z",
+          "agentId": "claude"
+        },
+        {
+          "id": "t3",
+          "from": "agent",
+          "text": "Remove the listener when the timer completes.",
+          "at": "2026-12-17T09:16:00Z",
+          "requestId": "cleanup",
+          "agentId": "codex"
+        },
+        {
+          "id": "t4",
+          "from": "agent",
+          "text": "Check both completion paths.",
+          "at": "2026-12-17T09:17:00Z",
+          "agentId": "unknown-client"
+        },
+        {
+          "id": "t5",
+          "from": "agent",
+          "text": "Exercise normal completion in a regression test.",
+          "at": "2026-12-17T09:18:00Z"
+        }
+      ],
+      "explain": {
+        "steps": [],
+        "requests": [
+          {
+            "id": "cleanup",
+            "kind": "question",
+            "agent": true,
+            "recipientId": "claude",
+            "text": "Where should cleanup run?",
+            "at": "2026-12-17T09:15:45Z",
+            "answeredAt": "2026-12-17T09:16:00Z"
+          },
+          {
+            "id": "timer",
+            "kind": "question",
+            "agent": true,
+            "recipientId": "codex",
+            "text": "What happens if the timer already fired?",
+            "at": "2026-12-18T08:59:55Z"
+          }
+        ]
+      },
+      "shortTitle": "Abort listener is never removed",
+      "kind": "defect",
+      "reach": "reachable",
+      "confidence": "confirmed",
+      "quote": "signal?.addEventListener('abort', () => {",
+      "basis": {
+        "kind": "scenario",
+        "quote": "withRetry runs many times with one signal → each sleep adds a listener and removes none → they pile up for as long as the signal lives"
+      },
+      "background": "sleep() takes an abort signal so a wait can be cut short."
+    }
+  ],
+  "notes": []
+}

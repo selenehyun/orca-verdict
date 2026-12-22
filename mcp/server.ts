@@ -9,6 +9,9 @@ import { fileURLToPath } from "node:url"
 import { homedir } from 'node:os'
 import type * as Tools from './tools'
 import { recordSession } from '../src/ask-reply'
+import type { AnswerAgentId } from '../src/format'
+
+let agentId: AnswerAgentId | undefined
 
 const TOOLS_URL = new URL('./tools.mjs', import.meta.url)
 let loaded: { mtime: number; mod: Promise<typeof Tools> } | undefined
@@ -35,7 +38,9 @@ async function handle(msg: Msg): Promise<void> {
   const { id, method, params } = msg
   if (id === undefined || id === null) return // notifications (initialized, cancelled) need no answer
   switch (method) {
-    case 'initialize':
+    case 'initialize': {
+      const name = (params?.clientInfo as { name?: unknown } | undefined)?.name
+      agentId = name === 'claude-code' ? 'claude' : name === 'codex-mcp-client' ? 'codex' : undefined
       return reply(id, {
         protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : '2025-06-18',
         capabilities: { tools: {} },
@@ -44,6 +49,7 @@ async function handle(msg: Msg): Promise<void> {
         instructions:
           'Verdict is a code review inbox in Orca: you write findings on a diff, the person decides on each in Orca, you answer and fix. Call review_guide before your first Verdict step, even when a prompt names another tool, and again when its text is no longer in your context. Order: review_get_ledger, then review_create or review_import, tell the person to open it in Orca, poll review_get_decisions and review_get_explain_requests, and once submitted fix accepted findings and call review_attach_fix. When a Verdict prompt names a tool, call that tool.'
       })
+    }
     case 'ping':
       return reply(id, {})
     case 'tools/list': {
@@ -55,7 +61,8 @@ async function handle(msg: Msg): Promise<void> {
     }
     case 'tools/call':
       try {
-        const out = await (await tools()).callTool(String(params?.name), params?.arguments, { cwd: process.cwd() })
+        const ctx = { cwd: process.cwd(), agentId }
+        const out = await (await tools()).callTool(String(params?.name), params?.arguments, ctx)
         return reply(id, { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }], structuredContent: out })
       } catch (e) {
         // Tool failures go back to the agent as a result it can read and correct, per MCP.

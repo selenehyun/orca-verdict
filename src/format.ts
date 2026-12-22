@@ -39,7 +39,9 @@ export type Decision = {
 /** A human entry is a comment (question or note: the agent tells which). `handoff: false` = left for the
  *  agent to read; true or absent (older files, where every human entry was a question) = handed over, the
  *  finding waits on the agent until it replies. */
-export type ThreadEntry = { id: string; from: 'human' | 'agent'; text: string; at: string; handoff?: boolean; requestId?: string; citationsStale?: true }
+export const answerAgentId = (id: unknown) => id === 'claude' || id === 'codex' ? id : undefined
+export type AnswerAgentId = NonNullable<ReturnType<typeof answerAgentId>>
+export type ThreadEntry = { id: string; from: 'human' | 'agent'; text: string; at: string; handoff?: boolean; requestId?: string; citationsStale?: true; agentId?: AnswerAgentId }
 /** A fix the agent attached: a commit, or (no `commit`) the working tree's diff against `base` (HEAD's sha), not committed yet. */
 export type Fix = {
   commit?: string
@@ -77,7 +79,7 @@ export type Step = (
 /** Written by the editor when the human wants more; the agent marks it answered when it adds steps.
  *  `walkOrigin`: transient coordinates, removed when the request and its hop id are saved together.
  *  `answeredLive`: when the editor's on-the-spot explainer answered it (live steps); the agent still sees it. */
-export type ExplainRequest = { id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string; stepIds?: string[]; retryOf?: string; walkStop?: string; walkOrigin?: string; agent?: true; error?: string; origin?: CitationOrigin; citationsStale?: true }
+export type ExplainRequest = { recipientId?: AnswerAgentId; agentId?: AnswerAgentId; id: string; kind: 'more' | 'trace' | 'question'; text?: string; at: string; answeredAt?: string; answeredLive?: string; stepIds?: string[]; retryOf?: string; walkStop?: string; walkOrigin?: string; agent?: true; error?: string; origin?: CitationOrigin; citationsStale?: true }
 export type AnswerChoice = 'why' | 'path' | 'fix' | 'more'
 export type Verdict = 'confirmed' | 'refuted' | 'unknown'
 /** An on-the-spot answer to one "이해 안 됨" question: its own short track of steps beside the main
@@ -185,12 +187,13 @@ export type SelectionExplanation = {
   summary: string
   text: string
   question?: string
+  agentId?: AnswerAgentId
   unread?: true
   steps?: Step[]
   diffTag?: string
 }
 
-export type SelectionRange = Omit<SelectionExplanation, 'id' | 'summary' | 'text' | 'question' | 'unread' | 'steps' | 'diffTag'>
+export type SelectionRange = Omit<SelectionExplanation, 'id' | 'summary' | 'text' | 'question' | 'unread' | 'steps' | 'diffTag' | 'agentId'>
 
 export const selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }: SelectionRange & { question?: string; id?: string }) =>
   question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code])
@@ -600,8 +603,9 @@ export function parseReview(text: string): ParseResult {
       err('$.selectionExplanations: invalid entry')
       continue
     }
+    const agentId = answerAgentId(entry.agentId)
     const parsedSteps = steps === undefined ? undefined : parseExplain({ steps }, '$.selectionExplanations', err)?.steps
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text, ...(typeof question === 'string' && question ? { question, ...(unread === true ? { unread } : {}), ...(parsedSteps?.length ? { steps: parsedSteps } : {}), ...(typeof diffTag === 'string' ? { diffTag } : {}) } : {}) })
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text, ...(typeof question === 'string' && question ? { question, ...(agentId ? { agentId } : {}), ...(unread === true ? { unread } : {}), ...(parsedSteps?.length ? { steps: parsedSteps } : {}), ...(typeof diffTag === 'string' ? { diffTag } : {}) } : {}) })
   }
 
   const opt = (o: Obj, k: string) => (typeof o[k] === 'string' && (o[k] as string).trim() ? { [k]: o[k] as string } : {})
@@ -804,7 +808,8 @@ function parseThread(raw: unknown, at: string, err: (m: string) => void): Thread
     const id = typeof e.id === 'string' && e.id ? e.id : `${e.from}-${e.at}-${i}`
     if (e.handoff !== undefined && typeof e.handoff !== 'boolean') return err(`${eat}.handoff: expected a boolean`)
     if (e.requestId !== undefined && typeof e.requestId !== 'string') return err(`${eat}.requestId: expected a string`)
-    out.push({ id, ...(typeof e.requestId === 'string' ? { requestId: e.requestId } : {}), from: e.from, text: e.text, at: e.at, ...(typeof e.handoff === 'boolean' ? { handoff: e.handoff } : {}), ...(e.citationsStale === true ? { citationsStale: true } : {}) })
+    const agentId = e.from === 'agent' ? answerAgentId(e.agentId) : undefined
+    out.push({ id, ...(agentId ? { agentId } : {}), ...(typeof e.requestId === 'string' ? { requestId: e.requestId } : {}), from: e.from, text: e.text, at: e.at, ...(typeof e.handoff === 'boolean' ? { handoff: e.handoff } : {}), ...(e.citationsStale === true ? { citationsStale: true } : {}) })
   })
   return out
 }
@@ -905,7 +910,9 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     if (q.retryOf !== undefined && typeof q.retryOf !== 'string') return err(`${qat}.retryOf: expected a request id`)
     if (q.agent !== undefined && q.agent !== true) return err(`${qat}.agent: expected true`)
     if (q.error !== undefined && typeof q.error !== 'string') return err(`${qat}.error: expected a string`)
-    const next: ExplainRequest = { id, ...(Array.isArray(q.stepIds) ? { stepIds: q.stepIds as string[] } : {}), ...(typeof q.retryOf === 'string' ? { retryOf: q.retryOf } : {}), ...(typeof q.walkStop === 'string' ? { walkStop: q.walkStop } : {}), ...(q.agent === true ? { agent: true } : {}), ...(typeof q.error === 'string' ? { error: q.error } : {}), kind: q.kind, ...(typeof q.text === 'string' && q.text ? { text: q.text } : {}), at: q.at, ...(typeof q.answeredAt === 'string' ? { answeredAt: q.answeredAt } : {}), ...(typeof q.answeredLive === 'string' ? { answeredLive: q.answeredLive } : {}) }
+    const agentId = answerAgentId(q.agentId)
+    const recipientId = answerAgentId(q.recipientId)
+    const next: ExplainRequest = { id, ...(agentId ? { agentId } : {}), ...(recipientId ? { recipientId } : {}), ...(Array.isArray(q.stepIds) ? { stepIds: q.stepIds as string[] } : {}), ...(typeof q.retryOf === 'string' ? { retryOf: q.retryOf } : {}), ...(typeof q.walkStop === 'string' ? { walkStop: q.walkStop } : {}), ...(q.agent === true ? { agent: true } : {}), ...(typeof q.error === 'string' ? { error: q.error } : {}), kind: q.kind, ...(typeof q.text === 'string' && q.text ? { text: q.text } : {}), at: q.at, ...(typeof q.answeredAt === 'string' ? { answeredAt: q.answeredAt } : {}), ...(typeof q.answeredLive === 'string' ? { answeredLive: q.answeredLive } : {}) }
     if (isObj(q.origin)) {
       const { path, line, endLine, ref } = q.origin
       if (isRepoPath(path) && isLineNo(line) && (ref === 'base' || ref === 'head') && (endLine === undefined || (isLineNo(endLine) && endLine >= line))) {
