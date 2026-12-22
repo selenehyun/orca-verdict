@@ -1,5 +1,5 @@
 import { REVIEW_EXT } from '../../src/build.mjs'
-// Every image in README.md and orca-plugin.json (the icon aside), drawn from seeded samples in headless Chrome.
+// The images of orca-plugin.json (the icon aside) and the pr pair, drawn from seeded samples in headless Chrome.
 // Run through scripts/docs.mjs: it writes them, or with --check compares them.
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
