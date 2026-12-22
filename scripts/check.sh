@@ -62,6 +62,7 @@ if [ "$(uname)" = Darwin ]; then
     node scripts/shots/real.mjs off sample unified "$scene"
   done
   GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
+  GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned
   GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
   GH=remote W=760 PICKER_PR=fail node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
   GH=remote W=760 PICKER_PR=slow SELECTION_REDUCED=1 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr

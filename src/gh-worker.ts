@@ -421,7 +421,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   orca.panels.handle('gh.readFailed', ({ request, code, ms }) => {
-    if (['gh.load', 'gh.reload', 'gh.page', 'gh.checkChoice', 'gh.peek', 'agent.peek', 'review.bind'].includes(request))
+    if (['gh.load', 'gh.reload', 'gh.page', 'gh.checkChoice', 'gh.peek', 'agent.peek', 'gh.fresh', 'review.bind'].includes(request))
       orca.log(`${request} (${/^[a-z0-9_.]{1,80}$/i.test(code) ? code : 'unknown'})${Number.isSafeInteger(ms) && ms! >= 0 ? ` ${ms} ms` : ''}`)
     return { ok: true as const }
   })

@@ -152,13 +152,14 @@ const handlers = {
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
 const modelPr = q.get('order') === 'model-pr'
 let orderAttempts = 0
+const requestBody = (input) => JSON.stringify(input, (key, value) => {
+  if (value === undefined) throw Object.assign(new Error(`input.${key}: Invalid input`), { code: 'invalid_params' })
+  return value
+})
 const editorRequestBody = (input) => {
   if (!/^[A-Za-z0-9-]{8,80}$/.test(input.verdictFrame ?? '')) throw new Error('handoff.olderTab')
   const { verdictFrame, ...body } = input
-  return JSON.stringify(body, (key, value) => {
-    if (value === undefined) throw Object.assign(new Error(`input.${key}: Invalid input`), { code: 'invalid_params' })
-    return value
-  })
+  return requestBody(body)
 }
 if (modelPr) handlers['review.orderStatus'] = async (input) => {
   const body = editorRequestBody(input)
@@ -278,7 +279,13 @@ globalThis.orca = {
     set: async (k, v) => { settings[k] = v },
     onDidChange: () => disposable
   },
-  plugin: { request: async (name, input) => (handlers[name] ? handlers[name](input) : null), on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable) },
+  plugin: {
+    request: async (name, input) => {
+      if (input !== undefined) requestBody(input)
+      return handlers[name] ? handlers[name](input) : null
+    },
+    on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable)
+  },
   document: {
     onDidChange(cb) {
       cb({ content: { kind: 'text', text } })

@@ -736,7 +736,7 @@ async function warm(review: Review, current: () => boolean) {
   applyLoad(next, got, r()!, true)
 }
 
-function logRestore(request: 'gh.peek' | 'agent.peek', error: unknown, began: number) {
+function logRestore(request: 'gh.peek' | 'agent.peek' | 'gh.fresh', error: unknown, began: number) {
   const message = why(error)
   const code = codeOf(message) ?? (/invalid input/i.test(message) ? 'invalid_input' : 'bridge_error')
   void frameRequest('gh.readFailed', { request, code, ms: Math.round(performance.now() - began) }).catch(() => {})
@@ -763,7 +763,13 @@ const freshen = () => {
     desk.notice = ''
     // Another diff that lands meanwhile (an outside write, a second tab's 새로고침) may be newer than this build: never
     // pasted over, the PR is read again from it.
-    for (let tries = 0; !(await freshenOnce(here)); tries++) if (tries === 2) throw new Error(coded('gh.refreshRaced'))
+    const began = performance.now()
+    try {
+      for (let tries = 0; !(await freshenOnce(here)); tries++) if (tries === 2) throw new Error(coded('gh.refreshRaced'))
+    } catch (e) {
+      logRestore('gh.fresh', e, began)
+      throw e
+    }
   })
 }
 /** 새로고침 runs and fails for one PR: another one's tab shows neither its spinner nor its failure, and runs its own. */
