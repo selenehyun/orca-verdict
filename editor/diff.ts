@@ -8,8 +8,8 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { locale, t } from '../src/i18n'
-import { quoteOf, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
+import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -274,7 +274,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       const press = pressedMark
       pressedMark = undefined
       if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 3 || beforePress(e)) return
-      requestAnimationFrame(() => cursor?.reopenExplanation(press.mark))
+      requestAnimationFrame(() => press.mark.question ? openSelectionAnswer(press.mark) : cursor?.reopenExplanation(press.mark))
     }, true)
     mod.onMouseDown((e) => {
       if (beforePress(e.event.browserEvent)) return
@@ -456,8 +456,15 @@ const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.i
 function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor, action?: 'ask', extend = false) {
   const model = view === 'new' ? s.models!.modified : s.models!.original
   const text = Array.from({ length: to - from + 1 }, (_, i) => model.getLineContent(from + i)).join('\n')
-  const quote = quoteOf({ how: 'drag', where: 'code', text, path, line: anchor.startLine ?? anchor.line, endLine: anchor.line, side: anchor.side === 'LEFT' ? 'old' : 'new' })
-  hub.compose(path, anchor, undefined, quote, action, extend)
+  const side = anchor.side === 'LEFT' ? 'old' : 'new'
+  const line = anchor.startLine ?? anchor.line
+  const endLine = anchor.line
+  const quote = quoteOf({ how: 'drag', where: 'code', text, path, line, endLine, side })
+  const endCol = model.getLineMaxColumn(to)
+  const selection = action === 'ask' && review?.findings.length && (endCol > 1 || line !== endLine)
+    ? { path, side, line, endLine, col: 1, endCol, head: selectionHead(review), baseRevision: side === 'old' ? selectionBase(review) : undefined, code: text } as const
+    : undefined
+  hub.compose(path, anchor, undefined, quote, action, extend, selection)
 }
 
 /** GitHub's gutter "+": hover a line for the button, press and drag over lines of one side and one hunk,
@@ -681,7 +688,7 @@ function markButton(r: Review, x: SelectionExplanation, fallback = false) {
   const b = button(fallback ? `L${x.line}` : h('span', { class: 'selection-mark-point', 'aria-hidden': 'true' }), {
     class: `selection-mark-dot${fallback ? ' in-file' : ''}${selectionChanged(r, x) ? ' changed' : ''}`,
     title, 'aria-label': `${t('selectionMarks.count', { n: 1 })} · ${title}`, 'data-line': String(x.line)
-  }, () => cursor?.reopenExplanation(x, b))
+  }, () => x.question ? openSelectionAnswer(x) : cursor?.reopenExplanation(x, b))
   b.addEventListener('mousedown', (e) => e.stopPropagation())
   return b
 }
@@ -707,7 +714,8 @@ function markPicker(r: Review, marks: SelectionExplanation[]) {
       class: 'selection-mark-choice', title: text, 'data-line': String(x.line)
     }, () => {
       picker.hidePopover()
-      cursor?.reopenExplanation(x, opener)
+      if (x.question) openSelectionAnswer(x)
+      else cursor?.reopenExplanation(x, opener)
     }))
   }
   const wrap = h('div', { class: 'selection-mark-group' }, opener, picker)

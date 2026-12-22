@@ -5260,7 +5260,7 @@ var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
 var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed", "emptied"];
 var VERDICTS = ["confirmed", "refuted", "unknown"];
 var readHead = (r) => r?.headSha ?? r?.readAt;
-var selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code }) => JSON.stringify([path, side, line, endLine, col, endCol, head, code]);
+var selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }) => question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code]);
 var uniqueSelectionMarks = (entries) => [...new Map(entries.map((entry) => [selectionMarkKey(entry), entry])).values()];
 var SENDS = 10;
 var FORMAT_VERSION = 4;
@@ -5568,12 +5568,12 @@ function parseReview(text2) {
       err("$.selectionExplanations: expected an object");
       continue;
     }
-    const { id, path, side, line, endLine, col, endCol, head: head2, baseRevision, code, summary: summary2, text: text3 } = entry;
+    const { id, path, side, line, endLine, col, endCol, head: head2, baseRevision, code, summary: summary2, text: text3, question, unread } = entry;
     if (typeof id !== "string" || !id || selectionExplanations.has(id) || !isTreePath(path) || side !== "old" && side !== "new" || !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || line === endLine && endCol <= col || typeof head2 !== "string" || typeof code !== "string" || typeof summary2 !== "string" || !summary2 || typeof text3 !== "string" || !text3) {
       err("$.selectionExplanations: invalid entry");
       continue;
     }
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3 });
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...typeof question === "string" && question ? { question, ...unread === true ? { unread } : {} } : {} });
   }
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;

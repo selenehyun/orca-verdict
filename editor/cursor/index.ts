@@ -18,7 +18,7 @@ import { waitingForAgent } from '../../src/panel-model'
 import { looseHunks } from '../../src/decisions'
 import { isTreePath, levelOf, selectionMarkKey } from '../../src/format'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
-import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, SelectionExplanation } from '../../src/format'
+import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, SelectionExplanation, SelectionRange } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
 import { hasMermaidFence } from '../../src/markdown'
@@ -54,7 +54,7 @@ export type CursorHost = AnchorHost & {
   /** Scrolls a target into view (smoothly unless reduced motion), building it first if needed. */
   reveal(ref: AnchorRef): void
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
-  ask(quote: Quote, selection?: Selected): void
+  ask(quote: Quote, selection?: SelectionRange): void
   /** A short message in the bottom bar. */
   flash(text: string): void
   questionAnswer(finding: Finding, request: ExplainRequest): HTMLElement | undefined
@@ -71,7 +71,8 @@ export type CursorApi = {
   user(kind: UserKind): void
   /** An on-the-spot explanation is being written: the cursor waits on the card's steps, busy. */
   thinking(on: boolean, what?: string): void
-  question(finding: string, id: string, target: LineTarget): void
+  question(finding: string, id: string, target: LineTarget, reveal?: boolean): void
+  selectionQuestion(id: string, range: SelectionRange): void
   forgetQuestion(id: string): void
   /** The settled selection as a quote for the ask box, while its ask offer shows. */
   selectionQuote(): Quote | undefined
@@ -302,7 +303,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
   let answerDot: Shape | undefined
-  const questions: { finding: string; id: string; target: LineTarget }[] = []
+  type LineQuestion = { finding?: string; id: string; target: LineTarget }
+  const questions: LineQuestion[] = []
+  const selectionTarget = ({ path, side, line, endLine }: SelectionRange): LineTarget => ({ kind: 'lines', path, side, line, endLine })
   const bubble = document.createElement('section')
   bubble.className = 'ac-selection ac-question'
   bubble.hidden = true
@@ -332,6 +335,25 @@ export function mountCursor(host: CursorHost): CursorApi {
     shown = null
   }
 
+  function queueQuestion(question: LineQuestion, reveal = false) {
+    if (!reveal) {
+      if (!questions.length) clearSelection()
+      questions.push(question)
+      return
+    }
+    if (questionFlight) return
+    if (questions[0]?.id !== question.id) {
+      const index = questions.findIndex((q) => q.id === question.id)
+      if (index >= 0) questions.splice(index, 1)
+      clearSelection()
+      if (questions.length) resetQuestion()
+      questions.unshift(question)
+    }
+    const { target } = question
+    if (!anchors.rect(target) || anchors.offscreen(target)) host.reveal(target)
+    draw()
+  }
+
   const questionSize = new ResizeObserver(() => { if (!bubble.hidden) placeQuestion() })
   questionSize.observe(bubble)
   renderer.el.append(bubble)
@@ -345,8 +367,20 @@ export function mountCursor(host: CursorHost): CursorApi {
     const f = review?.findings.find((item) => item.id === q.finding)
     const request = f?.explain?.requests.find((item) => item.id === q.id)
     if (!response) {
-      response = f && request && host.questionAnswer(f, request)
-      if (!response && (!f || (request ? !waitingForAgent(request) : seenRequest))) {
+      if (q.finding) response = f && request && host.questionAnswer(f, request)
+      else {
+        const saved = review?.selectionExplanations?.find((entry) => entry.id === q.id)
+        if (saved?.question) {
+          response = document.createElement('div')
+          const question = document.createElement('p')
+          question.className = 'gh-q'
+          question.textContent = saved.question
+          const source = review && !selectionChanged(review, saved) ? review : null
+          const { path, side, line, endLine } = saved
+          response.append(question, answerMarkdown(saved.text, [], source, { path, ref: side === 'old' ? 'base' : 'head', line, endLine }))
+        }
+      }
+      if (!response && q.finding && (!f || (request ? !waitingForAgent(request) : seenRequest))) {
         questions.shift()
         resetQuestion()
         return placeQuestion()
@@ -387,14 +421,14 @@ export function mountCursor(host: CursorHost): CursorApi {
   function closeQuestion() {
     const q = questions[0]
     if (!q || !response || questionFlight) return
-    if (!answerRow(q.id)) host.showQuestionFinding(q.finding)
+    if (q.finding && !answerRow(q.id)) host.showQuestionFinding(q.finding)
     const row = answerRow(q.id)
     const focus = bubble.contains(document.activeElement)
     row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
     const finish = () => {
       questionFlight = undefined
       if (highlighted) answerRow(highlighted)?.classList.remove('question-landed')
-      highlighted = q.id
+      highlighted = q.finding ? q.id : ''
       const landed = answerRow(q.id)
       landed?.classList.add('question-landed')
       if (focus) landed?.focus({ preventScroll: true })
@@ -421,7 +455,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   close.setAttribute('aria-keyshortcuts', 'Escape')
   bubble.addEventListener('click', (e) => e.stopPropagation())
   addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.repeat || bubble.hidden || !response || host.blocked() || host.composing()) return
+    if (e.key !== 'Escape' || e.repeat || bubble.hidden || !response || host.blocked() || host.composing() || inPopup(e)) return
     e.preventDefault()
     e.stopImmediatePropagation()
     closeQuestion()
@@ -474,8 +508,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!answer) return
     const sel = answer.event.sel
     const q = quoteOf(sel)
+    const r = selectionReview()
+    const mark = r && selectionMark(sel, r)
     closeSelectionAnswer()
-    host.ask(q, sel)
+    host.ask(q, mark)
   }
   onFrame('cursor.selectionAnswer', ({ id, text }) => {
     if (answer?.id !== id || card.hidden || holdBack()) return
@@ -1657,6 +1693,10 @@ export function mountCursor(host: CursorHost): CursorApi {
       onEvent(e)
     },
     reopenExplanation(entry, fallback) {
+      if (entry.question) {
+        queueQuestion({ id: entry.id, target: selectionTarget(entry) }, true)
+        return
+      }
       if (holdBack() || questions.length) return
       signals.dismissSelection()
       clearSelection()
@@ -1681,9 +1721,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       } else if (engine.current()?.id === THINKING) engine.cancel('walk')
       draw()
     },
-    question(finding, id, target) {
-      if (!questions.length) clearSelection()
-      questions.push({ finding, id, target })
+    question(finding, id, target, reveal) {
+      queueQuestion({ finding, id, target }, reveal)
+    },
+    selectionQuestion(id, range) {
+      queueQuestion({ id, target: selectionTarget(range) })
     },
     forgetQuestion(id) {
       const index = questions.findIndex((q) => q.id === id)

@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
-import { hopOrigin, hopStopKey, readHead } from '../src/format'
+import { fileStatus, hopOrigin, hopStopKey, readHead } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
@@ -15,7 +15,7 @@ import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pe
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
+import { act, bound, boundIn, cancelAnswerJump, endBatch, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
@@ -399,6 +399,12 @@ export function leaveReview(was: Review) {
   gh = undefined
   clearTimeout(checksTimer)
 }
+function questionTarget(f: Finding, request: ExplainRequest) {
+  const place = questionOrigin(request, review?.files)
+  const file = review?.files.find((item) => item.path === f.file)
+  const side = place ? place.ref === 'base' ? 'old' : 'new' : file && fileStatus(file) === 'deleted' ? 'old' : 'new'
+  return { kind: 'lines' as const, path: place?.path ?? f.file, side, line: place?.line ?? f.line, endLine: place ? place.endLine ?? place.line : f.endLine ?? f.line } as const
+}
 export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin' | 'origin'>, retry?: ExplainRequest) {
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
@@ -477,8 +483,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     live = undefined
     cursor?.thinking(false)
     replaced.set(requestId, l)
-    const place = citationOrigin ?? { path: f.file, ref: review?.files.find((file) => file.path === f.file)?.status === 'deleted' ? 'base' : 'head', line: f.line, endLine: f.endLine }
-    cursor?.question(f.id, requestId, { kind: 'lines', path: place.path, side: place.ref === 'base' ? 'old' : 'new', line: place.line, endLine: place.endLine ?? place.line })
+    cursor?.question(f.id, requestId, questionTarget(f, request))
     const where = `${promptPath(f.file)}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
     const context = [`Finding "${f.title}" (id ${f.id}) at ${where}: ${f.message}`, ...files.map((x) => `\`\`\` (from line ${x.from})\n${x.text}\n\`\`\``)].join('\n')
     void hub.askAgent(said || t('agent.explainFinding'), context, {
@@ -1286,7 +1291,9 @@ export function stepDelta() {
 export function renderDelta(): HTMLElement[] {
   if (seenKey && !seenHere()) return void refreshChanges(), []
   const d = delta()
-  if (isEmpty(d) && !outsideOpen) return []
+  const selections = review?.selectionExplanations?.filter((entry) => entry.unread) ?? []
+  const answers = selections.length + d.answered.length
+  if (isEmpty(d) && !outsideOpen && !answers) return []
   const left = review ? deltaItems(d, orderFindings(review).map((f) => f.id)).length : 0
   return [
     h(
@@ -1297,7 +1304,16 @@ export function renderDelta(): HTMLElement[] {
         { class: 'delta-row' },
         h('b', {}, t('delta.since')),
         d.fixed.length ? h('span', { class: 'chip-n fixed' }, t('delta.fixed', { n: d.fixed.length })) : null,
-        d.answered.length ? h('span', { class: 'chip-n answered' }, t('delta.answered', { n: d.answered.length })) : null,
+        answers ? button(t('delta.answered', { n: answers }), { class: 'btn sm chip-n answered', 'data-anchor': 'btn.newAnswer' }, () => {
+          if (selections[0]) return openSelectionAnswer(selections[0])
+          const f = review?.findings.find((item) => item.id === d.answered[0])
+          if (!f) return
+          const answered = (f.explain?.requests ?? []).filter((q) => q.answeredAt)
+          const request = answered.filter((q) => unreadReply(f.id, q)).at(-1) ?? answered.at(-1)
+          leaveWalk()
+          focusFinding(f.id)
+          if (request) cursor?.question(f.id, request.id, questionTarget(f, request), true)
+        }) : null,
         d.outside.length ? h('span', { class: 'chip-n outside' }, t('delta.outside', { n: d.lines })) : null,
         h('span', { class: 'spacer' }),
         left ? kbtn(t('delta.next', { n: left }), 'N', { 'aria-keyshortcuts': 'N', 'data-anchor': 'btn.deltaNext' }, stepDelta) : null,
