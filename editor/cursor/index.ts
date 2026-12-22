@@ -1,7 +1,6 @@
 // The agent cursor, wired: signals → rules (instant) + director (a moment later) → engine → renderer.
 // editor/main.ts only reports what happened (`signal`), places the header controls and calls
 // `refresh` after it renders; everything else about the cursor lives here.
-import { answerPlaces } from '../../src/markdown'
 import { anchorKey, BASIS_MAX, hasMermaidFence, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
 import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
@@ -18,7 +17,7 @@ import { diffSource } from '../../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
-import { answerAgentName, answerMarkdown } from '../github'
+import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'

@@ -1,6 +1,4 @@
 import { Lexer, Marked, type Token } from '../vendor/marked/marked.js'
-import { answerRefs, citationPlace, type CitationRead, diagramRefs, mermaidSourceRefs } from './explain'
-import type { CitationOrigin, ReviewFile, Step } from './format'
 
 export type Inline =
   | { t: 'text' | 'code' | 'br'; text: string }
@@ -176,26 +174,4 @@ export function parseMarkdown(src: string): Block[] {
     }
   }
   return result
-}
-
-export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin): (Step & CitationRead)[] {
-  if (steps.length) return steps
-  const places = new Map<string, Step & CitationRead>()
-  const paths = new Set(files.map((file) => file.path))
-  const inlineRefs = (parts: Inline[]): ReturnType<typeof diagramRefs> => parts.flatMap(p =>
-    p.t === 'link' ? [] : 'children' in p ? inlineRefs(p.children) : answerRefs(p.text, p.t === 'code', paths))
-  const blockRefs = (block: Block): ReturnType<typeof diagramRefs> => {
-    if (block.kind === 'code') return block.lang.toLowerCase() === 'mermaid'
-      ? mermaidSourceRefs(block.text, paths)
-      : answerRefs(block.text, false, paths)
-    if (block.kind === 'list') return block.items.flatMap(item => item.blocks.flatMap(blockRefs))
-    if ('blocks' in block) return [...(block.kind === 'details' ? inlineRefs(block.summary ?? []) : []), ...block.blocks.flatMap(blockRefs)]
-    return inlineRefs(block.kind === 'table' ? [block.header, ...block.rows].flat(2) : 'inline' in block ? block.inline : [])
-  }
-  for (const ref of parseMarkdown(text).flatMap(blockRefs)) {
-    const place = citationPlace(ref.path, ref.line, files, [], origin, ref.pathHint)
-    const id = `${place.ref}:${ref.pathHint ?? (place.preferred ? ref.path : place.path)}:${place.line}`
-    if (!places.has(id)) places.set(id, { ...place, id, kind: 'code' })
-  }
-  return [...places.values()]
 }

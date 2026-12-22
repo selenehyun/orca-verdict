@@ -8,8 +8,8 @@ import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
 import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
-import { answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
-import { answerPlaces, parseMarkdown, type Block, type Inline } from '../src/markdown'
+import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
+import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
@@ -158,6 +158,9 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
   const box = h('div', { class: 'md' })
   for (const b of parseMarkdown(src)) box.append(render(b))
   return box
+}
+export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin) {
+  return steps.length ? steps : blockPlaces(parseMarkdown(text), files, [], origin)
 }
 export function answerMarkdown(src: string, steps: Step[] = [], source: Review | null | undefined = r(), origin?: CitationOrigin) {
   return markdown(src, source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined, true, source ? new Set(source.files.map((file) => file.path)) : undefined)

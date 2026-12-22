@@ -1,6 +1,7 @@
 /** Walkthrough of a finding's explanation, and the check that keeps it honest. Pure: shared by the
  *  editor and its tests. */
 import { type Answer, type AnswerChoice, type CitationOrigin, type CodePlace, type CodeRef, type ExplainRequest, type Finding, fileStatus, isRepoPath, placeRef, type Review, type ReviewFile, type Step } from './format'
+import type { Block, Inline } from './markdown'
 import { coded, t } from './i18n'
 import { codeLine, realPath } from './pr-digest'
 
@@ -91,7 +92,7 @@ export function questionOrigin(q?: Pick<ExplainRequest, 'origin' | 'text'>, file
   const path = files.some((file) => file.path === location.path) ? location.path : realPath(location.path)
   return isRepoPath(path) ? { ...location, path, ref: 'base' } : undefined
 }
-export type CitationRead = { resolveSuffix?: true; deletedFallback?: string; preferred?: Pick<CodePlace, 'path' | 'ref'>[] }
+type CitationRead = { resolveSuffix?: true; deletedFallback?: string; preferred?: Pick<CodePlace, 'path' | 'ref'>[] }
 export type CitationPlace = CodePlace & CitationRead & { verification?: Pick<CodePlace, 'line' | 'endLine' | 'snippet'> }
 
 /** The pinned source of line numbers in an answer. A ref pair fixes its merge base too. */
@@ -152,6 +153,28 @@ export function citationPlace(path: string, line: number, files: ReviewFile[], s
   if (file && fileStatus(file) === 'deleted') return prefer({ path, line, ref: 'base', note: `${path}:${line}` })
   const deleted = suffix.length === 1 && fileStatus(suffix[0]) === 'deleted' ? suffix[0].path : undefined
   return prefer({ path, line, ref, note: `${path}:${line}`, ...(oneFile && !oneSide ? { unconfirmed: true } : {}), ...(!file && !exactPath ? { resolveSuffix: true } : {}), ...(deleted && ref === 'head' ? { deletedFallback: deleted } : {}) })
+}
+
+export function answerPlaces(blocks: Block[], files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin): (Step & CitationRead)[] {
+  if (steps.length) return steps
+  const places = new Map<string, Step & CitationRead>()
+  const paths = new Set(files.map((file) => file.path))
+  const inlineRefs = (parts: Inline[]): ReturnType<typeof diagramRefs> => parts.flatMap(p =>
+    p.t === 'link' ? [] : 'children' in p ? inlineRefs(p.children) : answerRefs(p.text, p.t === 'code', paths))
+  const blockRefs = (block: Block): ReturnType<typeof diagramRefs> => {
+    if (block.kind === 'code') return block.lang.toLowerCase() === 'mermaid'
+      ? mermaidSourceRefs(block.text, paths)
+      : answerRefs(block.text, false, paths)
+    if (block.kind === 'list') return block.items.flatMap(item => item.blocks.flatMap(blockRefs))
+    if ('blocks' in block) return [...(block.kind === 'details' ? inlineRefs(block.summary ?? []) : []), ...block.blocks.flatMap(blockRefs)]
+    return inlineRefs(block.kind === 'table' ? [block.header, ...block.rows].flat(2) : 'inline' in block ? block.inline : [])
+  }
+  for (const ref of blocks.flatMap(blockRefs)) {
+    const place = citationPlace(ref.path, ref.line, files, [], origin, ref.pathHint)
+    const id = `${place.ref}:${ref.pathHint ?? (place.preferred ? ref.path : place.path)}:${place.line}`
+    if (!places.has(id)) places.set(id, { ...place, id, kind: 'code' })
+  }
+  return [...places.values()]
 }
 
 export const answersOf = (f: Finding): Answer[] => f.explain?.answers ?? []

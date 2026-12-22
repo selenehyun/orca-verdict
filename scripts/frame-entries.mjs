@@ -23,9 +23,12 @@ try {
     // esbuild drops type-only imports as Orca's transpiler does, so the metafile lists what the frame requests.
     execFileSync('npx', ['-y', 'esbuild@0.28.2', entry, '--bundle', '--format=esm', '--external:../vendor/mermaid/mermaid.js', `--outfile=${join(out, 'out.js')}`, `--metafile=${join(out, 'meta.json')}`, '--log-level=error'], { stdio: 'inherit' })
     const { inputs } = JSON.parse(readFileSync(join(out, 'meta.json'), 'utf8'))
-    // A standalone Markdown parser cannot close an import cycle through review data.
+    // Keep the standalone Markdown parser out of cycles through review data.
+    const lexer = 'vendor/marked/marked.js'
     const markdown = inputs['src/markdown.ts']
-    if (markdown?.imports.length) throw new Error(`src/markdown.ts must have no runtime dependencies: ${markdown.imports.map((i) => i.path).join(', ')}`)
+    if (markdown && (markdown.imports.length !== 1 || markdown.imports[0].path !== lexer || inputs[lexer]?.imports.length !== 0)) {
+      throw new Error('src/markdown.ts may only import the standalone vendored lexer')
+    }
     for (const [file, { imports }] of Object.entries(inputs)) {
       const imported = imports.find((i) => entries.includes(i.path))
       if (imported) throw new Error(`${file} imports ${imported.path}, a frame entry: Orca answers it with the frame's HTML page`)
