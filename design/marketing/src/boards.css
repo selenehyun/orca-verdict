@@ -1,0 +1,21 @@
+/* 배치만 다룹니다. 색, 글꼴, 여백 값은 tokens.css에 있습니다. */
+* { box-sizing: border-box; margin: 0; }
+html, body { background: var(--canvas); }
+body { font-family: var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.board { position: relative; overflow: hidden; background: var(--canvas); }
+.at { position: absolute; }
+h1, h2, .support { z-index: 1; }
+h1, h2 { font-weight: var(--head-weight); letter-spacing: var(--head-track); line-height: 1.08; white-space: nowrap; }
+.quiet { color: var(--ink-2); }
+.support { line-height: 1.4; letter-spacing: -0.012em; color: var(--ink-2); white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 14px; font-weight: 600; letter-spacing: -0.015em; }
+.brand img { display: block; }
+/* 제품 화면 조각 */
+.frag { position: absolute; overflow: hidden; }
+.frag img { position: absolute; display: block; max-width: none; }
+.panel { background: var(--panel); border: 1px solid var(--hair); border-radius: var(--radius); box-shadow: var(--shade); }
+svg.rails { position: absolute; inset: 0; fill: none; stroke-width: var(--rail); stroke-linecap: butt; stroke-linejoin: round; }
+.sender { display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 600; letter-spacing: -.02em; }
+.sender i { width: 44px; height: 44px; background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
+.sender { line-height: 1.25; }
+.sender em { font-style: normal; color: var(--ink-2); font-weight: 500; }

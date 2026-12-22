@@ -1,15 +1,8 @@
-# Only what runs without Orca: tsc and `orca plugin test/check/validate/release-entry` need the app, and the README's images
-# need macOS fonts. Those stay in scripts/check.sh.
+# Shared checks that run without Orca or Chrome.
 name: docs
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
-    paths-ignore:
-      - assets/screenshot-dark.png
-      - assets/screenshot-light.png
-      - assets/pr-dark.png
-      - assets/pr-light.png
-      - assets/shots.sha
   push:
     branches: [main]
 permissions:

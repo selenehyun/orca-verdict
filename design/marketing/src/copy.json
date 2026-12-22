@@ -1,0 +1,56 @@
+{
+  "headlines": {
+    "owner": {
+      "lines": [
+        "Review the review.",
+        "Own the decision."
+      ],
+      "support": [
+        "AI finds the issues.",
+        "You decide what gets fixed."
+      ]
+    }
+  },
+  "how": [
+    {
+      "who": "Agent",
+      "does": "finds"
+    },
+    {
+      "who": "You",
+      "does": "decide"
+    },
+    {
+      "who": "Agent",
+      "does": "fixes"
+    },
+    {
+      "who": "You",
+      "does": "confirm"
+    }
+  ],
+  "features": {
+    "mcp": [
+      "Your decisions reach the agent.",
+      "No copy and paste. It fixes only what you accept."
+    ],
+    "pr": [
+      "GitHub reviews, inside Orca.",
+      "Reply to threads right on the diff. No checkout needed."
+    ],
+    "explain": [
+      "Drag over code. Get it explained.",
+      "The answer opens beside your code and is saved."
+    ],
+    "ask": [
+      "Ask here. Get the answer here.",
+      "The reply arrives in the open review, right below your question."
+    ]
+  },
+  "link": "sent for you, over MCP",
+  "mcp": {
+    "you": "You decide",
+    "agent": "Agent acts",
+    "left": "Left alone"
+  }
+}

@@ -7,6 +7,7 @@ import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
 // side. Shots go to .shots/ at the repo root (gitignored).
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -21,7 +22,7 @@ process.on('exit', () => {
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
-// SHOTS_DIR: where the bundle and shots go (docs.mjs --check puts them outside the checkout); the page still asks for /.shots/.
+// SHOTS_DIR sets the bundle and output directory; the page still asks for /.shots/.
 const SHOTS = join(root, '.shots')
 const OUT = resolve(root, process.env.SHOTS_DIR || SHOTS) // relative: the checkout's, as build.sh reads it
 mkdirSync(OUT, { recursive: true })
@@ -216,7 +217,7 @@ const server = createServer(async (req, res) => {
   }
   res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'text/plain', 'cache-control': 'no-store' }).end(body)
 })
-await new Promise((r) => server.listen(0, '127.0.0.1', r))
+await once(server.listen(0, '127.0.0.1'), 'listening')
 server.unref()
 const site = `http://127.0.0.1:${server.address().port}/scripts/shots`
 
@@ -225,7 +226,7 @@ const input = process.argv[3] ?? 'sample'
 const file = extname(input) ? input : input + REVIEW_EXT
 const mode = process.argv[4] ?? 'unified'
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
-const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', ...(process.argv[5] === 'readme' ? ['--force-color-profile=srgb', '--disable-lcd-text', '--hide-scrollbars'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
+const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
 chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
 chrome.on('exit', (code) => {
   if (code === 126 || code === 127) (console.error(`Chrome did not start (exit ${code}); set CHROME to its binary`), process.exit(1))
@@ -291,15 +292,8 @@ await cdp('Runtime.enable')
 await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
-// README images (scene readme): nothing may depend on when or where they are taken.
 if (process.argv[5] === 'answer-agents') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Date.now = () => Date.parse('2026-12-18T09:00:00Z')" })
-}
-if (process.argv[5] === 'readme') {
-  await cdp('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
-  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{ const D = Date, at = D.parse('2026-12-18T09:00:00Z'); globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now()) } }; D.now = Date.now = () => at + Math.floor(performance.now())
-    addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important }' }))) }` })
 }
 if (flow) {
   const motion = { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }
@@ -2845,52 +2839,6 @@ if (process.argv[5] === 'answer-agents') {
   process.exit(0)
 }
 
-// The images of README.md and orca-plugin.json (scripts/shots/readme.mjs lists and runs them):
-// real.mjs <level> <file> <mode> readme <ready selector> <out.png> [committed.png]. Saves the screen once it holds
-// still, and prints how many pixels differ visibly from the committed image (-1: none yet, or another size).
-if (process.argv[5] === 'readme') {
-  const fs = await import('node:fs')
-  const [ready, out, committed, action] = process.argv.slice(6)
-  const secondStep = `document.querySelector('.walk-note .loc')?.textContent.split('·').at(-1).trim().split('/')[0] === '2'`
-  for (let i = 0; i < 80 && !(await ev(`!!document.querySelector(${JSON.stringify(ready)})`)); i++) await sleep(250)
-  if (action === 'walk') {
-    await key('e', 'KeyE')
-    for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[data-anchor="walk.next"]')`)); i++) await sleep(100)
-    await key('ArrowRight', 'ArrowRight')
-    for (let i = 0; i < 40 && !(await ev(secondStep)); i++) await sleep(100)
-  }
-  let last, same = 0
-  for (let i = 0; i < 60 && same < 4; i++) {
-    const { data } = await cdp('Page.captureScreenshot')
-    same = data === last ? same + 1 : 0
-    last = data
-    await sleep(200)
-  }
-  const visible = action === 'walk'
-    ? await ev(`${secondStep} && (() => {
-        const note = document.querySelector('.walk-note')
-        const { left, width, top, bottom } = note.getBoundingClientRect()
-        const x = left + width / 2
-        return [top + 4, bottom - 4].every(y => note.contains(document.elementFromPoint(x, y))) &&
-          !!document.querySelector('.ac')?.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-      })()`)
-    : await ev(`!!document.querySelector(${JSON.stringify(ready)})`)
-  const bad = logs.find((l) => l.startsWith('EXC')) ?? (same < 4 ? 'the screen never held still' : !visible && 'the expected review scene is missing')
-  if (bad) (console.error(bad), process.exit(1))
-  fs.writeFileSync(out, Buffer.from(last, 'base64'))
-  const old = committed && fs.existsSync(committed) ? fs.readFileSync(committed, 'base64') : ''
-  const differ = old === last ? 0 : !old ? -1 : await ev(`(async () => {
-    const px = async (b64) => { const i = new Image(); i.src = 'data:image/png;base64,' + b64; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height) }
-    const a = await px('${old}'), b = await px('${last}')
-    if (a.width !== b.width || a.height !== b.height) return -1
-    let n = 0
-    for (let i = 0; i < a.data.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 2)) n++
-    return n
-  })()`)
-  if (!Number.isInteger(differ)) (console.error('could not compare with the committed image'), process.exit(1))
-  console.log('DIFFER', differ)
-  process.exit(0)
-}
 // A delayed attached agent replies to a question asked from a walkthrough step.
 if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   const { writeFileSync } = await import('node:fs')

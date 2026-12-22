@@ -1,30 +1,21 @@
-// Brings README.md and docs/reference.md up to date: the generated blocks (docs-parts.mjs) and the images
-// scripts/shots/readme.mjs draws. Pictures in assets/readme/ and assets/plugin-page/ are composed and committed by hand.
-// `node scripts/docs.mjs` writes; `--check` writes nothing in the checkout (it builds into a folder of the system's
-// temp dir, one per checkout, and keeps its cache there, so a read-only checkout passes) and fails on anything stale,
-// on a missing link target or drawn image, on a README picture without all its versions and on an image nobody uses,
-// the drawn ones aside (scripts/check.sh and CI run it).
+// Regenerates or checks the docs blocks. Checks links, image references and the picture generator's outputs.
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, join } from 'node:path'
+import { Marked } from '../vendor/marked/marked.js'
+import { imagePaths } from '../design/marketing/make.mjs'
 import { docParts, renderDocs } from './docs-parts.mjs'
 
 const root = join(import.meta.dirname, '..')
 const check = process.argv.includes('--check')
-const imagesOnly = process.argv.includes('--images-only')
-// One set inside the checkout is not used either: --check writes nothing there.
-if (check && (!process.env.SHOTS_DIR || `${resolve(root, process.env.SHOTS_DIR)}${sep}`.startsWith(`${root}${sep}`))) process.env.SHOTS_DIR = join(tmpdir(), `verdict-shots-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`)
-const { IMAGES, images } = await import('./shots/readme.mjs')
 const read = (p) => readFileSync(join(root, p), 'utf8')
-if (!check && !imagesOnly) execFileSync('sh', [join(root, 'scripts/build-mcp.sh')], { stdio: ['ignore', 'ignore', 'inherit'] })
+if (!check) execFileSync('sh', [join(root, 'scripts/build-mcp.sh')], { stdio: ['ignore', 'ignore', 'inherit'] })
 const { TOOLS } = await import('../mcp/tools.mjs')
 const manifest = JSON.parse(read('orca-plugin.json'))
 const stale = []
 const broken = []
 
-for (const [file, parts] of Object.entries(imagesOnly ? {} : docParts(manifest, TOOLS))) {
+for (const [file, parts] of Object.entries(docParts(manifest, TOOLS))) {
   const now = read(file)
   const next = renderDocs(now, parts)
   if (next === now) continue
@@ -32,58 +23,73 @@ for (const [file, parts] of Object.entries(imagesOnly ? {} : docParts(manifest, 
   if (!check) writeFileSync(join(root, file), next)
 }
 
-// The canonical README images use the fonts on Ubuntu CI.
-if (imagesOnly) stale.push(...(await images({ write: !check })))
-
-const pictures = [manifest.cover.path, ...manifest.screenshots.map((s) => s.path)]
-const shown = [...pictures] // and the README's, added below
-const referenced = new Set(pictures)
+const pictures = [manifest.cover, ...manifest.screenshots]
+const required = new Set(pictures.map(({ path }) => path))
+const referenced = new Set(required)
+const madePictures = new Set([...imagePaths, 'assets/icon.png', 'assets/icon-blue.png', 'assets/symbol.svg', 'assets/symbol-blue.svg'])
+for (const { path, alt } of pictures) {
+  if (!alt?.trim()) broken.push(`orca-plugin.json: ${path} needs alt text`)
+  if (!existsSync(join(root, path))) broken.push(`orca-plugin.json: ${path} does not exist`)
+}
 
 // GitHub's heading anchors.
 const slug = (h) => h.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
-const prose = (doc) => doc.replace(/^```[\s\S]*?^```/gm, '')
+const markdown = new Marked()
+function* htmlTags(html) {
+  for (const [, name, attrs] of html.matchAll(/<!--[\s\S]*?-->|<([a-z][\w-]*)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    if (name) yield [name.toLowerCase(), Object.fromEntries([...attrs.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)]
+      .map(([, key, double, single, bare]) => [key.toLowerCase(), double ?? single ?? bare ?? '']))]
+  }
+}
+const candidates = (srcset = '') => [...srcset.matchAll(/[,\s]*(\S+)(?:(?<=,)|\s*[^,]*(?:,|$))/g)]
+  .map(([, url]) => url.replace(/,+$/, ''))
+const repo = RegExp.escape(new URL(manifest.repository).pathname)
+const published = new RegExp(`^(?:raw\\.githubusercontent\\.com${repo}|github\\.com${repo}/(?:blob|raw))/.+?/(assets/.+)$`, 'i')
+const decode = (url) => { try { return decodeURI(url) } catch { return url } }
 for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md']) {
-  const doc = prose(read(file))
-  const links = [...doc.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)|^\[[^\]]+\]:\s+(\S+)|(?:src|href)="([^"]+)"|srcset="([^"]+)"/gm)]
-  for (const link of links.flatMap(([, md, ref, html, set]) => set?.split(',').map((c) => c.trim().split(/\s+/)[0]) ?? [md ?? ref ?? html])) {
-    if (/^[a-z]+:/.test(link)) continue
-    const [path, anchor] = link.split('#')
-    const target = path ? join(dirname(file), path) : file
+  const tokens = markdown.lexer(read(file))
+  const links = new Set(Object.values(tokens.links).map(({ href }) => href))
+  markdown.walkTokens(tokens, (token) => {
+    if (token.type === 'link' || token.type === 'image') links.add(token.href)
+    if (file === 'README.md' && token.type === 'image' && !token.text.trim()) broken.push('README.md: Markdown image needs alt text')
+    if (token.type !== 'html') return
+    for (const [tag, { href, src, srcset, alt }] of htmlTags(token.raw)) {
+      for (const link of [href, src, ...candidates(srcset)]) if (link) links.add(link)
+      if (file === 'README.md' && tag === 'img' && !alt?.trim()) broken.push('README.md: image needs alt text')
+    }
+  })
+  for (const link of links) {
+    const url = URL.parse(link, `file:///${file}`)
+    if (!url) { broken.push(`${file}: invalid link ${link}`); continue }
+    const target = decode(url.protocol === 'file:' && !url.host ? url.pathname.slice(1) : published.exec(url.host + url.pathname)?.[1] ?? '')
+    if (!target) continue
     referenced.add(target)
-    if (file === 'README.md' && /\.(png|gif|jpe?g|svg|webp)$/.test(target)) shown.push(target)
+    if (file === 'README.md' && target.startsWith('assets/')) required.add(target)
     if (!existsSync(join(root, target))) broken.push(`${file}: ${link} does not exist`)
-    else if (anchor && ![...prose(read(target)).matchAll(/^#+ (.+)$/gm)].some((m) => slug(m[1]) === anchor)) broken.push(`${file}: ${link}: no such heading`)
+    else if (url.hash && /\.md$/i.test(target) && !markdown.lexer(read(target)).some((t) => t.type === 'heading' && slug(t.text) === decode(url.hash.slice(1)))) broken.push(`${file}: ${link}: no such heading`)
   }
 }
 const readme = read('README.md')
-for (const image of [manifest.cover, ...manifest.screenshots]) {
-  if (!image.alt?.trim()) broken.push(`orca-plugin.json: ${image.path} needs alt text`)
-}
-for (const tag of readme.match(/<img\b[^>]*>/gi) ?? []) {
-  const alt = /\balt=(?:"([^"]*)"|'([^']*)')/i.exec(tag)
-  if (!(alt?.[1] ?? alt?.[2])?.trim()) broken.push(`README.md: image needs alt text: ${tag}`)
-}
-for (const match of readme.matchAll(/!\[([^\]]*)\]\(/g)) {
-  if (!match[1].trim()) broken.push('README.md: Markdown image needs alt text')
-}
-for (const p of pictures) if (!existsSync(join(root, p))) broken.push(`orca-plugin.json: ${p} does not exist`)
-for (const p of IMAGES) if (!existsSync(join(root, p))) broken.push(`${p} is missing: scripts/shots/readme.mjs draws it`)
 for (const [block] of readme.matchAll(/<picture>[\s\S]*?<\/picture>/g)) {
+  const tags = [...htmlTags(block)]
+  const source = (media, suffix) => tags.some(([name, attrs]) =>
+    name === 'source' && attrs.media === media && candidates(attrs.srcset).some((url) => suffix.test(url)))
+  const light = '(prefers-color-scheme: light)'
+  const reduced = '(prefers-reduced-motion: reduce)'
   const versions = {
-    'light source': /<source media="\(prefers-color-scheme: light\)" srcset="[^"]*-light\./,
-    'dark fallback img': /<img [^>]*src="[^"]*-dark\./,
+    'light source': source(light, /-light\./),
+    'dark fallback img': tags.some(([name, { src }]) => name === 'img' && /-dark\./.test(src)),
     ...(block.includes('.webp') && {
-      'still light source': /<source media="\(prefers-reduced-motion: reduce\) and \(prefers-color-scheme: light\)" srcset="[^"]*-light\.png"/,
-      'still dark source': /<source media="\(prefers-reduced-motion: reduce\)" srcset="[^"]*-dark\.png"/,
+      'still light source': source(`${reduced} and ${light}`, /-light\.png$/),
+      'still dark source': source(reduced, /-dark\.png$/),
     }),
   }
-  for (const [name, version] of Object.entries(versions)) if (!version.test(block)) broken.push(`README.md: a picture has no ${name}: ${block}`)
+  for (const [name, present] of Object.entries(versions)) if (!present) broken.push(`README.md: a picture has no ${name}: ${block}`)
 }
-for (const p of new Set(shown))
-  if (!IMAGES.includes(p) && !p.startsWith('assets/readme/') && !(p.startsWith('assets/plugin-page/') && pictures.includes(p)) && !broken.some((b) => b.includes(p))) broken.push(`${p} has no scene in scripts/shots/readme.mjs`)
+for (const path of required) if (!madePictures.has(path)) broken.push(`${path} has no scene in design/marketing/make.mjs`)
 for (const f of readdirSync(join(root, 'assets'), { recursive: true })) {
   const p = `assets/${f}`
-  if (!statSync(join(root, p)).isDirectory() && p !== manifest.icon && f !== 'shots.sha' && !IMAGES.includes(p) && !referenced.has(p)) broken.push(`${p} is used nowhere: delete it`)
+  if (!statSync(join(root, p)).isDirectory() && p !== manifest.icon && !referenced.has(p)) broken.push(`${p} is used nowhere: delete it`)
 }
 for (const [, name] of readme.matchAll(/`(review_\w+)`/g)) if (!TOOLS.some((t) => t.name === name)) broken.push(`README.md: there is no MCP tool ${name}`)
 
