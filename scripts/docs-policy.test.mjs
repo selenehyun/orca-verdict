@@ -98,7 +98,8 @@ test('README exceptions and screenshot skip use the committed diff', (t) => {
 case "$1 $2" in
   'pr list') ;;
   'pr create')
-    while [ "$1" != --body-file ]; do shift; done
+    while [ "$#" -gt 1 ] && [ "$1" != --body-file ]; do shift; done
+    [ "$1" = --body-file ] && [ "$#" -eq 2 ] || exit 2
     cp "$2" "$PR_BODY_FILE" ;;
   *) exit 2 ;;
 esac
