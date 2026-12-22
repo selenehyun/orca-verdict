@@ -4,15 +4,19 @@
   "id": "verdict",
   "name": "Verdict",
   "version": "0.6.1",
-  "description": "Judge an agent's code review in Orca: accept, dismiss or question each finding on the diff, then hand the decisions back to the agent through its MCP tools.",
+  "description": "Review GitHub pull requests and decide which findings an agent should fix, right on the diff in Orca.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",
   "license": "MIT",
   "icon": "assets/icon.png",
-  "cover": { "path": "assets/screenshot-dark.png", "alt": "Verdict showing the findings on the left and an agent's explanation of a retry issue beside the code." },
+  "cover": { "path": "assets/plugin-page/cover.png", "alt": "Verdict: Review the review. Own the decision. A blocking finding is open below its line of code, with Accept, Dismiss and Comment buttons." },
   "screenshots": [
-    { "path": "assets/screenshot-dark.png", "alt": "Verdict in a dark theme: the findings list and an explanation highlighting the retry code.", "theme": "dark" },
-    { "path": "assets/screenshot-light.png", "alt": "Verdict in a light theme: the findings list and an explanation highlighting the retry code.", "theme": "light" }
+    { "path": "assets/plugin-page/pr-dark.png", "alt": "A sample GitHub pull request with changed files, a split diff, and a thread with a pending reply.", "theme": "dark", "caption": "Review a GitHub pull request in Orca." },
+    { "path": "assets/plugin-page/pr-light.png", "alt": "A sample GitHub pull request with changed files, a split diff, and a thread with a pending reply.", "theme": "light", "caption": "Review a GitHub pull request in Orca." },
+    { "path": "assets/plugin-page/explain-dark.png", "alt": "Two selected lines of code with an explanation open beside them.", "theme": "dark", "caption": "Select code to see an explanation." },
+    { "path": "assets/plugin-page/explain-light.png", "alt": "Two selected lines of code with an explanation open beside them.", "theme": "light", "caption": "Select code to see an explanation." },
+    { "path": "assets/plugin-page/ask-dark.png", "alt": "A question and the agent’s reply in the same finding card.", "theme": "dark", "caption": "Ask about a finding and read the reply in the same card." },
+    { "path": "assets/plugin-page/ask-light.png", "alt": "A question and the agent’s reply in the same finding card.", "theme": "light", "caption": "Ask about a finding and read the reply in the same card." }
   ],
   "engines": {
     "orca": ">=1.4.276"
