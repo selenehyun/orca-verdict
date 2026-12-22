@@ -35,6 +35,7 @@ if (imagesOnly) stale.push(...(await images({ write: !check })))
 
 const pictures = [manifest.cover.path, ...manifest.screenshots.map((s) => s.path)]
 const shown = [...pictures] // and the README's, added below
+const referenced = new Set(pictures)
 
 // GitHub's heading anchors.
 const slug = (h) => h.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
@@ -46,6 +47,7 @@ for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md']) {
     if (/^[a-z]+:/.test(link)) continue
     const [path, anchor] = link.split('#')
     const target = path ? join(dirname(file), path) : file
+    referenced.add(target)
     if (file === 'README.md' && /\.(png|gif|jpe?g|svg|webp)$/.test(target)) shown.push(target)
     if (!existsSync(join(root, target))) broken.push(`${file}: ${link} does not exist`)
     else if (anchor && ![...prose(read(target)).matchAll(/^#+ (.+)$/gm)].some((m) => slug(m[1]) === anchor)) broken.push(`${file}: ${link}: no such heading`)
@@ -67,7 +69,7 @@ for (const p of new Set(shown))
   if (!IMAGES.includes(p) && !broken.some((b) => b.includes(p))) broken.push(`${p} has no scene in scripts/shots/readme.mjs`)
 for (const f of readdirSync(join(root, 'assets'))) {
   const p = `assets/${f}`
-  if (p !== manifest.icon && f !== 'shots.sha' && !shown.includes(p)) broken.push(`${p} is used nowhere: delete it`)
+  if (p !== manifest.icon && f !== 'shots.sha' && !referenced.has(p)) broken.push(`${p} is used nowhere: delete it`)
 }
 for (const [, name] of readme.matchAll(/`(review_\w+)`/g)) if (!TOOLS.some((t) => t.name === name)) broken.push(`README.md: there is no MCP tool ${name}`)
 
