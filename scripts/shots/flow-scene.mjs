@@ -83,6 +83,12 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
     await cdp('Page.navigate', { url: `${site}/index.html?flow=${panel}&gh=checkout&${appearance}&level=normal&director=off#${flowPath}` })
     await until(() => ev('window.__review?.()?.id'), 'seeded review is missing')
     await showFindings()
+    await until(() => flow.reported(panel), 'review frame did not report its status: ' + panel)
+  }
+  async function reopen() {
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await until(() => ev("location.href === 'about:blank'"), 'old frame did not close')
+    await open('reopened')
   }
   async function showFindings() {
     const tab = '[data-anchor="tab.findings"]'
@@ -288,8 +294,13 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
         await until(() => ev(`!!${query(row + '.question-landed')} && !${query('.ac-question:not([hidden])')}`), 'the matching answer row was not highlighted')
       })
     }
+    await step('Finish after closing and reopening', async () => {
+      await reopen()
+      await flow.finish()
+      await until(() => ev(`!!${query('.summary .send-review')}`), 'finish dialog did not open in the reopened review')
+    })
     for (const row of rows) console.log(row.join(' | '))
-    return rows.length === 14 && rows.every((row) => row[1] === 'PASS') ? 0 : 1
+    return rows.length === 15 && rows.every((row) => row[1] === 'PASS') ? 0 : 1
   }
 
   await step('Open latest', async () => {
@@ -348,9 +359,7 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
   await step('Ask again', () => ask('again', 'Does the mapping also cover HALF?'))
   await step('Save', persist)
   await step('Close and open latest', async () => {
-    await cdp('Page.navigate', { url: 'about:blank' })
-    await until(() => ev("location.href === 'about:blank'"), 'old frame did not close')
-    await open('reopened')
+    await reopen()
     await sameDecisions()
   })
   await step('Finish and agent reads handoff', async () => {

@@ -2367,7 +2367,7 @@ if (process.argv[5] === 'answer-recovery') {
 }
 if (process.argv[5] === 'finish-command') {
   const assert = (await import('node:assert/strict')).default
-  const { writeFileSync } = await import('node:fs')
+  const { symlinkSync, unlinkSync, writeFileSync } = await import('node:fs')
   bundle('src/worker.ts')
   const { default: activate } = await import(join(OUT, 'rd', 'worker.mjs'))
   const requests = new Map(), commands = new Map(), posts = []
@@ -2397,7 +2397,7 @@ if (process.argv[5] === 'finish-command') {
     return { result, notice: notice?.text, tooltip: notice?.tooltip, dialogs: await ev(`[${frames.join(',')}].map(w => w.document.querySelectorAll('.summary').length)`) }
   }
   const empty = await launch([])
-  const bind = async (frame, workspace, name) => {
+  const bind = async (frame, workspace, name, linkTo) => {
     const { input, text } = await ev(`(async () => {
       const w = ${frame}
       if (!w.__pon?.['review.rebind']) return null
@@ -2415,28 +2415,45 @@ if (process.argv[5] === 'finish-command') {
     const dir = workspaces[workspace].path
     mkdirSync(dir, { recursive: true })
     const chosen = join(dir, name + REVIEW_EXT)
-    writeFileSync(chosen, text)
+    if (linkTo) symlinkSync(linkTo + REVIEW_EXT, chosen)
+    else writeFileSync(chosen, text)
     await requests.get('review.bind')({ ...input, chosen }, context)
     await requests.get('review.status')({ text: 'Review', tone: 'neutral', locale: 'ko', verdictFrame: input.verdictFrame,
       review: { title: input.title, findingIds: input.findingIds, tags: input.tags } }, context)
+    return chosen
   }
-  await bind('window', 0, 'first')
-  const one = await launch(['window'])
-  if (one.dialogs[0]) await key('Escape', 'Escape')
-  await ev(`new Promise(resolve => {
-    const frame = document.createElement('iframe')
-    frame.onload = resolve
-    frame.src = location.href
-    document.body.append(frame)
-    window.other = frame.contentWindow
-  })`)
-  for (let i = 0; i < 80 && !await ev("!!other.__pon?.['review.finish']"); i++) await sleep(50)
+  const mount = async (name) => {
+    await ev(`new Promise(resolve => {
+      const frame = document.createElement('iframe')
+      frame.onload = resolve
+      frame.src = location.href
+      document.body.append(frame)
+      window.${name} = frame.contentWindow
+    })`)
+    for (let i = 0; i < 80 && !await ev(`!!${name}.__pon?.['review.finish']`); i++) await sleep(50)
+  }
+  const dismiss = (frame) => ev(`${frame}.document.querySelector('[data-anchor="finish.cancel"]').click()`)
+  await mount('first')
+  await bind('first', 0, 'first')
+  const one = await launch(['first'])
+  if (one.dialogs[0]) await dismiss('first')
+  await mount('other')
   await bind('other', 1, 'second')
-  const two = await launch(['window', 'other'])
-  if (two.dialogs[0]) await key('Escape', 'Escape')
+  const two = await launch(['first', 'other'])
+  await ev('first.frameElement.remove()')
+  await mount('reopened')
+  await bind('reopened', 0, 'first')
+  const sameFile = await launch(['reopened', 'other'])
+  assert.deepEqual(sameFile.dialogs, [1, 0], `reopened review should get the finish dialog: ${sameFile.result}`)
+  await dismiss('reopened')
+  await mount('alias')
+  unlinkSync(await bind('alias', 0, 'alias', 'first'))
+  const missingAlias = await launch(['reopened', 'alias', 'other'])
+  assert.deepEqual(missingAlias.dialogs, [1, 0, 0], `reachable review should get the finish dialog: ${missingAlias.result}`)
+  await dismiss('reopened')
   // A second live frame in the same workspace is ambiguous. Keep both dialogs closed.
   await bind('other', 0, 'third')
-  const ambiguous = await launch(['window', 'other'])
+  const ambiguous = await launch(['reopened', 'other'])
   assert.deepEqual([one.dialogs, two.dialogs, ambiguous.dialogs], [[1], [1, 0], [0, 0]])
   assert.equal(empty.notice, '열린 리뷰가 없습니다')
   assert.match(empty.tooltip, /Verdict: open latest review/)
