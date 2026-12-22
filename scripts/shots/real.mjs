@@ -265,7 +265,8 @@ if (process.argv[5] === 'agent-picker-pr') {
   }
   await wait("!!document.querySelector('.agent-picker-toggle') && document.querySelector('header').innerText.includes('GitHub')")
   await ev(`document.querySelector('.agent-picker-toggle').click()
-    window.__pickerElement = document.querySelector('.agent-picker')`)
+    window.__pickerElement = document.querySelector('.agent-picker')
+    window.__pickerOrigin = window.__pickerElement.getBoundingClientRect()`)
   assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading .spin')"), true)
   assert.equal(await ev("!!window.__pickerElement.querySelector('[role=alert]')"), false)
   assert.ok(await ev("window.__pickerElement.scrollWidth === window.__pickerElement.clientWidth"))
@@ -293,6 +294,11 @@ if (process.argv[5] === 'agent-picker-pr') {
   await wait("!!window.__pickerElement.querySelector('[data-pick=\"model:claude:opus\"]')")
   await wait("!document.querySelector('header').innerText.includes('불러오는 중')")
   assert.equal(await ev("window.__pickerElement === document.querySelector('.agent-picker:popover-open')"), true)
+  assert.ok(await ev(`(() => {
+    const { x, y, width, height } = window.__pickerElement.getBoundingClientRect()
+    const start = window.__pickerOrigin
+    return x === start.x && y === start.y && width === start.width && Math.abs(height - start.height) <= 12
+  })()`))
   if (mode === 'ok') await capture(process.env.GH === 'checkout' ? 'ready' : 'uncloned')
   console.log(`PASS agent-picker-pr (${process.env.GH}, ${mode})`)
   process.exit(0)

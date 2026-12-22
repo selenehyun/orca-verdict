@@ -2096,7 +2096,6 @@ let pickerKey = ''
 let pickerLoading = false
 let pickerFailure = ''
 let pickerUpdated: (() => void) | undefined
-let pickerPosition: (() => void) | undefined
 let pickerRevision = 0
 let pickerPanel: HTMLElement | undefined
 const shownChoice = () => picker?.choice ?? { id: 'claude' }
@@ -2167,21 +2166,21 @@ function pickAgent(button: HTMLButtonElement) {
   const content = h('div', { class: 'agent-picker-content' })
   const announcement = h('span', { class: 'agent-picker-announcement', role: 'status' })
   const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), popover: 'auto' }, search, announcement, content)
+  // PR metadata can move the header controls. Keep the open menu where the person started using it.
+  const bounds = button.getBoundingClientRect()
   const position = () => {
-    const bounds = (pickerButton() ?? button).getBoundingClientRect()
     panel.style.left = `${Math.max(8, Math.min(bounds.right - 360, innerWidth - 368))}px`
     panel.style.top = `${bounds.bottom + 6}px`
     panel.style.maxHeight = `calc(100vh - ${bounds.bottom + 14}px)`
   }
   pickerPanel = panel
-  pickerPosition = position
   panel.addEventListener('toggle', () => {
     if (panel.matches(':popover-open')) return
     panel.remove()
     removeEventListener('resize', position)
     if (pickerPanel === panel) {
       pickerPanel = undefined
-      pickerPosition = pickerUpdated = undefined
+      pickerUpdated = undefined
     }
     const trigger = pickerButton()
     trigger?.setAttribute('aria-expanded', 'false')
@@ -2404,7 +2403,7 @@ function sessionChip(): HTMLElement | null {
   const key = JSON.stringify([sessionWhere(), host.where()])
   if (pickerKey !== sessionOf) {
     pickerPanel?.hidePopover()
-    pickerUpdated = pickerPosition = undefined
+    pickerUpdated = undefined
     pickerKey = sessionOf
     picker = undefined
     pickerLoading = false
@@ -2415,7 +2414,6 @@ function sessionChip(): HTMLElement | null {
     sessionLooked = key
     void lookSession(false)
   }
-  if (pickerPosition) queueMicrotask(pickerPosition)
   const a = session.agent
   const choice = shownChoice()
   const name = displayAgent(choice.id)
