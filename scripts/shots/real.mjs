@@ -3280,11 +3280,15 @@ if (process.argv[5] === 'gh') {
     await ev(`(() => {
       const api = window.__handlers, mutate = api['gh.mutate']
       window.__wire = []
+      window.__viewReads = 0
       api['gh.mutate'] = async (input) => {
         const m = input.mutation, key = m.path ?? m.op
         window.__wire.push(m)
         if (window.__hold.includes(key)) await new Promise(resolve => { window.__release[key] = resolve })
-        if (window.__fail === key) throw new Error('\\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}')
+        if (window.__fail === key) {
+          window.__finished = key
+          throw new Error('\\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}')
+        }
         if (window.__lose === key) {
           await mutate(input)
           throw new Error('\\u2063i18n:gh.err.unknownOutcome{"detail":"Seeded lost answer"}')
@@ -3296,7 +3300,9 @@ if (process.argv[5] === 'gh') {
       for (const name of ['gh.load', 'gh.reload']) {
         const read = api[name]
         api[name] = async (input) => {
+          window.__viewReads++
           const before = structuredClone(await read(input))
+          if (window.__omitViewed) before.first.viewed.items = before.first.viewed.items.filter(([path]) => path !== window.__omitViewed)
           if (window.__holdRead) {
             window.__holdRead = false
             await new Promise(resolve => { window.__releaseRead = resolve })
@@ -3329,7 +3335,9 @@ if (process.argv[5] === 'gh') {
     await wait(`!!window.__release['${paths[0]}']`)
     await clickIt(row(paths[0]))
     await clickIt(row(paths[0]))
-    await clickIt(head(paths[1]))
+    await ev(`document.querySelector('${head(paths[1])}').focus()`)
+    await key(' ', 'Space')
+    const headerKeepsFocus = await ev(`document.activeElement === document.querySelector('${head(paths[1])}')`)
     await clickIt(row(paths[2]))
     await wait('Object.keys(window.__release).length === 3')
     assert.deepEqual(await flags(paths[0]), [true], 'only one request while changing intent')
@@ -3388,7 +3396,46 @@ if (process.argv[5] === 'gh') {
     await clickIt(reply + ' button')
     await wait("window.__gh.threads().some(t => t.comments.some(c => c.body === 'Reply while Viewed waits'))")
     await release('src/text.ts')
+    await wait(`document.querySelector('${thread}').textContent.includes('Reply while Viewed waits')`)
+    await fresh()
 
+    const afterDiffChange = async (path, other, fails) => {
+      await hold(path)
+      await ev(`window.__fail = ${fails ? JSON.stringify(path) : 'null'}; window.__finished = null; true`)
+      const before = (await flags(path)).length
+      await clickIt(row(path))
+      await wait(`!!window.__release['${path}']`)
+      if (!fails) await clickIt(row(path))
+      await ev(`(() => {
+        const review = JSON.parse(window.__text)
+        review.title = 'Loaded ${other}'
+        review.files.find(f => f.path === '${other}').hunks[0].lines[0].text += ' // diff loaded'
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await wait(`document.querySelector('[data-anchor="header.title"]').textContent === 'Loaded ${other}'`)
+      assert.equal(await checked(row(path)), fails, 'the displayed intent survives the diff update until the reply')
+      await release(path)
+      await wait(`window.__finished === '${path}'`)
+      return { checked: await checked(row(path)), writes: (await flags(path)).slice(before) }
+    }
+    const refusal = await afterDiffChange(paths[0], paths[1], true)
+    const abandoned = await afterDiffChange(paths[1], paths[0], false)
+
+    const beforeOmission = await ev(`window.__omitViewed = '${paths[1]}'; window.__viewReads`)
+    await fresh()
+    const omissionReads = (await ev('window.__viewReads')) - beforeOmission
+    await ev(`window.__omitViewed = null; window.__lag = '${paths[1]}'; window.__releaseRead = null; true`)
+    await clickIt(refreshButton)
+    await wait(`!!window.__releaseRead || document.querySelector('${row(paths[1])}')?.checked === false`)
+    const preservesAfterOmission = await checked(row(paths[1]))
+    await ev('window.__releaseRead?.(); true')
+    assert.deepEqual({ refusal, abandoned, omissionReads, preservesAfterOmission, headerKeepsFocus }, {
+      refusal: { checked: false, writes: [true] },
+      abandoned: { checked: true, writes: [true] },
+      omissionReads: 1,
+      preservesAfterOmission: true,
+      headerKeepsFocus: true,
+    })
     assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
     console.log('Optimistic Viewed passed')
     process.exit(0)

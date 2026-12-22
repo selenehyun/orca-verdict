@@ -1801,8 +1801,7 @@ const prFacts = (github: GithubSource) =>
 type ViewedWrite = {
   desired: ViewedState
   confirmed: ViewedState
-  pending: boolean
-  settled: number
+  settled?: number
   verify: boolean
 }
 const viewedWrites = new Map<string, ViewedWrite>()
@@ -1813,8 +1812,8 @@ function reconcileViewed(next: GhLoad, got: Awaited<ReturnType<typeof pages>>, r
   const values = new Map(got.viewed)
   let retry = false
   for (const [path, write] of viewedWrites) {
-    if (write.pending || read <= write.settled) {
-      values.set(path, write.pending ? write.desired : write.confirmed)
+    if (write.settled === undefined || read <= write.settled || !values.has(path)) {
+      values.set(path, write.settled === undefined ? write.desired : write.confirmed)
     } else if (write.verify && values.get(path) !== write.confirmed) {
       // One conflicting read may be stale. A second read is authoritative.
       write.verify = false
@@ -1834,7 +1833,8 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
   if (checked && !headMatches()) return host.flash(canComment()!), host.render()
   const desired = checked ? 'VIEWED' : 'UNVIEWED'
   const prior = viewedWrites.get(path)
-  const write: ViewedWrite = prior?.pending ? prior : { desired, confirmed, pending: true, settled: 0, verify: false }
+  const queued = prior !== undefined && prior.settled === undefined
+  const write: ViewedWrite = queued ? prior : { desired, confirmed, verify: false }
   write.desired = desired
   viewedWrites.set(path, write)
   viewed[path] = desired
@@ -1843,13 +1843,13 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
   if (anchor && document.activeElement === document.body)
     document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
   if (checked) host.viewed?.()
-  if (prior?.pending) return
+  if (queued) return
 
   const { key, pr } = load, at = diffSource(review), choice = choiceVersion
   const saw = { key, expectedHead: snapshotHead, pending: pr.pending ?? null, viewer: pr.viewer }
-  const current = () => viewedWrites.get(path) === write && on === desk && load?.key === key &&
-    load.pr.headSha === pr.headSha && load.pr.viewer === pr.viewer && choice === choiceVersion &&
-    r() && sameReview(review, r()!) && diffSource(r()!) === at
+  const stillShown = () => viewedWrites.get(path) === write && on === desk && load?.key === key &&
+    load.pr.headSha === pr.headSha && load.pr.viewer === pr.viewer
+  const current = () => stillShown() && choice === choiceVersion && r() && sameReview(review, r()!) && diffSource(r()!) === at
   const guard = () => { if (!current()) throw new Error(coded('gh.diffMoved')) }
 
   void (async () => {
@@ -1879,9 +1879,8 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
       if (on !== desk) host.flash(on.notice)
       reread = ['gh.err.unknownOutcome', 'gh.err.account', 'gh.err.stale', 'gh.err.notApplied'].includes(codeOf(message) ?? '')
     } finally {
-      write.pending = false
       write.settled = started
-      if (current()) {
+      if (stillShown()) {
         viewed[path] = write.confirmed
         host.render()
         if (reread) void refresh(false)
@@ -1898,7 +1897,7 @@ function viewedPaths(): string[] {
 function fileHeadExtras(path: string): HTMLElement[] {
   if (!active()) return []
   const state = viewed[path]
-  const box = h('input', { type: 'checkbox', disabled: !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement
+  const box = h('input', { type: 'checkbox', 'data-anchor': `header.viewed.${path}`, disabled: !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement
   box.checked = state === 'VIEWED'
   box.addEventListener('click', (e) => e.stopPropagation())
   box.addEventListener('change', () => toggleViewed(path, box.checked))
