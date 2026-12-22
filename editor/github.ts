@@ -2129,7 +2129,6 @@ const choiceError = (s?: string) => {
 }
 
 async function readPicker(key: string) {
-  if (pickerLoading) return
   const revision = ++pickerRevision
   pickerLoading = true
   pickerFailure = ''
@@ -2352,7 +2351,7 @@ function pickAgent(button: HTMLButtonElement) {
     }
     draw()
   }
-  if (picker?.agents && !pickerFailure) void readPicker(context)
+  if (!pickerLoading && picker?.agents && !pickerFailure) void readPicker(context)
 }
 
 const sessionReady = () => !!session.agent
