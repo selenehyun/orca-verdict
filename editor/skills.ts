@@ -139,7 +139,7 @@ async function background(force = false) {
   p.bg = 'running'
   p.failed = ''
   host.render()
-  await tab('skills.list', { locale: orca.locale, cost: host.cost() })
+  await tab('skills.list', { locale: orca.locale, cost: host.cost(), ...(force ? { force: true as const } : {}) })
     .then(async ({ list, agent }) => (await loadCache(p), remember(p, agent, list)))
     .catch((e: Error) => (p.failed = textOf(why(e))))
   p.bg = 'done'

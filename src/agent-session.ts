@@ -8,7 +8,7 @@ import { MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
-import { agentModels, agentPicker, agentWaiter, asksPerson, deliver, inWorkspace, launch, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
+import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, deliver, inWorkspace, launch, modelCatalog, readSnapshot, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun, typable } from './skills'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
@@ -161,9 +161,17 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     }
   }
 
-  orca.panels.handle('agent.picker', async ({ choice, workspacePath }, { panel }) => catalogRequest('picker', async () => {
+  orca.panels.handle('agent.peek', async (_, { panel }) => {
+    const ws = await deps.tabWs(panel.id)
+    // A cold catalog is already on its way. Only the locally saved choice can draw until it arrives.
+    const picker = await agentPicker(orca, ws.id, 0, true)
+    const models = cachedModels(ws.id, picker.choice.id)
+    return { picker, ...(models ? { models } : {}) }
+  })
+
+  orca.panels.handle('agent.picker', async ({ choice, restore, workspacePath }, { panel }) => catalogRequest('picker', async () => {
     const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
-    const current = await agentPicker(orca, ws.id)
+    const current = await agentPicker(orca, ws.id, undefined, choice ? undefined : restore)
     if (!choice) return current
     if (!current.agents?.some((a) => a.id === choice.id)) throw new Error(coded('agent.choiceUnavailable', { agent: choice.id }))
     if (choice.model) {
@@ -174,10 +182,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { ...current, choice }
   }))
 
-  orca.panels.handle('agent.models', async ({ agent, workspacePath }, { panel }) => catalogRequest('models', async () => {
+  orca.panels.handle('agent.models', async ({ agent, restore, workspacePath }, { panel }) => catalogRequest('models', async () => {
     const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
-    const { agents } = await agentPicker(orca, ws.id)
-    return { models: agents?.some((a) => a.id === agent) ? await agentModels(orca, ws.id, agent) : undefined }
+    const { agents } = await agentPicker(orca, ws.id, undefined, restore)
+    if (!agents?.some((a) => a.id === agent)) return {}
+    const { value: models, stale } = await modelCatalog(orca, ws.id, agent, restore)
+    return { models, ...(stale ? { stale } : {}) }
   }))
 
   orca.panels.handle('agent.attach', async ({ github, start, pr }, { panel }) => {
@@ -554,7 +564,11 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { agent: live.agent ?? 'agent', terminalId: where.session }
   }
   // The skill folders' review skills (user-only ones too), merged into the agent's report by the editor.
-  orca.panels.handle('skills.scan', async ({ agent }, { panel }) => ({ list: await scanSkills((await deps.tabWs(panel.id)).path, agent) }))
+  orca.panels.handle('skills.scan', async ({ agent }, { panel }) => {
+    const ws = await deps.tabWs(panel.id)
+    const { value: list } = await readSnapshot(`skills:${JSON.stringify([ws.id, ws.path, agent])}`, 30_000, () => scanSkills(ws.path, agent))
+    return { list }
+  })
   orca.panels.handle('skills.cancel', async ({ review, run }, { panel }) => {
     // Only the file the tab is bound to (review.bind found it; the PR's workspace may be gone) and only the run it shows:
     // another copy of the review holds another run.
@@ -961,51 +975,55 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   })
 
   // 리뷰 스킬 before a session reports: one claude -p in the review's workspace lists what it can invoke.
-  orca.panels.handle('skills.list', async ({ locale, cost }, { panel }) => {
+  orca.panels.handle('skills.list', async ({ locale, cost, force }, { panel }) => {
     const ws = await deps.tabWs(panel.id)
     const { model, effort, cli, missing } = await runnerFor(panel.id, 'director', ws.path)
     if (!cli) throw new Error(missing)
-    // Through spawnCli, as every role: the CLI is checked again as it starts.
-    const stdout = await new Promise<string>((resolve, fail) => {
-      const child = spawnCli([cli], listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, checkout: ws.path })
-      // Each stream capped at 4 MiB in bytes, as execFile's maxBuffer did.
-      const chunks: Uint8Array[] = []
-      const bytes = { out: 0, err: 0 }
-      // Past a limit the call ends here: nothing more is read, whatever the CLI does with a signal.
-      const stop = (error: string) => {
-        clearTimeout(timer)
-        child.kill('SIGKILL')
-        child.stdout.destroy()
-        child.stderr.destroy()
-        fail(new Error(coded('cli.error', { agent: 'claude', error })))
-      }
-      const timer = setTimeout(() => stop('no answer in 90 s'), 90_000)
-      const take = (which: 'out' | 'err') => (chunk: unknown) => {
-        const d = chunk as Uint8Array // no encoding set: Buffers
-        if (bytes[which] + d.length > 4 * 1024 * 1024) return stop('over 4 MiB of output')
-        bytes[which] += d.length
-        if (which === 'out') chunks.push(d)
-      }
-      child.stdout.on('data', take('out'))
-      child.stderr.on('data', take('err'))
-      child.on('error', (e: Error) => (clearTimeout(timer), fail(e)))
-      onEnd(child, (code) => {
-        clearTimeout(timer)
-        const all = new Uint8Array(bytes.out)
-        chunks.reduce((at, c) => (all.set(c, at), at + c.length), 0)
-        const out = new TextDecoder().decode(all)
-        if (code === 0 || /^\s*\{[\s\S]*\}\s*$/.test(out)) resolve(out)
-        else fail(new Error(`claude exited ${code}`))
+    const key = `skill-list:${JSON.stringify([ws.id, ws.path, cli, model, effort, locale])}`
+    const { value } = await readSnapshot(key, 30_000, async () => {
+      // Through spawnCli, as every role: the CLI is checked again as it starts.
+      const stdout = await new Promise<string>((resolve, fail) => {
+        const child = spawnCli([cli], listArgs(model || DEFAULT_MODEL, effort ?? 'low', locale.slice(0, 20)), { cwd: ws.path, checkout: ws.path })
+        // Each stream capped at 4 MiB in bytes, as execFile's maxBuffer did.
+        const chunks: Uint8Array[] = []
+        const bytes = { out: 0, err: 0 }
+        // Past a limit the call ends here: nothing more is read, whatever the CLI does with a signal.
+        const stop = (error: string) => {
+          clearTimeout(timer)
+          child.kill('SIGKILL')
+          child.stdout.destroy()
+          child.stderr.destroy()
+          fail(new Error(coded('cli.error', { agent: 'claude', error })))
+        }
+        const timer = setTimeout(() => stop('no answer in 90 s'), 90_000)
+        const take = (which: 'out' | 'err') => (chunk: unknown) => {
+          const d = chunk as Uint8Array // no encoding set: Buffers
+          if (bytes[which] + d.length > 4 * 1024 * 1024) return stop('over 4 MiB of output')
+          bytes[which] += d.length
+          if (which === 'out') chunks.push(d)
+        }
+        child.stdout.on('data', take('out'))
+        child.stderr.on('data', take('err'))
+        child.on('error', (e: Error) => (clearTimeout(timer), fail(e)))
+        onEnd(child, (code) => {
+          clearTimeout(timer)
+          const all = new Uint8Array(bytes.out)
+          chunks.reduce((at, c) => (all.set(c, at), at + c.length), 0)
+          const out = new TextDecoder().decode(all)
+          if (code === 0 || /^\s*\{[\s\S]*\}\s*$/.test(out)) resolve(out)
+          else fail(new Error(`claude exited ${code}`))
+        })
+        child.stdin.on('error', () => {}) // EPIPE when the CLI exits first: the exit says why
+        child.stdin.end() // the CLI otherwise waits for stdin before it starts
       })
-      child.stdin.on('error', () => {}) // EPIPE when the CLI exits first: the exit says why
-      child.stdin.end() // the CLI otherwise waits for stdin before it starts
-    })
-    const out = parseListOutput(stdout)
-    const usage = out.result && usageOf(out.result)
-    if (usage) costTo(orca, cost, 'skills')(usage, false)
-    if (typeof out.list === 'string') throw new Error(out.list)
-    orca.log(`skills list (${model}): ${out.list.length} skills, ${usage ? `$${usage.models.reduce((a, m) => a + m.costUsd, 0).toFixed(4)}, ${usage.ms} ms` : 'no usage'}`)
-    return { list: out.list, agent: 'claude' }
+      const out = parseListOutput(stdout)
+      const usage = out.result && usageOf(out.result)
+      if (usage) costTo(orca, cost, 'skills')(usage, false)
+      if (typeof out.list === 'string') throw new Error(out.list)
+      orca.log(`skills list (${model}): ${out.list.length} skills, ${usage ? `$${usage.models.reduce((a, m) => a + m.costUsd, 0).toFixed(4)}, ${usage.ms} ms` : 'no usage'}`)
+      return { list: out.list, agent: 'claude' }
+    }, force ? 'force' : undefined)
+    return value
   })
 
   orca.panels.handle('explain.ask', async (input, { panel }) => {

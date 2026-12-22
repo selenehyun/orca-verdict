@@ -1591,7 +1591,8 @@ if (process.argv[5] === 'self-review-github') {
         return load(input)
       }
       handlers['gh.readFailed'] = async ({ request, code }) => window.__reads.failures.push([request, code])
-      handlers['checks.pr'] = async () => {
+      handlers['checks.pr'] = async ({ mode }) => {
+        if (mode === 'peek') return { available: false, items: [] }
         if (++window.__reads.checks === 1) throw new Error('offline')
         window.__reads.beforePoll = !!document.querySelector('.gh-banner.err > span')?.textContent?.trim()
         return { available: scenario === 'with-pr', items: [] }
@@ -5814,6 +5815,100 @@ if (process.argv[5] === 'popup') {
   await noteSubmission(check, 'moving')
   await noteSubmission(check, 'watch')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
+}
+// Switch to another file and recreate the review frame. The host's in-memory fixture survives
+// both navigations while the old review's DOM and all of its module variables are destroyed.
+if (process.argv[5] === 'tabswitch-cache') {
+  const assert = (await import('node:assert/strict')).default
+  const initial = await ev(`location.href`)
+  const baseline = process.env.TAB_BEFORE === '1'
+  const wait = async (expr) => {
+    for (let i = 0; i < 150; i++) {
+      if (await ev(expr).catch(() => false)) return
+      await sleep(40)
+    }
+    throw new Error('Timed out: ' + expr)
+  }
+  const shot = async (name) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `tabswitch-cache-${name}.png`), Buffer.from(data, 'base64'))
+  }
+  await wait(`!!window.__handlers?.['gh.load'] && !!document.querySelector('[data-anchor="header.github"]')`)
+  const fixture = await ev(`window.__handlers['gh.load']({}).then(structuredClone)`)
+  const primary = fixture.first.threads.items.find(t => !t.isResolved)
+  const closed = fixture.first.threads.items.find(t => t.isResolved)
+  fixture.view = { apart: true, resolved: [closed.id], picker: false, drafts: [[`reply:${primary.id}`, 'Unsent seeded reply']] }
+  const agent = { picker: { choice: { id: 'claude', model: 'opus' }, agents: [{ id: 'claude', name: 'Claude', default: true }] }, models: [{ id: 'opus', label: 'Opus 5.6', efforts: [] }] }
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    window.__tabFrames = []
+    const tick = () => {
+      const header = document.querySelector('header.top')
+      if (header) window.__tabFrames.push({
+        ms: Math.round(performance.now()),
+        pr: !!header.querySelector('[data-anchor="header.github"]'),
+        agent: header.innerText.includes('Opus 5.6'),
+        thread: !!document.getElementById(${JSON.stringify('ght-' + primary.id)}),
+        closed: !!document.getElementById(${JSON.stringify('ght-' + closed.id)}),
+        draft: document.getElementById(${JSON.stringify('ght-' + primary.id)})?.querySelector('textarea')?.value === 'Unsent seeded reply'
+      })
+      if (window.__tabFrames.length < 400) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+    Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+      Object.defineProperty(window, 'orca', { value: v, writable: true })
+      const handlers = window.__handlers
+      const cache = ${JSON.stringify(fixture)}
+      const agent = ${JSON.stringify(agent)}
+      const source = ${JSON.stringify(initial)}
+      const same = ({ github }) => github?.number === cache.pr.number && github?.headSha === cache.pr.headSha
+      const observed = () => new Promise((ok) => setTimeout(ok, 3000))
+      handlers['gh.peek'] = async (input) => same(input) ? { ...structuredClone(cache), stale: true } : null
+      handlers['gh.load'] = async (input) => {
+        await observed()
+        if (window.__tabOffline) throw new Error('Offline')
+        return same(input) && location.href === source ? structuredClone(window.__tabLatest ?? cache) : null
+      }
+      handlers['agent.peek'] = async () => ({ ...structuredClone(agent), picker: { ...agent.picker, stale: true } })
+      handlers['agent.picker'] = async () => (await new Promise((ok) => setTimeout(ok, 1400)), structuredClone(agent.picker))
+      handlers['agent.models'] = async () => (await new Promise((ok) => setTimeout(ok, 1400)), { models: structuredClone(agent.models) })
+      window.__tabLatest = structuredClone(cache)
+    } })
+  })()` })
+  const remount = async () => {
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await cdp('Page.navigate', { url: initial })
+    await wait('window.__tabFrames?.length > 0')
+  }
+  await remount()
+  await shot(baseline ? 'before' : 'after')
+  const first = await ev('window.__tabFrames[0]')
+  const complete = (frame) => frame.pr && frame.agent && frame.thread && frame.closed && frame.draft
+  assert.ok(complete(first), `first review paint: ${JSON.stringify(first)}`)
+  await wait(`!!document.getElementById(${JSON.stringify('ght-' + primary.id)})`)
+  await ev(`(() => {
+    window.__warmThread = document.getElementById(${JSON.stringify('ght-' + primary.id)})
+    const diff = document.querySelector('.diff')
+    diff.scrollTop = 90
+    window.__warmScroll = diff.scrollTop
+  })()`)
+  await sleep(3200)
+  assert.equal(await ev("window.__warmThread.isConnected && document.querySelector('.diff').scrollTop === window.__warmScroll"), true)
+  assert.ok((await ev('window.__tabFrames')).every(complete), 'the PR and model stay visible between paints')
+  await remount()
+  await ev('window.__tabOffline = true')
+  await wait("!!document.querySelector('.gh-banner.err[role=alert] button')")
+  assert.ok(await ev(`!!document.querySelector('.gh-thread') && !!document.querySelector('[data-anchor="header.github"]')`))
+  await ev(`window.__tabOffline = false
+    const thread = window.__tabLatest.first.threads.items.find(t => t.id === ${JSON.stringify(primary.id)})
+    thread.comments.push({ ...thread.comments[0], id: 'added-comment', body: 'One new seeded comment' })
+    document.querySelector('.gh-banner.err[role=alert] button').click()
+  `)
+  await wait("document.body.textContent.includes('One new seeded comment')").catch(async (e) => {
+    console.error(await ev("Array.from(document.querySelectorAll('.gh-banner.err, .gh-thread'), node => node.textContent.slice(0, 180))"))
+    throw e
+  })
+  console.log('PASS tabswitch-cache', JSON.stringify(first))
+  ws.close(); chrome.kill(); process.exit(0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
 // case. Orca unmounts a custom editor's frame when another file tab is shown, so coming back is a fresh load

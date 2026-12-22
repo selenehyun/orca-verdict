@@ -996,7 +996,7 @@ export const hub = mountGithub({
     if (review?.repo && !review.files.every((f) => f.hunks)) await diffLoad.run('diff', () => refreshDiff(review!, review!.repo!, still))
     if (!still()) loadDiff(true) // a read of its own for the review shown now, which had to wait for this one
   },
-  picked: () => void refreshChecks(), // of the PR before
+  picked: () => { if (drawn) void refreshChecks('restore') }, // of the PR before
   openFiles: (paths, unfold) => {
     if (unfold) leaveWalk()
     for (const p of paths) if (review?.files.some((f) => f.path === p)) {
@@ -1335,6 +1335,7 @@ export function render() {
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   for (const el of document.body.children) if (el !== slots.overlay) (el as HTMLElement).inert = modal
   refocus()
+  hub.keepView()
   if (openingFinish) slots.overlay.querySelector<HTMLElement>('.summary [data-autofocus]')?.focus()
   keepTyping()
   pushStatus(r)
@@ -1551,7 +1552,7 @@ async function loads() {
   skills.sessionLooked()
   if (bound || r.github) hub.sync(r, restarted ? 'all' : bound ? 'failed' : undefined) // a refused tab's banner says it once
   checksSeenAt = r.checks?.at
-  void refreshChecks()
+  void refreshChecks('restore')
   await loadSeen(r)
   render()
   void refreshChanges()
@@ -1578,7 +1579,15 @@ async function open(r: Review, another = false) {
   documentPending = true
   const no = ++opens
   await naming
-  await Promise.all([loadPrefs(r, () => no === opens), loadCost(r)])
+  let warming = true
+  let timer = 0
+  const current = () => no === opens && warming
+  // The file still opens if Orca takes longer to bind the tab than to paint its document.
+  const warm = Promise.race([
+    Promise.all([hub.warm(r, current).then(() => { if (current()) return refreshChecks('peek') }), hub.warmPicker(r, current)]),
+    new Promise<void>((done) => { timer = window.setTimeout(done, 750) })
+  ]).finally(() => { clearTimeout(timer); warming = false })
+  await Promise.all([loadPrefs(r, () => no === opens), loadCost(r), warm])
   const ready = () => {
     if (no !== opens || !review) return
     documentPending = false
@@ -1836,7 +1845,10 @@ const diffResize = new ResizeObserver(() => {
       [...sections].some(([path, s]) => s.editor && !s.host.hidden && s.split !== (roomy && isSplit(path))))) render()
     for (const s of sections.values()) fitHeight(s)
     if (!walkEl.hidden) walkEditor?.layout()
-    if (wasHidden && !restore) putBack(shownAt)
+    if (wasHidden) {
+      if (!restore) putBack(shownAt)
+      hub.resume()
+    }
     wasHidden = false
   })
 })

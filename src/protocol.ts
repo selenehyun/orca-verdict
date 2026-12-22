@@ -1,5 +1,5 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
-import type { Repo, Review, ReviewFile, Step } from './format'
+import type { Repo, Review, ReviewFile, SelectionRange, Step } from './format'
 import type { ProjectCheck } from './checks'
 import type { HandoffResult } from './format'
 import type { Skill } from './skills'
@@ -12,7 +12,7 @@ import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
 import type { PrWarm } from './pr-prompt'
 import type { GithubSource } from './format'
-import type { GhLoad, Maps, Parts, Versions } from './gh-model'
+import type { GhLoad, LineAnchor, Maps, Parts, Versions } from './gh-model'
 import type { Applied, Mutation, Seen } from './github'
 
 // Orca may assign one panel id to every editor of this contribution in a window.
@@ -30,9 +30,14 @@ export type PrWhere = { owner: string; repo: string; headRef?: string; number?: 
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
 export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
 
+export type GhTurn = { id: string; q: string; since: number; sent?: boolean; answer?: string; steps?: Step[]; late?: boolean }
+export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
+export type GhView = { resolved: string[]; apart: boolean; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
+type GhLoaded = GhLoad & { view?: GhView }
+
 export type AgentChoice = { id: string; model?: string; effort?: string }
 export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
-export type AgentPicker = { choice: AgentChoice; agents?: InstalledAgent[]; error?: string }
+export type AgentPicker = { choice: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
 export type AgentModel = { id: string; label: string; efforts: { value: string; label: string }[] }
 
 export type SelectionTrace = {
@@ -109,12 +114,14 @@ declare module 'orca' {
     /** What changed in the working tree since that sha (tracked files, no context lines). */
     'delta.changes': { input: { snap: string; /** A later snapshot to diff to instead of the working tree. */ to?: string }; output: { files: ReviewFile[] } | Parts }
     /** GitHub's checks (`gh pr checks`) for the review's PR: `github` when it names one, else the PR of `head`; `available: false` without gh or a PR. */
-    'checks.pr': { input: { head: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; expected?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[] } }
+    'checks.pr': { input: { head: string; mode?: 'restore' | 'peek'; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; expected?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }; output: { available: boolean; reason?: 'noGh' | 'noPr'; /** The commit the checks ran on (the PR head). */ sha?: string; items: ProjectCheck[]; stale?: true } }
     /** GitHub PR sync (src/gh-worker.ts, through the person's gh). A review opened by URL names its PR
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
      *  whether the review's diff is the PR's. */
-    'gh.load': { input: { github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoad }
+    'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string }; output: GhLoaded | null }
+    'gh.view': { input: { key: string; review: string; view: GhView; at: number }; output: { ok: true } }
+    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; previous?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
     'gh.checkout': { input: { github: GithubSource }; output: { ok: boolean } }
     'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice'; code: string }; output: { ok: true } }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
@@ -143,8 +150,9 @@ declare module 'orca' {
     }
     'welcome.github': { input: { workspacePath: string }; output: { error?: string } }
     'welcome.review': { input: { workspacePath: string; action?: 'start' | 'open' }; output: { branch?: string; count?: number; state?: 'working' | 'ready'; error?: string } }
-    'agent.picker': { input: { workspacePath?: string; github?: PrWhere; choice?: AgentChoice }; output: AgentPicker }
-    'agent.models': { input: { workspacePath?: string; github?: PrWhere; agent: string }; output: { models?: AgentModel[] } }
+    'agent.peek': { input: Record<string, never>; output: { picker: AgentPicker; models?: AgentModel[] } }
+    'agent.picker': { input: { workspacePath?: string; github?: PrWhere; choice?: AgentChoice; restore?: true }; output: AgentPicker }
+    'agent.models': { input: { workspacePath?: string; github?: PrWhere; agent: string; restore?: true }; output: { models?: AgentModel[]; stale?: true } }
     /** Finding questions go to the attached terminal and use review_answer; other questions can resume or launch. */
     'agent.ask': {
       input: { github?: PrWhere; prompt: string; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
@@ -160,7 +168,7 @@ declare module 'orca' {
     /** The review skills in the folders `agent` reads for the workspace (src/agent-session.ts), user-only ones marked. */
     'skills.scan': { input: { agent: string }; output: { list: Skill[] } }
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
-    'skills.list': { input: { locale: string; cost?: string }; output: { list: Skill[]; agent: string } }
+    'skills.list': { input: { locale: string; cost?: string; force?: true }; output: { list: Skill[]; agent: string } }
     /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only: its queued skills are
      *  dropped, the running one finishes. */
     'skills.cancel': { input: SkillsWhere & { run: string }; output: { ok: true } }

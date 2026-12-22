@@ -14,7 +14,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
 import { ghChecks } from './checks'
-import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
+import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
 import { isRepoPath, isRepoSlug, isTreePath, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { FRAME_KEY } from './protocol'
@@ -22,7 +22,7 @@ import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { entriesOf, excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
 import { importId, reportId } from './import'
 import { callTool, readReport, updateReview } from '../mcp/tools'
-import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, mergeBaseOf } from './github'
+import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
@@ -341,30 +341,69 @@ export default function activate(host: OrcaWorkerApi): void {
 
   orca.panels.handle('review.refreshDiff', async ({ base, head }, { panel }) => {
     const ws = await tabWs(panel.id)
-    return partsOf({ files: await gitDiff(ws.path, base, head) })
+    const read = () => gitDiff(ws.path, base, head)
+    // Symbolic refs can move. Only the immutable diff can be reused across frames.
+    const pinned = [base, head].every((ref) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(ref))
+    const files = pinned ? (await readSnapshot(`diff:${JSON.stringify([ws.id, ws.path, base, head])}`, 300_000, read)).value : await read()
+    return partsOf({ files })
   })
   orca.panels.handle('answer.part', ({ token, offset }) => partOf(token, offset))
 
   orca.panels.handle('delta.snap', async (_, { panel }) => ({ snap: await gitSnapshot((await tabWs(panel.id)).path) }))
   orca.panels.handle('delta.changes', async ({ snap, to }, { panel }) => partsOf({ files: capFiles(await gitChangedSince((await tabWs(panel.id)).path, snap, to)) }))
-  orca.panels.handle('checks.pr', async ({ head, github, expected }, { panel }) => {
-    const r = await ghPrChecks((await tabWs(panel.id)).path, head, github, expected)
-    return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), ...(r.sha ? { sha: r.sha } : {}), items: r.json ? ghChecks(r.json) : [] }
+  orca.panels.handle('checks.pr', async ({ head, github, expected, mode }, { panel }) => {
+    const ws = await tabWs(panel.id)
+    const read = async (verified = false) => {
+      const r = await ghPrChecks(ws.path, head, github, expected, verified)
+      return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), ...(r.sha ? { sha: r.sha } : {}), items: r.json ? ghChecks(r.json) : [] }
+    }
+    // No named PR means a branch lookup, which has to check its remote and selection each time.
+    const exec = ghExec(ws.path)
+    const account = (github || expected) ? await githubAccount(exec) : undefined
+    if (mode !== 'peek' && !account) return read()
+    const key = `checks:${JSON.stringify([ws.id, ws.path, head, github, expected, account])}`
+    if (mode === 'peek') return cachedSnapshot<Awaited<ReturnType<typeof read>>>(key, true)?.value ?? { available: false, items: [] }
+    const { value, stale } = await readSnapshot(key, 15_000, async () => {
+      const gh = githubCom(exec)
+      const viewer = async () => (await viewerNow(gh)).toLowerCase() === account
+      if (!await viewer()) throw new GhError('account', '')
+      const out = await read(true)
+      if (!await viewer() || account !== await githubAccount(exec)) throw new GhError('account', '')
+      return out
+    }, mode === 'restore' ? 'restore' : 'force')
+    return { ...value, ...(stale ? { stale } : {}) }
   })
 
   orca.panels.handle('file.read', async ({ ref, path, github, resolveSuffix }, { panel }) => {
     const readLocal = (ws: { path: string }) => gitFileAt(ws.path, ref, path, resolveSuffix)
     const result = (file: { path: string; text: string }) => partsOf({ text: file.text, ...(resolveSuffix ? { path: file.path } : {}) })
-    if (!github) return result(await readLocal(await tabWs(panel.id)))
+    if (!github) {
+      const ws = await tabWs(panel.id)
+      const read = () => readLocal(ws)
+      const pinned = typeof ref === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(ref)
+      return result(pinned ? (await readSnapshot(`file:${JSON.stringify([ws.id, ws.path, ref, path, !!resolveSuffix])}`, 300_000, read)).value : await read())
+    }
     if (!isRepoSlug(github.owner, github.repo) || !isTreePath(path) || typeof ref !== 'string' || !/^[0-9a-f]{40}(?:\.\.\.[0-9a-f]{40})?$/.test(ref)) {
       throw new Error(coded('gh.err.invalid', { detail: 'expected a PR repository, commit and file path' }))
     }
-    const local = await tabWs(panel.id, false).then(readLocal).catch(() => undefined)
+    const ws = await tabWs(panel.id, false).catch(() => undefined)
+    const local = ws && await readLocal(ws).catch(() => undefined)
     if (local) return result(local)
-    const gh = new GitHub(ghExec())
-    const [base, head] = ref.split('...')
-    const at = head ? await mergeBaseOf(gh, github, base!, head) : ref
-    return result(await citedFileAt(gh, github, path, at, !!resolveSuffix))
+    const exec = ghExec()
+    const account = ws ? await githubAccount(exec) : undefined
+    const gh = account ? githubCom(exec) : new GitHub(exec)
+    const viewer = async () => (await viewerNow(gh)).toLowerCase() === account
+    const read = async () => {
+      if (account && !await viewer()) throw new GhError('account', '')
+      const [base, head] = ref.split('...')
+      const at = head ? await mergeBaseOf(gh, github, base!, head) : ref
+      const file = await citedFileAt(gh, github, path, at, !!resolveSuffix)
+      if (account && (!await viewer() || account !== await githubAccount(exec))) throw new GhError('account', '')
+      return file
+    }
+    if (!account) return result(await read())
+    const key = `github-file:${JSON.stringify([ws?.id, ws?.path, github, ref, path, !!resolveSuffix, account])}`
+    return result((await readSnapshot(key, 300_000, read)).value)
   })
 
   // The review files being handed over, one hand-off each at a time: a second press is refused. It ends as `handoff.done`,

@@ -536,6 +536,7 @@ export const es: Catalog = {
   'file.note.rebuiltTitle': "GitHub no envió parche; este diff se reconstruyó con los archivos base y head. GitHub puede rechazar comentarios en líneas fuera de su propio diff.",
   'gh.loading': "GitHub: cargando el PR…",
   'gh.failed': "GitHub: sin conexión",
+  'gh.cachedReadFailed': "No se pudo actualizar la solicitud de cambios. Los datos mostrados pueden estar desactualizados.",
   'gh.readFailed': "No se pudo cargar la información de la solicitud de cambios.",
   'gh.retry': "Reintentar",
   'gh.refresh': "Actualizar desde GitHub",

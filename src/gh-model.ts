@@ -124,6 +124,7 @@ export const diffDiffers = (at: DiffAt, pr: Pick<PrMeta, 'headSha' | 'baseSha' |
 /** What `gh.load` answers: the PR now, plus (checkout mode) what GitHub does not have yet. */
 export type GhLoad = {
   key: string
+  stale?: true
   /** This load's own copy of the lists, for gh.page: another tab's reload never moves this one's pages. */
   snap: string
   pr: PrMeta

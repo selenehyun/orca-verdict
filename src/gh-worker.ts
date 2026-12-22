@@ -5,7 +5,7 @@ import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
 import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
@@ -15,7 +15,7 @@ import { writeAtomic } from './ask-reply'
 import { coded } from './i18n'
 import { changedFiles } from './gh-model'
 import { remotesOf } from './agent-session'
-import { unpack } from './handoff'
+import { cachedSnapshot, forgetSnapshots, readSnapshot, rememberSnapshot, unpack } from './handoff'
 import { holdAutoOpen, openPrLocally, prInfo, pullSpec } from './pr-local'
 
 const PR_FORM = `open-pull-request${REVIEW_EXT}`
@@ -27,7 +27,7 @@ type Deps = {
   /** The verified workspace of the file a review tab is bound to (worker.ts): a tab's requests run there only. */
   tabWs: (panel: string, tell?: boolean) => Promise<Workspace>
 }
-type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard }
+type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
 
 const revParse = (cwd: string, ref: string) =>
@@ -258,7 +258,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     if (snaps.size > 20) snaps.delete(snaps.keys().next().value!)
     return snap
   }
-  const writing = new Set<string>()
+  const writing = new Map<string, Promise<void>>()
   const entry = (key: string) => {
     const e = cache.get(key)
     if (!e) throw new Error(coded('gh.err.notFound', { detail: 'refresh the PR first' }))
@@ -317,31 +317,87 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     }
   })
 
-  orca.panels.handle('gh.load', async ({ github, repo, pick, ask }, { panel }) => {
+  let ghGeneration = 0
+  const changed = () => {
+    ghGeneration++
+    forgetSnapshots('github:')
+  }
+
+  const load = async ({ github, repo, pick, ask, mode, review, previous }: PluginRequests['gh.load']['input'], panel: string, peek = false) => {
     const t0 = Date.now()
     try {
-      let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
-      let cwd: string | undefined
-      let choice: PrChoiceGuard | undefined
-      if (repo || !ref || pick || ask) cwd = (await deps.tabWs(panel.id)).path
-      if (!ref || pick || ask) ref = await prOfHead(cwd!, repo?.head, { pick, ask, guard: (guard) => (choice = guard) })
-      const gh = new GitHub(ghExec(cwd))
-      const { meta, threads, viewed } = await readPr(gh, ref)
-      const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
-      // Per checkout too: a URL review of the same PR must not drop this one's cwd.
+      if (peek && writing.size) return null
+      while (writing.size) await Promise.all(writing.values())
       const pinned = !!github
-      const key = JSON.stringify([pr.viewer, ref.owner, ref.repo, ref.number, cwd, repo?.head, pinned, choice?.version])
-      cache.set(key, { ref, cwd, head: repo?.head, pinned, choice })
-      const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
-      const localHead = !github && cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
-      // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
-      const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
-      orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
-      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(unpushed ? { unpushed } : {}) }
+      const ws = await deps.tabWs(panel, false).catch(() => undefined)
+      if (peek && !ws) return null
+      const cwd = repo || !github || pick || ask ? (ws ?? await deps.tabWs(panel)).path : undefined
+      const exec = ghExec(cwd)
+      if (pick) changed()
+      const generation = ghGeneration
+      const read = async (verified = false) => {
+        let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
+        let choice: PrChoiceGuard | undefined
+        if (!ref || pick || ask) ref = await prOfHead(cwd!, repo?.head, { pick, ask, guard: (guard) => (choice = guard) })
+        const gh = verified ? githubCom(exec) : new GitHub(exec)
+        const { meta, threads, viewed } = await readPr(gh, ref)
+        const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
+        const key = JSON.stringify([pr.viewer, ref.owner, ref.repo, ref.number, cwd, repo?.head, pinned, choice?.version, ws?.id, github?.headSha])
+        const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
+        const localHead = !github && cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
+        const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
+        orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
+        return { binding: { ref, cwd, head: repo?.head, pinned, choice }, lists, key, pr, count: threads.length, unpushed }
+      }
+
+      // The default GitHub.com context is the only one whose credential can be checked locally here.
+      const localHead = cwd && repo && !github ? await revParse(cwd, repo.head) : undefined
+      const account = ws && (pinned || localHead) && !ask && !pick
+        ? await githubAccount(exec) : undefined
+      const before = previous ? cache.get(previous)?.account : undefined
+      if (before && account && before !== account) throw new GhError('account', '')
+      const remotes = account && cwd && !github ? await remotesOf(cwd) : undefined
+      const scope = `github:${JSON.stringify([ws?.id, ws?.path, github, repo, localHead, remotes, account])}`
+      const result = peek ? account && cachedSnapshot<Awaited<ReturnType<typeof read>>>(scope, true)
+        : account ? await readSnapshot(scope, 8_000, async () => {
+          const value = await read(true)
+          if (account !== value.pr.viewer.toLowerCase() || account !== await githubAccount(exec)) throw new GhError('account', value.pr.viewer)
+          if (generation !== ghGeneration || (account && writing.size)) throw new GhError('changed', 'review updated')
+          return value
+        }, mode)
+        : { value: await read(), stale: undefined }
+      if (!result) return null
+      if (generation !== ghGeneration || (account && writing.size)) throw new GhError('changed', 'review updated')
+      const { binding, lists, key, pr, count, unpushed } = result.value
+      if (peek) binding.choice?.check()
+      const view = account && review ? cachedSnapshot<{ view: PluginRequests['gh.view']['input']['view'] }>(`gh-view:${scope}:${review}`, true)?.value.view : undefined
+      cache.set(key, { ...binding, ...(account ? { scope, workspace: ws?.id, account } : {}) })
+      return { key, ...(view ? { view } : {}), snap: snapOf(lists), pr, threads: count, files: lists.viewed.length, first: firstPages(lists), ...(unpushed ? { unpushed } : {}), ...(result.stale ? { stale: true as const } : {}) }
     } catch (e) {
       orca.log(`gh.load failed in ${Date.now() - t0} ms: ${(e as Error).message}`)
       throw toError(e)
     }
+  }
+  orca.panels.handle('gh.peek', (input, { panel }) => load(input, panel.id, true))
+  orca.panels.handle('gh.load', async (input, { panel }) => (await load(input, panel.id))!)
+
+  orca.panels.handle('gh.view', async ({ key, review, view, at }, { panel }) => {
+    const e = entry(key)
+    const ws = await deps.tabWs(panel.id, false)
+    if (view && typeof view === 'object' && e.scope && ws.id === e.workspace && Number.isFinite(at) && typeof review === 'string' && review.length <= 512 &&
+      JSON.stringify(view).length <= 48_000 && Array.isArray(view.resolved) && view.resolved.every((id) => typeof id === 'string') &&
+      Array.isArray(view.drafts) && view.drafts.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === 'string')) &&
+      typeof view.apart === 'boolean' && typeof view.picker === 'boolean' &&
+      (view.askOpen === undefined || Array.isArray(view.askOpen) && view.askOpen.every((id) => typeof id === 'string')) &&
+      (view.questions === undefined || Array.isArray(view.questions) && view.questions.every((q) => q && q.review &&
+        typeof q.path === 'string' && typeof q.context === 'string' && typeof q.title === 'string' &&
+        Array.isArray(q.turns) && q.turns.length && q.turns.every((turn) => turn && typeof turn.id === 'string' && typeof turn.q === 'string' && Number.isFinite(turn.since)))) &&
+      [view.focus, view.draftFocus, view.composer, view.editing].every((part) => part === undefined || typeof part === 'string') &&
+      (view.submit === undefined || ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(view.submit))) {
+      const slot = `gh-view:${e.scope}:${review}`
+      if ((cachedSnapshot<{ at: number }>(slot, true)?.value.at ?? 0) <= at) rememberSnapshot(slot, { at, view }, 300_000)
+    }
+    return { ok: true as const }
   })
 
   orca.panels.handle('gh.readFailed', ({ request, code }) => {
@@ -375,14 +431,18 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     // One write per PR, whichever tab sends it.
     const lock = `${e.ref.owner}/${e.ref.repo}#${e.ref.number}`.toLowerCase()
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
-    writing.add(lock)
+    let finished!: () => void
+    writing.set(lock, new Promise((done) => { finished = done }))
+    changed()
     try {
       const choice = await recheck(e)
       return await mutate(new GitHub(ghExec(e.cwd, undefined, choice?.check)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
     } catch (err) {
       throw toError(err)
     } finally {
+      changed()
       writing.delete(lock)
+      finished()
     }
   }
 
