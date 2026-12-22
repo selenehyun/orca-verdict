@@ -65,8 +65,14 @@ test('file.read uses GitHub for a pinned PR without a bound checkout', async () 
 })
 
 test('every declared editor request crosses the frame gate', async () => {
-  const protocol = await readFile(fileURLToPath(new URL('./protocol.ts', import.meta.url)), 'utf8')
-  const names = [...protocol.split('interface PluginPanelEvents')[0].matchAll(/^    '([\w.]+)': \{/gm)].map((m) => m[1])
+  const requestNames = async (path: string) => {
+    const source = await readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
+    const requests = source.match(/^  interface PluginRequests \{\n([\s\S]*?)^  \}/m)
+    assert.ok(requests, `Missing PluginRequests in ${path}`)
+    return [...requests[1]!.matchAll(/^    '([\w.]+)': \{/gm)].map((m) => m[1])
+  }
+  const editorNames = await requestNames('./protocol.ts')
+  const sidebarNames = await requestNames('./sidebar-prs-contract.d.ts')
   const registered = new Map<string, (input: object) => unknown>()
   const worker = await mountWorker({ ...main, default: (host: OrcaWorkerApi) => main.default({
     ...host,
@@ -83,14 +89,14 @@ test('every declared editor request crosses the frame gate', async () => {
   const { frameRequest } = await import('../editor/pending')
   const old = Object.getOwnPropertyDescriptor(globalThis, 'orca')
   try {
-    assert.deepEqual([...registered.keys()].sort(), names.sort())
+    assert.deepEqual([...registered.keys()].sort(), [...editorNames, ...sidebarNames].sort())
     Object.defineProperty(globalThis, 'orca', { configurable: true, value: { plugin: { request: async (name: string, input: { verdictFrame?: string }) => {
       assert.match(input.verdictFrame ?? '', /^[A-Za-z0-9-]{8,80}$/)
       const handle = registered.get(name)!
       assert.throws(() => handle({}), new RegExp('handoff\\.olderTab'))
       assert.throws(() => handle({ verdictFrame: '/' }), new RegExp('handoff\\.olderTab'))
     } } } })
-    for (const name of names) await frameRequest(name as 'delta.snap', {})
+    for (const name of editorNames) await frameRequest(name as 'delta.snap', {})
   } finally {
     if (old) Object.defineProperty(globalThis, 'orca', old)
     else Reflect.deleteProperty(globalThis, 'orca')
@@ -270,6 +276,68 @@ test('opening a new PR head keeps a round with only a saved selection explanatio
     await rm(root, { recursive: true, force: true })
   }
 })
+
+for (const change of ['title', 'head', 'other PR', 'focus'] as const) {
+  test(`sidebar reopens a PR after a change to its ${change}`, async () => {
+    const { root, git } = await makeRepo()
+    const { root: other } = await makeRepo()
+    const head = '1'.repeat(40), base = '2'.repeat(40), next = '3'.repeat(40)
+    const note = { id: 'keep', file: 'src/a.ts', line: 1, text: 'Keep my note', at: '2026-12-21T10:00:00Z' }
+    const workspace = { id: 'original', projectId: 'app', kind: 'worktree', name: 'App', path: root, branch: 'main', hostId: 'local' }
+    const host = mockHost({ results: {
+      'workspace.open': { opened: true }, 'editor.open': { opened: true },
+      'project.list': { projects: [{ ...workspace, id: 'app', kind: 'git' }], truncated: false },
+      'workspace.list': { workspaces: [workspace, { ...workspace, id: 'other', path: other }], truncated: false },
+      'workspace.readContext': { workspaceId: workspace.id, displayName: workspace.name, branch: 'main', terminals: [] }
+    } })
+    const fixture = (sha: string, title: string) => `if (args[1] !== '--hostname' || args[2] !== 'github.com') throw new Error('expected github.com')
+if (args.at(-1) === 'graphql') return api({ data: { viewer: { login: 'dev' } } })
+${prApi('o', sha, base).replace("title: 'T'", 'title: ' + JSON.stringify(title))}`
+    try {
+      await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+      const worker = await mountWorker(main, { host })
+      try {
+        const input = { account: 'dev', key: 'o/app', number: 3 }
+        const open = async (sha: string, title: string) => {
+          await withGh(fixture(sha, title), async () => {
+            assert.deepEqual(await worker.request('prs.open', input), { ok: true, value: 'o/app#3' })
+          })
+          const opened = host.callsOf('editor.open').at(-1)
+          assert.ok(opened && typeof opened === 'object' && 'path' in opened && typeof opened.path === 'string')
+          assert.deepEqual(opened, { workspaceId: workspace.id, path: opened.path })
+          return join(root, opened.path)
+        }
+        const first = await open(head, 'T')
+        const initial = parseReview(await readFile(first, 'utf8'))
+        assert.ok(initial.ok && initial.review.github)
+        const saved = serializeReview({ ...initial.review, notes: [note], ...(change === 'other PR' ? {
+          github: { ...initial.review.github, number: 4, url: 'https://github.com/o/app/pull/4' }
+        } : {}) })
+        await writeFile(first, saved)
+        if (change === 'focus') {
+          host.respond('workspace.readContext', { workspaceId: 'other', displayName: workspace.name, branch: 'main', terminals: [] })
+        }
+        const second = await open(change === 'head' ? next : head, 'Renamed on GitHub')
+        const latest = parseReview(await readFile(second, 'utf8'))
+        assert.ok(latest.ok)
+        assert.equal(latest.review.github?.number, 3)
+        assert.equal(latest.review.github?.headSha, change === 'head' ? next : head)
+        assert.equal(latest.review.title, '#3 Renamed on GitHub')
+        if (change === 'head' || change === 'other PR') {
+          assert.notEqual(second, first)
+          assert.equal(await readFile(first, 'utf8'), saved)
+        } else {
+          assert.equal(second, first)
+          assert.deepEqual(latest.review.notes, [note])
+        }
+      } finally {
+        await worker.deactivate()
+      }
+    } finally {
+      await Promise.all([root, other].map(path => rm(path, { recursive: true, force: true })))
+    }
+  })
+}
 
 test('새로고침 of a checkout review brings the PR head into its clone before the review is pinned to it, and refuses when it cannot', async () => {
   const origin = await makeRepo()

@@ -125,7 +125,7 @@ function rateLimitUntil(r: Http, now: number): number | undefined {
   return r.status === 429 ? now + 60_000 : undefined
 }
 
-type Opts = { write?: boolean; cleanup?: true; accept?: string; method?: string; body?: unknown }
+type Opts = { write?: boolean; cleanup?: true; accept?: string; method?: string; body?: unknown; noWait?: true }
 /** Reads wait out a rate limit up to this long (each time, at most 3 times); longer ones are reported. */
 const MAX_WAIT_MS = 65_000
 
@@ -158,7 +158,7 @@ export class GitHub {
       if (until !== undefined) {
         const wait = until - this.now()
         // A rate-limited write was refused, not done; still, the person decides when to send it again.
-        if (o.write || wait > MAX_WAIT_MS || attempt >= 3) throw new GhError('rateLimited', messageOf(http), { retryAt: until })
+        if (o.write || o.noWait || wait > MAX_WAIT_MS || attempt >= 3) throw new GhError('rateLimited', messageOf(http), { retryAt: until })
         await this.sleep(Math.max(0, wait))
         continue
       }
@@ -184,7 +184,7 @@ export class GitHub {
   }
 
   /** A GraphQL call; `errors` fail it even on HTTP 200 (partial data is not used). */
-  async graphql<T>(query: string, variables: Record<string, unknown>, o: Pick<Opts, 'write' | 'cleanup'> = {}): Promise<T> {
+  async graphql<T>(query: string, variables: Record<string, unknown>, o: Pick<Opts, 'write' | 'cleanup' | 'noWait'> = {}): Promise<T> {
     const r = await this.request('graphql', { method: 'POST', body: { query, variables }, ...o })
     let json: { data?: T; errors?: { type?: string; message?: string; path?: unknown[] }[] }
     try {
@@ -353,7 +353,7 @@ async function submittedReviews(gh: GitHub, ref: PrRef): Promise<Submitted[]> {
 }
 
 /** The account gh uses now. */
-export const viewerNow = (gh: GitHub) => gh.graphql<{ viewer: { login: string } }>('query { viewer { login } }', {}).then((d) => d.viewer.login)
+export const viewerNow = (gh: GitHub, options?: { noWait: true }) => gh.graphql<{ viewer: { login: string } }>('query { viewer { login } }', {}, options).then((d) => d.viewer.login)
 
 // ---- writes ----
 export type Mutation =
