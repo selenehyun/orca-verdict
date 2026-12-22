@@ -1,5 +1,6 @@
 // headless Chrome 하나와, 저장소 파일만 주는 로컬 서버. 새 의존성 없이 scripts/shots/chrome.sh를 씁니다.
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -26,19 +27,32 @@ export async function open(work) {
     } catch { return res.writeHead(404).end() }
     res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'text/plain', 'cache-control': 'no-store' }).end(body)
   })
-  await new Promise((r) => server.listen(0, '127.0.0.1', r))
-  const site = `http://127.0.0.1:${server.address().port}`
-  const profile = mkdtempSync(join(tmpdir(), 'verdict-marketing-'))
-  const chrome = spawn('sh', [join(root, 'scripts/shots/chrome.sh'), '--headless=new', '--disable-background-networking', '--force-color-profile=srgb', '--disable-lcd-text', '--disable-partial-raster', '--disable-gpu-rasterization', '--disable-skia-runtime-opts', '--hide-scrollbars', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: { ...process.env, HOME: profile } })
-  const close = () => { chrome.kill(); server.close(); try { rmSync(profile, { recursive: true, force: true }) } catch {} }
-  process.on('exit', close)
-
-  let port
-  for (let i = 0; i < 75 && !port; i++) {
-    await sleep(200)
-    try { port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0] } catch {}
+  let profile, chrome, port
+  const close = () => {
+    process.off('exit', close)
+    server.close()
+    chrome?.kill()
+    if (profile) try { rmSync(profile, { recursive: true, force: true }) } catch {}
   }
-  if (!port) throw new Error('Chrome이 뜨지 않았습니다. CHROME 환경 변수로 실행 파일을 지정하세요')
+  try {
+    await once(server.listen(0, '127.0.0.1'), 'listening')
+    profile = mkdtempSync(join(tmpdir(), 'verdict-marketing-'))
+    chrome = spawn('sh', [join(root, 'scripts/shots/chrome.sh'), '--headless=new', '--disable-background-networking', '--force-color-profile=srgb', '--disable-lcd-text', '--disable-partial-raster', '--disable-gpu-rasterization', '--disable-skia-runtime-opts', '--hide-scrollbars', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: { ...process.env, HOME: profile } })
+    let launchError
+    chrome.once('error', (error) => { launchError = error })
+    for (let i = 0; i < 75 && !port; i++) {
+      await sleep(200)
+      if (launchError) throw launchError
+      if (chrome.exitCode !== null || chrome.signalCode !== null) break
+      try { port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0] } catch {}
+    }
+    if (!port) throw new Error('Chrome이 뜨지 않았습니다. CHROME 환경 변수로 실행 파일을 지정하세요')
+  } catch (error) {
+    close()
+    throw error
+  }
+  process.on('exit', close)
+  const site = `http://127.0.0.1:${server.address().port}`
 
   /** 새 탭. 탭끼리 상태를 나누지 않습니다. */
   async function page({ width, height, scale = 1, init = '' }) {

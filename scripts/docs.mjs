@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { Marked } from '../vendor/marked/marked.js'
 import { imagePaths } from '../design/marketing/make.mjs'
 import { docParts, renderDocs } from './docs-parts.mjs'
 
@@ -30,10 +31,31 @@ const referenced = new Set(pictures)
 // GitHub's heading anchors.
 const slug = (h) => h.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
 const prose = (doc) => doc.replace(/^```[\s\S]*?^```/gm, '')
+const markdown = new Marked()
+function* htmlTags(html) {
+  for (const [, name, attrs] of html.matchAll(/<!--[\s\S]*?-->|<([a-z][\w-]*)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    if (!name) continue
+    yield [name.toLowerCase(), Object.fromEntries([...attrs.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)]
+      .map(([, key, double, single, bare]) => [key.toLowerCase(), double ?? single ?? bare ?? '']))]
+  }
+}
+const candidates = (srcset = '') => [...srcset.matchAll(/[,\s]*(\S+)(?:(?<=,)|\s*[^,]*(?:,|$))/g)]
+  .map(([, url]) => url.replace(/,+$/, ''))
 for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md']) {
-  const doc = prose(read(file))
-  const links = [...doc.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)|^\[[^\]]+\]:\s+(\S+)|(?:src|href)="([^"]+)"|srcset="([^"]+)"/gm)]
-  for (const link of links.flatMap(([, md, ref, html, set]) => set?.split(',').map((c) => c.trim().split(/\s+/)[0]) ?? [md ?? ref ?? html])) {
+  const tokens = markdown.lexer(read(file))
+  const links = new Set(Object.values(tokens.links).map(({ href }) => href))
+  markdown.walkTokens(tokens, (token) => {
+    if (token.type === 'link' || token.type === 'image') links.add(token.href)
+    if (file === 'README.md' && token.type === 'image' && !token.text.trim()) broken.push('README.md: Markdown image needs alt text')
+    if (token.type !== 'html') return
+    for (const [tag, { href, src, srcset, alt }] of htmlTags(token.raw)) {
+      if (href) links.add(href)
+      if (src) links.add(src)
+      for (const candidate of candidates(srcset)) links.add(candidate)
+      if (file === 'README.md' && tag === 'img' && !alt?.trim()) broken.push('README.md: image needs alt text')
+    }
+  })
+  for (const link of links) {
     if (/^[a-z]+:/.test(link)) continue
     const [path, anchor] = link.split('#')
     const target = path ? join(dirname(file), path) : file
@@ -47,24 +69,22 @@ const readme = read('README.md')
 for (const image of [manifest.cover, ...manifest.screenshots]) {
   if (!image.alt?.trim()) broken.push(`orca-plugin.json: ${image.path} needs alt text`)
 }
-for (const tag of readme.match(/<img\b[^>]*>/gi) ?? []) {
-  const alt = /\balt=(?:"([^"]*)"|'([^']*)')/i.exec(tag)
-  if (!(alt?.[1] ?? alt?.[2])?.trim()) broken.push(`README.md: image needs alt text: ${tag}`)
-}
-for (const match of readme.matchAll(/!\[([^\]]*)\]\(/g)) {
-  if (!match[1].trim()) broken.push('README.md: Markdown image needs alt text')
-}
 for (const p of pictures) if (!existsSync(join(root, p))) broken.push(`orca-plugin.json: ${p} does not exist`)
 for (const [block] of readme.matchAll(/<picture>[\s\S]*?<\/picture>/g)) {
+  const tags = [...htmlTags(block)]
+  const source = (media, suffix) => tags.some(([name, attrs]) =>
+    name === 'source' && attrs.media === media && candidates(attrs.srcset).some((url) => suffix.test(url)))
+  const light = '(prefers-color-scheme: light)'
+  const reduced = '(prefers-reduced-motion: reduce)'
   const versions = {
-    'light source': /<source media="\(prefers-color-scheme: light\)" srcset="[^"]*-light\./,
-    'dark fallback img': /<img [^>]*src="[^"]*-dark\./,
+    'light source': source(light, /-light\./),
+    'dark fallback img': tags.some(([name, { src }]) => name === 'img' && /-dark\./.test(src)),
     ...(block.includes('.webp') && {
-      'still light source': /<source media="\(prefers-reduced-motion: reduce\) and \(prefers-color-scheme: light\)" srcset="[^"]*-light\.png"/,
-      'still dark source': /<source media="\(prefers-reduced-motion: reduce\)" srcset="[^"]*-dark\.png"/,
+      'still light source': source(`${reduced} and ${light}`, /-light\.png$/),
+      'still dark source': source(reduced, /-dark\.png$/),
     }),
   }
-  for (const [name, version] of Object.entries(versions)) if (!version.test(block)) broken.push(`README.md: a picture has no ${name}: ${block}`)
+  for (const [name, present] of Object.entries(versions)) if (!present) broken.push(`README.md: a picture has no ${name}: ${block}`)
 }
 for (const p of new Set(shown))
   if (!generated.has(p)) broken.push(`${p} has no scene in design/marketing/make.mjs`)

@@ -7,6 +7,7 @@ import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
 // side. Shots go to .shots/ at the repo root (gitignored).
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -21,7 +22,7 @@ process.on('exit', () => {
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
-// SHOTS_DIR: where the bundle and shots go (docs.mjs --check puts them outside the checkout); the page still asks for /.shots/.
+// SHOTS_DIR sets the bundle and output directory; the page still asks for /.shots/.
 const SHOTS = join(root, '.shots')
 const OUT = resolve(root, process.env.SHOTS_DIR || SHOTS) // relative: the checkout's, as build.sh reads it
 mkdirSync(OUT, { recursive: true })
@@ -216,7 +217,7 @@ const server = createServer(async (req, res) => {
   }
   res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'text/plain', 'cache-control': 'no-store' }).end(body)
 })
-await new Promise((r) => server.listen(0, '127.0.0.1', r))
+await once(server.listen(0, '127.0.0.1'), 'listening')
 server.unref()
 const site = `http://127.0.0.1:${server.address().port}/scripts/shots`
 

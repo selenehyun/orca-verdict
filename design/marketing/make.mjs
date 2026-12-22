@@ -66,8 +66,8 @@ async function generate() {
 
     for (const path of imagePaths) copyFileSync(join(work, path), join(root, path))
   } finally {
-    browser?.close()
-    rmSync(work, { recursive: true, force: true })
+    try { browser?.close() }
+    finally { rmSync(work, { recursive: true, force: true }) }
   }
 }
 

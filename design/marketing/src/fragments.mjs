@@ -294,8 +294,6 @@ export async function capture(browser, name, theme, dir) {
     if (p.errors.length) throw new Error(`${name}: ${p.errors[0]}`)
     return sizes
   } catch (e) {
-    const seen = join(dir, `FAILED-${name}-${theme}.png`)
-    await p.shot().then((b) => writeFileSync(seen, b), () => {})
-    throw new Error(`${e.message}\n  그때 화면: ${seen}`)
+    throw new Error(`${name} (${theme}): ${e.message}`, { cause: e })
   } finally { await p.close() }
 }

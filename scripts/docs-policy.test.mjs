@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -62,8 +62,8 @@ test('Published pictures need generator entries, and README pictures require eve
     mkdirSync(join(cwd, dirname(path)), { recursive: true })
     cpSync(join(root, 'assets/icon.png'), join(cwd, path))
   }
-  const check = (image, text = readme) => {
-    writeFileSync(join(cwd, 'README.md'), image ? `${text}\n<img src="${image}" alt="Example">\n` : text)
+  const check = (text = readme) => {
+    writeFileSync(join(cwd, 'README.md'), text)
     return spawnSync(process.execPath, ['scripts/docs.mjs', '--check'], { cwd, encoding: 'utf8' })
   }
 
@@ -77,9 +77,18 @@ test('Published pictures need generator entries, and README pictures require eve
   rmSync(join(cwd, 'assets/readme/unused.png'))
 
   picture('assets/readme/extra.png')
-  const readmeExtra = check('assets/readme/extra.png')
-  assert.equal(readmeExtra.status, 1)
-  assert.match(readmeExtra.stderr, /^assets\/readme\/extra\.png has no scene/m)
+  for (const reference of [
+    '<img src="assets/readme/extra.png" alt="Example">',
+    "<img src='assets/readme/extra.png' alt='Example'>",
+    '<img SRC=assets/readme/extra.png alt=Example>',
+    "<img alt='Example' srcset='assets/readme/hero-dark.png 1x, assets/readme/extra.png 2x'>",
+    '![Example](<assets/readme/extra.png>)',
+    '![Example][extra]\n\n[extra]: assets/readme/extra.png',
+  ]) {
+    const readmeExtra = check(`${readme}\n\n${reference}\n`)
+    assert.equal(readmeExtra.status, 1, reference)
+    assert.match(readmeExtra.stderr, /^assets\/readme\/extra\.png has no scene/m, reference)
+  }
   rmSync(join(cwd, 'assets/readme/extra.png'))
 
   picture('assets/plugin-page/extra.png')
@@ -105,11 +114,28 @@ test('Published pictures need generator entries, and README pictures require eve
   ]) {
     const path = join(cwd, 'assets/readme', file)
     rmSync(path)
-    const less = check(undefined, readme.split('\n').filter((line) => !line.includes(file)).join('\n'))
+    const less = check(readme.split('\n').filter((line) => !line.includes(file)).join('\n'))
     assert.equal(less.status, 1, file)
     assert.match(less.stderr, new RegExp(`^README\\.md: a picture has no ${lost}:`, 'm'))
     cpSync(join(root, 'assets/readme', file), path)
   }
+})
+
+test('Picture generation removes the temporary bundle when loopback listen is denied', (t) => {
+  const temp = mkdtempSync(join(tmpdir(), 'verdict-picture-listen-'))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const denyListen = `import { Server } from 'node:net'
+    Server.prototype.listen = function () {
+      queueMicrotask(() => this.emit('error', Object.assign(new Error('listen EPERM'), { code: 'EPERM' })))
+      return this
+    }`
+  const result = spawnSync(process.execPath, [
+    '--import', `data:text/javascript,${encodeURIComponent(denyListen)}`,
+    'design/marketing/make.mjs',
+  ], { cwd: join(import.meta.dirname, '..'), env: { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp }, encoding: 'utf8' })
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /listen EPERM/)
+  assert.deepEqual(readdirSync(temp).filter((name) => name.startsWith('verdict-pictures-')), [])
 })
 
 test('README exceptions use the committed diff', (t) => {
