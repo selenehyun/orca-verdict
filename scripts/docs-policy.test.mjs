@@ -70,26 +70,34 @@ test('Published pictures need generator entries, and README pictures require eve
   const baseline = check()
   assert.equal(baseline.status, 0, baseline.stderr)
 
+  const known = check(`${readme}\n\n![Icon](./assets/icon.png?v=1)\n![Published](https://github.com/selenehyun/orca-verdict/raw/main/assets/readme/hero-dark.png)\n![External](https://raw.githubusercontent.com/other/repo/main/assets/readme/extra.avif)\n`)
+  assert.equal(known.status, 0, known.stderr)
+
   picture('assets/readme/unused.png')
   const unused = check()
   assert.equal(unused.status, 1)
   assert.match(unused.stderr, /^assets\/readme\/unused\.png is used nowhere/m)
   rmSync(join(cwd, 'assets/readme/unused.png'))
 
-  picture('assets/readme/extra.png')
-  for (const reference of [
-    '<img src="assets/readme/extra.png" alt="Example">',
-    "<img src='assets/readme/extra.png' alt='Example'>",
-    '<img SRC=assets/readme/extra.png alt=Example>',
-    "<img alt='Example' srcset='assets/readme/hero-dark.png 1x, assets/readme/extra.png 2x'>",
-    '![Example](<assets/readme/extra.png>)',
-    '![Example][extra]\n\n[extra]: assets/readme/extra.png',
+  for (const [name, reference] of [
+    ['extra.avif', '<img src="assets/readme/extra.avif" alt="Example">'],
+    ['extra.custom', "[Example](assets/readme/extra.custom)"],
+    ['extra.png', "<img src='./assets/readme/extra.png?v=1#preview' alt='Example'>"],
+    ['extra.png', '<img SRC=assets/readme/extra.png alt=Example>'],
+    ['extra.avif', "<img alt='Example' srcset='assets/readme/hero-dark.png 1x, assets/readme/extra.avif 2x, assets/readme/hero-light.png 3x'>"],
+    ['extra.avif', '![Example](<assets/readme/extra.avif>)'],
+    ['extra.avif', '![Example][extra]\n\n[extra]: assets/readme/extra.avif'],
+    ['extra.avif', '![Example](https://raw.githubusercontent.com/selenehyun/orca-verdict/refs/heads/main/assets/readme/extra.avif?v=1#preview)'],
+    ['extra.avif', '<img src=https://github.com/selenehyun/orca-verdict/blob/feature/example/assets/readme/extra.avif?raw=true alt=Example>'],
+    ['extra.avif', '![Example](https://github.com/selenehyun/orca-verdict/raw/main/assets/readme/extra%2Eavif)'],
   ]) {
+    const path = `assets/readme/${name}`
+    picture(path)
     const readmeExtra = check(`${readme}\n\n${reference}\n`)
     assert.equal(readmeExtra.status, 1, reference)
-    assert.match(readmeExtra.stderr, /^assets\/readme\/extra\.png has no scene/m, reference)
+    assert.ok(readmeExtra.stderr.includes(`${path} has no scene`), reference)
+    rmSync(join(cwd, path))
   }
-  rmSync(join(cwd, 'assets/readme/extra.png'))
 
   picture('assets/plugin-page/extra.png')
   const manifest = join(cwd, 'orca-plugin.json')

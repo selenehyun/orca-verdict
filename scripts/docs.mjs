@@ -8,7 +8,6 @@ import { docParts, renderDocs } from './docs-parts.mjs'
 
 const root = join(import.meta.dirname, '..')
 const check = process.argv.includes('--check')
-const generated = new Set(imagePaths)
 const read = (p) => readFileSync(join(root, p), 'utf8')
 if (!check) execFileSync('sh', [join(root, 'scripts/build-mcp.sh')], { stdio: ['ignore', 'ignore', 'inherit'] })
 const { TOOLS } = await import('../mcp/tools.mjs')
@@ -24,23 +23,29 @@ for (const [file, parts] of Object.entries(docParts(manifest, TOOLS))) {
   if (!check) writeFileSync(join(root, file), next)
 }
 
-const pictures = [manifest.cover.path, ...manifest.screenshots.map((s) => s.path)]
-const shown = [...pictures] // and the README's, added below
-const referenced = new Set(pictures)
+const pictures = [manifest.cover, ...manifest.screenshots]
+const required = new Set(pictures.map(({ path }) => path))
+const referenced = new Set(required)
+const madePictures = new Set([...imagePaths, 'assets/icon.png', 'assets/icon-blue.png', 'assets/symbol.svg', 'assets/symbol-blue.svg'])
+for (const { path, alt } of pictures) {
+  if (!alt?.trim()) broken.push(`orca-plugin.json: ${path} needs alt text`)
+  if (!existsSync(join(root, path))) broken.push(`orca-plugin.json: ${path} does not exist`)
+}
 
 // GitHub's heading anchors.
 const slug = (h) => h.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
-const prose = (doc) => doc.replace(/^```[\s\S]*?^```/gm, '')
 const markdown = new Marked()
 function* htmlTags(html) {
   for (const [, name, attrs] of html.matchAll(/<!--[\s\S]*?-->|<([a-z][\w-]*)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/gi)) {
-    if (!name) continue
-    yield [name.toLowerCase(), Object.fromEntries([...attrs.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)]
+    if (name) yield [name.toLowerCase(), Object.fromEntries([...attrs.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)]
       .map(([, key, double, single, bare]) => [key.toLowerCase(), double ?? single ?? bare ?? '']))]
   }
 }
 const candidates = (srcset = '') => [...srcset.matchAll(/[,\s]*(\S+)(?:(?<=,)|\s*[^,]*(?:,|$))/g)]
   .map(([, url]) => url.replace(/,+$/, ''))
+const repo = RegExp.escape(new URL(manifest.repository).pathname)
+const published = new RegExp(`^(?:raw\\.githubusercontent\\.com${repo}|github\\.com${repo}/(?:blob|raw))/.+?/(assets/.+)$`, 'i')
+const decode = (url) => { try { return decodeURI(url) } catch { return url } }
 for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md']) {
   const tokens = markdown.lexer(read(file))
   const links = new Set(Object.values(tokens.links).map(({ href }) => href))
@@ -49,27 +54,22 @@ for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md']) {
     if (file === 'README.md' && token.type === 'image' && !token.text.trim()) broken.push('README.md: Markdown image needs alt text')
     if (token.type !== 'html') return
     for (const [tag, { href, src, srcset, alt }] of htmlTags(token.raw)) {
-      if (href) links.add(href)
-      if (src) links.add(src)
-      for (const candidate of candidates(srcset)) links.add(candidate)
+      for (const link of [href, src, ...candidates(srcset)]) if (link) links.add(link)
       if (file === 'README.md' && tag === 'img' && !alt?.trim()) broken.push('README.md: image needs alt text')
     }
   })
   for (const link of links) {
-    if (/^[a-z]+:/.test(link)) continue
-    const [path, anchor] = link.split('#')
-    const target = path ? join(dirname(file), path) : file
+    const url = URL.parse(link, `file:///${file}`)
+    if (!url) { broken.push(`${file}: invalid link ${link}`); continue }
+    const target = decode(url.protocol === 'file:' && !url.host ? url.pathname.slice(1) : published.exec(url.host + url.pathname)?.[1] ?? '')
+    if (!target) continue
     referenced.add(target)
-    if (file === 'README.md' && /\.(png|gif|jpe?g|svg|webp)$/.test(target)) shown.push(target)
+    if (file === 'README.md' && target.startsWith('assets/')) required.add(target)
     if (!existsSync(join(root, target))) broken.push(`${file}: ${link} does not exist`)
-    else if (anchor && ![...prose(read(target)).matchAll(/^#+ (.+)$/gm)].some((m) => slug(m[1]) === anchor)) broken.push(`${file}: ${link}: no such heading`)
+    else if (url.hash && /\.md$/i.test(target) && !markdown.lexer(read(target)).some((t) => t.type === 'heading' && slug(t.text) === decode(url.hash.slice(1)))) broken.push(`${file}: ${link}: no such heading`)
   }
 }
 const readme = read('README.md')
-for (const image of [manifest.cover, ...manifest.screenshots]) {
-  if (!image.alt?.trim()) broken.push(`orca-plugin.json: ${image.path} needs alt text`)
-}
-for (const p of pictures) if (!existsSync(join(root, p))) broken.push(`orca-plugin.json: ${p} does not exist`)
 for (const [block] of readme.matchAll(/<picture>[\s\S]*?<\/picture>/g)) {
   const tags = [...htmlTags(block)]
   const source = (media, suffix) => tags.some(([name, attrs]) =>
@@ -86,8 +86,7 @@ for (const [block] of readme.matchAll(/<picture>[\s\S]*?<\/picture>/g)) {
   }
   for (const [name, present] of Object.entries(versions)) if (!present) broken.push(`README.md: a picture has no ${name}: ${block}`)
 }
-for (const p of new Set(shown))
-  if (!generated.has(p)) broken.push(`${p} has no scene in design/marketing/make.mjs`)
+for (const path of required) if (!madePictures.has(path)) broken.push(`${path} has no scene in design/marketing/make.mjs`)
 for (const f of readdirSync(join(root, 'assets'), { recursive: true })) {
   const p = `assets/${f}`
   if (!statSync(join(root, p)).isDirectory() && p !== manifest.icon && !referenced.has(p)) broken.push(`${p} is used nowhere: delete it`)
