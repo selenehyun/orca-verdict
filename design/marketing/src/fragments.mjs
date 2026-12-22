@@ -119,7 +119,7 @@ const asking = {
     codeAbove: { box: [card, line(10), card, line(13)], pad: [GUTTER, 0, 0, 12], text: ['addEventListener', 'reject(signal.reason)'] },
     codeBelow: { box: [card, line(14), card, line(21)], pad: [GUTTER, 0, 0, 0], text: ['withRetry'] },
     waiting1: { ...frame, keep: true, act: async (p) => {
-      await p.key('Enter', 'Enter', 4)
+      await p.key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
       await p.until(`document.querySelector('.ac-question.waiting:not([hidden])')`, '기다리는 커서')
       await p.ev(`window.__at += 1000`)
       await p.until(`document.querySelector('.question-elapsed')?.textContent.includes('0:01')`, '기다린 시간')
