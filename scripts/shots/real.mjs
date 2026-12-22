@@ -1,4 +1,4 @@
-import { answer, requestBody } from './wire.mjs'
+import { answer, hostAnswer, REFUSAL_PREFIX, refusedAnswers, requestBody } from './wire.mjs'
 import { REVIEW_EXT } from '../../src/build.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
@@ -12,6 +12,12 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+process.on('exit', () => {
+  if (!refusedAnswers.length) return
+  for (const message of new Set(refusedAnswers)) console.error(REFUSAL_PREFIX + message)
+  process.exitCode ||= 1
+})
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
@@ -172,7 +178,7 @@ const server = createServer(async (req, res) => {
       const payload = JSON.parse(input)
       requestBody(payload)
       return real[name](payload)
-    }).then((value) => answer('director.' + name, value)).catch((e) => ({ error: String(e) }))
+    }).then((value) => hostAnswer('director.' + name, value)).catch((e) => ({ error: String(e) }))
     return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out))
   }
   const selectionName = req.url?.slice('/selection/'.length)
@@ -190,7 +196,7 @@ const server = createServer(async (req, res) => {
     try {
       const payload = JSON.parse(input)
       requestBody(payload)
-      const output = answer(selectionName, await selectionRequests.get(selectionName)(payload, { panel: { id: 'shot' } }))
+      const output = hostAnswer(selectionName, await selectionRequests.get(selectionName)(payload, { panel: { id: 'shot' } }))
       res.end(JSON.stringify({ output }) + '\n')
     } catch (e) {
       res.end(JSON.stringify({ error: String(e) }) + '\n')
@@ -251,7 +257,11 @@ const logs = []
 ws.onmessage = (m) => {
   const d = JSON.parse(m.data)
   if (d.id) waits.get(d.id)?.(d)
-  if (d.method === 'Runtime.consoleAPICalled') logs.push(d.params.args.map((a) => a.value ?? a.description).join(' '))
+  if (d.method === 'Runtime.consoleAPICalled') {
+    const line = d.params.args.map((a) => a.value ?? a.description).join(' ')
+    logs.push(line)
+    if (line.startsWith(REFUSAL_PREFIX)) refusedAnswers.push(line.slice(REFUSAL_PREFIX.length))
+  }
   if (d.method === 'Runtime.exceptionThrown') logs.push('EXC ' + d.params.exceptionDetails.exception?.description + ' @' + JSON.stringify(d.params.exceptionDetails.stackTrace?.callFrames?.slice(0, 3).map((f) => f.functionName + ':' + f.lineNumber)))
 }
 // A hung or dead Chrome never answers: fail the run instead of waiting forever (the longest page wait is 20 s).
@@ -848,10 +858,10 @@ if (process.argv[5] === 'agent-picker') {
   window.__handlers['agent.models'] = async ({ agent }) => {
     if (agent === 'codex') await new Promise((resolve) => { window.__releaseCodexModels = resolve })
     await new Promise((r) => setTimeout(r, 300))
-    return { models: agent === 'claude' ? [
+    return agent === 'claude' ? { models: [
       { id: 'opus', label: 'Opus 5.6', efforts: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] },
       ...['Opus 5.5', 'Fable 5.2', 'Sonnet 5.6', 'Sonnet 5.5', 'Haiku 5.2', 'Sonnet 4.6', 'Haiku 4.5'].map((label) => ({ id: label, label, efforts: [] }))
-    ] : undefined }
+    ] } : {}
   }
   window.__handlers['agent.attach'] = async ({ start }) => {
     if (start) window.__launches = (window.__launches ?? 0) + 1
@@ -2411,7 +2421,7 @@ if (process.argv[5] === 'finish-command') {
       if (name === 'workspace.readContext') return { workspaceId: 'front' }
       if (name === 'statusBar.update') notice = args
     } },
-    panels: { handle: (name, fn) => requests.set(name, async (input, context) => (requestBody(input), answer(name, await fn(input, context)))), post: (event, payload, target) => posts.push({ event, payload, target }) },
+    panels: { handle: (name, fn) => requests.set(name, async (input, context) => (requestBody(input), hostAnswer(name, await fn(input, context)))), post: (event, payload, target) => posts.push({ event, payload, target }) },
     commands: { register: (name, fn) => commands.set(name, fn) },
     hooks: { on() {} }, events: { on() {} }, log() {},
     storage: { keys: async () => ['welcome.seen'], get: async (key) => key === 'welcome.seen' ? true : undefined, set: async () => {} },

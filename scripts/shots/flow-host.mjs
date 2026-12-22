@@ -1,4 +1,4 @@
-import { answer, requestBody } from './wire.mjs'
+import { answer, hostAnswer, requestBody } from './wire.mjs'
 // The flow's Orca boundary. Browser GitHub requests stay in gh-stub.js.
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
@@ -219,7 +219,7 @@ export async function flowHost(root, temp, out) {
       const keep = name === 'review.reload' && holdReload
       if (keep) holdReload = false
       if (input !== undefined) requestBody(input)
-      const result = answer(name, await fn(input, { panel: { id: contribution, surface: 'editor' } }))
+      const result = hostAnswer(name, await fn(input, { panel: { id: contribution, surface: 'editor' } }))
       if (name === 'review.status' && input.review) reported.add(panel)
       if (keep) await new Promise((resolve) => { permitReload = resolve })
       return result

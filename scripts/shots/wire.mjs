@@ -57,3 +57,16 @@ export function answer(name, value) {
   if (!json(result)) throw Object.assign(new Error(name + ' answered with a non-JSON value'), { code: 'action_failed' })
   return result
 }
+
+export const REFUSAL_PREFIX = 'Unexpected panel answer: '
+export const refusedAnswers = []
+
+export function hostAnswer(name, value) {
+  try {
+    return answer(name, value)
+  } catch (error) {
+    refusedAnswers.push(error.message)
+    if (typeof window !== 'undefined') console.error(REFUSAL_PREFIX + error.message)
+    throw error
+  }
+}

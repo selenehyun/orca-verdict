@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { answer, requestBody } from './wire.mjs'
+import { answer, hostAnswer, requestBody } from './wire.mjs'
 
 export function refreshWorker(activate, review, large) {
   const { github } = review
@@ -87,7 +87,7 @@ console.log('HTTP/1.1 200 OK\\nContent-Type: application/json\\n\\n' + (typeof b
     if (input.hold) waiting.set(input.hold.id, emit)
     try {
       const signal = AbortSignal.timeout(10_000)
-      const value = answer(name, await handlers.get(name)(input, { panel: { id: 'seed-refresh', surface: 'editor' }, signal }))
+      const value = hostAnswer(name, await handlers.get(name)(input, { panel: { id: 'seed-refresh', surface: 'editor' }, signal }))
       calls.push({ name, input, value })
       return value
     } finally {

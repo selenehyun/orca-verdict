@@ -1,4 +1,4 @@
-import { answer, requestBody } from './wire.mjs'
+import { hostAnswer, requestBody } from './wire.mjs'
 import { REVIEW_EXT } from '../../src/build.mjs'
 // Harness only (not shipped): a stand-in for Orca's frame API so the real editor bundle runs in a plain
 // browser tab, away from the owner's Orca window. The director is stubbed (see ?director=).
@@ -279,7 +279,7 @@ globalThis.orca = {
   plugin: {
     request: async (name, input) => {
       if (input !== undefined) requestBody(input)
-      return answer(name, handlers[name] ? await handlers[name](input) : null)
+      return hostAnswer(name, handlers[name] ? await handlers[name](input) : null)
     },
     on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable)
   },
