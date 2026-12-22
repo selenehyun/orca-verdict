@@ -107,7 +107,7 @@ readline.createInterface({ input: process.stdin }).once('line', () => {
   const storage = new Map()
   directorRequests({
     panels: { handle: (name, fn) => selectionRequests.set(name, fn), post: (name, data) => selectionEvents?.(name, data) },
-    settings: { get: async (key) => key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined },
+    settings: { get: async (key) => key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined, onDidChange: () => ({ dispose() {} }) },
     storage: { get: async (key) => storage.get(key), set: async (key, value) => { storage.set(key, value); if (key.startsWith('cost:')) selectionEvents?.('storage', { key, value }) } },
     log: (message) => {
       if (/^review order: (?:ok|cli_error) /.test(message)) orderCalls++
@@ -373,7 +373,171 @@ if (process.argv[5] === 'pr-launcher') {
   console.log(`PASS pr-launcher ${theme}`)
   process.exit(0)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}` : ''}` })
+if (process.argv[5] === 'changed-behavior') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 145; i++) {
+      if (await ev(expr)) return
+      await sleep(75)
+    }
+    throw new Error(`Missing ${expr}\n${logs.join('\n')}`)
+  }
+  const scenario = process.argv[6] ?? 'on'
+  const finish = () => {
+    assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+    process.exit(0)
+  }
+  const present = "!!document.querySelector('.changed-behavior-row')"
+  const shown = "!!document.querySelector('.ac-start.in:not([hidden])')"
+  const shape = () => ev(`JSON.stringify({
+    files: [...document.querySelectorAll('.file-head .name')].map(e => e.textContent),
+    tabs: [...document.querySelectorAll('.tabs .tab')].map(e => [e.textContent, e.getAttribute('aria-selected')]),
+    code: [...document.querySelectorAll('.editor.modified .view-line')].slice(0, 12).map(e => e.textContent)
+  })`)
+  await wait("!!document.querySelector('.file-head')")
+  const before = await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent")
+  if (scenario === 'default' || scenario === 'toggle') {
+    await wait(shown)
+    await sleep(220)
+    assert.equal(await ev('!!window.__behavior'), false)
+    assert.equal(await ev(present), false)
+    assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .changed-behavior-box')"), false)
+    if (scenario === 'default') finish()
+    await ev('window.__behaviorSetting(true)')
+  }
+  if (scenario === 'retry-off') {
+    await wait('window.__behavior?.count === 1')
+    await ev('window.__behaviorSetting(false)')
+    await sleep(800)
+    assert.equal(await ev('window.__behavior.count'), 1, 'no retry after turning off')
+    finish()
+  }
+  if (scenario === 'retry-head') {
+    await wait('window.__behavior?.count === 1')
+    await ev(`(() => {
+      const doc = JSON.parse(window.__text)
+      doc.github.headSha = 'f'.repeat(40)
+      doc.repo = { base: doc.github.baseSha, head: doc.github.headSha }
+      for (const file of doc.files) delete file.hunks
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await sleep(800)
+    assert.equal(await ev('window.__behavior.count'), 1, 'no retry for the previous head while the new diff is unread')
+    finish()
+  }
+  if (scenario === 'staged') {
+    await wait('!!window.__finishDiff')
+    for (const count of [0, 2, 3]) {
+      await ev(`window.__stageBehavior(${count})`)
+      await sleep(250)
+      assert.equal(await ev('window.__behavior?.count ?? 0'), 0, 'no analysis while files are still unread')
+    }
+    await ev('window.__stageBehavior(Infinity)')
+  }
+  await wait('!!window.__finishBehavior')
+  assert.equal(await ev('window.__behavior.count'), 1)
+  if (level === 'off' || scenario === 'decided') assert.equal(await ev('window.__behavior.card'), false)
+  await wait("!!document.querySelector('.editor.modified .view-line')")
+  await sleep(300)
+  const beforeAnswer = await shape()
+  await sleep(300)
+  assert.equal(await shape(), beforeAnswer)
+  assert.equal(await ev(present), false)
+  const position = () => ev("document.querySelector('main.diff').scrollTop")
+  const scroll = await position()
+  if (scenario === 'toggle-slow') {
+    await ev('window.__behaviorSetting(false)')
+    await sleep(100)
+    await ev('window.__finishBehavior()')
+    await sleep(300)
+    assert.equal(await ev(present), false)
+    assert.equal(await shape(), beforeAnswer)
+    assert.equal(await position(), scroll)
+    finish()
+  }
+  if (['stale', 'stale-review'].includes(scenario)) {
+    await ev('window.__finishOldBehavior = window.__finishBehavior')
+    await ev(`(() => { const doc = JSON.parse(window.__text);
+      if (${process.argv[6] === 'stale'}) doc.github.headSha = 'f'.repeat(40);
+      else { doc.github.url = doc.github.url.replace(/\\d+$/, '9'); doc.github.number = 9 }
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await sleep(200)
+    await ev('window.__finishOldBehavior()')
+    await sleep(300)
+    assert.equal(await ev("!!document.querySelector('.changed-behavior-row')"), false)
+    finish()
+  }
+  await ev('window.__finishBehavior()')
+  if (scenario === 'failed' || scenario === 'malformed') {
+    await sleep(350)
+    assert.equal(await ev(present), false)
+    assert.equal(await shape(), beforeAnswer)
+    assert.equal(await position(), scroll)
+    finish()
+  }
+  await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
+  assert.equal(await position(), scroll)
+  assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), 1)
+  await key('Escape', 'Escape')
+  await key('j', 'KeyJ')
+  await wait("!!document.querySelector('.changed-behavior-box')")
+  await sleep(250)
+  assert.deepEqual(await ev(`({
+    overflowX: getComputedStyle(document.querySelector('.plist')).overflowX,
+    expandedInline: document.querySelector('.changed-behavior-inline[aria-expanded=true]').textContent
+  })`), { overflowX: 'hidden', expandedInline: '…' })
+  if (scenario === 'delete') {
+    assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
+    assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
+  }
+  if (scenario === 'escape') {
+    const fits = await ev(`(() => {
+      const box = document.querySelector('.changed-behavior-box')
+      return box.getBoundingClientRect().right <= box.closest('.track').getBoundingClientRect().right + 1
+    })()`)
+    await key('Escape', 'Escape')
+    await sleep(170)
+    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')") }, { fits: true, closed: true })
+    finish()
+  }
+  if (scenario === 'toggle') {
+    await ev(`[...document.querySelectorAll('.file-head button')].find(b => ['Comment on file', '파일 댓글'].includes(b.textContent.trim()))?.click()`)
+    await wait("!!document.querySelector('.gh-compose textarea')")
+    await ev("document.querySelector('.gh-compose textarea').focus()")
+    await cdp('Input.insertText', { text: 'Unsent text survives switching' })
+    await sleep(450)
+    const draft = () => ev("document.querySelector('.gh-compose textarea')?.value")
+    assert.equal(await draft(), 'Unsent text survives switching')
+    const currentScroll = await position()
+    const documentBefore = await ev('window.__text')
+    await ev('window.__behaviorSetting(false)')
+    await wait("!document.querySelector('.changed-behavior-row, .changed-behavior-inline, .changed-behavior-box')")
+    assert.equal(await position(), currentScroll)
+    assert.equal(await ev('window.__text'), documentBefore)
+    assert.equal(await draft(), 'Unsent text survives switching')
+    await ev('window.__behaviorSetting(true)')
+    await wait(present)
+    assert.equal(await draft(), 'Unsent text survives switching')
+    assert.equal(await ev('window.__behavior.count'), 1)
+  }
+  if (level === 'off') {
+    await ev("window.__behaviorCursor('normal')")
+    await sleep(200)
+    await ev("window.__behaviorCursor('off')")
+    await sleep(200)
+    assert.equal(await ev('window.__behavior.count'), 1)
+    assert.equal(await ev(present), true)
+  }
+  if (scenario === 'reopen') {
+    await cdp('Page.reload')
+    await wait("!!document.querySelector('.changed-behavior-row')")
+    assert.equal(await ev('!!window.__behavior'), false)
+  } else assert.equal(await ev('window.__behavior.count'), 1)
+  finish()
+}
 if (process.argv[5] === 'agent-picker-pr') {
   const assert = (await import('node:assert/strict')).default
   const mode = process.env.PICKER_PR ?? 'ok'
@@ -2516,7 +2680,7 @@ if (process.argv[5] === 'finish-command') {
     commands: { register: (name, fn) => commands.set(name, fn) },
     hooks: { on() {} }, events: { on() {} }, log() {},
     storage: { keys: async () => ['welcome.seen'], get: async (key) => key === 'welcome.seen' ? true : undefined, set: async () => {} },
-    settings: { get: async () => undefined }
+    settings: { get: async () => undefined, onDidChange: () => ({ dispose() {} }) }
   })
   const context = { panel: { id: 'review', surface: 'editor' } }
   await requests.get('review.status')({ text: 'Review', tone: 'neutral', locale: 'ko', verdictFrame: 'locale-only' }, context)

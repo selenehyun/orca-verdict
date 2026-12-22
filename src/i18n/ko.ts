@@ -678,6 +678,7 @@ export const ko: Catalog = {
   'gh.opening': "GitHub에서 PR을 읽는 중…",
   'gh.opened': "새 탭에서 열었어요.",
   'tabs.aria': "목록",
+  'behavior.title': '달라진 동작',
   'tabs.findings': "지적 {n}",
   'tabs.files': "파일 {n}",
   'order.title': "리뷰 순서",

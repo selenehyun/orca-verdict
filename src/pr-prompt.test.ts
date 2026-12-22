@@ -4,7 +4,7 @@ import { assert, test } from 'orca/testing'
 import { PLAN_SCHEMA } from './cursor/cue'
 import { startKey } from './cursor/pr-signals'
 import { cliArgs, systemPrompt, type ReviewBrief } from './director'
-import { prDigest, fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prBriefOf, systemPromptPr, validateWarm, type PrBrief } from './pr-digest'
+import { prDigest, fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, behaviorAnchor, prBriefOf, prChecksOf, systemPromptPr, validateChecks, validateWarm, type PrBrief } from './pr-digest'
 
 const pr = {
   url: 'https://github.com/o/r/pull/7',
@@ -116,4 +116,48 @@ test('the brief counts lines and carries GitHub\'s facts; a new head is a new st
   assert.equal(b.body, 'why')
   assert.match(b.digest, /^src\/a\.ts#0 @@ -1,2 \+1,3 @@ \+2 −1.*\[error\]/)
   assert.equal('body' in prBriefOf({ url: 'u', headSha: 'h' }, [], { viewed: () => false, threads: () => 0 }, ''), false)
+})
+
+test('check evidence takes whole changed source hunks in file rounds, excluding test and generated paths', () => {
+  const hunk = (text: string) => ({
+    header: '@@ -1,2 +1,2 @@',
+    lines: [{ type: 'ctx' as const, text: '  context' }, { type: 'del' as const, text: '  old result' },
+      { type: 'add' as const, text }]
+  })
+  const pathList = [
+    'src/unit.test.ts', 'scripts/shots/real.mjs', 'scripts/smoke.mjs', 'src/shared/testing/support.ts',
+    'docs/sample.md', 'src/i18n/en.ts', 'mcp/tools.mjs', 'src/generated/client.ts', 'pnpm-lock.yaml'
+  ]
+  const files = [
+    { path: 'src/first.ts', hunks: [hunk('  next result'), hunk('漢'.repeat(1_000)), hunk('  third')] },
+    { path: 'src/second.ts', hunks: [hunk('  finally result')] },
+    ...pathList.map((path) => ({ path, hunks: [hunk('excluded')] }))
+  ]
+  const result = prChecksOf(files, 500)
+  assert.deepEqual(result.hunks.map((h) => h.hunk), ['src/first.ts#0', 'src/second.ts#0', 'src/first.ts#2'])
+  assert.equal(result.omitted, 1)
+  assert.deepEqual(result.hunks[0].lines, [[' ', '  context'], ['-', '  old result'], ['+', '  next result']])
+})
+
+test('semantic checks keep three exact changed quotes and may stay empty', () => {
+  const files = ['a', 'b', 'c', 'd'].map((name) => ({
+    path: `${name}.ts`,
+    hunks: [{ header: '@@ -1 +1,2 @@', lines: [{ type: 'ctx' as const, text: '  context' },
+      { type: 'add' as const, text: '  next result' }] }]
+  }))
+  const { hunks } = prChecksOf(files)
+  const check = (hunk: string, basis = '  next result') => ({ hunk, basis, text: 'Check the fallback' })
+  const raw = { checks: [
+    check('unknown.ts#0'), check('a.ts#0', '  context'), check('a.ts#0', 'invented'),
+    check('a.ts#0', 'next result'), check('a.ts#0'), check('a.ts#0'), check('b.ts#0'), check('c.ts#0'), check('d.ts#0')
+  ] }
+  assert.deepEqual(validateChecks(raw, hunks), [check('a.ts#0'), check('b.ts#0'), check('c.ts#0')])
+  assert.deepEqual(validateChecks({ checks: [] }, hunks), [])
+})
+
+test('a pure deletion keeps its exact old-side anchor', () => {
+  const files = [{ path: 'a.ts', hunks: [{ header: '@@ -4 +3,0 @@', lines: [{ type: 'del' as const, oldNo: 4, text: '  audit()' }] }] }]
+  const check = { hunk: 'a.ts#0', basis: '  audit()', text: 'Previously audited every call; now skips that step.' }
+  assert.deepEqual(validateChecks({ checks: [check] }, prChecksOf(files).hunks), [check])
+  assert.deepEqual(behaviorAnchor(files, check), { path: 'a.ts', line: 4, side: 'old' })
 })

@@ -39,6 +39,21 @@ createInterface({ input: process.stdin }).on('close', () => (closed = true)).on(
 
 async function answer(n, user) {
   out({ type: 'system', subtype: 'init' })
+  if (mode === 'behavior-slow') {
+    process.once('SIGTERM', () => { note({ behaviorStopped: true }); process.exit(0) })
+    note({ behaviorRunning: true })
+    while (!existsSync(log + '.go')) await sleep(delay)
+    out({ type: 'result', is_error: false, structured_output: { checks: [] } })
+    return
+  }
+  if (mode === 'behavior' || mode === 'behavior-empty') {
+    const failed = log + '.failed'
+    if (mode === 'behavior' && !existsSync(failed)) {
+      appendFileSync(failed, '')
+      out({ type: 'result', is_error: true, result: 'temporary failure' })
+    } else out({ type: 'result', is_error: false, structured_output: { checks: [] } })
+    return
+  }
   if (mode === 'signedout') {
     await sleep(delay)
     out({ type: 'result', subtype: 'success', is_error: true, result: 'Invalid API key · Please run /login' })

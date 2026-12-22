@@ -12,7 +12,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, filesShown, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -1207,8 +1207,9 @@ export function bindKeys() {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
     } else if (e.key === 'Escape') {
-      if (kind === 'none' && !selected.size) return
-      once(kind === 'none' ? clearSelected : cancel)
+      if (kind === 'none' && !selected.size) {
+        if (typing || !closeBehavior()) return
+      } else once(kind === 'none' ? clearSelected : cancel)
     } else if (modKey(e) && e.key === 'Enter') {
       if (kind === 'finish' && !t.closest('.summary')) return
       once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))

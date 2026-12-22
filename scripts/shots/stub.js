@@ -3,6 +3,16 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // Harness only (not shipped): a stand-in for Orca's frame API so the real editor bundle runs in a plain
 // browser tab, away from the owner's Orca window. The director is stubbed (see ?director=).
 const q = new URLSearchParams(location.search)
+if (q.has('behavior')) {
+  // Advance only the real idle timer after the seeded editor has settled.
+  const timer = window.setTimeout.bind(window)
+  const now = performance.now.bind(performance)
+  let offset = 0
+  performance.now = () => now() + offset
+  window.setTimeout = (fn, ms, ...args) => ms >= 43_000 && ms <= 46_000
+    ? timer(() => { offset += 45_000; fn(...args) }, 2200)
+    : timer(fn, ms, ...args)
+}
 const file = q.get('file') ?? `sample${REVIEW_EXT}`
 const panel = q.get('flow')
 const rpc = async (name, input) => {
@@ -73,6 +83,35 @@ const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'nu
 if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경한 코드에서 잘못된 동작을 찾아요.' }, { name: 'simplify', description: '코드를 재사용하거나 단순화할 방법을 제안해요.' }] } }
 if (!q.has('order')) mem['verdict.reviewOrder.guide'] = true
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
+const behaviorScenario = q.get('behavior')
+if (['staged', 'partial'].includes(behaviorScenario)) {
+  const full = JSON.parse(text)
+  full.repo = { base: full.github.baseSha, head: full.github.headSha }
+  const stage = (n) => JSON.stringify({ ...full, files: full.files.map((file, i) => {
+    const { hunks, ...unread } = file
+    return i < n ? file : unread
+  }) })
+  text = stage(behaviorScenario === 'partial' ? full.files.length - 1 : 0)
+  window.__stageBehavior = (n) => {
+    window.__replace(stage(n))
+    if (n === Infinity) window.__finishDiff?.({ files: full.files })
+  }
+}
+if (behaviorScenario === 'decided') {
+  const doc = JSON.parse(text)
+  for (const finding of doc.findings) finding.decision = { state: 'accepted', at: '2026-12-18T09:00:00Z' }
+  text = JSON.stringify(doc)
+}
+if (behaviorScenario && !['default', 'toggle'].includes(behaviorScenario)) settings.changedBehavior = true
+const settingEvents = new Set()
+const setSetting = (key, value) => {
+  settings[key] = value
+  for (const listener of settingEvents) listener({ key })
+}
+if (behaviorScenario) {
+  window.__behaviorSetting = (value) => setSetting('changedBehavior', value)
+  window.__behaviorCursor = (value) => setSetting('cursorLevel', value)
+}
 const disposable = { dispose() {} }
 const stored = []
 const SKILLS = [
@@ -136,8 +175,34 @@ const handlers = {
   'checks.pr': async () => ({ items: [] }),
   'delta.snap': async () => ({}),
   'delta.changes': async () => ({ files: [] }),
+  'explain.changedBehavior': async ({ url, head, hunks }) => {
+    if (!q.has('behavior')) return {}
+    window.__behavior = { count: (window.__behavior?.count ?? 0) + 1, card: !!document.querySelector('.ac-start.in:not([hidden])') }
+    if (['retry-off', 'retry-head'].includes(behaviorScenario) && window.__behavior.count === 1) {
+      throw Object.assign(new Error('retry later'), { code: 'rate_limited', retryAfterMs: 650 })
+    }
+    await new Promise((done) => { window.__finishBehavior = done })
+    if (behaviorScenario === 'failed') throw Error('stub request failed')
+    if (behaviorScenario === 'malformed') return { checks: { notAnArray: true } }
+    const eng = q.get('locale') === 'en'
+    const hasFinding = file.includes('-finding')
+    const checks = [
+      behaviorScenario === 'delete' ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return total - 10", text: 'The old TEN path subtracted ten without a floor.' }
+      : hasFinding ? { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities used to lower the subtotal, but now count as zero.' : '전에는 음수 수량이 소계를 낮췄지만 이제 0으로 계산돼요.' }
+      : innerWidth < 900 ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'VIP') return total * 0.8", text: '전에는 VIP 코드에 할인이 없었지만 이제 20% 할인해요.' }
+      : { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return Math.max(0, total - 10)", text: eng ? 'The TEN discount could go negative before, but now stops at zero.' : '전에는 TEN 할인 후 음수가 됐지만 이제 0에서 멈춰요.' },
+      { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
+    ]
+    const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    mem[`changed-behavior:v2:${hex}`] = checks
+    sessionStorage.setItem('mem', JSON.stringify(mem))
+    return { checks }
+  },
   'explain.warm': async () => null,
   'review.refreshDiff': async () => {
+    if (behaviorScenario === 'staged') return new Promise((done) => { window.__finishDiff = done })
     if (seeded) return { files: seeded.files }
     if (!q.get('nohunks')) return { files: [] }
     await new Promise((r) => setTimeout(r, 1500))
@@ -278,8 +343,8 @@ globalThis.orca = {
   }, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
     get: async (k) => settings[k],
-    set: async (k, v) => { settings[k] = v },
-    onDidChange: () => disposable
+    set: async (k, v) => setSetting(k, v),
+    onDidChange: (fn) => (settingEvents.add(fn), { dispose: () => settingEvents.delete(fn) })
   },
   plugin: {
     request: async (name, input) => {

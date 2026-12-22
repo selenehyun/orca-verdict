@@ -27,6 +27,7 @@ body.list-collapsed .panel { visibility: hidden; }
 .ph .big span { color: var(--orca-muted-foreground); }
 
 .plist { flex: 1; min-height: 0; overflow: auto; padding: 4px 0 8px; }
+.plist.with-changed-behavior { overflow-x: hidden; }
 .sec { display: flex; align-items: center; gap: 8px; padding: 12px 16px 4px; font-size: 12px; color: var(--orca-muted-foreground); }
 .sec .name { font-weight: 600; }
 .sec .cnt { color: var(--orca-foreground); font-weight: 600; }
@@ -107,6 +108,8 @@ html.dark .frow .plus { color: #3fb950; }
 
 /** What the panel needs from the editor. */
 export type PanelHost = {
+  behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string }[]
+  focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined
   currentId(): string | undefined
   /** The X selection; a level's "accept all / dismiss all" sets it to that level's findings. */
@@ -237,11 +240,20 @@ function paint(r: Review): HTMLElement {
   head.replaceChildren(...header(m), tabs(r))
   const scroll = list.scrollTop
   const gh = [host?.github?.()].filter((x): x is HTMLElement => !!x)
+  const places = host?.tab() === 'findings' ? host.behavior?.() ?? [] : []
+  list.classList.toggle('with-changed-behavior', !!places.length)
   if (host?.tab() === 'files') {
     const rows = host.files()
     list.replaceChildren(host.fileGroups?.(rows, fileTree) ?? fileTree(rows), ...gh)
   }
-  else list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...gh, ...cleanRows(r))
+  else {
+    const behavior = places.length && h('div', { class: 'section changed-behavior-list' },
+      h('div', { class: 'changed-behavior-head' }, t('behavior.title')),
+      ...places.map((p) => btn([h('span', { class: 'tx' }, p.text), h('small', {}, `${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`)], {
+        class: 'row changed-behavior-row', title: p.text
+      }, () => host?.focusBehavior?.(p))))
+    list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...(behavior ? [behavior] : []), ...gh, ...cleanRows(r))
+  }
   list.scrollTop = scroll
   const cov = cleanFiles(r, seenPaths())
   const covLine = cov.total

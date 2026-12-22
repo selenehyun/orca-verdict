@@ -146,7 +146,7 @@ export async function flowHost(root, temp, out) {
   }
   const log = (line) => logs.push(String(line))
   activate({
-    log, settings: { get: async (key) => key === 'agentRunner' ? 'codex' : undefined },
+    log, settings: { get: async (key) => key === 'agentRunner' ? 'codex' : undefined, onDidChange: () => ({ dispose() {} }) },
     storage: { keys: async () => [...storage.keys()], get: async (key) => storage.get(key), set: async (key, value) => { requestBody(value); storage.set(key, value) }, delete: async (key) => void storage.delete(key) },
     events: { on: (name, fn) => (name === 'agent.status.changed' && listeners.add(fn), { dispose: () => listeners.delete(fn) }) },
     hooks: { on: () => ({ dispose() {} }) },

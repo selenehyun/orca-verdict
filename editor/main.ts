@@ -6,7 +6,7 @@ import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduc
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { type CursorApi, mountCursor } from './cursor/index'
+import { behaviorAnchor, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
 import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
@@ -22,7 +22,7 @@ import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, sp
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import type { ReviewOrder } from '../src/panel-model'
-import { applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, cachedFileText, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -342,6 +342,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
   if (id !== currentId) justDecided = undefined
   onFile = false
   currentId = id
+  pickedBehavior = undefined
   const f = current()
   if (f) currentLine = { file: f.file, line: f.endLine ?? f.line }
   prefs.lastFocused = id
@@ -359,8 +360,44 @@ export function focusFinding(id: string | undefined, scroll = true) {
 let onFile = false
 /** Where J, K and the next one go on from: on such a file, the finding shown before it. */
 const lastId = () => currentId ?? prefs.lastFocused
+type Behavior = { path: string; line: number; side: 'old' | 'new'; text: string }
+let behavior: { review: Review; checks: PrCheck[] } | undefined
+export let pickedBehavior: Behavior | undefined
+export function changedPlaces(): Behavior[] {
+  if (!review || !behavior || !sameReview(review, behavior.review) || review.github?.headSha !== behavior.review.github?.headSha) return []
+  return behavior.checks.flatMap((check) => {
+    const at = behaviorAnchor(review!.files, check)
+    if (!at || (at.side === 'new' && review!.findings.some((x) => x.file === at.path && at.line >= x.line && at.line <= (x.endLine ?? x.line)))) return []
+    return [{ ...at, text: check.text }]
+  })
+}
+const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line && a.side === b.side
+export function closeBehavior() {
+  if (!pickedBehavior) return false
+  pickedBehavior = undefined
+  render()
+  return true
+}
+export function focusBehavior(place: Behavior, toggle = true) {
+  if (!review) return
+  if (sameBehavior(pickedBehavior, place)) {
+    if (toggle) closeBehavior()
+    return
+  }
+  showFile(place.path, true, place)
+  revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line })
+}
 export function stepFinding(by: 1 | -1) {
-  const id = panel.step(lastId(), by)
+  const places = changedPlaces()
+  const at = places.findIndex((p) => sameBehavior(pickedBehavior, p))
+  const id = panel.step(at < 0 ? lastId() : undefined, by)
+  if (at >= 0) {
+    const next = places[at + by]
+    if (next) return focusBehavior(next, false)
+    if (!id) return focusBehavior(places[by > 0 ? 0 : places.length - 1], false)
+  } else if (places.length && (!id || (currentId && id === panel.step(undefined, by)))) {
+    return focusBehavior(places[by > 0 ? 0 : places.length - 1], false)
+  }
   if (id) focusFinding(id)
 }
 export function stepFile(delta: number) {
@@ -370,7 +407,7 @@ export function stepFile(delta: number) {
   showFile(files[(files.indexOf(cur) + delta + files.length) % files.length])
 }
 /** A file's first finding, or the file itself (opened) when it has none. */
-export function showFile(path: string, header = false) {
+export function showFile(path: string, header = false, place?: Behavior) {
   if (!review) return
   cancelAnswerJump()
   const first = header ? undefined : orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
@@ -382,8 +419,10 @@ export function showFile(path: string, header = false) {
   onFile = true
   if (currentId) prefs.lastFocused = currentId // also the one the tab opened on (lastId)
   currentId = justDecided = undefined
-  currentLine = { file: path, line: 1 }
+  pickedBehavior = place
+  currentLine = { file: path, line: place?.line ?? 1 }
   render()
+  if (place) return
   if (header) scrollMapFile(path)
   else sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
@@ -972,6 +1011,8 @@ const panel = mountPanel({
   selected: () => selected,
   setSelected: (ids) => (leaveWalk(), (selected = ids), render()), // a batch button: on all it names
   focus: (id) => focusFinding(id),
+  behavior: changedPlaces,
+  focusBehavior,
   newAnswer: (id) => delta().answered.includes(id),
   showFile,
   filtered: (r) => skills.filtered(r),
@@ -991,14 +1032,15 @@ const panel = mountPanel({
 /** 지적 / 파일. Files (like GitHub's "Files changed") while there is nothing to decide, until the person picks. */
 let tabPicked: 'findings' | 'files' | undefined
 export function listTab(): 'findings' | 'files' {
-  return tabPicked ?? (review && !review.findings.some((f) => !f.decision) ? 'files' : 'findings')
+  return tabPicked ?? (changedPlaces().length ? 'findings' : defaultListTab())
 }
 /** The files tab opens every file, so the diffs scroll file by file; past this many they open on demand.
  *  shortcut: one Monaco editor per open file; a lazier list is needed before raising this much. */
 const FILES_OPEN_MAX = 60
 /** Files the person folded in the files tab. */
 export const folded = new Set<string>()
-export const autoOpen = (r: Review) => listTab() === 'files' && r.files.length <= FILES_OPEN_MAX
+const defaultListTab = () => review && !review.findings.some((f) => !f.decision) ? 'files' : 'findings'
+export const autoOpen = (r: Review) => (tabPicked ?? defaultListTab()) === 'files' && r.files.length <= FILES_OPEN_MAX
 export function lineCounts(file: ReviewFile) {
   let plus = 0
   let minus = 0
@@ -1440,6 +1482,7 @@ function renderError(errors: string[], retry?: () => void) {
  *  why a failed read failed, with 다시 시도 (editor/diff.ts). */
 export const diffLoad = pendingActions(() => render())
 let diffAsked = false
+let diffRead: Review | undefined
 export function loadDiff(again = false, after?: Promise<boolean>) {
   const r = review
   if (!r?.repo || r.files.every((f) => f.hunks) || (diffAsked && !again)) return
@@ -1458,6 +1501,7 @@ async function refreshDiff(r: Review, repo: NonNullable<Review['repo']>, still =
   const at = (x: Review) => JSON.stringify([inWorkspace(x), diffSource(x)])
   if (!still()) return
   if (!review || at(review) !== at(r)) return review?.repo && !review.files.every((f) => f.hunks) ? refreshDiff(review, review.repo, still) : undefined
+  diffRead = review
   if (read instanceof Error) throw read
   // A file git did not list stays without hunks: it is reported below, with 다시 시도, not shown empty.
   const was = review
@@ -1943,7 +1987,7 @@ function codeViews(): CodeView[] {
 }
 function diffModelLine(section: Section, ref: Extract<AnchorRef, { kind: 'lines' }>) {
   if (ref.side === 'new') return modelLine(section.sides, ref.line)
-  if (section.split) return section.sides.oldNos.indexOf(ref.line) + 1 || undefined
+  if (section.split && !section.section.classList.contains('deleted')) return section.sides.oldNos.indexOf(ref.line) + 1 || undefined
   const file = review?.files.find((f) => f.path === ref.path)
   return file && anchorLine(file, 'LEFT', ref.line)
 }
@@ -1962,7 +2006,7 @@ function ensureTarget(ref: AnchorRef): HTMLElement | null {
     }
   } else if (focusMode) {
     // Moving Monaco's caret onto a folded line makes the diff editor unfold it.
-    const old = ref.side === 'old' && s.split
+    const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')
     const m = diffModelLine(s, ref)
     if (m) (old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()).setPosition({ lineNumber: m, column: 1 })
   }
@@ -2045,7 +2089,7 @@ function revealTarget(ref: AnchorRef) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
     if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior })
-    const old = ref.side === 'old' && s.split
+    const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')
     const m = diffModelLine(s, ref)
     if (!m) return
     const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
@@ -2053,6 +2097,29 @@ function revealTarget(ref: AnchorRef) {
   }))
 }
 cursor = mountCursor({
+  // refreshDiff paints its files before its pending flag clears.
+  behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
+    (review.files.every((file) => file.hunks) || !!diffRead && sameReview(review, diffRead) && review.github?.headSha === diffRead.github?.headSha),
+  changedBehavior: (r, checks) => {
+    if (!review || !r.github?.headSha || !sameReview(r, review) || r.github.headSha !== review.github?.headSha) return
+    pickedBehavior = undefined
+    behavior = { review: r, checks }
+    panel.render(review)
+    refreshBehaviorWidgets()
+  },
+  hideChangedBehavior: () => {
+    if (!review || !behavior) return
+    const opened = pickedBehavior
+    const scroll = diffEl.scrollTop
+    behavior = pickedBehavior = undefined
+    if (opened) {
+      render()
+      diffEl.scrollTop = scroll
+    } else {
+      panel.render(review)
+      refreshBehaviorWidgets()
+    }
+  },
   orderPoint: readingOrder.point,
   orderModeChanged: render,
   review: () => review,

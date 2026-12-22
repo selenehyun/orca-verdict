@@ -7,7 +7,7 @@ import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside,
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
-import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts } from '../../src/pr-digest'
+import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, behaviorAnchor, behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck } from '../../src/pr-digest'
 import { findingState, progress, looseHunks } from '../../src/decisions'
 import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
 import { waitingForAgent } from '../../src/panel-model'
@@ -27,7 +27,12 @@ import * as monaco from '../../vendor/monaco/monaco.js'
 
 type LineTarget = Extract<AnchorRef, { kind: 'lines' }>
 
+export { behaviorAnchor, type PrCheck }
+
 export type CursorHost = AnchorHost & {
+  changedBehavior(r: Review, checks: PrCheck[]): void
+  hideChangedBehavior(): void
+  behaviorDiffReady(): boolean
   orderPoint?(): HTMLElement | undefined
   orderModeChanged?(): void
   review(): Review | undefined
@@ -1426,6 +1431,56 @@ export function mountCursor(host: CursorHost): CursorApi {
     told = codeNow()
     void openDirector()
   }
+  let behaviorAttempt: { identity: string; controller: AbortController } | undefined
+  let behaviorSnapshot: { files: ReviewFile[]; url: string; head: string; identity: string; input: ReturnType<typeof prChecksOf> } | undefined
+  let behaviorEnabled = false
+  let behaviorVersion = 0
+  function stopBehavior() {
+    behaviorAttempt?.controller.abort()
+    behaviorAttempt = undefined
+  }
+  async function updateBehaviorSetting() {
+    const version = ++behaviorVersion
+    // Stop queued retries before the settings read can finish.
+    behaviorEnabled = false
+    stopBehavior()
+    const enabled = await orca.settings.get(BEHAVIOR_SETTING).catch(() => false) === true
+    if (version !== behaviorVersion) return
+    behaviorEnabled = enabled
+    if (enabled) changedBehavior()
+    else host.hideChangedBehavior()
+  }
+  function changedBehavior() {
+    const r = host.review()
+    let snapshot: typeof behaviorSnapshot
+    if (r && opened && behaviorEnabled && r.github?.headSha) {
+      const { files } = r
+      const { url, headSha: head } = r.github
+      if (behaviorSnapshot?.files !== files || behaviorSnapshot.url !== url || behaviorSnapshot.head !== head) {
+        const input = prChecksOf(files)
+        behaviorSnapshot = { files, url, head, identity: behaviorIdentity(url, head, input.hunks), input }
+      }
+      snapshot = behaviorSnapshot
+    }
+    const identity = snapshot?.input.hunks.length ? snapshot.identity : undefined
+    if (identity === behaviorAttempt?.identity) return
+    stopBehavior()
+    if (!r || !snapshot || !identity || !host.behaviorDiffReady()) return host.hideChangedBehavior()
+    const { url, head, input: { hunks, omitted } } = snapshot
+    const controller = new AbortController()
+    behaviorAttempt = { identity, controller }
+    host.hideChangedBehavior()
+    const { signal } = controller
+    requestAnimationFrame(() => requestAnimationFrame(async () => {
+      if (signal.aborted) return
+      const cached = await behaviorCacheKey(identity).then((key) => orca.storage.get(key)).catch(() => null)
+      if (signal.aborted) return
+      const answer = Array.isArray(cached) ? { checks: cached } :
+        await sent('explain.changedBehavior', { url, head, title: r.title, locale: locale(), hunks, omitted, cost: host.cost() }, { timeoutMs: 75_000, signal }).catch(() => null)
+      if (!signal.aborted && Array.isArray(answer?.checks)) host.changedBehavior(r, validateChecks(answer, hunks))
+    }))
+  }
+
   function setDirector(next: DirectorStatus, r: Review) {
     director = next
     start?.ready(level)
@@ -1719,6 +1774,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
 
   // ---- start ----
+  void updateBehaviorSetting()
   void (async () => {
     const [lv, tut, tags, col] = await Promise.all([
       orca.settings.get(LEVEL_KEY).catch(() => undefined),
@@ -1733,6 +1789,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     setLevel(savedLevel, false)
   })()
   orca.settings.onDidChange(({ key }) => {
+    if (key === BEHAVIOR_SETTING) void updateBehaviorSetting()
     if (key === COLOR_KEY) void orca.settings.get(COLOR_KEY).then((v) => asColor(v) !== color && setColor(asColor(v), false))
     if (key !== LEVEL_KEY) return
     void orca.settings.get(LEVEL_KEY).then((v) => {
@@ -1764,7 +1821,10 @@ export function mountCursor(host: CursorHost): CursorApi {
       view: () => anchors.view()
     })
   }
-  addEventListener('pagehide', () => start?.dispose())
+  addEventListener('pagehide', () => {
+    stopBehavior()
+    start?.dispose()
+  })
 
   return {
     orderMode: () => tutorial === undefined ? 'loading' : level === 'off' ? 'off' : 'enabled',
@@ -1773,6 +1833,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         if (opened) return
         opened = true
         enterReview()
+        changedBehavior()
         told = codeNow()
         void openDirector()
         // First open: the tutorial, once the page has settled. Skipped before: one pointer to the level control.
@@ -1837,6 +1898,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     viewed: () => start?.viewed(),
     bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
     left: () => {
+      stopBehavior()
       questionFlight?.cancel()
       questionFlight = undefined
       if (questions.length) resetQuestion()
@@ -1856,6 +1918,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (level !== savedLevel) setLevel(savedLevel, false)
     },
     refresh() {
+      changedBehavior()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
       if (answer && (answer.head !== (source ? headOf(source) : '') || holdBack())) closeSelectionAnswer()

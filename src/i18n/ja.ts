@@ -678,6 +678,7 @@ export const ja: Catalog = {
   'gh.opening': "GitHub から PR を読み込み中…",
   'gh.opened': "新しいタブで開きました。",
   'tabs.aria': "リスト",
+  'behavior.title': '変わった動作',
   'tabs.findings': "指摘 {n}",
   'tabs.files': "ファイル {n}",
   'order.title': "レビュー順",

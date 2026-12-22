@@ -15,7 +15,7 @@ import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { summarize } from './cursor/screen'
 import { cliArgs, CliProcess, DEFAULT_MODEL, Director, findCli } from './director'
-import { fenceUntrusted, type PrWarm, validateWarm } from './pr-digest'
+import { behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, CHECK_BUDGET_BYTES, fenceUntrusted, prChecksPrompt, type PrCheck, type PrWarm, validateChecks, validateWarm } from './pr-digest'
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
@@ -615,6 +615,9 @@ const sessions = new Map<string, Session>()
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
 /** Investigations in flight, by request id. */
 const checks = new Map<string, Investigator>()
+type BehaviorAnswer = { checks?: PrCheck[] }
+type BehaviorRun = { controller: AbortController; waiting: number; ready: (checkout: string) => void; work: Promise<BehaviorAnswer> }
+const behaviorRuns = new Map<string, BehaviorRun>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
@@ -948,6 +951,107 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     return explainer
   }
 
+  const behaviorEnabled = async () => await orca.settings.get(BEHAVIOR_SETTING).catch(() => undefined) === true
+  let behaviorGeneration = 0
+  orca.settings.onDidChange(({ key }) => {
+    if (key !== BEHAVIOR_SETTING) return
+    behaviorGeneration++
+    // A setting change retires runs from the previous setting, even if it is switched back quickly.
+    for (const { controller } of behaviorRuns.values()) controller.abort()
+  })
+  orca.panels.handle('explain.changedBehavior', async (input, { panel, signal }) => {
+    const version = behaviorGeneration
+    const workerGeneration = generation
+    const retired = () => version !== behaviorGeneration || workerGeneration !== generation
+    const gone = () => signal.aborted || retired()
+    if (gone()) return {}
+    const { url, head, title, locale, hunks, omitted, cost } = unpack(input, panel.id, 'explain.changedBehavior')
+    if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(url) || !/^[0-9a-f]{40}$/i.test(head) ||
+        typeof title !== 'string' || !Array.isArray(hunks) || !hunks.length ||
+        new TextEncoder().encode(JSON.stringify(hunks)).length > CHECK_BUDGET_BYTES || (!Number.isSafeInteger(omitted) || omitted < 0) ||
+        hunks.some((h) => !h || typeof h.hunk !== 'string' || typeof h.header !== 'string' || !Array.isArray(h.lines) ||
+          h.lines.some((l) => !Array.isArray(l) || !['+', '-', ' '].includes(l[0]) || typeof l[1] !== 'string'))) return {}
+    const identity = behaviorIdentity(url, head, hunks)
+    const activeKey = `${workerGeneration}:${version}:${identity}`
+    let run = behaviorRuns.get(activeKey)
+    if (!run || run.controller.signal.aborted) {
+      const controller = new AbortController()
+      const active = controller.signal
+      const stopped = () => active.aborted || retired()
+      let ready!: (checkout: string) => void
+      const workspace = new Promise<string>((resolve) => { ready = resolve })
+      active.addEventListener('abort', () => ready(''), { once: true })
+      const work = async (): Promise<BehaviorAnswer> => {
+        const checkout = await workspace
+        if (stopped() || !checkout) return {}
+        const key = await behaviorCacheKey(identity)
+        if (stopped()) return {}
+        const stored = await orca.storage.get(key).catch(() => null)
+        if (stopped()) return {}
+        if (Array.isArray(stored)) return { checks: validateChecks({ checks: stored }, hunks) }
+        const path = await str('directorCliPath', '')
+        if (stopped()) return {}
+        const cli = await findCli(path, undefined, 'claude', checkout)
+        if (stopped() || !cli || !outside(cli, checkout)) return {}
+        const login = await new Promise<boolean>((done) => {
+          const options = { cwd: homedir(), timeout: 5000, signal: active }
+          execProgram(cli, ['auth', 'status', '--json'], options, (err, out) => {
+            try { done(!err && JSON.parse(String(out)).loggedIn === true) } catch { done(false) }
+          })
+        })
+        if (stopped() || !login || !await behaviorEnabled() || stopped()) return {}
+        const prompt = prChecksPrompt(locale, title, hunks, omitted)
+        const result = await new Promise<BehaviorAnswer>((done) => {
+          const process = new CliProcess([cli], cliArgs('claude-sonnet-5-5', 'low', { title, findings: [] }, prompt), () => {}, { checkout })
+          const stop = () => process.kill()
+          const timer = setTimeout(stop, 60_000)
+          active.addEventListener('abort', stop, { once: true })
+          process.send(prompt.turn, (r) => {
+            clearTimeout(timer)
+            active.removeEventListener('abort', stop)
+            process.close()
+            const items = (r.raw as { checks?: unknown } | null)?.checks
+            if (stopped() || r.error || !Array.isArray(items)) return done({})
+            const checks = validateChecks(r.raw, hunks)
+            done(items.length && !checks.length ? {} : { checks })
+          }, undefined, undefined, false, costTo(orca, cost, 'explain'))
+        })
+        if (stopped() || !result.checks) return {}
+        await orca.storage.set(key, result.checks).catch(() => {})
+        return stopped() ? {} : result
+      }
+      run = { controller, waiting: 0, ready, work: work().catch(() => ({})) }
+      behaviorRuns.set(activeKey, run)
+    }
+    const waiting = run
+    waiting.waiting++
+    // A tab leaving ends only its wait. The last tab leaving ends the shared turn.
+    const cancelled = AbortSignal.any([signal, waiting.controller.signal])
+    return new Promise<BehaviorAnswer>((done) => {
+      const finish = (answer: BehaviorAnswer) => {
+        cancelled.removeEventListener('abort', cancel)
+        if (--waiting.waiting === 0) {
+          if (behaviorRuns.get(activeKey) === waiting) behaviorRuns.delete(activeKey)
+          waiting.controller.abort()
+        }
+        done(answer)
+      }
+      const cancel = () => finish({})
+      cancelled.addEventListener('abort', cancel, { once: true })
+      void (async () => {
+        const enabled = await behaviorEnabled()
+        if (cancelled.aborted) return
+        if (!enabled) return finish({})
+        const workspace = await deps.tabWs(panel.id).catch(() => null)
+        if (cancelled.aborted) return
+        if (!workspace?.path) return finish({})
+        waiting.ready(workspace.path)
+        const answer = await waiting.work
+        if (!cancelled.aborted) finish(answer)
+      })()
+    })
+  })
+
   orca.panels.handle('explain.warm', async ({ cost }, { panel }) => {
     const e = await explainerFor(panel.id)
     if (typeof e === 'string') return { ok: false, reason: e }
@@ -1094,6 +1198,8 @@ function startReaper() {
 /** Closes every director, explainer and investigation (the worker deactivates). */
 export function closeRequests(): void {
   generation++
+  for (const { controller } of behaviorRuns.values()) controller.abort()
+  behaviorRuns.clear()
   for (const s of sessions.values()) s.director.close()
   sessions.clear()
   for (const x of explainers.values()) x.explainer.close()
