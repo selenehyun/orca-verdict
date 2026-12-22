@@ -67,7 +67,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
-| `scripts/check.sh` | No symlinks, tsc, plugin test/check/validate/release-entry, a stale MCP bundle check, the README check and smoke, in order; run once before pushing |
+| `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally before every push. Set `PR_BODY` to check a proposed PR body. |
+| `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks before merging. |
 | `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
 | `assets/` | The plugin icon, the images of the plugin's Orca page (drawn by `scripts/docs.mjs`), and the README's composed pictures in `assets/readme/` (committed by hand) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
@@ -462,7 +463,8 @@ Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` fi
 
 ```sh
 orca plugin types .                # generate the types tsc needs in a fresh clone
-sh scripts/check.sh                # no symlinks, tsc, test, check, validate, release-entry, the stale bundle and README checks and smoke, once before pushing
+sh scripts/check-ci.sh             # run after committing and before every push
+sh scripts/check.sh                # run the full check before merging
 npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json

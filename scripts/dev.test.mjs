@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
-test('the installed and dev PR menus open empty files in their own custom editor', () => {
+test('the installed and dev PR menus open empty files in their own custom editor', (t) => {
   const installed = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
-  const out = execFileSync(process.execPath, ['scripts/dev.mjs'], { encoding: 'utf8' }).trim()
+  const temp = mkdtempSync(join(tmpdir(), 'verdict-dev-test-'))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const out = execFileSync(process.execPath, ['scripts/dev.mjs', '--temp'], {
+    encoding: 'utf8', env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp }
+  }).trim()
+  assert.equal(dirname(out), temp)
   const dev = JSON.parse(readFileSync(join(out, 'orca-plugin.json'), 'utf8'))
   for (const [manifest, extension, title] of [
     [installed, '.orcapr', 'Open GitHub pull request…'],
