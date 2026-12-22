@@ -187,11 +187,12 @@ const imports = /^\s*(?:import\s|from\s+\S+\s+import\s|#include\s|using\s|use\s+
 function category(file: ReviewFile) {
   const path = file.path.toLowerCase()
   const name = basename(path)
-  const lines = patch(file).filter((line) => line.type !== 'ctx' && line.text.trim())
+  const changes = patch(file).filter((line) => line.type !== 'ctx')
+  const lines = changes.filter((line) => line.text.trim())
   if (
-    file.note === 'renamed' || (file.previousPath && file.hunks && !lines.length) ||
+    file.note === 'renamed' || (file.previousPath && file.hunks && !changes.length) ||
     /(?:^|\/)(?:__generated__|generated|dist|vendor)\//.test(path) ||
-    /(?:^|[.-])(?:generated|gen)\.|_pb2\.py$|\.lock(?:\.json)?$|^pnpm-lock\.yaml$|^package-lock\.json$|^go\.sum$|^npm-shrinkwrap\.json$/.test(name) ||
+    /(?:^|[.-])(?:generated|gen)\.|_pb2\.py$|\.lock(?:\.json)?$|^pnpm-lock\.yaml$|^bun\.lockb$|^package-lock\.json$|^go\.sum$|^npm-shrinkwrap\.json$/.test(name) ||
     (lines.length && lines.every((line) => imports.test(line.text)))
   ) return skim
   if (/(?:^|\/)(?:tests?|__tests__|spec|fixtures)\/|[._-](?:test|spec)\.|(?:^|\/)test_[^/]+|_test\.go$/.test(path)) return 3
@@ -244,6 +245,7 @@ export function refineOrder(base: ReviewOrder, raw: unknown, pinned: ReadonlySet
   const originalPaths = base.steps.flatMap(({ paths }) => paths)
   const lastPinned = originalPaths.reduce((last, path, i) => pinned.has(path) ? i : last, -1)
   const fixed = new Set(originalPaths.slice(0, lastPinned + 1))
+  const lastFixedStep = owners.get(originalPaths[lastPinned] ?? '') ?? -1
   const claimed = new Set<string>()
   const features = Object.create(null) as Record<string, string>
   for (const item of list(candidate.steps).slice(0, labels.length)) {
@@ -251,7 +253,7 @@ export function refineOrder(base: ReviewOrder, raw: unknown, pinned: ReadonlySet
     const step = steps.find((step) => step.id === id)
     if (!step || id === skim) continue
     const add = (path: unknown, feature = '') => {
-      if (typeof path !== 'string' || !owners.has(path) || owners.get(path) === skim || claimed.has(path) || fixed.has(path)) return
+      if (step.id < lastFixedStep || typeof path !== 'string' || !owners.has(path) || owners.get(path) === skim || claimed.has(path) || fixed.has(path)) return
       claimed.add(path)
       step.paths.push(path)
       if (feature) features[path] = feature

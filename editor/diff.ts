@@ -1151,7 +1151,6 @@ export function mountReviewOrder(host: {
   return {
     bar,
     point: () => guidePoint,
-    currentOrder: () => order,
     update(r: Review, head: string, canAsk: boolean, cursorReady: boolean, cost?: string) {
       if (key !== head) {
         key = head

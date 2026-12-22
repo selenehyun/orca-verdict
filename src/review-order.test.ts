@@ -34,13 +34,14 @@ test('unknown and duplicate paths are ignored, missing files stay in their rule 
 
 test('a late model answer reads the current seen state and preserves those positions', async () => {
   const other = 'src/price.ts'
-  const base = ruleOrder([...files, { path: other }], 'en')
+  const later = 'src/confirm.test.ts'
+  const base = ruleOrder([...files, { path: other }, { path: later }], 'en')
   const pinned = new Set([core])
   const result = await requestOrder(base, async () => {
     pinned.add(ui)
-    return { steps: [{ id: 1, paths: [other, ui, core] }, { id: 0, paths: [core] }] }
+    return { steps: [{ id: 1, paths: [other, ui, core] }, { id: 0, paths: [core, later] }] }
   }, () => pinned)
-  assert.deepEqual(result.steps.slice(0, 3).map(({ paths }) => paths), [[api], [core, other], [ui]])
+  assert.deepEqual(result.steps.slice(0, 4).map(({ paths }) => paths), [[api], [core, other], [ui], [tests, later]])
 })
 
 test('a failed model call leaves the rule order visible', async () => {
