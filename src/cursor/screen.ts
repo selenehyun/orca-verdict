@@ -3,7 +3,7 @@
 
 import { t } from '../i18n'
 import { codeLine, codeLines, promptPath, quoted } from '../pr-digest'
-import { selKey, type Selected } from './interact'
+import { MAX_EXPLAIN_SELECTION, selectionExcerpt, selKey, type Selected } from './interact'
 
 export const LEVELS = ['off', 'quiet', 'normal', 'active'] as const
 export type Level = (typeof LEVELS)[number]
@@ -100,17 +100,20 @@ export function describeEvent(e: CursorEvent): string {
   }
 }
 
-function selectLines(e: Extract<CursorEvent, { kind: 'select' }>): string[] {
+function selectLines(e: Extract<CursorEvent, { kind: 'select' }>, explicit: boolean): string[] {
   const sel = e.sel
+  const { text, omitted } = explicit ? (sel.omitted ? sel : selectionExcerpt(sel.text)) : { text: clip(sel.text, 240), omitted: 0 }
+  const half = MAX_EXPLAIN_SELECTION / 2
+  const excerpt = omitted ? `${quoted(text.slice(0, half))}\n[${omitted} selection characters omitted from the middle]\n${quoted(text.slice(half))}` : quoted(text)
   return [
-    `selection: ${sel.how} in ${sel.where}${sel.path ? ` at ${promptPath(sel.path)}${sel.side === 'old' ? ' (old)' : ''} ${range(sel.line ?? 0, sel.endLine)}` : ''}: ${quoted(clip(sel.text, 240))}`,
+    `selection: ${sel.how} in ${sel.where}${sel.path ? ` at ${promptPath(sel.path)}${sel.side === 'old' ? ' (old)' : ''} ${range(sel.line ?? 0, sel.endLine)}` : ''}: ${excerpt}`,
     e.near ? `nearest finding: ${e.near.id}${e.near.overlaps ? ' (the selection is on its lines)' : ''}` : 'nearest finding: none in this file',
     e.shown ? `already shown by the app: ${codeLine(e.shown)}` : ''
   ]
 }
 
 /** The director's user turn: a few short lines, no history (the process keeps its own). */
-export function summarize(s: ScreenState): string {
+export function summarize(s: ScreenState, explicit = false): string {
   const f = s.finding
   const lines = [
     `event: ${describeEvent(s.event)}`,
@@ -124,7 +127,7 @@ export function summarize(s: ScreenState): string {
     s.rested ? `pointer rests on: ${promptPath(s.rested)}` : '',
     s.walk ? `walkthrough: step ${s.walk.at + 1}/${s.walk.total} at ${promptPath(s.walk.path)}${s.walk.side === 'old' ? ' (old)' : ''} ${range(s.walk.line, s.walk.endLine)}: "${line(s.walk.note, 160)}"` : '',
     s.tutorial ? `tutorial: step ${s.tutorial.step}/${s.tutorial.total}` : '',
-    ...(s.event.kind === 'select' ? selectLines(s.event) : []),
+    ...(s.event.kind === 'select' ? selectLines(s.event, explicit) : []),
     `recent: ${s.recent.length ? s.recent.join(' → ') : 'nothing yet'}`,
     // `file.<path>` ids too: one that is not plain can be no target (cue.ts ITEM_ANCHOR).
     `anchors on screen: ${s.anchors.filter((a) => promptPath(a) === a).join(' ')}`

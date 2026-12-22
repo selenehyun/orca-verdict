@@ -6,10 +6,10 @@ import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } 
 import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape } from '../../src/cursor/geometry'
 import { guideFrame, isJumpKey } from '../../src/cursor/geometry'
 import { asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
-import { instantFor, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
+import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep } from '../../src/cursor/rules'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
-import { codeLines, prDigest, type PrDigest } from '../../src/pr-digest'
+import { codeLine, prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { findingState, progress } from '../../src/decisions'
@@ -19,7 +19,7 @@ import { looseHunks } from '../../src/decisions'
 import { isTreePath, levelOf, selectionMarkKey, textTag } from '../../src/format'
 import { diffSource } from '../../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
-import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, SelectionExplanation, SelectionRange, Step } from '../../src/format'
+import type { CodeRef, ExplainRequest, Finding, GithubSource, Review, ReviewFile, SelectionExplanation, SelectionRange, Step } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
 import { hasMermaidFence } from '../../src/markdown'
@@ -38,6 +38,7 @@ export type CursorHost = AnchorHost & {
   orderPoint?(): HTMLElement | undefined
   orderModeChanged?(): void
   review(): Review | undefined
+  cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
   saveExplanation(entry: SelectionExplanation, source: Review): void
   cycleExplanationMarks(): void
   /** Its ledger key: what the director costs is booked there. */
@@ -211,6 +212,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const signals = new Signals(
     anchors,
     { evidence, codeInView, studying: (h) => prefetchHunk(h), cardInView: () => !host.blocked() && !host.walk() && !!anchors.element('card') && !anchors.offscreen({ kind: 'element', id: 'card' }), codeViews: () => host.codeViews(), selectionCleared: (gone) => {
+      if (answer?.phase === 'queued' && answer.reopened) closeSelectionAnswer()
       if (!answer) clearSelection()
       // Clicked away from the selection: its answer goes with it (a click alone no longer ends it, see CueEngine.user).
       if (!answer && gone && (engine.current()?.priority ?? 0) >= PRIORITY.answer) {
@@ -304,7 +306,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -497,6 +499,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   meaning.setAttribute('role', 'status')
   const stale = document.createElement('small')
   stale.className = 'ac-selection-stale'
+  const partial = document.createElement('small')
   const details = document.createElement('details')
   const summary = document.createElement('summary')
   const history = document.createElement('div')
@@ -509,11 +512,12 @@ export function mountCursor(host: CursorHost): CursorApi {
   retry.type = question.type = 'button'
   actions.append(question, retry)
   details.append(summary, history)
-  card.append(stale, meaning, actions, details)
+  card.append(stale, partial, meaning, actions, details)
   document.body.append(card)
   details.addEventListener('toggle', placeSelection)
   const diagramSize = new ResizeObserver(placeSelection)
   const showMeaning = (text: string, saved?: SelectionExplanation) => {
+    partial.hidden = !answer?.event.sel.omitted && ((saved ?? answer?.saved)?.code.length ?? 0) <= MAX_EXPLAIN_SELECTION
     diagramSize.disconnect()
     if (hasMermaidFence(text)) {
       const current = host.review()
@@ -528,7 +532,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   retry.onclick = () => {
     if (answer?.phase === 'done' && !holdBack()) {
       answer.phase = 'queued'
-      if (director && !director.available) reopenDirector()
+      answer.reopened = !!director && !director.available
+      if (answer.reopened) reopenDirector()
       void explainSelection(answer)
     }
   }
@@ -644,6 +649,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
     stale.hidden = !saved || !r || !selectionChanged(r, saved)
     stale.textContent = t('selectionMarks.changed')
+    partial.textContent = t('select.partial')
     question.textContent = t('select.ask')
     question.hidden = !!host.walk()?.source
     retry.textContent = t(saved ? 'select.explainAgain' : 'select.retry')
@@ -693,44 +699,94 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!history.childElementCount) row(t('select.noHistory'))
     placeSelection()
   }
-  function selectionFallback(a: SelectionAnswer) {
+  function selectionFallback(a: SelectionAnswer, reason?: string) {
     const near = a.event.near
     const finding = near?.overlaps ? a.source?.findings.find((f) => f.id === near.id) : undefined
     const hunk = studied(a.event)
-    meaning.textContent = finding?.title || (hunk && summaries.get(hunk.key)) || t('select.noAnswer')
+    meaning.textContent = textOf(reason) || finding?.title || (hunk && summaries.get(hunk.key)) || t('select.noAnswer')
     meaning.setAttribute('aria-busy', 'false')
     retry.hidden = false
     placeSelection()
+  }
+  function selectionContext(a: SelectionAnswer) {
+    const { path, side, line, endLine = line, col = 1, endCol = 1 } = a.event.sel
+    if (!path || !side || !line || !endLine || !a.source) return ''
+    const file = a.source.files.find((f) => f.path === path)
+    const full = host.cachedFileText(side === 'old' ? 'base' : 'head', path, a.source)?.split('\n')
+    const diff = !full && file ? sideLines(file, side) : undefined
+    const indent = (text: string) => text.length - text.trimStart().length
+    let leading = line
+    let trailing = endLine
+    // shortcut: infer scope from indent and opening punctuation, use syntax trees if language-specific accuracy is needed.
+    if (full?.[line - 1]) {
+      const depth = indent(full[line - 1])
+      for (let n = line - 1; n > 0; n--) {
+        const text = full[n - 1]
+        if (indent(text) >= depth || !/(?:\(|\[|\{|:)\s*$/.test(text)) continue
+        leading = n
+        trailing = full.findIndex((row, i) => i >= endLine && !!row.trim() && indent(row) <= indent(text)) + 1
+        break
+      }
+    }
+    const from = Math.max(1, line - 5)
+    const to = endLine + 5
+    const row = (n: number, text: string) => {
+      const safe = codeLine(text)
+      return `${n} ${safe.length > 240 ? safe.slice(0, 240) + '…' : safe}`
+    }
+    const lines = (from: number, to: number, before: boolean) => {
+      const rows: string[] = []
+      for (let n = from; n <= to; n++) {
+        const text = full?.[n - 1] ?? diff?.get(n)
+        const part = n === line && before ? text?.slice(0, col - 1) : n === endLine && !before ? text?.slice(endCol - 1) : text
+        if (part?.trim()) rows.push(row(n, part))
+      }
+      return rows.join('\n')
+    }
+    return [
+      leading < from ? row(leading, full![leading - 1]) : '',
+      lines(from, line, true),
+      lines(endLine, to, false),
+      trailing > to ? row(trailing, full![trailing - 1]) : ''
+    ].filter(Boolean).join('\n')
   }
   async function explainSelection(a: SelectionAnswer) {
     if (answer !== a || a.phase !== 'queued') return
     const waiting = t('select.reading')
     a.streamed = undefined
+    partial.hidden = true
     meaning.textContent = waiting
     meaning.setAttribute('aria-busy', 'true')
     retry.hidden = true
     placeSelection()
     if (!director) void openDirector()
     if (codeOf(director?.reason) === 'cursor.preparing') return
+    const reopen = () => {
+      a.reopened = true
+      a.phase = 'queued'
+      reopenDirector()
+    }
+    if (!a.reopened && !director?.available && (director?.reason === 'director not open' || codeOf(director?.reason) === 'cli.failing')) return reopen()
     a.phase = 'running'
-    const s = screen(a.event)
-    const sel = a.event.sel
-    const file = a.source?.files.find((f) => f.path === sel.path)
-    const nearby = file && sel.side && sel.line ? sideLines(file, sel.side) : undefined
-    const lines = sel.line && nearby ? [...nearby].filter(([n]) => n >= sel.line! - 5 && n <= Math.min(sel.endLine ?? sel.line!, sel.line! + 12) + 5).map(([n, text]) => `${n} ${text}`) : []
-    const context = lines.length ? codeLines(lines.join('\n')) : undefined
+    const gen = opening
+    const { hunk: _hunk, ...s } = screen(a.event)
+    const context = selectionContext(a)
     a.id = newId()
-    const key = `explain:${a.id}:${screenKey(s)}`
-    const result = director?.available ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), turn: [frame, opening], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }).catch(() => null) : null
-    a.phase = 'done'
+    const key = `explain:${a.id}`
+    const result = director?.available ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), turn: [frame, gen], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }, undefined, () => {
+      if (answer !== a) throw new Error('selection changed')
+    }).catch(() => null) : null
     if (answer !== a) return
-    if (director && (codeOf(result?.reason)?.startsWith('cli.') || result?.reason === 'director not open')) {
-      director = { ...director, available: false, reason: result?.reason }
+    const reason = result?.reason
+    if (director && gen === opening && (codeOf(reason)?.startsWith('cli.') || reason === 'director not open')) {
+      director = { ...director, available: false, reason }
       renderControls()
     }
+    if (gen === opening && reason === 'director not open' && !a.reopened && !a.streamed) return reopen()
+    a.phase = 'done'
     const text = result?.cues.find((c) => c.form === 'label')?.text
     const finalText = text || a.streamed
-    if (!finalText) return selectionFallback(a)
+    if (!finalText) return selectionFallback(a, codeOf(director?.reason)?.startsWith('cli.') ? director?.reason : undefined)
     if (text) showMeaning(text)
     meaning.setAttribute('aria-busy', 'false')
     placeSelection()
