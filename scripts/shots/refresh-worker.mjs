@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { REVIEW_EXT } from '../../src/build.mjs'
 import { answer, hostAnswer, requestBody } from './wire.mjs'
 
 export function refreshWorker(activate, review, large) {
@@ -112,7 +113,7 @@ console.log('HTTP/1.1 200 OK\\nContent-Type: application/json\\n\\n' + (typeof b
     console.log('PASS seeded pinned gh.fresh and gh.lines answers')
   }
   const bind = async (frame, doc) => {
-    const path = join(dir, 'refresh.orcareview')
+    const path = join(dir, 'refresh' + REVIEW_EXT)
     writeFileSync(path, JSON.stringify(doc))
     await call('review.bind', { verdictFrame: frame, title: doc.title, id: doc.id, findingIds: doc.findings.map(({ id }) => id), chosen: path, tags: ['seed'] })
   }
