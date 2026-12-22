@@ -1,3 +1,4 @@
+import { answer, hostAnswer, requestBody } from './wire.mjs'
 // The flow's Orca boundary. Browser GitHub requests stay in gh-stub.js.
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
@@ -146,10 +147,11 @@ export async function flowHost(root, temp, out) {
   const log = (line) => logs.push(String(line))
   activate({
     log, settings: { get: async (key) => key === 'agentRunner' ? 'codex' : undefined },
-    storage: { keys: async () => [...storage.keys()], get: async (key) => storage.get(key), set: async (key, value) => void storage.set(key, value), delete: async (key) => void storage.delete(key) },
+    storage: { keys: async () => [...storage.keys()], get: async (key) => storage.get(key), set: async (key, value) => { requestBody(value); storage.set(key, value) }, delete: async (key) => void storage.delete(key) },
     events: { on: (name, fn) => (name === 'agent.status.changed' && listeners.add(fn), { dispose: () => listeners.delete(fn) }) },
     hooks: { on: () => ({ dispose() {} }) },
     panels: { handle: (name, fn) => requests.set(name, fn), post: (name, input, to) => {
+      if (input !== undefined) answer(name, input)
       if (!to?.panel || to.panel === contribution) for (const queue of posts.values()) queue.push({ name, input })
     } },
     commands: { register: (name, fn) => commands.set(name, fn) },
@@ -216,7 +218,8 @@ export async function flowHost(root, temp, out) {
     try {
       const keep = name === 'review.reload' && holdReload
       if (keep) holdReload = false
-      const result = await fn(input, { panel: { id: contribution } })
+      if (input !== undefined) requestBody(input)
+      const result = hostAnswer(name, await fn(input, { panel: { id: contribution, surface: 'editor' } }))
       if (name === 'review.status' && input.review) reported.add(panel)
       if (keep) await new Promise((resolve) => { permitReload = resolve })
       return result

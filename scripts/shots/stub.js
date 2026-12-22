@@ -1,3 +1,4 @@
+import { hostAnswer, requestBody } from './wire.mjs'
 import { REVIEW_EXT } from '../../src/build.mjs'
 // Harness only (not shipped): a stand-in for Orca's frame API so the real editor bundle runs in a plain
 // browser tab, away from the owner's Orca window. The director is stubbed (see ?director=).
@@ -133,7 +134,7 @@ const handlers = {
   // The linked session reports through review_skills_report (an outside write) a while later.
   'skills.ask': async ({ session }) => (setTimeout(() => window.__replace?.(JSON.stringify({ ...JSON.parse(window.__text), skills: { session, at: '2026-12-18T10:00:00Z', list: SKILLS } })), Number(q.get('askMs') ?? 6000)), { agent: 'claude', terminalId: session }),
   'checks.pr': async () => ({ items: [] }),
-  'delta.snap': async () => ({ snap: undefined }),
+  'delta.snap': async () => ({}),
   'delta.changes': async () => ({ files: [] }),
   'explain.warm': async () => null,
   'review.refreshDiff': async () => {
@@ -152,10 +153,6 @@ const handlers = {
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
 const modelPr = q.get('order') === 'model-pr'
 let orderAttempts = 0
-const requestBody = (input) => JSON.stringify(input, (key, value) => {
-  if (value === undefined) throw Object.assign(new Error(`input.${key}: Invalid input`), { code: 'invalid_params' })
-  return value
-})
 const editorRequestBody = (input) => {
   if (!/^[A-Za-z0-9-]{8,80}$/.test(input.verdictFrame ?? '')) throw new Error('handoff.olderTab')
   const { verdictFrame, ...body } = input
@@ -282,7 +279,7 @@ globalThis.orca = {
   plugin: {
     request: async (name, input) => {
       if (input !== undefined) requestBody(input)
-      return handlers[name] ? handlers[name](input) : null
+      return hostAnswer(name, handlers[name] ? await handlers[name](input) : null)
     },
     on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable)
   },
