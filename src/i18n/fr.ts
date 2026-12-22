@@ -798,7 +798,7 @@ export const fr: Catalog = {
   'prs.all': "Toutes",
   'prs.refresh': "Actualiser",
   'prs.search': "Titre, numéro, auteur, projet",
-  'prs.refreshing': "La liste précédente reste affichée pendant l’actualisation.",
+  'prs.refreshFailed': "La mise à jour a échoué. La liste précédente reste affichée.",
   'prs.loading': "Lecture des pull requests…",
   'prs.open': "Ouverte",
   'prs.required': "Revue requise",

@@ -810,7 +810,7 @@ export const en = {
   'prs.all': "All",
   'prs.refresh': "Refresh",
   'prs.search': "Title, number, author, project",
-  'prs.refreshing': "Showing the previous list while refreshing.",
+  'prs.refreshFailed': "Refresh failed. Showing the previous list.",
   'prs.loading': "Reading pull requests…",
   'prs.open': "Open",
   'prs.required': "Review required",

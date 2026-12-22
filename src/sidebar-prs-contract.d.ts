@@ -16,13 +16,18 @@ declare module 'orca' {
     moreLabels?: number
   }
   export type PrProject = { key: string; name: string; count: number; rows: SidebarPr[]; next: string | null; error: string | null }
-  export type PrSnapshot = { at: number; projects: PrProject[]; warning: string | null; more?: boolean }
+  export type PrSnapshot = { at: number; projects: PrProject[]; warning: string | null; more?: boolean; stale?: true }
+  export type PrView = { tab: PrTab; search: string; offsets: Record<string, number>; groups: Partial<Record<PrTab, number>> }
   export type PrList = Partial<Record<PrTab, PrSnapshot>>
   export type PrRead = { account: string; list: PrList; current: string | null }
   export type PrResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
-  interface PluginPanelEvents { 'prs.active': string | null }
+  interface PluginPanelEvents { 'prs.active': string | null; 'prs.reviewed': { account: string; key: string } }
   interface PluginRequests {
+    'prs.cache': {
+      input: { tab?: PrTab; view?: PrView; clear?: true }
+      output: { view?: PrView; account?: string; page?: PrSnapshot; offset?: number }
+    }
     'prs.account': { input: {}; output: PrResult<string> }
     'prs.read': { input: { tab: PrTab; account?: string; offset?: number }; output: PrResult<PrRead> }
     'prs.more': { input: { account: string; tab: PrTab; key: string; after: string }; output: PrResult<PrProject> }

@@ -382,3 +382,28 @@ test('renders GitHub metadata and omits absent fields in the sidebar', async () 
     await view.unmount()
   }
 })
+
+test('a new sidebar run restores the worker list and search without reading GitHub again', async () => {
+  const { worker, host, switchTo } = await seed()
+  const reads = () => host.callsOf('plugin.request').filter(call => (call as { name: string }).name === 'prs.read')
+  const row = { type: 'ListItem', text: /Seed PR 1/ }
+  let view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.type({ type: 'Input' }, 'Seed PR 1')
+    assert.ok(view.find(row))
+    await view.unmount()
+    view = await mount(sidebar, { host, locale: 'en' })
+    assert.equal(reads().length, 1)
+    assert.equal(view.valueOf({ type: 'Input' }), 'Seed PR 1')
+    assert.ok(view.find(row))
+    await view.setVisible(false)
+    switchTo('another')
+    await view.setVisible(true)
+    assert.equal(view.find(row), null)
+    assert.equal(reads().length, 2)
+    assert.deepEqual(view.persisted.storage, {})
+  } finally {
+    await view.unmount()
+    await worker.deactivate()
+  }
+})

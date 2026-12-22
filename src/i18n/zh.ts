@@ -798,7 +798,7 @@ export const zh: Catalog = {
   'prs.all': "全部",
   'prs.refresh': "刷新",
   'prs.search': "标题、编号、作者、项目",
-  'prs.refreshing': "正在刷新，暂时显示上次的列表。",
+  'prs.refreshFailed': "刷新失败，仍显示上次的列表。",
   'prs.loading': "正在读取拉取请求…",
   'prs.open': "开放",
   'prs.required': "需要评审",

@@ -34,8 +34,19 @@ export const seeded = {
 } satisfies PrResult<PrRead>
 export const listRequests = { 'prs.account': { ok: true as const, value: 'dev' }, 'prs.read': ({ tab }: { tab: PrTab }) => ({ ...seeded, value: { ...seeded.value, list: { [tab]: seeded.value.list[tab] } } }), 'prs.current': seeded.value.current }
 
+// A settled check can show the cold list by seeding a response with no completed tab.
+const loading = (tab: PrTab) => ({
+  requests: {
+    ...listRequests,
+    'prs.cache': ({ tab: key }: { tab?: PrTab }) => key ? {} : { view: { tab, search: '', offsets: {}, groups: {} } },
+    'prs.read': { ok: true as const, value: { account: 'dev', list: {}, current: null } }
+  }
+})
 export default defineCheck({
   grouped: { requests: listRequests },
+  loadingReview: loading('review'),
+  loadingMine: loading('mine'),
+  loadingAll: loading('all'),
   empty: { requests: { ...listRequests, 'prs.read': { ok: true, value: { ...seeded.value, list: { review: { ...review, projects: [] } }, current: null } } } },
   signedOut: { requests: { ...listRequests, 'prs.account': { ok: false, error: '\u2063i18n:gh.err.auth' }, 'prs.read': { ok: false, error: '\u2063i18n:gh.err.auth' }, 'prs.current': null } }
 })

@@ -798,7 +798,7 @@ export const ja: Catalog = {
   'prs.all': "すべて",
   'prs.refresh': "更新",
   'prs.search': "タイトル、番号、作成者、プロジェクト",
-  'prs.refreshing': "前回の一覧を表示しながら更新しています。",
+  'prs.refreshFailed': "更新できなかったため、前回の一覧を表示しています。",
   'prs.loading': "プルリクエストを読み込み中…",
   'prs.open': "オープン",
   'prs.required': "レビューが必要",

@@ -1,4 +1,4 @@
-import { assert, mockHost, mount, test } from 'orca/testing'
+import { assert, mockHost, mount, test, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { listRequests, seeded } from './sidebar-prs.check.ts'
 
@@ -185,5 +185,167 @@ test('updates the selected PR when leaving and returning to its workspace with a
     }
   } finally {
     view.unmount()
+  }
+})
+
+test('switches back to a fresh tab without re-reading its list', async () => {
+  const reads: string[] = []
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': input => { reads.push(input.tab); return listRequests['prs.read'](input) }
+  } }), locale: 'en' })
+  try {
+    await view.select({ type: 'Tabs' }, 'mine')
+    await view.select({ type: 'Tabs' }, 'review')
+    assert.deepEqual(reads, ['review', 'mine'])
+    assert.ok(view.find({ type: 'ListItem', text: /Retry only failed uploads/ }))
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('keeps the tab tree during visibility, workspace and manual refreshes and reconciles the returned rows by key', async () => {
+  const base = seeded.value.list.review
+  let at = Date.now()
+  let rows = base.projects[0]!.rows
+  let account = 'dev'
+  let checking = Promise.resolve()
+  let checkStarted = () => {}
+  let readStarted = () => {}
+  let reading = Promise.resolve()
+  let failure = ''
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.account': async () => {
+      checkStarted()
+      await checking
+      return { ok: true, value: account }
+    },
+    'prs.read': async () => {
+      readStarted()
+      await reading
+      if (failure) return { ok: false, error: failure }
+      return { ok: true, value: { account, current: seeded.value.current, list: {
+        review: { ...base, at, projects: account === 'dev' ? [{ ...base.projects[0]!, rows }, ...base.projects.slice(1)] : [] }
+      } } }
+    }
+  } }), locale: 'en' })
+  const tabs = () => (view.tree() as TreeSnapshot).children?.find(node => typeof node !== 'string' && node.type === 'Tabs')
+  const refresh = () => view.press({ type: 'IconButton', label: 'Refresh' })
+  const workspace = () => view.emit('workspace.changed', {
+    context: { workspaceId: 'workspace', displayName: 'Workspace', branch: 'main', terminals: [] }
+  })
+  let release = () => {}
+  try {
+    const initial = tabs()
+    assert.ok(initial)
+    await view.setVisible(false)
+    for (const trigger of [() => view.setVisible(true), workspace, refresh]) {
+      checking = new Promise<void>(resolve => { release = resolve })
+      const started = new Promise<void>(resolve => { checkStarted = resolve })
+      const pending = trigger()
+      await started
+      assert.deepEqual(tabs(), initial)
+      assert.equal(view.find({ type: 'Skeleton' }), null)
+      assert.equal(view.find({ type: 'Callout' }), null)
+      release()
+      await pending
+      assert.deepEqual(tabs(), initial)
+    }
+
+    at = Date.now() - 301_000
+    await refresh()
+    reading = new Promise<void>(resolve => { release = resolve })
+    const started = new Promise<void>(resolve => { readStarted = resolve })
+    const pending = workspace()
+    await started
+    assert.deepEqual(tabs(), initial)
+    assert.equal(view.find({ type: 'Callout' }), null)
+    failure = 'GitHub is unavailable'
+    release()
+    await pending
+    assert.deepEqual(tabs(), initial)
+    assert.ok(view.find({ type: 'Callout', text: /Showing the previous list/ }))
+
+    failure = ''
+    at = Date.now() + 1
+    const old = view.findAll({ type: 'ListItem' })
+    rows = [{ ...rows[0]!, title: 'Updated upload title' }, { ...rows[1]!, number: 900, title: 'New pull request' }]
+    await refresh()
+    const updated = view.findAll({ type: 'ListItem' })
+    assert.equal(updated[0]?.key, old[0]?.key)
+    assert.ok(view.find({ type: 'ListItem', text: /Updated upload title/ }))
+    assert.ok(view.find({ type: 'ListItem', text: /New pull request/ }))
+    assert.equal(view.find({ type: 'ListItem', text: /Move checkout totals/ }), null)
+    assert.deepEqual(updated.slice(2), old.slice(2))
+
+    const after = tabs()
+    at += 1000
+    await refresh()
+    assert.deepEqual(tabs(), after)
+    assert.ok(view.findAll({ type: 'RelativeTime' }).some(time => time.props.at === at))
+
+    await view.setVisible(false)
+    account = 'another'
+    rows = []
+    await view.setVisible(true)
+    assert.equal(view.find({ type: 'ListItem' }), null)
+    assert.equal(view.find({ type: 'Tab', label: /To review 4/ }), null)
+  } finally {
+    release()
+    await view.unmount()
+  }
+})
+
+test('an obsolete review read cannot replace rows after selecting another tab', async () => {
+  let release!: () => void
+  let start!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const started = new Promise<void>(resolve => { start = resolve })
+  let delayed = false
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': async input => {
+      if (input.tab === 'review' && delayed) {
+        start()
+        await wait
+        return { ...seeded, value: { ...seeded.value, list: { review: { ...seeded.value.list.review, projects: [] } } } }
+      }
+      return listRequests['prs.read'](input)
+    }
+  } }), locale: 'en' })
+  try {
+    delayed = true
+    const click = view.press({ type: 'IconButton', label: 'Refresh' })
+    await started
+    const select = view.select({ type: 'Tabs' }, 'mine')
+    release()
+    await Promise.all([click, select])
+    assert.equal(view.valueOf({ type: 'Tabs' }), 'mine')
+    assert.ok(view.find({ type: 'EmptyState', text: /no open pull requests/i }))
+    assert.ok(view.find({ type: 'Tab', label: /To review 4/ }))
+  } finally {
+    release()
+    await view.unmount()
+  }
+})
+
+test('cold open groups have non-interactive PR rows and one loading label, while All has headings only', async () => {
+  for (const [scenario, rows] of [[scenarios.loadingReview, 4], [scenarios.loadingMine, 4], [scenarios.loadingAll, 0]] as const) {
+    const view = await mount(sidebar, { host: mockHost(scenario), locale: 'en' })
+    try {
+      assert.equal(view.findAll({ type: 'Skeleton', label: 'Reading pull requests…' }).length, 1)
+      const items = view.findAll({ type: 'ListItem' })
+      assert.equal(items.length, rows)
+      for (const item of items) {
+        assert.equal(item.props.onPress, undefined)
+        assert.ok(view.findAll({ type: 'Box' }).some(box =>
+          box.path.startsWith(item.path + '/') && box.props.width === 16 && box.props.height === 16))
+        assert.equal(view.findAll({ type: 'Row' }).filter(row => row.path.startsWith(item.path + '/')).length, 3)
+      }
+      assert.deepEqual([...view.errors, ...view.warnings], [])
+    } finally {
+      await view.unmount()
+    }
   }
 })

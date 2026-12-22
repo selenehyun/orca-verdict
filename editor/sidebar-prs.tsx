@@ -1,85 +1,150 @@
-import { atom, Box, Button, Callout, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, Tab, Tabs, Text, type PanelContext } from 'orca'
+import { atom, Box, Button, Callout, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, Tab, Tabs, Text, type OrcaNode, type PanelContext } from 'orca'
 import { codeOf, setLocale, t, text } from '../src/i18n'
-import type { PrProject, PrRead, PrTab, SidebarPr } from 'orca'
+import type { PrProject, PrRead, PrTab, PrView, SidebarPr } from 'orca'
 
 const tabs: PrTab[] = ['review', 'mine', 'all']
-const tab = atom<PrTab>('review')
+const view = atom<PrView>({ tab: 'review', search: '', offsets: {}, groups: {} })
 const folded = atom<Record<string, boolean>>('prs.folded', {}, { persist: 'storage' })
-const search = atom('')
 const state = atom<PrRead>({ account: '', list: {}, current: null })
 const busy = atom(true)
+const hydrated = atom(false)
 const error = atom('')
 const opening = atom('')
 const openError = atom<{ id: string; message: string } | null>(null)
 const more = atom('')
 const moreError = atom<{ id: string; message: string } | null>(null)
-const offsets = atom<Record<string, number>>({})
 const PAGE = 20
-const checking = atom(true)
-const groupOffset = atom(0)
+const FRESH_MS = 5 * 60_000
 let visibility: PanelContext['visible']
+let panelSignal: AbortSignal
 let visible = false
 let request: AbortController | undefined
+let currentRevision = 0
+let accountRevision = 0
+let recovery: Promise<void>
+
+function saveView(value: PrView) {
+  set(view, value)
+  void plugin.request('prs.cache', { view: value }, { signal: panelSignal }).catch(() => {})
+}
 
 function clear() {
+  accountRevision++
   set(state, { account: '', list: {}, current: null })
-  set(offsets, {})
-  set(groupOffset, 0)
+  saveView({ ...read(view), offsets: {}, groups: {} })
   set(openError, null)
   set(moreError, null)
 }
 
-function fail(message: string) {
-  clear()
-  set(error, message)
+function accountFailure(message: string) {
+  return ['prs.account', 'gh.err.auth', 'gh.err.noGh'].includes(codeOf(message) ?? '')
 }
 
-async function refresh(force = true, offset = 0) {
+function fail(message: string) {
+  request?.abort()
+  clear()
+  void plugin.request('prs.cache', { clear: true }, { signal: panelSignal }).catch(() => {})
+  set(error, message)
+  set(busy, false)
+}
+
+async function refresh(force = false, groupPage?: number) {
   if (!read(visibility)) return
   request?.abort()
   const signal = (request = new AbortController()).signal
-  set(checking, true)
   set(busy, true)
   set(error, '')
   try {
+    await recovery
+    if (signal.aborted) return
+    const { tab: selected, groups } = read(view)
+    const revision = currentRevision
+    let offset = groupPage ?? groups[selected] ?? 0
     const verified = await plugin.request('prs.account', {}, { signal })
     if (signal.aborted) return
-    if (!verified.ok) return fail(verified.error)
+    if (!verified.ok) {
+      if (accountFailure(verified.error)) return fail(verified.error)
+      set(error, verified.error)
+      return
+    }
     const account = verified.value
     if (read(state).account !== account) {
       clear()
       offset = 0
+      set(state, { ...read(state), account })
     }
-    const selected = read(tab)
-    if (!force && read(state).list[selected]) {
+    const page = read(state).list[selected]
+    if (!force && page && !page.stale && Date.now() - page.at < FRESH_MS) {
       const current = await plugin.request('prs.current', {}, { signal }).catch(() => null)
-      if (!signal.aborted) set(state, { ...read(state), current })
+      if (!signal.aborted && currentRevision === revision) set(state, { ...read(state), current })
       return
     }
-    set(checking, false)
     const result = await plugin.request('prs.read', { tab: selected, account, offset }, { signal, timeoutMs: 120000 })
     if (signal.aborted) return
-    if (!result.ok) return fail(result.error)
-    set(offsets, {})
-    set(groupOffset, offset)
-    set(state, { ...result.value, list: { ...read(state).list, ...result.value.list } })
-  } catch (e) {
-    if (!signal.aborted) fail(String(e))
-  } finally {
-    if (!signal.aborted) {
-      set(checking, false)
-      set(busy, false)
+    if (!result.ok) {
+      if (accountFailure(result.error)) return fail(result.error)
+      set(error, result.error)
+      return
     }
+    if (result.value.account !== account) return fail(t('prs.account'))
+    const next = result.value.list[selected]
+    if (!next) return
+    const samePage = offset === (read(view).groups[selected] ?? 0)
+    const previous = read(state)
+    set(state, { account, list: { ...previous.list, [selected]: next },
+      current: currentRevision === revision ? result.value.current : previous.current })
+    if (!samePage) {
+      const saved = read(view)
+      saveView({ ...saved, groups: { ...saved.groups, [selected]: offset },
+        offsets: Object.fromEntries(Object.entries(saved.offsets).filter(([key]) => !key.startsWith(selected + ':'))) })
+    }
+  } catch (e) {
+    if (!signal.aborted) set(error, String(e))
+  } finally {
+    if (!signal.aborted) set(busy, false)
   }
 }
 
 export function setup(ctx: PanelContext) {
   visibility = ctx.visible
+  panelSignal = ctx.signal
   visible = false
-  const focus = () => { if (visible) void refresh(false, read(groupOffset)) }
+  const cached = (tab?: PrTab) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
+  recovery = Promise.all([cached(), ...tabs.map(cached)]).then(([saved, ...pages]) => {
+    if (ctx.signal.aborted) return
+    if (saved?.view) set(view, saved.view)
+    set(hydrated, true)
+    const account = pages.find(entry => entry?.account)?.account
+    if (!account) return
+    const list: PrRead['list'] = {}
+    const groups = { ...read(view).groups }
+    tabs.forEach((key, i) => {
+      const cached = pages[i]
+      if (cached?.account !== account) return
+      list[key] = cached.page
+      if (cached.offset !== undefined) groups[key] = cached.offset
+    })
+    set(view, { ...read(view), groups })
+    set(state, { account, list, current: read(state).current })
+  })
+  const focus = () => { if (visible) void refresh() }
   globalThis.addEventListener?.('focus', focus)
   ctx.subscriptions.push(on('workspace.changed', focus))
-  ctx.subscriptions.push(plugin.on('prs.active', current => set(state, { ...read(state), current })))
+  ctx.subscriptions.push(plugin.on('prs.active', current => {
+    currentRevision++
+    set(state, { ...read(state), current })
+  }))
+  ctx.subscriptions.push(plugin.on('prs.reviewed', ({ account, key }) => {
+    const value = read(state)
+    if (account !== value.account) return
+    const list = { ...value.list }
+    for (const tab of tabs) {
+      const page = list[tab]
+      if (page?.projects.some(p => p.key === key)) list[tab] = { ...page, stale: true }
+    }
+    set(state, { ...value, list })
+    if (list[read(view).tab]?.stale) focus()
+  }))
   return () => {
     visible = false
     request?.abort()
@@ -89,31 +154,37 @@ export function setup(ctx: PanelContext) {
 
 function select(value: string) {
   const next = tabs.find(key => key === value)
-  if (!next || read(tab) === next) return
-  set(tab, next)
-  void refresh(true)
+  if (!next || read(view).tab === next) return
+  saveView({ ...read(view), tab: next })
+  void refresh()
 }
 
 async function open(project: PrProject, pr: SidebarPr) {
   if (read(opening)) return
   const id = `${project.key}#${pr.number}`
   const { account } = read(state)
+  const revision = accountRevision
+  const signal = panelSignal
   set(opening, id)
   set(openError, null)
   try {
-    const result = await plugin.request('prs.open', { account, key: project.key, number: pr.number }, { timeoutMs: 120000 })
-    if (!result.ok && ['prs.account', 'gh.err.auth', 'gh.err.noGh', 'gh.err.network'].includes(codeOf(result.error) ?? '')) fail(result.error)
+    const result = await plugin.request('prs.open', { account, key: project.key, number: pr.number }, { signal, timeoutMs: 120000 })
+    if (signal.aborted || revision !== accountRevision) return
+    if (!result.ok && accountFailure(result.error)) fail(result.error)
     else if (!result.ok) set(openError, { id, message: result.error })
-    else if (read(state).account === account) set(state, { ...read(state), current: result.value })
+    else {
+      currentRevision++
+      set(state, { ...read(state), current: result.value })
+    }
   } catch (e) {
-    set(openError, { id, message: String(e) })
+    if (!signal.aborted && revision === accountRevision) set(openError, { id, message: String(e) })
   } finally {
-    set(opening, '')
+    if (!signal.aborted) set(opening, '')
   }
 }
 
 async function loadMore(project: PrProject, key: PrTab, limit: number) {
-  if (!project.next || read(more) || !visible) return
+  if (!project.next || read(more) || read(busy) || !visible) return
   const signal = request?.signal
   if (!signal || signal.aborted) return
   const { account, list } = read(state)
@@ -125,21 +196,21 @@ async function loadMore(project: PrProject, key: PrTab, limit: number) {
     const result = await plugin.request('prs.more', { account, tab: key, key: project.key, after: project.next }, { signal, timeoutMs: 120000 })
     const current = read(state)
     const latest = current.list[key]
-    if (signal.aborted || account !== current.account || page.at !== latest?.at) return
-    if (!result.ok && ['prs.account', 'gh.err.auth', 'gh.err.noGh', 'gh.err.network'].includes(codeOf(result.error) ?? '')) fail(result.error)
+    if (signal.aborted || account !== current.account || page !== latest) return
+    if (!result.ok && accountFailure(result.error)) fail(result.error)
     else if (!result.ok) set(moreError, { id: project.key, message: result.error })
     else {
       const next = result.value
       const known = new Set(project.rows.map(pr => pr.number))
       const rows = [...project.rows, ...next.rows.filter(pr => !known.has(pr.number))]
       const offset = Math.max(0, Math.ceil(project.rows.length / limit) - 1) * limit
-      if (rows.length > offset + limit) set(offsets, { ...read(offsets), [`${key}:${project.key}`]: offset + limit })
+      if (rows.length > offset + limit) saveView({ ...read(view), offsets: { ...read(view).offsets, [`${key}:${project.key}`]: offset + limit } })
       set(state, { ...current, list: { ...current.list, [key]: {
         ...latest, projects: latest.projects.map(p => p.key === project.key ? { ...p, count: next.count, next: next.next, rows } : p)
       } } })
     }
   } catch (e) {
-    if (!signal.aborted) fail(String(e))
+    if (!signal.aborted) set(moreError, { id: project.key, message: String(e) })
   } finally {
     set(more, '')
   }
@@ -161,6 +232,50 @@ function glyph(name: string, alt: string, size: number) {
   </Box>
 }
 
+function rowLayout(icon: OrcaNode, title: OrcaNode, labels: OrcaNode, author: OrcaNode, status: OrcaNode, marks: OrcaNode) {
+  return <Row gap="xs" align="start">
+    {icon}
+    <Box grow>
+      <Stack gap="xs">
+        {title}
+        {labels && <Row gap="xs" wrap>{labels}</Row>}
+        <Row gap="xs" wrap>{author}</Row>
+        {(status || marks) && <Row gap="xs" justify="between" align="end">
+          <Box direction="row" gap="xs" wrap grow>{status}</Box>
+          {marks && <Box direction="row" gap="xs" shrink={false}>{marks}</Box>}
+        </Row>}
+      </Stack>
+    </Box>
+  </Row>
+}
+
+function labelChip(dot: OrcaNode, label: OrcaNode, key?: number) {
+  return <Box key={key} direction="row" gap="xs" paddingX="xs" maxWidth="100%" radius="full" border>
+    {dot}{label}
+  </Box>
+}
+
+function bar(width: number | `${number}%`, height = 12, radius: 'sm' | 'full' = 'sm') {
+  return <Box width={width} height={height} background="muted" radius={radius} shrink={false} />
+}
+
+function placeholder(key: PrTab) {
+  const heading = (i: number) => <Box key={i} width={i % 2 ? 128 : 96} padding="xs">
+    {i === 0 ? <Skeleton lines={1} label={t('prs.loading')} /> : bar('100%')}
+  </Box>
+  return <Stack gap="xs">
+    {key === 'all' ? Array.from({ length: 12 }, (_, i) => heading(i)) : [0, 1].map(i => <Box key={i} gap="xs">
+      {heading(i)}
+      <List>{[0, 1].map(j => <ListItem key={j}>
+        {rowLayout(bar(16, 16, 'full'), bar(j ? '68%' : '86%', 16),
+          <>{labelChip(bar(8, 8, 'full'), bar(j ? 40 : 28))}{labelChip(bar(8, 8, 'full'), bar(48))}</>,
+          bar(j ? 126 : 148), bar(j ? 86 : 104),
+          <>{bar(12, 12, 'full')}{bar(12)}{bar(8)}</>)}
+      </ListItem>)}</List>
+    </Box>)}
+  </Stack>
+}
+
 function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount: number) {
   const theme = env.theme.colorScheme
   const state = pr.review === 'draft' ? 'draft' : 'open'
@@ -177,46 +292,35 @@ function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount:
   const labels = pr.labels?.slice(0, labelCount)
   const moreLabels = (pr.moreLabels ?? 0) + (pr.labels?.length ?? 0) - (labels?.length ?? 0)
 
-  return <Row gap="xs" align="start">
-    {glyph(`${state}-${theme}`, state === 'draft' && !message ? '' : t(`prs.${state}`), 16)}
-    <Box grow>
-      <Stack gap="xs">
-        <Text weight="semibold">{pr.title}</Text>
-        {(!!labels?.length || !!moreLabels) && <Row gap="xs" wrap>
-          {labels?.map(({ name, color }, i) => <Box key={i} direction="row" gap="xs" paddingX="xs"
-            maxWidth="100%" radius="full" border>
-            {glyph(labelDot(color), '', 8)}
-            <Text size="xs" truncate>{name}</Text>
-          </Box>)}
-          {!!moreLabels && <Text size="xs" muted>{`+${moreLabels.toLocaleString(env.locale)}`}</Text>}
-        </Row>}
-        <Row gap="xs" wrap>
-          <Text size="xs" muted>{`#${pr.number}`}{opened && ' · '}{before?.trimEnd()}</Text>
-          {pr.created !== undefined && <Text size="xs" muted truncate><RelativeTime at={pr.created} muted />{after}</Text>}
-        </Row>
-        {(message || status || pr.updated !== undefined || pr.checks || pr.comments) && <Row gap="xs" justify="between" align="end">
-          <Box direction="row" gap="xs" wrap grow>
-            {message ? <Text size="xs" tone={failed ? 'warning' : 'neutral'} muted={!failed} truncate>{message}</Text> : <>
-              {status && <Text size="xs" muted truncate>{status + (pr.updated === undefined ? '' : ' ·')}</Text>}
-              {pr.updated !== undefined && <Text size="xs" muted truncate>{updateBefore}<RelativeTime at={pr.updated} muted />{updateAfter}</Text>}
-            </>}
-          </Box>
-          {(pr.checks || pr.comments) && <Box direction="row" gap="xs" shrink={false}>
-            {pr.checks && glyph(`${pr.checks}-${theme}`, t(`prs.${pr.checks}`), 12)}
-            {!!pr.comments && glyph(`comments-${theme}`, t('prs.comments'), 12)}
-            {!!pr.comments && <Text size="xs" muted>{pr.comments.toLocaleString(env.locale)}</Text>}
-          </Box>}
-        </Row>}
-      </Stack>
-    </Box>
-  </Row>
+  return rowLayout(
+    glyph(`${state}-${theme}`, state === 'draft' && !message ? '' : t(`prs.${state}`), 16),
+    <Text weight="semibold">{pr.title}</Text>,
+    (!!labels?.length || !!moreLabels) && <>
+      {labels?.map(({ name, color }, i) => labelChip(glyph(labelDot(color), '', 8), <Text size="xs" truncate>{name}</Text>, i))}
+      {!!moreLabels && <Text size="xs" muted>{`+${moreLabels.toLocaleString(env.locale)}`}</Text>}
+    </>,
+    <>
+      <Text size="xs" muted>{`#${pr.number}`}{opened && ' · '}{before?.trimEnd()}</Text>
+      {pr.created !== undefined && <Text size="xs" muted truncate><RelativeTime at={pr.created} muted />{after}</Text>}
+    </>,
+    message ? <Text size="xs" tone={failed ? 'warning' : 'neutral'} muted={!failed} truncate>{message}</Text> :
+      (status || pr.updated !== undefined) && <>
+        {status && <Text size="xs" muted truncate>{status + (pr.updated === undefined ? '' : ' ·')}</Text>}
+        {pr.updated !== undefined && <Text size="xs" muted truncate>{updateBefore}<RelativeTime at={pr.updated} muted />{updateAfter}</Text>}
+      </>,
+    (!!pr.checks || !!pr.comments) && <>
+      {pr.checks && glyph(`${pr.checks}-${theme}`, t(`prs.${pr.checks}`), 12)}
+      {!!pr.comments && glyph(`comments-${theme}`, t('prs.comments'), 12)}
+      {!!pr.comments && <Text size="xs" muted>{pr.comments.toLocaleString(env.locale)}</Text>}
+    </>
+  )
 }
 
 type GroupPage = { project: PrProject; rows: SidebarPr[]; visibleRows: SidebarPr[] | null; offset: number }
 
 function group({ project, rows, visibleRows, offset }: GroupPage, key: PrTab, current: string | null, limit: number, labelCounts: number[]) {
   const id = `${key}:${project.key}`
-  const move = (to: number) => set(offsets, { ...read(offsets), [id]: to })
+  const move = (to: number) => saveView({ ...read(view), offsets: { ...read(view).offsets, [id]: to } })
   const moreRows = offset + limit < rows.length
   const failure = read(openError)
   const failedPr = rows.find(pr => failure?.id === `${project.key}#${pr.number}`)
@@ -244,11 +348,12 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrTab, cu
 
 function content(key: PrTab, value: PrRead, query: string) {
   const page = value.list[key]
-  if (!page && read(busy) && !read(error)) return <Skeleton lines={4} label={t('prs.loading')} />
+  if (!page && read(hydrated) && !read(error)) return placeholder(key)
   if (!page) return null
   const limit = Math.max(1, Math.min(PAGE, Math.floor(80 / page.projects.length)))
   const fold = read(folded)
-  const offsetsByGroup = read(offsets)
+  const { groups: pages, offsets: offsetsByGroup } = read(view)
+  const groupOffset = pages[key] ?? 0
   // Reserve up to four labels for each visible row before allocating extras in display order.
   let remainingLabels = 320
   const groups = page.projects.flatMap((project): GroupPage[] => {
@@ -272,17 +377,17 @@ function content(key: PrTab, value: PrRead, query: string) {
   })
   const failed = page.projects.filter(project => project.error)
   return <Stack gap="xs">
-    {page.warning && <Callout tone="warning">{text(page.warning)}</Callout>}
-    {!!failed.length && <Callout tone="warning" title={t('prs.partial')}>
-      {failed.map(project => <Text key={project.key} size="sm">{project.name} · {text(project.error ?? '')}</Text>)}
-    </Callout>}
-    {(read(groupOffset) > 0 || page.more) && <Row gap="xs">
-      {read(groupOffset) > 0 && <Button size="sm" variant="ghost" onPress={() => refresh(true, read(groupOffset) - 50)}>{t('prs.previous')}</Button>}
-      {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, read(groupOffset) + 50)}>{t('prs.more')}</Button>}
+    {(groupOffset > 0 || page.more) && <Row gap="xs">
+      {groupOffset > 0 && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset - 50)}>{t('prs.previous')}</Button>}
+      {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
     {groups.length ? rendered : <EmptyState title={t(query ? 'prs.noMatch' : key === 'review' ? 'prs.noReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
       {key !== 'all' && !query && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
     </EmptyState>}
+    {page.warning && <Callout tone="warning">{text(page.warning)}</Callout>}
+    {!!failed.length && <Callout tone="warning" title={t('prs.partial')}>
+      {failed.map(project => <Text key={project.key} size="sm">{project.name} · {text(project.error ?? '')}</Text>)}
+    </Callout>}
   </Stack>
 }
 
@@ -292,15 +397,13 @@ export default function Sidebar() {
   if (transitioning) {
     visible = shown
     if (!shown) request?.abort()
-    else queueMicrotask(() => { if (visible) void refresh(false, read(groupOffset)) })
+    else queueMicrotask(() => { if (visible) void refresh() })
   }
   setLocale(env.locale)
   const value = read(state)
-  const saved = read(tab)
-  const selected = tabs.includes(saved) ? saved : 'review'
-  const query = read(search).trim().toLowerCase()
-  const verified = shown && !transitioning && !read(checking)
-  const when = verified ? value.list[selected]?.at : undefined
+  const { tab: selected, search, groups } = read(view)
+  const query = search.trim().toLowerCase()
+  const when = value.list[selected]?.at
   const updating = read(busy)
   const failure = read(error)
   return <Box gap="sm">
@@ -308,19 +411,18 @@ export default function Sidebar() {
       <Heading level={2}>{t('prs.title')}</Heading>
       <Row gap="xs" align="center">
         {when && <RelativeTime at={when} muted />}
-        <IconButton icon="refresh" label={t('prs.refresh')} disabled={updating} onPress={() => refresh(true, read(groupOffset))} />
+        <IconButton icon="refresh" label={t('prs.refresh')} disabled={updating} onPress={() => refresh(true, groups[selected])} />
       </Row>
     </Row>
-    <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={read(search)} onChange={s => { set(search, s); set(offsets, {}) }} />
-    {updating && !!when && <Callout>{t('prs.refreshing')}</Callout>}
-    {failure && <Callout tone="warning">{text(failure)}</Callout>}
+    <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={search} onChange={s => saveView({ ...read(view), search: s, offsets: {} })} />
     <Tabs label={t('prs.title')} value={selected} onChange={select}>
       {tabs.map(key => {
-        const count = verified ? value.list[key]?.projects.reduce((n, project) => n + project.count, 0) : undefined
+        const count = value.list[key]?.projects.reduce((n, project) => n + project.count, 0)
         return <Tab key={key} value={key} label={`${t(`prs.${key}`)}${count === undefined ? '' : ` ${count.toLocaleString(env.locale)}`}`}>
-          {selected === key && shown && (!verified ? <Skeleton lines={4} label={t('prs.loading')} /> : content(key, value, query))}
+          {selected === key && shown && content(key, value, query)}
         </Tab>
       })}
     </Tabs>
+    {failure && <Callout tone="warning" title={when ? t('prs.refreshFailed') : undefined}>{text(failure)}</Callout>}
   </Box>
 }
