@@ -672,6 +672,7 @@ export const en = {
   'agent.searchChoice': "Search agents and models",
   'agent.modelDefault': "Default",
   'agent.effort': "Effort",
+  'agent.loadingList': "Loading agents…",
   'agent.loadingModels': "Loading models…",
   'agent.modelsMissing': "Could not read models for this agent.",
   'agent.listMissing': "Could not read the installed agents list.",

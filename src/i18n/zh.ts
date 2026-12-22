@@ -660,6 +660,7 @@ export const zh: Catalog = {
   'agent.searchChoice': "搜索智能体和模型",
   'agent.modelDefault': "默认",
   'agent.effort': "推理强度",
+  'agent.loadingList': "正在加载智能体…",
   'agent.loadingModels': "正在加载模型…",
   'agent.modelsMissing': "无法读取此智能体的模型。",
   'agent.listMissing': "无法读取已安装的智能体列表。",

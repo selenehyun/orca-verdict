@@ -248,7 +248,61 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+if (process.argv[5] === 'agent-picker-pr') {
+  const assert = (await import('node:assert/strict')).default
+  const mode = process.env.PICKER_PR ?? 'ok'
+  const wait = async (expr) => {
+    for (let i = 0; i < 120; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr + '\n' + logs.join('\n'))
+  }
+  const capture = async (stage) => {
+    const { data } = await cdp('Page.captureScreenshot', { clip: { x: 0, y: 0, width: Number(process.env.W ?? 1400), height: 490, scale: 1 } })
+    writeFileSync(join(OUT, `agent-picker-pr-${stage}.png`), Buffer.from(data, 'base64'))
+  }
+  await wait("!!document.querySelector('.agent-picker-toggle') && document.querySelector('header').innerText.includes('GitHub')")
+  await ev(`document.querySelector('.agent-picker-toggle').click()
+    window.__pickerElement = document.querySelector('.agent-picker')
+    window.__pickerOrigin = window.__pickerElement.getBoundingClientRect()`)
+  assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading .spin')"), true)
+  assert.equal(await ev("!!window.__pickerElement.querySelector('[role=alert]')"), false)
+  assert.ok(await ev("window.__pickerElement.scrollWidth === window.__pickerElement.clientWidth"))
+  assert.match(await ev("window.__pickerElement.querySelector('[role=status]').textContent"), /불러오는 중/)
+  assert.ok(await ev(`(() => {
+    const button = document.querySelector('.agent-picker-toggle').getBoundingClientRect()
+    const svg = document.querySelector('.agent-picker-toggle svg')?.getBoundingClientRect()
+    return svg && Math.abs(button.x + button.width / 2 - svg.x - svg.width / 2) <= 1
+      && Math.abs(button.y + button.height / 2 - svg.y - svg.height / 2) <= 1
+  })()`))
+  if (mode === 'slow') {
+    await sleep(1950)
+    assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading') && !window.__pickerElement.querySelector('[role=alert]')"), true)
+    if (process.env.SELECTION_REDUCED) assert.equal(await ev("getComputedStyle(window.__pickerElement.querySelector('.spin')).display"), 'none')
+  }
+  if (mode === 'ok') await capture('loading')
+  if (mode === 'fail') {
+    await wait("window.__pickerElement.querySelector('[role=alert]')?.innerText.includes('unavailable')")
+    await capture('failure')
+    await ev("window.__pickerElement.querySelector('[data-pick=retry]').click()")
+    await wait("!!window.__pickerElement.querySelector('.agent-picker-loading')")
+  }
+  await wait("window.__pickerElement.querySelectorAll('.agent-picker-rail button').length === 5")
+  await wait("window.__pickerElement.querySelector('[role=status]').textContent.includes('모델') && !!window.__pickerElement.querySelector('.agent-picker-loading .spin')")
+  await wait("!!window.__pickerElement.querySelector('[data-pick=\"model:claude:opus\"]')")
+  await wait("!document.querySelector('header').innerText.includes('불러오는 중')")
+  assert.equal(await ev("window.__pickerElement === document.querySelector('.agent-picker:popover-open')"), true)
+  assert.ok(await ev(`(() => {
+    const { x, y, width, height } = window.__pickerElement.getBoundingClientRect()
+    const start = window.__pickerOrigin
+    return x === start.x && y === start.y && width === start.width && Math.abs(height - start.height) <= 12
+  })()`))
+  if (mode === 'ok') await capture(process.env.GH === 'checkout' ? 'ready' : 'uncloned')
+  console.log(`PASS agent-picker-pr (${process.env.GH}, ${mode})`)
+  process.exit(0)
+}
 await sleep(4000)
 if (process.argv[5] === 'agent-picker') {
   const assert = (await import('node:assert/strict')).default
@@ -291,6 +345,7 @@ if (process.argv[5] === 'agent-picker') {
   }`)
   await ev("document.querySelector('.agent-picker-toggle')?.focus()")
   await pressKey('Enter', 13)
+  await ev("document.querySelector('.agent-picker [data-pick=retry]')?.click()")
   await sleep(700)
   assert.equal(await ev("document.activeElement.matches('.agent-picker input')"), true, logs.join("\n"))
   assert.equal(await ev(`!!document.querySelector('[data-pick="model:claude:opus"]')`), true)
