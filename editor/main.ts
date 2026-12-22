@@ -22,7 +22,7 @@ import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, sp
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import type { ReviewOrder } from '../src/panel-model'
-import { applyTheme, button, fileFolded, filesShown, fitHeight, h, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
+import { applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, cachedFileText, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -54,7 +54,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; tab?: 'findings' | 'files'; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const markModes = ['dot', 'highlight', 'off'] as const
 const MARKS_KEY = 'selectionExplanationMarks'
@@ -95,10 +95,13 @@ async function loadPrefs(r: Review, still: () => boolean) {
   const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = key
-  const { split: _v2, scroll: stored, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
+  const { split: _v2, scroll: stored, orderMap, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
   const scroll = asScroll(stored)
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
-  prefs = { overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}) }
+  prefs = {
+    overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}),
+    ...(typeof orderMap?.open === 'boolean' && Number.isFinite(orderMap.scroll) && orderMap.scroll >= 0 ? { orderMap } : {})
+  }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = focus !== false
   diffMode = split
@@ -367,10 +370,10 @@ export function stepFile(delta: number) {
   showFile(files[(files.indexOf(cur) + delta + files.length) % files.length])
 }
 /** A file's first finding, or the file itself (opened) when it has none. */
-export function showFile(path: string) {
+export function showFile(path: string, header = false) {
   if (!review) return
   cancelAnswerJump()
-  const first = orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
+  const first = header ? undefined : orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
   folded.delete(path)
   openFileSection(path)
   if (first) return focusFinding(first.id)
@@ -381,7 +384,8 @@ export function showFile(path: string) {
   currentId = justDecided = undefined
   currentLine = { file: path, line: 1 }
   render()
-  sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
+  if (header) scrollMapFile(path)
+  else sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
 /** Decides and says so (`said`), then moves on to the next undecided row of the list as it was drawn. False: not taken, nothing changed. */
 function decide(action: Action, said: string): boolean {
@@ -850,7 +854,6 @@ export const readingOrder = mountReviewOrder({
     prefs.listCollapsed = false
     listForced = true
     savePrefs()
-    render()
   },
   draw: render,
   seen: () => hub.active() ? hub.viewedPaths() : prefs.opened,
@@ -861,6 +864,11 @@ export const readingOrder = mountReviewOrder({
     writePrefs()
   },
   current: () => (walk ? walkStop?.path : currentLine?.file) ?? current()?.file,
+  map: () => prefs.orderMap,
+  storeMap: (open, scroll) => {
+    prefs.orderMap = { open, scroll }
+    savePrefs()
+  },
   expanded: () => prefs.orderExpanded ?? {},
   expand: (key, open) => {
     prefs.orderExpanded = { ...prefs.orderExpanded, [key]: open }
@@ -901,7 +909,37 @@ export function endRestore() {
   settleUntil = 0 // the opening's settling is over too: it must not scroll to the current finding after all
   diffEl.style.opacity = ''
 }
-for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => restore && endRestore(), { capture: true, passive: true })
+let mapArrival: (() => void) | undefined
+diffEl.addEventListener('scrollend', () => mapArrival?.())
+for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
+  mapArrival = undefined
+  if (restore) endRestore()
+}, { capture: true, passive: true })
+
+function scrollMapFile(path: string) {
+  const section = sections.get(path)?.section
+  if (!section) return
+  endRestore()
+  const anchor = () => {
+    if (currentLine?.file !== path || sections.get(path)?.section !== section || !section.isConnected || diffEl.hidden) return
+    const top = Math.max(0, diffEl.scrollTop + section.getBoundingClientRect().top - diffEl.getBoundingClientRect().top - DIFF_PAD)
+    // Make room to align short files near the end of the diff as well.
+    const pad = Number.parseFloat(diffEl.style.paddingBottom) || 48
+    const needed = Math.max(48, top + diffEl.clientHeight - diffEl.scrollHeight + pad)
+    if (Math.abs(needed - pad) > 0.5) diffEl.style.paddingBottom = `${needed}px`
+    return { scroller: diffEl, top }
+  }
+  const target = anchor()
+  if (!target) return
+  const finish = () => {
+    if (mapArrival !== finish) return
+    mapArrival = undefined
+    if (anchor()) restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(), anchor })
+  }
+  mapArrival = finish
+  diffEl.scrollTo({ top: target.top, behavior: scrollBehavior() })
+  window.setTimeout(finish, 900) // No scrollend fires when the header is already in place.
+}
 const RESTORE_MAX_MS = 60 * 60_000
 /** Every file's lines are in (refreshDiff) and every open editor has computed its diff (heights are final). */
 const diffsIn = () => !!review && (!review.repo || review.files.every((f) => f.hunks)) && [...sections.values()].every((s) => !s.editor || s.host.hidden || s.diffed)
@@ -1713,6 +1751,8 @@ function show(result: ParseResult, same = false) {
   const named = !!before && !before.id && !!review.id && sameReview(before, review)
   const another = !!before && !named && (before.id !== review.id || !sameReview(before, review))
   if (another) {
+    mapArrival = undefined
+    diffEl.style.paddingBottom = ''
     if (prefsTimer) writePrefs()
     prefsKey = ''
     drawn = loaded = false

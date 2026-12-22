@@ -582,7 +582,7 @@ export function fitHeight(s: Section) {
   else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (performance.now() < settleUntil) scrollToCurrent('auto') })
 }
 
-const DIFF_PAD = 16 // .diff's top padding; the sticky file head sits that far above the visible top
+export const DIFF_PAD = 16 // .diff's top padding; the sticky file head sits that far above the visible top
 /** The editor shows the part of its track that is under the sticky line, like the page had scrolled it. */
 export function syncScroll(s: Section) {
   if (!s.editor || s.track.hidden) return
@@ -945,6 +945,7 @@ const probe = h('span', { style: 'display:none' })
 export function wireDiff() {
   diffEl.addEventListener('scroll', () => {
     for (const s of sections.values()) syncScroll(s)
+    readingOrder.followScroll()
   }, { passive: true })
   document.body.append(probe)
 }
@@ -998,7 +999,7 @@ const short = (path: string) => path.split('/').at(-1)!
 const svg = <K extends keyof SVGElementTagNameMap>(tag: K) => document.createElementNS('http://www.w3.org/2000/svg', tag)
 
 export function mountReviewOrder(host: {
-  show(path: string): void
+  show(path: string, header?: boolean): void
   showFiles(): void
   draw(): void
   seen(): readonly string[]
@@ -1008,6 +1009,8 @@ export function mountReviewOrder(host: {
   current(): string | undefined
   expanded(): Record<string, boolean>
   expand(key: string, open: boolean): void
+  map(): { open: boolean; scroll: number } | undefined
+  storeMap(open: boolean, scroll: number): void
 }) {
   const bar = h('section', { class: 'review-order', hidden: true, 'aria-label': t('order.title') })
   const stepsEl = h('div', { class: 'review-order-grid review-order-steps' })
@@ -1017,7 +1020,8 @@ export function mountReviewOrder(host: {
   arrows.classList.add('review-order-arrows')
   arrows.setAttribute('aria-hidden', 'true')
   const relationText = h('div', { class: 'review-order-relations', role: 'status', hidden: true })
-  const map = h('div', { class: 'review-order-map', id: 'review-order-map' }, h('div', { class: 'review-order-clip' }, graph, relationText))
+  const clip = h('div', { class: 'review-order-clip' }, graph, relationText)
+  const map = h('div', { class: 'review-order-map', id: 'review-order-map' }, clip)
   const bubble = h('div', { class: 'review-order-guide', hidden: true, role: 'group' })
   bar.append(h('div', { class: 'review-order-header' }, stepsEl, toggle), map, bubble)
   let open = false
@@ -1055,6 +1059,12 @@ export function mountReviewOrder(host: {
   let guidePoint: HTMLElement | undefined
   let mapBoxes = new Map<string, HTMLElement>()
   let pendingScroll: string | undefined
+  let lastCurrent: string | undefined
+  let visibleFile: string | undefined
+  const storeMap = (next: boolean) => host.storeMap(next, open ? clip.scrollTop : host.map()?.scroll ?? 0)
+  clip.addEventListener('scroll', () => {
+    if (open && clip.scrollTop !== host.map()?.scroll) storeMap(true)
+  }, { passive: true })
 
   function endGuide() {
     done = true
@@ -1067,7 +1077,9 @@ export function mountReviewOrder(host: {
       endGuide()
       guide = 'start'
     } else if (guide === 'start') guide = undefined
+    storeMap(next)
     open = next
+    map.classList.add('animate')
     host.draw()
     toggle.focus({ preventScroll: true })
   }
@@ -1090,147 +1102,76 @@ export function mountReviewOrder(host: {
   const seen = () => new Set(host.seen())
   const count = (paths: string[], looked: Set<string>) => paths.filter((path) => looked.has(path)).length
   const grouped = (step: OrderStep) => bundlesOf(step, order)
-  const first = (step: OrderStep, looked: Set<string>) => step.paths.find((path) => !looked.has(path)) ?? step.paths[0]
+  const first = (paths: string[], looked: Set<string>) => paths.find((path) => !looked.has(path)) ?? paths[0]
   const stepKey = (step: OrderStep) => `step:${step.id}`
   const bundleKey = (step: OrderStep, name: string) => `${stepKey(step)}:${name}`
 
-  let edges: { from: HTMLElement; to: HTMLElement; path?: SVGPathElement }[] = []
-  let arrowheads = new Map<HTMLElement, SVGPathElement>()
-  let narrow = false
-
-  function highlight() {
-    if (!open) return
-    const active = graph.querySelector('.review-order-box:focus-visible')
-      ?? graph.querySelector('.review-order-box:hover') ?? mapBoxes.get(currentPath() ?? '')
-    const related = new Set<Element>()
-    const incoming = new Set<HTMLElement>()
-    const activeEdges = edges.filter(({ from, to, path }) => (narrow || path) && (from === active || to === active))
-    for (const { from, to, path } of activeEdges) {
+  let pointerPreview = false
+  function drawArrows() {
+    if (!open || !graph.isConnected) return
+    const hover = graph.querySelector('.review-order-box:hover')
+    const override = pointerPreview ? hover : graph.querySelector('.review-order-box:focus-visible') ?? hover
+    const reading = visibleFile ?? currentPath()
+    const active = override ?? mapBoxes.get(reading ?? '')
+    const connections = new Map<HTMLElement, Set<HTMLElement>>()
+    const related = new Set<HTMLElement>()
+    for (const [source, target] of basis.relations) {
+      const from = mapBoxes.get(source)
+      const to = mapBoxes.get(target)
+      if (!from || !to || from === to || (override ? active !== from && active !== to : reading !== source && reading !== target)) continue
+      const targets = connections.get(from) ?? new Set<HTMLElement>()
+      targets.add(to)
+      connections.set(from, targets)
       related.add(from === active ? to : from)
-      incoming.add(to)
-      if (path) arrows.append(path)
-    }
-    for (const { path, from, to } of edges) path?.classList.toggle('active', from === active || to === active)
-    for (const [to, head] of arrowheads) {
-      head.classList.toggle('active', incoming.has(to))
-      arrows.append(head)
     }
     for (const box of new Set(mapBoxes.values())) box.classList.toggle('related', related.has(box))
-    relationText.hidden = !narrow || !activeEdges.length
-    if (!relationText.hidden) {
-      const label = (box: HTMLElement) => box.querySelector('span')?.textContent
-      const content = activeEdges.map(({ from, to }) => `${label(from)} → ${label(to)}`).join(' · ')
-      if (relationText.textContent !== content) relationText.textContent = content
+    const narrow = graph.clientWidth < 140 * order.steps.length + 64
+    graph.classList.toggle('narrow', narrow)
+    arrows.replaceChildren()
+    const edges = [...connections].flatMap(([from, targets]) => [...targets].map((to) => ({ from, to })))
+    const label = (box: HTMLElement) => box.querySelector('span')?.textContent ?? ''
+    const message = narrow ? edges.map(({ from, to }) => `${label(from)} → ${label(to)}`).join(' · ') : ''
+    relationText.hidden = !message
+    if (relationText.textContent !== message) relationText.textContent = message
+    if (narrow) return
+    const bounds = graph.getBoundingClientRect()
+    const heads = new Set<string>()
+    for (const { from, to } of edges) {
+      const a = from.getBoundingClientRect()
+      const b = to.getBoundingClientRect()
+      const sameColumn = Math.abs(a.left - b.left) < 1
+      const right = a.left <= b.left
+      const side = right ? 1 : -1
+      const intoLeft = right && !sameColumn
+      const start = (right ? a.right : a.left) - bounds.left + 4 * side
+      const end = (intoLeft ? b.left - 4 : b.right + 4) - bounds.left
+      const y1 = a.top - bounds.top + a.height / 2
+      const y2 = b.top - bounds.top + b.height / 2
+      const bend = sameColumn ? start + 12 : (start + end) / 2
+      const top = from === active ? 6 : 13
+      const path = svg('path')
+      // Every connector shares the active box. Its outgoing and incoming branches use separate rails.
+      path.setAttribute('d', Math.abs(start - end) > 72
+        ? `M${start} ${y1} H${start + 13 * side} V${top} H${end - 13 * side} V${y2} H${end}`
+        : `M${start} ${y1} H${bend} V${y2} H${end}`)
+      arrows.append(path)
+      const tip = `${end} ${y2}`
+      if (heads.has(tip)) continue
+      heads.add(tip)
+      const tail = end + (intoLeft ? -6 : 6)
+      const head = svg('path')
+      head.classList.add('head')
+      head.setAttribute('d', `M${tail} ${y2 - 4} L${tip} L${tail} ${y2 + 4}`)
+      arrows.append(head)
     }
   }
 
   for (const event of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
-    graph.addEventListener(event, () => requestAnimationFrame(highlight))
-  }
-
-  function drawArrows() {
-    if (!open || !graph.isConnected) return
-    arrows.replaceChildren()
-    arrowheads.clear()
-    const columns = Array.from(graph.querySelectorAll('.review-order-column'))
-    const boxColumns = new Map(columns.flatMap((column, i) =>
-      Array.from(column.querySelectorAll<HTMLElement>('.review-order-box'), (box) => [box, i] as const)))
-    const connections = new Map<HTMLElement, Set<HTMLElement>>()
-    for (const [source, target] of order.relations) {
-      const from = mapBoxes.get(source)
-      const to = mapBoxes.get(target)
-      if (!from || !to || from === to) continue
-      const targets = connections.get(from) ?? new Set<HTMLElement>()
-      targets.add(to)
-      connections.set(from, targets)
-    }
-    edges = [...connections].flatMap(([from, targets]) => [...targets].map((to) => ({ from, to })))
-    const topLanes: number[] = []
-    // A forward shortcut is redundant if it has a two-hop path through an intermediate column.
-    const routes = edges.filter(({ from, to }) => {
-      const a = boxColumns.get(from)!
-      const b = boxColumns.get(to)!
-      return ![...connections.get(from)!].some((via) => {
-        const middle = boxColumns.get(via)!
-        return a < middle && middle < b && connections.get(via)?.has(to)
-      })
-    }).map((edge) => ({
-      edge, start: boxColumns.get(edge.from)! + 1, end: boxColumns.get(edge.to)!, lane: -1
-    }))
-    // Top lanes can be reused after the last gutter the line crosses.
-    for (const route of routes.sort((a, b) => Math.min(a.start, a.end) - Math.min(b.start, b.end))) {
-      if (route.start === route.end) continue
-      const first = Math.min(route.start, route.end)
-      const free = topLanes.findIndex((last) => last < first)
-      route.lane = free < 0 ? topLanes.length : free
-      topLanes[route.lane] = Math.max(route.start, route.end)
-    }
-    narrow = !routes.length || graph.clientWidth < 140 * columns.length + 64 || topLanes.length > 16
-    graph.classList.toggle('narrow', narrow)
-    graph.style.setProperty('--order-top', narrow ? '8px' : `${8 + topLanes.length * 5}px`)
-    if (narrow) return highlight()
-    const bounds = graph.getBoundingClientRect()
-    const boxes = new Map([...boxColumns.keys()].map((box) => [box, box.getBoundingClientRect()]))
-    const gutters = Array.from({ length: columns.length + 1 }, (_, i) => ({
-      left: (columns[i - 1]?.getBoundingClientRect().right ?? bounds.left) - bounds.left,
-      right: (columns[i]?.getBoundingClientRect().left ?? bounds.right) - bounds.left,
-      lanes: [] as [number, number][][], ports: [] as number[]
-    }))
-    const lane = (i: number, a: number, b: number) => {
-      const gutter = gutters[i]!
-      const low = Math.min(a, b)
-      const high = Math.max(a, b)
-      const free = gutter.lanes.findIndex((runs) => runs.every(([start, end]) => high + 4 < start || low - 4 > end))
-      const slot = free < 0 ? gutter.lanes.length : free
-      const x = gutter.left + 9 + slot * 4
-      if (x > gutter.right - 17) narrow = true
-      const runs = gutter.lanes[slot] ??= []
-      runs.push([low, high])
-      return x
-    }
-    const port = (i: number, rect: DOMRect, incoming: boolean) => {
-      const used = gutters[i]!.ports
-      const mid = rect.top - bounds.top + rect.height / 2
-      for (let offset = 0; offset <= rect.height / 2 - 4; offset += 3) {
-        for (const y of [mid + (incoming ? 1 : -1) * offset, mid + (incoming ? -1 : 1) * offset]) {
-          if (used.some((other) => Math.abs(y - other) < 3)) continue
-          used.push(y)
-          return y
-        }
-      }
-      narrow = true
-      return mid
-    }
-    for (const route of routes) {
-      const { edge, start, end } = route
-      const a = boxes.get(edge.from)!
-      const b = boxes.get(edge.to)!
-      const x1 = a.right - bounds.left + 3
-      const x2 = b.left - bounds.left - 4
-      const y1 = port(start, a, false)
-      const y2 = port(end, b, true)
-      const tip = b.top - bounds.top + b.height / 2
-      const top = 5 + route.lane * 5
-      const out = lane(start, y1, start === end ? y2 : top)
-      const into = start === end ? out : lane(end, top, y2)
-      // The final diagonal fans into one arrowhead per target.
-      const path = svg('path')
-      path.setAttribute('d', `M${x1} ${y1} H${out} ${start === end ? '' : `V${top} H${into} `}V${y2} H${x2 - 9} L${x2} ${tip}`)
-      edge.path = path
-      if (!arrowheads.has(edge.to)) {
-        const head = svg('path')
-        head.classList.add('head')
-        head.setAttribute('d', `M${x2 - 6} ${tip - 4} L${x2} ${tip} L${x2 - 6} ${tip + 4}`)
-        arrowheads.set(edge.to, head)
-      }
-    }
-    if (narrow) {
-      graph.classList.add('narrow')
-      graph.style.setProperty('--order-top', '8px')
-      for (const edge of edges) delete edge.path
-      arrowheads.clear()
-    } else arrows.replaceChildren(...edges.flatMap(({ path }) => path ? [path] : []))
-    highlight()
+    graph.addEventListener(event, (e) => {
+      if (event === 'pointerover') pointerPreview = true
+      if (event === 'focusin' && (e.target as Element).matches(':focus-visible')) pointerPreview = false
+      requestAnimationFrame(drawArrows)
+    })
   }
 
   let graphWidth = 0
@@ -1245,6 +1186,9 @@ export function mountReviewOrder(host: {
   function draw() {
     const focused = document.activeElement instanceof HTMLElement && bar.contains(document.activeElement) ? document.activeElement.dataset.orderFocus : undefined
     const current = currentPath()
+    if (lastCurrent !== current) visibleFile = undefined
+    lastCurrent = current
+    const reading = visibleFile ?? current
     const looked = seen()
     bar.hidden = order.steps.length < 2
     bar.setAttribute('aria-label', t('order.title'))
@@ -1264,7 +1208,7 @@ export function mountReviewOrder(host: {
         h('span', { class: 'review-order-count' }, progress),
         selected && current && step.paths.includes(current) ? h('span', { class: 'review-order-file', title: current }, short(current)) : null
       ], { class: 'review-order-step', 'aria-current': selected ? 'step' : 'false', 'aria-label': `${order.steps.indexOf(step) + 1}. ${step.name} ${progress}${selected && current ? `, ${short(current)}` : ''}`, title: step.reason, 'data-order-focus': stepKey(step) }, () => {
-        const path = first(step, looked)
+        const path = first(step.paths, looked)
         if (path) host.show(path)
       })
     }))
@@ -1277,31 +1221,44 @@ export function mountReviewOrder(host: {
         const name = short(path)
         names.set(name, (names.get(name) ?? 0) + 1)
       }
+      const mapScroll = host.map()?.scroll ?? 0
       graph.replaceChildren(arrows, ...order.steps.map((step) => {
         const bundles = grouped(step)
+        const hidden = bundles.slice(MAP_BOXES)
         const entries = bundles.length ? bundles.slice(0, MAP_BOXES) : step.paths.map((path) => ({ name: names.get(short(path)) === 1 ? short(path) : path.split('/').slice(-2).join('/'), paths: [path] }))
-        return h('div', { class: 'review-order-column' }, ...entries.map(({ name, paths }) => {
-          const currentBox = !!current && paths.includes(current)
+        if (hidden.length) entries.push({ name: t('order.more', { n: hidden.length }), paths: hidden.flatMap(({ paths }) => paths) })
+        return h('div', { class: 'review-order-column' }, ...entries.map(({ name, paths }, index) => {
+          const currentBox = !!reading && paths.includes(reading)
           const checked = count(paths, looked)
           const state = currentBox ? t('order.current') : checked === paths.length ? t('order.viewed') : ''
           const detail = bundles.length ? `${checked}/${paths.length}${state ? ` · ${state}` : ''}` : state
           const box = button([h('span', {}, name), detail ? h('small', {}, detail) : null], {
             class: `review-order-box${checked === paths.length ? ' done' : ''}`, 'aria-current': String(currentBox),
             'aria-label': bundles.length ? `${name}, ${detail}` : `${paths[0]}${state ? `, ${state}` : ''}`,
-            title: bundles.length ? name : paths[0], 'data-order-focus': bundles.length ? bundleKey(step, name) : `file:${paths[0]}`
+            title: bundles.length ? name : paths[0], 'data-order-focus': bundles.length ? bundleKey(step, index === MAP_BOXES ? '' : name) : `file:${paths[0]}`
           }, () => {
-            if (!bundles.length) return host.show(paths[0]!)
-            host.expand(stepKey(step), true)
-            const id = bundleKey(step, name)
-            host.expand(id, true)
-            pendingScroll = id
-            host.showFiles()
+            const path = first(paths, looked)
+            if (!path) return
+            const bundle = bundles.find(({ paths }) => paths.includes(path))
+            if (bundle) {
+              host.expand(stepKey(step), true)
+              pendingScroll = bundleKey(step, bundle.name)
+              host.expand(pendingScroll, true)
+              host.showFiles()
+            }
+            host.show(path, true)
+          })
+          box.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' || event.defaultPrevented || event.altKey) return
+            event.preventDefault()
+            if (!event.repeat) box.click()
           })
           for (const path of paths) mapBoxes.set(path, box)
           return box
-        }), bundles.length > MAP_BOXES ? h('small', {}, t('order.more', { n: bundles.length - MAP_BOXES })) : null)
+        }))
       }))
       drawArrows()
+      if (clip.scrollTop !== mapScroll) clip.scrollTop = mapScroll
     }
     const leading = order.steps[0]!
     const path = leading.paths[0]!
@@ -1321,6 +1278,7 @@ export function mountReviewOrder(host: {
               return
             }
             endGuide()
+            storeMap(false)
             open = false
             host.show(path)
             toggle.focus()
@@ -1340,6 +1298,15 @@ export function mountReviewOrder(host: {
   return {
     bar,
     redraw: draw,
+    followScroll() {
+      if (!open || diffEl.hidden) return
+      const top = diffEl.getBoundingClientRect().top + DIFF_PAD + 1
+      const file = Array.from(diffEl.querySelectorAll('.file')).find((section) => section.getBoundingClientRect().bottom >= top)
+      const path = file?.getAttribute('aria-label') ?? undefined
+      if (path === visibleFile || !path) return
+      visibleFile = path
+      draw()
+    },
     point: () => guidePoint,
     orderedFiles(r: Review) {
       const ordered = files === r.files ? order : ruleOrder(r.files, locale())
@@ -1353,7 +1320,9 @@ export function mountReviewOrder(host: {
         orderStarted = performance.now()
         turn++
         files = undefined
-        open = false
+        open = host.map()?.open === true
+        map.classList.remove('animate')
+        visibleFile = undefined
         guide = undefined
       }
       if (files !== r.files || language !== locale()) {
@@ -1374,7 +1343,7 @@ export function mountReviewOrder(host: {
         }
       }
       eligible = cursorReady
-      if (eligible && done === false && basis.steps.length > 1 && !guide) guide = 'offer'
+      if (eligible && done === false && basis.steps.length > 1 && !guide && !host.map()) guide = 'offer'
       draw()
       if (requested === key || cursorMode === 'loading') return
       if (cursorMode === 'off') return logOrder('cursor_off', r.files.length)
@@ -1451,7 +1420,14 @@ export function mountReviewOrder(host: {
         const target = group.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(pendingScroll)}"]`)
         if (target) {
           pendingScroll = undefined
-          requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }))
+          requestAnimationFrame(() => {
+            const list = target.closest<HTMLElement>('.plist')
+            const header = target.firstElementChild
+            if (!list || !header) return
+            const rect = header.getBoundingClientRect()
+            const y = rect.top - list.getBoundingClientRect().top
+            list.scrollTop += y < 0 ? y : Math.max(0, y + rect.height - list.clientHeight)
+          })
         }
       }
       return group

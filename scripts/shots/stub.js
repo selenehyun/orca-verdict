@@ -23,7 +23,7 @@ if (q.has('order')) {
   const orderMode = q.get('order')
   const short = ['src/types/quote.ts', ...Array.from({ length: 5 }, (_, i) => `src/types/model${i}.ts`), ...names.slice(1)]
   const paths = orderMode === 'one' ? names.slice(0, 1) : orderMode === 'short' ? short : orderMode === 'findings' ? [...names, 'src/retry.ts'] : ['many', 'refined', 'retry'].includes(orderMode) ? [...names, ...many] : names
-  const dense = ['dense', 'model-pr'].includes(orderMode) && [
+  const dense = ['dense', 'model-pr', 'bundles', 'map-restore'].includes(orderMode) && [
     'types/rate.ts', 'types/bill.ts', 'types/credit.ts', 'types/ledger.ts', 'types/receipt.ts',
     'quote.ts', 'charge.ts', 'refund.ts', 'posting.ts', 'audit.ts', 'rounding.ts',
     'views/Quote.tsx', 'views/Bill.tsx', 'views/Refund.tsx', 'views/Ledger.tsx', 'views/Receipt.tsx', 'views/Credit.tsx',
@@ -39,18 +39,24 @@ if (q.has('order')) {
     'views/Credit.tsx': ['types/credit'], 'quote.test.ts': ['quote', 'types/rate'], 'charge.test.ts': ['charge'],
     'refund.test.ts': ['refund'], 'posting.test.ts': ['posting', 'types/ledger'], 'audit.test.ts': ['audit'],
     'rounding.test.ts': ['rounding'], 'generated/rate.ts': ['types/rate'], 'generated/bill.ts': ['charge'],
-    'generated/credit.ts': ['types/credit'], 'generated/ledger.ts': ['posting'], 'generated/receipt.ts': ['types/receipt']
+    'generated/credit.ts': ['types/credit'], 'generated/ledger.ts': ['posting']
+  }
+  if (['bundles', 'map-restore'].includes(orderMode) && dense) {
+    for (const folder of ['shipping', 'inventory', 'catalog']) {
+      dense.push(`${folder}/types/item.ts`, `${folder}/model.ts`, `${folder}/views/Item.tsx`, `${folder}/item.test.ts`, `${folder}/generated/item.ts`)
+    }
+    dependencies['quote.ts'].push('catalog/types/item')
   }
   const imports = [null, './types/quote', '../quote', './quote']
   text = JSON.stringify({
-    ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '',
-    repo: (['refined', 'retry'].includes(orderMode) || (orderMode === 'model-pr' && q.get('gh') === 'checkout')) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
-    github: ['head', 'model-pr'].includes(orderMode) ? source.github : undefined,
-    findings: orderMode === 'findings' ? [{ id: 'review-order-finding', file: 'src/quote.ts', line: 2, title: 'Retry can fail', severity: 'major', message: 'Handle the retry failure.' }] : [],
+    ...source, id: q.get('orderOther') ? 'seed-review-order-other' : 'seed-review-order', title: 'Quote lookup', summary: '',
+    repo: (['refined', 'retry'].includes(orderMode) || (['model-pr', 'bundles'].includes(orderMode) && q.get('gh') === 'checkout')) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
+    github: (['head', 'model-pr'].includes(orderMode) || (orderMode === 'bundles' && q.get('gh'))) ? source.github : undefined,
+    findings: orderMode === 'bundles' ? [{ id: 'quote-finding', file: 'quote.ts', line: 2, title: 'Quote skips a retry', severity: 'major', message: 'Handle a transient failure.' }] : orderMode === 'findings' ? [{ id: 'review-order-finding', file: 'src/quote.ts', line: 2, title: 'Retry can fail', severity: 'major', message: 'Handle the retry failure.' }] : [],
     notes: [],
     files: (dense || paths).map((path, i) => ({
       path, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
-        ...(dense ? (dependencies[path] ?? []).map((dep, j) => ({ type: 'ctx', oldNo: j + 3, newNo: j + 3, text: `import '${path.includes('/') ? '../' : './'}${dep}'` })) : []),
+        ...(dense ? (dependencies[path] ?? []).map((dep, j) => ({ type: 'ctx', oldNo: j + 3, newNo: j + 3, text: `import '${'../'.repeat(path.split('/').length - 1) || './'}${dep}'` })) : []),
         { type: 'ctx', oldNo: 1, newNo: 1, text: !dense && imports[i] ? `import { quote } from '${imports[i]}'` : '// Quote lookup' },
         { type: 'del', oldNo: 2, text: 'export const quote = loadQuote()' },
         { type: 'add', newNo: 2, text: 'export const quote = loadQuote({ retry: 1 })' }
