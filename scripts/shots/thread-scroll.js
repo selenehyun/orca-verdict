@@ -61,6 +61,17 @@ if (mode === 'left-zone') {
   Object.assign(thread, { diffSide: 'LEFT', startDiffSide: 'LEFT', startLine: 157, line: 162 })
   thread.comments[0].body = '- Can the widget label be shorter?'
 }
+if (mode === 'focus') {
+  files[24].hunks[1] = {
+    header: '@@ -141,60 +141,61 @@',
+    lines: [...Array.from({ length: 60 }, (_, i) => ({ type: 'ctx', oldNo: 141 + i, newNo: 141 + i, text: `// Shared widget ${141 + i}` })), added(201)]
+  }
+  const thread = recording.threads[0]
+  recording.threads.unshift({
+    ...thread, id: 'earlier-thread', startLine: 151, line: 155, isResolved: false,
+    comments: [{ ...thread.comments[0], id: 'earlier-comment', body: 'Long feedback.\n\n'.repeat(50) }]
+  })
+}
 if (mode === 'apart-fold') {
   const thread = recording.threads[0]
   thread.isOutdated = true

@@ -2427,6 +2427,10 @@ if (process.argv[5] === 'gh') {
         return !!card
       })()`)
     }
+    if (scenario === 'focus') {
+      await key('f', 'KeyF')
+      assert.ok(await ev("document.querySelector('.diff').classList.contains('focus')"))
+    }
     if (scenario === 'folded') await press(section + ' .file-head .name')
     if (scenario === 'undrawn') assert.equal(await ev(`!!document.querySelector('${section} .monaco-editor')`), false)
     if (scenario === 'walk') {
@@ -2535,7 +2539,9 @@ if (process.argv[5] === 'gh') {
       console.log('THREAD COLLAPSE', scenario, JSON.stringify({ before, after }))
       assert.ok(after.stable)
       const wanted = after.top + after.y - before.y
-      assert.ok(wanted > after.max ? Math.abs(after.max - after.top) <= 2 : Math.abs(before.y - after.y) <= 2,
+      // Unfolded Focus context can shift the title slightly without losing the reading position.
+      const tolerance = scenario === 'focus' ? await ev(`document.querySelector('${section} .editor.modified .view-line').getBoundingClientRect().height / 2`) : 2
+      assert.ok(wanted > after.max ? Math.abs(after.max - after.top) <= 2 : Math.abs(before.y - after.y) <= tolerance,
         'collapse preserves the title position or reaches the end if the diff became too short')
       if (scenario === 'line') {
         await click(...point)

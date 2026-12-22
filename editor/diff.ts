@@ -598,6 +598,8 @@ export function scrollToZone(s: Section, element: HTMLElement, height: (top: num
   const zone = zoneOf.get(element)
   if (zone && s.split && !s.diffed) return false
   if (zone && !zoneIsDrawn(element)) {
+    // Several model lines can share one folded row in Focus view.
+    if (focusMode) zone.editor.setPosition({ lineNumber: zone.line, column: 1 })
     const offset = zone.editor.getBottomForLineNumber(zone.line) + (zone.preceding?.() ?? 0)
     scrollDiffTo(s, s.track.getBoundingClientRect().top + offset, 'instant', 0)
     syncScroll(s)
@@ -872,11 +874,10 @@ function placeZones(s: Section, path: string, r: Review) {
     })
     for (const c of leftCards) {
       const preceding = twins.filter((t) => t.afterLine === c.oldLine).map((t) => t.zone)
-      const { id, zone } = addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40,
+      const { id } = addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40,
         (px) => (zoneHeights.set(c.key, px), c.twin()),
         { layer: s.layer, ordinal: 1, preceding: () => preceding.reduce((height, z) => height + (z.heightInPx ?? 0), 0) })
       s.twins.push(id)
-      twins.push({ afterLine: c.oldLine, zone })
     }
   })
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
