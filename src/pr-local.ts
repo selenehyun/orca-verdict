@@ -194,7 +194,7 @@ type PageQuery = { group: Group; after: string | null }
 const tabs = ['review', 'mine', 'all'] as const
 const PAGE = 20
 const GROUPS = 50
-const LABELS = 4 // Keep 80 fully populated rows inside Orca’s render budget.
+const LABELS = 10
 const local = (host: string | null) => host === null || host === 'local'
 const blank = (key: string, name: string, error: string | null): PrProject =>
   ({ key, name, error, count: 0, rows: [], next: null })

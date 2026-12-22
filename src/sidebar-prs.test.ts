@@ -11,9 +11,9 @@ const workspaces = [workspace('main-copy', 'copy', '/seed/copy'), workspace('mai
 const focused = (workspaceId: string) => ({ workspaceId, displayName: workspaces.find(w => w.id === workspaceId)?.name ?? workspaceId, branch: 'main', terminals: [] })
 const node = (number: number) => ({
   number, title: `Seed PR ${number}`, author: { login: 'dev' }, createdAt: '2026-12-19T10:00:00Z', updatedAt: '2026-12-21T10:00:00Z',
-  labels: { totalCount: 8, nodes: [
+  labels: { totalCount: 7, nodes: [
     { name: 'bug', color: 'd73a49' }, { name: 'urgent', color: 'e36b25' }, { name: 'infra', color: 'fbca04' },
-    { name: 'docs', color: '0969da' }, { name: 'fixtures', color: '5319e7' }, { name: 'overflow', color: '808080' }
+    { name: 'docs', color: '0969da' }, { name: 'fixtures', color: '5319e7' }, { name: 'overflow', color: '808080' }, { name: '🧪'.repeat(64), color: '808080' }
   ] },
   totalCommentsCount: 12, isDraft: true, reviewDecision: 'CHANGES_REQUESTED', headRefOid: 'new',
   reviews: { nodes: [{ commit: { oid: 'old' } }] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] }
@@ -52,8 +52,8 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       const first = Number(/first: (\d+)/.exec(query)?.[1])
       for (let i = 0; variables[`repo${i}`]; i++)
         data[`r${i}`] = { pullRequests: { ...connection(n), totalCount: 20, nodes: Array.from({ length: first }, (_, j) => ({
-          ...node(j + 1), isDraft: false, title: '🧪'.repeat(250), author: { login: 'a'.repeat(100) },
-          labels: { totalCount: 15, nodes: Array.from({ length: 4 }, (_, k) => ({ name: k + '🧪'.repeat(65), color: '5319e7' })) }
+          ...node(j + 1), isDraft: false, title: '🧪'.repeat(250), author: { login: '🧪'.repeat(100) },
+          labels: { totalCount: 15, nodes: Array.from({ length: Number(/labels\(first: (\d+)\)/.exec(query)?.[1]) }, (_, k) => ({ name: k + '🧪'.repeat(65), color: '5319e7' })) }
         })), pageInfo: { hasNextPage: true, endCursor: 'a'.repeat(1024) } } }
       return answer({ data })
     }
@@ -69,7 +69,12 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       const nodes = [
         node(1),
         ...[['REVIEW_REQUIRED', 'SUCCESS'], ['CHANGES_REQUESTED', 'ERROR'], ['APPROVED', 'EXPECTED']].map(([reviewDecision, state], i) => ({
-          ...node(i + 2), isDraft: false, reviewDecision, commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] }
+          ...node(i + 2), isDraft: false, reviewDecision,
+          ...(i === 0 ? { labels: {
+            totalCount: 12,
+            nodes: Array.from({ length: Number(/labels\(first: (\d+)\)/.exec(query)?.[1]) }, (_, k) => ({ name: `label-${k + 1}`, color: '808080' }))
+          } } : {}),
+          commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] }
         })),
         { ...node(5), author: null, createdAt: undefined, updatedAt: undefined, labels: null, totalCommentsCount: 0,
           isDraft: false, reviewDecision: null, reviews: null, commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }
@@ -103,9 +108,10 @@ test('groups distinct local repositories, keeps readable rows and pages All by r
     const row = answer.value.list.all?.projects[0]?.rows[0]
     assert.deepEqual(row, {
       number: 1, title: 'Seed PR 1', author: 'dev', created: 1797674400000, updated: 1797847200000,
-      review: 'draft', checks: 'failed', newCommits: true, comments: 12, moreLabels: 4,
+      review: 'draft', checks: 'failed', newCommits: true, comments: 12,
       labels: [{ name: 'bug', color: 'd73a49' }, { name: 'urgent', color: 'e36b25' }, { name: 'infra', color: 'fbca04' },
-        { name: 'docs', color: '0969da' }]
+        { name: 'docs', color: '0969da' }, { name: 'fixtures', color: '5319e7' }, { name: 'overflow', color: '808080' },
+        { name: '🧪'.repeat(64), color: '808080' }]
     })
     const next = await worker.request('prs.more', { account: 'dev', tab: 'all', key: 'org/app', after: 'seed-next' })
     assert.ok(next.ok)
@@ -211,24 +217,50 @@ test('fits 80 fully populated worker rows within the answer and render limits', 
     assert.ok(result.ok)
     const { bytes, values } = jsonSize(result)
     assert.ok(bytes <= 500_000 && values <= 9_900)
-    const { all } = result.value.list
-    const view = await mount(sidebar, { locale: 'en', theme: 'dark', host: mockHost({ requests: {
-      'prs.account': { ok: true, value: 'dev' },
-      'prs.read': { ok: true, value: { ...result.value, list: { review: all! } } }
-    } }) })
-    try {
-      assert.equal(view.findAll({ type: 'ListItem' }).length, 80)
-      assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 80)
-      assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
-      const count = (tree: TreeSnapshot | string | null): number =>
-        tree === null ? 0 : 1 + (typeof tree === 'string' ? 0 : (tree.children ?? []).reduce((n, child) => n + count(child), 0))
-      const tree = view.tree()
-      const nodes = count(tree)
-      const renderBytes = jsonSize(tree).bytes
-      console.log(`Max PR page: ${bytes} answer bytes, ${values} values, ${renderBytes} render snapshot bytes, ${nodes} nodes incl. text`)
-      assert.ok(nodes <= 5_000 && renderBytes <= 512 * 1024)
-    } finally {
-      await view.unmount()
+    const all = result.value.list.all!
+    assert.equal(all.projects.length, 40)
+    assert.equal(all.projects.flatMap(project => project.rows).filter(row => row.labels?.length === 10).length, 80)
+    console.log(`Max PR answer: ${bytes} bytes, ${values} values`)
+    const count = (tree: TreeSnapshot | string | null): number =>
+      tree === null ? 0 : 1 + (typeof tree === 'string' ? 0 : (tree.children ?? []).reduce((n, child) => n + count(child), 0))
+
+    for (const over of [false, true]) {
+      const projects = all.projects.map((project, i) => ({
+        ...project,
+        rows: [
+          ...project.rows.map((row, j) => {
+            const length = (i === 0 ? (over ? [5, 4] : [7, 1])[j] : undefined) ?? 4
+            return { ...row, labels: row.labels!.slice(0, length), moreLabels: 15 - length }
+          }),
+          ...(i === 0 ? project.rows.map(row => ({ ...row, number: row.number + 2 })) : [])
+        ]
+      }))
+      const view = await mount(sidebar, { locale: 'en', theme: 'dark', host: mockHost({ requests: {
+        'prs.account': { ok: true, value: 'dev' },
+        'prs.read': { ok: true, value: { ...result.value, list: { review: { ...all, projects } } } }
+      } }) })
+      try {
+        assert.equal(view.findAll({ type: 'ListItem' }).length, 80)
+        assert.equal(view.findAll({ type: 'Image' }).filter(image => image.props.alt === '').length, 320)
+        assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, over ? 80 : 78)
+        assert.equal(view.findAll({ type: 'Text', text: '+8' }).length, over ? 0 : 1)
+        assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+        const tree = view.tree()
+        const nodes = count(tree)
+        const renderBytes = jsonSize(tree).bytes
+        console.log(`PR page at ${over ? 321 : 320} labels: ${renderBytes} render snapshot bytes, ${nodes} nodes incl. text`)
+        assert.ok(nodes <= 5_000 && renderBytes <= 512 * 1024)
+        if (over) {
+          await view.toggle(view.findAll({ type: 'Collapsible' })[1]!)
+          assert.equal(view.findAll({ type: 'Text', text: '+10' }).length, 1)
+          assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 77)
+        } else {
+          await view.press({ type: 'Button', text: 'Next' })
+          assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 80)
+        }
+      } finally {
+        await view.unmount()
+      }
     }
   } finally {
     worker.deactivate()
@@ -247,8 +279,15 @@ test('renders GitHub metadata and omits absent fields in the sidebar', async () 
       const rows = view.findAll({ type: 'ListItem' })
       assert.equal(rows.length, 5)
       for (const [i, status] of ['Draft', 'Review required', 'Changes requested', 'Approved'].entries()) {
-        assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*bug.*\\+4.*opened.*by dev.*${status} · New commits · updated.*12`))
+        assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*opened.*by dev.*${status} · New commits · updated.*12`))
       }
+      assert.match(rows[0]!.text, /bug urgent infra docs fixtures overflow 🧪+/)
+      assert.match(rows[1]!.text, /label-9 label-10 \+2/)
+      assert.equal(view.findAll({ type: 'Text', text: /^label-\d+$/ }).length, 10)
+      const long = view.find({ type: 'Text', text: '🧪'.repeat(64) })
+      assert.equal(long?.props.truncate, true)
+      const chip = view.findAll({ type: 'Box', text: '🧪'.repeat(64) }).find(box => box.props.radius === 'full')
+      assert.equal(chip?.props.maxWidth, '100%')
       assert.match(rows[4]!.text, /^Open Seed PR 5\s*#5$/)
       const images = view.findAll({ type: 'Image' })
       assert.deepEqual(images.filter(image => !!image.props.alt).map(image => [image.props.src, image.props.alt]), [
