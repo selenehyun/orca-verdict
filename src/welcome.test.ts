@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { REVIEW_EXT } from './build.mjs'
+import { MCP_NAME, REVIEW_EXT } from './build.mjs'
 import { makeRepo, until } from './test-repo'
 import * as main from './worker'
 
@@ -107,7 +107,7 @@ test('first review starts one agent for simultaneous requests and opens only whe
     await until(() => host.callsOf('agent.launch').length > 0, 'agent launched')
     const launches = host.callsOf('agent.launch') as { prompt: string }[]
     assert.equal(launches.length, 1)
-    assert.match(launches[0]!.prompt ?? '', /verdict MCP tool review_guide/)
+    assert.match(launches[0]!.prompt ?? '', new RegExp(`${MCP_NAME} MCP tool review_guide`))
     const id = /using id "([^"]+)"/.exec(launches[0]!.prompt ?? '')![1]
     const review = join('.orca', 'reviews', id + REVIEW_EXT)
     await mkdir(join(root, '.orca', 'reviews'), { recursive: true })

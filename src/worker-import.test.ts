@@ -3,8 +3,8 @@
 import { REVIEW_EXT } from './build.mjs'
 import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { makeRepo } from './test-repo'
+import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
+import { usedVerdictHost as mockHost, makeRepo } from './test-repo'
 import { parseReview } from './format'
 import * as main from './worker'
 

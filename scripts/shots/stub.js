@@ -161,7 +161,7 @@ if (file === `get-started${REVIEW_EXT}`) {
   let checks = 0
   handlers['welcome.github'] = async () => {
     if (++checks === 1) await new Promise((resolve) => { window.__checkWelcome = resolve })
-    return signedIn ? {} : { error: 'GitHub CLI에 로그인하지 않았어요. 터미널에서 gh auth login을 실행한 뒤 다시 확인하세요.' }
+    return signedIn ? {} : { error: '\u2063i18n:gh.err.auth' }
   }
   handlers['welcome.review'] = async ({ action }) => {
     if (action === 'start') {
@@ -169,7 +169,7 @@ if (file === `get-started${REVIEW_EXT}`) {
       reviewState = 'working'
     }
     if (action === 'open') window.__welcomeOpened = true
-    return reviewState ? { state: reviewState } : signedIn ? { branch: 'feature/login', count: 12 } : { error: '이 브랜치에는 아직 리뷰할 변경이 없어요.' }
+    return reviewState ? { state: reviewState } : signedIn ? { branch: 'feature/login', count: 12 } : { error: '\u2063i18n:welcome.noChanges' }
   }
   window.__welcomeReady = () => { signedIn = true }
   window.__welcomeDone = () => {
@@ -178,7 +178,7 @@ if (file === `get-started${REVIEW_EXT}`) {
   }
   handlers['agent.picker'] = async () => ({ choice: { id: 'claude' }, agents: [{ id: 'claude', name: 'Claude', default: true }] })
   handlers['gh.prInfo'] = async () => ({ github: { owner: 'sample', repo: 'test', number: 42 }, title: 'Seeded PR', headRef: 'feature/login', projects: [] })
-  handlers['gh.openPr'] = async ({ url }) => (window.__welcomePr = url, { file: 'pr.orcareview' })
+  handlers['gh.openPr'] = async ({ url }) => (window.__welcomePr = url, { file: 'pr' + REVIEW_EXT })
 }
 window.__handlers = handlers
 if (q.get('gh')) {

@@ -1,3 +1,4 @@
+import { mockHost, type MockHostOptions } from 'orca/testing'
 // Test helper (not loaded by Orca): a throwaway git repo with one change between `main` and `HEAD`.
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
@@ -53,3 +54,7 @@ export const cliGone = () => until(() => !process.getActiveResourcesInfo().inclu
 
 /** What an editor showing `file` sends as `tags` (editor/sync.ts diskTags): the text it has. */
 export const tagsOf = async (file: string) => [textTag(await readFile(file, 'utf8'))]
+
+/** Existing review sessions have already cleared onboarding. */
+export const usedVerdictHost = (options: MockHostOptions = {}) =>
+  mockHost({ ...options, storage: { 'welcome.seen': true, ...options.storage } })

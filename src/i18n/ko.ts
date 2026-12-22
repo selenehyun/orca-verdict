@@ -496,7 +496,7 @@ export const ko: Catalog = {
   'welcome.recheck': "다시 확인",
   'welcome.prInput': "PR 주소 또는 번호",
   'welcome.open': "열기",
-  'welcome.start': "{agent}(으)로 리뷰 시작",
+  'welcome.start': "리뷰 시작 · {agent}",
   'welcome.target': "대상 {branch} · 변경된 파일 {count}개",
   'welcome.noGit': "이 워크스페이스는 Git 저장소에 속해 있지 않아요.",
   'welcome.noChanges': "이 브랜치에는 아직 리뷰할 변경이 없어요.",

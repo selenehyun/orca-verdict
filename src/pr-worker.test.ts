@@ -1,7 +1,7 @@
 // The worker's PR requests over a real git clone and a fake `gh` on PATH: which PR, which commit, which workspace.
 import { REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { assert, mountWorker, test } from 'orca/testing'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +13,7 @@ import { paramsOf, text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
 import { run } from './git'
 import { GhError, ghPrChecks, prOfHead } from './github'
-import { makeRepo, tagsOf, until } from './test-repo'
+import { usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
 /** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */

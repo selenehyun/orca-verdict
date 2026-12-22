@@ -67,7 +67,7 @@ export async function flowHost(root, temp, out) {
   // Orca addresses all editor frames of this contribution through the same host panel.
   const contribution = 'review'
   const agent = { terminalId: 'flow-agent', sessionId: 'flow-session', agent: 'codex', state: 'idle', stateStartedAt: 0, workspaceId: ws.id }
-  const requests = new Map(), commands = new Map(), storage = new Map(), posts = new Map(), logs = [], usage = [], listeners = new Set()
+  const requests = new Map(), commands = new Map(), storage = new Map([['welcome.seen', true]]), posts = new Map(), logs = [], usage = [], listeners = new Set()
   let job, opened, unavailable, receiving = file
   let phase = 'plain'
   let permitSend, permitAnswer, readGuide = false
@@ -145,7 +145,7 @@ export async function flowHost(root, temp, out) {
   const log = (line) => logs.push(String(line))
   activate({
     log, settings: { get: async (key) => key === 'agentRunner' ? 'codex' : undefined },
-    storage: { get: async (key) => storage.get(key), set: async (key, value) => void storage.set(key, value), delete: async (key) => void storage.delete(key) },
+    storage: { keys: async () => [...storage.keys()], get: async (key) => storage.get(key), set: async (key, value) => void storage.set(key, value), delete: async (key) => void storage.delete(key) },
     events: { on: (name, fn) => (name === 'agent.status.changed' && listeners.add(fn), { dispose: () => listeners.delete(fn) }) },
     hooks: { on: () => ({ dispose() {} }) },
     panels: { handle: (name, fn) => requests.set(name, fn), post: (name, input, to) => {

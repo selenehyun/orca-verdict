@@ -562,9 +562,10 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .welcome-actions .gh-url { flex: 1; min-width: 0; }
 .welcome :is(.gh-preview, [role=status], [role=alert]):empty { display: none; }
 .welcome [role=alert] { color: var(--orca-destructive); }
-.welcome-state .btn { flex: none; }
-.welcome-state.blocked { border: 1px solid var(--orca-border); border-radius: var(--ctl-radius); padding-inline: 8px; margin-top: 10px; justify-content: space-between; }
-.welcome-state.blocked [role=status] { color: var(--orca-foreground); }
+.welcome-state .btn[hidden] { display: none; }
+.welcome-state code { white-space: nowrap; font-family: var(--orca-font-mono); }
+.welcome-state.blocked { border: 1px solid var(--orca-border); border-radius: var(--ctl-radius); padding-inline: 8px; margin-top: 10px; justify-content: space-between; flex-wrap: wrap; }
+.welcome-state.blocked [role=status] { flex: 1 1 65%; color: var(--orca-foreground); }
 .welcome footer a { color: var(--orca-foreground); }
 .welcome .agent-picker-control { width: fit-content; max-width: 100%; }
 .welcome-keys { border-top: 1px solid var(--orca-border); padding-block: 16px; flex-wrap: wrap; }

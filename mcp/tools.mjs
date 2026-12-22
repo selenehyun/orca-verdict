@@ -3624,7 +3624,7 @@ var ko = {
   "welcome.recheck": "\uB2E4\uC2DC \uD655\uC778",
   "welcome.prInput": "PR \uC8FC\uC18C \uB610\uB294 \uBC88\uD638",
   "welcome.open": "\uC5F4\uAE30",
-  "welcome.start": "{agent}(\uC73C)\uB85C \uB9AC\uBDF0 \uC2DC\uC791",
+  "welcome.start": "\uB9AC\uBDF0 \uC2DC\uC791 \xB7 {agent}",
   "welcome.target": "\uB300\uC0C1 {branch} \xB7 \uBCC0\uACBD\uB41C \uD30C\uC77C {count}\uAC1C",
   "welcome.noGit": "\uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB294 Git \uC800\uC7A5\uC18C\uC5D0 \uC18D\uD574 \uC788\uC9C0 \uC54A\uC544\uC694.",
   "welcome.noChanges": "\uC774 \uBE0C\uB79C\uCE58\uC5D0\uB294 \uC544\uC9C1 \uB9AC\uBDF0\uD560 \uBCC0\uACBD\uC774 \uC5C6\uC5B4\uC694.",

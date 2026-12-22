@@ -1,10 +1,10 @@
 // Notifications: an agent answer or fix while the person is elsewhere is told once; while they look, nothing.
 import { readFile, rm, writeFile } from 'node:fs/promises'
-import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
+import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
 import { callTool } from '../mcp/tools'
 import { parseReview, serializeReview } from './format'
 import { marksOf, newsSince } from './decisions'
-import { makeRepo, strict, until, tagsOf } from './test-repo'
+import { usedVerdictHost as mockHost, makeRepo, strict, until, tagsOf } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 // Run inside a Claude Code session or not, reviews here record no session of their own.

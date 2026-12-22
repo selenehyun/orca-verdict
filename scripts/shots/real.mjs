@@ -537,6 +537,15 @@ if (process.argv[5] === 'welcome') {
   await ev('window.__checkWelcome()')
   await wait(`document.querySelector('${pr} .welcome-state').textContent.includes('gh auth login')`)
   await wait(`document.querySelector('${agent} .welcome-state').textContent.includes('변경이 없어요')`)
+  assert.equal(await ev(`document.querySelector('${pr} .welcome-state code').textContent`), 'gh auth login')
+  assert.deepEqual(await ev(`Array.from(document.querySelectorAll('.welcome-state button'), (button) => {
+    const label = new Range()
+    label.selectNodeContents(button)
+    const style = getComputedStyle(button)
+    return button instanceof HTMLButtonElement && !button.hidden && !button.disabled
+      && style.borderTopStyle === 'solid' && parseFloat(style.borderTopWidth) > 0
+      && label.getClientRects().length === 1
+  })`), [true, true])
   const stacked = await ev("document.querySelectorAll('.welcome-card')[0].getBoundingClientRect().top < document.querySelectorAll('.welcome-card')[1].getBoundingClientRect().top")
   assert.equal(stacked, Number(process.env.W ?? 1400) < 710)
   await shot('blocked')
@@ -544,6 +553,8 @@ if (process.argv[5] === 'welcome') {
   await press(`${pr} .welcome-state button`)
   await press(`${agent} .welcome-state button`)
   await wait(`!document.querySelector('${pr} input').disabled && !document.querySelector('${agent} .primary').disabled`)
+  assert.deepEqual(await ev("Array.from(document.querySelectorAll('.welcome-state button'), (button) => button.getClientRects().length)"), [0, 0])
+  assert.equal(await ev(`!!document.querySelector('${pr} .welcome-state .codicon-check[aria-hidden="true"]')`), true)
   await shot('ready')
   await ev(`document.querySelector('${pr} input').focus()`)
   await cdp('Input.insertText', { text: '42' })
@@ -2151,7 +2162,7 @@ if (process.argv[5] === 'finish-command') {
     panels: { handle: (name, fn) => requests.set(name, fn), post: (event, payload, target) => posts.push({ event, payload, target }) },
     commands: { register: (name, fn) => commands.set(name, fn) },
     hooks: { on() {} }, events: { on() {} }, log() {},
-    storage: { get: async () => undefined, set: async () => {} },
+    storage: { keys: async () => ['welcome.seen'], get: async (key) => key === 'welcome.seen' ? true : undefined, set: async () => {} },
     settings: { get: async () => undefined }
   })
   const context = { panel: { id: 'review', surface: 'editor' } }

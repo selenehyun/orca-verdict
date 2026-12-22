@@ -2624,7 +2624,7 @@ function openForm(text: string): HTMLElement {
   paint()
   if (welcome) {
     const ghState = h('p', { role: 'status' })
-    const retry = btn(t('welcome.recheck'), {}, () => void check()) as HTMLButtonElement
+    const retry = btn(t('welcome.recheck'), { class: 'btn' }, () => void check()) as HTMLButtonElement
     const ghStatus = h('div', { class: 'welcome-state' }, ghState, retry)
     const check = async () => {
       ghStatus.classList.remove('blocked')
@@ -2634,7 +2634,12 @@ function openForm(text: string): HTMLElement {
       paint()
       const result = await frameRequest('welcome.github', { workspacePath: welcome }).catch((error) => ({ error: why(error) }))
       ghReady = !result.error
-      ghState.textContent = result.error ? textOf(result.error) : t('welcome.ghReady')
+      if (result.error) {
+        const parts = textOf(result.error).split(/(gh auth login|brew install gh)/)
+        ghState.replaceChildren(...parts.map((part, i) => i % 2 ? h('code', {}, part) : part))
+      } else {
+        ghState.replaceChildren(h('span', { class: 'codicon codicon-check', 'aria-hidden': 'true' }), ' ', t('welcome.ghReady'))
+      }
       retry.hidden = ghReady
       ghStatus.classList.toggle('blocked', !ghReady)
       paint()
@@ -2680,7 +2685,7 @@ function openForm(text: string): HTMLElement {
 
 function welcomeAgent(workspacePath: string) {
   const status = h('p', { role: 'status' })
-  const retry = btn(t('welcome.recheck'), {}, () => void check()) as HTMLButtonElement
+  const retry = btn(t('welcome.recheck'), { class: 'btn' }, () => void check()) as HTMLButtonElement
   const agentStatus = h('div', { class: 'welcome-state' }, status, retry)
   const start = btn('', { class: 'btn primary agent-chip' }, () => void check(state?.state === 'ready' ? 'open' : 'start')) as HTMLButtonElement
   const toggle = agentToggle()
