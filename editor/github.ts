@@ -19,7 +19,7 @@ import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from 
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modKey } from '../src/cursor/geometry'
-import { fileStatus, parseExplain, parseReview, readHead, serializeReview, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
+import { answerAgentId, type AnswerAgentId, fileStatus, parseExplain, parseReview, readHead, serializeReview, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 export type HubHost = {
   review(): Review | undefined
@@ -2040,6 +2040,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   if (card.terminalId !== out.terminalId) card.stale = undefined // another session: look again
   card.terminalId = out.terminalId
   turn.since = Date.now()
+  turn.recipientId = answerAgentId(out.agent)
   turn.sent = true
   poll()
   host.render()
@@ -2084,12 +2085,13 @@ function poll() {
           const reply = replies[x.id]
           if (!reply) continue
           x.answer = reply.text
+          x.agentId = reply.agentId
           x.steps = reply.steps === undefined ? undefined
             : parseExplain({ steps: reply.steps }, 'reply', () => {})?.steps.filter((step) => step.kind !== 'claim')
           const selection = allAsked().find((a) => a.selection && a.turns.includes(x))
           const source = turnSources.get(x)?.selectionReview
           if (selection?.selection && source) {
-            host.selectionReplied({ ...selection.selection, id: x.id, summary: x.q, question: x.q, text: reply.text, unread: true, steps: x.steps, diffTag: textTag(diffSource(source)) }, source, (saved) => {
+            host.selectionReplied({ ...selection.selection, id: x.id, summary: x.q, question: x.q, text: reply.text, agentId: x.agentId, unread: true, steps: x.steps, diffTag: textTag(diffSource(source)) }, source, (saved) => {
               if (selection.inlineSelection) return
               if (saved) drop(selection)
               else {
@@ -2131,18 +2133,21 @@ function askedEl(a: Asked): HTMLElement {
   const turnEl = (x: Turn) => {
     const { review: source, origin } = turnSources.get(x)!
     const steps = !source || x.answer === undefined ? [] : answerPlaces(x.answer, source.files, x.steps, origin)
+    const reply = x.answer === undefined ? undefined : answerMarkdown(x.answer, x.steps, source, origin)
+    const first = reply?.firstElementChild
+    if (reply) (first?.tagName === 'P' ? first : reply).prepend(agentWho(x.agentId))
     return h(
       'div',
       { class: 'gh-turn' },
       h('p', { class: 'gh-q' }, x.q),
-      x.answer !== undefined
-        ? h('div', {}, answerMarkdown(x.answer, x.steps, source, origin),
+      reply
+        ? h('div', {}, reply,
             source && (x.steps?.length || steps.length >= 2)
               ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source))
               : null)
         : x.late
-          ? h('div', { class: 'gh-late', role: 'status' }, h('span', {}, t(a.stale ? 'ask.lateRestart' : 'ask.late')), a.terminalId ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
-          : h('div', { class: 'gh-waiting', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waiting'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))
+          ? h('div', { class: 'gh-late', role: 'status' }, agentWho(x.recipientId), h('span', {}, t(a.stale ? 'ask.lateRestart' : 'ask.late')), a.terminalId ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
+          : h('div', { class: 'gh-waiting', role: 'status' }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))
     )
   }
   return h(
@@ -2209,6 +2214,11 @@ function agentIcon(agent: string) {
   return theme
     ? h('span', { ...attrs, class: `${attrs.class} monochrome`, style: `mask-image: url("${url.href}")` })
     : h('img', { ...attrs, src: url.href, alt: '', width: '16', height: '16' })
+}
+export const answerAgentName = (id?: AnswerAgentId) => id === 'claude' ? 'Claude' : id === 'codex' ? 'Codex' : t('who.agent')
+export function agentWho(value?: AnswerAgentId) {
+  const id = answerAgentId(value)
+  return h('span', { class: 'who agent-who' }, id ? agentIcon(id) : null, answerAgentName(id))
 }
 const pickerButton = () => document.querySelector<HTMLButtonElement>('.agent-picker-toggle')
 const modelRows = new Map<string, AgentModel[] | undefined>()
@@ -2600,7 +2610,7 @@ function agentToggle() {
   return toggle
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string): Promise<{ terminalId: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string): Promise<{ terminalId: string; agent: string } | undefined> {
   const review = r()
   const on = desk
   const owner = on.drafts

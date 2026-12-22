@@ -5720,6 +5720,7 @@ var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
 
 // src/format.ts
 var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed", "emptied"];
+var answerAgentId = (id) => id === "claude" || id === "codex" ? id : void 0;
 var VERDICTS = ["confirmed", "refuted", "unknown"];
 var readHead = (r) => r?.headSha ?? r?.readAt;
 var selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }) => question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code]);
@@ -6043,8 +6044,9 @@ function parseReview(text2) {
       err("$.selectionExplanations: invalid entry");
       continue;
     }
+    const agentId = answerAgentId(entry.agentId);
     const parsedSteps = steps === void 0 ? void 0 : parseExplain({ steps }, "$.selectionExplanations", err)?.steps;
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...typeof question === "string" && question ? { question, ...unread === true ? { unread } : {}, ...parsedSteps?.length ? { steps: parsedSteps } : {}, ...typeof diffTag === "string" ? { diffTag } : {} } : {} });
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...typeof question === "string" && question ? { question, ...agentId ? { agentId } : {}, ...unread === true ? { unread } : {}, ...parsedSteps?.length ? { steps: parsedSteps } : {}, ...typeof diffTag === "string" ? { diffTag } : {} } : {} });
   }
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
@@ -6232,7 +6234,8 @@ function parseThread(raw, at2, err) {
     const id = typeof e.id === "string" && e.id ? e.id : `${e.from}-${e.at}-${i}`;
     if (e.handoff !== void 0 && typeof e.handoff !== "boolean") return err(`${eat}.handoff: expected a boolean`);
     if (e.requestId !== void 0 && typeof e.requestId !== "string") return err(`${eat}.requestId: expected a string`);
-    out.push({ id, ...typeof e.requestId === "string" ? { requestId: e.requestId } : {}, from: e.from, text: e.text, at: e.at, ...typeof e.handoff === "boolean" ? { handoff: e.handoff } : {}, ...e.citationsStale === true ? { citationsStale: true } : {} });
+    const agentId = e.from === "agent" ? answerAgentId(e.agentId) : void 0;
+    out.push({ id, ...agentId ? { agentId } : {}, ...typeof e.requestId === "string" ? { requestId: e.requestId } : {}, from: e.from, text: e.text, at: e.at, ...typeof e.handoff === "boolean" ? { handoff: e.handoff } : {}, ...e.citationsStale === true ? { citationsStale: true } : {} });
   });
   return out;
 }
@@ -6336,7 +6339,9 @@ function parseExplain(raw, at2, err, fix = () => {
     if (q.retryOf !== void 0 && typeof q.retryOf !== "string") return err(`${qat}.retryOf: expected a request id`);
     if (q.agent !== void 0 && q.agent !== true) return err(`${qat}.agent: expected true`);
     if (q.error !== void 0 && typeof q.error !== "string") return err(`${qat}.error: expected a string`);
-    const next = { id, ...Array.isArray(q.stepIds) ? { stepIds: q.stepIds } : {}, ...typeof q.retryOf === "string" ? { retryOf: q.retryOf } : {}, ...typeof q.walkStop === "string" ? { walkStop: q.walkStop } : {}, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
+    const agentId = answerAgentId(q.agentId);
+    const recipientId = answerAgentId(q.recipientId);
+    const next = { id, ...agentId ? { agentId } : {}, ...recipientId ? { recipientId } : {}, ...Array.isArray(q.stepIds) ? { stepIds: q.stepIds } : {}, ...typeof q.retryOf === "string" ? { retryOf: q.retryOf } : {}, ...typeof q.walkStop === "string" ? { walkStop: q.walkStop } : {}, ...q.agent === true ? { agent: true } : {}, ...typeof q.error === "string" ? { error: q.error } : {}, kind: q.kind, ...typeof q.text === "string" && q.text ? { text: q.text } : {}, at: q.at, ...typeof q.answeredAt === "string" ? { answeredAt: q.answeredAt } : {}, ...typeof q.answeredLive === "string" ? { answeredLive: q.answeredLive } : {} };
     if (isObj3(q.origin)) {
       const { path, line, endLine, ref } = q.origin;
       if (isRepoPath(path) && isLineNo(line) && (ref === "base" || ref === "head") && (endLine === void 0 || isLineNo(endLine) && endLine >= line)) {
@@ -8125,7 +8130,7 @@ async function reviewAnswer(args, ctx) {
   const findingId = text(args, "findingId");
   const answer = text(args, "text");
   const requestId = text(args, "requestId", { optional: true, max: 80 });
-  const entry = { id: randomUUID2(), from: "agent", text: answer, at: (/* @__PURE__ */ new Date()).toISOString(), ...requestId ? { requestId } : {} };
+  const entry = { id: randomUUID2(), from: "agent", ...ctx.agentId ? { agentId: ctx.agentId } : {}, text: answer, at: (/* @__PURE__ */ new Date()).toISOString(), ...requestId ? { requestId } : {} };
   const next = await update((r) => {
     const f = r.findings.find((x) => x.id === findingId);
     if (!f) return `findingId: no finding ${findingId}`;
@@ -8144,7 +8149,7 @@ async function reviewReply(args, ctx) {
     steps = parseExplain({ steps: args.steps }, "reply", fail)?.steps;
     if (steps?.some((step) => step.kind === "claim")) fail("steps: use code or trace steps");
   }
-  await writeReply(homedir2(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString(), ...steps?.length ? { steps } : {} });
+  await writeReply(homedir2(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString(), ...ctx.agentId ? { agentId: ctx.agentId } : {}, ...steps?.length ? { steps } : {} });
   return { id, delivered: true };
 }
 async function commitFiles(root, commit) {
@@ -8348,7 +8353,7 @@ async function reviewAddExplainSteps(args, ctx) {
       const explain = {
         ...x.explain,
         steps: [...existing, ...steps],
-        requests: (x.explain?.requests ?? []).map((q) => answers.includes(q.id) ? { ...q, answeredAt: at2, stepIds: [.../* @__PURE__ */ new Set([...q.stepIds ?? [], ...stepIds])] } : q)
+        requests: (x.explain?.requests ?? []).map((q) => answers.includes(q.id) ? { ...q, ...!q.answeredAt && ctx.agentId ? { agentId: ctx.agentId } : {}, answeredAt: at2, stepIds: [.../* @__PURE__ */ new Set([...q.stepIds ?? [], ...stepIds])] } : q)
       };
       total = explain.steps.length;
       return { ...x, explain };

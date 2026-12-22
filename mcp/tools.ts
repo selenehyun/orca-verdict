@@ -5,7 +5,7 @@ import { promptReview } from '../src/merge'
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
+import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
@@ -31,7 +31,7 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const MAX_TEXT = 10_000
 
-export type Context = { cwd: string }
+export type Context = { cwd: string; agentId?: AnswerAgentId }
 
 function text(args: Obj, key: string, { optional = false, max = MAX_TEXT } = {}): string | undefined {
   const v = args[key]
@@ -787,7 +787,7 @@ async function reviewAnswer(args: Obj, ctx: Context) {
   const findingId = text(args, 'findingId')
   const answer = text(args, 'text')!
   const requestId = text(args, 'requestId', { optional: true, max: 80 })
-  const entry = { id: randomUUID(), from: 'agent' as const, text: answer, at: new Date().toISOString(), ...(requestId ? { requestId } : {}) }
+  const entry = { id: randomUUID(), from: 'agent' as const, ...(ctx.agentId ? { agentId: ctx.agentId } : {}), text: answer, at: new Date().toISOString(), ...(requestId ? { requestId } : {}) }
   const next = await update((r) => {
     const f = r.findings.find((x) => x.id === findingId)
     if (!f) return `findingId: no finding ${findingId}`
@@ -811,7 +811,7 @@ async function reviewReply(args: Obj, ctx: Context) {
     if (steps?.some((step) => step.kind === 'claim')) fail('steps: use code or trace steps')
   }
   // The same ~ the MCP launcher (orca-plugin.json) and the worker read (homedir() follows HOME, USERPROFILE on Windows).
-  await writeReply(homedir(), id, { text: text(args, 'text')!, at: new Date().toISOString(), ...(steps?.length ? { steps } : {}) })
+  await writeReply(homedir(), id, { text: text(args, 'text')!, at: new Date().toISOString(), ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(steps?.length ? { steps } : {}) })
   return { id, delivered: true }
 }
 
@@ -1060,7 +1060,7 @@ async function reviewAddExplainSteps(args: Obj, ctx: Context) {
         ...x.explain,
         steps: [...existing, ...steps],
         requests: (x.explain?.requests ?? []).map((q) => (answers as string[]).includes(q.id)
-          ? { ...q, answeredAt: at, stepIds: [...new Set([...(q.stepIds ?? []), ...stepIds])] }
+          ? { ...q, ...(!q.answeredAt && ctx.agentId ? { agentId: ctx.agentId } : {}), answeredAt: at, stepIds: [...new Set([...(q.stepIds ?? []), ...stepIds])] }
           : q)
       }
       total = explain.steps.length

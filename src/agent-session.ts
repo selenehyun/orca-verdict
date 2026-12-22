@@ -20,7 +20,7 @@ import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
 import type { DirectorStatus, PrWhere, SelectionTrace, SkillsWhere } from './protocol'
-import { isLineNo, isTreePath, parseReview, type Review, textTag } from './format'
+import { answerAgentId, isLineNo, isTreePath, parseReview, type Review, textTag } from './format'
 import { AGENT_WAIT_S } from './explain'
 import { promptReview, sameReview } from './merge'
 import { updateReview } from '../mcp/tools'
@@ -257,6 +257,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const { github, prompt, review, findingId, request, terminalId } = unpack(input, panel.id, 'agent.ask')
     const tag = `agent.ask ${request?.id ?? panel.id}`
     let target = terminalId
+    let recipientId: ReturnType<typeof answerAgentId>
     let recorded: Awaited<ReturnType<typeof locate>> | undefined
     const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request?.id))
     try {
@@ -267,7 +268,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
         const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
         target ??= readiest(agents)?.terminalId ?? undefined
-        if (!target || !agents.some((agent) => agent.terminalId === target)) throw new Error(coded('agent.questionNoSession'))
+        const recipient = target && agents.find((agent) => agent.terminalId === target)
+        if (!recipient) throw new Error(coded('agent.questionNoSession'))
+        recipientId = answerAgentId(recipient.agent)
       }
       // Persist the request after resolving its recipient, before sending text that the agent can answer immediately.
       const before = at ? async () => {
@@ -277,7 +280,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
           if (cancelled.has(request.id)) return coded('live.cancelled')
           if (!sameReview(at.read, r)) return coded('handoff.otherReview')
           if (!r.findings.some((f) => f.id === findingId && (holds(r) || at.read.findings.some((x) => x.id === f.id && x.file === f.file && (x.title === f.title || x.line === f.line))))) return coded('agent.findingGone')
-          return holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request }).review
+          return holds(r) ? r : reduce(r, { type: 'request', id: findingId!, request: { ...request, recipientId } }).review
         })
         if (!holds(saved)) throw new Error(coded('agent.findingGone'))
         recorded = at

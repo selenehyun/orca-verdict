@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 
 const dev = process.argv.includes('--dev')
 const plugin = new URL(dev ? '../.dev-plugin/' : '../', import.meta.url)
-const { MCP_NAME, REVIEW_EXT } = await import(new URL('src/build.mjs', plugin))
+const { DATA_DIR, MCP_NAME, REVIEW_EXT } = await import(new URL('src/build.mjs', plugin))
 const server = fileURLToPath(new URL('mcp/server.mjs', plugin))
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'review-smoke-')))
 const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: root, encoding: 'utf8' })
@@ -58,7 +58,7 @@ const tool = async (name, args) => {
 }
 
 try {
-  const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '0' } })
+  const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'codex-mcp-client', version: '0' } })
   assert.equal(init.result.serverInfo.name, MCP_NAME)
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
   const { tools } = (await rpc('tools/list', {})).result
@@ -83,6 +83,7 @@ try {
   // Write a handed-over decision and a question into the file exactly as the editor's session would.
   const doc = JSON.parse(readFileSync(created.path, 'utf8'))
   doc.status = 'submitted'
+  doc.createdBy = { agent: 'claude' }
   doc.findings[0].decision = { state: 'accepted', at: new Date().toISOString(), submitted: true }
   // Long enough to cross many pipe reads, some of them inside a character.
   const question = '이 줄은 왜 추가했나요? '.repeat(6000).trim()
@@ -95,6 +96,9 @@ try {
   console.log('decisions:', before.progress, '| pending:', before.pendingQuestions.length)
 
   await tool('review_answer', { id: created.id, findingId: 'three', text: '목록 끝을 표시하려고요.' })
+  assert.equal(JSON.parse(readFileSync(created.path, 'utf8')).findings[1].thread.at(-1).agentId, 'codex')
+  await tool('review_reply', { id: 'inline-answer', text: 'A reply under the selected lines.' })
+  assert.equal(JSON.parse(readFileSync(join(home, DATA_DIR, 'replies', 'inline-answer.json'), 'utf8')).agentId, 'codex')
   const after = await tool('review_get_decisions', { id: created.id })
   assert.deepEqual(after.pendingQuestions, [])
   assert.equal(after.findings[1].state, 'answered')

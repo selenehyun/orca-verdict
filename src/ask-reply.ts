@@ -1,13 +1,13 @@
 // Answers to the inline box's 질문, by question id: the agent writes one with the MCP tool review_reply, the
 // editor takes it through the worker (ask.replies) and shows it under the selected lines. A plugin cannot
 // read a session's output, so the answer comes back through a file, one per question, per machine.
-import type { Step } from './format'
+import type { AnswerAgentId, Step } from './format'
 import { DATA_DIR } from './build.mjs'
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-export type Reply<T = Step[]> = { text: string; at: string; steps?: T }
+export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
 export const repliesDir = (home: string) => join(home, DATA_DIR, 'replies')
 
@@ -46,7 +46,8 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
       const size = new TextEncoder().encode(raw).length
       if (size > budget) continue // the next look, once the frame has the ones before
       budget -= size
-      out[id] = { text: r.text, at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
+      const agentId = r.agentId === 'claude' || r.agentId === 'codex' ? r.agentId : undefined
+      out[id] = { text: r.text, ...(agentId ? { agentId } : {}), at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
     } catch {
       continue // half-written by hand: left for the next look
     }

@@ -250,6 +250,9 @@ await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 // README images (scene readme): nothing may depend on when or where they are taken.
+if (process.argv[5] === 'answer-agents') {
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Date.now = () => Date.parse('2026-12-18T09:00:00Z')" })
+}
 if (process.argv[5] === 'readme') {
   await cdp('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
@@ -2484,6 +2487,50 @@ if (process.argv[5] === 'disk-recovery') {
   await shot('after')
   process.exit(0)
 }
+if (process.argv[5] === 'answer-agents') {
+  const assert = (await import('node:assert/strict')).default
+  const selector = '#card-abort-listener-leak'
+  if (!(await ev(`!!document.querySelector('${selector}')`))) {
+    const row = await ev(`document.querySelector('[data-anchor="row.abort-listener-leak"]').getBoundingClientRect().toJSON()`)
+    await click(row.left + 30, row.top + row.height / 2)
+  }
+  const card = await ev(`(() => {
+    const card = document.querySelector('${selector}')
+    if (!card) return null
+    const agents = [...card.querySelectorAll('.msg.agent .who')].map(who => [
+      who.textContent, !!who.querySelector('.agent-picker-mark[aria-hidden="true"]'),
+      who.closest('[data-question]')?.dataset.question ?? null
+    ])
+    const waiting = card.querySelector('[data-question="timer"] .question-progress')?.textContent
+    return { agents, waiting }
+  })()`)
+  if (process.env.BEFORE !== '1') assert.deepEqual(card?.agents, [['Claude', true, null], ['Codex', true, 'cleanup'], ['Agent', false, null], ['Agent', false, null], ['Codex', true, 'timer']])
+  assert.match(card.waiting, /Waiting for a reply/)
+  const labels = `${selector} .msg.agent .who`
+  for (const index of [4, 3, 2, 1, 0]) {
+    const label = `document.querySelectorAll('${labels}')[${index}]`
+    await ev(`(() => {
+      const who = ${label}
+      const body = who.closest('.card-body')
+      body.scrollTop += who.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientHeight / 2
+      const diff = document.querySelector('.diff')
+      diff.scrollTop += who.getBoundingClientRect().top - diff.getBoundingClientRect().top - diff.clientHeight / 2
+    })()`)
+    await sleep(150)
+    assert.equal(await ev(`(() => {
+      const who = ${label}
+      const { left, right, top, bottom } = who.getBoundingClientRect()
+      const body = who.closest('.card-body').getBoundingClientRect()
+      const diff = document.querySelector('.diff').getBoundingClientRect()
+      return left >= Math.max(body.left, diff.left) && right <= Math.min(body.right, diff.right, innerWidth)
+        && [left + 1, right - 1].every(x => who.contains(document.elementFromPoint(x, (top + bottom) / 2)))
+    })()`), true, `answer label ${index + 1} is visible inside the card and diff`)
+  }
+  const { data } = await cdp('Page.captureScreenshot')
+  writeFileSync(join(OUT, `${process.env.BEFORE === '1' ? 'before-' : ''}answer-agents-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+  process.exit(0)
+}
+
 // The images of README.md and orca-plugin.json (scripts/shots/readme.mjs lists and runs them):
 // real.mjs <level> <file> <mode> readme <ready selector> <out.png> [committed.png]. Saves the screen once it holds
 // still, and prints how many pixels differ visibly from the committed image (-1: none yet, or another size).
@@ -3961,12 +4008,20 @@ if (process.argv[5] === 'gh') {
         await ev(`(() => {
           const original = window.__handlers['ask.replies']
           window.__handlers['ask.replies'] = ({ ids }) => ids.includes(${JSON.stringify(followup)})
-            ? { replies: { ${JSON.stringify(followup)}: { text: 'See follow-up.ts:9 and config:5.', at: new Date().toISOString(), steps: [{ id: 'nested-read', kind: 'code', path: 'src/follow-up.ts', line: 9, ref: 'head', note: 'Nested path' }, { id: 'config-read', kind: 'code', path: 'src/config', line: 5, ref: 'head', note: 'Config file' }] } } }
+            ? { replies: { ${JSON.stringify(followup)}: { agentId: 'codex', text: 'See follow-up.ts:9 and config:5.', at: new Date().toISOString(), steps: [{ id: 'nested-read', kind: 'code', path: 'src/follow-up.ts', line: 9, ref: 'head', note: 'Nested path' }, { id: 'config-read', kind: 'code', path: 'src/config', line: 5, ref: 'head', note: 'Config file' }] } } }
             : original({ ids })
         })()`)
-        await sleep(1600)
-        await show('이 세 줄')
-        await press('.gh-asked .answer-ref', 'follow-up.ts:9')
+        const followupLink = `[...document.querySelectorAll('.gh-asked .answer-ref')].find(e => e.textContent === 'follow-up.ts:9')`
+        for (let i = 0; i < 100 && !(await ev(`!!(${followupLink})`)); i++) await sleep(100)
+        try {
+          assert.equal(await ev(`(${followupLink})?.closest('p')?.querySelector('.who')?.textContent`), 'Codex', 'The follow-up citation and its author share the answer’s first line')
+          await show('이 세 줄')
+          await press('.gh-asked .answer-ref', 'follow-up.ts:9')
+        } catch (error) {
+          const dom = await ev(`document.querySelector('.gh-asked')?.outerHTML`)
+          fs.writeFileSync(join(OUT, 'gh-line-answer-follow-up-failure.json'), JSON.stringify({ dom, logs }, null, 2))
+          throw error
+        }
         assert.ok((await ev('window.__reads')).some(x => x.path === 'follow-up.ts' && x.ref === ref), 'The follow-up link reads the original PR commit')
         assert.match(await ev(`document.querySelector('.walk-location').textContent`), /(?:^|\s)follow-up\.ts:9/, 'The exact root citation wins over the structured nested path')
         await key('Escape', 'Escape')

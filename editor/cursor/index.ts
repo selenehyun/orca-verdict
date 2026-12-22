@@ -23,7 +23,7 @@ import type { CodeRef, ExplainRequest, Finding, GithubSource, Review, ReviewFile
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
 import { hasMermaidFence } from '../../src/markdown'
-import { answerMarkdown } from '../github'
+import { answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer } from './renderer'
@@ -424,7 +424,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     bubble.hidden = false
     bubble.dataset.question = q.id
     bubble.classList.toggle('waiting', !response)
-    bubble.setAttribute('aria-label', t(response ? 'who.agent' : 'ask.waitingReply'))
+    const reply = f?.thread.find((entry) => entry.from === 'agent' && entry.requestId === q.id)
+    const saved = !q.finding ? review?.selectionExplanations?.find((entry) => entry.id === q.id) : undefined
+    bubble.setAttribute('aria-label', response ? answerAgentName(reply ? reply.agentId : request?.agentId ?? saved?.agentId) : t('ask.waitingReply'))
     dots.setAttribute('aria-label', t('ask.waitingReply'))
     close.setAttribute('aria-label', t('action.close'))
     close.title = t('action.close')

@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import type { Answer, CodeRef, ExplainRequest, Finding, Review, ReviewFile, Step } from '../src/format'
-import { fileStatus, hopOrigin, hopStopKey, readHead } from '../src/format'
+import { answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
@@ -487,7 +487,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // An agent session is attached: the question goes to it, with the finding and the code; it answers in
   // the finding's thread (review_answer). The on-the-spot CLI answer stays the fallback without one.
   if (session) {
-    const l: Live = { ...live, request: { ...request, agent: true, at: now() } }
+    const l: Live = { ...live, request: { ...request, agent: true, recipientId: answerAgentId(hub.sessionAgent()?.agent), at: now() } }
     live = undefined
     cursor?.thinking(false)
     replaced.set(requestId, l)

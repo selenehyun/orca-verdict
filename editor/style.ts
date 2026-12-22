@@ -350,7 +350,9 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .question-progress { color: var(--orca-muted-foreground); font-size: 12px; }
 .question-elapsed { display: inline-block; min-width: 4ch; font-variant-numeric: tabular-nums; }
 .question-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.msg .who { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); margin-right: 8px; }
+.msg .who, .gh-turn .who { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); margin-right: 8px; }
+.agent-who { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.agent-who .agent-picker-mark { width: 12px; height: 12px; }
 /* Footer: the one sentence of what to do, then the buttons. */
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 18px 12px 20px; border-top: 1px solid var(--line); flex: none; }
 .card-foot .say { color: var(--orca-muted-foreground); }

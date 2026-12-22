@@ -11,7 +11,7 @@ import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
-import { answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
+import { agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
 import { button, codeSel, filesShown, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -683,12 +683,13 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at || q.walkOrigin === at))
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
-    h('div', { class: `msg ${m.from}` }, h('span', { class: 'who' }, m.from === 'human' ? t(m.handoff === false ? 'who.me' : 'who.meHanded') : t('who.agent')), m.from === 'agent' ? answerMarkdown(m.text, [], m.citationsStale ? null : review) : m.text)
+    h('div', { class: `msg ${m.from}` }, m.from === 'human' ? h('span', { class: 'who' }, t(m.handoff === false ? 'who.me' : 'who.meHanded')) : agentWho(m.agentId), m.from === 'agent' ? answerMarkdown(m.text, [], m.citationsStale ? null : review) : m.text)
   return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
     ...[
       ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
       ...questions.map((q) => {
-        const { answer, steps, source, origin, step, body } = questionReply(f, q, answers.get(q.id))
+        const reply = answers.get(q.id)
+        const { answer, steps, source, origin, step, body } = questionReply(f, q, reply)
         const cited = source && answer && !steps.length ? answerPlaces(answer, source.files, [], origin) : []
         const sending = waitingForAgent(q) && pending.some(({ request, sending }) => sending && request.id === q.id)
         const waiting = sending || waitingForAgent(q)
@@ -700,7 +701,7 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
         }
         const followAt = step ? walkStops(f).findIndex((s) => s.stepId === step.id) : -1
         const response = h('div', { class: 'msg agent question-response', 'data-question': q.id, 'data-retry-of': q.retryOf, tabindex: '-1' },
-            h('span', { class: 'who' }, t('who.agent')),
+            agentWho(waiting ? q.recipientId : reply ? reply.agentId : q.agentId),
             unreadReply(f.id, q) ? h('span', { class: 'badge answered' }, t('row.answered')) : null,
             body ? body()
               : waiting ? h('span', { class: 'question-progress' }, t(sending ? 'handoff.sending' : 'ask.waitingReply'), ' · ',
@@ -744,7 +745,7 @@ export function updateQuestionFeedback() {
     announcedQuestions.add(next)
     waitingStatus.textContent = ''
     const status = waitingStatus
-    requestAnimationFrame(() => { status.textContent = `${t('who.agent')} · ${t('ask.waitingReply')}` })
+    requestAnimationFrame(() => { status.textContent = `${answerAgentName(waiting.find((q) => q.id === next)?.recipientId)} · ${t('ask.waitingReply')}` })
   }
   questionClock = window.setTimeout(() => {
     if (waiting.some((q) => !waitingForAgent(q))) return render()
