@@ -66,18 +66,50 @@ async function realDirector() {
 // go through the real worker handlers, scoped to a local verdict-sandbox checkout.
 const sandbox = process.env.SELECTION_SANDBOX
 const selectionRequests = new Map()
-if (sandbox) {
-  const remote = execFileSync('git', ['-C', sandbox, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim()
-  if (!/^(?:git@github\.com:|https:\/\/github\.com\/)selenehyun\/verdict-sandbox(?:\.git)?$/.test(remote)) throw new Error('Selection shots require the verdict-sandbox checkout')
+const orderRetry = process.argv[6] === 'retry'
+const orderModel = process.argv[5] === 'order' && (orderRetry || process.argv[6] === 'refined')
+let orderCalls = 0
+if (sandbox || orderModel) {
+  if (sandbox) {
+    const remote = execFileSync('git', ['-C', sandbox, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim()
+    if (!/^(?:git@github\.com:|https:\/\/github\.com\/)selenehyun\/verdict-sandbox(?:\.git)?$/.test(remote)) throw new Error('Selection shots require the verdict-sandbox checkout')
+  }
+  const fixtureDir = orderModel ? mkdtempSync(join(tmpdir(), 'verdict-order-cli-')) : undefined
+  const orderCli = fixtureDir && join(fixtureDir, 'claude')
+  if (orderCli) {
+    writeFileSync(orderCli, `#!${process.execPath}
+const readline = require('node:readline')
+const { existsSync, writeFileSync } = require('node:fs')
+const marker = __filename + '.failed'
+readline.createInterface({ input: process.stdin }).once('line', () => {
+  if (${orderRetry} && !existsSync(marker)) {
+    writeFileSync(marker, '')
+    console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in' }))
+    return
+  }
+  console.log(JSON.stringify({ type: 'result', structured_output: {
+    steps: [{ id: 1, name: 'Quote retry', reason: 'Review how retry reaches the quote screen.', paths: ['src/views/feature0/Screen0.tsx'], bundles: [] }],
+    relations: []
+  } }))
+})
+`, { mode: 0o700 })
+    process.on('exit', () => rmSync(fixtureDir, { recursive: true, force: true }))
+  }
   bundle('src/agent-session.ts')
   const { directorRequests } = await import(join(OUT, 'rd', 'agent-session.mjs'))
   const storage = new Map()
   directorRequests({
     panels: { handle: (name, fn) => selectionRequests.set(name, fn), post: (name, data) => selectionEvents?.(name, data) },
-    settings: { get: async (key) => key.endsWith('CliPath') ? process.env.SHOT_CLAUDE : undefined },
+    settings: { get: async (key) => key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined },
     storage: { get: async (key) => storage.get(key), set: async (key, value) => { storage.set(key, value); if (key.startsWith('cost:')) selectionEvents?.('storage', { key, value }) } },
-    log: (message) => console.log('WORKER', message)
-  }, { tabWs: async () => ({ path: sandbox, name: 'verdict-sandbox' }) })
+    log: (message) => {
+      if (message.startsWith('review order:')) orderCalls++
+      console.log('WORKER', message)
+    }
+  }, { tabWs: async () => {
+    if (!sandbox) throw new Error('No checkout')
+    return { path: sandbox, name: 'verdict-sandbox' }
+  } })
 }
 let selectionEvents
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
@@ -116,7 +148,7 @@ const server = createServer(async (req, res) => {
   const selectionName = req.url?.slice('/selection/'.length)
   const trace = selectionName === 'cursor.selectionTrace'
   const models = process.env.SELECTION_LIVE && ['director.open', 'director.plan', 'explain.warm', 'explain.ask'].includes(selectionName)
-  if (sandbox && req.method === 'POST' && req.url.startsWith('/selection/') && (trace || models)) {
+  if (req.method === 'POST' && req.url.startsWith('/selection/') && ((sandbox && (trace || models)) || (orderModel && selectionName === 'review.order'))) {
     if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
     let input = ''
     for await (const c of req) {
@@ -216,7 +248,7 @@ const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textCon
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 // README images (scene readme): nothing may depend on when or where they are taken.
 if (process.argv[5] === 'readme') {
   await cdp('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
@@ -248,7 +280,7 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
-await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : ''}` })
 if (process.argv[5] === 'agent-picker-pr') {
   const assert = (await import('node:assert/strict')).default
   const mode = process.env.PICKER_PR ?? 'ok'
@@ -304,6 +336,178 @@ if (process.argv[5] === 'agent-picker-pr') {
   process.exit(0)
 }
 await sleep(4000)
+if (process.argv[5] === 'order') {
+  const assert = (await import('node:assert/strict')).default
+  const { writeFileSync } = await import('node:fs')
+  const mode = process.argv[6] ?? 'mixed'
+  const tag = [mode, process.env.THEME ?? 'dark', process.env.W ?? '1400'].join('-')
+  const shot = async (name) => writeFileSync(join(OUT, `order-${tag}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const press = async (selector) => {
+    const point = await ev(`(() => {
+      const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect()
+      return r && [r.x + r.width / 2, r.y + r.height / 2]
+    })()`)
+    assert.ok(point, selector)
+    await click(...point)
+    await sleep(200)
+  }
+  assert.equal(await ev("document.querySelector('.review-order').hidden"), mode === 'one')
+  assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
+  const diffOrder = () => ev("[...document.querySelectorAll('.diff .file')].map(el => el.getAttribute('aria-label'))")
+  if (mode === 'head') {
+    const count = () => ev("document.querySelector('.review-order-step:first-child .review-order-count')?.textContent")
+    assert.equal(await count(), '1/1')
+    await ev(`(() => {
+      const old = JSON.parse(window.__text)
+      const headSha = '1111111111111111111111111111111111111111'
+      const originalLoad = window.__handlers['gh.load']
+      const originalReload = window.__handlers['gh.reload']
+      for (const [name, original] of [['gh.load', originalLoad], ['gh.reload', originalReload]]) {
+        window.__handlers[name] = async (...args) => {
+          const out = await original(...args)
+          return { ...out, pr: { ...out.pr, headSha } }
+        }
+      }
+      window.__gh.viewed['src/types/quote.ts'] = 'UNVIEWED'
+      old.github.headSha = headSha
+      old.files[0].hunks[0].lines[2].text += ' // second head'
+      window.__handlers['gh.fresh'] = async ({ key }) => ({ review: old, key })
+    })()`)
+    await press('.gh-pr .icon-btn:last-child')
+    for (let i = 0; i < 80 && await count() !== '0/1'; i++) await sleep(100)
+    assert.equal(await count(), '0/1', 'An updated file must be reviewed again')
+    for (let i = 0; i < 20 && !(await ev("orca.storage.get('view:seed-review-order').then(prefs => !!prefs?.orderSeen)")); i++) await sleep(50)
+    const state = await ev(`orca.storage.get('view:seed-review-order').then(prefs => prefs.orderSeen)`)
+    assert.deepEqual(state, ['src/types/quote.ts'], 'The preceding head still contributes its seen positions')
+    console.log('PASS review progress on a new head')
+    process.exit(0)
+  }
+  if (orderModel && level === 'off') {
+    assert.equal(await ev('typeof window.__releaseOrder'), 'undefined')
+    assert.equal(orderCalls, 0)
+    console.log('PASS Cursor Off does not request automatic refinement')
+    process.exit(0)
+  }
+  if (orderModel) {
+    if (orderRetry) {
+      await ev('window.__releaseOrder()')
+      for (let i = 0; i < 60 && !orderCalls; i++) await sleep(100)
+      assert.equal(orderCalls, 1)
+      await cdp('Page.reload')
+      for (let i = 0; i < 50 && !(await ev('typeof window.__releaseOrder === "function"')); i++) await sleep(100)
+    }
+    await press('.review-order-step:nth-child(1)')
+    await press('[data-anchor="bar.nextUnchecked"]')
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /quote.ts/)
+    const before = await diffOrder()
+    assert.deepEqual(before.slice(0, 4), ['src/types/quote.ts', 'src/quote.ts', 'src/views/Quote.tsx', 'src/views/feature0/Screen0.tsx'])
+    await ev('window.__releaseOrder()')
+    for (let i = 0; i < 60 && !(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent.includes('Quote retry')")); i++) await sleep(100)
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote retry.*quote.ts/)
+    const updated = ['src/types/quote.ts', 'src/quote.ts', 'src/views/feature0/Screen0.tsx', 'src/views/Quote.tsx']
+    assert.deepEqual((await diffOrder()).slice(0, 4), updated)
+    await press('[data-anchor="bar.nextUnchecked"]')
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Screen0.tsx/)
+    await cdp('Page.reload')
+    for (let i = 0; i < 60 && !(await ev("document.querySelector('.review-order-step:nth-child(2)')?.textContent.includes('Quote retry')")); i++) await sleep(100)
+    assert.deepEqual((await diffOrder()).slice(0, 4), updated)
+    assert.equal(await ev('typeof window.__releaseOrder'), 'undefined')
+    assert.equal(orderCalls, orderRetry ? 2 : 1)
+    const attempts = orderCalls
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.files[1].hunks[0].lines = [{ type: 'add', newNo: 1, text: "import './types/quote'" }]
+      window.__replace(JSON.stringify(review))
+    })()`)
+    for (let i = 0; i < 50 && !(await ev('typeof window.__releaseOrder === "function"')); i++) await sleep(100)
+    assert.deepEqual((await diffOrder()).slice(-2), ['src/quote.ts', 'pnpm-lock.yaml'])
+    await ev('window.__releaseOrder()')
+    for (let i = 0; i < 60 && orderCalls === attempts; i++) await sleep(100)
+    assert.equal(orderCalls, attempts + 1, 'A changed diff at the same head asks for a fresh order')
+    console.log('PASS review order from worker and cached head')
+    process.exit(0)
+  }
+  if (mode === 'findings') {
+    await press('.review-order-step:nth-child(2)')
+    assert.match(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent"), /1\/2.*quote.ts/)
+    await press('.review-order-step:nth-child(2)')
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /2\/2.*retry.ts/)
+    console.log('PASS opening a local finding advances its step')
+    process.exit(0)
+  }
+  if (mode === 'short') {
+    await press('[data-order-focus=toggle]')
+    await press('.review-order-column .review-order-box')
+    assert.ok(await ev("document.querySelector('.review-order-clip').scrollHeight > document.querySelector('.review-order-clip').clientHeight"))
+    assert.ok(await ev("document.querySelector('.diff').clientHeight >= 80"))
+    assert.equal(await ev("document.querySelector('.review-order-box[aria-current=true]').title"), 'src/types/quote.ts')
+    await shot('open')
+    console.log('PASS the map and selected diff fit a 320px editor')
+    process.exit(0)
+  }
+  if (mode !== 'one') {
+    assert.equal(await ev("document.querySelectorAll('.review-order-step').length"), 5)
+    assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), level === 'off')
+    if (level !== 'off') {
+      const edge = await ev("(() => { const pointer = document.querySelector('.ac'); return [pointer.hidden, pointer.getBoundingClientRect().top, document.querySelector('[data-order-focus=toggle]').getBoundingClientRect().bottom] })()")
+      assert.ok(!edge[0] && edge[1] >= edge[2] - 1, `The guide pointer clears the toggle label: ${edge}`)
+      await shot('guide')
+      await press('[data-order-focus=guide-action]')
+      assert.equal(await ev("document.querySelector('.review-order-guide strong').textContent"), 'quote.ts')
+      await press('[data-order-focus=guide-action]')
+      assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), true)
+      assert.equal(await ev("document.querySelector('.review-order-map').inert"), true)
+      await cdp('Page.reload')
+      await sleep(1600)
+      assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), true)
+    }
+    if (mode === 'mixed' && !process.env.W) {
+      for (const [path, step] of [['src/quote.ts', 2], ['src/views/Quote.tsx', 3]]) {
+        const token = `.file[aria-label="${path}"] .editor.modified .view-line [class^=mtk]`
+        await ev(`document.querySelector(${JSON.stringify(token)})?.scrollIntoView({ block: 'center' })`)
+        await press(token)
+        assert.ok(await ev(`document.querySelector('.review-order-step:nth-child(${step})').getAttribute('aria-current') === 'step'`), `Clicking code in ${path} selects its step`)
+      }
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote.tsx/)
+      assert.ok(await ev("!!document.querySelector('[data-order-group=\"step:2\"] > button[aria-expanded=true]')"))
+    }
+    await press('.review-order-step:nth-child(3)')
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote.tsx/)
+    assert.equal(await ev("document.querySelectorAll('.review-order-group > button[aria-expanded=true]').length"), mode === 'many' ? 2 : 1)
+    await shot('closed')
+    await key('Tab', 'Tab')
+    assert.ok(await ev("document.activeElement.matches('.review-order-step')"))
+    await press('[data-order-focus=toggle]')
+    assert.equal(await ev("document.querySelector('.review-order-map').inert"), false)
+    assert.equal(await ev("document.activeElement.dataset.orderFocus"), 'toggle')
+    await shot('open')
+    await key(' ', 'Space')
+    assert.equal(await ev("document.querySelector('.review-order-map').inert"), true)
+    assert.equal(await ev("document.activeElement.dataset.orderFocus"), 'toggle')
+    await key(' ', 'Space')
+    assert.equal(await ev("document.querySelector('.review-order-map').inert"), false)
+    assert.equal(await ev("document.activeElement.dataset.orderFocus"), 'toggle')
+    await key('Tab', 'Tab')
+    assert.equal(await ev("document.activeElement.matches('.review-order-box[aria-label]')"), true)
+    assert.ok(await ev("document.querySelectorAll('.review-order-arrows path').length") >= 1)
+    if (mode === 'many') {
+      assert.deepEqual((await diffOrder()).slice(-2), ['src/quote.test.ts', 'pnpm-lock.yaml'])
+      assert.match((await diffOrder())[3], /src\/views\/feature0/)
+      await press('.review-order-step:nth-child(2)')
+      await key('j', 'KeyJ')
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote.tsx/)
+
+      assert.match(await ev("document.querySelector('.review-order-column:nth-of-type(3)').textContent"), /외 3개/)
+      await press('.review-order-column:nth-of-type(3) .review-order-box:nth-child(2)')
+      assert.equal(await ev("document.querySelectorAll('.review-order-bundles > .review-order-group > button[aria-expanded=true]').length"), 2)
+    } else {
+      await press('.review-order-column:nth-of-type(4) .review-order-box')
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /quote.test.ts/)
+    }
+  }
+  console.log(`PASS review order ${tag} ${level}`)
+  process.exit(0)
+}
 if (process.argv[5] === 'agent-picker') {
   const assert = (await import('node:assert/strict')).default
   const pressKey = async (key, virtual) => {
@@ -4698,6 +4902,15 @@ if (process.argv[5] === 'gh') {
       await press(`[data-anchor="ghrow.${id}"]`)
       assert.equal(await ev(`document.querySelector('.file[aria-label="${path}"]:not(.collapsed) #ght-${id} .gh-c p')?.textContent`), body)
     }
+    const file = '.file[aria-label="src/checkout.ts"]'
+    const id = 'PRRT_kwDOWX9GK87F8EWF'
+    await press(`#ght-${id} button`, '해결')
+    await press(`${file} .file-head .name`)
+    assert.ok(await ev(`!!document.querySelector('${file}.collapsed')`))
+    await press(`[data-anchor="ghrow.${id}"]`)
+    assert.equal(await ev(`document.querySelector('${file}:not(.collapsed) #ght-${id} .gh-c p')?.textContent`), 'kept file 03:58:02')
+    assert.ok(await ev("!!document.querySelector('.review-order-groups')"))
+    console.log('PASS resolved thread opens the folded file from the grouped list')
   }
   if (scene === 'resolved-thread') {
     const assert = (await import('node:assert/strict')).default

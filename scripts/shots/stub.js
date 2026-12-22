@@ -16,12 +16,36 @@ let text = seeded ? JSON.stringify(seeded)
 // without hunks; =fail: that read fails the first time.
 // =norepo: no repo either, so nothing can read them.
 if (q.get('nohunks')) text = JSON.stringify({ ...JSON.parse(text), files: JSON.parse(text).files.map(({ hunks, ...f }) => f), ...(q.get('nohunks') === 'norepo' ? { repo: undefined } : {}) })
+if (q.has('order')) {
+  const source = JSON.parse(text)
+  const names = ['src/types/quote.ts', 'src/quote.ts', 'src/views/Quote.tsx', 'src/quote.test.ts', 'pnpm-lock.yaml']
+  const many = Array.from({ length: 43 }, (_, i) => `src/views/feature${i % 5}/Screen${i}.tsx`)
+  const orderMode = q.get('order')
+  const short = ['src/types/quote.ts', ...Array.from({ length: 5 }, (_, i) => `src/types/model${i}.ts`), ...names.slice(1)]
+  const paths = orderMode === 'one' ? names.slice(0, 1) : orderMode === 'short' ? short : orderMode === 'findings' ? [...names, 'src/retry.ts'] : ['many', 'refined', 'retry'].includes(orderMode) ? [...names, ...many] : names
+  const imports = [null, './types/quote', '../quote', './quote']
+  text = JSON.stringify({
+    ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '',
+    repo: ['refined', 'retry'].includes(orderMode) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
+    github: orderMode === 'head' ? source.github : undefined,
+    findings: orderMode === 'findings' ? [{ id: 'review-order-finding', file: 'src/quote.ts', line: 2, title: 'Retry can fail', severity: 'major', message: 'Handle the retry failure.' }] : [],
+    notes: [],
+    files: paths.map((path, i) => ({
+      path, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
+        { type: 'ctx', oldNo: 1, newNo: 1, text: imports[i] ? `import { quote } from '${imports[i]}'` : '// Quote lookup' },
+        { type: 'del', oldNo: 2, text: 'export const quote = loadQuote()' },
+        { type: 'add', newNo: 2, text: 'export const quote = loadQuote({ retry: 1 })' }
+      ] }]
+    }))
+  })
+}
 let diffReads = 0
 let selectionTimedOut = false
 // ?persist=1: storage outlives a reload, as orca.storage outlives an editor tab Orca tore down (scene tabswitch).
 const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
 // ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
 if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경한 코드에서 잘못된 동작을 찾아요.' }, { name: 'simplify', description: '코드를 재사용하거나 단순화할 방법을 제안해요.' }] } }
+if (!q.has('order')) mem['verdict.reviewOrder.guide'] = true
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
 const disposable = { dispose() {} }
 const stored = []
@@ -101,6 +125,13 @@ const handlers = {
 }
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
+if (['refined', 'retry'].includes(q.get('order'))) handlers['review.order'] = async (input) => {
+  await new Promise((resolve) => { window.__releaseOrder = resolve })
+  const response = await fetch('/selection/review.order', { method: 'POST', body: JSON.stringify(input) })
+  const { output, error } = await response.json()
+  if (error) throw new Error(error)
+  return output
+}
 if (q.get('selection')) {
   const names = ['cursor.selectionTrace', ...(q.get('selection') === 'live' ? ['director.open', 'director.plan', 'explain.warm', 'explain.ask'] : [])]
   for (const name of names) handlers[name] = async (input) => {
@@ -131,6 +162,7 @@ if (q.get('gh')) {
     window.__flowRefs = { headSha, baseSha: mergeBase, mergeBase }
   }
   const { head } = await import('./gh-stub.js?' + Date.now())
+  if (q.get('order') === 'head') window.__gh.viewed['src/types/quote.ts'] = 'VIEWED'
   // A checkout review whose diff is the PR's: pinned to its head.
   const r = JSON.parse(text)
   if (q.get('answerSelf')) {

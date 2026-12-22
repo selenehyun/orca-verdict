@@ -24,7 +24,7 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'director.open' | 'director.plan' | 'cursor.trace'
+export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -66,6 +66,7 @@ declare module 'orca' {
       output: { text: string; path?: string } | Parts
     }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
+    'review.order': { input: { key: string; author?: string; language: string; files: { path: string; step: number; excerpt: string }[]; relations: [string, string][]; cost?: string }; output: { result: unknown; ms: number } }
     'director.open': { input: { brief: ReviewBrief; /** The tab's frame and the cursor's generation in it: an older one is refused. */ turn?: [string, number]; /** The review's ledger key: what the call costs is booked there. */ cost?: string }; output: DirectorStatus }
     /** A cue plan for the screen within the turn deadline; `fallback` (no cues) when there is none. */
     'cursor.selectionTrace': {

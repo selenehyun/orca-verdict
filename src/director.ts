@@ -225,7 +225,7 @@ An explicit code explanation request (marked below): even at quiet, return exact
  and reason for this label.`
 
 /** CLI arguments: no tools, no MCP, no settings or slash commands, nothing persisted. */
-export function cliArgs(model: string, effort: string, brief: ReviewBrief): string[] {
+export function cliArgs(model: string, effort: string, brief: ReviewBrief, custom?: { system: string; schema: object }): string[] {
   return [
     '-p',
     '--model', model,
@@ -234,8 +234,8 @@ export function cliArgs(model: string, effort: string, brief: ReviewBrief): stri
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages',
-    '--system-prompt', (brief.pr ? systemPromptPr({ ...brief, pr: brief.pr }) : systemPrompt(brief)) + EXPLICIT_SELECTION,
-    '--json-schema', JSON.stringify(brief.pr ? PR_SCHEMA : PLAN_SCHEMA),
+    '--system-prompt', custom?.system ?? (brief.pr ? systemPromptPr({ ...brief, pr: brief.pr }) : systemPrompt(brief)) + EXPLICIT_SELECTION,
+    '--json-schema', JSON.stringify(custom?.schema ?? (brief.pr ? PR_SCHEMA : PLAN_SCHEMA)),
     '--tools', '',
     '--strict-mcp-config',
     '--setting-sources', '',

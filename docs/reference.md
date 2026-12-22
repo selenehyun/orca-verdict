@@ -204,6 +204,14 @@ When the agent stops part way, the person asks again: two minutes after a hand-o
 
 Capabilities it needs: `agent:read` (`agents.list`: find the author's terminal and whether it is idle), `terminal:send` (`terminal.sendText`: the prompt), `history:read` (`agent.listSessions`: the session to resume), `agent:launch` (`agent.resume`, `agent.launch`).
 
+### Review order
+
+The bar below the header groups changed files into contracts, core logic, callers, tests and files you can skim. Generated files, lockfiles, pure renames and import-only edits still count toward the file total. The diff, file keys and **Next unchecked file** follow the same order. Select a step to open its first unseen file. A review with one step only uses the group in the **Files** tab.
+
+**Expand map** keeps the steps at the top and shows connections supported by the diff. Select a file to open it or a bundle to expand it in the Files tab. A step with more than six files groups them by folder, using feature names for files that share a folder. The map shows up to three bundles per step. The Files tab starts with the current step and bundle open and remembers manual changes. In a review with findings, the Findings tab keeps its existing layout.
+
+Verdict computes the initial order from the diff, including for a PR without a checkout. The configured director CLI can refine the order, names and reasons in one call per review head. Verdict keeps positions through the latest seen or current file when the refinement arrives and restores the applied order on reopening. If the CLI fails, the rule-based order stays visible and the next open can retry. New commits refresh the order while keeping the review’s seen history. When the cursor is enabled, its first-use guide offers to open the map. Cursor Off keeps the bar and map available and does not request automatic refinement.
+
 ## The agent cursor
 
 A purple guide (one element, never the person's pointer) that shows where to look; it never says what is right. It moves only on discrete events: a finding focused, a decision, the pointer resting 600 ms on a control or line, the card in view with no action for 8 s or 20 s, the evidence lines off screen for 1.5 s, a walkthrough step. Typing hides it; any key or click ends a hint. On first open (per person) the tutorial highlights **Cursor guide** in the header and shows how to turn down the guidance. A local review with findings has seven steps (step 6 points at the comment button: a comment is left for the agent, 에이전트에게 전달 hands the finding over and the row shows the waiting badge until it answers); Esc skips it. A review opened from a pull request gets its own guide instead (files tab, the gutter `+`, GitHub threads, review submit, the agent button, `⌘⌥G`), with the two finding steps only when it has a finding.

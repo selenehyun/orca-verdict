@@ -35,6 +35,8 @@ import * as monaco from '../../vendor/monaco/monaco.js'
 type LineTarget = Extract<AnchorRef, { kind: 'lines' }>
 
 export type CursorHost = AnchorHost & {
+  orderPoint?(): HTMLElement | undefined
+  orderModeChanged?(): void
   review(): Review | undefined
   cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
   saveExplanation(entry: SelectionExplanation, source: Review): void
@@ -65,6 +67,7 @@ export type CursorHost = AnchorHost & {
   showQuestionFinding(id: string): void
 }
 export type CursorApi = {
+  orderGuideReady(): boolean
   signal(e: CursorEvent): void
   /** The header's cursor controls (the same element each time, so an open menu survives renders). */
   reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): boolean | void
@@ -906,6 +909,11 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (placeQuestion() || (answer && answerRenderer === renderer && !card.hidden)) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
+      const point = level !== 'off' && host.orderPoint?.()
+      if (point && !host.blocked()) {
+        const rect = toRect(point.getBoundingClientRect())
+        return present(null, 'pointer', { ...rect, h: rect.h + 10 })
+      }
       if (host.blocked()) return hide()
       // The next cue is about to start: stay where we are rather than going home and straight back.
       if (shown?.cue && engine.waiting && at !== null && at - performance.now() <= RESPONSE_GAP_MS) return
@@ -1535,6 +1543,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       void orca.settings.set(LEVEL_KEY, next).catch((e: unknown) => console.warn('cursor level not saved', e))
     }
     renderControls()
+    host.orderModeChanged?.()
     draw()
   }
 
@@ -1753,6 +1762,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   addEventListener('pagehide', () => start?.dispose())
 
   return {
+    orderGuideReady: () => tutorial !== undefined && level !== 'off',
     signal(e) {
       if (e.kind === 'review-opened') {
         if (opened) return

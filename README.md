@@ -68,6 +68,7 @@ To try the editor without an agent, open `examples/sample-en.orcareview` in Orca
 
 Run **Verdict: open pull request…** and paste a PR's URL or number. You can view it without a checkout or open it as a local worktree. When Orca creates a workspace for a PR's branch, its review opens there by itself; if the branch may belong to more than one PR, you pick which.
 
+- The review-order bar shows where to start and what you’ve seen. Open the change map to follow connections between files, or use the grouped **Files** tab to read at your own pace.
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. On a finding, `C` opens a GitHub comment with a short description of the problem and a suggested fix when available. Accept it with `Tab` and edit it before posting.
 - Select a thread in the sidebar to jump to its comments. For a thread on a diff line, this opens the file and exits any walkthrough. To reply to or reopen a resolved thread, open the PR in a worktree.
 - A comment stays pending until you submit the review, unless you choose to post it now. You submit as a comment, an approval or a request for changes.

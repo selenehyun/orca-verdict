@@ -28,7 +28,7 @@ export type HubHost = {
   afterText(draw: () => void): void
   flash(text: string): void
   /** 새로고침 swapped the review onto the PR head's diff in place; `changed`: files whose diff changed. */
-  replace(next: Review, changed: string[]): void
+  replace(next: Review, changed: string[], previouslyViewed: string[]): void
   /** Reads in the lines an outside write came without, so its places move onto them; rejects when they cannot be. Nothing is put
    *  in once `still` says the tab shows another review. */
   linesIn(still: () => boolean): Promise<void>
@@ -699,6 +699,7 @@ let undone = false
 async function freshenOnce(here: () => boolean): Promise<boolean> {
   if (!here()) return true
   const at = diffSource(r()!)
+  const previouslyViewed = viewedPaths()
   await refresh(true)
   if (!here() || !active()) return true
   if (diffSource(r()!) !== at) return false
@@ -785,7 +786,7 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
         return !!apart && (host.flash(t('gh.refreshedApart')), true)
       }
       freshened = nextDiff // before adopted runs: this swap is not another tab's
-      host.replace(next, changed) // the boxes follow it too (adopted)
+      host.replace(next, changed, previouslyViewed) // the boxes follow it too (adopted)
       snapshotHead = next.github!.headSha
       sync(next)
       const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')

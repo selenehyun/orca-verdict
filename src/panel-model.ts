@@ -4,7 +4,7 @@ import { findingState, orderFindings } from './decisions'
 import { fileStatus, type ExplainRequest, type Finding, type Review, type ReviewFile, type Severity } from './format'
 import { scaleOf, type Level } from './format'
 import { byAction, needsDecision, sectionOf, type ActionSection } from './decisions'
-import { coded, t } from './i18n'
+import { coded, type Locale, t } from './i18n'
 import { AGENT_WAIT_S } from './explain'
 
 export const agentQuestionError = (q: ExplainRequest) =>
@@ -169,4 +169,147 @@ export function cleanFiles(r: Review, opened: readonly string[]) {
   const withFinding = new Set(r.findings.map((f) => f.file))
   const files = r.files.filter((f) => !withFinding.has(f.path)).map((f) => ({ path: f.path, seen: opened.includes(f.path) }))
   return { files, seen: files.filter((f) => f.seen).length, total: files.length }
+}
+
+const FILES_PER_COLUMN = 6
+
+const labels = ['types', 'core', 'callers', 'tests', 'skim'] as const
+
+export type OrderStep = { id: number; name: string; reason: string; paths: string[] }
+export type ReviewOrder = { steps: OrderStep[]; features: Record<string, string>; relations: [string, string][] }
+
+const skim = labels.length - 1
+const basename = (path: string) => path.split('/').at(-1)!
+const folder = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
+const patch = (file: ReviewFile) => file.hunks?.flatMap((hunk) => hunk.lines) ?? []
+const imports = /^\s*(?:import\s|from\s+\S+\s+import\s|#include\s|using\s|use\s+\S+::)/
+
+function category(file: ReviewFile) {
+  const path = file.path.toLowerCase()
+  const name = basename(path)
+  const changes = patch(file).filter((line) => line.type !== 'ctx')
+  const lines = changes.filter((line) => line.text.trim())
+  if (
+    file.note === 'renamed' || (file.previousPath && file.hunks && !changes.length) ||
+    /(?:^|\/)(?:__generated__|generated|dist|vendor)\//.test(path) ||
+    /(?:^|[.-])(?:generated|gen)\.|_pb2\.py$|\.lock(?:\.json)?$|^pnpm-lock\.yaml$|^bun\.lockb$|^package-lock\.json$|^go\.sum$|^npm-shrinkwrap\.json$/.test(name) ||
+    (lines.length && lines.every((line) => imports.test(line.text)))
+  ) return skim
+  if (/(?:^|\/)(?:tests?|__tests__|spec|fixtures)\/|[._-](?:test|spec)\.|(?:^|\/)test_[^/]+|_test\.go$/.test(path)) return 3
+  if (/(?:^|[\/._-])(?:types?|schemas?|api|contracts?|migrations?)(?:[\/._-]|$)|\.(?:proto|graphql|gql)$/.test(path)) return 0
+  if (/(?:^|[\/._-])(?:views?|pages?|screens?|components?|routes?|controllers?|handlers?|editor|ui)(?:[\/._-]|$)|\.[jt]sx$/.test(path)) return 2
+  return 1
+}
+
+function relationsOf(files: ReviewFile[]): [string, string][] {
+  const modules = new Map<string, string | null>()
+  for (const { path } of files) {
+    const stem = path.replace(/\.[^/.]+$/, '')
+    for (const key of new Set([path, stem, stem.replace(/\/index$/, '')])) {
+      modules.set(key, modules.has(key) ? null : path)
+    }
+  }
+  const edges = new Map<string, [string, string]>()
+  for (const file of files) {
+    for (const { type, text } of patch(file)) {
+      if (type === 'del') continue
+      const spec = text.match(/^\s*(?:(?:import|export)\b.*?\bfrom\s*|import\s*|(?:const|let|var)\b.*?\brequire\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/)?.[1]
+      if (!spec) continue
+      const parts = folder(file.path).split('/').filter(Boolean)
+      for (const part of spec.split('/')) {
+        if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop()
+        else if (part && part !== '.') parts.push(part)
+      }
+      if (parts[0] === '..') continue
+      const source = modules.get(parts.join('/'))
+      if (source && source !== file.path) edges.set(JSON.stringify([source, file.path]), [source, file.path])
+    }
+  }
+  return [...edges.values()]
+}
+
+export function ruleOrder(files: ReviewFile[], language: Locale): ReviewOrder {
+  const steps = labels.map((key, id) => ({ id, name: t(`order.${key}`, {}, language), reason: t(`order.${key}Reason`, {}, language), paths: [] as string[] }))
+  for (const file of files) steps[category(file)]!.paths.push(file.path)
+  return { steps: steps.filter((step) => step.paths.length), features: {}, relations: relationsOf(files) }
+}
+
+const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
+const label = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, max) : ''
+
+export function refineOrder(base: ReviewOrder, raw: unknown, pinned: ReadonlySet<string>): ReviewOrder {
+  const candidate = record(raw)
+  const steps = base.steps.map((step) => ({ ...step, paths: [] as string[] }))
+  const owners = new Map(base.steps.flatMap(({ id, paths }) => paths.map((path) => [path, id] as const)))
+  // Keep the prefix intact so a pinned row keeps its step and its position.
+  const originalPaths = base.steps.flatMap(({ paths }) => paths)
+  const lastPinned = originalPaths.reduce((last, path, i) => pinned.has(path) ? i : last, -1)
+  const fixed = new Set(originalPaths.slice(0, lastPinned + 1))
+  const lastFixedStep = owners.get(originalPaths[lastPinned] ?? '') ?? -1
+  const claimed = new Set<string>()
+  const restoredFeatures = record(candidate.features)
+  const features = Object.create(null) as Record<string, string>
+  for (const item of list(candidate.steps).slice(0, labels.length)) {
+    const { id, name, reason, bundles, paths } = record(item)
+    const step = steps.find((step) => step.id === id)
+    if (!step || id === skim) continue
+    const add = (path: unknown, feature = '') => {
+      if (step.id < lastFixedStep || typeof path !== 'string' || !owners.has(path) || owners.get(path) === skim || claimed.has(path) || fixed.has(path)) return
+      claimed.add(path)
+      step.paths.push(path)
+      if (feature) features[path] = feature
+    }
+    step.name = label(name, 48) || step.name
+    step.reason = label(reason, 140) || step.reason
+    for (const bundle of list(bundles)) {
+      const { name, paths } = record(bundle)
+      for (const path of list(paths)) add(path, label(name, 48))
+    }
+    for (const path of list(paths)) add(path, typeof path === 'string' ? label(restoredFeatures[path], 48) : '')
+  }
+  for (const original of base.steps) {
+    const step = steps.find(({ id }) => id === original.id)!
+    original.paths.forEach((path, index) => {
+      if (fixed.has(path)) step.paths.splice(index, 0, path)
+      else if (!claimed.has(path)) step.paths.splice(Math.min(index, step.paths.length), 0, path)
+    })
+  }
+  const suggested = new Set(list(candidate.relations).map((item) => {
+    const { from, to } = record(item)
+    return JSON.stringify([from, to])
+  }))
+  const relations = suggested.size ? base.relations.filter((edge) => suggested.has(JSON.stringify(edge))) : base.relations
+  return { steps: steps.filter(({ paths }) => paths.length), features, relations }
+}
+
+export function restoreReviewOrder(base: ReviewOrder, value: unknown): ReviewOrder | undefined {
+  const saved = record(value)
+  if (!Array.isArray(saved.steps)) return
+  const relations = new Set(list(saved.relations).map((pair) => JSON.stringify(pair)))
+  return refineOrder({ ...base, relations: base.relations.filter((pair) => relations.has(JSON.stringify(pair))) }, {
+    steps: saved.steps, features: saved.features
+  }, new Set())
+}
+
+export function bundlesOf(step: OrderStep, order: ReviewOrder) {
+  if (step.paths.length <= FILES_PER_COLUMN) return []
+  const bundles = new Map<string, string[]>()
+  const folders = new Set(step.paths.map(folder))
+  for (const path of step.paths) {
+    const key = (folders.size > 1 ? folder(path) : order.features[path] || folder(path)) || './'
+    const paths = bundles.get(key) ?? []
+    paths.push(path)
+    bundles.set(key, paths)
+  }
+  return [...bundles].map(([name, paths]) => ({ name, paths }))
+}
+
+export async function requestOrder(base: ReviewOrder, call: () => Promise<unknown>, pinned: () => ReadonlySet<string>) {
+  try {
+    const raw = await call()
+    return raw ? refineOrder(base, raw, pinned()) : base
+  } catch {
+    return base
+  }
 }

@@ -14,14 +14,15 @@ import { mountPanel } from './panel/panel'
 import { focusSoon, mountGithub } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
-import { css } from './style'
+import { css, reviewOrderCss } from './style'
 import { inferLevel, isPrForm, levelOf } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
-import { applyTheme, button, fileFolded, filesShown, fitHeight, h, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
+import type { ReviewOrder } from '../src/panel-model'
+import { applyTheme, button, fileFolded, filesShown, fitHeight, h, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, cachedFileText, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -29,7 +30,7 @@ import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, open
 
 
 const style = document.createElement('style')
-style.textContent = css
+style.textContent = css + reviewOrderCss
 document.head.append(style)
 // Monaco's stylesheet and Verdict's icon overrides, from the plugin folder (no network).
 const monacoCss = document.createElement('link')
@@ -53,7 +54,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; tab?: 'findings' | 'files'; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; tab?: 'findings' | 'files'; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const markModes = ['dot', 'highlight', 'off'] as const
 const MARKS_KEY = 'selectionExplanationMarks'
@@ -190,7 +191,15 @@ export function setDraft(next: string) {
   cameBack = false // the person typed in it
 }
 export function setCurrentLine(next: { file: string; line: number }) {
+  const fileChanged = currentLine?.file !== next.file
   currentLine = next
+  if (fileChanged) queueMicrotask(() => {
+    if (!review || !drawn || walk || currentLine?.file !== next.file) return
+    readingOrder.redraw()
+    if (listTab() === 'files') panel.render(review)
+    drawBar()
+    cursor?.refresh()
+  })
 }
 /** The last action's result in the bar, for 2 s (errors stay until the next one). */
 export function flash(text: string, ms = 0, draw = true) {
@@ -362,6 +371,8 @@ export function showFile(path: string) {
   if (!review) return
   cancelAnswerJump()
   const first = orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
+  folded.delete(path)
+  openFileSection(path)
   if (first) return focusFinding(first.id)
   if (mode.kind === 'dismiss') putAside() // its reason buttons were on a card this file does not show
   leaveWalk() // it covers the file
@@ -369,8 +380,6 @@ export function showFile(path: string) {
   if (currentId) prefs.lastFocused = currentId // also the one the tab opened on (lastId)
   currentId = justDecided = undefined
   currentLine = { file: path, line: 1 }
-  folded.delete(path)
-  openFileSection(path)
   render()
   sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
@@ -833,7 +842,32 @@ export const slots = { top: h('div', { class: 'slot' }), hint: h('div', { class:
 export const diffEl = h('main', { class: 'diff' })
 // The walkthrough takes the diff's place while it is open (E).
 export const walkEl = h('section', { class: 'walk', hidden: true })
-document.body.replaceChildren(slots.top, slots.hint, h('div', { class: 'body' }, slots.list, diffEl, walkEl), slots.bar, slots.overlay)
+let orderDiff: { files: ReviewFile[]; fingerprint: string } | undefined
+export const readingOrder = mountReviewOrder({
+  show: showFile,
+  showFiles: () => {
+    tabPicked = prefs.tab = 'files'
+    prefs.listCollapsed = false
+    listForced = true
+    savePrefs()
+    render()
+  },
+  draw: render,
+  seen: () => hub.active() ? hub.viewedPaths() : prefs.opened,
+  historicallySeen: () => prefs.orderSeen ?? [],
+  restored: (head) => prefs.readingOrder?.head === head ? prefs.readingOrder.order : undefined,
+  store: (head, order) => {
+    prefs.readingOrder = { head, order }
+    writePrefs()
+  },
+  current: () => (walk ? walkStop?.path : currentLine?.file) ?? current()?.file,
+  expanded: () => prefs.orderExpanded ?? {},
+  expand: (key, open) => {
+    prefs.orderExpanded = { ...prefs.orderExpanded, [key]: open }
+    savePrefs()
+  }
+})
+document.body.replaceChildren(slots.top, h('div', { class: 'slot' }, readingOrder.bar), slots.hint, h('div', { class: 'body' }, slots.list, diffEl, walkEl), slots.bar, slots.overlay)
 
 // ---- coming back to the tab ----
 // Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
@@ -913,6 +947,7 @@ const panel = mountPanel({
   tab: listTab,
   setTab: (tab) => ((tabPicked = prefs.tab = tab), savePrefs(), render()),
   files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: (walk ? walkStop?.path : currentLine?.file) === f.path })) : []),
+  fileGroups: readingOrder.groups,
   toggleViewed: (path) => hub.toggleViewed(path)
 })
 /** 지적 / 파일. Files (like GitHub's "Files changed") while there is nothing to decide, until the person picks. */
@@ -943,8 +978,10 @@ export const hub = mountGithub({
   render: () => render(),
   afterText: (draw) => { if (!waitsForText(() => { draw(); render() })) draw() },
   flash: (text) => flash(text, 4000),
-  replace: (next, changed) => {
+  replace: (next, changed, previouslyViewed) => {
     // The view state follows the new file list (its key hashes the paths); a changed file is not seen any more.
+    const nextPaths = new Set(next.files.map(({ path }) => path))
+    prefs.orderSeen = [...new Set([...(prefs.orderSeen ?? []), ...previouslyViewed, ...prefs.opened])].filter((path) => nextPaths.has(path))
     prefs.opened = prefs.opened.filter((p) => !changed.includes(p))
     // 새로고침 carried the places onto lines it read (linesIn first); the boxes follow from the diff shown.
     const was = review
@@ -1277,6 +1314,11 @@ export function render() {
     button(t('sync.reload'), { class: 'btn sm', disabled: reload.busy('disk') || submitting() }, reloadDisk),
     reload.error('disk'))] : []
   slots.hint.replaceChildren(...renderBrief(r), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...unsentBoxes(), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
+  const head = r.github?.headSha ?? readHead(r.repo)
+  const base = r.github?.mergeBase ?? r.repo?.mergeBase ?? r.github?.baseSha ?? r.repo?.base
+  if (orderDiff?.files !== r.files) orderDiff = { files: r.files, fingerprint: textTag(JSON.stringify(r.files)) }
+  const cursorEnabled = cursor?.orderGuideReady() === true
+  readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), cursorEnabled && (bound || !!r.github), cursorEnabled && keyMode() === 'none', costKey)
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   const returningFromWalk = !!diffEl.hidden
@@ -1936,6 +1978,8 @@ function revealTarget(ref: AnchorRef) {
   }))
 }
 cursor = mountCursor({
+  orderPoint: readingOrder.point,
+  orderModeChanged: render,
   review: () => review,
   cachedFileText,
   saveExplanation,

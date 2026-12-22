@@ -128,6 +128,7 @@ export type PanelHost = {
   /** The GitHub threads section, when the review is linked to a PR. */
   github?(): HTMLElement | null
   /** GitHub's Viewed files, when linked: then they, not the opened files, count as seen. */
+  fileGroups?(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement): HTMLElement
   viewed?(): string[] | undefined
   /** 지적 / 파일: which list shows. Files is the default while there is nothing to decide. */
   tab(): ListTab
@@ -236,7 +237,10 @@ function paint(r: Review): HTMLElement {
   head.replaceChildren(...header(m), tabs(r))
   const scroll = list.scrollTop
   const gh = [host?.github?.()].filter((x): x is HTMLElement => !!x)
-  if (host?.tab() === 'files') list.replaceChildren(fileTree(host.files()), ...gh)
+  if (host?.tab() === 'files') {
+    const rows = host.files()
+    list.replaceChildren(host.fileGroups?.(rows, fileTree) ?? fileTree(rows), ...gh)
+  }
   else list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...gh, ...cleanRows(r))
   list.scrollTop = scroll
   const cov = cleanFiles(r, seenPaths())
@@ -272,7 +276,7 @@ function tabs(r: Review): HTMLElement {
 }
 
 /** The files tab: like a "Files changed" list, by folder, each with its counts, threads and Viewed box. */
-function fileTree(rows: FileRow[]): HTMLElement {
+function fileTree(rows: FileRow[], directories = true): HTMLElement {
   const box = h('div', { class: 'section files', role: 'list', 'data-anchor': 'section.files' })
   let dir: string | undefined
   for (const f of rows) {
@@ -280,7 +284,7 @@ function fileTree(rows: FileRow[]): HTMLElement {
     const d = at < 0 ? '' : f.path.slice(0, at + 1)
     if (d !== dir) {
       dir = d
-      if (d) box.append(h('div', { class: 'dir' }, d))
+      if (d && directories) box.append(h('div', { class: 'dir' }, d))
     }
     const viewedBox = f.viewed && host?.toggleViewed
       ? (() => {

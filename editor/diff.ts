@@ -1,15 +1,17 @@
+import { sent } from './pending'
+import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
-import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
+import { agentQuestionError, bundlesOf, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, ruleOrder, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -72,7 +74,7 @@ export const sections = new Map<string, Section>()
 export function filesShown(r: Review): ReviewFile[] {
   const rest = [...r.findings.filter((f) => !needsDecision(f)), ...r.notes].map((x) => x.file)
   if (explanationMarks !== 'off') rest.push(...(r.selectionExplanations ?? []).map((x) => x.path))
-  return [...r.files, ...[...new Set(rest)].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))]
+  return [...readingOrder.orderedFiles(r), ...[...new Set(rest)].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))]
 }
 /** Open until the person folds it: every file in the files tab, and one outside the diff. Else a file with findings is open
  *  and one without opens on a click. */
@@ -976,4 +978,327 @@ export function applyTheme() {
     }
   })
   monaco.editor.setTheme('orca')
+}
+
+const GUIDE_KEY = 'verdict.reviewOrder.guide'
+const MAP_BOXES = 3
+const short = (path: string) => path.split('/').at(-1)!
+const svg = (tag: string) => document.createElementNS('http://www.w3.org/2000/svg', tag)
+
+export function mountReviewOrder(host: {
+  show(path: string): void
+  showFiles(): void
+  draw(): void
+  seen(): readonly string[]
+  historicallySeen(): readonly string[]
+  restored(key: string): unknown
+  store(key: string, order: ReviewOrder): void
+  current(): string | undefined
+  expanded(): Record<string, boolean>
+  expand(key: string, open: boolean): void
+}) {
+  const bar = h('section', { class: 'review-order', hidden: true, 'aria-label': t('order.title') })
+  const stepsEl = h('div', { class: 'review-order-grid review-order-steps' })
+  const toggle = button('', { class: 'btn sm', 'data-order-focus': 'toggle', 'aria-controls': 'review-order-map' }, () => changeMap(!open))
+  const graph = h('div', { class: 'review-order-grid review-order-graph' })
+  const arrows = svg('svg')
+  arrows.classList.add('review-order-arrows')
+  arrows.setAttribute('aria-hidden', 'true')
+  const map = h('div', { class: 'review-order-map', id: 'review-order-map' }, h('div', { class: 'review-order-clip' }, graph))
+  const bubble = h('div', { class: 'review-order-guide', hidden: true, role: 'group' })
+  bar.append(h('div', { class: 'review-order-header' }, stepsEl, toggle), map, bubble)
+  let open = false
+  let key = ''
+  let basis: ReviewOrder = { steps: [], features: {}, relations: [] }
+  let order = basis
+  let files: Review['files'] | undefined
+  let language = locale()
+  let requested = ''
+  let turn = 0
+  let done: boolean | undefined
+  let guide: 'offer' | 'start' | undefined
+  let eligible = false
+  let guidePoint: HTMLElement | undefined
+  let mapBoxes = new Map<string, HTMLElement>()
+  let pendingScroll: string | undefined
+
+  function endGuide() {
+    done = true
+    guide = undefined
+    void orca.storage.set(GUIDE_KEY, true).catch(() => {})
+  }
+
+  function changeMap(next: boolean) {
+    if (guide === 'offer' && next) {
+      endGuide()
+      guide = 'start'
+    } else if (guide === 'start') guide = undefined
+    open = next
+    host.draw()
+    toggle.focus({ preventScroll: true })
+  }
+
+  orca.storage.onDidChange(({ key }) => {
+    if (key !== GUIDE_KEY || done) return
+    void orca.storage.get(GUIDE_KEY).then((value) => {
+      if (value !== true) return
+      done = true
+      if (guide === 'offer') guide = undefined
+      host.draw()
+    }).catch(() => {})
+  })
+  void orca.storage.get(GUIDE_KEY).catch(() => null).then((value) => {
+    if (done === undefined) done = value === true
+    host.draw()
+  })
+
+  const currentPath = () => host.current() ?? order.steps[0]?.paths[0]
+  const seen = () => new Set(host.seen())
+  const count = (paths: string[], looked: Set<string>) => paths.filter((path) => looked.has(path)).length
+  const grouped = (step: OrderStep) => bundlesOf(step, order)
+  const first = (step: OrderStep, looked: Set<string>) => step.paths.find((path) => !looked.has(path)) ?? step.paths[0]
+  const stepKey = (step: OrderStep) => `step:${step.id}`
+  const bundleKey = (step: OrderStep, name: string) => `${stepKey(step)}:${name}`
+
+  function drawArrows() {
+    if (!open || !graph.isConnected) return
+    const bounds = graph.getBoundingClientRect()
+    const connections = new Map<HTMLElement, Set<HTMLElement>>()
+    for (const [from, to] of order.relations) {
+      const a = mapBoxes.get(from)
+      const b = mapBoxes.get(to)
+      if (a && b && a !== b) {
+        const targets = connections.get(a) ?? new Set<HTMLElement>()
+        targets.add(b)
+        connections.set(a, targets)
+      }
+    }
+    const paths = [...connections].flatMap(([from, targets]) => [...targets].map((to) => {
+      const a = from.getBoundingClientRect()
+      const b = to.getBoundingClientRect()
+      const vertical = a.left === b.left
+      const right = a.left < b.left
+      const down = a.top < b.top
+      const x1 = (vertical ? a.left + a.width / 2 : right ? a.right : a.left) - bounds.left
+      const x2 = (vertical ? b.left + b.width / 2 : right ? b.left : b.right) - bounds.left
+      const y1 = (vertical ? down ? a.bottom : a.top : a.top + a.height / 2) - bounds.top
+      const y2 = (vertical ? down ? b.top : b.bottom : b.top + b.height / 2) - bounds.top
+      const path = svg('path')
+      const dx = vertical ? 0 : (x2 - x1) / 2
+      const dy = vertical ? (y2 - y1) / 2 : 0
+      const ax = vertical ? 0 : right ? -5 : 5
+      const ay = vertical ? down ? -5 : 5 : 0
+      const long = !vertical && Math.abs(x2 - x1) > 24
+      const edge = right ? 5 : -5
+      const lane = 3
+      const firstRow = long && Math.abs(a.top - b.top) < 1 && a.top - bounds.top < 20
+      if (long) path.classList.add('across')
+      const route = long
+        ? `H${x1 + edge} V${lane} H${x2 - edge} V${y2} H${x2}`
+        : `C${x1 + dx} ${y1 + dy} ${x2 - dx} ${y2 - dy} ${x2} ${y2}`
+      if (firstRow) {
+        const start = a.left + a.width / 2 - bounds.left
+        const end = b.left + b.width / 2 - bounds.left
+        const bottom = b.top - bounds.top
+        path.setAttribute('d', `M${start} ${a.top - bounds.top} V${lane} H${end} V${bottom} m-3 -4 l3 4 l3 -4`)
+        return path
+      }
+      path.setAttribute('d', `M${x1} ${y1} ${route} M${x2 + ax + (vertical ? -3 : 0)} ${y2 + ay + (vertical ? 0 : -3)} L${x2} ${y2} L${x2 + ax + (vertical ? 3 : 0)} ${y2 + ay + (vertical ? 0 : 3)}`)
+      return path
+    }))
+    arrows.replaceChildren(...paths)
+  }
+
+  const size = new ResizeObserver(drawArrows)
+  size.observe(graph)
+  addEventListener('pagehide', () => size.disconnect(), { once: true })
+
+  function draw() {
+    const focused = document.activeElement instanceof HTMLElement && bar.contains(document.activeElement) ? document.activeElement.dataset.orderFocus : undefined
+    const current = currentPath()
+    const looked = seen()
+    bar.hidden = order.steps.length < 2
+    bar.setAttribute('aria-label', t('order.title'))
+    guidePoint = undefined
+    if (bar.hidden) return
+    const active = order.steps.find(({ paths }) => current && paths.includes(current)) ?? order.steps[0]
+    bar.style.setProperty('--review-order-cols', String(order.steps.length))
+    toggle.textContent = open ? t('order.collapse') : t('order.expand')
+    toggle.setAttribute('aria-expanded', String(open))
+    const number = (step: OrderStep) => count(step.paths, looked) === step.paths.length ? '✓' : String(order.steps.indexOf(step) + 1)
+    stepsEl.replaceChildren(...order.steps.map((step) => {
+      const progress = `${count(step.paths, looked)}/${step.paths.length}`
+      const selected = step === active
+      return button([
+        h('span', { class: `review-order-number${number(step) === '✓' ? ' done' : ''}`, 'aria-hidden': 'true' }, number(step)),
+        h('span', { class: 'review-order-name' }, step.name),
+        h('span', { class: 'review-order-count' }, progress),
+        selected && current && step.paths.includes(current) ? h('span', { class: 'review-order-file', title: current }, short(current)) : null
+      ], { class: 'review-order-step', 'aria-current': selected ? 'step' : 'false', 'aria-label': `${order.steps.indexOf(step) + 1}. ${step.name} ${progress}${selected && current ? `, ${short(current)}` : ''}`, title: step.reason, 'data-order-focus': stepKey(step) }, () => {
+        const path = first(step, looked)
+        if (path) host.show(path)
+      })
+    }))
+    map.classList.toggle('open', open)
+    map.inert = !open
+    if (open) {
+      mapBoxes = new Map()
+      const names = new Map<string, number>()
+      for (const { paths } of order.steps) for (const path of paths) {
+        const name = short(path)
+        names.set(name, (names.get(name) ?? 0) + 1)
+      }
+      graph.replaceChildren(arrows, ...order.steps.map((step) => {
+        const bundles = grouped(step)
+        const entries = bundles.length ? bundles.slice(0, MAP_BOXES) : step.paths.map((path) => ({ name: names.get(short(path)) === 1 ? short(path) : path.split('/').slice(-2).join('/'), paths: [path] }))
+        return h('div', { class: 'review-order-column' }, ...entries.map(({ name, paths }) => {
+          const currentBox = !!current && paths.includes(current)
+          const checked = count(paths, looked)
+          const state = currentBox ? t('order.current') : checked === paths.length ? t('order.viewed') : ''
+          const detail = bundles.length ? `${checked}/${paths.length}${state ? ` · ${state}` : ''}` : state
+          const box = button([h('span', {}, name), detail ? h('small', {}, detail) : null], {
+            class: `review-order-box${checked === paths.length ? ' done' : ''}`, 'aria-current': String(currentBox),
+            'aria-label': bundles.length ? `${name}, ${detail}` : `${paths[0]}${state ? `, ${state}` : ''}`,
+            title: bundles.length ? name : paths[0], 'data-order-focus': bundles.length ? bundleKey(step, name) : `file:${paths[0]}`
+          }, () => {
+            if (!bundles.length) return host.show(paths[0]!)
+            host.expand(stepKey(step), true)
+            const id = bundleKey(step, name)
+            host.expand(id, true)
+            pendingScroll = id
+            host.showFiles()
+          })
+          for (const path of paths) mapBoxes.set(path, box)
+          return box
+        }), bundles.length > MAP_BOXES ? h('small', {}, t('order.more', { n: bundles.length - MAP_BOXES })) : null)
+      }))
+      drawArrows()
+    }
+    const leading = order.steps[0]!
+    const path = leading.paths[0]!
+    const offer = guide === 'offer'
+    const target = eligible && (offer ? toggle : guide === 'start' && mapBoxes.get(path))
+    bubble.hidden = !target
+    if (target) {
+      guidePoint = target
+      bubble.replaceChildren(
+        h('strong', {}, offer ? t('order.startTitle') : short(path)),
+        h('p', {}, offer ? t('order.intro') : leading.reason),
+        h('div', { class: 'review-order-guide-actions' },
+          button(offer ? t('order.show') : t('order.start'), { class: 'btn sm review-order-guide-primary', 'data-order-focus': 'guide-action' }, () => {
+            if (offer) {
+              changeMap(true)
+              bubble.querySelector('button')?.focus({ preventScroll: true })
+              return
+            }
+            endGuide()
+            open = false
+            host.show(path)
+            toggle.focus()
+          }),
+          offer ? button(t('order.later'), { class: 'btn sm', 'data-order-focus': 'guide-later' }, () => {
+            endGuide()
+            host.draw()
+            toggle.focus()
+          }) : null))
+      const rect = target.getBoundingClientRect()
+      bubble.style.top = `${rect.bottom + 12}px`
+      bubble.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - bubble.offsetWidth - 8))}px`
+    }
+    if (focused) bar.querySelector<HTMLElement>(`[data-order-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
+  }
+
+  return {
+    bar,
+    redraw: draw,
+    point: () => guidePoint,
+    orderedFiles(r: Review) {
+      const ordered = files === r.files ? order : ruleOrder(r.files, locale())
+      const byPath = new Map(r.files.map((file) => [file.path, file]))
+      return ordered.steps.flatMap(({ paths }) => paths.flatMap((path) => byPath.get(path) ?? []))
+    },
+    update(r: Review, head: string, canAsk: boolean, cursorReady: boolean, cost?: string) {
+      if (key !== head) {
+        key = head
+        turn++
+        files = undefined
+        open = false
+        guide = undefined
+      }
+      if (files !== r.files || language !== locale()) {
+        if (files && (files.length !== r.files.length || files.some((file, i) => file.path !== r.files[i]?.path))) {
+          requested = ''
+          turn++
+        }
+        files = r.files
+        language = locale()
+        basis = ruleOrder(files, locale())
+        if (requested !== key) {
+          const saved = restoreReviewOrder(basis, host.restored(key))
+          order = saved ?? basis
+          if (saved) requested = key
+        }
+      }
+      eligible = cursorReady
+      if (eligible && done === false && basis.steps.length > 1 && !guide) guide = 'offer'
+      draw()
+      if (!canAsk || requested === key || !basis.steps.length || (r.repo && !r.files.every((file) => file.hunks))) return
+      requested = key
+      const own = ++turn
+      const initial = basis
+      const byPath = new Map(r.files.map((file) => [file.path, file]))
+      const input = basis.steps.flatMap(({ id, paths }) => paths.map((path) => ({
+        path, step: id, excerpt: (byPath.get(path)?.hunks?.flatMap(({ lines }) => lines.filter(({ type }) => type !== 'ctx').slice(0, 5).map(({ type, text }) => `${type}: ${text.slice(0, 100)}`)).slice(0, 5).join('\n') ?? '')
+      })))
+      void requestOrder(initial, async () => (await sent('review.order', { key: head, language: locale(), files: input, relations: initial.relations.slice(0, 250), author: r.createdBy?.agent, cost }, { timeoutMs: 28_000 })).result, () => {
+        const pinned = new Set([...host.historicallySeen(), ...host.seen()])
+        const current = currentPath()
+        if (current) pinned.add(current)
+        const view = diffEl.getBoundingClientRect()
+        const reading = document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')?.getAttribute('aria-label')
+        if (reading) pinned.add(reading)
+        return pinned
+      }).then((refined) => {
+        if (own !== turn || refined === initial) return
+        order = refined
+        host.store(head, order)
+        host.draw()
+      })
+    },
+    groups(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement) {
+      const byPath = new Map(rows.map((row) => [row.path, row]))
+      const current = currentPath()
+      const looked = seen()
+      const expanded = host.expanded()
+      const renderPaths = (paths: string[], directories = true) => tree(paths.flatMap((path) => byPath.get(path) ?? []), directories)
+      const disclosure = (id: string, name: string, paths: string[], children: () => HTMLElement, reason?: string) => {
+        const isOpen = expanded[id] ?? (!!current && paths.includes(current))
+        const node = h('div', { class: 'review-order-group', 'data-order-group': id },
+          button([h('span', { 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'), h('span', {}, name), h('small', {}, `${count(paths, looked)}/${paths.length}`)], {
+            class: 'review-order-disclosure', 'aria-expanded': String(isOpen), title: reason ?? name
+          }, () => {
+            host.expand(id, !isOpen)
+            host.draw()
+            document.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(id)}"] > button`)?.focus({ preventScroll: true })
+          }))
+        if (isOpen) node.append(...(reason ? [h('p', {}, reason)] : []), children())
+        return node
+      }
+      if (!order.steps.length) return tree(rows)
+      const group = h('div', { class: 'review-order-groups' }, ...order.steps.map((step) => {
+        const bundles = grouped(step)
+        return disclosure(stepKey(step), step.name, step.paths, () => bundles.length
+          ? h('div', { class: 'review-order-bundles' }, ...bundles.map(({ name, paths }) => disclosure(bundleKey(step, name), name, paths, () => renderPaths(paths, false))))
+          : renderPaths(step.paths), step.reason)
+      }))
+      if (pendingScroll) {
+        const target = group.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(pendingScroll)}"]`)
+        if (target) {
+          pendingScroll = undefined
+          requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }))
+        }
+      }
+      return group
+    }
+  }
 }
