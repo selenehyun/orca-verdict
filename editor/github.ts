@@ -454,7 +454,7 @@ function checkCheckout(fresh = false) {
     const now = r()
     if (!now || key !== loadSource(now)) return false
     const next = ok ? key : undefined
-    if (checkoutFor !== next || checkoutFailure?.message !== (message || undefined)) {
+    if (checkoutFor !== next || checkoutFailure?.source !== (message ? key : undefined) || checkoutFailure?.message !== (message || undefined)) {
       checkoutFor = next
       checkoutFailure = message ? { source: key, message } : undefined
       const anchor = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.gh-disclosure, .gh-row-resolved')?.dataset.anchor
@@ -466,7 +466,7 @@ function checkCheckout(fresh = false) {
   checkingCheckout = { source: key, done }
   return done
 }
-addEventListener('focus', () => { if (openResolved.size) void checkCheckout() })
+addEventListener('focus', () => { if (openResolved.size) void checkCheckout(true) })
 function sync(review: Review, again?: 'failed' | 'all') {
   void ownCheck()
   const key = loadSource(review)
