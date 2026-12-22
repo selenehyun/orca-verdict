@@ -102,6 +102,17 @@ if [ "$(uname)" = Darwin ]; then
   for mode in remote checkout; do
     GH="$mode" HOME_WS=1 PREFIX="$mode-" node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
   done
+  for layout in unified split; do
+    for scenario in line folded undrawn bottom walk unresolved outdated interrupt-wheel interrupt-thread; do
+      GH=remote LOCAL="$scenario" node scripts/shots/real.mjs off thread-scroll "$layout" gh thread-scroll
+    done
+    for scenario in line unresolved outdated; do
+      GH=checkout HOME_WS=1 LOCAL="$scenario" node scripts/shots/real.mjs off thread-scroll "$layout" gh thread-scroll
+    done
+  done
+  for scenario in stacked apart-fold left-zone refresh focus slow-diff; do
+    GH=remote LOCAL="$scenario" node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
+  done
   sh scripts/shots/drafts.sh
 fi
 for theme in dark light; do
