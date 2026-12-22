@@ -160,16 +160,17 @@ function wireValue<T>(value: T): T {
 
 /** Orca routes requests and pushes by contribution within a window. Keep review state per frame. */
 function editorPanels(panels: PanelsApi): PanelsApi {
+  const answer = async (value: unknown) => wireValue((await value) ?? null)
   const handle = (name: string, next: (input: unknown, context: PanelRequestContext) => unknown) =>
-    panels.handle(name, async (input, context) => {
+    panels.handle(name, (input, context) => {
       const data = input as { [FRAME_KEY]?: string } | undefined
       const frame = data?.[FRAME_KEY]
       if (typeof frame !== 'string' || !/^[A-Za-z0-9-]{8,80}$/.test(frame)) {
         if (context.panel.surface === 'editor' || frame !== undefined) throw new Error(coded('handoff.olderTab'))
-        return wireValue((await next(input, context)) ?? null)
+        return answer(next(input, context))
       }
       const { [FRAME_KEY]: _, ...body } = data!
-      return wireValue((await next(body, { ...context, panel: { ...context.panel, id: `${context.panel.id}/${frame}` } })) ?? null)
+      return answer(next(body, { ...context, panel: { ...context.panel, id: `${context.panel.id}/${frame}` } }))
     })
   const post = (name: string, payload?: JsonValue, options?: { panel?: string }) => {
     const split = options?.panel?.indexOf('/') ?? -1
