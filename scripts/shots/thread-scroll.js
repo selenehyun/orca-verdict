@@ -74,6 +74,7 @@ if (mode === 'markdown') {
       '## Follow-up',
       '- [x] Measured',
       '  - Nested item',
+      '- [ ] Compare again',
       '> Recorded on the test machine.',
       '',
       '```js',
@@ -88,7 +89,12 @@ if (mode === 'markdown') {
       'return sample',
       '```',
       '',
-      '<details><summary>Notes</summary>Fixture only</details>'
+      '<details>',
+      '<summary>More about the fixture</summary>',
+      'Each run uses a **seeded widget**.',
+      '',
+      'The reply is below these notes.',
+      '</details>'
     ].join('\r\n')
   }]
 }

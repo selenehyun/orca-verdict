@@ -1031,4 +1031,4 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   return at?.sure ? { ...a, line: at.at + a.line - from, ...(a.startLine !== undefined ? { startLine: at.at } : {}) } : undefined
 }
 
-export { inline, parseMarkdown, safeHref, type Block, type Inline } from './markdown'
+export { parseMarkdown, safeHref, type Block, type Inline } from './markdown'

@@ -1,15 +1,20 @@
-/** GitHub comment Markdown as plain data, so the frame builds it from text nodes only: raw HTML stays
- *  text, and only https links are links. A small subset (paragraphs, headings, lists, quotes, fences,
- *  tables, code, bold, italic, links); anything else shows as its source text. Pure. */
-export type Inline = { t: 'text' | 'code' | 'b' | 'i'; text: string } | { t: 'link'; text: string; href: string }
+import { Lexer, Marked, type Token } from '../vendor/marked/marked.js'
+
+export type Inline =
+  | { t: 'text' | 'code' | 'br'; text: string }
+  | { t: 'b' | 'i' | 'del'; children: Inline[] }
+  | { t: 'link'; href: string; title?: string; children: Inline[] }
 export type Block =
-  | { kind: 'p' | 'h' | 'quote'; inline: Inline[] }
+  | { kind: 'p'; inline: Inline[] }
+  | { kind: 'h'; depth: number; inline: Inline[] }
   | { kind: 'quote'; blocks: Block[] }
-  | { kind: 'list'; ordered: boolean; items: Inline[][] }
+  | { kind: 'details'; open: boolean; summary?: Inline[]; blocks: Block[] }
+  | { kind: 'list'; ordered: boolean; start?: number; items: { checked?: boolean; blocks: Block[] }[] }
   | { kind: 'code'; lang: string; text: string }
+  | { kind: 'literal'; text: string }
+  | { kind: 'hr' }
   | { kind: 'table'; align: ('left' | 'center' | 'right' | null)[]; header: Inline[][]; rows: Inline[][][] }
 
-/** An https URL GitHub could link to; anything else (javascript:, http:, data:, relative) is not a link. */
 export function safeHref(raw: string): string | undefined {
   try {
     const u = new URL(raw)
@@ -21,153 +26,148 @@ export function safeHref(raw: string): string | undefined {
 
 export const commentLink = /\[([^[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g
 
-export function inline(s: string): Inline[] {
-  const out: Inline[] = []
-  const push = (x: Inline) => {
-    const last = out[out.length - 1]
-    if (x.t === 'text' && last?.t === 'text') last.text += x.text
-    else if (x.text) out.push(x)
-  }
-  // A link's text stops at another `[` and its address at an unpaired `(`: scanning on from each one took seconds on a comment full of them.
-  const styles = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*/
-  const bareLink = /(https:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/
-  const re = new RegExp(`${styles.source}|${commentLink.source}|${bareLink.source}`, 'g')
-  let at = 0
-  for (const m of s.matchAll(re)) {
-    push({ t: 'text', text: s.slice(at, m.index) })
-    at = m.index! + m[0].length
-    if (m[1] !== undefined) push({ t: 'code', text: m[1] })
-    else if (m[2] !== undefined || m[3] !== undefined) push({ t: 'b', text: (m[2] ?? m[3])! })
-    else if (m[4] !== undefined) push({ t: 'i', text: m[4] })
-    else if (m[5] !== undefined) {
-      const href = safeHref(m[6])
-      push(href ? { t: 'link', text: m[5], href } : { t: 'text', text: m[0] })
-    } else {
-      // A refused address (credentials, a bad port) stays as its text, as a refused [text](url) does.
-      const href = safeHref(m[7])
-      push(href ? { t: 'link', text: m[7], href } : { t: 'text', text: m[7] })
+const entities: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
+  copy: '©', reg: '®', trade: '™', hellip: '…', ndash: '–', mdash: '—'
+}
+function decode(text: string) {
+  return text.replace(/&(#(?:[xX][\da-fA-F]{1,6}|\d{1,7})|[a-zA-Z][a-zA-Z0-9]*);/g, (raw, name: string) => {
+    if (!name.startsWith('#')) return Object.hasOwn(entities, name) ? entities[name] : raw
+    const hex = name[1].toLowerCase() === 'x'
+    const value = parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10)
+    return value && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff) ? String.fromCodePoint(value) : '\ufffd'
+  })
+}
+
+// Recognize only simple details containers; all other HTML stays text.
+const markdown = /* @__PURE__ */ new Marked({ extensions: [{
+  name: 'details',
+  level: 'block',
+  tokenizer(source) {
+    const start = /^ {0,3}<details(?:[ \t]+(open)(?:=(?:""|''|"open"|'open'|open))?)?[ \t]*>[ \t]*\n?/i.exec(source)
+    if (!start) return
+    const rest = source.slice(start[0].length)
+    const end = /<details(?=[\s>])|(<\/details>[ \t]*(?:\n|$))/i.exec(rest)
+    if (!end?.[1]) return
+    const body = rest.slice(0, end.index)
+    const label = /^\s*<summary>([^\n]*?)<\/summary>[ \t]*\n?/i.exec(body)
+    const content = body.slice(label?.[0].length ?? 0)
+    if (/<\/?summary(?=[\s>])/i.test(content)) return
+    const summary: Token[] | undefined = label ? [] : undefined
+    if (summary && label) this.lexer.inline(label[1], summary)
+    return {
+      type: 'details', raw: source.slice(0, start[0].length + end.index + end[0].length),
+      open: !!start[1], summary, tokens: this.lexer.blockTokens(content)
     }
   }
-  push({ t: 'text', text: s.slice(at) })
-  return out
-}
+}] })
 
-const unescapeCell = (cell: string) => cell.trim().replace(/\\[\\|]/g, escape => escape === '\\|' ? '|' : escape)
-
-function tableCells(line: string): string[] | undefined {
-  const text = line.trim()
-  const cells: string[] = []
-  let start = 0
-  for (const match of text.matchAll(/\\[\\|]|\|/g)) {
-    if (match[0] !== '|') continue
-    cells.push(text.slice(start, match.index))
-    start = match.index + 1
-  }
-  if (!start) return undefined
-  if (text.startsWith('|')) cells.shift()
-  if (start < text.length) cells.push(text.slice(start))
-  return cells.map(unescapeCell)
-}
-
-const fenceLine = /^\s*(```+|~~~+)\s*([\w+-]*)/
-const headingLine = /^#{1,6}\s+(.*)$/
-const listLine = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/
-const indentedCode = /^(?: {4}| {0,3}\t)/
-const quotePrefix = /^ {0,3}>[ \t]?/
-const thematicBreak = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
-// GFM HTML block starts, types 1–6. HTML itself stays in the text renderer.
-const htmlBlockTag = /^(?:<(?:script|pre|style|textarea)(?=[ \t>]|$)|<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[ \t>]|\/>|$))/i
-const htmlBlockMarker = /^(?:<!--|<\?|<![A-Z]|<!\[CDATA\[)/
-
-function startsBlock(line: string) {
-  const text = line.trim()
-  return !text || indentedCode.test(line) || quotePrefix.test(line) || fenceLine.test(text) ||
-    headingLine.test(text) || /^#{1,6}$/.test(text) || listLine.test(text) || thematicBreak.test(text) ||
-    htmlBlockTag.test(text) || htmlBlockMarker.test(text)
-}
+const literal = (text: string): Block => ({ kind: 'literal', text })
+const overflow = Symbol('markdown output budget')
+const maxDepth = 24
 
 export function parseMarkdown(src: string): Block[] {
-  // Bound all rendered cells, including padding, across one comment or answer.
-  return parseBlocks(src.replace(/\r\n?/g, '\n').split('\n'), { cells: 10_000, tables: 0 })
-}
+  // Raw length and ambiguous inline delimiters also bound the work of the synchronous lexer.
+  if (src.length > 32_768 || (src.match(/[*_~]/g)?.length ?? 0) > 768) return [literal(src)]
+  const lines = src.split(/\r\n?|\n/)
+  let width = 1
+  for (const line of lines) width = Math.max(width, line.split('|').length)
+  // Marked pads short table rows before exposing their tokens.
+  if (width * lines.length > 100_000) return [literal(src)]
+  let tokens: Token[]
+  // A failed lexer must still leave the answer readable.
+  try { tokens = markdown.lexer(src) } catch { return [literal(src)] }
 
-function parseBlocks(lines: string[], budget: { cells: number; tables: number }, quoted = false): Block[] {
-  const blocks: Block[] = []
-  let para: string[] = []
-  let listIndent = 0
-  const flush = () => {
-    if (para.length) blocks.push({ kind: 'p', inline: inline(para.join('\n')) })
-    para = []
+  let nodes = 4_000
+  let cells = 10_000
+  function useNode() {
+    if (--nodes < 0) throw overflow
   }
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i]
-    if (listIndent && l.slice(0, listIndent).trim()) listIndent = 0
-    const fence = fenceLine.exec(l)
-    if (fence) {
-      flush()
-      const body: string[] = []
-      for (i++; i < lines.length && !lines[i].trimStart().startsWith(fence[1]); i++) body.push(lines[i])
-      blocks.push({ kind: 'code', lang: fence[2], text: body.join('\n') })
-      continue
+
+  function inlines(parts: Token[] = [], depth = 0): Inline[] {
+    const out: Inline[] = []
+    for (const part of parts) {
+      useNode()
+      const { type, raw, text = raw } = part
+      if (depth >= maxDepth) out.push({ t: 'text', text: raw })
+      else if (type === 'strong' || type === 'em' || type === 'del') {
+        out.push({ t: type === 'strong' ? 'b' : type === 'em' ? 'i' : 'del', children: inlines(part.tokens, depth + 1) })
+      } else if (type === 'link' || type === 'image') {
+        const href = safeHref(part.autolink ? part.href ?? '' : decode(part.href ?? ''))
+        if (href) out.push({
+          t: 'link', href, title: part.title ? decode(part.title) : undefined,
+          children: type === 'link' && !part.autolink && part.tokens
+            ? inlines(part.tokens, depth + 1)
+            : [{ t: 'text', text: part.autolink ? text : decode(text) }]
+        })
+        else out.push({ t: 'text', text: raw })
+      } else if (type === 'codespan') out.push({ t: 'code', text })
+      else if (type === 'br') out.push({ t: 'br', text: '\n' })
+      else if (type !== 'checkbox') out.push({ t: 'text', text: type === 'text' ? decode(text) : text })
     }
-    const head = headingLine.exec(l)
-    const item = listLine.exec(l)
-    if (!l.trim()) flush()
-    else if (head) flush(), blocks.push({ kind: 'h', inline: inline(head[1]) })
-    else if (quotePrefix.test(l)) {
-      flush()
-      const q: string[] = []
-      for (; i < lines.length && quotePrefix.test(lines[i]); i++) q.push(lines[i].replace(quotePrefix, ''))
-      i--
-      const tables = budget.tables
-      const contents = quoted ? [] : parseBlocks(q, budget, true)
-      blocks.push(budget.tables > tables
-        ? { kind: 'quote', blocks: contents }
-        : { kind: 'quote', inline: inline(q.join('\n')) })
-    } else if (item) {
-      flush()
-      const ordered = !item[1]
-      const items: Inline[][] = []
-      for (; i < lines.length; i++) {
-        const m = listLine.exec(lines[i])
-        if (!m || !m[1] !== ordered) break
-        items.push(inline(m[3]))
-        listIndent = m[0].length - m[3].length
-      }
-      i--
-      blocks.push({ kind: 'list', ordered, items })
-    } else {
-      const header = listIndent || startsBlock(l) ? undefined : tableCells(l)
-      const next = lines[i + 1] ?? ''
-      const separator = header?.length && !startsBlock(next) ? tableCells(next) : undefined
-      if (!header?.length || header.length !== separator?.length || !separator.every(cell => /^:?-+:?$/.test(cell))) {
-        para.push(l)
-        continue
-      }
-      flush()
-      budget.tables++
-      const start = i
-      i += 2
-      let overflow = start
-      if (budget.cells >= header.length) {
-        budget.cells -= header.length
-        const align = separator.map(cell => cell.endsWith(':') ? cell.startsWith(':') ? 'center' : 'right' : cell.startsWith(':') ? 'left' : null)
-        const rows: Inline[][][] = []
-        for (; i < lines.length && budget.cells >= header.length && !startsBlock(lines[i]); i++) {
-          budget.cells -= header.length
-          const cells = tableCells(lines[i]) ?? [unescapeCell(lines[i])]
-          rows.push(header.map((_, col) => inline(cells[col] ?? '')))
+    return out
+  }
+
+  function blocks(parts: Token[], depth: number, out: Block[] = [], inDetails = false): Block[] {
+    for (const token of parts) {
+      useNode()
+      if (depth >= maxDepth) out.push(literal(token.raw))
+      else if (token.type === 'blockquote') out.push({ kind: 'quote', blocks: blocks(token.tokens ?? [], depth + 1, [], inDetails) })
+      else if (token.type === 'details') out.push({
+        kind: 'details', open: !!token.open, summary: token.summary && inlines(token.summary),
+        blocks: blocks(token.tokens ?? [], depth + 1, [], true)
+      })
+      else if (token.type === 'list') out.push({
+        kind: 'list', ordered: !!token.ordered, start: typeof token.start === 'number' ? token.start : undefined,
+        items: (token.items ?? []).map(item => {
+          useNode()
+          return { checked: item.checked, blocks: blocks(item.tokens ?? [], depth + 1, [], inDetails) }
+        })
+      })
+      else if (token.type === 'table' && token.header && token.rows) {
+        const header = token.header
+        // A lone HTML line can be misread as a row and lose text past the first pipe.
+        const rawRows = token.raw.replace(/\n$/, '').split('\n').slice(2)
+        const rawStart = rawRows.length === token.rows.length ? rawRows.findIndex(line => {
+          const text = line.trim()
+          // A tight HTML details body can contain text that only resembles an excess table cell.
+          if (inDetails && text.split('|').length - Number(text.startsWith('|')) - Number(text.endsWith('|')) > header.length) return true
+          if (!/^ {0,3}<\/?[A-Za-z]/.test(line) || !line.includes('|')) return false
+          const parts = Lexer.lexInline(text)
+          return parts.length === 1 && parts[0].type === 'html'
+        }) : -1
+        const rows = rawStart < 0 ? token.rows : token.rows.slice(0, rawStart)
+        const count = header.length * (rows.length + 1)
+        if (count > cells) out.push(literal(token.raw))
+        else {
+          cells -= count
+          out.push({
+            kind: 'table', align: token.align ?? [], header: header.map(t => inlines(t.tokens)),
+            rows: rows.map(row => row.map(t => inlines(t.tokens)))
+          })
+          if (rawStart >= 0) out.push(literal(rawRows.slice(rawStart).join('\n')))
         }
-        blocks.push({ kind: 'table', align, header: header.map(inline), rows })
-        overflow = i
-      }
-      for (; i < lines.length && !startsBlock(lines[i]); i++) {}
-      if (overflow < i) blocks.push({ kind: 'p', inline: [{ t: 'text', text: lines.slice(overflow, i).join('\n') }] })
-      i--
+      } else if (token.type === 'code') out.push({ kind: 'code', lang: token.lang?.trim().split(/\s+/)[0] ?? '', text: token.text ?? '' })
+      else if (token.type === 'heading') out.push({ kind: 'h', depth: token.depth ?? 4, inline: inlines(token.tokens) })
+      else if (token.type === 'paragraph' || token.type === 'text') out.push({ kind: 'p', inline: inlines(token.tokens ?? [token]) })
+      else if (token.type === 'hr') out.push({ kind: 'hr' })
+      else if (token.type !== 'space' && token.type !== 'checkbox') out.push(literal(token.raw))
+    }
+    return out
+  }
+
+  // Keep the unconverted source once if a single block would exhaust the DOM budget.
+  const result: Block[] = []
+  for (let i = 0; i < tokens.length; i++) {
+    const start = result.length
+    try { blocks([tokens[i]], 0, result) } catch (error) {
+      if (error !== overflow) throw error
+      result.length = start
+      result.push(literal(tokens.slice(i).map(token => token.raw).join('')))
+      break
     }
   }
-  flush()
-  return blocks
+  return result
 }
 
 export const hasMermaidFence = (text: string) => /^\s*(?:```+|~~~+)\s*mermaid[ \t]*$/im.test(text)

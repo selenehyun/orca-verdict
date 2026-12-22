@@ -118,13 +118,14 @@ function refNodes(text: string, jump: Jump | undefined, refs: ReturnType<typeof 
 }
 function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>): (Node | string)[] {
   return parts.flatMap((p): (Node | string)[] => {
-    const contents = jump && p.t !== 'link' ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
-    if (p.t === 'text') return contents
-    if (p.t === 'code') return [h('code', {}, ...contents)]
-    if (p.t === 'b') return [h('strong', {}, ...contents)]
-    if (p.t === 'i') return [h('em', {}, ...contents)]
-    const href = (p as Extract<Inline, { t: 'link' }>).href
-    const a = h('a', { href, title: href, rel: 'noreferrer' }, p.text)
+    if (p.t === 'br') return [h('br')]
+    if ('text' in p) {
+      const contents = jump ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
+      return p.t === 'code' ? [h('code', {}, ...contents)] : contents
+    }
+    if (p.t !== 'link') return [h(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : 'del', {}, ...inlineNodes(p.children, jump, paths))]
+    const href = p.href
+    const a = h('a', { href, title: p.title ?? href, rel: 'noreferrer' }, ...inlineNodes(p.children))
     a.addEventListener('click', (e) => {
       e.preventDefault()
       void orca.shell?.openExternal(href).catch(() => null)
@@ -136,7 +137,14 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
   function render(b: Block): HTMLElement {
     if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') return h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text])))
-    if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it, jump, paths))))
+    if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
+    if (b.kind === 'hr') return h('hr')
+    if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => h('li',
+      { class: it.checked === undefined ? undefined : 'md-task' },
+      it.checked === undefined ? null : h('input', { type: 'checkbox', disabled: true, checked: it.checked }),
+      ...it.blocks.map(render))))
+    if (b.kind === 'details') return h('details', { open: b.open },
+      b.summary ? h('summary', {}, ...inlineNodes(b.summary, jump, paths)) : null, ...b.blocks.map(render))
     if (b.kind === 'table') {
       const row = (cells: Inline[][], tag: 'th' | 'td') => h('tr', {}, ...cells.map((cell, col) =>
         h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined }, ...inlineNodes(cell, jump, paths))))
@@ -144,8 +152,8 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
         h('thead', {}, row(b.header, 'th')),
         b.rows.length ? h('tbody', {}, ...b.rows.map(cells => row(cells, 'td'))) : null))
     }
-    if ('blocks' in b) return h('blockquote', {}, ...b.blocks.map(render))
-    return h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline, jump, paths))
+    if (b.kind === 'quote') return h('blockquote', {}, ...b.blocks.map(render))
+    return h(b.kind === 'h' ? 'h4' : 'p', {}, ...inlineNodes(b.inline, jump, paths))
   }
   const box = h('div', { class: 'md' })
   for (const b of parseMarkdown(src)) box.append(render(b))
