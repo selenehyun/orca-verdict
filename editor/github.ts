@@ -2080,6 +2080,26 @@ let pickerRevision = 0
 let pickerPanel: HTMLElement | undefined
 const shownChoice = () => picker?.choice ?? { id: 'claude' }
 const displayAgent = (id: string) => picker?.agents?.find((a) => a.id === id)?.name ?? (id === 'claude' ? 'Claude' : id)
+// Keep this map with the bundled Orca AgentIcon assets and aliases (vendor/orca-agent-icons/README.md).
+const agentIconAliases = new Map([['claude-agent-teams', 'claude'], ['dsb', 'dsh'], ['opencode2', 'opencode'], ['qoder-cn', 'qoder']])
+const agentPngIcons = new Set([
+  'amp', 'ante', 'antigravity', 'aug', 'autohand', 'cline', 'codebuddy', 'codebuff', 'command-code', 'continue',
+  'crush', 'cursor', 'devin', 'dsh', 'freebuff', 'gemini', 'goose', 'hermes', 'jcode', 'kimi', 'kiro', 'mimo-code',
+  'minimax-code', 'mistral-vibe', 'muse', 'openclaude', 'openclaw', 'prime-agent', 'qoder', 'qwen-code', 'reasonix', 'rovo', 'trae', 'zcode'
+])
+const agentColorIcons = new Set(['claude', 'droid', 'kilo', 'omp'])
+const agentThemeIcons = new Set(['aider', 'codex', 'copilot', 'grok', 'opencode', 'pi'])
+function agentIcon(agent: string) {
+  const id = agentIconAliases.get(agent) ?? agent
+  const png = agentPngIcons.has(id)
+  const theme = agentThemeIcons.has(id)
+  const attrs = { class: 'agent-picker-mark', 'aria-hidden': 'true' }
+  if (!png && !theme && !agentColorIcons.has(id)) return h('span', { ...attrs, class: `${attrs.class} neutral` }, '?')
+  const url = new URL(`../vendor/orca-agent-icons/${id}.${png ? 'png' : 'svg'}`, import.meta.url)
+  return theme
+    ? h('span', { ...attrs, class: `${attrs.class} monochrome`, style: `mask-image: url("${url.href}")` })
+    : h('img', { ...attrs, src: url.href, alt: '', width: '16', height: '16' })
+}
 const pickerButton = () => document.querySelector<HTMLButtonElement>('.agent-picker-toggle')
 const modelRows = new Map<string, AgentModel[] | undefined>()
 const modelKey = (agent: string) => JSON.stringify([pickerKey, agent])
@@ -2113,7 +2133,7 @@ function pickAgent(button: HTMLButtonElement) {
   const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), popover: 'auto' }, search, content)
   const position = () => {
     const bounds = (pickerButton() ?? button).getBoundingClientRect()
-    panel.style.left = `${Math.max(8, Math.min(bounds.right - 340, innerWidth - 348))}px`
+    panel.style.left = `${Math.max(8, Math.min(bounds.right - 360, innerWidth - 368))}px`
     panel.style.top = `${bounds.bottom + 6}px`
     panel.style.maxHeight = `calc(100vh - ${bounds.bottom + 14}px)`
   }
@@ -2173,7 +2193,7 @@ function pickAgent(button: HTMLButtonElement) {
     const row = (label: string, id: string, active: boolean, action: () => void) => btn([
       h('span', {}, label), active ? h('span', { 'aria-hidden': 'true' }, '✓') : null
     ], { class: 'agent-picker-row', 'aria-pressed': String(active), 'data-pick': id }, action)
-    const rail = h('div', { class: 'agent-picker-rail' }, ...options.map((a) => btn(a.name[0]!, {
+    const rail = h('div', { class: 'agent-picker-rail' }, ...options.map((a) => btn(agentIcon(a.id), {
       title: a.name, 'aria-label': a.name, 'aria-pressed': String(a.id === preview), 'data-pick': `agent:${a.id}`
     }, () => browse(a.id))))
     const toolsNote = (a?: InstalledAgent) => a?.tools ? h('p', {}, t(a.tools === 'settings' ? 'agent.toolsSettings' : 'agent.toolsTerminal')) : null
@@ -2196,10 +2216,39 @@ function pickAgent(button: HTMLButtonElement) {
     }
     if (!menu.childElementCount) menu.append(h('p', {}, t('agent.noChoiceMatches')))
     const selected = current.id === preview && modelRows.get(modelKey(preview))?.find((m) => m.id === current.model)
-    const footer = selected && selected.efforts.length ? h('label', { class: 'agent-picker-effort' }, t('agent.effort'), h('select', { 'data-pick': 'effort' },
-      h('option', { value: '', selected: !current.effort }, t('agent.modelDefault')),
-      ...selected.efforts.map(({ value, label }) => h('option', { value, selected: value === current.effort }, label)))) : null
-    footer?.querySelector('select')?.addEventListener('change', (e) => void save({ id: current.id, model: current.model, effort: (e.currentTarget as HTMLSelectElement).value || undefined }, false))
+    let footer: HTMLElement | undefined
+    if (selected && selected.efforts.length) {
+      const levels = [{ value: '', label: t('agent.modelDefault') }, ...selected.efforts]
+      const index = Math.max(0, levels.findIndex((level) => level.value === current.effort))
+      const label = h('span', {}, levels[index]!.label)
+      const slider = h('input', {
+        type: 'range', min: '0', max: String(levels.length - 1), step: '1', value: String(index), list: 'agent-effort-stops',
+        'aria-label': t('agent.effort'), 'aria-valuetext': levels[index]!.label, 'data-pick': 'effort'
+      })
+      let adjusting = false
+      const commit = () => {
+        adjusting = false
+        const value = levels[slider.valueAsNumber]?.value
+        if (value !== undefined && value !== (current.effort ?? '')) void save({ id: current.id, model: current.model, effort: value || undefined }, false)
+      }
+      slider.addEventListener('input', () => {
+        const level = levels[slider.valueAsNumber]!
+        label.textContent = level.label
+        slider.setAttribute('aria-valuetext', level.label)
+      })
+      const stepKey = (key: string) => /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(key)
+      slider.addEventListener('pointerdown', (e) => { if (saving) e.preventDefault() })
+      slider.addEventListener('keydown', (e) => {
+        if (!stepKey(e.key)) return
+        if (saving) e.preventDefault()
+        else adjusting = true
+      })
+      slider.addEventListener('keyup', (e) => { if (adjusting && stepKey(e.key)) commit() })
+      slider.addEventListener('blur', () => { if (adjusting) commit() })
+      slider.addEventListener('change', () => { if (!adjusting) commit() })
+      footer = h('label', { class: 'agent-picker-effort' }, label, slider,
+        h('datalist', { id: 'agent-effort-stops' }, ...levels.map((_, i) => h('option', { value: String(i) }))))
+    }
     content.replaceChildren(
       ...(!agents ? [h('p', { role: 'status' }, t('agent.listMissing'))] : []),
       ...(session.agent ? [h('p', {}, t('agent.choiceNext'))] : []),
@@ -2218,7 +2267,7 @@ function pickAgent(button: HTMLButtonElement) {
       panel.hidePopover()
       pickerButton()?.focus()
     }
-    if (e.target instanceof HTMLSelectElement) return
+    if (e.target === panel.querySelector('input[type=range]')) return
     const rail = e.target instanceof HTMLElement && !!e.target.closest('.agent-picker-rail')
     const rows = [...panel.querySelectorAll<HTMLButtonElement>(rail ? '.agent-picker-rail button' : '.agent-picker-row')]
     const at = rows.indexOf(document.activeElement as HTMLButtonElement)
@@ -2315,7 +2364,8 @@ function sessionChip(): HTMLElement | null {
   const title = a ? t('agent.chipTitle', { workspace: session.workspace?.name ?? '' }) : session.error ? textOf(session.error) : t('agent.openTitle', { workspace: session.workspace?.name ?? '' })
   const opening = pending.busy(openKey())
   const open = busyBtn([
-    a ? h('span', { class: `agent-dot ${a.state}`, 'aria-hidden': 'true' }) : h('span', { class: 'agent-picker-mark', 'aria-hidden': 'true' }, name[0]!),
+    agentIcon(a?.agent ?? choice.id),
+    a ? h('span', { class: `agent-dot ${a.state}`, 'aria-hidden': 'true' }) : null,
     h('span', { class: 'agent-chip-label' }, label, !a && choice.model ? ` · ${model?.label ?? choice.model}` : null),
     !a && effort ? h('span', { class: 'agent-chip-effort' }, effort) : null
   ], { class: 'btn agent-chip', title: `${label}${!a && choice.model ? ` · ${model?.label ?? choice.model}` : ''} · ${title}`, 'data-anchor': 'header.agent' }, opening, () => void openSession())

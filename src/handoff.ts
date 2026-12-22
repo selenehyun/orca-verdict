@@ -353,13 +353,20 @@ function orcaAgent(command: string, workspaceId: string, args: string[], timeout
   })
 }
 
-function briefly<T>(read: () => Promise<T | undefined>, cache: Map<string, { until: number; value: Promise<T | undefined> }>, key: string) {
+function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: () => Promise<T>, cache: Map<string, { until: number; value: Promise<T | undefined> }>, key: string) {
   const hit = cache.get(key)
   if (hit && hit.until > Date.now()) return hit.value
   if (cache.size >= 64) cache.delete(cache.keys().next().value!)
+  const start = Date.now()
   const entry = { until: Infinity, value: read().then((value): T | undefined => {
-    entry.until = Date.now() + (value ? 30_000 : 3_000)
+    entry.until = Date.now() + 30_000
+    orca.log(`agent picker: ${kind} read ${value.length} in ${Date.now() - start} ms`)
     return value
+  }, (error: Error & { code?: string; killed?: boolean }) => {
+    entry.until = Date.now() + 3_000
+    const reason = error.killed ? 'timeout' : error.code?.match(/^[a-z0-9_]+$/i)?.[0] ?? 'invalid response'
+    orca.log(`agent picker: ${kind} failed in ${Date.now() - start} ms (${reason})`)
+    return undefined
   }) }
   cache.set(key, entry)
   return entry.value
@@ -368,22 +375,22 @@ function briefly<T>(read: () => Promise<T | undefined>, cache: Map<string, { unt
 const installed = new Map<string, { until: number; value: Promise<InstalledAgent[] | undefined> }>()
 const catalogs = new Map<string, { until: number; value: Promise<AgentModel[] | undefined> }>()
 
-function installedAgents(id: string) {
-  return briefly(async () => {
-    const result = await orcaAgent('installed', id, [], 1500).catch(() => undefined)
+function installedAgents(orca: OrcaWorkerApi, id: string) {
+  return briefly(orca, 'installed list', async () => {
+    const result = await orcaAgent('installed', id, [], 1500)
     const list = result?.agents
-    if (!Array.isArray(list) || !list.every((a) => a && typeof a.id === 'string' && a.id && typeof a.name === 'string' && a.name && typeof a.default === 'boolean')) return
+    if (!Array.isArray(list) || !list.every((a) => a && typeof a.id === 'string' && a.id && typeof a.name === 'string' && a.name && typeof a.default === 'boolean')) throw new Error('Invalid installed list')
     return list.map(({ id, name, default: preferred }): InstalledAgent => ({
       id, name, default: preferred, ...(AUTO_TOOLS.has(id) ? {} : { tools: FILE_TOOLS.has(id) ? 'settings' : 'terminal' })
     })).sort((a, b) => Number(b.default) - Number(a.default))
   }, installed, id)
 }
 
-export function agentModels(id: string, agent: string) {
-  return briefly(async () => {
-    const result = await orcaAgent('models', id, [`--agent=${agent}`], 95_000).catch(() => undefined)
+export function agentModels(orca: OrcaWorkerApi, id: string, agent: string) {
+  return briefly(orca, 'model list', async () => {
+    const result = await orcaAgent('models', id, [`--agent=${agent}`], 95_000)
     const rows = result?.models
-    if (!Array.isArray(rows) || !rows.every((m) => m && typeof m.id === 'string' && m.id && typeof m.label === 'string')) return
+    if (!Array.isArray(rows) || !rows.every((m) => m && typeof m.id === 'string' && m.id && typeof m.label === 'string')) throw new Error('Invalid model list')
     return rows.map((m): AgentModel => {
       const option = Array.isArray(m.options) ? m.options.find((o: { id?: string } | null) => o?.id === 'effort') : undefined
       const efforts = Array.isArray(option?.kind?.choices) ? option.kind.choices.filter((c: { value?: string; label?: string } | null) => typeof c?.value === 'string' && typeof c.label === 'string') : []
@@ -393,7 +400,7 @@ export function agentModels(id: string, agent: string) {
 }
 
 export async function agentPicker(orca: OrcaWorkerApi, id: string): Promise<AgentPicker> {
-  const [value, agents] = await Promise.all([orca.settings.get('fixAgent'), installedAgents(id)])
+  const [value, agents] = await Promise.all([orca.settings.get('fixAgent'), installedAgents(orca, id)])
   const saved = typeof value === 'string' ? value.trim() : ''
   if (saved.startsWith('{')) {
     try {

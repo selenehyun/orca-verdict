@@ -155,7 +155,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     if (!choice) return current
     if (!current.agents?.some((a) => a.id === choice.id)) throw new Error(coded('agent.choiceUnavailable', { agent: choice.id }))
     if (choice.model) {
-      const model = (await agentModels(ws.id, choice.id))?.find((m) => m.id === choice.model)
+      const model = (await agentModels(orca, ws.id, choice.id))?.find((m) => m.id === choice.model)
       if (!model || (choice.effort && !model.efforts.some((e) => e.value === choice.effort))) throw new Error(coded('agent.modelUnavailable', { agent: choice.id, model: choice.model }))
     }
     await orca.settings.set('fixAgent', choice.model ? JSON.stringify({ id: choice.id, model: choice.model, effort: choice.effort }) : choice.id)
@@ -165,7 +165,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   orca.panels.handle('agent.models', async ({ github, agent }, { panel }) => {
     const ws = await place(panel.id, github)
     const { agents } = await agentPicker(orca, ws.id)
-    return { models: agents?.some((a) => a.id === agent) ? await agentModels(ws.id, agent) : undefined }
+    return { models: agents?.some((a) => a.id === agent) ? await agentModels(orca, ws.id, agent) : undefined }
   })
 
   orca.panels.handle('agent.attach', async ({ github, start, pr }, { panel }) => {
