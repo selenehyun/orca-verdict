@@ -1,4 +1,5 @@
-// Real-use regression of a recorded verdict-sandbox checkout. The agent spends tokens.
+// Without arguments, run only before a release. Uses this computer's Codex login and spends tokens.
+// --question-progress uses a seeded checkout and local MCP calls for PR checks.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'

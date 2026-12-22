@@ -118,6 +118,5 @@ fi
 for theme in dark light; do
   THEME="$theme" node scripts/flow.mjs --question-progress
 done
-node scripts/flow.mjs
 node scripts/smoke.mjs
 node scripts/smoke.mjs --dev

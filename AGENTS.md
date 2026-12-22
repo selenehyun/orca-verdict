@@ -2,6 +2,7 @@
 
 - Run `sh scripts/check.sh` once, after committing and right before pushing. It fails on a tracked symlink, runs tsc, `orca plugin test`, `check`, `scripts/frame-entries.mjs` (a frame entry missing or imported by a module), `validate`, `release-entry`, fails if `scripts/build-mcp.sh` changes the committed bundle, or if the README is stale, runs the `popup` shot scene (macOS, headless Chrome), then runs `scripts/smoke.mjs`; it stops at the first failure.
 - While iterating, run only what you touched ([Develop](docs/reference.md#develop)).
+- Run the live Codex flow only as required by [Releasing](docs/reference.md#releasing). PR checks run `scripts/flow.mjs` with `--question-progress` in dark and light themes and run both MCP smoke tests.
 - If a check fails, fix the cause before re-running. If it fails twice, stop and report.
 
 # Repo rules
@@ -21,7 +22,7 @@
 
 # Tests
 
-Fixes for reported problems must ship a regression test that fails with the fix reverted and passes with it restored. For UI problems, include a seeded headless check of the real screen state in `scripts/shots/` or `scripts/flow.mjs`. For other changes, prefer proving the behavior with a shot, smoke script, or CLI run before adding a test.
+Fixes for reported problems must ship a regression test that fails with the fix reverted and passes with it restored. For UI problems, include a seeded headless check of the real screen state in `scripts/shots/` or the `--question-progress` path in `scripts/flow.mjs`. For other changes, prefer proving the behavior with a shot, smoke script, or CLI run before adding a test.
 
 - Keep a test only if it fails when your change is reverted, and its expected values are hardcoded.
 - Call real code with minimal mocks; size it to the change (a one-line fix gets about one case).
