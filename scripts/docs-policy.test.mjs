@@ -96,25 +96,64 @@ test('README exceptions and screenshot skip use the committed diff', (t) => {
   const testedTree = git('write-tree')
   put('bin/gh', `#!/bin/sh
 case "$1 $2" in
-  'pr list') ;;
+  'pr list')
+    if [ -f "$PR_BODY_FILE" ]; then printf '%s\n' 27; fi ;;
   'pr create')
     while [ "$#" -gt 1 ] && [ "$1" != --body-file ]; do shift; done
     [ "$1" = --body-file ] && [ "$#" -eq 2 ] || exit 2
-    cp "$2" "$PR_BODY_FILE" ;;
+    cp "$2" "$PR_BODY_FILE"
+    printf '%s\n' 'https://github.com/test/fixture/pull/27' ;;
+  'pr view')
+    if [ ! -f "$MERGE_LOG.seen" ]; then
+      : > "$MERGE_LOG.seen"
+      git rev-parse main
+    else
+      : > "$MERGE_LOG.synced"
+      git rev-parse refs/remotes/origin/bot/refresh-readme-images
+    fi ;;
+  'pr merge')
+    [ -f "$MERGE_LOG.synced" ] || exit 2
+    printf '%s\n' "$*" >> "$MERGE_LOG"
+    if [ "$4" = --auto ] && [ -n "$MERGE_ERROR" ]; then
+      printf '%s\n' "$MERGE_ERROR" >&2
+      exit 1
+    fi ;;
   *) exit 2 ;;
 esac
 `)
   chmodSync(join(cwd, 'bin/gh'), 0o755)
   const bodyFile = join(cwd, 'pr-body.md')
-  const publish = (tree) => spawnSync('sh', [join(import.meta.dirname, 'shots/publish-refresh.sh')], {
-    cwd, encoding: 'utf8', env: { ...process.env, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'test/fixture', GITHUB_RUN_ID: '1', IMAGES_CHANGED: 'true', TESTED_TREE: tree, PATH: `${join(cwd, 'bin')}:${process.env.PATH}`, PR_BODY_FILE: bodyFile }
+  const mergeLog = join(cwd, 'merge.log')
+  const publish = (error = '', tree = testedTree) => spawnSync('sh', [join(import.meta.dirname, 'shots/publish-refresh.sh')], {
+    cwd, encoding: 'utf8', env: { ...process.env, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'test/fixture', GITHUB_RUN_ID: '1', IMAGES_CHANGED: 'true', TESTED_TREE: tree, PATH: `${join(cwd, 'bin')}:${process.env.PATH}`, PR_BODY_FILE: bodyFile, MERGE_ERROR: error, MERGE_LOG: mergeLog }
   })
-  const result = publish(testedTree)
+  const result = publish()
   assert.equal(result.status, 0, result.stderr)
   const candidate = git('rev-parse', 'origin/bot/refresh-readme-images')
   assert.equal(git('show', `${candidate}:assets/shots.sha`), sample)
-  assert.match(readFileSync(bodyFile, 'utf8'), /^- \[ \] .*ponytail-review/m)
-  const mismatched = publish(sample)
+  assert.doesNotMatch(readFileSync(bodyFile, 'utf8'), /ponytail-review/)
+  const auto = `pr merge 27 --auto --merge --match-head-commit ${candidate}`
+  assert.equal(readFileSync(mergeLog, 'utf8').trim(), auto.replace(' 27 ', ' https://github.com/test/fixture/pull/27 '))
+  const unprotected = 'GraphQL: Pull request Protected branch rules not configured for this branch (enablePullRequestAutoMerge)'
+  writeFileSync(mergeLog, '')
+  const fallback = publish(unprotected)
+  assert.equal(fallback.status, 0, fallback.stderr)
+  assert.deepEqual(readFileSync(mergeLog, 'utf8').trim().split('\n'), [
+    auto,
+    `pr merge 27 --merge --match-head-commit ${candidate}`,
+  ])
+  writeFileSync(mergeLog, '')
+  assert.equal(publish(`${unprotected}\nGraphQL: the head commit changed`).status, 1)
+  assert.equal(readFileSync(mergeLog, 'utf8').trim(), auto)
+  const mismatched = publish('', sample)
   assert.equal(mismatched.status, 1)
   assert.match(mismatched.stderr, /differs from the tree tested/)
+
+  writeFileSync(mergeLog, '')
+  put('README.md', '# Unexpected change')
+  git('add', '--', 'README.md')
+  const extraFile = publish('', git('write-tree'))
+  assert.equal(extraFile.status, 1)
+  assert.match(extraFile.stderr, /outside the generated README images and assets\/shots\.sha/)
+  assert.equal(readFileSync(mergeLog, 'utf8'), '')
 })
