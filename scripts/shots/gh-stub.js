@@ -21,7 +21,7 @@ for (let i = 0; i < Number(q.get('many') ?? 0); i++) { const k = structuredClone
 const pending = () => threads.flatMap((t) => t.comments).filter((c) => c.state === 'PENDING').length
 const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendingId, count: pending() } } : {}) })
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
-const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } } })
+const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } }, ...(q.get('gh') === 'checkout' ? { checkedOut: true } : {}) })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
 window.__gh = { threads: () => threads, viewed, writes: [] }
 Object.assign(window.__handlers, {

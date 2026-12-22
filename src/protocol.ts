@@ -12,7 +12,7 @@ import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
 import type { PrWarm } from './pr-prompt'
 import type { GithubSource } from './format'
-import type { GhLoad, Maps, Parts, Versions } from './gh-model'
+import type { DiffAt, GhLoad, Maps, Parts, Versions } from './gh-model'
 import type { Applied, Mutation, Seen } from './github'
 
 // Orca may assign one panel id to every editor of this contribution in a window.
@@ -111,7 +111,7 @@ declare module 'orca' {
     'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice'; code: string }; output: { ok: true } }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
     'gh.checkChoice': { input: { key: string; hold?: { id: string; deadline: number }; release?: string }; output: { ok: true } }
-    'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
+    'gh.reload': { input: { key: string; since?: DiffAt }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
     /** One write; refused when GitHub no longer matches what the person saw (src/github.ts changedSince), or while

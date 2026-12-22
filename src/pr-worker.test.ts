@@ -203,6 +203,27 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
   await rm(root, { recursive: true, force: true })
 })
 
+test('a GitHub snapshot reports a checkout only when its workspace is on the PR head', async () => {
+  const { root, git } = await makeRepo()
+  try {
+    const headSha = await sha(root, 'feature')
+    const baseSha = await sha(root, 'main')
+    const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha, baseSha }
+    const handlers: Record<string, (i: object, at: object) => Promise<{ checkedOut?: boolean }>> = {}
+    const ws = { id: 'w', name: 'w', path: root }
+    githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ws, openInEditor: async () => {}, tabWs: async () => ws })
+    await withGh(prApi('o', headSha, baseSha), async () => {
+      const load = () => handlers['gh.load']!({ github }, { panel: { id: 'tab' } })
+      await git('switch', 'main')
+      assert.equal((await load()).checkedOut, undefined)
+      await git('switch', 'feature')
+      assert.equal((await load()).checkedOut, true)
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test("a PR typed in another case is the same PR: its earlier file is opened again with the person's notes, and a new one has GitHub's casing", async () => {
   const { root } = await makeRepo()
   const open = (owner: string, repo: string) => openPullRequest({ log: () => {} } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') }, { owner, repo, number: 3 }, root)

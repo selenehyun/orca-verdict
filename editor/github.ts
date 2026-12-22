@@ -1219,7 +1219,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
   const on = desk
   const state = threadState(x)
   const folded = x.isResolved && !openResolved.has(x.id)
-  const readOnly = x.isResolved && remote() && !r()?.repo
+  const readOnly = x.isResolved && remote() && !r()?.repo && !load?.checkedOut
   const replyKey = `reply:${x.id}`
   const reply = () => {
     const text = draftOf(replyKey)
@@ -1849,7 +1849,7 @@ function sig(path: string): string {
   const cut = cuts.get(path)
   if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, sending, cut]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id])
+  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, load?.checkedOut])
 }
 
 // ---- questions about selected lines, answered in place ----

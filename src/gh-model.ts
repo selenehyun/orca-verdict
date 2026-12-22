@@ -131,6 +131,8 @@ export type GhLoad = {
   files: number
   /** Commits on the review's branch that no remote has (checkout reviews whose head is not the PR's): only a push makes them match. */
   unpushed?: number
+  /** The URL review's bound workspace is checked out at the reviewed or current PR head. */
+  checkedOut?: boolean
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }
