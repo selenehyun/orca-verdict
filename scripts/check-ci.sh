@@ -25,17 +25,17 @@ if [ -f .orca/types/tsconfig.json ]; then
   cp .orca/types/tsconfig.json "$bundle/.orca/types/"
 fi
 sh "$bundle/scripts/build-mcp.sh"
-for file in tools.mjs server.mjs; do
-  if ! cmp -s "mcp/$file" "$bundle/mcp/$file"; then
-    echo "mcp/$file is stale. Run sh scripts/build-mcp.sh and commit the result." >&2
-    exit 1
-  fi
-done
+git diff --no-index --stat -- mcp "$bundle/mcp" || {
+  echo 'The build changed mcp/. Run sh scripts/build-mcp.sh and commit the result.' >&2
+  exit 1
+}
 
 echo '== Community catalog file policy =='
 node scripts/catalog-files.mjs
 
-if [ "${GITHUB_EVENT_NAME:-}" != push ]; then
+if [ "${1:-}" = --skip-readme-policy ]; then
+  echo '== README covers user-facing changes (skipped for a push to main) =='
+else
   echo '== README covers user-facing changes =='
   node scripts/readme-policy.mjs "${BASE_SHA:-origin/main}" "${HEAD_SHA:-HEAD}"
 fi

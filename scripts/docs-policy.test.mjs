@@ -31,10 +31,23 @@ test('docs skips image-only PRs and checks the review when a PR becomes ready', 
 
 test('docs CI and the full check use the shared checks first', () => {
   const workflow = readFileSync(new URL('../.github/workflows/docs.yml', import.meta.url), 'utf8')
-  const checkJob = workflow.match(/^  check:\n((?:^ +.*\n)+)/m)?.[1] ?? ''
-  assert.deepEqual([...checkJob.matchAll(/^(?:      - |        )run: (.*)$/gm)].map(([, command]) => command), [
-    'sh scripts/check-ci.sh',
-  ])
+  const checkJob = workflow.split(/^  check:\n/m)[1]?.split(/^  [\w-]+:/m)[0].trimEnd()
+  assert.equal(checkJob, `    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run the shared CI checks
+        env:
+          BASE_SHA: \${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: \${{ github.event.pull_request.head.sha }}
+          PR_BODY: \${{ github.event.pull_request.body }}
+        run: sh scripts/check-ci.sh \${{ github.event_name == 'push' && '--skip-readme-policy' || '' }}`)
   const full = readFileSync(new URL('./check.sh', import.meta.url), 'utf8')
   const firstCheck = full.split('\n').find((line) => /\S/.test(line) && !/^(#|set -e$|export |cd )/.test(line))
   assert.equal(firstCheck, 'sh scripts/check-ci.sh')
