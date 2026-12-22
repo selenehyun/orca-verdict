@@ -1978,7 +1978,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     }
   })()`)
   await press('[data-anchor="header.agent"]')
-  await until(`document.querySelector('[data-anchor="header.agent"]').textContent.includes('claude')`, 'fake agent did not attach')
+  await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot.done') && document.querySelector('[data-anchor="header.agent"]').textContent.toLowerCase().includes('claude')`, 'fake agent did not attach')
   await press('[data-anchor="row.sleep-already-aborted"]')
   await ev('document.activeElement.blur()')
   await key('e', 'KeyE')

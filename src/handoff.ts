@@ -381,7 +381,7 @@ function installedAgents(id: string) {
 
 export function agentModels(id: string, agent: string) {
   return briefly(async () => {
-    const result = await orcaAgent('models', id, [`--agent=${agent}`], 25_000).catch(() => undefined)
+    const result = await orcaAgent('models', id, [`--agent=${agent}`], 95_000).catch(() => undefined)
     const rows = result?.models
     if (!Array.isArray(rows) || !rows.every((m) => m && typeof m.id === 'string' && m.id && typeof m.label === 'string')) return
     return rows.map((m): AgentModel => {
@@ -393,7 +393,7 @@ export function agentModels(id: string, agent: string) {
 }
 
 export async function agentPicker(orca: OrcaWorkerApi, id: string): Promise<AgentPicker> {
-  const [value, agents] = await Promise.all([orca.settings.get('fixAgent').catch(() => undefined), installedAgents(id)])
+  const [value, agents] = await Promise.all([orca.settings.get('fixAgent'), installedAgents(id)])
   const saved = typeof value === 'string' ? value.trim() : ''
   if (saved.startsWith('{')) {
     try {
@@ -424,7 +424,8 @@ export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: s
       '--surface=terminal', `--prompt=${typable(prompt)}`
     ], 110_000).catch((e: Error) => {
       const code = codeOfCall(e)
-      if (/^(invalid_(argument|params)|agent_not_installed|agent_disabled|unsupported_.*|.*model.*)$/.test(code)) return refused('agent.modelUnavailable')
+      if (['agent_unconfigured', 'agent_not_installed', 'agent_disabled'].includes(code)) return refused('agent.choiceUnavailable')
+      if (/^(invalid_(argument|params)|capability_unsupported|unsupported_.*|.*model.*)$/.test(code)) return refused('agent.modelUnavailable')
       throw new Error(coded('agent.launchUnconfirmed', { agent: name }))
     })
     const outcome = out.outcome as { kind?: string; handle?: string } | undefined

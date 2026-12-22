@@ -2076,6 +2076,7 @@ const sessionWhere = () => {
 }
 let picker: AgentPicker | undefined
 let pickerKey = ''
+let pickerRevision = 0
 let pickerPanel: HTMLElement | undefined
 const shownChoice = () => picker?.choice ?? { id: 'claude' }
 const displayAgent = (id: string) => picker?.agents?.find((a) => a.id === id)?.name ?? (id === 'claude' ? 'Claude' : id)
@@ -2088,11 +2089,16 @@ const choiceError = (s?: string) => {
 }
 
 async function readPicker(key: string) {
+  const revision = ++pickerRevision
   const out = await tab('agent.picker', sessionWhere()).catch(() => undefined)
-  if (key !== pickerKey || picker) return
+  if (key !== pickerKey || revision !== pickerRevision || !out) return
   picker = out
   host.render()
 }
+
+orca.settings.onDidChange(({ key }) => {
+  if (key === 'fixAgent' && pickerKey) void readPicker(pickerKey)
+})
 
 function pickAgent(button: HTMLButtonElement) {
   if (pickerPanel) return pickerPanel.hidePopover()
@@ -2105,10 +2111,17 @@ function pickAgent(button: HTMLButtonElement) {
   const search = h('input', { type: 'search', placeholder: t('agent.searchChoice'), 'aria-label': t('agent.searchChoice') }) as HTMLInputElement
   const content = h('div', { class: 'agent-picker-content' })
   const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), popover: 'auto' }, search, content)
+  const position = () => {
+    const bounds = (pickerButton() ?? button).getBoundingClientRect()
+    panel.style.left = `${Math.max(8, Math.min(bounds.right - 340, innerWidth - 348))}px`
+    panel.style.top = `${bounds.bottom + 6}px`
+    panel.style.maxHeight = `calc(100vh - ${bounds.bottom + 14}px)`
+  }
   pickerPanel = panel
   panel.addEventListener('toggle', () => {
     if (panel.matches(':popover-open')) return
     panel.remove()
+    removeEventListener('resize', position)
     if (pickerPanel === panel) pickerPanel = undefined
     const trigger = pickerButton()
     trigger?.setAttribute('aria-expanded', 'false')
@@ -2118,8 +2131,9 @@ function pickAgent(button: HTMLButtonElement) {
   async function save(choice: AgentChoice, close = true) {
     if (saving || pickerKey !== context) return
     saving = true
+    pickerRevision++
     try {
-      const out = await tab('agent.picker', { ...where, choice })
+      const out = await tab('agent.picker', { ...where, choice }, LONG)
       if (pickerKey !== context) return
       picker = out
       session = { ...session, error: undefined }
@@ -2142,7 +2156,7 @@ function pickAgent(button: HTMLButtonElement) {
     draw()
     if (!picker?.agents?.some((a) => a.id === agent) || waiting.has(agent)) return
     waiting.add(agent)
-    void tab('agent.models', { ...where, agent }).then(({ models }) => models, () => undefined).then((models) => {
+    void tab('agent.models', { ...where, agent }, LONG).then(({ models }) => models, () => undefined).then((models) => {
       if (context !== pickerKey || !panel.isConnected) return
       modelRows.set(modelKey(agent), models)
       draw()
@@ -2171,13 +2185,14 @@ function pickAgent(button: HTMLButtonElement) {
       const matchingAgent = !query || matches(a.name) || matches(a.id)
       const shown = models?.filter((m) => matchingAgent || matches(m.label) || matches(m.id)) ?? []
       if (!matchingAgent && !shown.length) continue
-      menu.append(h('p', { class: 'agent-picker-name' }, a.name))
-      if (matchingAgent && agents) menu.append(row(t('agent.modelDefault'), `default:${a.id}`, current.id === a.id && !current.model, () => void save({ id: a.id })))
-      for (const model of shown) menu.append(row(model.label, `model:${a.id}:${model.id}`, current.id === a.id && current.model === model.id, () => void save({ id: a.id, model: model.id }, model.efforts.length === 0)))
-      if (!query && agents && !modelRows.has(cacheKey)) menu.append(h('p', { role: 'status' }, t('agent.loadingModels')))
-      if (!query && agents && modelRows.has(cacheKey) && !models) menu.append(h('p', {}, t('agent.modelsMissing')))
+      const group = h('div', { role: 'group', 'aria-label': a.name }, h('p', { class: 'agent-picker-name' }, a.name))
+      if (matchingAgent && agents) group.append(row(t('agent.modelDefault'), `default:${a.id}`, current.id === a.id && !current.model, () => void save({ id: a.id })))
+      for (const model of shown) group.append(row(model.label, `model:${a.id}:${model.id}`, current.id === a.id && current.model === model.id, () => void save({ id: a.id, model: model.id }, model.efforts.length === 0)))
+      if (!query && agents && !modelRows.has(cacheKey)) group.append(h('p', { role: 'status' }, t('agent.loadingModels')))
+      if (!query && agents && modelRows.has(cacheKey) && !models) group.append(h('p', {}, t('agent.modelsMissing')))
       const note = toolsNote(a)
-      if (note) menu.append(note)
+      if (note) group.append(note)
+      menu.append(group)
     }
     if (!menu.childElementCount) menu.append(h('p', {}, t('agent.noChoiceMatches')))
     const selected = current.id === preview && modelRows.get(modelKey(preview))?.find((m) => m.id === current.model)
@@ -2217,17 +2232,16 @@ function pickAgent(button: HTMLButtonElement) {
       if (!e.repeat) (e.target instanceof HTMLButtonElement ? e.target : rows[0])?.click()
     }
   })
-  const bounds = button.getBoundingClientRect()
-  panel.style.left = `${Math.max(8, Math.min(bounds.right - 340, innerWidth - 348))}px`
-  panel.style.top = `${bounds.bottom + 6}px`
-  panel.style.maxHeight = `calc(100vh - ${bounds.bottom + 14}px)`
+  position()
+  addEventListener('resize', position)
   document.body.append(panel)
   browse(preview)
   button.setAttribute('aria-expanded', 'true')
   panel.showPopover()
   search.focus()
+  const revision = ++pickerRevision
   void tab('agent.picker', where).then((out) => {
-    if (pickerKey !== context || !panel.isConnected || saving) return
+    if (pickerKey !== context || revision !== pickerRevision || !panel.isConnected || saving) return
     picker = out
     if (!out.agents?.some((a) => a.id === preview)) preview = out.choice.id
     host.render()
@@ -2252,7 +2266,7 @@ async function lookSession(start: boolean) {
   const here = () => !!r() && prOf(r()!) === of
   const ask = { ...sessionWhere(), start, ...(loadHere() ? { pr: loadHere()!.pr.url } : {}) }
   try {
-    const out = await tab('agent.attach', ask)
+    const out = await tab('agent.attach', ask, start ? LONG : undefined)
     if (!here()) return
     session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
@@ -2347,7 +2361,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     }
     const ask = (tags: string[]) => {
       dispatched = false
-      return sent('agent.ask', { ...where, prompt, ...(terminalId ? { terminalId } : {}), ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) }, undefined, () => { dispatched = true }, stillHere)
+      return sent('agent.ask', { ...where, prompt, ...(terminalId ? { terminalId } : {}), ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) }, LONG, () => { dispatched = true }, stillHere)
     }
     const out = await (finding ? ofTab(ask) : ask([]))
     if (!here()) return out
