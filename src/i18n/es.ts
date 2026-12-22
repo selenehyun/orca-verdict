@@ -392,6 +392,7 @@ export const es: Catalog = {
   'select.trace': '¿Por qué está aquí?',
   'select.noHistory': 'No se encontró historial',
   'select.noAnswer': 'La explicación no está disponible.',
+  'select.partial': 'Solo se ha leído parte de la selección.',
   'select.accepted': 'Aceptado',
   'select.dismissed': 'Descartado',
   'select.ask': 'Preguntar sobre la selección',
