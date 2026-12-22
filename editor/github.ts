@@ -138,6 +138,13 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
     if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) box.append(renderDiagram(b.text, jump, paths))
     else if (b.kind === 'code') box.append(h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))))
     else if (b.kind === 'list') box.append(h(b.ordered ? 'ol' : 'ul', {}, ...b.items.map((it) => h('li', {}, ...inlineNodes(it, jump, paths)))))
+    else if (b.kind === 'table') {
+      const row = (cells: Inline[][], tag: 'th' | 'td') => h('tr', {}, ...cells.map((cell, col) =>
+        h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined }, ...inlineNodes(cell, jump, paths))))
+      box.append(h('div', { class: 'md-table' }, h('table', {},
+        h('thead', {}, row(b.header, 'th')),
+        h('tbody', {}, ...b.rows.map(cells => row(cells, 'td'))))))
+    }
     else box.append(h(b.kind === 'h' ? 'h4' : b.kind === 'quote' ? 'blockquote' : 'p', {}, ...inlineNodes(b.inline, jump, paths)))
   }
   return box

@@ -524,6 +524,12 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { background: none; padding: 0; white-space: pre; }
 .md pre.suggestion .lang { display: block; font-size: 11px; color: var(--orca-muted-foreground); margin-bottom: 4px; }
 .md a { color: var(--focus); }
+.md-table { margin: 4px 0; max-width: 100%; overflow-x: auto; }
+.md-table table { border-collapse: collapse; width: max-content; text-align: left; }
+.md-table th, .md-table td { border: 1px solid var(--orca-border); padding: 4px 10px; }
+.md-table thead, .md-table tbody tr:nth-child(even) { background: var(--orca-muted); }
+.md-table [data-align="center"] { text-align: center; }
+.md-table [data-align="right"] { text-align: right; }
 .md .answer-ref { display: inline; min-height: 0; padding: 0; font: inherit; color: var(--focus); text-decoration: underline; }
 .answer-diagram { margin: 8px 0; }
 .answer-diagram > [hidden] { display: none; }

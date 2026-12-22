@@ -39,11 +39,56 @@ export const recording = {
   viewed: Object.fromEntries(files.map(f => [f.path, 'UNVIEWED'])),
   threads: [{
     id: 'seed-thread', path: path(24), subjectType: 'LINE', diffSide: 'RIGHT', startDiffSide: 'RIGHT',
-    startLine: 169, line: 175, originalStartLine: 169, originalLine: 175, isResolved: !['unresolved', 'outdated'].includes(mode), isOutdated: mode === 'outdated',
+    startLine: 169, line: 175, originalStartLine: 169, originalLine: 175, isResolved: !['unresolved', 'outdated', 'markdown'].includes(mode), isOutdated: mode === 'outdated',
     viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true,
     comments: ['Can the widget label be shorter?', 'Shortened the label.', 'The new label reads well.', 'Thanks.'].map((body, i) => ({
       id: `seed-comment-${i}`, author: i % 2 ? 'contributor' : 'reviewer', body, state: 'SUBMITTED', createdAt: '2026-01-01T00:00:00Z'
     }))
+  }]
+}
+if (mode === 'markdown') {
+  files.splice(1)
+  files[0].hunks[0] = {
+    header: '@@ -1,34 +1,35 @@',
+    lines: files[0].hunks[0].lines.slice(0, 35).map((line, i) =>
+      i === 7 ? line : { ...line, type: 'ctx', oldNo: i < 7 ? i + 1 : i })
+  }
+  Object.assign(recording.threads[0], {
+    path: path(0), startLine: 8, line: 8, originalStartLine: 8, originalLine: 8
+  })
+  recording.threads[0].comments = [{
+    ...recording.threads[0].comments[0],
+    body: [
+      'The fixture shows the widget timings.',
+      '| | Keyboard | Button |',
+      '| --- | :---: | ---: |',
+      '| 1 | `key\\|tap` | [Run](https://example.com/run) |',
+      '| 2 | 15 ms | 20 ms |',
+      'Both runs use the same fixture.',
+      '',
+      '| Environment | Result note | Configuration | Sample size |',
+      '| --- | --- | --- | ---: |',
+      '| Local | <img src=x onerror="window.tableRan=true"><script>window.tableRan=true</script> | [Unsafe](javascript:void(0)) | 10 |',
+      '',
+      '## Follow-up',
+      '- [x] Measured',
+      '  - Nested item',
+      '> Recorded on the test machine.',
+      '',
+      '```js',
+      'const sample = 42',
+      '```',
+      '',
+      '~~Old results~~',
+      '![Widget](https://example.com/widget.png)',
+      'https://example.com/report',
+      '',
+      '```suggestion',
+      'return sample',
+      '```',
+      '',
+      '<details><summary>Notes</summary>Fixture only</details>'
+    ].join('\r\n')
   }]
 }
 if (mode === 'interrupt-thread') {

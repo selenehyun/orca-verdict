@@ -163,7 +163,8 @@ export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = 
     const refs: ReturnType<typeof diagramRefs> = block.kind === 'code' ? block.lang.toLowerCase() === 'mermaid'
       ? mermaidSourceRefs(block.text, paths)
       : answerRefs(block.text, false, paths)
-      : (block.kind === 'list' ? block.items.flat() : block.inline).flatMap((p) => p.t === 'link' ? [] : answerRefs(p.text, p.t === 'code', paths))
+      : (block.kind === 'list' ? block.items.flat() : block.kind === 'table' ? [block.header, ...block.rows].flat(2) : block.inline)
+        .flatMap((p) => p.t === 'link' ? [] : answerRefs(p.text, p.t === 'code', paths))
     for (const ref of refs) {
       const place = citationPlace(ref.path, ref.line, files, [], origin, ref.pathHint)
       const id = `${place.ref}:${ref.pathHint ?? (place.preferred ? ref.path : place.path)}:${place.line}`

@@ -1,11 +1,12 @@
 /** GitHub comment Markdown as plain data, so the frame builds it from text nodes only: raw HTML stays
  *  text, and only https links are links. A small subset (paragraphs, headings, lists, quotes, fences,
- *  code, bold, italic, links); anything else shows as its source text. Pure. */
+ *  tables, code, bold, italic, links); anything else shows as its source text. Pure. */
 export type Inline = { t: 'text' | 'code' | 'b' | 'i'; text: string } | { t: 'link'; text: string; href: string }
 export type Block =
   | { kind: 'p' | 'h' | 'quote'; inline: Inline[] }
   | { kind: 'list'; ordered: boolean; items: Inline[][] }
   | { kind: 'code'; lang: string; text: string }
+  | { kind: 'table'; align: ('left' | 'center' | 'right' | null)[]; header: Inline[][]; rows: Inline[][][] }
 
 /** An https URL GitHub could link to; anything else (javascript:, http:, data:, relative) is not a link. */
 export function safeHref(raw: string): string | undefined {
@@ -50,6 +51,25 @@ export function inline(s: string): Inline[] {
   return out
 }
 
+function tableCells(line: string): string[] | undefined {
+  const text = line.trim()
+  const cells: string[] = []
+  let start = 0
+  for (const match of text.matchAll(/\\[\\|]|\|/g)) {
+    if (match[0] !== '|') continue
+    cells.push(text.slice(start, match.index))
+    start = match.index + 1
+  }
+  if (!start) return undefined
+  if (text.startsWith('|')) cells.shift()
+  if (start < text.length) cells.push(text.slice(start))
+  return cells.map(cell => cell.trim().replace(/\\([\\|])/g, '$1'))
+}
+
+const fenceLine = /^\s*(```+|~~~+)\s*([\w+-]*)/
+const headingLine = /^#{1,6}\s+(.*)$/
+const listLine = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/
+
 export function parseMarkdown(src: string): Block[] {
   const lines = src.replace(/\r\n?/g, '\n').split('\n')
   const blocks: Block[] = []
@@ -60,7 +80,7 @@ export function parseMarkdown(src: string): Block[] {
   }
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
-    const fence = /^\s*(```+|~~~+)\s*([\w+-]*)/.exec(l)
+    const fence = fenceLine.exec(l)
     if (fence) {
       flush()
       const body: string[] = []
@@ -68,8 +88,8 @@ export function parseMarkdown(src: string): Block[] {
       blocks.push({ kind: 'code', lang: fence[2], text: body.join('\n') })
       continue
     }
-    const head = /^#{1,6}\s+(.*)$/.exec(l)
-    const item = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(l)
+    const head = headingLine.exec(l)
+    const item = listLine.exec(l)
     if (!l.trim()) flush()
     else if (head) flush(), blocks.push({ kind: 'h', inline: inline(head[1]) })
     else if (l.startsWith('>')) {
@@ -83,13 +103,33 @@ export function parseMarkdown(src: string): Block[] {
       const ordered = !item[1]
       const items: Inline[][] = []
       for (; i < lines.length; i++) {
-        const m = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(lines[i])
+        const m = listLine.exec(lines[i])
         if (!m || !m[1] !== ordered) break
         items.push(inline(m[3]))
       }
       i--
       blocks.push({ kind: 'list', ordered, items })
-    } else para.push(l)
+    } else {
+      const header = tableCells(l)
+      const next = lines[i + 1] ?? ''
+      const separator = header?.length ? tableCells(next) ?? [next.trim()] : []
+      if (!header?.length || header.length !== separator.length || !separator.every(cell => /^:?-+:?$/.test(cell))) {
+        para.push(l)
+        continue
+      }
+      flush()
+      const align = separator.map(cell => cell.endsWith(':') ? cell.startsWith(':') ? 'center' : 'right' : cell.startsWith(':') ? 'left' : null)
+      const rows: Inline[][][] = []
+      for (i += 2; i < lines.length; i++) {
+        const row = lines[i]
+        if (row.startsWith('>') || fenceLine.test(row) || headingLine.test(row) || listLine.test(row)) break
+        const cells = tableCells(row)
+        if (!cells) break
+        rows.push(header.map((_, col) => inline(cells[col] ?? '')))
+      }
+      i--
+      blocks.push({ kind: 'table', align, header: header.map(inline), rows })
+    }
   }
   flush()
   return blocks

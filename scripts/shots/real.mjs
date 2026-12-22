@@ -3457,6 +3457,50 @@ if (process.argv[5] === 'gh') {
     console.log('Optimistic Viewed passed')
     process.exit(0)
   }
+  if (scene === 'markdown') {
+    const assert = (await import('node:assert/strict')).default
+    const card = '#ght-seed-thread'
+    const md = `${card} .gh-c .md`
+    for (let i = 0; i < 40 && !await ev(`!!document.querySelector('${md}')`); i++) await sleep(100)
+    await sleep(400)
+    await ev(`document.querySelector('${card}').scrollIntoView({ block: 'center' })`)
+    await sleep(400)
+    await shot(`markdown-${process.env.THEME ?? 'dark'}`)
+    const state = await ev(`(() => {
+      const box = document.querySelector('${md}')
+      const table = box.querySelector('table')
+      const reply = document.querySelector('${card} .gh-reply textarea')
+      const zone = box.closest('.view-zones .zone')
+      const diff = document.querySelector('.diff').getBoundingClientRect()
+      if (!table) return null
+      const wide = box.querySelectorAll('table')[1]
+      const scroller = wide.parentElement
+      const right = scroller.getBoundingClientRect().right
+      const tail = table.parentElement.nextElementSibling
+      const secondRow = table.tBodies[0].rows[1]
+      const untrusted = wide.tBodies[0].rows[0]
+      scroller.scrollLeft = scroller.scrollWidth
+      const tableBox = table.getBoundingClientRect()
+      return {
+        headings: [...table.tHead.rows[0].cells].map(cell => cell.textContent),
+        code: table.querySelector('code').textContent,
+        link: table.querySelector('a').getAttribute('href'),
+        inert: untrusted.cells[1].textContent.includes('<script>') && !untrusted.querySelector('img, script, a') && !window.tableRan,
+        stripe: getComputedStyle(secondRow).backgroundColor !== getComputedStyle(secondRow.previousElementSibling).backgroundColor,
+        border: getComputedStyle(secondRow.cells[0]).borderTopStyle,
+        scroll: scroller.scrollLeft > 0 && right <= Math.min(box.getBoundingClientRect().right + 1, diff.right),
+        visible: tableBox.height > 0 && tableBox.top >= diff.top && tableBox.bottom <= diff.bottom,
+        tail: tail.textContent,
+        fits: !!zone && tail.getBoundingClientRect().bottom < reply.getBoundingClientRect().top &&
+          reply.getBoundingClientRect().bottom <= zone.getBoundingClientRect().bottom
+      }
+    })()`)
+    assert.deepEqual(state, {
+      headings: ['', 'Keyboard', 'Button'], code: 'key|tap', link: 'https://example.com/run',
+      inert: true, stripe: true, border: 'solid', scroll: true, visible: true,
+      tail: 'Both runs use the same fixture.', fits: true
+    })
+  }
   if (scene === 'thread-scroll') {
     const assert = (await import('node:assert/strict')).default
     const scenario = process.env.LOCAL ?? 'line'
