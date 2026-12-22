@@ -1,7 +1,8 @@
-// Brings README.md and docs/reference.md up to date: the generated blocks (docs-parts.mjs) and every README image
-// (scripts/shots/readme.mjs). `node scripts/docs.mjs` writes; `--check` writes nothing in the checkout (it builds into a
-// folder of the system's temp dir, one per checkout, and keeps its cache there, so a read-only checkout passes) and
-// fails on anything stale, on a missing link target and on an image nobody uses (scripts/check.sh and CI run it).
+// Brings README.md and docs/reference.md up to date: the generated blocks (docs-parts.mjs) and the images
+// scripts/shots/readme.mjs draws. Pictures in assets/readme/ are composed and committed by hand.
+// `node scripts/docs.mjs` writes; `--check` writes nothing in the checkout (it builds into a folder of the system's
+// temp dir, one per checkout, and keeps its cache there, so a read-only checkout passes) and fails on anything stale,
+// on a missing link target and on an image nobody uses, the drawn ones aside (scripts/check.sh and CI run it).
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -66,10 +67,10 @@ for (const match of readme.matchAll(/!\[([^\]]*)\]\(/g)) {
 }
 for (const p of pictures) if (!existsSync(join(root, p))) broken.push(`orca-plugin.json: ${p} does not exist`)
 for (const p of new Set(shown))
-  if (!IMAGES.includes(p) && !broken.some((b) => b.includes(p))) broken.push(`${p} has no scene in scripts/shots/readme.mjs`)
-for (const f of readdirSync(join(root, 'assets'))) {
+  if (!IMAGES.includes(p) && !p.startsWith('assets/readme/') && !broken.some((b) => b.includes(p))) broken.push(`${p} has no scene in scripts/shots/readme.mjs`)
+for (const f of readdirSync(join(root, 'assets'), { recursive: true })) {
   const p = `assets/${f}`
-  if (p !== manifest.icon && f !== 'shots.sha' && !referenced.has(p)) broken.push(`${p} is used nowhere: delete it`)
+  if (f !== 'readme' && p !== manifest.icon && f !== 'shots.sha' && !IMAGES.includes(p) && !referenced.has(p)) broken.push(`${p} is used nowhere: delete it`)
 }
 for (const [, name] of readme.matchAll(/`(review_\w+)`/g)) if (!TOOLS.some((t) => t.name === name)) broken.push(`README.md: there is no MCP tool ${name}`)
 

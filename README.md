@@ -1,11 +1,11 @@
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-light.png">
+  <img src="assets/readme/hero-dark.png" alt="Verdict: Review the review. Own the decision. A blocking finding is open under its line of code, with Accept, Dismiss and Comment buttons">
+</picture>
+
 # Verdict
 
 Review GitHub pull requests and decide which findings an agent should fix, right on the diff in [Orca](https://www.onorca.dev).
-
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-light.png">
-  <img width="304" src="assets/screenshot-dark.png" alt="Verdict reviewing an ApiClient retry change, with the findings list on the left and the selected finding explained beside the code">
-</picture>
 
 ## Get started
 
@@ -66,15 +66,27 @@ In a GitHub PR, start by opening a changed file or a thread. Use **Submit review
 
 ## Judge an agent's review
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/how-it-works-light.png">
+  <img src="assets/readme/how-it-works-dark.png" alt="The agent finds an issue, you decide, the agent sends a fix, and you confirm it or ask for another">
+</picture>
+
 The finding opens below the affected lines. Press `E` for a walkthrough that follows the finding through the code. You can also open an existing `.orcareview` file, including [the sample](examples/sample-en.orcareview) if you have this repository checked out.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="assets/readme/ask-still-light.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/ask-still-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/ask-light.webp">
+  <img src="assets/readme/ask-dark.webp" alt="A question typed on a finding, and the agent's reply opening right below it in the same card">
+</picture>
 
 See [review keys and drafts](docs/reference.md#using-it) and [how the agent receives your decisions](docs/reference.md#에이전트에게-고치게-하기).
 
 ## Review a pull request
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/pr-light.png">
-  <img src="assets/pr-dark.png" alt="Verdict showing a sample pull request: the changed files and GitHub threads on the left, and a thread with a pending reply under its lines in a split diff">
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/pr-light.png">
+  <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files and GitHub threads beside a split diff, with a pending reply in a thread">
 </picture>
 
 You can open a PR in a worktree to work on it locally. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
@@ -82,6 +94,11 @@ You can open a PR in a worktree to work on it locally. Verdict can also open a b
 When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file.
 
 The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The grouped **Files** tab follows the same order.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/explain-light.png">
+  <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
+</picture>
 
 The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor).
 
@@ -101,6 +118,11 @@ The **agent cursor** can suggest where to start and summarize the diff. Select c
 The keys for reviewing are in the [key table](docs/reference.md#using-it).
 
 ## MCP tools
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/mcp-light.png">
+  <img src="assets/readme/mcp-dark.png" alt="An accepted finding gets a fix from the agent, and a dismissed finding is left alone">
+</picture>
 
 The agent picker shows when an agent needs the `verdict` MCP server enabled or answers in its terminal. Its instructions are short; the agent fetches the full guide with `review_guide` when it starts working with Verdict. The tools:
 

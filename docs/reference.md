@@ -71,10 +71,10 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
 | `scripts/check.sh` | No symlinks, tsc, plugin test/check/validate/release-entry, a stale MCP bundle check, the README check and smoke, in order; run once before pushing |
 | `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
-| `assets/` | The plugin icon, and the light and dark images of the README and the plugin's Orca page (drawn by `scripts/docs.mjs`) |
+| `assets/` | The plugin icon, the images of the plugin's Orca page (drawn by `scripts/docs.mjs`), and the README's composed pictures in `assets/readme/` (committed by hand) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
 | `examples/sample.orcareview` | A v4 review: header, 8 findings in all four action sections plus one pre-existing, a rule basis, a decide finding with options, a re-decide, a suggested edit, a fix with hunk notes |
-| `examples/sample-en.orcareview` | The same review with its findings in English; the README's first image |
+| `examples/sample-en.orcareview` | The same review with its findings in English; the plugin page's images |
 | `src/fixtures/v3.orcareview` | The v3 sample kept as is, to check old files open unchanged |
 | `examples/sample-30.orcareview` | 30 findings (blocking 2, warning 8, nit 15, info 5), 13 files, Korean `shortTitle`s, one 3-place same-cause group |
 

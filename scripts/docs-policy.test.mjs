@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -50,6 +50,40 @@ test('the ponytail-review check requires a visible tick in the PR body', () => {
     const result = policy(body)
     assert.equal(result.status, 1, body)
     assert.match(result.stderr, /tick the ponytail-review checklist item/)
+  }
+})
+
+test('README pictures in assets/readme/ need no scene; unused ones and other images without a scene fail', (t) => {
+  const root = join(import.meta.dirname, '..')
+  const cwd = mkdtempSync(join(tmpdir(), 'verdict-docs-images-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  for (const path of ['.github', 'README.md', 'AGENTS.md', 'LICENSE', 'orca-plugin.json', 'assets', 'docs', 'examples', 'mcp', 'scripts', 'src', 'vendor']) cpSync(join(root, path), join(cwd, path), { recursive: true })
+  const readme = readFileSync(join(cwd, 'README.md'), 'utf8')
+  const picture = (path) => {
+    mkdirSync(join(cwd, dirname(path)), { recursive: true })
+    cpSync(join(root, 'assets/icon.png'), join(cwd, path))
+  }
+  const check = (image) => {
+    writeFileSync(join(cwd, 'README.md'), `${readme}\n<img src="${image}" alt="Example">\n`)
+    return spawnSync(process.execPath, ['scripts/docs.mjs', '--check'], { cwd, encoding: 'utf8' })
+  }
+
+  picture('assets/readme/used.png')
+  const used = check('assets/readme/used.png')
+  assert.equal(used.status, 0, used.stderr)
+
+  picture('assets/readme/unused.png')
+  const unused = check('assets/readme/used.png')
+  assert.equal(unused.status, 1)
+  assert.match(unused.stderr, /^assets\/readme\/unused\.png is used nowhere/m)
+  rmSync(join(cwd, 'assets/readme/unused.png'))
+
+  for (const path of ['assets/other.png', 'docs/other.png']) {
+    picture(path)
+    const other = check(path)
+    assert.equal(other.status, 1)
+    assert.match(other.stderr, new RegExp(`^${path} has no scene`, 'm'))
+    rmSync(join(cwd, path))
   }
 })
 
