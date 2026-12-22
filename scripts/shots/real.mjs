@@ -4130,7 +4130,15 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await comments(), expected)
     assert.ok(await ev(`!!document.querySelector('${thread} .gh-badge.ok')`))
     const writable = process.env.GH === 'checkout'
-    assert.equal(await ev(`!!document.querySelector('${thread} .gh-reply textarea')`), writable)
+    const canReply = () => ev(`!!document.querySelector('${thread} .gh-reply textarea')`)
+    assert.equal(await canReply(), writable)
+    if (writable) {
+      for (const ok of [false, true]) {
+        await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: ${ok} }); window.dispatchEvent(new Event('focus'))`)
+        for (let i = 0; i < 30 && (await canReply()) !== ok; i++) await sleep(50)
+        assert.equal(await canReply(), ok, 'returning to the tab checks the current branch')
+      }
+    }
     await press(`${thread} .gh-where`)
     assert.deepEqual(await comments(), [])
     await press('.gh-row-resolved')

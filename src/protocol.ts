@@ -108,6 +108,7 @@ declare module 'orca' {
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
      *  whether the review's diff is the PR's. */
     'gh.load': { input: { github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoad }
+    'gh.checkout': { input: { github: GithubSource }; output: { ok: boolean } }
     'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice'; code: string }; output: { ok: true } }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
     'gh.checkChoice': { input: { key: string; hold?: { id: string; deadline: number }; release?: string }; output: { ok: true } }

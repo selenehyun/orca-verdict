@@ -436,12 +436,40 @@ const onePr = (a: Review, b: Review) =>
 const loadSource = (review: Review) => review.github
   ? `${review.github.url}@${review.github.headSha}:${host.where().workspacePath ?? ''}`
   : `ws:${review.repo?.head ?? ''}@${readHead(review.repo) ?? ''}:${host.where().workspacePath ?? ''}`
+let checkoutFor: string | undefined
+let checkingCheckout: { source: string; done: Promise<boolean> } | undefined
+const hasCheckout = () => {
+  const review = r()
+  return !!review && (!!review.repo || checkoutFor === loadSource(review))
+}
+function checkCheckout(fresh = false) {
+  const review = r()
+  if (!review?.github || review.repo) return Promise.resolve(true)
+  const key = loadSource(review)
+  if (!fresh && checkingCheckout?.source === key) return checkingCheckout.done
+  const done = tab('gh.checkout', { github: review.github }, LONG).then(({ ok }) => ok, () => false).then((ok) => {
+    if (checkingCheckout?.done !== done) return false
+    checkingCheckout = undefined
+    const now = r()
+    if (!now || key !== loadSource(now)) return false
+    const next = ok ? key : undefined
+    if (checkoutFor !== next) {
+      checkoutFor = next
+      host.render()
+    }
+    return ok
+  })
+  checkingCheckout = { source: key, done }
+  return done
+}
+addEventListener('focus', () => { if (openResolved.size) void checkCheckout() })
 function sync(review: Review, again?: 'failed' | 'all') {
   void ownCheck()
   const key = loadSource(review)
   if (undone) return (undone = false), (source = key), void freshen()
   if (key === source) return void ((again === 'all' || (again && status === 'error')) && refresh(true))
   source = key
+  void checkCheckout()
   void fromCache(key).then(() => refresh(true))
 }
 
@@ -462,8 +490,7 @@ async function fromCache(key: string) {
 function toCache() {
   if (!load) return
   const key = `gh:${source}`
-  const { checkedOut: _checkout, ...cached } = load
-  const value = { load: cached, head: snapshotHead, threads, viewed }
+  const value = { load, head: snapshotHead, threads, viewed }
   if (new TextEncoder().encode(JSON.stringify(value)).length <= CACHE_MAX) void prune(source).catch(() => {}).then(() => orca.storage.set(key, value)).catch(() => {})
 }
 /** Keeps the newest CACHE_KEEP loads, making room before a new one goes in (the whole store holds 5 MiB, shared with
@@ -569,7 +596,6 @@ async function pages(l: GhLoad) {
 let started = 0
 let shown = 0
 let wantFull = false
-let checkoutFor: string | undefined
 async function refresh(full: boolean) {
   const review = r()
   if (!review) return
@@ -604,7 +630,6 @@ async function refresh(full: boolean) {
     const now = r()!
     const beforePr = active() ? loadHere()?.pr : undefined
     load = next
-    checkoutFor = next.checkedOut ? here : undefined
     if (all) loadedFor = prOf(now)
     if (all) snapshotHead = now.github?.headSha ?? next.pr.headSha
     threads = got.threads
@@ -958,6 +983,11 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const typed = draftKey && from.drafts.get(draftKey)
   const verdictRevision = from.submitRevision
+  const resolved = review.github && !review.repo && threads.some((x) => x.isResolved && (
+    (m.op === 'reply' || m.op === 'unresolve') ? m.threadId === x.id :
+      (m.op === 'edit' || m.op === 'delete') && x.comments.some((c) => c.id === m.commentId)
+  ))
+  const writable = !resolved || await checkCheckout(true)
   // The diff's head only once the files are known to be that commit's.
   await ownCheck()
   const now = r()
@@ -971,6 +1001,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const seen = { ...saw, diff: diffShown(true) }
   host.render()
   try {
+    if (!writable) throw new Error(coded('gh.resolvedReadOnly'))
     const out = await answered((again) => sent('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? from.inflight : undefined
@@ -1222,7 +1253,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
   const on = desk
   const state = threadState(x)
   const folded = x.isResolved && !openResolved.has(x.id)
-  const readOnly = x.isResolved && remote() && !r()?.repo && checkoutFor !== loadSource(r()!)
+  const readOnly = x.isResolved && remote() && !hasCheckout()
   const replyKey = `reply:${x.id}`
   const reply = () => {
     const text = draftOf(replyKey)
@@ -1240,7 +1271,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
   ]
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
-    if (folded) openResolved.add(x.id)
+    if (folded) (openResolved.add(x.id), void checkCheckout())
     else openResolved.delete(x.id)
     host.render()
     if (focused) document.getElementById(`ght-${x.id}`)?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
@@ -1786,7 +1817,7 @@ function reveal(id: string) {
     const box = head?.getBoundingClientRect()
     const visible = head && box && head.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
     if (picked === id && visible && openResolved.has(id)) openResolved.delete(id)
-    else openResolved.add(id)
+    else (openResolved.add(id), void checkCheckout())
   }
   if (p.kind === 'apart') apartOpen = true
   picked = id
@@ -1852,7 +1883,7 @@ function sig(path: string): string {
   const cut = cuts.get(path)
   if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, sending, cut]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, checkoutFor === loadSource(r()!)])
+  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout()])
 }
 
 // ---- questions about selected lines, answered in place ----

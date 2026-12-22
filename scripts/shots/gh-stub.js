@@ -21,7 +21,7 @@ for (let i = 0; i < Number(q.get('many') ?? 0); i++) { const k = structuredClone
 const pending = () => threads.flatMap((t) => t.comments).filter((c) => c.state === 'PENDING').length
 const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendingId, count: pending() } } : {}) })
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
-const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } }, ...(q.get('gh') === 'checkout' ? { checkedOut: true } : {}) })
+const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } } })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
 window.__gh = { threads: () => threads, viewed, writes: [] }
 Object.assign(window.__handlers, {
@@ -34,6 +34,7 @@ Object.assign(window.__handlers, {
   },
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
   'gh.load': async () => (await slow(150), answer()),
+  'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await slow(100), answer()),
   'gh.page': async () => ({ items: [] }),
   'gh.mutate': async ({ expectedHead, mutation: m }) => {

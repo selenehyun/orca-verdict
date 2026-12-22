@@ -265,10 +265,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   }
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
   // Both ways of opening a PR write a GitHub snapshot. A reused worktree can be ahead of or behind it.
-  const checkedOut = async (panel: string, ref: PrRef) => {
-    const ws = await deps.tabWs(panel, false).catch(() => undefined)
-    return !!ws && samePr(await prOfHead(ws.path, undefined, { about: ref }).catch(() => undefined), ref)
-  }
+  orca.panels.handle('gh.checkout', async ({ github }, { panel }) => {
+    const ws = await deps.tabWs(panel.id, false).catch(() => undefined)
+    return { ok: !!ws && samePr(await prOfHead(ws.path, undefined, { about: github }).catch(() => undefined), github) }
+  })
 
   const recheck = async (e: Entry) => {
     let choice: PrChoiceGuard | undefined
@@ -329,9 +329,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const localHead = !github && cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
       // Counted on the branch, not the pinned head: after a force-push the pinned commits are on no remote, yet nothing is unpushed.
       const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
-      const checkout = github && !repo && await checkedOut(panel.id, ref)
       orca.log(`gh.load ${key}: ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
-      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(unpushed ? { unpushed } : {}), ...(checkout ? { checkedOut: true } : {}) }
+      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(unpushed ? { unpushed } : {}) }
     } catch (e) {
       orca.log(`gh.load failed in ${Date.now() - t0} ms: ${(e as Error).message}`)
       throw toError(e)
@@ -484,7 +483,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
   })
 
   // Re-reads only the threads and Viewed states (after a write), keeping the key.
-  orca.panels.handle('gh.reload', async ({ key, since }, { panel }) => {
+  orca.panels.handle('gh.reload', async ({ key, since }) => {
     const e = entry(key)
     try {
       if (!e.pinned) await recheck(e)
@@ -493,8 +492,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       const { meta, threads, viewed } = await readPr(gh, e.ref)
       const pr = await movedBase(gh, e.ref, meta, since)
       const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
-      const checkout = e.pinned && await checkedOut(panel.id, e.ref)
-      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists), ...(checkout ? { checkedOut: true } : {}) }
+      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists) }
     } catch (err) {
       throw toError(err)
     }

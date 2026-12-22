@@ -209,7 +209,7 @@ test('a GitHub snapshot recognizes its PR branch even when the worktree is ahead
     const headSha = await sha(root, 'feature')
     const baseSha = await sha(root, 'main')
     const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha, baseSha }
-    const handlers: Record<string, (i: object, at: object) => Promise<{ checkedOut?: boolean }>> = {}
+    const handlers: Record<string, (i: object, at: object) => Promise<{ ok: boolean }>> = {}
     const ws = { id: 'w', name: 'w', path: root }
     githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ws, openInEditor: async () => {}, tabWs: async () => ws })
     await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
@@ -217,16 +217,12 @@ test('a GitHub snapshot recognizes its PR branch even when the worktree is ahead
     await git('config', 'branch.feature.merge', 'refs/pull/3/head')
     await git('commit', '--allow-empty', '-m', 'local commit')
     await withGh(`if (args[0] === 'pr') return [0, JSON.stringify(args[1] === 'view' ? { url: '${github.url}', state: 'OPEN' } : [])]
-const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
-return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
-  id: 'PR', number: 3, title: 'Pull request', body: '', url: '${github.url}', state: 'OPEN', isDraft: false,
-  baseRefOid: '${baseSha}', headRefOid: '${headSha}', reviews: empty, reviewThreads: empty, files: empty
-} } } })`, async () => {
-      const load = () => handlers['gh.load']!({ github }, { panel: { id: 'tab' } })
+return api({ full_name: 'o/app' })`, async () => {
+      const load = () => handlers['gh.checkout']!({ github }, { panel: { id: 'tab' } })
       await git('switch', 'main')
-      assert.equal((await load()).checkedOut, undefined)
+      assert.equal((await load()).ok, false)
       await git('switch', 'feature')
-      assert.equal((await load()).checkedOut, true)
+      assert.equal((await load()).ok, true)
     })
   } finally {
     await rm(root, { recursive: true, force: true })
