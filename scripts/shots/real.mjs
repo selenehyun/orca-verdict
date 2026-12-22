@@ -2449,6 +2449,16 @@ if (process.argv[5] === 'gh') {
     const point = await rectOf(row)
     assert.ok(point, 'sidebar row must be visible before the click')
     assert.ok(await ev(`!!document.elementFromPoint(${point.join(',')})?.closest('${row}')`))
+    if (scenario === 'refresh') await ev(`document.querySelector('${row}').addEventListener('click', () => {
+      requestAnimationFrame(() => {
+        const review = JSON.parse(window.__text)
+        review.files[0].hunks[0].lines[0].text += ' // refreshed'
+        window.__replace(JSON.stringify(review))
+      })
+    }, { capture: true, once: true })`)
+    if (scenario === 'apart-fold') await ev(`window.__handlers['gh.checkout'] = () => new Promise((resolve) => {
+      window.__finishCheckout = () => resolve({ ok: true })
+    })`)
     await click(...point)
     function visible(selector) { return ev(`(() => {
       const el = document.querySelector('${selector}')
@@ -2479,6 +2489,20 @@ if (process.argv[5] === 'gh') {
     if (scenario === 'line' || scenario === 'bottom' || !(await visible(header) && await visible(comment))) await shot(`thread-scroll-${scenario}`)
     assert.ok(await visible(header), 'thread header is on screen')
     assert.ok(await visible(comment), 'first comment is on screen')
+    if (scenario === 'apart-fold') {
+      assert.ok(await ev(`new Promise((resolve) => {
+        const list = document.querySelector('#gh-apart .gh-apart-list')
+        const observer = new MutationObserver(() => {
+          if (list.isConnected) return
+          observer.disconnect()
+          resolve(true)
+        })
+        observer.observe(list.parentElement.parentElement, { childList: true })
+        window.__finishCheckout()
+        setTimeout(() => { observer.disconnect(); resolve(false) }, 1000)
+      })`), 'checkout response redraws the separate thread list')
+      assert.ok(await visible(comment), 'first comment stays on screen after checkout lookup')
+    }
     assert.ok(await ev(`document.querySelector('${comment}').textContent.includes('Can the widget label be shorter?')`))
     if (!['walk', 'outdated'].includes(scenario)) assert.ok(trace.every((y) => y > 0), 'scroll must not jump to the top')
     if (!['unresolved', 'outdated'].includes(scenario)) {

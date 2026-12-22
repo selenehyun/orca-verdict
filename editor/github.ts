@@ -461,7 +461,11 @@ function checkCheckout(fresh = false) {
       checkoutFor = next
       checkoutFailure = message ? { source: key, message } : undefined
       const anchor = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.gh-disclosure, .gh-row-resolved')?.dataset.anchor
+      const apart = '#gh-apart .gh-apart-list'
+      const scroll = document.querySelector(apart)?.scrollTop
       host.render()
+      const list = document.querySelector(apart)
+      if (list && scroll !== undefined) list.scrollTop = scroll
       if (anchor) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
     }
     return ok

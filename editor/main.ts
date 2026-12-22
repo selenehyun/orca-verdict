@@ -1884,11 +1884,12 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number) {
   const jump = ++answerJump
   const source = review
+  if (!source) return
   const deadline = performance.now() + 1000
   const still = stillness(80, 1000)
   endRestore()
   const reveal = () => {
-    if (jump !== answerJump || review !== source || walk) return
+    if (jump !== answerJump || !shows(source) || review?.github?.headSha !== source.github?.headSha || walk) return
     const section = sections.get(path)
     const element = target()
     const now = performance.now()
