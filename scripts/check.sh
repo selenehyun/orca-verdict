@@ -97,6 +97,10 @@ if [ "$(uname)" = Darwin ]; then
   GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=unpinned PREFIX=unpinned- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
   GH=remote AGENT=working ANSWER_TEST=sequence PREFIX=sequence- node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
   GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
+  GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-in-folded-file
+  for mode in remote checkout; do
+    GH="$mode" PREFIX="$mode-" node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
+  done
   sh scripts/shots/drafts.sh
 fi
 for theme in dark light; do

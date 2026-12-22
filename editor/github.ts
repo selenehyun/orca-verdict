@@ -1175,11 +1175,11 @@ function avatarEl(login: string | undefined, url: string | undefined): HTMLEleme
   return el
 }
 
-function commentEl(x: GhThread, c: GhComment): HTMLElement {
+function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
   const on = desk
-  const own = c.viewerCanUpdate || c.viewerCanDelete
+  const own = !readOnly && (c.viewerCanUpdate || c.viewerCanDelete)
   const key = `edit:${c.id}`
-  const isEditing = desk.editing === c.id
+  const isEditing = !readOnly && desk.editing === c.id
   const body = isEditing
     ? h(
         'div',
@@ -1219,6 +1219,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
   const on = desk
   const state = threadState(x)
   const folded = x.isResolved && !openResolved.has(x.id)
+  const readOnly = x.isResolved && remote() && !r()?.repo
   const replyKey = `reply:${x.id}`
   const reply = () => {
     const text = draftOf(replyKey)
@@ -1226,32 +1227,41 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
   }
   const hunk = apart ? x.comments[0]?.diffHunk : undefined
   const view = hunk ? hunkView(x.path, hunk, x) : undefined
+  const heading = [
+    ghMark(),
+    h('span', { class: 'gh-where' }, lineLabel(x)),
+    x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
+    x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
+    apart && apart !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${apart as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
+    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0].slice(0, 80)}`) : null
+  ]
+  const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'aria-expanded': String(!folded) }, () => {
+    const focused = document.activeElement === disclosure
+    if (folded) openResolved.add(x.id)
+    else openResolved.delete(x.id)
+    host.render()
+    if (focused) document.getElementById(`ght-${x.id}`)?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
+  }) : null
   const el = h(
     'section',
     { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
     h(
       'header',
       { class: 'gh-th-head' },
-      ghMark(),
-      h('span', { class: 'gh-where' }, lineLabel(x)),
-      x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
-      x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
-      apart && apart !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${apart as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
-      folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0].slice(0, 80)}`) : null,
-      h('span', { class: 'spacer' }),
-      x.isResolved ? btn(folded ? t('gh.expand') : t('gh.fold'), { class: 'link', 'aria-expanded': String(!folded) }, () => (openResolved.has(x.id) ? openResolved.delete(x.id) : openResolved.add(x.id), host.render())) : null,
+      ...(disclosure ? [disclosure] : [...heading, h('span', { class: 'spacer' })]),
       folded ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)) }, () => (on.askOpen.has(x.id) ? on.askOpen.delete(x.id) : (on.askOpen.add(x.id), (focusKey = `ask:${x.id}`)), host.render())),
       x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
-      x.viewerCanUnresolve && x.isResolved ? btn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy }, () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
+      x.viewerCanUnresolve && x.isResolved && !readOnly ? btn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy }, () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
     ),
     ...(folded
       ? cards().filter((a) => a.thread === x.id).map(askedEl) // a question in flight stays in view when the thread folds
       : [
+          readOnly ? h('p', { class: 'gh-hint' }, t('gh.resolvedReadOnly')) : null,
           view ? host.snippet(x.id, view) : hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, hunk) : null,
-          ...x.comments.map((c) => commentEl(x, c)),
+          ...x.comments.map((c) => commentEl(x, c, readOnly)),
           ...cards().filter((a) => a.thread === x.id).map(askedEl),
           on.askOpen.has(x.id) ? askBox(x) : null,
-          x.viewerCanReply
+          !readOnly && x.viewerCanReply
             ? h(
                 'div',
                 { class: 'gh-reply' },
@@ -1751,7 +1761,7 @@ function listSection(): HTMLElement | null {
       sec.append(
         btn(
           [h('span', { class: 'g', 'aria-hidden': 'true' }, s === 'resolved' ? '✓' : s === 'outdated' ? '↺' : '●'), h('span', { class: 't' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0]}`), h('span', { class: 'm' }, lineLabel(x))],
-          { class: `row compact gh-row-${s}${s === 'resolved' ? ' mute' : ''}`, 'data-anchor': `ghrow.${x.id}` },
+          { class: `row compact gh-row-${s}${s === 'resolved' ? ' mute' : ''}`, 'data-anchor': `ghrow.${x.id}`, 'aria-expanded': x.isResolved ? String(openResolved.has(x.id)) : undefined },
           () => reveal(x.id)
         )
       )
@@ -1765,13 +1775,20 @@ function reveal(id: string) {
   const x = threads.find((y) => y.id === id)
   if (!x) return
   const p = placementOf(x)
+  const thread = () => document.getElementById(`ght-${id}`)
+  const row = document.activeElement as HTMLElement | null
+  const focused = row?.dataset.anchor === `ghrow.${id}`
+  if (x.isResolved) {
+    if (picked === id && thread()?.offsetWidth && openResolved.has(id)) openResolved.delete(id)
+    else openResolved.add(id)
+  }
   if (p.kind === 'apart') apartOpen = true
   picked = id
   hover(hovered)
-  if (x.isResolved) openResolved.add(id)
   if (p.kind !== 'apart') host.openFiles([x.path])
-  host.render()
-  requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`ght-${id}`)?.scrollIntoView({ block: 'center' })))
+  else host.render()
+  if (focused) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(row.dataset.anchor!)}"]`)?.focus({ preventScroll: true })
+  requestAnimationFrame(() => requestAnimationFrame(() => thread()?.scrollIntoView({ block: 'center' })))
 }
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')

@@ -957,7 +957,10 @@ export const hub = mountGithub({
   },
   picked: () => void refreshChecks(), // of the PR before
   openFiles: (paths) => {
-    for (const p of paths) if (review?.files.some((f) => f.path === p)) expanded.add(p)
+    for (const p of paths) if (review?.files.some((f) => f.path === p)) {
+      folded.delete(p)
+      expanded.add(p)
+    }
     render()
   },
   // The inline box's 질문: about the finding in view, at the current stop when walking.

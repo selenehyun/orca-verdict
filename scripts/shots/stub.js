@@ -136,7 +136,14 @@ if (q.get('gh')) {
     text = JSON.stringify(r)
     handlers['gh.load'] = async () => { throw new Error('No PR for this checkout') }
   }
-  if (!panel && !q.get('answerSelf') && q.get('gh') === 'checkout' && r.repo) text = JSON.stringify({ ...r, repo: { headSha: head, ...r.repo } })
+  if (!panel && !q.get('answerSelf') && q.get('gh') === 'checkout') {
+    if (r.github) {
+      r.repo = { headSha: head, head: 'feat/verdict-sync', base: r.github.baseSha, mergeBase: r.github.baseSha }
+      delete r.github
+      handlers['review.refreshDiff'] = async () => ({ files: r.files })
+    } else if (r.repo) r.repo = { headSha: head, ...r.repo }
+    text = JSON.stringify(r)
+  }
 }
 // ?live=<port>: gh.* go to scripts/shots/live.ts, the worker's real requests against GitHub (a sandbox PR).
 if (q.get('live'))

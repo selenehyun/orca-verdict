@@ -548,6 +548,7 @@ export const zh: Catalog = {
   'gh.state.unresolved': "未解决",
   'gh.state.outdated': "已过时",
   'gh.state.resolved': "已解决",
+  'gh.resolvedReadOnly': "若要回复或重新打开此讨论，请在工作树中打开该 PR。",
   'gh.apart.unanchored': "无当前行",
   'gh.apart.headDiffers': "其他版本",
   'gh.apart.noFile': "文件不在此评审中",

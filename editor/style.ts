@@ -485,6 +485,8 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-th-head, .gh-meta, .gh-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .gh-th-head { min-height: var(--ctl-h-sm); } .gh-th-head .gh-where, .gh-th-head .gh-sum { flex: 0 1 auto; }
 .gh-th-head { font-size: 12px; color: var(--orca-muted-foreground); }
+.gh-disclosure { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; text-align: left; }
+.gh-disclosure:hover .link { color: var(--orca-foreground); }
 .gh-mark { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-foreground); }
 .gh-mark svg { width: 100%; height: 100%; fill: currentColor; }
 .gh-where { font-family: var(--code-font); color: var(--orca-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
