@@ -61,6 +61,7 @@ if [ "$(uname)" = Darwin ]; then
   for scene in popup decision-autosave answer-recovery disk-recovery review-frames finish-command finding-answers self-review-github walk-question-local agent-picker; do
     node scripts/shots/real.mjs off sample unified "$scene"
   done
+  GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
   GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
   GH=remote W=760 PICKER_PR=fail node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
   GH=remote W=760 PICKER_PR=slow SELECTION_REDUCED=1 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr

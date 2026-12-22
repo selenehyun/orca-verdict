@@ -1099,7 +1099,7 @@ const checksSource = (r: Review) => {
 const ghItems = (r?: Review): ProjectCheck[] => (gh && r && gh.source === checksSource(r) && gh.head === r.repo?.head && !(gh.sha && readHead(r.repo) && gh.sha !== readHead(r.repo)) ? gh.items : [])
 /** The last read begun: an older one that lands after it (of the PR before the person picked another) is dropped. */
 let checksRead = 0
-export async function refreshChecks() {
+export async function refreshChecks(mode?: 'restore' | 'peek'): Promise<void> {
   const r = review
   if (!r?.repo?.head) return
   clearTimeout(checksTimer)
@@ -1107,13 +1107,16 @@ export async function refreshChecks() {
   const source = checksSource(r)
   const pr = checksPr(r)
   const github = pr && { owner: pr.owner, repo: pr.repo, number: pr.number }
-  const out = await tab('checks.pr', { head: r.repo.head, ...(github ? (r.github ? { github } : { expected: github }) : {}) }, LONG).catch((e: unknown) => (console.warn('checks not read', e), undefined))
+  const out = await tab('checks.pr', { head: r.repo.head, ...(mode ? { mode } : {}), ...(github ? (r.github ? { github } : { expected: github }) : {}) }, LONG).catch((e: unknown) => (console.warn('checks not read', e), undefined))
   if (no !== checksRead || !review || !sameReview(r, review) || review.repo?.head !== r.repo.head || source !== checksSource(review)) return
   // A failed read (offline, a rate limit) keeps the last checks and reads again in 30 s, as while they still run.
   if (out) {
-    gh = { head: r.repo.head, source, ...(out.sha ? { sha: out.sha } : {}), items: out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
-    render()
+    const changed = source !== gh?.source || out.sha !== gh?.sha || out.reason !== gh?.reason || JSON.stringify(out.items) !== JSON.stringify(gh?.items)
+    if (mode !== 'peek' || out.available) gh = { head: r.repo.head, source, ...(out.sha ? { sha: out.sha } : {}), items: out.items, ...(out.reason ? { reason: out.reason } : {}), at: Date.now() }
+    if (changed && mode !== 'peek') render()
+    if (out.stale) return refreshChecks()
   }
+  if (mode === 'peek') return
   if (!out || [...ghItems(review), ...agentItems(review?.checks)].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
 }
 const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }

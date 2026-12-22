@@ -6,7 +6,8 @@ import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, paramsOf } from './i18n'
 import { commentLink } from './markdown'
-import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
+import type { Named } from './merge'
+import { bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step, type SelectionRange } from './format'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -122,8 +123,13 @@ export const diffDiffers = (at: DiffAt, pr: Pick<PrMeta, 'headSha' | 'baseSha' |
   return moved(at.baseRef, pr.baseRef) || moved(at.mergeBase, pr.mergeBase) || (!at.mergeBase && at.baseSha !== pr.baseSha) ? 'base' : undefined
 }
 /** What `gh.load` answers: the PR now, plus (checkout mode) what GitHub does not have yet. */
+export type GhTurn = { id: string; q: string; since: number; sent?: boolean; answer?: string; steps?: Step[]; late?: boolean }
+export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
+export type GhView = { resolved: string[]; apart: boolean; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
 export type GhLoad = {
   key: string
+  stale?: true
+  view?: GhView
   /** This load's own copy of the lists, for gh.page: another tab's reload never moves this one's pages. */
   snap: string
   pr: PrMeta

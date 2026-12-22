@@ -742,6 +742,46 @@ return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: fal
   })
 })
 
+test('a remounted PR reads the worker snapshot, scoped to its head, workspace and active account', async () => {
+  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; pr: { title: string } } | null>> = {}
+  const reads: string[] = []
+  const ws = { path: tmpdir(), id: 'snapshot-test', name: 'snapshot-test' }
+  githubRequests({ log: (line: string) => reads.push(line), panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+    tabWs: async (panel: string) => ({ ...ws, id: panel === 'other-workspace' ? 'other' : ws.id })
+  } as never)
+  const github = { owner: 'o', repo: 'app', number: 31, url: 'https://github.com/o/app/pull/31', headSha: 'a', baseSha: 'b' }
+  const fixture = `if (args[0] === 'auth') return [0, 'SYNTHETIC_ACCOUNT'];
+const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
+const none = { nodes: [], pageInfo: { hasNextPage: false } }
+const viewer = { login: 'SYNTHETIC_ACCOUNT' }
+if (query.startsWith('mutation')) {
+  fs.writeFileSync(log + '.written', '')
+  return api({ data: {} })
+}
+const title = fs.existsSync(log + '.written') ? 'Updated review' : 'Seeded review'
+const pr = { id: 'PR', number: variables?.number, title, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none }
+return api({ data: { viewer, repository: { pullRequest: pr } } })`
+  const peek = (panel: string, target = github) => handlers['gh.peek']!({ github: target }, { panel: { id: panel } })
+  await withGh(fixture.replaceAll('SYNTHETIC_ACCOUNT', 'alice'), async () => {
+    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => handlers['gh.load']!({ github, mode: 'restore' }, { panel: { id: `frame-${i}` } })))
+    assert.deepEqual(responses.map((value) => value?.pr.title), Array(10).fill('Seeded review'))
+    assert.equal(reads.length, 1)
+    assert.equal((await peek('next-frame'))?.pr.title, 'Seeded review')
+    assert.equal(await peek('other-workspace'), null)
+    assert.equal(await peek('next-frame', { ...github, headSha: 'c' }), null)
+    assert.equal(await peek('next-frame', { ...github, number: 32 }), null)
+    const next = await handlers['gh.load']!({ github, mode: 'force' }, { panel: { id: 'next-frame' } })
+    assert.equal(reads.length, 2)
+    await handlers['gh.mutate']!({ key: next!.key, id: 'resolve-cached', viewer: 'alice', expectedHead: 'a', diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, { panel: { id: 'next-frame' } })
+    assert.equal(await peek('next-frame'), null)
+    const updated = await handlers['gh.load']!({ github, mode: 'restore' }, { panel: { id: 'after-write' } })
+    assert.equal(updated?.pr.title, 'Updated review')
+  })
+  await withGh(fixture.replaceAll('SYNTHETIC_ACCOUNT', 'bob'), async () => {
+    assert.equal(await peek('next-frame'), null)
+  })
+})
+
 test('a PR open in one editor still reloads after 200 other PRs have been opened', async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ key: string; pr: { number: number } }>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => assert.fail('a pinned PR needs no workspace') } as never)

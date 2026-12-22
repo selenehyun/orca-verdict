@@ -1,5 +1,5 @@
 /** GitHub PR review sync through the person's own `gh` CLI (`gh api`, `gh api graphql`, `gh pr view`):
- *  no token is read or stored here. Node only (the worker). Every page is fetched, rate limits are waited
+ *  GitHub requests use the CLI’s active authentication. Node only (the worker). Every page is fetched, rate limits are waited
  *  out (reads) or reported (writes), GraphQL errors count even on HTTP 200, and a write whose outcome is
  *  unknown is checked by re-reading GitHub, never retried blind. */
 import { createHash } from 'node:crypto'
@@ -46,6 +46,12 @@ export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void)
     if (failed) throw new GhError('network', failed)
     return { code: -1, stdout: '', stderr: '', missing: true }
   }
+}
+
+/** Keep the cache separate by the CLI's active credential without retaining or logging the token. */
+export async function githubAccount(exec: Exec): Promise<string | undefined> {
+  const result = await exec(['auth', 'token', '--hostname', 'github.com']).catch(() => undefined)
+  if (result?.code === 0 && result.stdout.trim()) return createHash('sha256').update(result.stdout.trim()).digest('hex')
 }
 
 /** GitHub's checks (`gh pr checks`) on the review's PR, with the commit they ran on. `github` names the PR of a review that

@@ -536,6 +536,7 @@ export const ko: Catalog = {
   'file.note.rebuiltTitle': "GitHub가 패치를 보내지 않아 변경 전후 파일로 변경 내용을 다시 만들었어요. GitHub의 변경 내용에 없는 줄에는 댓글을 달지 못할 수 있어요.",
   'gh.loading': "GitHub PR 불러오는 중…",
   'gh.failed': "GitHub 연결 실패",
+  'gh.cachedReadFailed': "PR을 새로 읽지 못했어요. 화면의 정보가 최신이 아닐 수 있어요.",
   'gh.readFailed': "PR 정보를 불러오지 못했어요.",
   'gh.retry': "다시 시도",
   'gh.refresh': "GitHub에서 새로고침",

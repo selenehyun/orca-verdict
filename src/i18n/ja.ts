@@ -536,6 +536,7 @@ export const ja: Catalog = {
   'file.note.rebuiltTitle': "GitHub がパッチを返さなかったため、base と head のファイルから diff を再構成しました。GitHub の diff 外の行へのコメントは拒否されることがあります。",
   'gh.loading': "GitHub: PR を読み込み中…",
   'gh.failed': "GitHub: 未接続",
+  'gh.cachedReadFailed': "PR を更新できませんでした。表示中の情報は古い可能性があります。",
   'gh.readFailed': "PR の情報を読み込めませんでした。",
   'gh.retry': "再試行",
   'gh.refresh': "GitHub から更新",

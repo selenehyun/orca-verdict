@@ -356,30 +356,73 @@ function orcaAgent(command: string, workspaceId: string, args: string[], timeout
   })
 }
 
-function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: () => Promise<T>, cache: Map<string, { until: number; value: Promise<T> }>, key: string) {
-  const hit = cache.get(key)
-  if (hit && hit.until > Date.now()) return hit.value
-  if (cache.size >= 64) cache.delete(cache.keys().next().value!)
-  const start = Date.now()
-  const entry = { until: Infinity, value: read().then((value) => {
-    entry.until = Date.now() + 30_000
-    orca.log(`agent picker: ${kind} read ${value.length} in ${Date.now() - start} ms`)
-    return value
-  }, (error: Error & { code?: string | number; killed?: boolean }) => {
-    entry.until = 0
-    const code = String(error.code ?? '')
-    const reason = error.killed ? 'timeout' : /^[a-z0-9_]{1,64}$/i.test(code) ? code : 'invalid response'
-    orca.log(`agent picker: ${kind} failed in ${Date.now() - start} ms (${reason})`)
-    throw new Error(reason)
-  }) }
-  cache.set(key, entry)
-  return entry.value
+// Shared worker snapshots. Outstanding reads are separate from the retained data so a tab can
+// reopen while a refresh runs. Invalidation detaches an in-flight result before it can be published.
+type Snapshot = { value: unknown; until: number; bytes: number }
+const snapshots = new Map<string, Snapshot>()
+const reading = new Map<string, Promise<unknown>>()
+const SNAPSHOT_BYTES = 8 * 1024 * 1024
+let snapshotBytes = 0
+function forgetSnapshot(key: string) {
+  snapshotBytes -= snapshots.get(key)?.bytes ?? 0
+  snapshots.delete(key)
+}
+export function forgetSnapshots(prefix: string) {
+  for (const key of snapshots.keys()) if (key.startsWith(prefix)) forgetSnapshot(key)
+  for (const key of reading.keys()) if (key.startsWith(prefix)) reading.delete(key)
 }
 
-const installed = new Map<string, { until: number; value: Promise<InstalledAgent[]> }>()
-const catalogs = new Map<string, { until: number; value: Promise<AgentModel[]> }>()
+export function cachedSnapshot<T>(key: string, allowStale = false): { value: T; stale?: true } | undefined {
+  const saved = snapshots.get(key)
+  if (!saved || (!allowStale && saved.until <= Date.now())) return
+  snapshots.delete(key)
+  snapshots.set(key, saved)
+  return { value: saved.value as T, ...(saved.until <= Date.now() || reading.has(key) ? { stale: true as const } : {}) }
+}
 
-function installedAgents(orca: OrcaWorkerApi, id: string) {
+export function rememberSnapshot(key: string, value: unknown, ttl: number) {
+  forgetSnapshot(key)
+  const bytes = new TextEncoder().encode(JSON.stringify(value) ?? '').length
+  if (bytes > SNAPSHOT_BYTES) return
+  while (snapshots.size >= 64 || snapshotBytes + bytes > SNAPSHOT_BYTES) forgetSnapshot(snapshots.keys().next().value!)
+  snapshots.set(key, { value, until: Date.now() + ttl, bytes })
+  snapshotBytes += bytes
+}
+
+export async function readSnapshot<T>(key: string, ttl: number, read: () => Promise<T>, mode?: 'restore' | 'force'): Promise<{ value: T; stale?: true }> {
+  const cached = mode !== 'force' && cachedSnapshot<T>(key, mode === 'restore')
+  if (cached) return cached
+  const running = reading.get(key)
+  if (running) return { value: await running as T }
+  const pending = Promise.resolve().then(read)
+  reading.set(key, pending)
+  try {
+    const value = await pending
+    if (reading.get(key) === pending) rememberSnapshot(key, value, ttl)
+    return { value }
+  } finally {
+    if (reading.get(key) === pending) reading.delete(key)
+  }
+}
+
+function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: () => Promise<T>, key: string, restore?: true) {
+  return readSnapshot(key, 30_000, async () => {
+    const start = Date.now()
+    try {
+      const value = await read()
+      orca.log(`agent picker: ${kind} read ${value.length} in ${Date.now() - start} ms`)
+      return value
+    } catch (error) {
+      const e = error as Error & { code?: string | number; killed?: boolean }
+      const code = String(e.code ?? '')
+      const reason = e.killed ? 'timeout' : /^[a-z0-9_]{1,64}$/i.test(code) ? code : 'invalid response'
+      orca.log(`agent picker: ${kind} failed in ${Date.now() - start} ms (${reason})`)
+      throw new Error(reason)
+    }
+  }, restore ? 'restore' : undefined)
+}
+
+function installedAgents(orca: OrcaWorkerApi, id: string, restore?: true) {
   return briefly(orca, 'installed list', async () => {
     const result = await orcaAgent('installed', id, [], 8000)
     const list = result?.agents
@@ -387,10 +430,19 @@ function installedAgents(orca: OrcaWorkerApi, id: string) {
     return list.map(({ id, name, default: preferred }): InstalledAgent => ({
       id, name, default: preferred, ...(AUTO_TOOLS.has(id) ? {} : { tools: FILE_TOOLS.has(id) ? 'settings' : 'terminal' })
     })).sort((a, b) => Number(b.default) - Number(a.default))
-  }, installed, id)
+  }, `installed:${id}`, restore)
 }
 
-export function agentModels(orca: OrcaWorkerApi, id: string, agent: string) {
+const modelsKey = (id: string, agent: string) => `models:${JSON.stringify([id, agent])}`
+export function cachedModels(id: string, agent: string) {
+  return cachedSnapshot<AgentModel[]>(modelsKey(id, agent), true)?.value
+}
+
+export async function agentModels(orca: OrcaWorkerApi, id: string, agent: string) {
+  return (await modelCatalog(orca, id, agent).catch(() => undefined))?.value
+}
+
+export function modelCatalog(orca: OrcaWorkerApi, id: string, agent: string, restore?: true) {
   return briefly(orca, 'model list', async () => {
     const result = await orcaAgent('models', id, [`--agent=${agent}`], 95_000)
     const rows = result?.models
@@ -400,11 +452,11 @@ export function agentModels(orca: OrcaWorkerApi, id: string, agent: string) {
       const efforts = Array.isArray(option?.kind?.choices) ? option.kind.choices.filter((c: { value?: string; label?: string } | null) => typeof c?.value === 'string' && typeof c.label === 'string') : []
       return { id: m.id, label: m.label, efforts }
     })
-  }, catalogs, JSON.stringify([id, agent])).catch(() => undefined)
+  }, modelsKey(id, agent), restore)
 }
 
-export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?: number): Promise<AgentPicker> {
-  const list: Promise<Omit<AgentPicker, 'choice'>> = installedAgents(orca, id).then((agents) => ({ agents }), (e: Error) => ({ error: e.message }))
+export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?: number, restore?: true): Promise<AgentPicker> {
+  const list: Promise<Omit<AgentPicker, 'choice'>> = installedAgents(orca, id, restore).then(({ value: agents, stale }) => ({ agents, ...(stale ? { stale } : {}) }), (e: Error) => ({ error: e.message }))
   let timer: ReturnType<typeof setTimeout> | undefined
   // Keep the previous launch budget while the picker can wait for a busier Orca instance.
   const catalog = launchBudget === undefined ? list : Promise.race([list, new Promise<Omit<AgentPicker, 'choice'>>((resolve) => {
@@ -431,9 +483,9 @@ export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: s
     nothingTyped(new Error(coded(key, { agent: name, model: choice.model ?? '', detail: detail ? ` ${detail}` : '' })))
   if (agents && !agents.some((a) => a.id === choice.id)) return refused('agent.choiceUnavailable')
   if (choice.model) {
-    const cached = catalogs.get(JSON.stringify([workspaceId, choice.id]))
+    const cached = cachedSnapshot<AgentModel[]>(modelsKey(workspaceId, choice.id))
     // Model discovery can take seconds. Use completed catalog evidence when available; Orca checks the launch too.
-    const models = cached && cached.until !== Infinity && cached.until > Date.now() ? await cached.value : undefined
+    const models = cached?.value
     if (models && !models.some((m) => m.id === choice.model)) return refused('agent.modelUnavailable')
     await before?.().catch(nothingTyped)
     const out = await orcaAgent('launch', workspaceId, [
