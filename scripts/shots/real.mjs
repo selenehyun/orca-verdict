@@ -2163,9 +2163,7 @@ if (process.argv[5] === 'finding-ask') {
   await replace(file)
   if (!baseline) {
     assert.ok(await ev("document.querySelector('.question-elapsed').textContent.startsWith('0:1')"), 'elapsed comes from sent time')
-    assert.ok(await ev("!!document.querySelector('.question-band') && !!document.querySelector('.question-wait')"), 'waiting gutter')
-    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-    assert.equal(await ev("getComputedStyle(document.querySelector('.question-wait'), '::before').animationName"), 'none')
+    assert.ok(await ev("!!document.querySelector('.question-band') && !!document.querySelector('.question-progress')"), 'saved waiting state')
     await ev("document.querySelector('.question-response button').focus()")
     await key('Tab', 'Tab')
     await key('Tab', 'Tab', 8)
@@ -2708,6 +2706,72 @@ if (process.argv[5] === 'gh') {
     if (process.env.SEND) { await press('.gh-compose button', '질문'); await sleep(1200); console.log('ASK sent', JSON.stringify(await box()), await ev(`[...document.querySelectorAll('.ask-q, .q, .card .quote, blockquote')].map(e => e.textContent.trim().slice(0, 80)).join(' | ')`)); await shot('ask-sent') }
   }
   // Ask in place (gh asked): select, 질문, the card waits (spinner, elapsed); the stubbed review_reply answers it
+  if (scene === 'selection-question') {
+    const assert = (await import('node:assert/strict')).default
+    const until = async (condition) => {
+      for (let i = 0; i < 60; i++) {
+        if (await ev(condition)) return
+        await sleep(100)
+      }
+      throw new Error(condition)
+    }
+    const question = '다른 파일의 합계는 왜 여기서 계산하나요?'
+    const answer = '선택된 checkout 줄에서만 사용하는 **전체 답변**입니다.'
+    await press('[data-anchor="row.negative-total"]')
+    const checkout = '.file[aria-label="src/checkout.ts"]'
+    if (await ev(`!!document.querySelector('${checkout} .name[aria-expanded="false"]')`)) await press(`${checkout} .name`)
+    const line = 'const total ='
+    await scrollTo(`${checkout} .editor.modified .view-line`, 'const\u00a0total\u00a0=')
+    await sleep(500)
+    const start = await at(line, 'const')
+    const end = await at(line, 'total', true)
+    assert.ok(start && end, 'checkout sample line is visible')
+    await drag(start, end)
+    await until("!!document.querySelector('.ac-selection:not([hidden]) .ac-selection-actions button.primary')")
+    await press('.ac-selection:not([hidden]) .ac-selection-actions button.primary')
+    await press('.ask-more textarea, .gh-compose textarea')
+    await type(question)
+    await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+    await until('!!window.__asked?.length')
+    const prompt = await ev('window.__asked.at(-1)')
+    const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)?.[1]
+    await shot('selection-question-sent')
+    assert.ok(id, 'selection in another file must have its own reply ID')
+    await until("!!document.querySelector('.ac-question.waiting:not([hidden])')")
+    const nextStart = await at('const base =', 'const')
+    const nextEnd = await at('const base =', 'base', true)
+    assert.ok(nextStart && nextEnd, 'another line remains reachable while waiting')
+    await drag(nextStart, nextEnd)
+    await until("!!document.querySelector('.ac-selection:not(.ac-question):not([hidden]) .ac-selection-actions button.primary') && !!document.querySelector('.ac-question.waiting:not([hidden])')")
+    await key('Escape', 'Escape')
+    await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes(${JSON.stringify(id)}) ? {
+      ${JSON.stringify(id)}: { text: ${JSON.stringify(answer)}, steps: [{ id: 'checkout-total', kind: 'code', ref: 'head', path: 'src/checkout.ts', line: 6, note: '세금을 더합니다.' }] }
+    } : {} })`)
+    await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    assert.equal(await ev(`[...document.querySelectorAll('.question-response')].some(row => row.textContent.includes('전체 답변'))`), false)
+    await shot('selection-question-answer')
+    await press('.ac-question-close')
+    await press('[data-anchor="btn.newAnswer"]')
+    await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    await press('.ac-question-close')
+    const saved = await ev('window.__ackBuffer()')
+    const entry = JSON.parse(saved).selectionExplanations?.find((item) => item.id === id)
+    assert.equal(entry?.path, 'src/checkout.ts')
+    assert.equal(entry?.question, question)
+    assert.equal(entry?.steps?.[0]?.line, 6)
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...JSON.parse(saved), id: 'second-selection-review' }))})`)
+    await ev(`window.__replace(${JSON.stringify(saved)})`)
+    await cdp('Page.reload')
+    await until(`[...document.querySelectorAll('.selection-mark-dot')].some(el => el.title === ${JSON.stringify(question)})`)
+    await press(`.selection-mark-dot[title="${question}"]`)
+    await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    assert.ok(await ev(`document.querySelector('.ac-question:not([hidden])').textContent.includes(${JSON.stringify(question)})`))
+    assert.ok(await ev(`[...document.querySelectorAll('.ac-question:not([hidden]) button')].some(button => button.textContent.includes('따라가기'))`))
+    await shot('selection-question-reopened')
+    console.log('PASS selection question owns its reply, count and saved mark')
+    process.exit(0)
+  }
+
   // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
   if (scene === 'asked' || scene === 'line-answers') {
     const test = process.env.ANSWER_TEST
@@ -2777,6 +2841,7 @@ if (process.argv[5] === 'gh') {
           ? { ${JSON.stringify(id)}: { text: ${JSON.stringify(answer)}, steps: ${JSON.stringify(steps)}, at: new Date().toISOString() } } : {} })`)
       } else await ev(`window.__replies = { ${JSON.stringify(id)}: ${JSON.stringify(answer)} }`)
       for (let i = 0; i < 50 && !(await ev(`!!document.querySelector('.gh-asked .diagram-image svg')`)); i++) await sleep(100)
+      assert.equal(await ev(`JSON.parse(window.__ackBuffer()).selectionExplanations?.find(entry => entry.id === ${JSON.stringify(id)})?.path`), 'src/cart.ts', 'A PR-only selection reply also has a saved mark')
       await show('이 세 줄')
       await shot('line-answer-before-actions')
       if (test === 'sequence') {
@@ -3571,13 +3636,14 @@ if (process.argv[5] === 'gh') {
       }
       assert.fail(expr)
     }
-    const insert = (side) => ev(`(() => {
+    const insert = (side, revision = side === 'oldNo' ? 'a' : 'b') => ev(`(() => {
       const review = JSON.parse(window.__text)
       const hunk = review.files.find(f => f.path === 'src/cart.ts').hunks[0]
       const side = ${JSON.stringify(side)}
-      if (side === 'oldNo') review.github.mergeBase = review.github.baseSha = 'a'.repeat(40)
-      else review.github.headSha = 'b'.repeat(40)
-      hunk.header = hunk.header.replace(side === 'oldNo' ? /-1,/ : /\\+1,/, side === 'oldNo' ? '-2,' : '+2,')
+      const sha = ${JSON.stringify(revision)}.repeat(40)
+      if (side === 'oldNo') review.github.mergeBase = review.github.baseSha = sha
+      else review.github.headSha = sha
+      hunk.header = hunk.header.replace(side === 'oldNo' ? /-(\\d+),/ : /\\+(\\d+),/, (match, start) => match[0] + (Number(start) + 1) + ',')
       for (const row of hunk.lines) if (row[side]) row[side]++
       window.__replace(JSON.stringify(review))
     })()`)
@@ -3593,20 +3659,22 @@ if (process.argv[5] === 'gh') {
     await key('?', 'Slash', 8)
     await waitFor(`document.querySelector('.gh-compose textarea')?.dataset.key`)
     await type('이 줄은 왜 문제가 되나요?')
-    await insert('oldNo')
+    await insert('oldNo', 'a')
     await waitFor(`document.querySelector('.gh-compose textarea')?.dataset.key.endsWith('LEFT-14')`)
-    await ev(`window.__handlers['explain.ask'] = ({ ask }) => new Promise((resolve) => {
-      window.__refreshQuote = ask.quote
-      window.__finishAnswer = () => resolve({ answer: '이전 답변: src/cart.ts:10, src/checkout.ts:3.', steps: [] })
-    })`)
     await press('.gh-compose button', '질문')
-    const quote = await waitFor('window.__refreshQuote')
-    assert.deepEqual(quote.origin, { path: 'src/cart.ts', ref: 'base', line: 14, endLine: 14 }, 'The carried quote uses the relocated base line')
+    const prompt = await waitFor('window.__asked?.at(-1)')
+    const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)?.[1]
+    assert.ok(id, 'The base selection has its own reply ID')
+    assert.match(prompt, /src\/cart\.ts:-14 \(base\)/, 'The carried quote uses the relocated base line')
+    await insert('oldNo', 'c')
     await insert('newNo')
     await sleep(500)
-    await ev('window.__finishAnswer()')
-    await waitFor(`document.querySelector('.answer-row .answer-text')?.textContent.includes('이전 답변')`)
-    assert.equal(await ev(`document.querySelectorAll('.answer-row .answer-ref').length`), 0, 'A delayed answer cannot open old lines in the refreshed diff')
+    await ev(`window.__replies = { ${JSON.stringify(id)}: '이전 답변: src/cart.ts:10, src/checkout.ts:3.' }`)
+    await waitFor(`document.querySelector('.ac-question:not([hidden])')?.textContent.includes('이전 답변')`)
+    const saved = JSON.parse(await ev('window.__ackBuffer()')).selectionExplanations.find((entry) => entry.id === id)
+    assert.equal(saved.line, 15, 'The saved mark follows a second relocation while waiting')
+    assert.equal(saved.baseRevision, 'c'.repeat(40))
+    assert.equal(await ev(`document.querySelectorAll('.ac-question .answer-ref').length`), 0, 'A delayed answer cannot open old lines in the refreshed diff')
     process.exit(0)
   }
   if (scene === 'finding-ghost') {

@@ -177,7 +177,7 @@ export async function flowHost(root, temp, out) {
               if (requests[0].kind === 'trace') await askMcp('review_add_explain_steps', {
                 ...args, answers: [args.requestId], steps: [{ kind: 'trace', hops: [{ ...steps[0], note: answer }] }]
               })
-              else await askMcp('review_answer', { ...args, text: `${answer}\n\n${'할인 전후 값을 순서대로 확인합니다.\n\n'.repeat(14)}검토가 끝났습니다.` })
+              else await askMcp('review_answer', { ...args, text: `${answer}\n\n**검증 순서**\n\n\`\`\`mermaid\nflowchart LR\n  A[Discount] --> B[Total]\n\`\`\`\n\n${'할인 전후 값을 순서대로 확인합니다.\n\n'.repeat(14)}검토가 끝났습니다.` })
               for (const fn of listeners) fn({ ...agent, state: 'idle' })
             })().catch((e) => ({ error: e.message }))
           } else job = agentTurn(prompt).catch((e) => ({ error: e.message }))

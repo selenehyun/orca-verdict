@@ -10,8 +10,8 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
 import { locale, t } from '../src/i18n'
-import { quoteOf, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
+import { autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -110,7 +110,7 @@ export function renderDiff(r: Review, returning = false) {
     if (explanationMarks !== 'off') {
       const sides = s.drawn === file.hunks ? s.sides : buildSides(file)
       for (const x of r.selectionExplanations ?? []) {
-        if (x.path !== file.path || (!collapsed && file.hunks && markRows(sides, file, splitOnScreen(file.path), x).some(([no]) => no === x.line))) continue
+        if (x.path !== file.path || (!collapsed && file.hunks && markRows(r, sides, file, splitOnScreen(file.path), x).some(([no]) => no === x.line))) continue
         head.append(markButton(r, x, true))
       }
     }
@@ -182,7 +182,7 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
   const { plus, minus } = lineCounts(file)
   return h(
     'header',
-    { class: 'file-head' },
+    { class: 'file-head', 'data-anchor': `code-file.${file.path}` },
     button(file.path, { class: 'name', 'aria-expanded': String(!collapsed), 'aria-label': collapsed ? t('file.expand', { path: file.path }) : t('file.collapse', { path: file.path }) }, () => {
       if (review && opensItself(review, file.path)) collapsed ? folded.delete(file.path) : folded.add(file.path)
       if (collapsed) openFileSection(file.path)
@@ -276,7 +276,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       const press = pressedMark
       pressedMark = undefined
       if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 3 || beforePress(e)) return
-      requestAnimationFrame(() => cursor?.reopenExplanation(press.mark))
+      requestAnimationFrame(() => press.mark.question ? openSelectionAnswer(press.mark) : cursor?.reopenExplanation(press.mark))
     }, true)
     mod.onMouseDown((e) => {
       if (beforePress(e.event.browserEvent)) return
@@ -458,8 +458,15 @@ const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.i
 function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor, action?: 'ask', extend = false) {
   const model = view === 'new' ? s.models!.modified : s.models!.original
   const text = Array.from({ length: to - from + 1 }, (_, i) => model.getLineContent(from + i)).join('\n')
-  const quote = quoteOf({ how: 'drag', where: 'code', text, path, line: anchor.startLine ?? anchor.line, endLine: anchor.line, side: anchor.side === 'LEFT' ? 'old' : 'new' })
-  hub.compose(path, anchor, undefined, quote, action, extend)
+  const side = anchor.side === 'LEFT' ? 'old' : 'new'
+  const line = anchor.startLine ?? anchor.line
+  const endLine = anchor.line
+  const quote = quoteOf({ how: 'drag', where: 'code', text, path, line, endLine, side })
+  const endCol = model.getLineMaxColumn(to)
+  const selection = action === 'ask' && review && (endCol > 1 || line !== endLine)
+    ? { path, side, line, endLine, col: 1, endCol, head: selectionHead(review), baseRevision: side === 'old' ? selectionBase(review) : undefined, code: text } as const
+    : undefined
+  hub.compose(path, anchor, undefined, quote, action, extend, selection)
 }
 
 /** GitHub's gutter "+": hover a line for the button, press and drag over lines of one side and one hunk,
@@ -595,7 +602,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
     const pending = turnOf(f) === 'agent' && f.explain?.requests.some((q) => q.agent && waitingForAgent(q))
     const answer = latestAgentAnswer(f)
     const unread = !pending && news.has(f.id) && (answer && answer.requestId || f.explain?.requests.some((q) => q.answeredAt))
-    const mark = pending ? ' question-wait' : unread ? ' question-new' : ''
+    const mark = unread ? ' question-new' : ''
     const label = pending ? t('ask.waitingReply') : unread ? t('row.answered') : `${lvl(f).label}: ${f.title}`
     mod.push({ range: new monaco.Range(at, 1, at, 1), options: { glyphMarginClassName: cls + mark, glyphMarginHoverMessage: { value: label } } })
     if (pending) for (const lines of findingLines(sides, f)) {
@@ -628,7 +635,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
     const groups = new Map<string, { old: boolean; line: number; marks: SelectionExplanation[] }>()
     for (const [i, x] of (r.selectionExplanations ?? []).filter((x) => x.path === path).entries()) {
       const changed = selectionChanged(r, x) ? ' changed' : ''
-      const rows = markRows(sides, ghFile, s.split, x)
+      const rows = markRows(r, sides, ghFile, s.split, x)
       const old = x.side === 'old' && s.split && fileStatus(ghFile) !== 'deleted'
       const first = rows.find(([n]) => n === x.line)
       if (first) {
@@ -667,7 +674,8 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   deco.original.set(orig)
 }
 
-function markRows(sides: Sides, file: ReviewFile, split: boolean, x: SelectionExplanation): [number, number][] {
+function markRows(r: Review, sides: Sides, file: ReviewFile, split: boolean, x: SelectionExplanation): [number, number][] {
+  if (x.question && selectionChanged(r, x)) return []
   const map = x.side === 'old' && fileStatus(file) !== 'deleted' ? sides.oldNos : sides.newNos
   return map.flatMap((no, i) => {
     if (no === undefined || no < x.line || no > x.endLine) return []
@@ -683,7 +691,7 @@ function markButton(r: Review, x: SelectionExplanation, fallback = false) {
   const b = button(fallback ? `L${x.line}` : h('span', { class: 'selection-mark-point', 'aria-hidden': 'true' }), {
     class: `selection-mark-dot${fallback ? ' in-file' : ''}${selectionChanged(r, x) ? ' changed' : ''}`,
     title, 'aria-label': `${t('selectionMarks.count', { n: 1 })} · ${title}`, 'data-line': String(x.line)
-  }, () => cursor?.reopenExplanation(x, b))
+  }, () => x.question ? openSelectionAnswer(x) : cursor?.reopenExplanation(x, b))
   b.addEventListener('mousedown', (e) => e.stopPropagation())
   return b
 }
@@ -709,7 +717,8 @@ function markPicker(r: Review, marks: SelectionExplanation[]) {
       class: 'selection-mark-choice', title: text, 'data-line': String(x.line)
     }, () => {
       picker.hidePopover()
-      cursor?.reopenExplanation(x, opener)
+      if (x.question) openSelectionAnswer(x)
+      else cursor?.reopenExplanation(x, opener)
     }))
   }
   const wrap = h('div', { class: 'selection-mark-group' }, opener, picker)

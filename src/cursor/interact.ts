@@ -5,7 +5,7 @@
 import { PRIORITY, type AnchorRef, type Cue, type Side } from './cue'
 import { atLeast, shorten } from './rules'
 import type { Level } from './screen'
-import { type CitationOrigin, readHead, type Review, type ReviewFile, type SelectionExplanation } from '../format'
+import { type CitationOrigin, readHead, type Review, type ReviewFile, type SelectionRange } from '../format'
 import { t } from '../i18n'
 import { promptPath } from '../pr-digest'
 
@@ -105,7 +105,7 @@ export function sideLines(file: ReviewFile, side: Side): Map<number, string> {
 export const selectionHead = (r: Review) => r.github?.headSha ?? readHead(r.repo) ?? ''
 export const selectionBase = (r: Review) => r.github?.mergeBase ?? r.repo?.mergeBase ?? (r.github ? `${r.github.baseSha}...${r.github.headSha}` : undefined)
 
-export function rangeCode(file: ReviewFile | undefined, range: Pick<SelectionExplanation, 'side' | 'line' | 'endLine' | 'col' | 'endCol'>): string | undefined {
+export function rangeCode(file: ReviewFile | undefined, range: Pick<SelectionRange, 'side' | 'line' | 'endLine' | 'col' | 'endCol'>): string | undefined {
   if (!file) return
   const { side, line, endLine, col, endCol } = range
   const lines = sideLines(file, side)
@@ -114,7 +114,7 @@ export function rangeCode(file: ReviewFile | undefined, range: Pick<SelectionExp
     .map(([n, text]) => text.slice(n === line ? col - 1 : 0, n === endLine ? endCol - 1 : undefined)).join('\n')
 }
 
-export const selectionChanged = (r: Review, x: SelectionExplanation) =>
+export const selectionChanged = (r: Review, x: SelectionRange) =>
   selectionHead(r) !== x.head || (x.side === 'old' && !!x.baseRevision && selectionBase(r) !== x.baseRevision) ||
   rangeCode(r.files.find((f) => f.path === x.path), x) !== x.code
 

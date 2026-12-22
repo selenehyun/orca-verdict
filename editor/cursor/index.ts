@@ -13,11 +13,13 @@ import { codeLines, prDigest, type PrDigest } from '../../src/pr-digest'
 import { prBriefOf, type PrFacts } from '../../src/pr-prompt'
 import { asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { findingState, progress } from '../../src/decisions'
-import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
+import { answerPlaces, type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
+import { waitingForAgent } from '../../src/panel-model'
 import { looseHunks } from '../../src/decisions'
-import { isTreePath, levelOf, selectionMarkKey } from '../../src/format'
+import { isTreePath, levelOf, selectionMarkKey, textTag } from '../../src/format'
+import { diffSource } from '../../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
-import type { Finding, GithubSource, Review, ReviewFile, SelectionExplanation } from '../../src/format'
+import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, SelectionExplanation, SelectionRange, Step } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import { newId } from '../diff'
 import { hasMermaidFence } from '../../src/markdown'
@@ -29,6 +31,8 @@ import { DWELL_S, Signals } from './signals'
 import { mountStartCard, type StartCardApi } from './start-card'
 import { cursorCss } from './style'
 import * as monaco from '../../vendor/monaco/monaco.js'
+
+type LineTarget = Extract<AnchorRef, { kind: 'lines' }>
 
 export type CursorHost = AnchorHost & {
   orderPoint?(): HTMLElement | undefined
@@ -53,15 +57,19 @@ export type CursorHost = AnchorHost & {
   /** Scrolls a target into view (smoothly unless reduced motion), building it first if needed. */
   reveal(ref: AnchorRef): void
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
-  ask(quote: Quote, selection?: Selected): void
+  ask(quote: Quote, selection?: SelectionRange): void
   /** A short message in the bottom bar. */
   flash(text: string): void
+  questionAnswer(finding: Finding, request: ExplainRequest): HTMLElement | undefined
+  followSelectionAnswer(id: string, question: string, steps: Step[], source: Review): void
+  selectionRange(id: string): SelectionRange | undefined
+  showQuestionFinding(id: string): void
 }
 export type CursorApi = {
   orderGuideReady(): boolean
   signal(e: CursorEvent): void
   /** The header's cursor controls (the same element each time, so an open menu survives renders). */
-  reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): void
+  reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): boolean | void
   controls(): HTMLElement
   /** After the page re-rendered: targets may have new elements or moved. */
   refresh(): void
@@ -69,6 +77,9 @@ export type CursorApi = {
   user(kind: UserKind): void
   /** An on-the-spot explanation is being written: the cursor waits on the card's steps, busy. */
   thinking(on: boolean, what?: string): void
+  question(finding: string, id: string, target: LineTarget, reveal?: boolean): void
+  selectionQuestion(id: string, range: SelectionRange): void
+  forgetQuestion(id: string): void
   /** The settled selection as a quote for the ask box, while its ask offer shows. */
   selectionQuote(): Quote | undefined
   /** What was selected left the screen (another walkthrough step): no offer, no quote. */
@@ -298,6 +309,186 @@ export function mountCursor(host: CursorHost): CursorApi {
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
   let answerDot: Shape | undefined
+  type LineQuestion = { finding?: string; id: string; target: LineTarget; range?: SelectionRange }
+  const questions: LineQuestion[] = []
+  const selectionTarget = ({ path, side, line, endLine }: SelectionRange): LineTarget => ({ kind: 'lines', path, side, line, endLine })
+  const questionAnchor = (q: LineQuestion, review: Review | undefined): AnchorRef => {
+    const range = review?.selectionExplanations?.find((entry) => entry.id === q.id) ?? host.selectionRange(q.id) ?? q.range
+    if (!range || !review) return q.target
+    return selectionChanged(review, range) ? { kind: 'element', id: `code-file.${range.path}` } : selectionTarget(range)
+  }
+  const bubble = document.createElement('section')
+  bubble.className = 'ac-selection ac-question'
+  bubble.hidden = true
+  const dots = document.createElement('span')
+  dots.className = 'ac-question-dots'
+  dots.setAttribute('role', 'status')
+  dots.append(...Array.from({ length: 3 }, () => document.createElement('i')))
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.className = 'btn sm ac-question-close'
+  close.textContent = '×'
+  let response: HTMLElement | undefined
+  let questionFlight: Animation | undefined
+  let highlighted = ''
+  let highlightTimer = 0
+  let seenRequest = false
+  const answerRow = (id: string) => [...document.querySelectorAll<HTMLElement>(`.question-response[data-question="${CSS.escape(id)}"]`)]
+    .find((row) => row.getClientRects().length > 0)
+
+  function resetQuestion() {
+    bubble.hidden = true
+    renderer.el.style.visibility = ''
+    const { x, y } = renderer.box()
+    renderer.releaseSelection({ ...shapeFor('pointer', renderer.box(), windowRect()), x, y }, true)
+    response = undefined
+    seenRequest = false
+    shown = null
+  }
+
+  function queueQuestion(question: LineQuestion, reveal = false) {
+    if (!reveal) {
+      if (!questions.length) clearSelection()
+      questions.push(question)
+      return
+    }
+    if (questionFlight) return false
+    if (questions[0]?.id !== question.id) {
+      const index = questions.findIndex((q) => q.id === question.id)
+      if (index >= 0) questions.splice(index, 1)
+      clearSelection()
+      if (questions.length) resetQuestion()
+      questions.unshift(question)
+    }
+    const target = questionAnchor(question, host.review())
+    if (!anchors.rect(target) || anchors.offscreen(target)) host.reveal(target)
+    draw()
+    return true
+  }
+
+  const questionSize = new ResizeObserver(() => { if (!bubble.hidden) placeQuestion() })
+  questionSize.observe(bubble)
+  renderer.el.append(bubble)
+
+  function placeQuestion(): boolean {
+    if (highlighted) answerRow(highlighted)?.classList.add('question-landed')
+    if (questionFlight) return true
+    const q = questions[0]
+    if (!q) return false
+    const review = host.review()
+    const f = review?.findings.find((item) => item.id === q.finding)
+    const request = f?.explain?.requests.find((item) => item.id === q.id)
+    if (!response) {
+      if (q.finding) response = f && request && host.questionAnswer(f, request)
+      else {
+        const saved = review?.selectionExplanations?.find((entry) => entry.id === q.id)
+        if (saved?.question) {
+          response = document.createElement('div')
+          const text = saved.question
+          const question = document.createElement('p')
+          question.className = 'gh-q'
+          question.textContent = text
+          const source = review && !selectionChanged(review, saved) && saved.diffTag === textTag(diffSource(review)) ? review : null
+          const { path, side, line, endLine } = saved
+          const origin = { path, ref: side === 'old' ? 'base' as const : 'head' as const, line, endLine }
+          response.append(question, answerMarkdown(saved.text, saved.steps, source, origin))
+          const places = source && answerPlaces(saved.text, source.files, saved.steps, origin)
+          if (source && places && (saved.steps?.length || places.length >= 2)) {
+            const follow = document.createElement('button')
+            follow.type = 'button'
+            follow.className = 'btn sm'
+            follow.textContent = t('answer.follow')
+            follow.onclick = () => {
+              closeQuestion()
+              host.followSelectionAnswer(saved.id, text, places, source)
+            }
+            response.append(follow)
+          }
+        }
+      }
+      if (!response && q.finding && (!f || (request ? !waitingForAgent(request) : seenRequest))) {
+        questions.shift()
+        resetQuestion()
+        return placeQuestion()
+      }
+      seenRequest ||= !!request
+    }
+    const view = anchors.view()
+    if (host.blocked() || !view.w || !view.h) {
+      renderer.el.style.visibility = 'hidden'
+      return true
+    }
+    renderer.el.style.visibility = ''
+    bubble.hidden = false
+    bubble.dataset.question = q.id
+    bubble.classList.toggle('waiting', !response)
+    bubble.setAttribute('aria-label', t(response ? 'who.agent' : 'ask.waitingReply'))
+    dots.setAttribute('aria-label', t('ask.waitingReply'))
+    close.setAttribute('aria-label', t('action.close'))
+    close.title = t('action.close')
+    if (response && response.parentElement !== bubble) bubble.replaceChildren(close, response)
+    if (!response && dots.parentElement !== bubble) bubble.replaceChildren(dots)
+    bubble.style.maxWidth = `${Math.max(0, view.w - 16)}px`
+    bubble.style.maxHeight = `min(55vh, ${Math.max(0, view.h - 16)}px)`
+    const w = bubble.offsetWidth
+    const h = bubble.offsetHeight
+    const ref = questionAnchor(q, review)
+    const target = anchors.rect(ref) ?? anchors.rect({ kind: 'element', id: `code-file.${q.target.path}` })
+    const edge = target ? edgeOf(target, view) : 'top'
+    const beside = !edge && besideFor(ref)
+    const x = Math.max(view.x + 8, view.x + view.w - w - 8)
+    const inset = { x: view.x + 8, y: view.y + 8, w: view.w - 16, h: view.h - 16 }
+    const y = target && !edge ? Math.max(inset.y, Math.min(target.y, view.y + view.h - h - 8)) : edge === 'bottom' ? view.y + view.h - h - 8 : inset.y
+    const position = beside ? placeBeside(beside, w, h, inset, 8) : { x, y }
+    const from = renderer.visible ? undefined : { x, y: view.y + view.h - POINTER - 8, w: POINTER, h: POINTER }
+    const dot = { ...shapeFor('pointer', target ?? view, view), ...position }
+    renderer.selection({ ...dot, w, h, r1: 10, r2: 10, r3: 10, r4: 10 }, dot, target ?? view, from)
+    return true
+  }
+
+  function closeQuestion() {
+    const q = questions[0]
+    if (!q || !response || questionFlight) return
+    if (q.finding && !answerRow(q.id)) host.showQuestionFinding(q.finding)
+    const row = answerRow(q.id)
+    const focus = bubble.contains(document.activeElement)
+    row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    const finish = () => {
+      questionFlight = undefined
+      if (highlighted) answerRow(highlighted)?.classList.remove('question-landed')
+      highlighted = q.finding ? q.id : ''
+      const landed = answerRow(q.id)
+      landed?.classList.add('question-landed')
+      if (focus) landed?.focus({ preventScroll: true })
+      clearTimeout(highlightTimer)
+      highlightTimer = window.setTimeout(() => {
+        answerRow(q.id)?.classList.remove('question-landed')
+        highlighted = ''
+      }, 1250)
+      questions.shift()
+      resetQuestion()
+      draw()
+    }
+    if (!row || renderer.reduced) return finish()
+    const { x, y, w, h } = renderer.box()
+    const to = row.getBoundingClientRect()
+    const flight = questionFlight = renderer.el.animate([
+      { transform: `translate(${x}px, ${y}px)` },
+      { transform: `translate(${x}px, ${y}px) scale(.13)`, offset: .3 },
+      { transform: `translate(${to.x + to.width / 2 - w / 2}px, ${to.y + Math.min(18, to.height / 2) - h / 2}px) scale(.05)`, opacity: .2 }
+    ], { duration: 320, easing: 'ease-in-out' })
+    flight.onfinish = finish
+  }
+  close.onclick = closeQuestion
+  close.setAttribute('aria-keyshortcuts', 'Escape')
+  bubble.addEventListener('click', (e) => e.stopPropagation())
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.repeat || bubble.hidden || !response || answer || host.blocked() || host.composing() || inPopup(e)) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    closeQuestion()
+  }, true)
+
   const card = document.createElement('section')
   card.className = 'ac-selection'
   card.hidden = true
@@ -345,8 +536,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!answer) return
     const sel = answer.event.sel
     const q = quoteOf(sel)
+    const r = selectionReview()
+    const mark = r && selectionMark(sel, r)
     closeSelectionAnswer()
-    host.ask(q, sel)
+    host.ask(q, mark)
   }
   onFrame('cursor.selectionAnswer', ({ id, text }) => {
     if (answer?.id !== id || card.hidden || holdBack()) return
@@ -405,6 +598,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     card.style.maxHeight = verticalRoom >= 96 ? `min(337px, 55vh, ${verticalRoom}px)` : ''
     const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
     const avoid = [...keepClear(), ...chips]
+    if (!bubble.hidden) avoid.push(toRect(renderer.el.getBoundingClientRect()))
     const w = card.offsetWidth + 3
     const h = card.offsetHeight + 3
     const candidates = [first, last].flatMap((row, i) => [false, true].map((right) => {
@@ -444,7 +638,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const picked = old ? sel : !sel.side && stop?.ref === 'base' ? stop : undefined
     const origin = picked?.path && picked.line ? { path: picked.path, ref: 'base' as const, line: picked.line, endLine: picked.endLine } : undefined
     const head = r ? headOf(r) : ''
-    const busy = renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk())
+    const busy = questions.length || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
@@ -656,7 +850,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     clearTimeout(wake)
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
-    if (answer && answerRenderer === renderer && !card.hidden) return
+    if (placeQuestion() || (answer && answerRenderer === renderer && !card.hidden)) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
       const point = level !== 'off' && host.orderPoint?.()
@@ -870,7 +1064,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   /** Targets moved (scroll, resize, layout): the cursor stays on its target, without spring lag. */
   function follow() {
-    if (answer) return draw()
+    if (questions.length || answer || highlighted) return draw()
     if (!shown || !track()) draw()
   }
 
@@ -1532,6 +1726,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       onEvent(e)
     },
     reopenExplanation(entry, fallback) {
+      if (entry.question) {
+        return queueQuestion({ id: entry.id, target: selectionTarget(entry), range: entry }, true)
+      }
       if (holdBack()) return
       signals.dismissSelection()
       clearSelection()
@@ -1556,9 +1753,28 @@ export function mountCursor(host: CursorHost): CursorApi {
       } else if (engine.current()?.id === THINKING) engine.cancel('walk')
       draw()
     },
+    question(finding, id, target, reveal) {
+      queueQuestion({ finding, id, target }, reveal)
+    },
+    selectionQuestion(id, range) {
+      queueQuestion({ id, target: selectionTarget(range), range })
+    },
+    forgetQuestion(id) {
+      const index = questions.findIndex((q) => q.id === id)
+      if (index < 0 || (index === 0 && response)) return
+      questions.splice(index, 1)
+      if (index === 0) resetQuestion()
+      draw()
+    },
     viewed: () => start?.viewed(),
     bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
     left: () => {
+      questionFlight?.cancel()
+      questionFlight = undefined
+      if (questions.length) resetQuestion()
+      questions.length = 0
+      highlighted = ''
+      clearTimeout(highlightTimer)
       start?.dispose()
       start = null
       clearSelection()
