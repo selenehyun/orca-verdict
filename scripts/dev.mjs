@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import * as installed from '../src/build.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const out = resolve(root, process.argv.slice(2).find((arg) => arg !== '--watch') ?? '.dev-plugin')
+const temp = process.argv.includes('--temp')
+const out = temp ? mkdtempSync(join(tmpdir(), 'verdict-dev-')) : join(root, '.dev-plugin')
 const constants = 'src/build.mjs'
 const manifest = 'orca-plugin.json'
 const dev = {
@@ -88,9 +90,14 @@ function build() {
   }
 }
 
-mkdirSync(out, { recursive: true })
-if (!lstatSync(out).isDirectory()) throw new Error('The development output must be a real folder')
-build()
+try {
+  mkdirSync(out, { recursive: true })
+  if (!lstatSync(out).isDirectory()) throw new Error('The development output must be a real folder')
+  build()
+} catch (error) {
+  if (temp) rmSync(out, { recursive: true, force: true })
+  throw error
+}
 console.log(out)
 if (process.argv.includes('--watch')) {
   // Poll git's file set too, so checkout, add, remove and editor atomic saves are all picked up.
