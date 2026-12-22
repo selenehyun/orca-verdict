@@ -9,7 +9,8 @@ const rpc = async (name, input) => {
   if (result.error) throw new Error(result.error)
   return result.ok
 }
-let text = panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
+let text = file === `thread-scroll${REVIEW_EXT}` ? JSON.stringify((await import('./thread-scroll.js')).review)
+  : panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
 // without hunks; =fail: that read fails the first time.
 // =norepo: no repo either, so nothing can read them.

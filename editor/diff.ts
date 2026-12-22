@@ -578,6 +578,37 @@ export function syncScroll(s: Section) {
   if (ed.getScrollTop() !== want) ed.setScrollTop(want)
 }
 
+export function scrollDiffTo(s: Section, target: number, behavior: ScrollBehavior, cardHeight?: number) {
+  const viewport = diffEl.getBoundingClientRect()
+  const top = viewport.top + (cardHeight !== undefined ? s.head.offsetHeight : 0)
+  const height = Math.max(0, Math.min(viewport.top + diffEl.clientHeight, innerHeight) - top)
+  const margin = Math.max(0, Math.min(height / 3, height - (cardHeight ?? 0)))
+  diffEl.scrollTo({ top: Math.max(0, diffEl.scrollTop + target - top - margin), behavior })
+}
+
+const zoneOf = new WeakMap<Element, { editor: monaco.editor.ICodeEditor; line: number; node: HTMLElement }>()
+
+export function zoneIsDrawn(element: Element) {
+  const zone = zoneOf.get(element)
+  return !zone || zone.node.hasAttribute('monaco-visible-view-zone')
+}
+
+/** A virtual zone has no useful rectangle until Monaco draws it. Use its model line first. */
+export function scrollToZone(s: Section, element: HTMLElement, height?: (top: number) => number): boolean {
+  const zone = zoneOf.get(element)
+  if (zone && s.split && !s.diffed) return false
+  if (zone && !zoneIsDrawn(element)) {
+    scrollDiffTo(s, s.track.getBoundingClientRect().top + zone.editor.getBottomForLineNumber(zone.line), 'instant', 0)
+    syncScroll(s)
+    zone.editor.render(true)
+    return false
+  }
+  const { top, height: full } = element.getBoundingClientRect()
+  if (!full) return false
+  scrollDiffTo(s, top, 'instant', height?.(top) ?? full)
+  return true
+}
+
 const wholeLines = (model: monaco.editor.ITextModel, from: number, to: number) => new monaco.Range(from, 1, to, model.getLineMaxColumn(to))
 function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   const { sides, deco, models } = s
@@ -862,6 +893,7 @@ export function addZone(
   const inner = h('div', { class: 'zone-inner' }, ...els)
   // suppressMouseDown: true makes Monaco take the press (preventDefault + focus): no card click or text selection.
   const zone: monaco.editor.IViewZone = { afterLineNumber: afterLine, heightInPx: guess, domNode: h('div', { class: 'zone' }, opts.layer ? null : inner), marginDomNode: opts.margin, suppressMouseDown: false, showInHiddenAreas: true, ...(opts.ordinal !== undefined ? { ordinal: opts.ordinal } : {}) }
+  for (const el of els) zoneOf.set(el, { editor: ed, line: afterLine, node: zone.domNode })
   if (opts.layer) {
     // The zone stays empty and only reserves the height; the content rides above both columns at its top.
     const slot = h('div', { class: 'zone layer-zone' }, inner)

@@ -2408,6 +2408,94 @@ if (process.argv[5] === 'gh') {
     const p = await rectOf(sel, text); if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  if (scene === 'thread-scroll') {
+    const assert = (await import('node:assert/strict')).default
+    const scenario = process.env.LOCAL ?? 'line'
+    const section = '.file[aria-label="src/widget-24.tsx"]'
+    const row = '[data-anchor="ghrow.seed-thread"]'
+    const header = '#ght-seed-thread .gh-th-head'
+    const comment = '#ght-seed-thread .gh-c p'
+    if (scenario === 'folded') await press(section + ' .file-head .name')
+    if (scenario === 'undrawn') assert.equal(await ev(`!!document.querySelector('${section} .monaco-editor')`), false)
+    if (scenario === 'walk') {
+      await press('[data-anchor="row.seed"]')
+      await key('e', 'KeyE')
+      await sleep(500)
+      assert.equal(await ev("document.querySelector('.diff').hidden"), true)
+    }
+    await ev(`document.querySelector('${row}').scrollIntoView({ block: 'nearest' })`)
+    await ev(`(() => {
+      const diff = document.querySelector('.diff')
+      diff.scrollTop = ${scenario === 'bottom' ? 'diff.scrollHeight' : '160'}
+      window.__threadScroll = []
+      const trace = () => {
+        if (window.__threadScroll.at(-1) !== diff.scrollTop) window.__threadScroll.push(diff.scrollTop)
+        requestAnimationFrame(trace)
+      }
+      trace()
+    })()`)
+    const point = await rectOf(row)
+    assert.ok(point, 'sidebar row must be visible before the click')
+    assert.ok(await ev(`!!document.elementFromPoint(${point.join(',')})?.closest('${row}')`))
+    await click(...point)
+    const visible = (selector) => ev(`(() => {
+      const el = document.querySelector('${selector}')
+      if (!el) return false
+      const clip = el.closest('.gh-apart-list, .host') ?? document.querySelector('.diff')
+      const {left, right, top, bottom} = el.getBoundingClientRect()
+      const box = clip.getBoundingClientRect()
+      return top >= Math.max(0, box.top) && bottom <= Math.min(innerHeight, box.bottom)
+        && el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+    })()`)
+    const settled = () => ev(`new Promise((resolve) => {
+      let previous, still = performance.now()
+      const deadline = still + 2000
+      const sample = () => {
+        const diff = document.querySelector('.diff'), title = document.querySelector('${header}')
+        const result = { y: title?.getBoundingClientRect().top, top: diff.scrollTop, max: diff.scrollHeight - diff.clientHeight }
+        const state = JSON.stringify(result), now = performance.now()
+        if (previous !== state) { previous = state; still = now }
+        if (now - still >= 180 || now >= deadline) resolve({ ...result, stable: now - still >= 180 })
+        else requestAnimationFrame(sample)
+      }
+      requestAnimationFrame(sample)
+    })`)
+    for (let i = 0; i < 40 && !(await visible(header) && await visible(comment)); i++) await sleep(50)
+    const trace = await ev('window.__threadScroll')
+    console.log('THREAD SCROLL', scenario, JSON.stringify(trace))
+    if (scenario === 'line' || scenario === 'bottom' || !(await visible(header) && await visible(comment))) await shot(`thread-scroll-${scenario}`)
+    assert.ok(await visible(header), 'thread header is on screen')
+    assert.ok(await visible(comment), 'first comment is on screen')
+    assert.equal(await ev(`document.querySelector('${comment}').textContent`), 'Can the widget label be shorter?')
+    if (!['walk', 'outdated'].includes(scenario)) assert.ok(trace.every((y) => y > 0), 'scroll must not jump to the top')
+    if (!['unresolved', 'outdated'].includes(scenario)) {
+      const before = await settled()
+      assert.ok(before.stable)
+      const other = scenario === 'interrupt-thread' && await rectOf('[data-anchor="ghrow.other-thread"]')
+      if (scenario === 'interrupt-thread') assert.ok(other, 'the other sidebar thread is visible')
+      await click(...point)
+      if (scenario === 'interrupt-wheel') {
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 650, y: 400, deltaY: -500, deltaX: 0 })
+        const after = await settled()
+        assert.ok(after.stable && after.top < before.top - 450, `wheel cancels restore: ${JSON.stringify({ before, after })}`)
+        process.exit(0)
+      }
+      if (other) {
+        await click(...other)
+        assert.ok((await settled()).stable)
+        assert.ok(await visible('#ght-other-thread .gh-c p'), 'a different thread cancels restore')
+        process.exit(0)
+      }
+      assert.equal(await ev(`!!document.querySelector('${comment}')`), false)
+      const after = await settled()
+      console.log('THREAD COLLAPSE', scenario, JSON.stringify({ before, after }))
+      assert.ok(after.stable)
+      const wanted = after.top + after.y - before.y
+      assert.ok(wanted > after.max ? Math.abs(after.max - after.top) <= 2 : Math.abs(before.y - after.y) <= 2,
+        'collapse preserves the title position or reaches the end if the diff became too short')
+    }
+    process.exit(0)
+  }
   // 새로고침 on a mismatch (LIVE=<port>, scripts/shots/live.ts): before, pending, after, and the carried state.
   if (scene === 'refresh') {
     const state = () => ev(`(() => { const r = window.__doc?.review; return { banner: [...document.querySelectorAll('.gh-banner')].map(e => e.textContent.trim()), draft: [...document.querySelectorAll('.gh-reply textarea')].map(e => e.value).filter(Boolean), review: r && { head: r.github?.headSha?.slice(0, 7), findings: r.findings.map(f => [f.id, f.file, f.line, f.decision?.state]), notes: r.notes.length } } })()`)

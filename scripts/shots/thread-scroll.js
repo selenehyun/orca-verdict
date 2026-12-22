@@ -1,0 +1,41 @@
+// Invented PR with enough diff content to keep the target zone outside Monaco's viewport.
+const mode = new URLSearchParams(location.search).get('local')
+const path = (index) => `src/widget-${String(index).padStart(2, '0')}.tsx`
+const added = (newNo) => ({ type: 'add', newNo, text: `const widget${newNo} = "Example ${newNo}";` })
+const files = Array.from({ length: 28 }, (_, index) => ({
+  path: path(index),
+  hunks: [{ header: '@@ -1,0 +1,140 @@', lines: Array.from({ length: 140 }, (_, i) => added(i + 1)) }]
+}))
+files[24].hunks.push({
+  header: '@@ -154,6 +154,32 @@',
+  lines: [
+    ...Array.from({ length: 3 }, (_, i) => ({ type: 'ctx', oldNo: 154 + i, newNo: 154 + i, text: `// Before ${i}` })),
+    ...Array.from({ length: 26 }, (_, i) => added(157 + i)),
+    ...Array.from({ length: 3 }, (_, i) => ({ type: 'ctx', oldNo: 157 + i, newNo: 183 + i, text: `// After ${i}` }))
+  ]
+})
+const github = { owner: 'fixture', repo: 'widgets', number: 42, url: 'https://github.com/fixture/widgets/pull/42', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
+const findings = ['undrawn', 'walk'].includes(mode) ? [{
+  id: 'seed', file: path(0), line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [],
+  explain: { steps: [{ id: 'seed-line', kind: 'code', ref: 'head', path: path(0), line: 2, note: 'Read this widget.' }] }
+}] : []
+export const review = { version: 4, title: 'Widget cleanup', status: 'open', github, files, findings, notes: [] }
+export const recording = {
+  pr: { ...github, id: 'seed-pr', title: review.title, state: 'OPEN', isDraft: false, viewer: 'reviewer', author: 'contributor' },
+  viewed: Object.fromEntries(files.map(f => [f.path, 'UNVIEWED'])),
+  threads: [{
+    id: 'seed-thread', path: path(24), subjectType: 'LINE', diffSide: 'RIGHT', startDiffSide: 'RIGHT',
+    startLine: 169, line: 175, originalStartLine: 169, originalLine: 175, isResolved: !['unresolved', 'outdated'].includes(mode), isOutdated: mode === 'outdated',
+    viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true,
+    comments: ['Can the widget label be shorter?', 'Shortened the label.', 'The new label reads well.', 'Thanks.'].map((body, i) => ({
+      id: `seed-comment-${i}`, author: i % 2 ? 'contributor' : 'reviewer', body, state: 'SUBMITTED', createdAt: '2026-01-01T00:00:00Z'
+    }))
+  }]
+}
+if (mode === 'interrupt-thread') {
+  const thread = recording.threads[0]
+  recording.threads.push({
+    ...thread, id: 'other-thread', path: path(0), startLine: 8, line: 10, isResolved: false,
+    comments: [{ ...thread.comments[0], id: 'other-comment', body: 'Check this other widget.' }]
+  })
+}
