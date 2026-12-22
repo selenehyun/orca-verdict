@@ -447,11 +447,13 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 The scheduled Refresh README images workflow captures the seeded scenes in `scripts/shots/readme.mjs` on Ubuntu at a fixed viewport, device pixel ratio, language and clock. It skips rendering when the changes since `assets/shots.sha` or the last no-change capture cannot affect the scenes. When more than 10 pixels in an image differ, the workflow updates the image in its rolling PR. A no-change capture records the checked commit on `bot/readme-images-checked` without an image PR. Dispatch the workflow from `main` for an immediate refresh.
 
-The workflow checks the README, build constants, catalog policy, MCP bundle and smoke test before it enables auto-merge on the image PR. On branches without protection rules, it merges the verified PR head immediately. If the repository adds required PR checks, GitHub may ask a maintainer to approve those workflow runs after a bot push.
+The workflow checks the README, build constants, catalog policy, MCP bundle and smoke test before publishing the image PR. The person merging it runs `ponytail-review` and ticks its box. If the bot's push does not start PR checks, edit the PR body to start them.
 
 ## Parallel development
 
 The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree generates Orca types and the dev copy from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so `sh scripts/check.sh` works at once; use `scripts/shots/` for anything visual.
+
+Before merging a PR, follow the `ponytail-review` merge gate in [AGENTS.md](../AGENTS.md#repo-rules).
 
 Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Verdict. All development copies share that key, but each generated manifest names its own server file. Load only the owner’s copy. Live checks in Orca happen on `main` after the PR is merged.
 
