@@ -1115,7 +1115,8 @@ if (process.argv[5] === 'drag-explain') {
     }
     h['director.plan'] = async ({ screen, context, selectionId, verdictFrame }) => {
       if (!selectionId) return { cues: [], dropped: [], source: 'director', ms: 0 }
-      const plan = { sel: screen.event.sel, context, at: performance.now() }
+      const plan = { sel: screen.event.sel, context, at: performance.now(),
+        partialWhileReading: ${view}?.innerText.includes('선택한 코드의 일부만 읽었어요') }
       window.__dragPlans.push(plan)
       const reason = window.__failure.shift()
       if (reason) return { cues: [], dropped: [], source: 'fallback', reason, ms: 0 }
@@ -1147,8 +1148,9 @@ if (process.argv[5] === 'drag-explain') {
   const failures = []
   const expect = (ok, name) => { console.log(ok ? 'PASS' : 'FAIL', name); if (!ok) failures.push(name) }
   for (const [name, first, last] of [['short', 'AURORA_STARTED', 'AURORA_STARTED'], ['20-line', 'AURORA_STARTED', 'ZENITH_FINISHED']]) {
+    const count = await ev('window.__dragPlans.length')
     await select(first, last)
-    assert.ok(await until('window.__dragPlans.at(-1)?.done && ' + bubble))
+    assert.ok(await until(`window.__dragPlans.length > ${count} && window.__dragPlans.at(-1).done && ${bubble}`))
     const plan = await ev('window.__dragPlans.at(-1)')
     console.log(name, 'first text / total (ms)', Math.round(plan.first - plan.at), Math.round(plan.done - plan.at))
     if (name === '20-line') {
@@ -1157,10 +1159,13 @@ if (process.argv[5] === 'drag-explain') {
         plan.context?.includes('].includes(event.type)) {') && plan.context.includes('function accepts(event)'), name)
     }
   }
+  const count = await ev('window.__dragPlans.length')
   await select('OVERSIZE_START', 'OVERSIZE_END')
-  assert.ok(await until('window.__dragPlans.at(-1)?.done && ' + bubble))
+  assert.ok(await until(`window.__dragPlans.length > ${count} && window.__dragPlans.at(-1).done && ${bubble}`))
   await shot('oversize')
-  expect(await ev(`window.__dragPlans.at(-1).sel.text.startsWith('OVERSIZE_START') &&
+  expect(await ev(`!window.__dragPlans.at(-1).partialWhileReading &&
+    window.__dragPlans.at(-1).sel.text.length === 8000 &&
+    window.__dragPlans.at(-1).sel.text.startsWith('OVERSIZE_START') &&
     window.__dragPlans.at(-1).sel.text.endsWith('OVERSIZE_END') &&
     ${view}?.textContent.includes('선택한 코드의 일부만 읽었어요')`), 'oversize keeps both ends and shows notice')
   await ev(`window.__failure = ['director not open']; window.__holdOpen = true`)

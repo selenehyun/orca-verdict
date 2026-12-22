@@ -514,6 +514,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   details.addEventListener('toggle', placeSelection)
   const diagramSize = new ResizeObserver(placeSelection)
   const showMeaning = (text: string, saved?: SelectionExplanation) => {
+    partial.hidden = !answer?.event.sel.omitted && ((saved ?? answer?.saved)?.code.length ?? 0) <= MAX_EXPLAIN_SELECTION
     diagramSize.disconnect()
     if (hasMermaidFence(text)) {
       const current = host.review()
@@ -645,7 +646,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
     stale.hidden = !saved || !r || !selectionChanged(r, saved)
     stale.textContent = t('selectionMarks.changed')
-    partial.hidden = !sel.omitted && (saved?.code.length ?? 0) <= MAX_EXPLAIN_SELECTION
     partial.textContent = t('select.partial')
     question.textContent = t('select.ask')
     question.hidden = !!host.walk()?.source
@@ -751,6 +751,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (answer !== a || a.phase !== 'queued') return
     const waiting = t('select.reading')
     a.streamed = undefined
+    partial.hidden = true
     meaning.textContent = waiting
     meaning.setAttribute('aria-busy', 'true')
     retry.hidden = true
