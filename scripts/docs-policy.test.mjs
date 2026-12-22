@@ -14,6 +14,21 @@ test('the former Korean Explain term is absent from shipped copy and documentati
   for (const file of files) assert.ok(!readFileSync(new URL(file, root), 'utf8').includes(oldTerm), file)
 })
 
+test('docs skips image-only PRs and checks the review when a PR becomes ready', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/docs.yml', import.meta.url), 'utf8')
+  const trigger = workflow.match(/^  pull_request:\n((?:^ {4}.*\n)+)/m)?.[1]
+  assert.match(trigger ?? '', /^    types: \[opened, synchronize, reopened, edited, ready_for_review\]$/m)
+  assert.deepEqual([...trigger.matchAll(/^      - (.+)$/gm)].map((match) => match[1]), [
+    'assets/screenshot-dark.png',
+    'assets/screenshot-light.png',
+    'assets/pr-dark.png',
+    'assets/pr-light.png',
+    'assets/shots.sha',
+  ])
+  assert.match(trigger, /^    paths-ignore:$/m)
+  assert.match(workflow, /^  ponytail-review:\n    name: ponytail-review\n    if: github\.event_name == 'pull_request' && !github\.event\.pull_request\.draft$/m)
+})
+
 test('the ponytail-review check requires a visible tick in the PR body', () => {
   const policy = (body) => spawnSync(process.execPath, [join(import.meta.dirname, 'ponytail-review-policy.mjs')], {
     env: { ...process.env, PR_BODY: body }, encoding: 'utf8'
