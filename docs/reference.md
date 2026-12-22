@@ -469,6 +469,10 @@ Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Ve
 
 ## Releasing
 
+Before bumping the version or creating the tag, run `node scripts/flow.mjs` once on this computer. It calls the live model using this computer's Codex login and spends its tokens. Continue only if it passes.
+
+If it fails, read the failing step and log lines. For a product or tool connection problem, stop the release and fix the cause. If the logs show that the model simply skipped an expected tool call (such as `review_add_explain_steps`), retry once. If the retry fails or the cause is unclear, stop the release and notify the owner.
+
 After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Confirm it selects the new version and prints an approval prompt.
 
 ## Known limits
