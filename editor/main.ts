@@ -13,7 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { focusSoon, mountGithub } from './github'
 import { mountSkills } from './skills'
-import { onFrame, bindSettles, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
+import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
 import { inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
@@ -1522,7 +1522,9 @@ async function bindOnce(r: Review, pick: string | undefined, turn: [string, numb
       // A coded answer is the worker's, or a tab behind a write it has not shown yet (asked once more already, ofTab). A dropped call is asked again.
       const said = e instanceof Error ? e.message : String(e)
       if (codeOf(said) || tries <= 1 || over.aborted) return { refused: codeOf(said) ? said : why(e) }
+      const waitAt = performance.now()
       await new Promise((ok) => setTimeout(ok, 1500))
+      void frameRequest('gh.readFailed', { request: 'review.bind', code: 'retry_wait', ms: Math.round(performance.now() - waitAt) }).catch(() => {})
       if (over.aborted) return { refused: said } // the person may have picked another file since
     }
   }
@@ -1553,6 +1555,7 @@ async function loads() {
     void recoverBoxes(r)
   }
   skills.sessionLooked()
+  hub.confirmPicker()
   if (bound || r.github) hub.sync(r, restarted ? 'all' : bound ? 'failed' : undefined) // a refused tab's banner says it once
   checksSeenAt = r.checks?.at
   void refreshChecks('restore')
@@ -1587,7 +1590,7 @@ async function open(r: Review, another = false) {
   const current = () => no === opens && warming
   // The file still opens if Orca takes longer to bind the tab than to paint its document.
   const warm = Promise.race([
-    Promise.all([hub.warm(r, current).then(() => { if (current()) return refreshChecks('peek') }), hub.warmPicker(r, current)]),
+    Promise.all([hub.warm(r, current).then(() => { if (current()) void refreshChecks('peek') }), hub.warmPicker(r, current)]),
     new Promise<void>((done) => { timer = window.setTimeout(done, 750) })
   ]).finally(() => { clearTimeout(timer); warming = false })
   await Promise.all([loadPrefs(r, () => no === opens), loadCost(r), warm])

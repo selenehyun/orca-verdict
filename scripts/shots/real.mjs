@@ -5884,10 +5884,22 @@ if (process.argv[5] === 'tabswitch-cache') {
       const handlers = window.__handlers
       const cache = ${JSON.stringify(fixture)}
       const agent = ${JSON.stringify(agent)}
+      const bind = handlers['review.bind']
+      handlers['review.bind'] = async (input) => {
+        // Forty workspaces, four slow file reads in each, before a new frame can establish its binding.
+        for (let i = 0; i < 40 * 4; i++) await new Promise((ok) => setTimeout(ok, 8))
+        const result = await bind(input)
+        window.__tabBound = Math.round(performance.now())
+        return result
+      }
       const source = ${JSON.stringify(initial)}
       const same = ({ github }) => github?.number === cache.pr.number && github?.headSha === cache.pr.headSha
       const observed = () => new Promise((ok) => setTimeout(ok, 3000))
-      handlers['gh.peek'] = async (input) => same(input) ? { ...structuredClone(cache), stale: true } : null
+      handlers['gh.peek'] = async (input) => {
+        if (!same(input)) return null
+        const { view, ...publicData } = structuredClone(cache)
+        return { ...publicData, stale: true }
+      }
       handlers['gh.load'] = async (input) => {
         await observed()
         if (window.__tabOffline) throw new Error('Offline')
@@ -5907,16 +5919,18 @@ if (process.argv[5] === 'tabswitch-cache') {
   await remount()
   await shot(baseline ? 'before' : 'after')
   const first = await ev('window.__tabFrames[0]')
-  const complete = (frame) => frame.pr && frame.agent && frame.thread && frame.closed && frame.draft
+  const complete = (frame) => frame.pr && frame.agent && frame.thread
   assert.ok(complete(first), `first review paint: ${JSON.stringify(first)}`)
-  await wait(`!!document.getElementById(${JSON.stringify('ght-' + primary.id)})`)
+  assert.equal(first.draft, false, 'File-specific draft waits for binding')
+  await wait('window.__tabFrames.some(frame => frame.closed && frame.draft)')
+  const bound = await ev('window.__tabBound')
   await ev(`(() => {
     window.__warmThread = document.getElementById(${JSON.stringify('ght-' + primary.id)})
     const diff = document.querySelector('.diff')
     diff.scrollTop = 90
     window.__warmScroll = diff.scrollTop
   })()`)
-  await sleep(3200)
+  await sleep(200)
   assert.equal(await ev("window.__warmThread.isConnected && document.querySelector('.diff').scrollTop === window.__warmScroll"), true)
   assert.ok((await ev('window.__tabFrames')).every(complete), 'the PR and model stay visible between paints')
   await remount()
@@ -5932,7 +5946,7 @@ if (process.argv[5] === 'tabswitch-cache') {
     console.error(await ev("Array.from(document.querySelectorAll('.gh-banner.err, .gh-thread'), node => node.textContent.slice(0, 180))"))
     throw e
   })
-  console.log('PASS tabswitch-cache', JSON.stringify(first))
+  console.log('PASS tabswitch-cache', JSON.stringify({ first, bound }))
   ws.close(); chrome.kill(); process.exit(0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's

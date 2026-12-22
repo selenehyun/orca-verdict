@@ -12,7 +12,7 @@ import { answerPlaces, answerRefs, citationPlace, type CitationOrigin, type Cita
 import { parseMarkdown, type Inline } from '../src/gh-model'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
-import { held } from './sync'
+import { diskTags, held } from './sync'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from '../src/gh-model'
@@ -332,12 +332,13 @@ const viewName = (review: Review) => review.id ?? review.title
 let restoredView = ''
 let keptView = ''
 let viewTimer = 0
+let provisional = false
 let showPicker = false
 let returnFocus = ''
 function keepView(immediate = false) {
   clearTimeout(viewTimer)
   const review = r()
-  if (!review || !active() || !load) return
+  if (!review || !active() || !load || provisional) return
   const { key } = load
   const name = viewName(review)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.anchor
@@ -372,7 +373,7 @@ addEventListener('input', () => keepView())
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, warm, warmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher,
+  return { sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -476,7 +477,7 @@ const onePr = (a: Review, b: Review) =>
 /** Loads the PR when the review (or its GitHub head) changes; no-op otherwise. `again`: a load that `failed` (the tab had no
  *  file then) is read once more, or `all` (the worker that gave this load's key is gone). */
 const loadSource = (review: Review) => review.github
-  ? `${review.github.url}@${review.github.headSha}:${host.where().workspacePath ?? ''}`
+  ? `${review.github.url}@${review.github.headSha}`
   : `ws:${review.repo?.head ?? ''}@${readHead(review.repo) ?? ''}:${host.where().workspacePath ?? ''}`
 let checkoutFor: string | undefined
 let checkoutFailure: { source: string; message: string } | undefined
@@ -517,7 +518,7 @@ function sync(review: Review, again?: 'failed' | 'all') {
   void ownCheck()
   const key = loadSource(review)
   if (undone) return (undone = false), (source = key), void freshen()
-  if (key === source) return void ((again === 'all' || (again && status === 'error')) && refresh(true, again === 'all' ? 'restore' : 'force'))
+  if (key === source) return void ((provisional || again === 'all' || (again && status === 'error')) && refresh(true, provisional || again === 'all' ? 'restore' : 'force'))
   source = key
   void checkCheckout()
   void refresh(true, 'restore')
@@ -635,11 +636,12 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   if (!loadHere()) host.render()
   try {
     const { github, repo } = review
+    const tag = diskTags()[0]
     const pr = picked?.pr
     const previous = load
     const next: GhLoad & { view?: GhView } =
       all || !previous
-        ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(loadHere() && status === 'ready' ? { previous: loadHere()!.key } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
+        ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
     if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
@@ -647,7 +649,9 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     if (picked === pick) pick = undefined
     if (all) wantFull = false
     const stale = next.stale
-    if (applyLoad(next, got, r()!, all)) host.render()
+    const wasProvisional = provisional
+    provisional = false
+    if (applyLoad(next, got, r()!, all) || wasProvisional) host.render()
     if (stale) void refresh(true, 'force')
   } catch (e) {
     if (late()) return
@@ -677,7 +681,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   viewed = Object.fromEntries(got.viewed)
   seat()
   const viewKey = JSON.stringify([source, now.id ?? now.title, next.pr.viewer])
-  if (restoredView !== viewKey) {
+  if (!provisional && restoredView !== viewKey) {
     if (restoredView) openResolved.clear()
     restoredView = viewKey
     if (view) {
@@ -701,7 +705,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
         desk.asked.push(question)
       }
       if (waiting().length) poll()
-      for (const [key, text] of view.drafts) if (!desk.drafts.has(key)) desk.drafts.set(key, text)
+      for (const [key, text] of view.drafts) keep(desk, key, text)
     }
   }
   if (!threads.some((x) => x.comments.some((c) => c.id === desk.editing))) desk.editing = undefined // deleted on GitHub: its text goes to lostTexts
@@ -717,15 +721,25 @@ async function warm(review: Review, current: () => boolean) {
   if (!review.github && !review.repo) return
   const { github, repo } = review
   const at = diffSource(review)
-  const next = await tab('gh.peek', { review: viewName(review), ...(github ? { github } : {}), ...(repo ? { repo } : {}) }).catch(() => null)
+  const began = performance.now()
+  const tag = diskTags()[0]
+  const next = await frameRequest('gh.peek', { review: viewName(review), ...(tag ? { tag } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}) }).catch((e: unknown) => {
+    logRestore('gh.peek', e, began)
+    return null
+  })
   if (!next || !current() || !r() || !sameReview(review, r()!) || diffSource(r()!) !== at || (github && !samePr(github, next.pr))) return
   const key = loadSource(r()!)
-  const got = await pages(next).catch(() => undefined)
+  const got = await pages(next).catch((e: unknown) => logRestore('gh.peek', e, began))
   if (!got || !current() || !r() || loadSource(r()!) !== key) return
   source = key
-  const stale = next.stale
+  provisional = true
   applyLoad(next, got, r()!, true)
-  if (stale) void refresh(true, 'force')
+}
+
+function logRestore(request: 'gh.peek' | 'agent.peek', error: unknown, began: number) {
+  const message = why(error)
+  const code = codeOf(message) ?? (/invalid input/i.test(message) ? 'invalid_input' : 'bridge_error')
+  void frameRequest('gh.readFailed', { request, code, ms: Math.round(performance.now() - began) }).catch(() => {})
 }
 
 /** 새로고침: reads the PR (and the local head) again; when the review's diff is still not the PR head's and no
@@ -873,6 +887,7 @@ const savedPlaces = new Map<Review, Map<string, Review>>()
 function adopted(was: Review, next: Review) {
   const same = sameReview(was, next)
   if (!same) {
+    provisional = false
     source = ''
     if (held.size) savedPlaces.set(was, new Map(held))
     held.clear()
@@ -1036,6 +1051,7 @@ function redrawDraft(on: Desk, key: string) {
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
   if (busy || !active() || !load || !review || pending.busy(chooseKey())) return
+  if (provisional) return host.flash(t('gh.notReady'))
   // Drawn for another PR or account than the one loaded: never sent there.
   if (from !== desk) return host.flash(t('gh.prLoading'))
   if (desk.of !== deskOf()) return (desk.notice = coded('gh.prLoading')), host.render()
@@ -1559,7 +1575,7 @@ function composerEl(c: Composer): HTMLElement {
 
 // ---- what the editor asks for ----
 function canComment(): string | undefined {
-  if (!active()) return t('gh.notReady')
+  if (!active() || provisional) return t('gh.notReady')
   if (!headMatches()) return headMoved() ? t('gh.err.stale', { detail: shortSha(load!.pr.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')
   return undefined
 }
@@ -2203,16 +2219,22 @@ const choiceError = (s?: string) => {
 }
 
 async function warmPicker(review: Review, current: () => boolean) {
-  const out = await tab('agent.peek', {}).catch(() => undefined)
-  if (!out || !current() || !r() || !sameReview(review, r()!)) return
+  const began = performance.now()
+  const tag = diskTags()[0]
+  const workspacePath = review.repo?.workspacePath
+  const out = await frameRequest('agent.peek', { ...(workspacePath ? { workspacePath } : {}), review: viewName(review), ...(tag ? { tag } : {}) }).catch((e: unknown) => logRestore('agent.peek', e, began))
+  if (!out?.picker || !current() || !r() || !sameReview(review, r()!)) return
   sessionOf = pickerKey = prOf(r()!)
   session = {}
   sessionLooked = ''
   picker = out.picker
   modelRows.clear()
   if (out.models) modelRows.set(modelKey(picker.choice.id), out.models)
-  if (picker.choice.model) void readModels(picker.choice.id, pickerKey, () => host.render())
-  if (!picker.agents || picker.stale) void readPicker(pickerKey, true)
+}
+
+function confirmPicker() {
+  if (pickerKey && !pickerLoading) void readPicker(pickerKey, true)
+  if (picker?.choice.model && modelRows.has(modelKey(picker.choice.id))) void readModels(picker.choice.id, pickerKey, paintPicker)
 }
 
 async function readPicker(key: string, restore?: true) {

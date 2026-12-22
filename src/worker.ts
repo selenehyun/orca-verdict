@@ -200,7 +200,7 @@ export default function activate(host: OrcaWorkerApi): void {
   if (process.env.ORCA_USER_DATA_PATH && !process.env.ORCA_PLUGIN_TEST_ROOT && !process.env.VERDICT_SKIP_MCP_POINTER && MCP_POINTER_PATH) void recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
-  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string) => tabWs(panel) }
+  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string, tell?: boolean) => tabWs(panel, tell), tabPath: (panel: string) => tabAt(panel, false, reach).then(({ real }) => real) }
   // Editors left open across a restart still wait for events of jobs this worker never had.
   orca.panels.post('worker.started', { gen: WORKER_GEN })
   // Only the exact bytes written by session bookkeeping can follow a known tag. An agent or editor
@@ -217,7 +217,7 @@ export default function activate(host: OrcaWorkerApi): void {
     sessionWrites.set(file, { current, previous: previous.slice(-32) })
     while (sessionWrites.size > 500) sessionWrites.delete(sessionWrites.keys().next().value!)
   })
-  const sessionDeps = { ...ghDeps, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite }
+  const sessionDeps = { ...ghDeps, peekWorkspace, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite }
   directorRequests(orca, sessionDeps)
   githubRequests(orca, ghDeps)
   const { adopt } = sessionRequests(orca, sessionDeps, life.signal)
@@ -425,7 +425,13 @@ export default function activate(host: OrcaWorkerApi): void {
   // Kept in the plugin's storage, so a restarted worker and a reloaded frame find the same file and real path. Only review.bind
   // sets an entry, for a file it reached that holds the tab's text. One read back from storage is `kept` until a bind proves it
   // with the tab's text (Orca may give a tab opened after a restart an old tab's id): until then the tab's requests are refused.
-  const boundFiles = new Map<string, { file: string; real: string; kept?: true }>()
+  type WorkspacePeek = { review: string; tag: string; workspace: string }
+  const boundFiles = new Map<string, { file: string; real: string; kept?: true; peek?: WorkspacePeek }>()
+  function peekWorkspace(review?: string, tag?: string) {
+    if (!review || !tag) return
+    const paths = new Set([...boundFiles.values()].flatMap(({ peek }) => peek?.review === review && peek.tag === tag ? [peek.workspace] : []))
+    if (paths.size === 1) return paths.values().next().value
+  }
   const boundLoaded = orca.storage.get(BOUND_KEY).then((v) => {
     for (const [panel, b] of Object.entries(v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, { file?: unknown; real?: unknown }>) : {}))
       if (typeof b?.file === 'string' && typeof b.real === 'string' && !boundFiles.has(panel)) boundFiles.set(panel, { file: b.file, real: b.real, kept: true })
@@ -438,9 +444,9 @@ export default function activate(host: OrcaWorkerApi): void {
     if (b) boundFiles.delete(panel), boundFiles.set(panel, b)
     return b
   }
-  function setBound(panel: string, file: string, real: string) {
+  function setBound(panel: string, file: string, real: string, peek: WorkspacePeek) {
     boundFiles.delete(panel)
-    boundFiles.set(panel, { file, real })
+    boundFiles.set(panel, { file, real, peek })
     // shortcut: keeps the 500 most recently used tabs (Orca tells no tab closing); one unused that long binds again from the file it kept.
     while (boundFiles.size > 500) boundFiles.delete(boundFiles.keys().next().value!)
     boundSaves = boundSaves.then(() => orca.storage.set(BOUND_KEY, Object.fromEntries([...boundFiles].map(([k, b]) => [k, { file: b.file, real: b.real }])))).catch((e: unknown) => orca.log(`tab bindings not saved: ${String(e)}`))
@@ -502,6 +508,7 @@ export default function activate(host: OrcaWorkerApi): void {
   /** A late bind the tab gave up on (a pick that hung) binds nothing. */
   const bindTurns = newestTurns()
   orca.panels.handle('review.bind', async (input, { panel }) => {
+    const began = performance.now()
     const { title, findingIds, workspacePath, id, tags, rebound, chosen, turn } = unpack(input, panel.id, 'review.bind')
     bindTurns.take(panel.id, turn)
     // A unique review id can prove identity while the editor catches up. Writes still require tabFile's disk tag.
@@ -510,16 +517,18 @@ export default function activate(host: OrcaWorkerApi): void {
       const r = parseReview(text)
       return r.ok && r.review.id === id
     }
-    const bind = async (file: string, real: string, ws: Workspace, diskTag?: string) => {
+    const bind = async (file: string, real: string, ws: Workspace, tag: string) => {
       if (bindTurns.late(panel.id, turn)) throw new Error(coded('handoff.rebind'))
-      setBound(panel.id, file, real)
+      setBound(panel.id, file, real, { review: id ?? title, tag, workspace: ws.path })
       void adopt(file) // a skill run nobody drives any more ends here
+      const gitAt = performance.now()
       if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
-      return { workspacePath: ws.path, gen: WORKER_GEN, file, ...(diskTag ? { diskTag } : {}) }
+      orca.log(`review.bind bound ${Math.round(performance.now() - began)} ms (git ${Math.round(performance.now() - gitAt)} ms)`)
+      return { workspacePath: ws.path, gen: WORKER_GEN, file, ...(tags?.includes(tag) ? {} : { diskTag: tag }) }
     }
     const bindText = (file: string, at: Awaited<ReturnType<typeof reachText>>) => {
       const tag = textTag(at.text)
-      return bind(file, at.real, at.ws, tags?.includes(tag) ? undefined : tag)
+      return bind(file, at.real, at.ws, tag)
     }
     const bound = await boundOf(panel.id)
     if (chosen !== undefined) {
@@ -544,8 +553,14 @@ export default function activate(host: OrcaWorkerApi): void {
     // The tab kept a file, but no binding proves it: that file, only if it is the one that holds the review.
     const kept = rebound === undefined ? undefined : await reachText(rebound)
     if (kept && !tags?.includes(textTag(kept.text)) && !(canCatchUp && matchesId(kept.text))) throw new Error(coded('handoff.notThisFile', { files: rebound! }))
+    const listedAt = performance.now()
     const { workspaces } = await orca.host.call('workspace.list')
-    const found = await findReviewFile(workspaces.filter(isLocal).map((w) => w.path), title, findingIds, id, tags, canCatchUp)
+    const searchAt = performance.now()
+    const roots = workspaces.filter(isLocal).map((w) => w.path)
+    const hint = [...boundFiles.values()].reverse().find(({ peek, file }) => peek?.review === (id ?? title) && tags?.includes(peek.tag) && roots.some((root) => isInside(root, file)))
+    const preferred = hint && await reach(hint.file, hint.real).then(() => hint.file, () => undefined)
+    const found = await findReviewFile(roots, title, findingIds, id, tags, canCatchUp, preferred)
+      .finally(() => orca.log(`review.bind search ${Math.round(performance.now() - searchAt)} ms (workspace list ${Math.round(searchAt - listedAt)} ms)`))
     if (Array.isArray(found) || (lost && found && !kept))
       return { choose: await Promise.all([found].flat().map(async (file) => {
         const ws = (await ownerOf(file))!
@@ -558,6 +573,8 @@ export default function activate(host: OrcaWorkerApi): void {
     // Not found on this machine: a remote workspace (the review's own hint, only for this message) says so instead of "no file".
     if (!found) throw await resolveWorkspace(orca, workspacePath).then(() => new Error(coded('handoff.noFile')), (e: Error) => (codeOf(e.message) === 'workspace.remote' ? e : new Error(coded('handoff.noFile'))))
     const at = await reachText(found)
+    const current = parseReview(at.text)
+    if (!current.ok || !holdsReview(current.review, title, findingIds, id)) throw reopen(found)
     if (!tags?.includes(textTag(at.text)) && !(canCatchUp && matchesId(at.text))) throw new Error(coded('handoff.notThisFile', { files: found }))
     return bindText(found, at)
   })
