@@ -2,8 +2,19 @@ import 'orca'
 
 declare module 'orca' {
   export type PrTab = 'review' | 'mine' | 'all'
-  export type PrAttention = 'failed' | 'changes' | 'commits' | 'draft'
-  export type SidebarPr = { number: number; title: string; author: string; updated: number; attention: PrAttention[] }
+  export type SidebarPr = {
+    number: number
+    title: string
+    author: string
+    created?: number
+    updated?: number
+    review?: 'required' | 'changes' | 'approved' | 'draft'
+    newCommits?: true
+    checks?: 'passed' | 'failed' | 'running'
+    comments?: number
+    labels?: { name: string; color: string }[]
+    moreLabels?: number
+  }
   export type PrProject = { key: string; name: string; count: number; rows: SidebarPr[]; next: string | null; error: string | null }
   export type PrSnapshot = { at: number; projects: PrProject[]; warning: string | null; more?: boolean }
   export type PrList = Partial<Record<PrTab, PrSnapshot>>

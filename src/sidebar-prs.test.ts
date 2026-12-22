@@ -1,7 +1,8 @@
-import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { assert, mockHost, mount, mountWorker, test, type TreeSnapshot } from 'orca/testing'
 import { jsonSize } from './gh-model'
 import { githubCom, type Exec } from './github'
 import { sidebarRequests } from './pr-local'
+import * as sidebar from '../editor/sidebar-prs'
 
 const project = (id: string, name: string, hostId = 'local') => ({ id, name, hostId, path: `/seed/${id}`, kind: 'git' })
 const workspace = (id: string, projectId: string, path: string) => ({ id, name: id, path, projectId, branch: 'main', hostId: 'local', kind: 'worktree' })
@@ -9,15 +10,19 @@ const projects = [project('app', 'App'), project('copy', 'App Copy'), project('d
 const workspaces = [workspace('main-copy', 'copy', '/seed/copy'), workspace('main-app', 'app', '/seed/app'), workspace('work-app', 'app', '/seed/topic'), { ...workspace('main-other', 'other', '/seed/other'), name: 'work-app' }]
 const focused = (workspaceId: string) => ({ workspaceId, displayName: workspaces.find(w => w.id === workspaceId)?.name ?? workspaceId, branch: 'main', terminals: [] })
 const node = (number: number) => ({
-  number, title: `Seed PR ${number}`, author: { login: 'dev' }, updatedAt: '2026-12-21T10:00:00Z',
-  isDraft: true, reviewDecision: 'CHANGES_REQUESTED', headRefOid: 'new',
+  number, title: `Seed PR ${number}`, author: { login: 'dev' }, createdAt: '2026-12-19T10:00:00Z', updatedAt: '2026-12-21T10:00:00Z',
+  labels: { totalCount: 8, nodes: [
+    { name: 'bug', color: 'd73a49' }, { name: 'urgent', color: 'e36b25' }, { name: 'infra', color: 'fbca04' },
+    { name: 'docs', color: '0969da' }, { name: 'fixtures', color: '5319e7' }, { name: 'overflow', color: '808080' }
+  ] },
+  totalCommentsCount: 12, isDraft: true, reviewDecision: 'CHANGES_REQUESTED', headRefOid: 'new',
   reviews: { nodes: [{ commit: { oid: 'old' } }] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] }
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: boolean; limited?: boolean } = {}) {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], results: {
-    'project.list': { projects: options.many ? Array.from({ length: 50 }, (_, i) => project(`p${i}`, `Project ${i}`)) : projects, truncated: false },
+    'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
     'workspace.readContext': options.focus === null ? null : focused(options.focus ?? 'main-other')
   } })
@@ -46,7 +51,10 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     if (options.many) {
       const first = Number(/first: (\d+)/.exec(query)?.[1])
       for (let i = 0; variables[`repo${i}`]; i++)
-        data[`r${i}`] = { pullRequests: { ...connection(n), totalCount: 20, nodes: Array.from({ length: 20 }, (_, j) => node(j + 1)).slice(0, first) } }
+        data[`r${i}`] = { pullRequests: { ...connection(n), totalCount: 20, nodes: Array.from({ length: first }, (_, j) => ({
+          ...node(j + 1), isDraft: false, title: '🧪'.repeat(250), author: { login: 'a'.repeat(100) },
+          labels: { totalCount: 15, nodes: Array.from({ length: 4 }, (_, k) => ({ name: k + '🧪'.repeat(65), color: '5319e7' })) }
+        })), pageInfo: { hasNextPage: true, endCursor: 'a'.repeat(1024) } } }
       return answer({ data })
     }
     assert.equal(variables.repo0, 'app')
@@ -54,6 +62,20 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     const all = query.includes('pullRequests(')
     data.r0 = all ? { pullRequests: connection(n, variables.after0 === null) } : { id: 'seed' }
     if (!all) data.p0 = { ...connection(n), totalCount: undefined }
+    if (options.metadata) {
+      assert.match(query, /createdAt updatedAt/)
+      assert.match(query, /totalCommentsCount/)
+      assert.match(query, /labels\(first: \d+\) \{ totalCount nodes \{ name color \} \}/)
+      const nodes = [
+        node(1),
+        ...[['REVIEW_REQUIRED', 'SUCCESS'], ['CHANGES_REQUESTED', 'ERROR'], ['APPROVED', 'EXPECTED']].map(([reviewDecision, state], i) => ({
+          ...node(i + 2), isDraft: false, reviewDecision, commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] }
+        })),
+        { ...node(5), author: null, createdAt: undefined, updatedAt: undefined, labels: null, totalCommentsCount: 0,
+          isDraft: false, reviewDecision: null, reviews: null, commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }
+      ]
+      data.p0 = { ...connection(n), issueCount: nodes.length, nodes }
+    }
     return answer({ data, ...(variables.repo1 ? { errors: [{ path: ['r1'], message: 'access denied' }] } : {}) })
   }
   const worker = await mountWorker({ default: orca => {
@@ -79,7 +101,12 @@ test('groups distinct local repositories, keeps readable rows and pages All by r
     assert.ok(answer.ok)
     assert.deepEqual(answer.value.list.all?.projects.map(p => [p.name, p.count, !!p.error]), [['App', 6537, false], ['Denied', 0, true], ['Offline', 0, true]])
     const row = answer.value.list.all?.projects[0]?.rows[0]
-    assert.deepEqual(row?.attention, ['failed', 'changes', 'commits', 'draft'])
+    assert.deepEqual(row, {
+      number: 1, title: 'Seed PR 1', author: 'dev', created: 1797674400000, updated: 1797847200000,
+      review: 'draft', checks: 'failed', newCommits: true, comments: 12, moreLabels: 4,
+      labels: [{ name: 'bug', color: 'd73a49' }, { name: 'urgent', color: 'e36b25' }, { name: 'infra', color: 'fbca04' },
+        { name: 'docs', color: '0969da' }]
+    })
     const next = await worker.request('prs.more', { account: 'dev', tab: 'all', key: 'org/app', after: 'seed-next' })
     assert.ok(next.ok)
     assert.deepEqual(next.value.rows.map(p => p.number), [2])
@@ -150,7 +177,7 @@ test('opens in the focused matching worktree or in the main workspace', async ()
 })
 
 test('bounds the reply from 50 repositories and preserves their counts', async () => {
-  const { worker } = await seed({ many: true })
+  const { worker } = await seed({ many: 50 })
   try {
     const result = await worker.request('prs.read', { tab: 'all' })
     assert.ok(result.ok)
@@ -166,12 +193,78 @@ test('bounds the reply from 50 repositories and preserves their counts', async (
 })
 
 test('stops after a GitHub rate-limit response and returns the retry time', async () => {
-  const { worker } = await seed({ many: true, limited: true })
+  const { worker } = await seed({ many: 50, limited: true })
   try {
     const result = await worker.request('prs.read', { tab: 'all' })
     assert.ok(!result.ok)
     assert.match(result.error, /gh.err.rateLimited/)
     assert.match(result.error, /"at":"[^"]+"/)
+  } finally {
+    worker.deactivate()
+  }
+})
+
+test('fits 80 fully populated worker rows within the answer and render limits', async () => {
+  const { worker } = await seed({ many: 40 })
+  try {
+    const result = await worker.request('prs.read', { tab: 'all' })
+    assert.ok(result.ok)
+    const { bytes, values } = jsonSize(result)
+    assert.ok(bytes <= 500_000 && values <= 9_900)
+    const { all } = result.value.list
+    const view = await mount(sidebar, { locale: 'en', theme: 'dark', host: mockHost({ requests: {
+      'prs.account': { ok: true, value: 'dev' },
+      'prs.read': { ok: true, value: { ...result.value, list: { review: all! } } }
+    } }) })
+    try {
+      assert.equal(view.findAll({ type: 'ListItem' }).length, 80)
+      assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 80)
+      assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+      const count = (tree: TreeSnapshot | string | null): number =>
+        tree === null ? 0 : 1 + (typeof tree === 'string' ? 0 : (tree.children ?? []).reduce((n, child) => n + count(child), 0))
+      const tree = view.tree()
+      const nodes = count(tree)
+      const renderBytes = jsonSize(tree).bytes
+      console.log(`Max PR page: ${bytes} answer bytes, ${values} values, ${renderBytes} render snapshot bytes, ${nodes} nodes incl. text`)
+      assert.ok(nodes <= 5_000 && renderBytes <= 512 * 1024)
+    } finally {
+      await view.unmount()
+    }
+  } finally {
+    worker.deactivate()
+  }
+})
+
+test('renders GitHub metadata and omits absent fields in the sidebar', async () => {
+  const { worker } = await seed({ metadata: true })
+  try {
+    const result = await worker.request('prs.read', { tab: 'review' })
+    assert.ok(result.ok)
+    const view = await mount(sidebar, { locale: 'en', theme: 'light', host: mockHost({ requests: {
+      'prs.account': { ok: true, value: 'dev' }, 'prs.read': result
+    } }) })
+    try {
+      const rows = view.findAll({ type: 'ListItem' })
+      assert.equal(rows.length, 5)
+      for (const [i, status] of ['Draft', 'Review required', 'Changes requested', 'Approved'].entries()) {
+        assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*bug.*\\+4.*opened.*by dev.*${status} · New commits · updated.*12`))
+      }
+      assert.match(rows[4]!.text, /^Open Seed PR 5\s*#5$/)
+      const images = view.findAll({ type: 'Image' })
+      assert.deepEqual(images.filter(image => !!image.props.alt).map(image => [image.props.src, image.props.alt]), [
+        ['editor/pr-row/draft-light.png', 'Draft'], ['editor/pr-row/failed-light.png', 'Checks failed'], ['editor/pr-row/comments-light.png', 'Comments'],
+        ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/passed-light.png', 'Checks passed'], ['editor/pr-row/comments-light.png', 'Comments'],
+        ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/failed-light.png', 'Checks failed'], ['editor/pr-row/comments-light.png', 'Comments'],
+        ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/running-light.png', 'Checks running'], ['editor/pr-row/comments-light.png', 'Comments'],
+        ['editor/pr-row/open-light.png', 'Open']
+      ])
+      assert.ok(images.some(image => image.props.src === 'editor/pr-row/d73a49.png'))
+      assert.equal(view.findAll({ type: 'RelativeTime' }).filter(time => time.props.at === 1797674400000).length, 4)
+      assert.equal(view.findAll({ type: 'RelativeTime' }).filter(time => time.props.at === 1797847200000).length, 4)
+      assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+    } finally {
+      await view.unmount()
+    }
   } finally {
     worker.deactivate()
   }

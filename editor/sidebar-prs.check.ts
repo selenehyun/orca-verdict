@@ -7,14 +7,20 @@ const review: PrSnapshot = {
   warning: null,
   projects: [
     { name: 'web-app', key: 'example/web-app', count: 2, next: null, error: null, rows: [
-      { number: 318, title: 'Retry only failed uploads', author: 'mina', updated: now - 7_200_000, attention: [] }, // i18n-exempt: seeded GitHub PR title
-      { number: 311, title: 'Move checkout totals to the server', author: 'joon', updated: now - 86_400_000, attention: ['failed'] } // i18n-exempt: seeded GitHub PR title
+      { number: 318, title: 'Retry only failed uploads after the connection drops', author: 'mina', created: now - 172_800_000, updated: now - 7_200_000, // i18n-exempt: seeded GitHub PR title
+        review: 'required', checks: 'passed', comments: 3, labels: [{ name: 'bug', color: 'd73a49' }, { name: 'area: upload', color: '5319e7' }] }, // i18n-exempt: seeded GitHub PR title
+      { number: 311, title: 'Move checkout totals to the server', author: 'joon', created: now - 432_000_000, updated: now - 86_400_000, // i18n-exempt: seeded GitHub PR title
+        review: 'changes', checks: 'failed', comments: 12, labels: [{ name: 'enhancement', color: 'a2eeef' }] } // i18n-exempt: seeded GitHub PR title
     ] },
     { name: 'billing', key: 'example/billing', count: 1, next: null, error: null, rows: [
-      { number: 84, title: 'Handle expired payment methods', author: 'ava', updated: now - 3_600_000, attention: ['commits'] } // i18n-exempt: seeded GitHub PR title
+      { number: 84, title: 'Handle expired payment methods', author: 'ava', created: now - 10_800_000, updated: now - 3_600_000, review: 'approved', newCommits: true, checks: 'running' } // i18n-exempt: seeded GitHub PR title
     ] },
     { name: 'infrastructure-release-coordination-and-service-observability', key: 'example/infra', count: 1, next: null, error: null, rows: [
-      { number: 202, title: 'Keep build artifacts for seven days when deployments are paused for a maintenance window', author: 'ren', updated: now - 259_200_000, attention: ['draft'] } // i18n-exempt: seeded GitHub PR title
+      { number: 202, title: 'Keep build artifacts for seven days when deployments are paused for a maintenance window', author: 'ren', created: now - 518_400_000, updated: now - 259_200_000, // i18n-exempt: seeded GitHub PR title
+        review: 'draft', checks: 'passed', comments: 1, labels: [
+          { name: 'infra', color: 'fbca04' }, { name: 'dependencies', color: '0969da' },
+          { name: 'infrastructure-release-coordination-and-service-observability', color: '2da44e' }
+        ] } // i18n-exempt: seeded GitHub PR title
     ] }
   ]
 }

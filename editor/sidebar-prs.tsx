@@ -1,4 +1,4 @@
-import { atom, Box, Button, Callout, Collapsible, EmptyState, env, Heading, IconButton, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, Tab, Tabs, Text, type PanelContext } from 'orca'
+import { atom, Box, Button, Callout, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, Tab, Tabs, Text, type PanelContext } from 'orca'
 import { codeOf, setLocale, t, text } from '../src/i18n'
 import type { PrProject, PrRead, PrTab, SidebarPr } from 'orca'
 
@@ -145,6 +145,71 @@ async function loadMore(project: PrProject, key: PrTab, limit: number) {
   }
 }
 
+const labelColors = ['d73a49', 'e36b25', 'fbca04', '2da44e', 'a2eeef', '0969da', '5319e7', 'db65ad', '808080']
+function labelDot(color: string) {
+  const rgb = Number.parseInt(color, 16)
+  const distance = (hex: string) => {
+    const dot = Number.parseInt(hex, 16)
+    return [16, 8, 0].reduce((sum, shift) => sum + (((rgb >> shift) & 255) - ((dot >> shift) & 255)) ** 2, 0)
+  }
+  return labelColors.reduce((best, next) => distance(next) < distance(best) ? next : best)
+}
+
+function glyph(name: string, alt: string, size: number) {
+  return <Box width={size} height={size} shrink={false}>
+    <Image src={`editor/pr-row/${name}.png`} alt={alt} size="xs" />
+  </Box>
+}
+
+function rowDetails(pr: SidebarPr, message: string, failed: boolean) {
+  const theme = env.theme.colorScheme
+  const state = pr.review === 'draft' ? 'draft' : 'open'
+  const author = pr.author
+  const time = '\u0000'
+  const opened = pr.created === undefined
+    ? author ? t('prs.openedBy', { author }) : ''
+    : t(author ? 'prs.openedByAt' : 'prs.openedAt', { author, time })
+  const [before, after] = opened.split(time)
+  const [updateBefore, updateAfter] = t('prs.updatedAt', { time }).split(time)
+  const review = pr.review ? t(`prs.${pr.review}`) : ''
+  const commits = pr.newCommits ? t('prs.commits') : ''
+  const status = [review, commits].filter(Boolean).join(' · ')
+
+  return <Row gap="xs" align="start">
+    {glyph(`${state}-${theme}`, t(`prs.${state}`), 16)}
+    <Box minWidth={0} grow>
+      <Stack gap="xs">
+        <Text weight="semibold">{pr.title}</Text>
+        {(!!pr.labels?.length || !!pr.moreLabels) && <Row gap="xs" wrap>
+          {pr.labels?.map(({ name, color }) => <Box key={name} direction="row" align="center" gap="xs" paddingX="xs"
+            maxWidth="100%" minWidth={0} radius="full" border>
+            {glyph(labelDot(color), '', 8)}
+            <Text size="xs">{name}</Text>
+          </Box>)}
+          {!!pr.moreLabels && <Text size="xs" muted>{`+${pr.moreLabels.toLocaleString(env.locale)}`}</Text>}
+        </Row>}
+        <Text size="xs" muted>{`#${pr.number}`}{opened && ' · '}{before}
+          {pr.created !== undefined && <RelativeTime at={pr.created} />}{after}
+        </Text>
+        {(message || status || pr.updated !== undefined || pr.checks || pr.comments) && <Row gap="xs" justify="between" align="end">
+          <Box grow minWidth={0}>
+            {message ? <Text size="xs" tone={failed ? 'warning' : 'neutral'} muted={!failed} truncate>{message}</Text> :
+              (status || pr.updated !== undefined) && <Text size="xs" muted>
+                {status}{status && pr.updated !== undefined && ' · '}
+                {pr.updated !== undefined && <>{updateBefore}<RelativeTime at={pr.updated} />{updateAfter}</>}
+              </Text>}
+          </Box>
+          {(pr.checks || pr.comments) && <Box direction="row" gap="xs" align="center" shrink={false}>
+            {pr.checks && glyph(`${pr.checks}-${theme}`, t(`prs.${pr.checks}`), 12)}
+            {!!pr.comments && glyph(`comments-${theme}`, t('prs.comments'), 12)}
+            {!!pr.comments && <Text size="xs" muted>{pr.comments.toLocaleString(env.locale)}</Text>}
+          </Box>}
+        </Row>}
+      </Stack>
+    </Box>
+  </Row>
+}
+
 function group(project: PrProject, key: PrTab, rows: SidebarPr[], current: string | null, query: string, limit: number) {
   const fold = read(folded)
   const openByDefault = key !== 'all'
@@ -163,15 +228,8 @@ function group(project: PrProject, key: PrTab, rows: SidebarPr[], current: strin
         const id = `${project.key}#${pr.number}`
         const isOpening = read(opening) === id
         const reason = failure?.id === id ? text(failure.message) : ''
-        return <ListItem key={id} title={pr.title} current={id === current} disabled={!!read(opening)} onPress={() => open(project, pr)}>
-          <Text size="xs" muted truncate>{`#${pr.number} · ${pr.author || t('prs.unknown')} · `}<RelativeTime at={pr.updated} /></Text>
-          <Text size="xs" tone={reason ? 'warning' : 'neutral'} muted={!reason} truncate>
-            {reason || (isOpening ? t('prs.opening') : pr.attention.length ? pr.attention.map((flag, i) =>
-              <Text key={flag} size="xs" tone={flag === 'failed' ? 'danger' : 'neutral'} muted={flag !== 'failed'}>
-                {i > 0 ? ' · ' : ''}{t(`prs.${flag}`)}
-              </Text>
-            ) : '\u00a0')}
-          </Text>
+        return <ListItem key={id} current={id === current} disabled={!!read(opening)} onPress={() => open(project, pr)}>
+          {rowDetails(pr, reason || (isOpening ? t('prs.opening') : ''), !!reason)}
         </ListItem>
       })}</List>
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
