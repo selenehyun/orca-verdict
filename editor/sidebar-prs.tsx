@@ -1,4 +1,4 @@
-import { atom, Box, Button, Callout, Collapsible, EmptyState, env, Heading, IconButton, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, Tab, Tabs, Text, type PanelContext } from 'orca'
+import { atom, Box, Button, Callout, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, Tab, Tabs, Text, type PanelContext } from 'orca'
 import { codeOf, setLocale, t, text } from '../src/i18n'
 import type { PrProject, PrRead, PrTab, SidebarPr } from 'orca'
 
@@ -145,33 +145,91 @@ async function loadMore(project: PrProject, key: PrTab, limit: number) {
   }
 }
 
-function group(project: PrProject, key: PrTab, rows: SidebarPr[], current: string | null, query: string, limit: number) {
-  const fold = read(folded)
-  const openByDefault = key !== 'all'
-  const expanded = query ? true : !(fold[project.key] ?? !openByDefault)
+const labelColors = ['d73a49', 'e36b25', 'fbca04', '2da44e', 'a2eeef', '0969da', '5319e7', 'db65ad', '808080']
+function labelDot(color: string) {
+  const rgb = Number.parseInt(color, 16)
+  const distance = (hex: string) => {
+    const dot = Number.parseInt(hex, 16)
+    return [16, 8, 0].reduce((sum, shift) => sum + (((rgb >> shift) & 255) - ((dot >> shift) & 255)) ** 2, 0)
+  }
+  return labelColors.reduce((best, next) => distance(next) < distance(best) ? next : best)
+}
+
+function glyph(name: string, alt: string, size: number) {
+  return <Box width={size} height={size} shrink={false}>
+    <Image src={`editor/pr-row/${name}.png`} alt={alt} size="xs" />
+  </Box>
+}
+
+function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount: number) {
+  const theme = env.theme.colorScheme
+  const state = pr.review === 'draft' ? 'draft' : 'open'
+  const author = pr.author
+  const time = '\u0000'
+  const opened = pr.created === undefined
+    ? author ? t('prs.openedBy', { author }) : ''
+    : t(author ? 'prs.openedByAt' : 'prs.openedAt', { author, time })
+  const [before, after] = opened.split(time)
+  const [updateBefore, updateAfter] = t('prs.updatedAt', { time }).split(time)
+  const review = pr.review ? t(`prs.${pr.review}`) : ''
+  const commits = pr.newCommits ? t('prs.commits') : ''
+  const status = [review, commits].filter(Boolean).join(' · ')
+  const labels = pr.labels?.slice(0, labelCount)
+  const moreLabels = (pr.moreLabels ?? 0) + (pr.labels?.length ?? 0) - (labels?.length ?? 0)
+
+  return <Row gap="xs" align="start">
+    {glyph(`${state}-${theme}`, state === 'draft' && !message ? '' : t(`prs.${state}`), 16)}
+    <Box grow>
+      <Stack gap="xs">
+        <Text weight="semibold">{pr.title}</Text>
+        {(!!labels?.length || !!moreLabels) && <Row gap="xs" wrap>
+          {labels?.map(({ name, color }, i) => <Box key={i} direction="row" gap="xs" paddingX="xs"
+            maxWidth="100%" radius="full" border>
+            {glyph(labelDot(color), '', 8)}
+            <Text size="xs" truncate>{name}</Text>
+          </Box>)}
+          {!!moreLabels && <Text size="xs" muted>{`+${moreLabels.toLocaleString(env.locale)}`}</Text>}
+        </Row>}
+        <Row gap="xs" wrap>
+          <Text size="xs" muted>{`#${pr.number}`}{opened && ' · '}{before?.trimEnd()}</Text>
+          {pr.created !== undefined && <Text size="xs" muted truncate><RelativeTime at={pr.created} muted />{after}</Text>}
+        </Row>
+        {(message || status || pr.updated !== undefined || pr.checks || pr.comments) && <Row gap="xs" justify="between" align="end">
+          <Box direction="row" gap="xs" wrap grow>
+            {message ? <Text size="xs" tone={failed ? 'warning' : 'neutral'} muted={!failed} truncate>{message}</Text> : <>
+              {status && <Text size="xs" muted truncate>{status + (pr.updated === undefined ? '' : ' ·')}</Text>}
+              {pr.updated !== undefined && <Text size="xs" muted truncate>{updateBefore}<RelativeTime at={pr.updated} muted />{updateAfter}</Text>}
+            </>}
+          </Box>
+          {(pr.checks || pr.comments) && <Box direction="row" gap="xs" shrink={false}>
+            {pr.checks && glyph(`${pr.checks}-${theme}`, t(`prs.${pr.checks}`), 12)}
+            {!!pr.comments && glyph(`comments-${theme}`, t('prs.comments'), 12)}
+            {!!pr.comments && <Text size="xs" muted>{pr.comments.toLocaleString(env.locale)}</Text>}
+          </Box>}
+        </Row>}
+      </Stack>
+    </Box>
+  </Row>
+}
+
+type GroupPage = { project: PrProject; rows: SidebarPr[]; visibleRows: SidebarPr[] | null; offset: number }
+
+function group({ project, rows, visibleRows, offset }: GroupPage, key: PrTab, current: string | null, limit: number, labelCounts: number[]) {
   const id = `${key}:${project.key}`
-  const offset = Math.min(read(offsets)[id] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
   const move = (to: number) => set(offsets, { ...read(offsets), [id]: to })
   const moreRows = offset + limit < rows.length
   const failure = read(openError)
   const failedPr = rows.find(pr => failure?.id === `${project.key}#${pr.number}`)
-  return <Collapsible key={project.key} title={`(${project.count.toLocaleString(env.locale)}) ${project.name}`} open={expanded}
+  return <Collapsible key={project.key} title={`(${project.count.toLocaleString(env.locale)}) ${project.name}`} open={visibleRows !== null}
     onChange={next => set(folded, { ...read(folded), [project.key]: !next })}>
-    {expanded && <Stack gap="xs">
+    {visibleRows && <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}
-      <List label={project.name}>{rows.slice(offset, offset + limit).map(pr => {
+      <List label={project.name}>{visibleRows.map((pr, i) => {
         const id = `${project.key}#${pr.number}`
         const isOpening = read(opening) === id
         const reason = failure?.id === id ? text(failure.message) : ''
-        return <ListItem key={id} title={pr.title} current={id === current} disabled={!!read(opening)} onPress={() => open(project, pr)}>
-          <Text size="xs" muted truncate>{`#${pr.number} · ${pr.author || t('prs.unknown')} · `}<RelativeTime at={pr.updated} /></Text>
-          <Text size="xs" tone={reason ? 'warning' : 'neutral'} muted={!reason} truncate>
-            {reason || (isOpening ? t('prs.opening') : pr.attention.length ? pr.attention.map((flag, i) =>
-              <Text key={flag} size="xs" tone={flag === 'failed' ? 'danger' : 'neutral'} muted={flag !== 'failed'}>
-                {i > 0 ? ' · ' : ''}{t(`prs.${flag}`)}
-              </Text>
-            ) : '\u00a0')}
-          </Text>
+        return <ListItem key={id} current={id === current} disabled={!!read(opening)} onPress={() => open(project, pr)}>
+          {rowDetails(pr, reason || (isOpening ? t('prs.opening') : ''), !!reason, labelCounts[i]!)}
         </ListItem>
       })}</List>
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
@@ -189,9 +247,28 @@ function content(key: PrTab, value: PrRead, query: string) {
   if (!page && read(busy) && !read(error)) return <Skeleton lines={4} label={t('prs.loading')} />
   if (!page) return null
   const limit = Math.max(1, Math.min(PAGE, Math.floor(80 / page.projects.length)))
-  const groups = page.projects.flatMap(project => {
+  const fold = read(folded)
+  const offsetsByGroup = read(offsets)
+  // Reserve up to four labels for each visible row before allocating extras in display order.
+  let remainingLabels = 320
+  const groups = page.projects.flatMap((project): GroupPage[] => {
     const rows = project.rows.filter(pr => `${project.name} ${project.key} ${pr.title} #${pr.number} ${pr.author}`.toLowerCase().includes(query))
-    return rows.length || (!query && project.count) ? [group(project, key, rows, value.current, query, limit)] : []
+    if (!rows.length && (query || !project.count)) return []
+    const expanded = query || !(fold[project.key] ?? (key === 'all'))
+    const offset = Math.min(offsetsByGroup[`${key}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
+    const visibleRows = expanded ? rows.slice(offset, offset + limit) : null
+    for (const row of visibleRows ?? []) remainingLabels -= Math.min(4, row.labels?.length ?? 0)
+    return [{ project, rows, visibleRows, offset }]
+  })
+  const rendered = groups.map(page => {
+    const labelCounts = (page.visibleRows ?? []).map(row => {
+      const count = row.labels?.length ?? 0
+      const reserved = Math.min(4, count)
+      const extra = Math.min(count - reserved, remainingLabels)
+      remainingLabels -= extra
+      return reserved + extra
+    })
+    return group(page, key, value.current, limit, labelCounts)
   })
   const failed = page.projects.filter(project => project.error)
   return <Stack gap="xs">
@@ -203,7 +280,7 @@ function content(key: PrTab, value: PrRead, query: string) {
       {read(groupOffset) > 0 && <Button size="sm" variant="ghost" onPress={() => refresh(true, read(groupOffset) - 50)}>{t('prs.previous')}</Button>}
       {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, read(groupOffset) + 50)}>{t('prs.more')}</Button>}
     </Row>}
-    {groups.length ? groups : <EmptyState title={t(query ? 'prs.noMatch' : key === 'review' ? 'prs.noReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
+    {groups.length ? rendered : <EmptyState title={t(query ? 'prs.noMatch' : key === 'review' ? 'prs.noReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
       {key !== 'all' && !query && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
     </EmptyState>}
   </Stack>

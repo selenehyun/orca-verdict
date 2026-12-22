@@ -26,7 +26,7 @@ test('filters grouped pull requests, switches tabs and opens a row through the b
     assert.equal(view.find(retry), null)
     assert.ok(view.find({ type: 'ListItem', text: /Handle expired payment methods/ }))
     await view.type(search, '#311', { replace: true })
-    assert.equal(view.find({ type: 'Text', text: 'Checks failed' })?.props.tone, 'danger')
+    assert.ok(view.findAll({ type: 'Image' }).some(image => image.props.alt === 'Checks failed'))
     assert.equal(view.find({ type: 'Badge' }), null)
     await view.press({ type: 'ListItem', text: /Move checkout totals/ })
     assert.equal(view.find({ type: 'ListItem', text: /Move checkout totals/ })?.props.current, true)
@@ -124,7 +124,7 @@ test('keeps 50 groups with 20 matches each within the render budget, including d
     key: `example/project-${i}`, name: `Project ${i}`, count: 20, next: null, error: null,
     rows: Array.from({ length: 20 }, (_, j) => ({
       number: j + 1, author: 'dev', title: `Shared PR ${j + 1}`, updated: 1797916902387,
-      attention: ['failed', 'changes', 'commits', 'draft'] as import('orca').PrAttention[]
+      review: 'draft' as const
     }))
   }))
   const value = { ...seeded.value, list: { review: { ...seeded.value.list.review, projects } } }

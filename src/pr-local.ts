@@ -3,7 +3,7 @@
 // through Orca's own create (hooks, setup), started at the fetched PR head. Orca's create always makes a
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
-import type { PrAttention, PrProject, PrResult, PrTab, SidebarPr } from 'orca'
+import type { PrProject, PrResult, PrTab, SidebarPr } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes } from './agent-session'
 import { execProgram, lineOf } from './git'
@@ -174,7 +174,10 @@ type Node = {
   number: number
   title: string
   author: { login: string } | null
-  updatedAt: string
+  createdAt?: string
+  updatedAt?: string
+  totalCommentsCount?: number
+  labels?: { totalCount: number; nodes: ({ name: string; color: string } | null)[] | null } | null
   isDraft: boolean
   reviewDecision: string | null
   headRefOid: string
@@ -191,6 +194,7 @@ type PageQuery = { group: Group; after: string | null }
 const tabs = ['review', 'mine', 'all'] as const
 const PAGE = 20
 const GROUPS = 50
+const LABELS = 10
 const local = (host: string | null) => host === null || host === 'local'
 const blank = (key: string, name: string, error: string | null): PrProject =>
   ({ key, name, error, count: 0, rows: [], next: null })
@@ -226,17 +230,34 @@ async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promis
 function row(p: Node, tab: PrTab, account: string): SidebarPr[] {
   const author = p.author?.login ?? ''
   if (tab === 'mine' && author.toLowerCase() !== account) return []
-  const attention: PrAttention[] = []
-  const checks = p.commits.nodes?.[0]?.commit.statusCheckRollup?.state
+  const review = p.isDraft ? 'draft' : p.reviewDecision === 'REVIEW_REQUIRED' ? 'required' :
+    p.reviewDecision === 'CHANGES_REQUESTED' ? 'changes' : p.reviewDecision === 'APPROVED' ? 'approved' : undefined
+  const status = p.commits.nodes?.[0]?.commit.statusCheckRollup?.state
+  const checks = status === 'SUCCESS' ? 'passed' : status === 'FAILURE' || status === 'ERROR' ? 'failed' :
+    status === 'EXPECTED' || status === 'PENDING' ? 'running' : undefined
   const reviewed = p.reviews?.nodes?.[0]?.commit?.oid
-  if (checks === 'FAILURE' || checks === 'ERROR') attention.push('failed')
-  if (p.reviewDecision === 'CHANGES_REQUESTED') attention.push('changes')
-  if (reviewed && reviewed !== p.headRefOid) attention.push('commits')
-  if (p.isDraft) attention.push('draft')
-  return [{ number: p.number, title: Array.from(p.title).slice(0, 240).join(''), author: author.slice(0, 100), updated: Date.parse(p.updatedAt), attention }]
+  const created = Date.parse(p.createdAt ?? '')
+  const updated = Date.parse(p.updatedAt ?? '')
+  const labels = (p.labels?.nodes ?? []).flatMap(label => label ? [{
+    name: Array.from(label.name).slice(0, 64).join(''),
+    color: /^[a-f0-9]{6}$/i.test(label.color) ? label.color : '808080'
+  }] : []).slice(0, LABELS)
+  const moreLabels = (p.labels?.totalCount ?? 0) - labels.length
+  return [{
+    number: p.number, title: Array.from(p.title).slice(0, 240).join(''), author: author.slice(0, 100),
+    ...(Number.isFinite(created) ? { created } : {}),
+    ...(Number.isFinite(updated) ? { updated } : {}),
+    ...(review ? { review } : {}),
+    ...(reviewed && reviewed !== p.headRefOid ? { newCommits: true } : {}),
+    ...(checks ? { checks } : {}),
+    ...(p.totalCommentsCount ? { comments: p.totalCommentsCount } : {}),
+    ...(labels.length ? { labels } : {}),
+    ...(moreLabels > 0 ? { moreLabels } : {})
+  }]
 }
 
-const FIELDS = `number title author { login } updatedAt isDraft reviewDecision headRefOid
+const FIELDS = `number title author { login } createdAt updatedAt isDraft reviewDecision headRefOid totalCommentsCount
+  labels(first: ${LABELS}) { totalCount nodes { name color } }
   reviews(author: $viewer, last: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { nodes { commit { oid } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
 const PAGE_INFO = 'pageInfo { hasNextPage endCursor }'

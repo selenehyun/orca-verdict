@@ -1,7 +1,8 @@
-import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { assert, mockHost, mount, mountWorker, test, type TreeSnapshot } from 'orca/testing'
 import { jsonSize } from './gh-model'
 import { githubCom, type Exec } from './github'
 import { sidebarRequests } from './pr-local'
+import * as sidebar from '../editor/sidebar-prs'
 
 const project = (id: string, name: string, hostId = 'local') => ({ id, name, hostId, path: `/seed/${id}`, kind: 'git' })
 const workspace = (id: string, projectId: string, path: string) => ({ id, name: id, path, projectId, branch: 'main', hostId: 'local', kind: 'worktree' })
@@ -9,15 +10,19 @@ const projects = [project('app', 'App'), project('copy', 'App Copy'), project('d
 const workspaces = [workspace('main-copy', 'copy', '/seed/copy'), workspace('main-app', 'app', '/seed/app'), workspace('work-app', 'app', '/seed/topic'), { ...workspace('main-other', 'other', '/seed/other'), name: 'work-app' }]
 const focused = (workspaceId: string) => ({ workspaceId, displayName: workspaces.find(w => w.id === workspaceId)?.name ?? workspaceId, branch: 'main', terminals: [] })
 const node = (number: number) => ({
-  number, title: `Seed PR ${number}`, author: { login: 'dev' }, updatedAt: '2026-12-21T10:00:00Z',
-  isDraft: true, reviewDecision: 'CHANGES_REQUESTED', headRefOid: 'new',
+  number, title: `Seed PR ${number}`, author: { login: 'dev' }, createdAt: '2026-12-19T10:00:00Z', updatedAt: '2026-12-21T10:00:00Z',
+  labels: { totalCount: 7, nodes: [
+    { name: 'bug', color: 'd73a49' }, { name: 'urgent', color: 'e36b25' }, { name: 'infra', color: 'fbca04' },
+    { name: 'docs', color: '0969da' }, { name: 'fixtures', color: '5319e7' }, { name: 'overflow', color: '808080' }, { name: '🧪'.repeat(64), color: '808080' }
+  ] },
+  totalCommentsCount: 12, isDraft: true, reviewDecision: 'CHANGES_REQUESTED', headRefOid: 'new',
   reviews: { nodes: [{ commit: { oid: 'old' } }] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] }
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: boolean; limited?: boolean } = {}) {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], results: {
-    'project.list': { projects: options.many ? Array.from({ length: 50 }, (_, i) => project(`p${i}`, `Project ${i}`)) : projects, truncated: false },
+    'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
     'workspace.readContext': options.focus === null ? null : focused(options.focus ?? 'main-other')
   } })
@@ -46,7 +51,10 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     if (options.many) {
       const first = Number(/first: (\d+)/.exec(query)?.[1])
       for (let i = 0; variables[`repo${i}`]; i++)
-        data[`r${i}`] = { pullRequests: { ...connection(n), totalCount: 20, nodes: Array.from({ length: 20 }, (_, j) => node(j + 1)).slice(0, first) } }
+        data[`r${i}`] = { pullRequests: { ...connection(n), totalCount: 20, nodes: Array.from({ length: first }, (_, j) => ({
+          ...node(j + 1), isDraft: false, title: '🧪'.repeat(250), author: { login: '🧪'.repeat(100) },
+          labels: { totalCount: 15, nodes: Array.from({ length: Number(/labels\(first: (\d+)\)/.exec(query)?.[1]) }, (_, k) => ({ name: k + '🧪'.repeat(65), color: '5319e7' })) }
+        })), pageInfo: { hasNextPage: true, endCursor: 'a'.repeat(1024) } } }
       return answer({ data })
     }
     assert.equal(variables.repo0, 'app')
@@ -54,6 +62,25 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     const all = query.includes('pullRequests(')
     data.r0 = all ? { pullRequests: connection(n, variables.after0 === null) } : { id: 'seed' }
     if (!all) data.p0 = { ...connection(n), totalCount: undefined }
+    if (options.metadata) {
+      assert.match(query, /createdAt updatedAt/)
+      assert.match(query, /totalCommentsCount/)
+      assert.match(query, /labels\(first: \d+\) \{ totalCount nodes \{ name color \} \}/)
+      const nodes = [
+        node(1),
+        ...[['REVIEW_REQUIRED', 'SUCCESS'], ['CHANGES_REQUESTED', 'ERROR'], ['APPROVED', 'EXPECTED']].map(([reviewDecision, state], i) => ({
+          ...node(i + 2), isDraft: false, reviewDecision,
+          ...(i === 0 ? { labels: {
+            totalCount: 12,
+            nodes: Array.from({ length: Number(/labels\(first: (\d+)\)/.exec(query)?.[1]) }, (_, k) => ({ name: `label-${k + 1}`, color: '808080' }))
+          } } : {}),
+          commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] }
+        })),
+        { ...node(5), author: null, createdAt: undefined, updatedAt: undefined, labels: null, totalCommentsCount: 0,
+          isDraft: false, reviewDecision: null, reviews: null, commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }
+      ]
+      data.p0 = { ...connection(n), issueCount: nodes.length, nodes }
+    }
     return answer({ data, ...(variables.repo1 ? { errors: [{ path: ['r1'], message: 'access denied' }] } : {}) })
   }
   const worker = await mountWorker({ default: orca => {
@@ -79,7 +106,13 @@ test('groups distinct local repositories, keeps readable rows and pages All by r
     assert.ok(answer.ok)
     assert.deepEqual(answer.value.list.all?.projects.map(p => [p.name, p.count, !!p.error]), [['App', 6537, false], ['Denied', 0, true], ['Offline', 0, true]])
     const row = answer.value.list.all?.projects[0]?.rows[0]
-    assert.deepEqual(row?.attention, ['failed', 'changes', 'commits', 'draft'])
+    assert.deepEqual(row, {
+      number: 1, title: 'Seed PR 1', author: 'dev', created: 1797674400000, updated: 1797847200000,
+      review: 'draft', checks: 'failed', newCommits: true, comments: 12,
+      labels: [{ name: 'bug', color: 'd73a49' }, { name: 'urgent', color: 'e36b25' }, { name: 'infra', color: 'fbca04' },
+        { name: 'docs', color: '0969da' }, { name: 'fixtures', color: '5319e7' }, { name: 'overflow', color: '808080' },
+        { name: '🧪'.repeat(64), color: '808080' }]
+    })
     const next = await worker.request('prs.more', { account: 'dev', tab: 'all', key: 'org/app', after: 'seed-next' })
     assert.ok(next.ok)
     assert.deepEqual(next.value.rows.map(p => p.number), [2])
@@ -150,7 +183,7 @@ test('opens in the focused matching worktree or in the main workspace', async ()
 })
 
 test('bounds the reply from 50 repositories and preserves their counts', async () => {
-  const { worker } = await seed({ many: true })
+  const { worker } = await seed({ many: 50 })
   try {
     const result = await worker.request('prs.read', { tab: 'all' })
     assert.ok(result.ok)
@@ -166,7 +199,7 @@ test('bounds the reply from 50 repositories and preserves their counts', async (
 })
 
 test('stops after a GitHub rate-limit response and returns the retry time', async () => {
-  const { worker } = await seed({ many: true, limited: true })
+  const { worker } = await seed({ many: 50, limited: true })
   try {
     const result = await worker.request('prs.read', { tab: 'all' })
     assert.ok(!result.ok)
@@ -174,5 +207,178 @@ test('stops after a GitHub rate-limit response and returns the retry time', asyn
     assert.match(result.error, /"at":"[^"]+"/)
   } finally {
     worker.deactivate()
+  }
+})
+
+test('fits 80 fully populated worker rows within the answer and render limits', async () => {
+  const { worker } = await seed({ many: 40 })
+  try {
+    const result = await worker.request('prs.read', { tab: 'all' })
+    assert.ok(result.ok)
+    const { bytes, values } = jsonSize(result)
+    assert.ok(bytes <= 500_000 && values <= 9_900)
+    const all = result.value.list.all!
+    assert.equal(all.projects.length, 40)
+    assert.equal(all.projects.flatMap(project => project.rows).filter(row => row.labels?.length === 10).length, 80)
+    console.log(`Max PR answer: ${bytes} bytes, ${values} values`)
+    const count = (tree: TreeSnapshot | string | null): number =>
+      tree === null ? 0 : 1 + (typeof tree === 'string' ? 0 : (tree.children ?? []).reduce((n, child) => n + count(child), 0))
+
+    for (const [mode, locale] of [['even', 'en'], ['even-over', 'en'], ['skewed', 'en'], ['skewed-over', 'en'], ['full', 'fr'], ['full', 'pt'], ['full', 'es'], ['full', 'ko'], ['full', 'ja'], ['full', 'zh']] as const) {
+      const projects = all.projects.map((project, i) => ({
+        ...project,
+        rows: [
+          ...project.rows.map((row, j) => {
+            const index = i * 2 + j
+            const length = mode === 'full' ? 10 : mode.startsWith('skewed')
+              ? index < 32 ? 10 : Number(index === 32 && mode === 'skewed-over')
+              : index === 0 && mode === 'even-over' ? 5 : 4
+            return { ...row, labels: row.labels!.slice(0, length), moreLabels: 15 - length }
+          }),
+          ...(i === 0 ? project.rows.map(row => ({ ...row, number: row.number + 2 })) : [])
+        ]
+      }))
+      const view = await mount(sidebar, { locale, theme: 'dark', host: mockHost({ requests: {
+        'prs.account': { ok: true, value: 'dev' },
+        'prs.read': { ok: true, value: { ...result.value, list: { review: { ...all, projects } } } }
+      } }) })
+      try {
+        assert.equal(view.findAll({ type: 'ListItem' }).length, 80)
+        assert.equal(view.findAll({ type: 'Image' }).filter(image => image.props.alt === '').length, 320)
+        if (mode === 'even-over' || mode === 'full') {
+          assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 80)
+        }
+        if (mode.startsWith('skewed')) {
+          const rows = view.findAll({ type: 'ListItem' })
+          assert.match(rows[0]!.text, /9🧪+ \+5/u)
+          assert.match(rows[31]!.text, mode === 'skewed-over' ? /8🧪+ \+6/u : /9🧪+ \+5/u)
+          if (mode === 'skewed-over') assert.match(rows[32]!.text, /0🧪+ \+14/u)
+        }
+        assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+        const tree = view.tree()
+        const elements = (node: TreeSnapshot | string | null): TreeSnapshot[] =>
+          !node || typeof node === 'string' ? [] : [node, ...(node.children ?? []).flatMap(elements)]
+        const row = elements(tree).find(node => node.type === 'ListItem')!
+        const timeParents = elements(row).filter(node => node.children?.some(child => typeof child !== 'string' && child.type === 'RelativeTime'))
+        assert.equal(timeParents.length, 2)
+        for (const parent of timeParents) {
+          assert.equal(parent.type, 'Text')
+          assert.equal(parent.props?.truncate, true)
+          assert.ok(parent.children?.some(child => typeof child !== 'string' && child.type === 'RelativeTime' && child.props?.muted === true))
+        }
+        const wrapping = elements(row).filter(node => node.props?.wrap && node.children?.some(child => child === timeParents[0] || child === timeParents[1]))
+        assert.equal(wrapping.length, 2)
+        for (const layout of wrapping) {
+          const [words, time] = layout.children as TreeSnapshot[]
+          assert.equal(words?.type, 'Text')
+          assert.equal(time?.type, 'Text')
+          if (layout.type === 'Box') {
+            assert.equal(words?.props?.truncate, true)
+            assert.match(String(words?.children?.[0]), / ·$/)
+          }
+          assert.ok(!time.children?.some(child => typeof child === 'string' && child.startsWith(' ·')))
+        }
+        assert.ok(elements(row).filter(node => node.type === 'RelativeTime').every(node => node.props?.muted === true))
+        const nodes = count(tree)
+        const renderBytes = jsonSize(tree).bytes
+        console.log(`PR page at ${mode} (${locale}): ${renderBytes} render snapshot bytes, ${nodes} nodes incl. text`)
+        assert.ok(nodes <= 5_000 && renderBytes <= 512 * 1024)
+        if (mode === 'even-over') {
+          await view.toggle(view.findAll({ type: 'Collapsible' })[1]!)
+          assert.equal(view.findAll({ type: 'Text', text: '+10' }).length, 1)
+          assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 77)
+        } else if (mode === 'even') {
+          await view.press({ type: 'Button', text: 'Next' })
+          assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 80)
+        }
+      } finally {
+        await view.unmount()
+      }
+    }
+  } finally {
+    worker.deactivate()
+  }
+})
+
+test('reads GitHub metadata and omits absent worker fields', async () => {
+  const { worker } = await seed({ metadata: true })
+  try {
+    const result = await worker.request('prs.read', { tab: 'review' })
+    assert.ok(result.ok)
+    const rows = result.value.list.review?.projects[0]?.rows
+    assert.deepEqual(rows?.map(row => [row.review, row.checks]), [
+      ['draft', 'failed'], ['required', 'passed'], ['changes', 'failed'], ['approved', 'running'], [undefined, undefined]
+    ])
+    assert.equal(rows?.[1]?.labels?.length, 10)
+    assert.equal(rows?.[1]?.moreLabels, 2)
+    assert.deepEqual(rows?.[4], { number: 5, title: 'Seed PR 5', author: '' })
+  } finally {
+    worker.deactivate()
+  }
+})
+
+test('renders GitHub metadata and omits absent fields in the sidebar', async () => {
+  const rows = (['draft', 'required', 'changes', 'approved'] as const).map((review, i) => ({
+    number: i + 1, title: `Seed PR ${i + 1}`, author: 'dev', created: 1797674400000, updated: 1797847200000,
+    attention: [] as string[], review, newCommits: true as const, comments: 12,
+    checks: (['failed', 'passed', 'failed', 'running'] as const)[i]!,
+    labels: i === 1 ? Array.from({ length: 10 }, (_, j) => ({ name: `label-${j + 1}`, color: '808080' })) : node(1).labels.nodes,
+    ...(i === 1 ? { moreLabels: 2 } : {})
+  }))
+  const projects = [{ key: 'org/app', name: 'App', count: 5, next: null, error: null, rows: [
+    ...rows, { number: 5, title: 'Seed PR 5', author: '', updated: 1797847200000, attention: [] }
+  ] }]
+  let failOpen!: (result: { ok: false; error: string }) => void
+  let started!: () => void
+  const opening = new Promise<void>(resolve => { started = resolve })
+  const view = await mount(sidebar, { locale: 'en', theme: 'light', host: mockHost({ requests: {
+    'prs.account': { ok: true, value: 'dev' },
+    'prs.read': { ok: true, value: { account: 'dev', current: null, list: { review: { at: 1797847200000, warning: null, projects } } } },
+    'prs.open': () => new Promise(resolve => { failOpen = resolve; started() })
+  } }) })
+  try {
+    const rows = view.findAll({ type: 'ListItem' })
+    assert.equal(rows.length, 5)
+    assert.match(rows[0]!.text, /Seed PR 1/)
+    assert.match(rows[0]!.text, /bug urgent infra docs fixtures overflow 🧪+/)
+    for (const [i, status] of ['Draft', 'Review required', 'Changes requested', 'Approved'].entries()) {
+      assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*opened.*by dev.*${status} · New commits · updated.*12`))
+    }
+    assert.match(rows[1]!.text, /label-9 label-10 \+2/)
+    assert.equal(view.findAll({ type: 'Text', text: /^label-\d+$/ }).length, 10)
+    const long = view.find({ type: 'Text', text: '🧪'.repeat(64) })
+    assert.equal(long?.props.truncate, true)
+    const chip = view.findAll({ type: 'Box', text: '🧪'.repeat(64) }).find(box => box.props.radius === 'full')
+    assert.equal(chip?.props.maxWidth, '100%')
+    assert.match(rows[4]!.text, /^Open Seed PR 5 #5 updated/)
+    const images = view.findAll({ type: 'Image' })
+    assert.deepEqual(images.filter(image => !!image.props.alt).map(image => [image.props.src, image.props.alt]), [
+      ['editor/pr-row/failed-light.png', 'Checks failed'], ['editor/pr-row/comments-light.png', 'Comments'],
+      ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/passed-light.png', 'Checks passed'], ['editor/pr-row/comments-light.png', 'Comments'],
+      ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/failed-light.png', 'Checks failed'], ['editor/pr-row/comments-light.png', 'Comments'],
+      ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/running-light.png', 'Checks running'], ['editor/pr-row/comments-light.png', 'Comments'],
+      ['editor/pr-row/open-light.png', 'Open']
+    ])
+    assert.ok(images.some(image => image.props.src === 'editor/pr-row/d73a49.png'))
+    assert.equal(view.findAll({ type: 'RelativeTime' }).filter(time => time.props.at === 1797674400000).length, 4)
+    assert.equal(view.findAll({ type: 'RelativeTime' }).filter(time => time.props.at === 1797847200000).length, 6)
+    const draft = { type: 'ListItem', text: /Seed PR 1/ }
+    const draftAlt = () => view.findAll({ type: 'Image' }).find(image => image.props.src === 'editor/pr-row/draft-light.png')?.props.alt
+    assert.equal(draftAlt(), '')
+    assert.equal(rows[0]!.text.match(/Draft/g)?.length, 1)
+    const click = view.press(draft)
+    await opening
+    const redraw = view.rerender()
+    await new Promise<void>(resolve => setImmediate(() => resolve()))
+    assert.equal(draftAlt(), 'Draft')
+    failOpen({ ok: false, error: 'No workspace' })
+    await click
+    await redraw
+    assert.equal(draftAlt(), 'Draft')
+    assert.match(view.find(draft)!.text, /No workspace/)
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    failOpen?.({ ok: false, error: 'No workspace' })
+    await view.unmount()
   }
 })
