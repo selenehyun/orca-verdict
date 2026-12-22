@@ -57,26 +57,7 @@ if [ -z "$pr" ]; then
     '## Visual proof' '' 'The four PNGs in this PR are the seeded Ubuntu captures.' '' \
     '## Testing' '' "The [refresh run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) checked the README, MCP bundle and smoke test." '' \
     '## Risk' '' '**Level:** Low. Updates only the images and their source commit.' '' \
-    '## Checklist' '' '- [x] Shots use seeded data only' > "$body"
-  pr=$(gh pr create --base main --head "$branch" --title 'Refresh README images' \
-    --body-file "$body")
-fi
-for delay in 0 1 2 3 4; do
-  if [ "$delay" -gt 0 ]; then sleep "$delay"; fi
-  if head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) && [ "$head" = "$commit" ]; then break; fi
-done
-if [ "$head" != "$commit" ]; then
-  echo "GitHub has not reported the checked head $commit for image PR $pr." >&2
-  exit 1
-fi
-if result=$(gh pr merge "$pr" --auto --merge --match-head-commit "$commit" 2>&1); then
-  printf '%s\n' "$result"
-else
-  printf '%s\n' "$result" >&2
-  case "$result" in
-    'GraphQL: Pull request Protected branch rules not configured for this branch (enablePullRequestAutoMerge)')
-      gh pr merge "$pr" --merge --match-head-commit "$commit"
-      ;;
-    *) exit 1 ;;
-  esac
+    '## Checklist' '' '- [x] Shots use seeded data only' \
+    '- [ ] Passed ponytail-review on the final diff (no Must fix or Should fix left)' > "$body"
+  gh pr create --base main --head "$branch" --title 'Refresh README images' --body-file "$body"
 fi
