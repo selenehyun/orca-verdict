@@ -367,7 +367,7 @@ function keepView(immediate = false) {
   if (immediate) save()
   else viewTimer = window.setTimeout(save, 200)
 }
-addEventListener('pagehide', () => keepView(true))
+addEventListener('pagehide', () => { viewedWrites.clear(); keepView(true) })
 addEventListener('focusin', () => keepView())
 addEventListener('input', () => keepView())
 
@@ -519,6 +519,7 @@ function sync(review: Review, again?: 'failed' | 'all') {
   const key = loadSource(review)
   if (undone) return (undone = false), (source = key), void freshen()
   if (key === source) return void ((provisional || again === 'all' || (again && status === 'error')) && refresh(true, provisional || again === 'all' ? 'restore' : 'force'))
+  viewedWrites.clear()
   source = key
   void checkCheckout()
   void refresh(true, 'restore')
@@ -651,8 +652,9 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const stale = next.stale
     const wasProvisional = provisional
     provisional = false
+    const retryViewed = reconcileViewed(next, got, no)
     if (applyLoad(next, got, r()!, all) || wasProvisional) host.render()
-    if (stale) void refresh(true, 'force')
+    if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
     if (late()) return
     if (picked === pick) pick = undefined
@@ -783,7 +785,8 @@ let undone = false
 async function freshenOnce(here: () => boolean): Promise<boolean> {
   if (!here()) return true
   const at = diffSource(r()!)
-  const previouslyViewed = viewedPaths()
+  const previouslyViewed = Object.keys(viewed).filter((path) =>
+    (viewedWrites.get(path)?.confirmed ?? viewed[path]) === 'VIEWED')
   await refresh(true)
   if (!here()) return true
   if (error) throw new Error(error)
@@ -895,6 +898,7 @@ function adopted(was: Review, next: Review) {
   if (!same) {
     provisional = false
     source = ''
+    viewedWrites.clear()
     if (held.size) savedPlaces.set(was, new Map(held))
     held.clear()
     for (const [owner, places] of savedPlaces) {
@@ -1120,10 +1124,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       if (at) redrawDraft(from, at.key)
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
-    if (m.op === 'viewed' && m.viewed) host.viewed?.()
     if (out.reconciled) host.flash(t('gh.reconciled'))
-    // Viewed changes nothing the next write is checked against, so that one need not wait for it to show.
-    if (m.op === 'viewed') return (busy = ''), await refresh(false)
     await refresh(false)
   } catch (e) {
     tell(why(e))
@@ -1797,13 +1798,96 @@ const prFacts = (github: GithubSource) =>
   active() && load && samePr(github, load.pr) && github.headSha === load.pr.headSha
     ? { body: load.pr.body, viewed: (path: string) => viewedOf(path) === 'VIEWED', threads: threadCount }
     : undefined
-/** V or the files tab's checkbox: the explicit check that sets GitHub's Viewed. */
-function toggleViewed(path: string) {
-  if (!active() || !viewed[path]) return
-  // The files tab's box is not disabled while a write runs: it is put back and says why, never dropped silently.
-  if (busy) return host.flash(t('gh.err.busy')), host.render()
-  if (viewed[path] !== 'VIEWED' && !headMatches()) return host.flash(canComment()!), host.render()
-  void write(desk, 'viewed', { op: 'viewed', path, viewed: viewed[path] !== 'VIEWED' })
+type ViewedWrite = {
+  desired: ViewedState
+  confirmed: ViewedState
+  pending: boolean
+  settled: number
+  verify: boolean
+}
+const viewedWrites = new Map<string, ViewedWrite>()
+
+function reconcileViewed(next: GhLoad, got: Awaited<ReturnType<typeof pages>>, read: number): boolean {
+  if (load?.key !== next.key || load.pr.viewer !== next.pr.viewer || load.pr.headSha !== next.pr.headSha) viewedWrites.clear()
+  if (!viewedWrites.size) return false
+  const values = new Map(got.viewed)
+  let retry = false
+  for (const [path, write] of viewedWrites) {
+    if (write.pending || read <= write.settled) {
+      values.set(path, write.pending ? write.desired : write.confirmed)
+    } else if (write.verify && values.get(path) !== write.confirmed) {
+      // One conflicting read may be stale. A second read is authoritative.
+      write.verify = false
+      values.set(path, write.confirmed)
+      retry = true
+    } else viewedWrites.delete(path)
+  }
+  got.viewed = [...values]
+  return retry
+}
+
+/** V and both Viewed checkboxes use the same per-file write. */
+function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
+  const review = r(), on = desk, confirmed = viewed[path]
+  if (!review || !load || !confirmed || !active() || pending.busy(chooseKey())) return host.render()
+  if (provisional) return host.flash(t('gh.notReady')), host.render()
+  if (checked && !headMatches()) return host.flash(canComment()!), host.render()
+  const desired = checked ? 'VIEWED' : 'UNVIEWED'
+  const prior = viewedWrites.get(path)
+  const write: ViewedWrite = prior?.pending ? prior : { desired, confirmed, pending: true, settled: 0, verify: false }
+  write.desired = desired
+  viewedWrites.set(path, write)
+  viewed[path] = desired
+  const anchor = (document.activeElement as HTMLElement | null)?.dataset.anchor
+  host.render()
+  if (anchor && document.activeElement === document.body)
+    document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
+  if (checked) host.viewed?.()
+  if (prior?.pending) return
+
+  const { key, pr } = load, at = diffSource(review), choice = choiceVersion
+  const saw = { key, expectedHead: snapshotHead, pending: pr.pending ?? null, viewer: pr.viewer }
+  const current = () => viewedWrites.get(path) === write && on === desk && load?.key === key &&
+    load.pr.headSha === pr.headSha && load.pr.viewer === pr.viewer && choice === choiceVersion &&
+    r() && sameReview(review, r()!) && diffSource(r()!) === at
+  const guard = () => { if (!current()) throw new Error(coded('gh.diffMoved')) }
+
+  void (async () => {
+    let reread = false
+    try {
+      do {
+        await ownCheck()
+        guard()
+        const value = write.desired
+        const input = { ...saw, id: crypto.randomUUID(), diff: diffShown(true),
+          mutation: { op: 'viewed' as const, path, viewed: value === 'VIEWED' } }
+        const result = await answered(async (again) => {
+          try {
+            return await sent('gh.mutate', { ...input, ...(again ? { again } : {}) }, LONG, undefined, again ? undefined : guard)
+          } catch (e) {
+            if (again && codeOf(why(e)) === 'error.host.timeout') throw new Error(coded('gh.err.unknownOutcome', { detail: why(e) }))
+            throw e
+          }
+        })
+        write.confirmed = value
+        write.verify = true
+        if (result.reconciled) host.flash(t('gh.reconciled'))
+      } while (current() && write.desired !== write.confirmed)
+    } catch (e) {
+      const message = why(e)
+      on.notice = `${path}: ${textOf(message)}`
+      if (on !== desk) host.flash(on.notice)
+      reread = ['gh.err.unknownOutcome', 'gh.err.account', 'gh.err.stale', 'gh.err.notApplied'].includes(codeOf(message) ?? '')
+    } finally {
+      write.pending = false
+      write.settled = started
+      if (current()) {
+        viewed[path] = write.confirmed
+        host.render()
+        if (reread) void refresh(false)
+      }
+    }
+  })()
 }
 
 function viewedPaths(): string[] {
@@ -1813,12 +1897,11 @@ function viewedPaths(): string[] {
 /** The file header's Viewed checkbox (set only by this explicit check) and file comment button. */
 function fileHeadExtras(path: string): HTMLElement[] {
   if (!active()) return []
-  const on = desk
   const state = viewed[path]
-  const box = h('input', { type: 'checkbox', disabled: !!busy || !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement
+  const box = h('input', { type: 'checkbox', disabled: !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement
   box.checked = state === 'VIEWED'
   box.addEventListener('click', (e) => e.stopPropagation())
-  box.addEventListener('change', () => void write(on, 'viewed', { op: 'viewed', path, viewed: box.checked }))
+  box.addEventListener('change', () => toggleViewed(path, box.checked))
   return [
     state === 'DISMISSED' ? h('span', { class: 'gh-badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
     h('label', { class: 'gh-viewed', title: state !== 'VIEWED' && !headMatches() ? canComment() : t('gh.viewedTitle') }, box, h('span', {}, t('gh.viewed'))),
