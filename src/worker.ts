@@ -149,24 +149,33 @@ async function recordMcpServer(): Promise<void> {
   await writeAtomic(MCP_POINTER, fileURLToPath(new URL('../mcp/server.mjs', import.meta.url)))
 }
 
+/** Match JSON's treatment of optional fields without re-encoding large strings or mutating shared state. */
+function wireValue<T>(value: T): T {
+  if (Array.isArray(value)) return Array.from(value, (item) => wireValue(item ?? null)) as T
+  if (value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+    return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, wireValue(item)])) as T
+  }
+  return value
+}
+
 /** Orca routes requests and pushes by contribution within a window. Keep review state per frame. */
 function editorPanels(panels: PanelsApi): PanelsApi {
   const handle = (name: string, next: (input: unknown, context: PanelRequestContext) => unknown) =>
-    panels.handle(name, (input, context) => {
+    panels.handle(name, async (input, context) => {
       const data = input as { [FRAME_KEY]?: string } | undefined
       const frame = data?.[FRAME_KEY]
       if (typeof frame !== 'string' || !/^[A-Za-z0-9-]{8,80}$/.test(frame)) {
         if (context.panel.surface === 'editor' || frame !== undefined) throw new Error(coded('handoff.olderTab'))
-        return next(input, context)
+        return wireValue((await next(input, context)) ?? null)
       }
       const { [FRAME_KEY]: _, ...body } = data!
-      return next(body, { ...context, panel: { ...context.panel, id: `${context.panel.id}/${frame}` } })
+      return wireValue((await next(body, { ...context, panel: { ...context.panel, id: `${context.panel.id}/${frame}` } })) ?? null)
     })
   const post = (name: string, payload?: JsonValue, options?: { panel?: string }) => {
     const split = options?.panel?.indexOf('/') ?? -1
-    if (split < 0) return panels.post(name, payload, options)
+    if (split < 0) return panels.post(name, wireValue(payload), options)
     const panel = options!.panel!
-    panels.post(name, { ...(payload as object), [FRAME_KEY]: panel.slice(split + 1) }, { panel: panel.slice(0, split) })
+    panels.post(name, { ...(wireValue(payload) as object), [FRAME_KEY]: panel.slice(split + 1) }, { panel: panel.slice(0, split) })
   }
   return { handle: handle as PanelsApi['handle'], post: post as PanelsApi['post'] }
 }

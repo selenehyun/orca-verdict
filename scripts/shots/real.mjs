@@ -1,3 +1,4 @@
+import { answer, requestBody } from './wire.mjs'
 import { REVIEW_EXT } from '../../src/build.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
@@ -126,6 +127,17 @@ if (process.argv[5] === 'flow') {
     process.exit(1)
   }
 }
+let refreshWorker
+if (process.argv[5] === 'refresh-pinned') {
+  bundle('src/worker.ts')
+  const { default: activate } = await import(join(OUT, 'rd', 'worker.mjs'))
+  const review = JSON.parse(readFileSync(join(here, 'sandbox-pr1-finding' + REVIEW_EXT)))
+  refreshWorker = (await import('./refresh-worker.mjs')).refreshWorker(activate, review, process.argv[6] === 'large')
+  if (process.argv[6] === 'worker') {
+    await refreshWorker.preflight()
+    process.exit(0)
+  }
+}
 const server = createServer(async (req, res) => {
   const self = `127.0.0.1:${server.address().port}`
   if (req.headers.host !== self) return res.writeHead(403).end()
@@ -136,13 +148,31 @@ const server = createServer(async (req, res) => {
     const result = await Promise.resolve().then(() => flow.rpc(JSON.parse(body))).then((ok) => ({ ok }), (e) => ({ error: e.message }))
     return res.end(JSON.stringify(result))
   }
+  if (refreshWorker && req.method === 'POST' && req.url === '/refresh-worker') {
+    if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
+    let body = ''
+    for await (const chunk of req) body += chunk
+    try {
+      const { name, input, bind } = JSON.parse(body)
+      if (!['gh.load', 'gh.checkChoice', 'gh.fresh', 'gh.lines', 'answer.part'].includes(name)) return res.writeHead(400).end()
+      if (bind) await refreshWorker.bind(input.verdictFrame, bind)
+      res.end(JSON.stringify({ ok: await refreshWorker.call(name, input, (event) => res.write(JSON.stringify(event) + '\n')) }) + '\n')
+    } catch (e) {
+      res.end(JSON.stringify({ error: e.message }) + '\n')
+    }
+    return
+  }
   // Model calls: only the shot page itself, not another page in the person's browser posting no-cors.
   if (real && req.method === 'POST' && req.url.startsWith('/director/')) {
     if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
     let input = ''
     for await (const c of req) input += c
     const name = req.url.slice('/director/'.length)
-    const out = await Promise.resolve().then(() => real[name](JSON.parse(input))).catch((e) => ({ error: String(e) }))
+    const out = await Promise.resolve().then(() => {
+      const payload = JSON.parse(input)
+      requestBody(payload)
+      return real[name](payload)
+    }).then((value) => answer('director.' + name, value)).catch((e) => ({ error: String(e) }))
     return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out))
   }
   const selectionName = req.url?.slice('/selection/'.length)
@@ -158,7 +188,9 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/x-ndjson' })
     if (models) selectionEvents = (name, data) => res.write(JSON.stringify({ name, data }) + '\n')
     try {
-      const output = await selectionRequests.get(selectionName)(JSON.parse(input), { panel: { id: 'shot' } })
+      const payload = JSON.parse(input)
+      requestBody(payload)
+      const output = answer(selectionName, await selectionRequests.get(selectionName)(payload, { panel: { id: 'shot' } }))
       res.end(JSON.stringify({ output }) + '\n')
     } catch (e) {
       res.end(JSON.stringify({ error: String(e) }) + '\n')
@@ -2379,7 +2411,7 @@ if (process.argv[5] === 'finish-command') {
       if (name === 'workspace.readContext') return { workspaceId: 'front' }
       if (name === 'statusBar.update') notice = args
     } },
-    panels: { handle: (name, fn) => requests.set(name, fn), post: (event, payload, target) => posts.push({ event, payload, target }) },
+    panels: { handle: (name, fn) => requests.set(name, async (input, context) => (requestBody(input), answer(name, await fn(input, context)))), post: (event, payload, target) => posts.push({ event, payload, target }) },
     commands: { register: (name, fn) => commands.set(name, fn) },
     hooks: { on() {} }, events: { on() {} }, log() {},
     storage: { keys: async () => ['welcome.seen'], get: async (key) => key === 'welcome.seen' ? true : undefined, set: async () => {} },
@@ -5995,55 +6027,94 @@ if (process.argv[5] === 'popup') {
   await noteSubmission(check, 'watch')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
-// Switch to another file and recreate the review frame. The host's in-memory fixture survives
-// both navigations while the old review's DOM and all of its module variables are destroyed.
-// GH=remote HOME_WS=1 DIRECTOR=off node real.mjs quiet sandbox-pr1 unified refresh-pinned
+// The PR metadata and threads replay the recording. Refresh, line mapping and answer parts run in the worker.
 if (process.argv[5] === 'refresh-pinned') {
   const assert = (await import('node:assert/strict')).default
-  const head = '1111111111111111111111111111111111111111'
+  const { base, old, head, calls } = refreshWorker
+  const checkout = process.env.GH === 'checkout'
+  const large = process.argv[6] === 'large'
+  const seeded = JSON.parse(readFileSync(join(here, 'sandbox-pr1-finding' + REVIEW_EXT)))
+  const decision = { state: 'accepted', at: '2026-12-19T09:00:00Z' }
+  seeded.findings[0].decision = decision
+  seeded.notes = [{ id: 'refresh-line', file: 'src/cart.ts', line: 18, text: 'Keep this note', at: decision.at }]
+  seeded.github.headSha = old
+  // A moved merge base makes the unseen note's location require a direct comparison.
+  const initialPr = seeded.github
+  if (checkout) {
+    delete seeded.github
+    seeded.repo = { base: initialPr.baseSha, head: 'seed-refresh', headSha: old, mergeBase: initialPr.baseSha }
+  }
   await ev(`(() => {
-    const old = JSON.parse(window.__text)
-    for (let i = old.files.length; i < 28; i++) old.files.push({ path: 'seed/image-' + i + '.png', hunks: [], note: 'binary' })
+    const old = ${JSON.stringify(seeded)}
     window.__replace(JSON.stringify(old))
-    const fresh = structuredClone(old)
-    fresh.files.push({ path: 'seed/new.png', hunks: [], note: 'binary' })
-    fresh.github.headSha = ${JSON.stringify(head)}
-    fresh.files.find((file) => file.path === 'src/cart.ts').hunks[0].lines[2].text += ' // refreshed head'
+    const pr = ${JSON.stringify(initialPr)}
     const load = window.__handlers['gh.load']
-    window.__handlers['gh.load'] = async (input) => {
-      window.__refreshLoad = true
-      const next = await load(input)
-      return { ...next, pr: { ...next.pr, headSha: fresh.github.headSha } }
+    const worker = async (name, input, bind) => {
+      const response = await fetch('/refresh-worker', { method: 'POST', body: JSON.stringify({ name, input, bind }) })
+      let pending = ''
+      for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+        pending += chunk
+        for (let end; (end = pending.indexOf('\\n')) >= 0;) {
+          const result = JSON.parse(pending.slice(0, end))
+          pending = pending.slice(end + 1)
+          if (result.name) window.__pon[result.name]?.forEach((fn) => fn(result.value))
+          else if (result.error) throw new Error(result.error)
+          else return result.ok
+        }
+      }
+      throw new Error('The seeded worker did not answer')
     }
-    window.__handlers['gh.fresh'] = async (input) => {
-      window.__freshRequest = input
-      return { review: fresh }
+    window.__handlers['gh.load'] = async (input) => {
+      const next = await load(input)
+      const key = old.repo && !input.github ? (await worker('gh.load', input, old)).key : next.key
+      window.__refreshLoads = (window.__refreshLoads ?? 0) + 1
+      const base = window.__refreshAdvanced ? ${JSON.stringify(base)} : pr.baseSha
+      return { ...next, key, pr: { ...next.pr, headSha: window.__refreshAdvanced ? ${JSON.stringify(head)} : pr.headSha, baseSha: base, mergeBase: base } }
+    }
+    if (old.repo) window.__handlers['review.refreshDiff'] = async () => ({ files: old.files })
+    for (const name of ['gh.checkChoice', 'gh.fresh', 'gh.lines', 'answer.part']) {
+      window.__handlers[name] = (input) => worker(name, input)
     }
   })()`)
-  assert.equal(await ev(`(() => {
-    const reply = document.querySelector('.gh-thread .gh-reply textarea')
-    if (!reply) return false
+  const wait = async (expr, message) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(message + ' ' + await ev(`Array.from(document.querySelectorAll('.gh-banner'), (x) => x.textContent).join(' ')`))
+  }
+  const thread = 'ght-PRRT_kwDOWX9GK87F8EU-'
+  const reply = `document.querySelector('#${thread} .gh-reply textarea')`
+  const button = `document.querySelector('[data-anchor="header.github"] > button:last-child')`
+  await wait(`!!${reply} && !!${button}`, 'The seeded review and thread loaded')
+  await ev(`(() => {
+    const reply = ${reply}
+    reply.focus()
     reply.value = 'Unsent reply across the refresh'
     reply.dispatchEvent(new Event('input', { bubbles: true }))
-    return true
-  })()`), true, 'The seeded thread accepts a draft')
-  assert.equal(await ev(`(() => {
-    const button = document.querySelector('[data-anchor="header.github"] > button:last-child')
-    if (!button || button.disabled) return false
-    button.click()
-    return true
-  })()`), true, 'The refresh button is available')
-  for (let i = 0; i < 50 && !await ev(`window.__doc?.review?.github?.headSha === ${JSON.stringify(head)}`); i++) await sleep(50)
-  assert.equal(await ev("!!window.__freshRequest"), true, 'A pinned PR refresh reached the worker: ' + await ev(`JSON.stringify({
-    loaded: window.__refreshLoad,
-    banners: Array.from(document.querySelectorAll('.gh-banner'), (x) => x.textContent)
-  })`))
-  assert.equal(await ev("window.__doc?.review?.github?.headSha"), head, 'The review shows the new diff')
-  assert.equal(await ev("window.__doc?.review?.files.length"), 29, 'The added file is part of the refreshed diff')
+    window.__refreshAdvanced = true
+    ${button}.click()
+  })()`)
+  await wait(`window.__doc?.review?.github?.headSha === ${JSON.stringify(head)}`, 'The review adopted the new head')
+  await wait("Array.from(document.querySelectorAll('.view-line')).some((line) => line.textContent.replace(/\u00a0/g, ' ').includes('refreshed head'))", 'The refreshed line is visible in Monaco')
   const draft = "Array.from(document.querySelectorAll('.gh-thread .gh-reply textarea')).some((box) => box.value === 'Unsent reply across the refresh')"
-  for (let i = 0; i < 50 && !await ev(draft); i++) await sleep(50)
-  assert.equal(await ev(draft), true, 'The draft follows the refreshed diff')
-  console.log('PASS refresh-pinned')
+  await wait(draft, 'The draft follows the refreshed diff')
+  assert.deepEqual(await ev("window.__doc.review.findings[0].decision"), decision)
+  assert.equal(await ev("window.__doc.review.notes[0].line"), 18)
+  const fresh = calls.find(({ name }) => name === 'gh.fresh')
+  assert.equal(typeof fresh.input.key, checkout ? 'string' : 'undefined')
+  assert.equal(Boolean(fresh.input.checkout), checkout)
+  assert.equal(Boolean(fresh.value.parts), large)
+  assert.equal(calls.some(({ name }) => name === 'answer.part'), large)
+  assert.ok(calls.some(({ name, value }) => name === 'gh.lines' && Object.keys(value.maps).length), 'The worker mapped a place outside the old hunks')
+
+  const count = calls.filter(({ name }) => name === 'gh.fresh').length
+  const loads = await ev('window.__refreshLoads')
+  await ev(`${button}.click()`)
+  await wait(`window.__refreshLoads > ${loads} && ${button}?.textContent === '↻' && !document.querySelector('.gh-banner.err')`, 'The second refresh finished successfully')
+  assert.equal(calls.filter(({ name }) => name === 'gh.fresh').length, count, 'An unchanged refresh needs no new diff')
+  assert.equal(await ev(draft), true)
+  console.log(`PASS refresh-pinned ${checkout ? 'checkout' : 'URL'} ${large ? 'parts' : 'inline'} with lines, decision, draft and unchanged refresh`)
   process.exit(0)
 }
 if (process.argv[5] === 'tabswitch-cache') {
