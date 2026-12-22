@@ -638,7 +638,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   const logOrder = (reason: string, ms: number, files: number) => orca.log(`review order: ${reason} ${ms} ms ${files} files`)
   orca.panels.handle('review.orderStatus', async (input) => {
     const { reason, ms, files } = input
-    if (['cursor_off', 'workspace_pending', 'diff_pending', 'empty_diff', 'restored', 'bridge_error'].includes(reason) &&
+    if (['cursor_off', 'workspace_pending', 'diff_pending', 'empty_diff', 'restored'].includes(reason) &&
         Number.isSafeInteger(ms) && ms >= 0 && Number.isSafeInteger(files) && files >= 0) logOrder(reason, ms, files)
     return { ok: true as const }
   })

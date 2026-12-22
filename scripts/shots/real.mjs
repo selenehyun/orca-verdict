@@ -483,17 +483,19 @@ if (process.argv[5] === 'order') {
   if (orderModel && level === 'off') {
     assert.equal(await ev('typeof window.__releaseOrder'), 'undefined')
     assert.equal(orderCalls, 0)
+    if (mode === 'model-pr') assert.equal(await ev('window.__orderStatus'), 'cursor_off')
     console.log('PASS Cursor Off does not request automatic refinement')
     process.exit(0)
   }
   if (mode === 'model-pr') {
-    assert.equal(await ev('typeof window.__releaseOrder'), 'function', 'Automatic refinement reached the bridge')
+    assert.equal(await ev('typeof window.__releaseOrder'), 'function', logs.join('\n') || 'Automatic refinement reached the bridge')
     for (let i = 0; i < 60 && !(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent.includes('Quote retry')")); i++) {
       await ev('window.__releaseOrder()')
       await sleep(100)
     }
     assert.match(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent"), /Quote retry/, logs.join('\n'))
     assert.equal(orderCalls, 1)
+    assert.ok(logs.some((line) => /^review order: review\.order unavailable \d+ ms 28 files \(plugin worker is not running\)$/.test(line)), logs.join('\n'))
     console.log(`PASS stub CLI for a ${process.env.GH} PR with Cursor ${level}`)
     process.exit(0)
   }
