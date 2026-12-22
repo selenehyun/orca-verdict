@@ -386,6 +386,10 @@ if (process.argv[5] === 'changed-behavior') {
   const tag = [input, process.env.THEME ?? 'dark', process.env.LOC ?? 'ko', process.env.W ?? '1400'].join('-')
   const shot = async (name) => writeFileSync(join(OUT, `behavior-${tag}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const scenario = process.argv[6] ?? 'on'
+  const finish = () => {
+    assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+    process.exit(0)
+  }
   const present = "!!document.querySelector('.changed-behavior-row')"
   const shown = "!!document.querySelector('.ac-start.in:not([hidden])')"
   const shape = () => ev(`JSON.stringify({
@@ -395,11 +399,6 @@ if (process.argv[5] === 'changed-behavior') {
   })`)
   await wait("!!document.querySelector('.file-head')")
   const before = await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent")
-  if (level === 'off') {
-    await sleep(1800)
-    assert.equal(await ev('!!window.__behavior'), false)
-    process.exit(0)
-  }
   if (scenario === 'settings') {
     const manifest = JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8'))
     const setting = manifest.contributes.settings.find((s) => s.key === 'changedBehavior')
@@ -420,7 +419,7 @@ if (process.argv[5] === 'changed-behavior') {
       document.body.append(title, label, desc)
     })()`)
     await shot('settings')
-    process.exit(0)
+    finish()
   }
   if (scenario === 'default' || scenario === 'toggle') {
     await wait(shown)
@@ -431,12 +430,22 @@ if (process.argv[5] === 'changed-behavior') {
     if (scenario === 'default') {
       await shot('off')
       if (process.env.VERDICT_BEHAVIOR_SNAPSHOT) writeFileSync(process.env.VERDICT_BEHAVIOR_SNAPSHOT, await shape())
-      process.exit(0)
+      finish()
     }
     await ev('window.__behaviorSetting(true)')
   }
+  if (scenario === 'retry-off') {
+    await wait('window.__behavior?.count === 1')
+    await ev('window.__behaviorSetting(false)')
+    await sleep(800)
+    assert.equal(await ev('window.__behavior.count'), 1, 'no retry after turning off')
+    finish()
+  }
   await wait('!!window.__finishBehavior')
-  assert.deepEqual(await ev('window.__behavior'), { count: 1, card: true })
+  assert.equal(await ev('window.__behavior.count'), 1)
+  if (level === 'off' || scenario === 'decided') assert.equal(await ev('window.__behavior.card'), false)
+  await wait("!!document.querySelector('.editor.modified .view-line')")
+  await sleep(300)
   const beforeAnswer = await shape()
   await sleep(300)
   assert.equal(await shape(), beforeAnswer)
@@ -451,19 +460,20 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev(present), false)
     assert.equal(await shape(), beforeAnswer)
     assert.equal(await position(), scroll)
-    process.exit(0)
+    finish()
   }
   if (['stale', 'stale-review'].includes(scenario)) {
+    await ev('window.__finishOldBehavior = window.__finishBehavior')
     await ev(`(() => { const doc = JSON.parse(window.__text);
       if (${process.argv[6] === 'stale'}) doc.github.headSha = 'f'.repeat(40);
       else { doc.github.url = doc.github.url.replace(/\\d+$/, '9'); doc.github.number = 9 }
       window.__replace(JSON.stringify(doc))
     })()`)
     await sleep(200)
-    await ev('window.__finishBehavior()')
+    await ev('window.__finishOldBehavior()')
     await sleep(300)
     assert.equal(await ev("!!document.querySelector('.changed-behavior-row')"), false)
-    process.exit(0)
+    finish()
   }
   await ev('window.__finishBehavior()')
   if (scenario === 'failed' || scenario === 'malformed') {
@@ -471,7 +481,7 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev(present), false)
     assert.equal(await shape(), beforeAnswer)
     assert.equal(await position(), scroll)
-    process.exit(0)
+    finish()
   }
   await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
   assert.equal(await position(), scroll)
@@ -485,6 +495,20 @@ if (process.argv[5] === 'changed-behavior') {
     overflowX: getComputedStyle(document.querySelector('.plist')).overflowX,
     expandedInline: document.querySelector('.changed-behavior-inline[aria-expanded=true]').textContent
   })`), { overflowX: 'hidden', expandedInline: '…' })
+  if (scenario === 'delete') {
+    assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
+    assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
+  }
+  if (scenario === 'escape') {
+    const fits = await ev(`(() => {
+      const box = document.querySelector('.changed-behavior-box')
+      return box.getBoundingClientRect().right <= box.closest('.track').getBoundingClientRect().right + 1
+    })()`)
+    await key('Escape', 'Escape')
+    await sleep(170)
+    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')") }, { fits: true, closed: true })
+    finish()
+  }
   await shot('open')
   if (scenario === 'toggle') {
     await ev(`[...document.querySelectorAll('.file-head button')].find(b => ['Comment on file', '파일 댓글'].includes(b.textContent.trim()))?.click()`)
@@ -507,12 +531,20 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await draft(), 'Unsent text survives switching')
     assert.equal(await ev('window.__behavior.count'), 1)
   }
+  if (level === 'off') {
+    await ev("window.__behaviorCursor('normal')")
+    await sleep(200)
+    await ev("window.__behaviorCursor('off')")
+    await sleep(200)
+    assert.equal(await ev('window.__behavior.count'), 1)
+    assert.equal(await ev(present), true)
+  }
   if (scenario === 'reopen') {
     await cdp('Page.reload')
     await wait("!!document.querySelector('.changed-behavior-row')")
     assert.equal(await ev('!!window.__behavior'), false)
   }
-  process.exit(0)
+  finish()
 }
 if (process.argv[5] === 'agent-picker-pr') {
   const assert = (await import('node:assert/strict')).default

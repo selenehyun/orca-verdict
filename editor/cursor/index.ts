@@ -1431,44 +1431,49 @@ export function mountCursor(host: CursorHost): CursorApi {
     void openDirector()
   }
   let behaviorAttempt = ''
-  let behaviorCard = ''
   let behaviorEnabled = false
   let behaviorVersion = 0
+  let behaviorSending = new AbortController()
+  function stopBehavior() {
+    behaviorSending.abort()
+    behaviorSending = new AbortController()
+    behaviorAttempt = ''
+  }
   async function updateBehaviorSetting() {
     const version = ++behaviorVersion
+    // Stop queued retries before the settings read can finish.
+    behaviorEnabled = false
+    stopBehavior()
     const enabled = await orca.settings.get(BEHAVIOR_SETTING).catch(() => false) === true
     if (version !== behaviorVersion) return
     behaviorEnabled = enabled
-    if (enabled) void changedBehavior()
+    if (enabled) changedBehavior()
     else host.hideChangedBehavior()
   }
-  async function changedBehavior(cardShown = false) {
+  function changedBehavior() {
     const r = host.review()
-    if (!r?.github?.url || !r.github.headSha || atOff()) return
+    if (!opened || !behaviorEnabled || !r?.github?.headSha || !r.files.some((file) => file.hunks?.length)) return
     const { url, headSha: head } = r.github
     const key = behaviorCacheKey(url, head)
-    if (cardShown) behaviorCard = key
-    if (!behaviorEnabled) return
-    const code = codeOfReview(r)
-    const gen = opening
-    const version = behaviorVersion
-    const current = () => behaviorEnabled && version === behaviorVersion && gen === opening && !atOff() && code === codeNow() && host.review()?.github?.url === url
-    const cached = await orca.storage.get(key).catch(() => null)
-    if (!current()) return
-    if (Array.isArray(cached)) return host.changedBehavior(r, cached as PrCheck[])
-    if (behaviorCard !== key || behaviorAttempt === key) return
-    const { hunks, omitted } = prChecksOf(r.files)
-    if (!hunks.length) return
-    behaviorAttempt = key
-    const { signal } = sending
-    const answer = await sent('explain.changedBehavior', { url, head, title: r.title, locale: locale(), hunks, omitted, cost: host.cost() }, { timeoutMs: 75_000, signal }).catch(() => null)
-    if (answer?.checks && current()) host.changedBehavior(r, answer.checks)
-    else if (answer?.checks && behaviorEnabled && version !== behaviorVersion) void changedBehavior()
+    const attempt = JSON.stringify([key, codeOfReview(r)])
+    if (behaviorAttempt === attempt) return
+    stopBehavior()
+    behaviorAttempt = attempt
+    const { signal } = behaviorSending
+    requestAnimationFrame(() => requestAnimationFrame(async () => {
+      if (signal.aborted) return
+      const cached = await orca.storage.get(key).catch(() => null)
+      if (signal.aborted) return
+      const { hunks, omitted } = prChecksOf(r.files)
+      if (!hunks.length) return
+      const answer = Array.isArray(cached) ? { checks: cached } :
+        await sent('explain.changedBehavior', { url, head, title: r.title, locale: locale(), hunks, omitted, cost: host.cost() }, { timeoutMs: 75_000, signal }).catch(() => null)
+      if (!signal.aborted && Array.isArray(answer?.checks)) host.changedBehavior(r, validateChecks(answer, hunks))
+    }))
   }
 
   function setDirector(next: DirectorStatus, r: Review) {
     director = next
-    void changedBehavior()
     start?.ready(level)
     summaries = new Map(
       r.files.flatMap((f) => (f.hunks ?? []).flatMap((h, i) => ((text) => (text ? [[hunkKey(headOf(r), f.path, h), text] as const] : []))(next.prWarm?.summaries[`${f.path}#${i}`])))
@@ -1794,7 +1799,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     start = mountStartCard({
       review: () => host.review(),
       order: () => director?.prWarm?.start,
-      shown: () => void changedBehavior(true),
       reveal: (ref) => host.reveal(ref),
       point: (ref) => {
         if (!anchors.rect(ref) || anchors.offscreen(ref)) return debug('start-card-finding-offscreen')
@@ -1817,6 +1821,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         if (opened) return
         opened = true
         enterReview()
+        changedBehavior()
         told = codeNow()
         void openDirector()
         // First open: the tutorial, once the page has settled. Skipped before: one pointer to the level control.
@@ -1881,6 +1886,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     viewed: () => start?.viewed(),
     bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
     left: () => {
+      stopBehavior()
       questionFlight?.cancel()
       questionFlight = undefined
       if (questions.length) resetQuestion()
@@ -1900,6 +1906,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (level !== savedLevel) setLevel(savedLevel, false)
     },
     refresh() {
+      changedBehavior()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
       if (answer && (answer.head !== (source ? headOf(source) : '') || holdBack())) closeSelectionAnswer()

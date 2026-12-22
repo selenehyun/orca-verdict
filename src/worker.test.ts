@@ -179,16 +179,16 @@ async function fakeCli(mode: string) {
   cleanup = dir
   const bin = join(dir, 'claude')
   const stub = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
-  await writeFile(bin, `#!/bin/sh\nexec "${process.execPath}" "${stub}" ${mode} 20 "${join(dir, 'log.jsonl')}" "$@"\n`)
+  await writeFile(bin, `#!/bin/sh\nif [ "$1" = auth ]; then printf '%s\\n' '{"loggedIn":true}'; exit; fi\nexec "${process.execPath}" "${stub}" ${mode} 20 "${join(dir, 'log.jsonl')}" "$@"\n`)
   await chmod(bin, 0o755)
   return bin
 }
 /** One local workspace (a throwaway repo) and the test's tab bound to a review there: the director runs in its checkout. */
-async function withTab(settings: Record<string, string>) {
+async function withTab(settings: Record<string, string | boolean>, observe?: (orca: Parameters<typeof main.default>[0]) => void) {
   const { root } = await makeRepo()
   roots.push(root)
   const host = mockHost({ settings, results: { 'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false } } })
-  const w = await mountWorker(main, { host })
+  const w = await mountWorker({ ...main, default: (orca) => { observe?.(orca); return main.default(orca) } }, { host })
   await bindIn(w, root)
   return { host, w }
 }
@@ -202,6 +202,40 @@ const screen = {
   progress: { decided: 0, total: 1, blockingLeft: 0 },
   anchors: ['card']
 }
+
+test('changed behavior retries a failed head on demand and caches a successful empty result', async () => {
+  const bin = await fakeCli('behavior')
+  const { host, w } = await withTab({ directorCliPath: bin, changedBehavior: true })
+  worker = w
+  const input = { url: 'https://github.com/o/r/pull/1', head: 'a'.repeat(40), title: 'Change', hunks: [
+    { hunk: 'a.ts#0', header: '@@ -1 +1 @@', lines: [['+', 'return null'] as [string, string]] }
+  ], omitted: 0 }
+  const key = `changed-behavior:${input.url}@${input.head}`
+  assert.deepEqual(await w.request('explain.changedBehavior', input), {})
+  assert.equal(host.data().storage[key], undefined)
+  assert.deepEqual(await w.request('explain.changedBehavior', input), { checks: [] })
+  assert.deepEqual(host.data().storage[key], [])
+  assert.deepEqual(await w.request('explain.changedBehavior', input), { checks: [] })
+  const turns = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').filter((row) => JSON.parse(row).user)
+  assert.equal(turns.length, 2)
+})
+
+test('switching changed behavior off stops its running CLI and stores nothing', async () => {
+  const bin = await fakeCli('behavior-slow')
+  let set!: Parameters<typeof main.default>[0]['settings']['set']
+  const { w, host } = await withTab({ directorCliPath: bin, changedBehavior: true }, (api) => { set = (...args) => api.settings.set(...args) })
+  worker = w
+  const input = { url: 'https://github.com/o/r/pull/1', head: 'a'.repeat(40), title: 'Change', hunks: [
+    { hunk: 'a.ts#0', header: '@@ -1 +1 @@', lines: [['+', 'return null'] as [string, string]] }
+  ], omitted: 0 }
+  const request = w.request('explain.changedBehavior', input)
+  const saw = async (marker: string) => (await readFile(join(cleanup!, 'log.jsonl'), 'utf8').catch(() => '')).includes(marker)
+  await until(() => saw('behaviorRunning'), 'the fake CLI is running', 5000)
+  await set('changedBehavior', false)
+  assert.deepEqual(await request, {})
+  await until(() => saw('behaviorStopped'), 'the fake CLI received SIGTERM', 5000)
+  assert.equal(host.data().storage[`changed-behavior:${input.url}@${input.head}`], undefined)
+})
 
 test('director: open warms one CLI process per editor, plans come back validated', async () => {
   const bin = await fakeCli('ok')

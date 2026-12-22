@@ -200,3 +200,18 @@ test('a bind that gave up sends nothing more: not its other pieces, nor what wai
   await assert.rejects(sent('review.bind', { title: 'x'.repeat(200_000), findingIds: [] }, { signal: over.signal }), /aborted/)
   assert.deepEqual(asked, ['upload.part', 'upload.part'])
 })
+
+test('cancelling a chunked request also cancels the upload that is already waiting', async () => {
+  const { sent } = await import('./pending')
+  const cancel = new AbortController()
+  ;(globalThis as { orca?: unknown }).orca = { plugin: { request: async (name: string, _input: unknown, options?: { signal?: AbortSignal }) => {
+    assert.equal(name, 'upload.part')
+    assert.equal(options?.signal, cancel.signal)
+    return new Promise((_, reject) => options?.signal?.addEventListener('abort', () => reject(cancel.signal.reason), { once: true }))
+  } } }
+  const request = sent('review.bind', { title: 'x'.repeat(80_000), findingIds: [] }, { signal: cancel.signal })
+  const rejected = assert.rejects(request, /aborted/)
+  await new Promise((resolve) => setImmediate(resolve))
+  cancel.abort()
+  await rejected
+})

@@ -100,7 +100,7 @@ The review-order bar shows where to start and what you’ve seen. Open the chang
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
 </picture>
 
-The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). Turn on **Changed behavior** in Verdict settings to see up to three AI-suggested changes in behavior in a GitHub PR’s Findings tab after the start card appears. Open one to read it beside the code, or move through the entries with J/K.
+The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). Turn on **Changed behavior** in Verdict settings to see up to three AI-suggested changes in behavior in a GitHub PR’s Findings tab after the review opens. Open one to read it beside the code, or move through the entries with J/K.
 
 ## Commands
 

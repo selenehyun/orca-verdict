@@ -10,7 +10,7 @@ export const css = String.raw`
 .changed-behavior-row small { max-width: 42%; min-width: 0; margin-left: auto; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changed-behavior-inline { margin-left: 8px; border: 0; background: var(--orca-card); color: var(--orca-muted-foreground); padding: 0 4px; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .changed-behavior-inline:hover, .changed-behavior-inline[aria-expanded="true"] { color: var(--orca-foreground); }
-.changed-behavior-box { width: min(380px, 55vw); box-sizing: border-box; padding: 8px 12px; background: var(--orca-card); color: var(--orca-foreground); border: 1px solid var(--orca-border); border-radius: 6px; white-space: normal; overflow-wrap: anywhere; }
+.changed-behavior-box { width: 380px; box-sizing: border-box; padding: 8px 12px; background: var(--orca-card); color: var(--orca-foreground); border: 1px solid var(--orca-border); border-radius: 6px; white-space: normal; overflow-wrap: anywhere; }
 .changed-behavior-box strong { display: block; color: var(--orca-muted-foreground); margin-bottom: 4px; font-size: 11px; }
 
 .selection-mark-gutter { display: flex; align-items: center; justify-content: center; }

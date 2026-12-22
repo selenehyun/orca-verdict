@@ -4,7 +4,7 @@ import { assert, test } from 'orca/testing'
 import { PLAN_SCHEMA } from './cursor/cue'
 import { startKey } from './cursor/pr-signals'
 import { cliArgs, systemPrompt, type ReviewBrief } from './director'
-import { prDigest, fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, prBriefOf, prChecksOf, systemPromptPr, validateChecks, validateWarm, type PrBrief } from './pr-digest'
+import { prDigest, fenceUntrusted, PR_BODY_MAX, PR_SCHEMA, behaviorAnchor, prBriefOf, prChecksOf, systemPromptPr, validateChecks, validateWarm, type PrBrief } from './pr-digest'
 
 const pr = {
   url: 'https://github.com/o/r/pull/7',
@@ -153,4 +153,11 @@ test('semantic checks keep three exact changed quotes and may stay empty', () =>
   ] }
   assert.deepEqual(validateChecks(raw, hunks), [check('a.ts#0'), check('b.ts#0'), check('c.ts#0')])
   assert.deepEqual(validateChecks({ checks: [] }, hunks), [])
+})
+
+test('a pure deletion keeps its exact old-side anchor', () => {
+  const files = [{ path: 'a.ts', hunks: [{ header: '@@ -4 +3,0 @@', lines: [{ type: 'del' as const, oldNo: 4, text: '  audit()' }] }] }]
+  const check = { hunk: 'a.ts#0', basis: '  audit()', text: 'Previously audited every call; now skips that step.' }
+  assert.deepEqual(validateChecks({ checks: [check] }, prChecksOf(files).hunks), [check])
+  assert.deepEqual(behaviorAnchor(files, check), { path: 'a.ts', line: 4, side: 'old' })
 })

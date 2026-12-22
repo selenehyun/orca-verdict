@@ -360,28 +360,32 @@ export function focusFinding(id: string | undefined, scroll = true) {
 let onFile = false
 /** Where J, K and the next one go on from: on such a file, the finding shown before it. */
 const lastId = () => currentId ?? prefs.lastFocused
-type Behavior = { path: string; line: number; text: string }
+type Behavior = { path: string; line: number; side: 'old' | 'new'; text: string }
 let behavior: { url: string; head: string; checks: PrCheck[] } | undefined
 export let pickedBehavior: Behavior | undefined
 export function changedPlaces(): Behavior[] {
   if (!review || !behavior || review.github?.url !== behavior.url || review.github?.headSha !== behavior.head) return []
   return behavior.checks.flatMap((check) => {
     const at = behaviorAnchor(review!.files, check)
-    if (!at || review!.findings.some((x) => x.file === at.path && at.line >= x.line && at.line <= (x.endLine ?? x.line))) return []
+    if (!at || (at.side === 'new' && review!.findings.some((x) => x.file === at.path && at.line >= x.line && at.line <= (x.endLine ?? x.line)))) return []
     return [{ ...at, text: check.text }]
   })
 }
-const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line
+const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line && a.side === b.side
+export function closeBehavior() {
+  if (!pickedBehavior) return false
+  pickedBehavior = undefined
+  render()
+  return true
+}
 export function focusBehavior(place: Behavior, toggle = true) {
   if (!review) return
   if (sameBehavior(pickedBehavior, place)) {
-    if (!toggle) return
-    pickedBehavior = undefined
-    render()
+    if (toggle) closeBehavior()
     return
   }
   showFile(place.path, true, place)
-  revealTarget({ kind: 'lines', path: place.path, side: 'new', line: place.line, endLine: place.line })
+  revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line })
 }
 export function stepFinding(by: 1 | -1) {
   const places = changedPlaces()
@@ -1981,7 +1985,7 @@ function codeViews(): CodeView[] {
 }
 function diffModelLine(section: Section, ref: Extract<AnchorRef, { kind: 'lines' }>) {
   if (ref.side === 'new') return modelLine(section.sides, ref.line)
-  if (section.split) return section.sides.oldNos.indexOf(ref.line) + 1 || undefined
+  if (section.split && !section.section.classList.contains('deleted')) return section.sides.oldNos.indexOf(ref.line) + 1 || undefined
   const file = review?.files.find((f) => f.path === ref.path)
   return file && anchorLine(file, 'LEFT', ref.line)
 }
@@ -2000,7 +2004,7 @@ function ensureTarget(ref: AnchorRef): HTMLElement | null {
     }
   } else if (focusMode) {
     // Moving Monaco's caret onto a folded line makes the diff editor unfold it.
-    const old = ref.side === 'old' && s.split
+    const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')
     const m = diffModelLine(s, ref)
     if (m) (old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()).setPosition({ lineNumber: m, column: 1 })
   }
@@ -2083,7 +2087,7 @@ function revealTarget(ref: AnchorRef) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
     if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior })
-    const old = ref.side === 'old' && s.split
+    const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')
     const m = diffModelLine(s, ref)
     if (!m) return
     const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()

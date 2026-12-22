@@ -615,6 +615,7 @@ const sessions = new Map<string, Session>()
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
 /** Investigations in flight, by request id. */
 const checks = new Map<string, Investigator>()
+const behaviorRuns = new Set<CliProcess>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
@@ -948,11 +949,19 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     return explainer
   }
 
-  const behaviorEnabled = async () => await orca.settings.get(BEHAVIOR_SETTING).catch(() => undefined) === true &&
-    await orca.settings.get('cursorLevel').catch(() => undefined) !== 'off'
+  const behaviorEnabled = async () => await orca.settings.get(BEHAVIOR_SETTING).catch(() => undefined) === true
+  let behaviorGeneration = 0
+  orca.settings.onDidChange(({ key }) => {
+    if (key !== BEHAVIOR_SETTING) return
+    behaviorGeneration++
+    // A setting change retires runs from the previous setting, even if it is switched back quickly.
+    for (const run of behaviorRuns) run.kill()
+  })
   const behaviorCalls = new Map<string, Promise<{ checks?: PrCheck[] }>>()
   orca.panels.handle('explain.changedBehavior', async (input, { panel }) => {
-    if (!await behaviorEnabled()) return {}
+    const version = behaviorGeneration
+    const workerGeneration = generation
+    if (!await behaviorEnabled() || version !== behaviorGeneration) return {}
     const { url, head, title, locale, hunks, omitted, cost } = unpack(input, panel.id, 'explain.changedBehavior')
     if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(url) || !/^[0-9a-f]{40}$/i.test(head) ||
         typeof title !== 'string' || !Array.isArray(hunks) || !hunks.length ||
@@ -973,15 +982,20 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
           try { done(!err && JSON.parse(String(out)).loggedIn === true) } catch { done(false) }
         })
       })
-      if (!login || !await behaviorEnabled()) return {}
+      if (!login || !await behaviorEnabled() || version !== behaviorGeneration || workerGeneration !== generation) return {}
       const prompt = prChecksPrompt(locale, title, hunks, omitted)
       return new Promise((done) => {
         const process = new CliProcess([cli], cliArgs('claude-sonnet-5-5', 'low', { title, findings: [] }, prompt), () => {}, { checkout })
+        behaviorRuns.add(process)
         const timer = setTimeout(() => process.kill(), 60_000)
         process.send(prompt.turn, (r) => {
           clearTimeout(timer)
           process.close()
-          const checks = r.error ? [] : validateChecks(r.raw, hunks)
+          behaviorRuns.delete(process)
+          const items = (r.raw as { checks?: unknown } | null)?.checks
+          if (version !== behaviorGeneration || r.error || !Array.isArray(items)) return done({})
+          const checks = validateChecks(r.raw, hunks)
+          if (items.length && !checks.length) return done({})
           void orca.storage.set(key, checks).catch(() => {}).then(() => done({ checks }))
         }, undefined, undefined, false, costTo(orca, cost, 'explain'))
       })
@@ -1136,6 +1150,7 @@ function startReaper() {
 /** Closes every director, explainer and investigation (the worker deactivates). */
 export function closeRequests(): void {
   generation++
+  for (const run of behaviorRuns) run.kill()
   for (const s of sessions.values()) s.director.close()
   sessions.clear()
   for (const x of explainers.values()) x.explainer.close()

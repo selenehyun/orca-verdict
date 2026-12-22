@@ -84,13 +84,21 @@ if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17
 if (!q.has('order')) mem['verdict.reviewOrder.guide'] = true
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
 const behaviorScenario = q.get('behavior')
+if (behaviorScenario === 'decided') {
+  const doc = JSON.parse(text)
+  for (const finding of doc.findings) finding.decision = { state: 'accepted', at: '2026-12-18T09:00:00Z' }
+  text = JSON.stringify(doc)
+}
 if (behaviorScenario && !['default', 'toggle'].includes(behaviorScenario)) settings.changedBehavior = true
 const settingEvents = new Set()
 const setSetting = (key, value) => {
   settings[key] = value
   for (const listener of settingEvents) listener({ key })
 }
-if (behaviorScenario) window.__behaviorSetting = (value) => setSetting('changedBehavior', value)
+if (behaviorScenario) {
+  window.__behaviorSetting = (value) => setSetting('changedBehavior', value)
+  window.__behaviorCursor = (value) => setSetting('cursorLevel', value)
+}
 const disposable = { dispose() {} }
 const stored = []
 const SKILLS = [
@@ -157,13 +165,17 @@ const handlers = {
   'explain.changedBehavior': async ({ url, head }) => {
     if (!q.has('behavior')) return {}
     window.__behavior = { count: (window.__behavior?.count ?? 0) + 1, card: !!document.querySelector('.ac-start.in:not([hidden])') }
+    if (behaviorScenario === 'retry-off' && window.__behavior.count === 1) {
+      throw Object.assign(new Error('retry later'), { code: 'rate_limited', retryAfterMs: 650 })
+    }
     await new Promise((done) => { window.__finishBehavior = done })
     if (behaviorScenario === 'failed') throw Error('stub request failed')
     if (behaviorScenario === 'malformed') return { checks: { notAnArray: true } }
     const eng = q.get('locale') === 'en'
     const hasFinding = file.includes('-finding')
     const checks = [
-      hasFinding ? { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities used to lower the subtotal, but now count as zero.' : '전에는 음수 수량이 소계를 낮췄지만 이제 0으로 계산돼요.' }
+      behaviorScenario === 'delete' ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return total - 10", text: 'The old TEN path subtracted ten without a floor.' }
+      : hasFinding ? { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities used to lower the subtotal, but now count as zero.' : '전에는 음수 수량이 소계를 낮췄지만 이제 0으로 계산돼요.' }
       : innerWidth < 900 ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'VIP') return total * 0.8", text: '전에는 VIP 코드에 할인이 없었지만 이제 20% 할인해요.' }
       : { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return Math.max(0, total - 10)", text: eng ? 'The TEN discount could go negative before, but now stops at zero.' : '전에는 TEN 할인 후 음수가 됐지만 이제 0에서 멈춰요.' },
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }

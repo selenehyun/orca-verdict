@@ -68,7 +68,18 @@ export async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Pr
     } catch (e) {
       const wait = (e as { code?: unknown; retryAfterMs?: number }).code === 'rate_limited' ? ((e as { retryAfterMs?: number }).retryAfterMs ?? 1000) : -1
       if (wait < 0) throw e
-      await new Promise((ok) => setTimeout(ok, wait))
+      await new Promise<void>((resolve, reject) => {
+        signal?.throwIfAborted()
+        const abort = () => {
+          clearTimeout(timer)
+          reject(signal?.reason)
+        }
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', abort)
+          resolve()
+        }, wait)
+        signal?.addEventListener('abort', abort, { once: true })
+      })
     }
   }
 }
@@ -88,7 +99,7 @@ export async function sent<K extends Grows>(name: K, input: Exclude<PluginReques
       while (jsonSize(text.slice(i, i + n)).bytes > PIECE) n = Math.floor(n / 2)
       if (/[\uD800-\uDBFF]/.test(text[i + n - 1] ?? '')) n-- // a surrogate pair stays whole
       const piece = text.slice(i, i + n)
-      token = (await paced(() => frameRequest('upload.part', { ...(token ? { token } : {}), name, text: piece }), options?.signal)).token
+      token = (await paced(() => frameRequest('upload.part', { ...(token ? { token } : {}), name, text: piece }, options?.signal ? { signal: options.signal } : undefined), options?.signal)).token
       i += n
     }
   let first = true
