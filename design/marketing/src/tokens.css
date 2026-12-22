@@ -1,0 +1,60 @@
+/* 조정은 여기서만: 색, 글꼴, 여백, 모서리, 강조색. 모든 시안과 제품 화면 조각이 이 파일을 함께 씁니다.
+   html.dark가 어두운 테마, 그 밖이 밝은 테마입니다. */
+@font-face { font-family: 'Verdict Sans'; font-weight: 400; src: url(/design/marketing/fonts/VerdictSans-Regular.woff2); }
+@font-face { font-family: 'Verdict Sans'; font-weight: 500; src: url(/design/marketing/fonts/VerdictSans-Medium.woff2); }
+@font-face { font-family: 'Verdict Sans'; font-weight: 600 700; src: url(/design/marketing/fonts/VerdictSans-SemiBold.woff2); }
+@font-face { font-family: 'Verdict Mono'; font-weight: 400; src: url(/design/marketing/fonts/VerdictMono-Regular.woff2); }
+@font-face { font-family: 'Verdict Mono'; font-weight: 500 700; src: url(/design/marketing/fonts/VerdictMono-Medium.woff2); }
+
+:root {
+  /* 글꼴 */
+  --sans: 'Verdict Sans';
+  --mono: 'Verdict Mono';
+  --head-weight: 600;
+  --head-track: -0.032em;
+
+  /* 바탕과 글자 (밝은 테마) */
+  --canvas: #f5f5f4;
+  --panel: #ffffff;
+  --ink: #17171a;
+  --ink-2: #6d6d74;
+  --hair: #dcdcdb;
+  --shade: 0 1px 0 #ffffff inset, 0 24px 60px -24px rgb(20 20 28 / 22%);
+
+  /* 강조색: 상태를 뜻할 때만 씁니다 */
+  --found: #cf2f3c;    /* 지적: 막아야 하는 문제 */
+  --warn: #b45309;     /* 지적: 주의 (제품의 warning과 같은 값) */
+  --fixed: #1a7f37;    /* 고쳐짐 */
+
+  /* 여백과 모양 */
+  --edge: 72px;        /* 그림 바깥 여백 */
+  --radius: 14px;      /* 화면 조각 모서리 */
+  --rail: 5px;         /* 근거에서 판단으로 이어지는 선 */
+}
+html.dark {
+  --canvas: #0b0b0d;
+  --panel: #131316;
+  --ink: #f4f4f5;
+  --ink-2: #8d8d96;
+  --hair: #26262b;
+  --shade: 0 1px 0 rgb(255 255 255 / 5%) inset, 0 30px 80px -20px rgb(0 0 0 / 80%);
+  --found: #f0525c;
+  --warn: #e3b341;
+  --fixed: #3fb950;
+}
+
+/* 제품 화면에 넘기는 값. Orca가 플러그인에 주는 테마 변수(--orca-*)만 바꾸고 제품 CSS는 건드리지 않습니다. */
+:root {
+  --orca-font-sans: var(--sans) !important;
+  --orca-font-mono: var(--mono) !important;
+  --orca-background: var(--panel) !important;
+  --orca-foreground: var(--ink) !important;
+  --orca-muted-foreground: var(--ink-2) !important;
+  --orca-border: var(--hair) !important;
+  --orca-card: var(--panel) !important;
+  --orca-card-foreground: var(--ink) !important;
+  --orca-popover: var(--panel) !important;
+  --orca-popover-foreground: var(--ink) !important;
+  --orca-destructive: var(--found) !important;
+  --orca-radius: 7px !important;
+}
