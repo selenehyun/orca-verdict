@@ -1072,6 +1072,8 @@ addEventListener('focus', keepTyping)
 // Keep the DOM in place through composition and the click that can end it.
 let composing: HTMLElement | undefined
 let pressed = false
+let walkPress: { button: Element; review: typeof review; walk: typeof walk } | undefined
+let redrawWalkAfterPress = false
 let documentPending = false
 let shownReview: Review | undefined
 let shownPressContext = ''
@@ -1095,9 +1097,19 @@ function drawWaiting() {
 }
 function released() {
   pressed = false
-  setTimeout(drawWaiting)
+  setTimeout(() => {
+    if (pressed) return
+    walkPress = undefined
+    drawWaiting()
+    if (redrawWalkAfterPress) render()
+  })
 }
-addEventListener('pointerdown', () => void (pressed = true), true)
+addEventListener('pointerdown', (e) => {
+  pressed = true
+  const button = e.isPrimary && e.button === 0 && e.target instanceof Element
+    ? e.target.closest('.walk .narration button:not(:disabled)') : null
+  walkPress = button ? { button, review, walk } : undefined
+}, true)
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, released, true)
 addEventListener('pointermove', (e) => { if (pressed && !e.buttons) released() }, true)
 addEventListener('compositionstart', (e) => void (composing = e.target as HTMLElement), true)
@@ -1268,7 +1280,9 @@ export function render() {
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   const returningFromWalk = !!diffEl.hidden
-  renderWalk()
+  // Step checks may redraw between pointerdown and click. A changed review or step still draws at once.
+  redrawWalkAfterPress = !!walkPress && walkPress.review === r && walkPress.walk === walk && walkPress.button.isConnected
+  if (!redrawWalkAfterPress) renderWalk()
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) renderDiff(r, returningFromWalk)
   updateQuestionFeedback()
