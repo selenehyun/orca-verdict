@@ -1426,11 +1426,13 @@ setInterval(() => {
   if (review && document.visibilityState === 'visible' && innerWidth > 0) ((statusSent = ''), pushStatus(review))
 }, 30_000)
 
-function renderError(errors: string[]) {
+function renderError(errors: string[], retry?: () => void) {
   slots.top.replaceChildren()
   slots.bar.replaceChildren()
   slots.overlay.replaceChildren(
-    h('div', { class: 'error', role: 'alert' }, h('h1', {}, t('error.cantShow')), h('p', {}, t('error.fixInSource')), h('ul', {}, ...errors.map((e) => h('li', {}, e))))
+    h('div', { class: 'error', role: 'alert' }, h('h1', {}, t('error.cantShow')),
+      ...(retry ? [] : [h('p', {}, t('error.fixInSource'))]), h('ul', {}, ...errors.map((e) => h('li', {}, e))),
+      ...(retry ? [button(t('action.retry'), { class: 'btn' }, retry)] : []))
   )
 }
 
@@ -1707,8 +1709,20 @@ function show(result: ParseResult, same = false) {
     documentPending = true
     const { text, errors } = result
     const error = async () => {
-      // Orca gives the worker the editor contribution, even though the frame has no file path.
-      const emptyLauncher = text === '' && await (prLauncher ??= frameRequest('gh.isPrLauncher', {}).catch(() => false))
+      let emptyLauncher = false
+      if (text === '') {
+        try {
+          emptyLauncher = await (prLauncher ??= frameRequest('gh.isPrLauncher', {}).catch((e: unknown) => {
+            prLauncher = undefined
+            throw e
+          }))
+        } catch (e) {
+          if (no !== opens) return
+          documentPending = false
+          shownReview = undefined
+          return renderError([textOf(why(e))], () => show(docApi.value))
+        }
+      }
       if (no !== opens) return
       documentPending = false
       shownReview = undefined

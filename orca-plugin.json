@@ -51,7 +51,7 @@
       }
     ],
     "newFiles": [
-      { "id": "open-pr", "title": "Open GitHub pull request…", "extension": ".orcapr", "icon": "assets/icon.png" }
+      { "id": "open-pr", "title": "Open GitHub pull request…", "extension": ".orcapr" }
     ],
     "commands": [
       { "id": "review.getStarted", "title": "Verdict: get started", "when": "workspace" },

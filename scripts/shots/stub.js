@@ -284,6 +284,7 @@ globalThis.orca = {
   plugin: {
     request: async (name, input) => {
       if (input !== undefined) requestBody(input)
+      if (q.get('prLauncher') === 'launcher' && !window.__prWorkerReady) throw new Error('Worker unavailable')
       return hostAnswer(name, handlers[name] ? await handlers[name](input) : null)
     },
     on: (ev, fn) => (((window.__pon ??= {})[ev] ??= []).push(fn), disposable)

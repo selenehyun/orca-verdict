@@ -16,7 +16,6 @@ test('the installed and dev PR menus open empty files in their own custom editor
     const menu = newFiles?.find((entry) => entry.title === title)
     assert.equal(menu?.extension, extension)
     assert.equal(menu.template, undefined)
-    assert.equal(menu.icon, manifest.icon)
     const editor = customEditors.find((entry) => entry.extensions.includes(extension))
     assert.equal(editor?.id, 'pr-launcher')
     assert.equal(editor.title, customEditors[0].title)
