@@ -461,10 +461,10 @@ function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to
   const endLine = anchor.line
   const quote = quoteOf({ how: 'drag', where: 'code', text, path, line, endLine, side })
   const endCol = model.getLineMaxColumn(to)
-  const selection = action === 'ask' && review?.findings.length && (endCol > 1 || line !== endLine)
+  const selection = action === 'ask' && review && (endCol > 1 || line !== endLine)
     ? { path, side, line, endLine, col: 1, endCol, head: selectionHead(review), baseRevision: side === 'old' ? selectionBase(review) : undefined, code: text } as const
     : undefined
-  hub.compose(path, anchor, undefined, quote, action, extend, selection)
+  hub.compose(path, anchor, undefined, quote, action, extend, selection, review && !review.findings.length ? true : undefined)
 }
 
 /** GitHub's gutter "+": hover a line for the button, press and drag over lines of one side and one hunk,

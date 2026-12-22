@@ -238,8 +238,8 @@ export function setReview(next: Review) {
 
 export function openSelectionAnswer(entry: SelectionExplanation) {
   if (entry.question && walk) leaveWalk()
-  cursor?.reopenExplanation(entry)
-  if (entry.unread && review?.selectionExplanations && !docApi.readOnly) {
+  const opened = cursor?.reopenExplanation(entry)
+  if (opened && entry.unread && review?.selectionExplanations && !docApi.readOnly) {
     setReview({ ...review, selectionExplanations: review.selectionExplanations.map((item) => {
       if (item.id !== entry.id) return item
       const { unread: _, ...read } = item
@@ -1909,7 +1909,7 @@ cursor = mountCursor({
     const file = review?.files.find((item) => item.path === sel.path)
     const found = f?.file === sel.path && !f.unconfirmed && sel.line >= f.line && sel.endLine <= (f.endLine ?? f.line) &&
       sel.side === (file && fileStatus(file) === 'deleted' ? 'old' : 'new')
-    if (found) return requestMore(quote)
+    if (found || (f && !hub.sessionReady())) return requestMore(quote)
     const side = sel.side === 'old' ? 'LEFT' as const : 'RIGHT' as const
     const line = sel.endLine
     hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote, 'ask', false, sel)

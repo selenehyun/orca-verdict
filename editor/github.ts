@@ -18,7 +18,7 @@ import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from 
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modKey } from '../src/cursor/geometry'
-import { fileStatus, parseExplain, parseReview, readHead, serializeReview, type SelectionExplanation, type SelectionRange } from '../src/format'
+import { fileStatus, parseExplain, parseReview, readHead, serializeReview, textTag, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 export type HubHost = {
   review(): Review | undefined
@@ -236,7 +236,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>)
 // ---- state ----
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
-type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: Quote; selection?: SelectionRange }
+type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: Quote; selection?: SelectionRange; inlineSelection?: true }
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -266,7 +266,7 @@ type Turn = { id: string; q: string; since: number; sent?: boolean; answer?: str
 const turnSources = new WeakMap<Turn, { review: Review | null; origin?: CitationOrigin; context: string; selectionReview?: Review }>()
 /** Under its lines (`anchor`), or inside a GitHub thread's card (`thread`). `stale`: the session's Verdict
  *  tools predate review_reply, so its answers go to the terminal until it is restarted. */
-type Asked = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; context: string; turns: Turn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; fallback?: true }
+type Asked = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; context: string; turns: Turn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
 const REPLY_WAIT_MS = 60_000
 let apartOpen = false
 const openResolved = new Set<string>()
@@ -308,7 +308,7 @@ let deskNumber = 0
 const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const asksHere = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
-const cards = () => asksHere().filter((a) => !a.selection || a.fallback || a.turns.some((turn) => turn.late))
+const cards = () => asksHere().filter((a) => !a.selection || a.inlineSelection || a.fallback || a.turns.some((turn) => turn.late))
 /** The files the person's boxes and cards are on: their lines are the last to be left out of a review too big for its file. */
 const boxPaths = () => [
   ...(desk.composer ? [desk.composer.path] : []),
@@ -1379,7 +1379,7 @@ function composerEl(c: Composer): HTMLElement {
       return
     }
     // The card takes the box's place at once; a refused send puts the box and its text back.
-    const card: Asked = { review: nameOf(r()!), path: c.path, anchor: c.anchor, title: askTitle(c), code: c.quote.text, context: askContext(placeOf(c), c.quote.text), turns: [], ...(c.selection ? { selection: c.selection } : {}) }
+    const card: Asked = { review: nameOf(r()!), path: c.path, anchor: c.anchor, title: askTitle(c), code: c.quote.text, context: askContext(placeOf(c), c.quote.text), turns: [], selection: c.selection, inlineSelection: c.inlineSelection }
     on.asked.push(card)
     if (sameBox()) on.composer = undefined
     dropSent(key, on) // the card holds the question now
@@ -1434,7 +1434,7 @@ function commentRange(path: string, side: LineAnchor['side']) {
   return c?.gh && c.path === path && c.anchor?.side === side ? c.anchor : undefined
 }
 
-function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false, selection?: SelectionRange) {
+function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false, selection?: SelectionRange, inlineSelection?: true) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()
   if (why && !(action === 'ask' ? quote : r()?.github || loadHere())) return host.flash(why)
@@ -1460,7 +1460,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
   const before = was && open.path === path && open.action === action && !!open.gh === posts && (posts ? adjusted : open.finding === finding) && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
-  const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(!finding && found ? { suggestedFinding: found.id } : {}), ...(quote ? { quote } : {}), ...(selection && !finding ? { selection } : {}) }
+  const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(!finding && found ? { suggestedFinding: found.id } : {}), ...(quote ? { quote } : {}), ...(selection && !finding ? { selection, inlineSelection } : {}) }
   if (anchor && found) next.suggestionPlace = prior ? open?.suggestionPlace : suggestionPlace(found)
   const key = composerKey(next)
   if (adjusted && (was === key || desk.drafts.get(key))) return
@@ -1853,9 +1853,9 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   // The reply can quote a historical patch that has no verified position in the current review.
   const detached = live ? placementOf(live).kind === 'apart' : !anchor || desk.held.has(card.path)
   const pinned = first ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
-  turnSources.set(turn, card.selection ? { ...pinned, selectionReview: source } : pinned)
+  turnSources.set(turn, card.selection ? { ...pinned, selectionReview: pinned.review ?? source } : pinned)
   card.turns.push(turn)
-  if (card.selection) host.selectionWaiting(turn.id, card.selection)
+  if (card.selection && !card.inlineSelection) host.selectionWaiting(turn.id, card.selection)
   host.render()
   const before = card.turns.slice(0, -1).map((x) => `Q: ${x.q}\nA: ${x.answer ?? '(no answer yet)'}`).join('\n\n')
   const revision = pinned.review && citationRevision(pinned.review, pinned.origin?.ref ?? 'head')
@@ -1920,7 +1920,8 @@ function poll() {
           const selection = allAsked().find((a) => a.selection && a.turns.includes(x))
           const source = turnSources.get(x)?.selectionReview
           if (selection?.selection && source) {
-            host.selectionReplied({ ...selection.selection, id: x.id, summary: x.q, question: x.q, text: reply.text, unread: true, ...(x.steps?.length ? { steps: x.steps } : {}) }, source, (saved) => {
+            host.selectionReplied({ ...selection.selection, id: x.id, summary: x.q, question: x.q, text: reply.text, unread: true, steps: x.steps, diffTag: textTag(diffSource(source)) }, source, (saved) => {
+              if (selection.inlineSelection) return
               if (saved) drop(selection)
               else {
                 selection.fallback = true

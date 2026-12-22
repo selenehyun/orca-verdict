@@ -16,7 +16,8 @@ import { findingState, progress } from '../../src/decisions'
 import { answerPlaces, type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
 import { waitingForAgent } from '../../src/panel-model'
 import { looseHunks } from '../../src/decisions'
-import { isTreePath, levelOf, selectionMarkKey } from '../../src/format'
+import { isTreePath, levelOf, selectionMarkKey, textTag } from '../../src/format'
+import { diffSource } from '../../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, SelectionExplanation, SelectionRange, Step } from '../../src/format'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
@@ -64,7 +65,7 @@ export type CursorHost = AnchorHost & {
 export type CursorApi = {
   signal(e: CursorEvent): void
   /** The header's cursor controls (the same element each time, so an open menu survives renders). */
-  reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): void
+  reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): boolean | void
   controls(): HTMLElement
   /** After the page re-rendered: targets may have new elements or moved. */
   refresh(): void
@@ -342,7 +343,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       questions.push(question)
       return
     }
-    if (questionFlight) return
+    if (questionFlight) return false
     if (questions[0]?.id !== question.id) {
       const index = questions.findIndex((q) => q.id === question.id)
       if (index >= 0) questions.splice(index, 1)
@@ -353,6 +354,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const { target } = question
     if (!anchors.rect(target) || anchors.offscreen(target)) host.reveal(target)
     draw()
+    return true
   }
 
   const questionSize = new ResizeObserver(() => { if (!bubble.hidden) placeQuestion() })
@@ -377,7 +379,7 @@ export function mountCursor(host: CursorHost): CursorApi {
           const question = document.createElement('p')
           question.className = 'gh-q'
           question.textContent = text
-          const source = review && !selectionChanged(review, saved) ? review : null
+          const source = review && !selectionChanged(review, saved) && saved.diffTag === textTag(diffSource(review)) ? review : null
           const { path, side, line, endLine } = saved
           const origin = { path, ref: side === 'old' ? 'base' as const : 'head' as const, line, endLine }
           response.append(question, answerMarkdown(saved.text, saved.steps, source, origin))
@@ -1709,8 +1711,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     },
     reopenExplanation(entry, fallback) {
       if (entry.question) {
-        queueQuestion({ id: entry.id, target: selectionTarget(entry) }, true)
-        return
+        return queueQuestion({ id: entry.id, target: selectionTarget(entry) }, true)
       }
       if (holdBack() || questions.length) return
       signals.dismissSelection()

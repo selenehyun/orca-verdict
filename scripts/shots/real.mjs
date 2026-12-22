@@ -2109,9 +2109,7 @@ if (process.argv[5] === 'finding-ask') {
   await replace(file)
   if (!baseline) {
     assert.ok(await ev("document.querySelector('.question-elapsed').textContent.startsWith('0:1')"), 'elapsed comes from sent time')
-    assert.ok(await ev("!!document.querySelector('.question-band') && !!document.querySelector('.question-wait')"), 'waiting gutter')
-    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-    assert.equal(await ev("getComputedStyle(document.querySelector('.question-wait'), '::before').animationName"), 'none')
+    assert.ok(await ev("!!document.querySelector('.question-band') && !!document.querySelector('.question-progress')"), 'saved waiting state')
     await ev("document.querySelector('.question-response button').focus()")
     await key('Tab', 'Tab')
     await key('Tab', 'Tab', 8)
@@ -2783,6 +2781,7 @@ if (process.argv[5] === 'gh') {
           ? { ${JSON.stringify(id)}: { text: ${JSON.stringify(answer)}, steps: ${JSON.stringify(steps)}, at: new Date().toISOString() } } : {} })`)
       } else await ev(`window.__replies = { ${JSON.stringify(id)}: ${JSON.stringify(answer)} }`)
       for (let i = 0; i < 50 && !(await ev(`!!document.querySelector('.gh-asked .diagram-image svg')`)); i++) await sleep(100)
+      assert.equal(await ev(`JSON.parse(window.__ackBuffer()).selectionExplanations?.find(entry => entry.id === ${JSON.stringify(id)})?.path`), 'src/cart.ts', 'A PR-only selection reply also has a saved mark')
       await show('이 세 줄')
       await shot('line-answer-before-actions')
       if (test === 'sequence') {

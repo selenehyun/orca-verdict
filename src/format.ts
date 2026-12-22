@@ -187,9 +187,10 @@ export type SelectionExplanation = {
   question?: string
   unread?: true
   steps?: Step[]
+  diffTag?: string
 }
 
-export type SelectionRange = Omit<SelectionExplanation, 'id' | 'summary' | 'text' | 'question' | 'unread' | 'steps'>
+export type SelectionRange = Omit<SelectionExplanation, 'id' | 'summary' | 'text' | 'question' | 'unread' | 'steps' | 'diffTag'>
 
 export const selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }: SelectionRange & { question?: string; id?: string }) =>
   question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code])
@@ -583,7 +584,7 @@ export function parseReview(text: string): ParseResult {
   if (data.selectionExplanations !== undefined && !Array.isArray(data.selectionExplanations)) err('$.selectionExplanations: expected an array')
   else for (const entry of data.selectionExplanations ?? []) {
     if (!isObj(entry)) { err('$.selectionExplanations: expected an object'); continue }
-    const { id, path, side, line, endLine, col, endCol, head, baseRevision, code, summary, text, question, unread, steps } = entry
+    const { id, path, side, line, endLine, col, endCol, head, baseRevision, code, summary, text, question, unread, steps, diffTag } = entry
     if (typeof id !== 'string' || !id || selectionExplanations.has(id) || !isTreePath(path) || (side !== 'old' && side !== 'new') ||
       !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || (line === endLine && endCol <= col) ||
       typeof head !== 'string' || typeof code !== 'string' || typeof summary !== 'string' || !summary || typeof text !== 'string' || !text) {
@@ -591,7 +592,7 @@ export function parseReview(text: string): ParseResult {
       continue
     }
     const parsedSteps = steps === undefined ? undefined : parseExplain({ steps }, '$.selectionExplanations', err)?.steps
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text, ...(typeof question === 'string' && question ? { question, ...(unread === true ? { unread } : {}), ...(parsedSteps?.length ? { steps: parsedSteps } : {}) } : {}) })
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text, ...(typeof question === 'string' && question ? { question, ...(unread === true ? { unread } : {}), ...(parsedSteps?.length ? { steps: parsedSteps } : {}), ...(typeof diffTag === 'string' ? { diffTag } : {}) } : {}) })
   }
 
   const opt = (o: Obj, k: string) => (typeof o[k] === 'string' && (o[k] as string).trim() ? { [k]: o[k] as string } : {})
