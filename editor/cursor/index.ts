@@ -1800,7 +1800,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       selected = { where: 'code', how: 'click', text: code.slice(0, 4000), path, side, line, endLine, col, endCol }
       showSelection({ kind: 'select', sel: selected }, entry, fallback)
     },
-    controls: () => (drawnIn !== locale() && renderControls(), ctl),
+    controls: () => {
+      if (drawnIn !== locale()) renderControls()
+      if (!menu.hidden) requestAnimationFrame(placeMenu)
+      return ctl
+    },
     user: onUser,
     dropSelection: () => (signals.drop(), clearSelection()),
     selectionQuote: () => {
