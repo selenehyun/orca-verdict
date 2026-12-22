@@ -81,7 +81,7 @@ You can open a PR in a worktree to work on it locally. Verdict can also open a b
 
 When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file.
 
-The review-order bar shows where to start and what you’ve seen. Open the change map to follow connections between files. Point to a file or focus it with the keyboard to highlight its connections. In narrow windows, the map lists those connections as text. The grouped **Files** tab follows the same order.
+The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The grouped **Files** tab follows the same order.
 
 The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor).
 

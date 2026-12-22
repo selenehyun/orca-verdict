@@ -71,6 +71,10 @@ if [ "$(uname)" = Darwin ]; then
     done
   done
   for pr in remote checkout; do
+    GH="$pr" HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified order bundles
+  done
+  node scripts/shots/real.mjs off sample unified order map-restore
+  for pr in remote checkout; do
     for cursor in off normal; do
       GH="$pr" node scripts/shots/real.mjs "$cursor" sandbox-pr1 unified order model-pr
     done

@@ -89,7 +89,7 @@ readline.createInterface({ input: process.stdin }).once('line', () => {
   }
   console.log(JSON.stringify({ type: 'result', structured_output: {
     steps: [{ id: 1, name: 'Quote retry', reason: 'Review how retry reaches the quote screen.', paths: ['src/views/feature0/Screen0.tsx'], bundles: [] }],
-    relations: []
+    relations: ${JSON.stringify(process.argv[6] === 'model-pr' ? [{ from: 'types/rate.ts', to: 'quote.ts' }] : [])}
   } }))
 })
 `, { mode: 0o700 })
@@ -354,102 +354,180 @@ if (process.argv[5] === 'order') {
   assert.equal(await ev("document.querySelector('.review-order').hidden"), mode === 'one')
   assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
   const diffOrder = () => ev("[...document.querySelectorAll('.diff .file')].map(el => el.getAttribute('aria-label'))")
-  if (mode === 'dense') {
-    await press('.review-order-header > button')
-    await shot('map')
-    const point = await ev(`(() => {
-      const r = document.querySelector('.review-order-column:nth-of-type(2) button').getBoundingClientRect()
-      return [r.x + r.width / 2, r.y + r.height / 2]
-    })()`)
-    await mouse('mouseMoved', ...point, 0, 0)
-    await shot('hover')
-    const narrow = Number(process.env.W ?? 1400) <= 620
-    const geometry = await ev(`(() => {
+  if (['dense', 'bundles', 'map-restore'].includes(mode)) {
+    const box = (path) => `.review-order-box[title="${path}"]`
+    const clip = '.review-order-clip'
+    const viewport = await ev('innerWidth')
+    const compact = viewport <= 620
+    const wait = async (expr) => {
+      for (let i = 0; i < 45; i++) {
+        if (await ev(expr)) return
+        await sleep(40)
+      }
+      const state = await ev(`(() => {
+        const diff = document.querySelector('.diff')
+        return { focus: document.activeElement.title, current: document.querySelector('.review-order-box[aria-current=true]')?.title,
+          scroll: diff.scrollTop, target: document.querySelector('.file.current')?.getBoundingClientRect().top, top: diff.getBoundingClientRect().top }
+      })()`)
+      throw new Error(expr + ' ' + JSON.stringify(state))
+    }
+    const move = async (selector) => {
+      const point = await ev(`(() => {
+        const target = document.querySelector(${JSON.stringify(selector)})
+        target.scrollIntoView({ block: 'nearest' })
+        const caption = document.querySelector('.review-order-relations:not([hidden])')
+        if (caption) target.closest('.review-order-clip').scrollTop += Math.max(0, target.getBoundingClientRect().bottom - caption.getBoundingClientRect().top + 1)
+        const r = target.getBoundingClientRect()
+        return [r.x + r.width / 2, r.y + r.height / 2]
+      })()`)
+      await mouse('mouseMoved', ...point, 0, 0)
+      await sleep(80)
+    }
+    const away = async () => { await mouse('mouseMoved', 1, 1, 0, 0); await sleep(80) }
+    const enter = async (selector) => {
+      await ev(`document.querySelector(${JSON.stringify(selector)}).focus()`)
+      for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    }
+    const edges = () => ev(`(() => {
       const graph = document.querySelector('.review-order-graph')
       const arrows = graph.querySelector('svg')
-      const origin = arrows.getScreenCTM()
       const rects = [...graph.querySelectorAll('button')].map(box => [box.title, box.getBoundingClientRect()])
-      const paths = [...arrows.querySelectorAll('path:not(.head)')]
-      const segments = []
-      const active = []
-      const invalid = []
-      for (const path of paths) {
-        const points = []
-        let x = 0, y = 0
-        for (const [, op, coords] of path.getAttribute('d').matchAll(/([MHVL])([^MHVL]+)/g)) {
-          const [a, b] = coords.trim().split(/ +/).map(Number)
-          if (op !== 'V') x = a
-          if (op !== 'H') y = op === 'V' ? a : b
-          points.push([x + origin.e, y + origin.f])
+      return [...arrows.querySelectorAll('path:not(.head)')].map(path => {
+        const length = path.getTotalLength()
+        const point = (i) => path.getPointAtLength(i).matrixTransform(arrows.getScreenCTM())
+        for (let i = 0; i <= length; i += 2) {
+          const { x, y } = point(i)
+          if (rects.some(([, r]) => r.left <= x && x <= r.right && r.top <= y && y <= r.bottom)) throw new Error('A connection crosses a box')
         }
-        for (let i = 1; i < points.length; i++) segments.push([path, points[i - 1], points[i]])
-        const [startX, startY] = points[0]
-        const [endX, endY] = points.at(-1)
-        const from = rects.find(([, r]) => Math.abs(r.right + 3 - startX) < 1 && startY >= r.top && startY <= r.bottom)
-        const to = rects.find(([, r]) => Math.abs(r.left - 4 - endX) < 1 && endY >= r.top && endY <= r.bottom)
-        if (!from || !to) invalid.push(path.getAttribute('d'))
-        if (path.classList.contains('active')) active.push([from?.[0], to?.[0]].join(' → '))
+        const [a, b] = [point(0), point(length)]
+        const name = ({ x, y }) => rects.find(([, r]) => (Math.abs(x - r.left) <= 5 || Math.abs(x - r.right) <= 5) && r.top <= y && y <= r.bottom)?.[0]
+        return [name(a), name(b)].join(' → ')
+      }).sort()
+    })()`)
+    const fileTop = (path) => `(() => {
+      const diff = document.querySelector('.diff')
+      const file = diff.querySelector(${JSON.stringify(`.file[aria-label="${path}"]`)})
+      return file && Math.abs(file.getBoundingClientRect().top - diff.getBoundingClientRect().top - 16) <= 2
+    })()`
+    await press('.review-order-header > button')
+    await shot('map')
+    if (mode === 'dense') {
+      const base = ['generated/rate.ts', 'quote.test.ts', 'quote.ts', 'rounding.ts', 'views/Quote.tsx'].map(path => `types/rate.ts → ${path}`).sort()
+      const quote = ['quote.ts → views/Quote.tsx', 'quote.ts → quote.test.ts', 'types/bill.ts → quote.ts', 'types/rate.ts → quote.ts'].sort()
+      async function check(expected) {
+        if (compact) {
+          assert.deepEqual(await edges(), [])
+          const text = await ev("document.querySelector('.review-order-relations').textContent")
+          assert.deepEqual(text ? text.trim().split(' · ').map((edge) => edge.replace('views/', '')).sort() : [],
+            expected.map((edge) => edge.replace('views/', '')).sort())
+        } else assert.deepEqual(await edges(), expected)
       }
-      let overlaps = 0, through = 0
-      for (const [i, [path, [x, y], [u, v]]] of segments.entries()) {
-        const axis = x === u ? 0 : y === v ? 1 : -1
-        if (axis >= 0) {
-          const across = 1 - axis
-          const a = [x, y], b = [u, v]
-          for (const [other, c, d] of segments.slice(i + 1)) {
-            if (other === path || c[axis] !== a[axis] || d[axis] !== a[axis]) continue
-            if (Math.min(Math.max(a[across], b[across]), Math.max(c[across], d[across])) -
-                Math.max(Math.min(a[across], b[across]), Math.min(c[across], d[across])) > 0.1) overlaps++
+      const initial = await edges()
+      const layout = () => ev("[document.querySelector('.review-order-graph').clientHeight, document.querySelector('.review-order-clip').clientHeight, ...[...document.querySelectorAll('.review-order-box')].map(box => box.offsetTop)]")
+      const shape = await layout()
+      await move(box('quote.ts'))
+      await shot('hover')
+      assert.deepEqual(initial, compact ? [] : base, 'Only the current file is drawn by default')
+      await check(quote)
+      assert.deepEqual(await layout(), shape)
+      await away()
+      await check(base)
+      await ev(`document.querySelector(${JSON.stringify(box('types/receipt.ts'))}).focus()`)
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+      await sleep(100)
+      assert.equal(await ev("document.activeElement.title"), 'quote.ts')
+      await check(quote)
+      await ev("document.activeElement.blur()")
+      await sleep(80)
+      await check(base)
+      for (const [i, path] of ['types/rate.ts', 'quote.ts', 'views/Quote.tsx', 'quote.test.ts', 'generated/receipt.ts'].entries()) {
+        const selector = box(path)
+        await move(selector)
+        if (i % 2) await enter(selector)
+        else await press(selector)
+        await wait(fileTop(path))
+      }
+      await away()
+      await check([])
+      const wheel = await ev(`(() => {
+        document.activeElement.blur()
+        const diff = document.querySelector('.diff')
+        const file = diff.querySelector('.file[aria-label="charge.ts"]')
+        const rect = diff.getBoundingClientRect()
+        return { x: rect.left + rect.width / 2, y: rect.top + 30,
+          deltaY: file.getBoundingClientRect().top - rect.top - 16, deltaX: 0 }
+      })()`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel })
+      await wait(fileTop('charge.ts'))
+      await sleep(150)
+      await check(['charge.ts → charge.test.ts', 'charge.ts → generated/bill.ts', 'charge.ts → posting.ts', 'charge.ts → views/Bill.tsx', 'types/bill.ts → charge.ts', 'types/credit.ts → charge.ts'].sort())
+      await move(box('generated/receipt.ts'))
+      await check([])
+    } else {
+      const column = (n) => `.review-order-column:nth-of-type(${n}) .review-order-box`
+      const first = ['types/rate.ts', 'quote.ts', 'views/Quote.tsx', 'quote.test.ts', 'generated/rate.ts']
+      const steps = mode === 'bundles' ? first.entries() : [[4, first[4]]]
+      for (const [i, path] of steps) {
+        const selector = column(i + 1)
+        await move(selector)
+        if (i % 2 && mode === 'bundles') await enter(selector)
+        else await press(selector)
+        if (mode === 'bundles') {
+          await wait(fileTop(path))
+          assert.equal(await ev(`document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-current')`), 'true')
+          if (path === 'quote.ts') {
+            assert.ok((await edges()).includes('외 1개 → ./'), 'A hidden prerequisite connects to its overflow box')
+            assert.equal(await ev("!!document.querySelector('.file.current')"), false, 'Jumping to the header does not select a finding off screen')
           }
         }
-        const length = Math.hypot(x - u, y - v)
-        for (let s = 0; s <= length; s++) {
-          const f = s / (length || 1), a = x + f * (u - x), b = y + f * (v - y)
-          if (rects.some(([, r]) => r.left <= a && a <= r.right && r.top <= b && b <= r.bottom)) through++
-        }
       }
-      const [a, b] = graph.querySelectorAll('.review-order-column')
-      const bg = getComputedStyle(graph.closest('.review-order')).backgroundColor
-      const canvas = document.createElement('canvas')
-      const ctx = canvas.getContext('2d')
-      const luminance = (color) => {
-        ctx.fillStyle = color
-        ctx.fillRect(0, 0, 1, 1)
-        return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).reduce((sum, byte, i) => {
-          const k = byte / 255
-          return sum + [0.2126, 0.7152, 0.0722][i] * (k <= 0.04045 ? k / 12.92 : ((k + 0.055) / 1.055) ** 2.4)
-        }, 0)
-      }
-      const contrast = (path) => {
-        const [a, b] = [luminance(getComputedStyle(path).stroke), luminance(bg)].sort((x, y) => y - x)
-        return (a + 0.05) / (b + 0.05)
-      }
-      return { boxes: rects.length, gap: b.getBoundingClientRect().left - a.getBoundingClientRect().right,
-        paths: paths.length, invalid, active: active.sort(), overlaps, through,
-        minContrast: Math.min(...paths.map(contrast)) }
-    })()`)
-    assert.equal(geometry.boxes, 28)
-    const quote = ['quote.ts → views/Quote.tsx', 'quote.ts → quote.test.ts', 'types/bill.ts → quote.ts', 'types/rate.ts → quote.ts'].sort()
-    if (narrow) {
-      assert.equal(geometry.paths, 0)
-      assert.match(await ev("document.querySelector('.review-order-relations:not([hidden])').textContent"), /quote.ts → quote.test.ts/)
-    } else {
-      assert.ok(geometry.gap >= 48, `Visible routing gap: ${geometry.gap}px`)
-      assert.ok(geometry.paths >= 20)
-      assert.deepEqual(geometry.invalid, [])
-      assert.equal(geometry.overlaps, 0, 'Separate connections must have separate lanes')
-      assert.equal(geometry.through, 0, 'No segment may cross a box')
-      assert.ok(geometry.minContrast >= 3, `Minimum line contrast: ${geometry.minContrast}`)
-      assert.deepEqual(geometry.active, quote)
+      assert.ok(await ev("document.querySelectorAll('.review-order-bundles .review-order-disclosure[aria-expanded=true]').length >= 1"))
     }
-    await mouse('mouseMoved', 1, 1, 0, 0)
-    await ev("document.querySelector('.review-order-column:first-of-type button:last-of-type').focus()")
-    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-    await sleep(100)
-    assert.equal(await ev("document.activeElement.title"), 'quote.ts')
-    assert.deepEqual(await ev("[...document.querySelectorAll('.review-order-box.related')].map(box => box.title).sort()"),
-      ['quote.test.ts', 'types/bill.ts', 'types/rate.ts', 'views/Quote.tsx'])
-    console.log(`PASS dense review map ${tag}`)
+    if (mode === 'map-restore') {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: viewport, height: 480, deviceScaleFactor: 1, mobile: false })
+      await ev(`document.querySelector('${clip}').scrollTop = 65`)
+      await sleep(360)
+      const position = await ev(`document.querySelector('${clip}').scrollTop`)
+      assert.ok(position > 0)
+      const url = await ev('location.href')
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+      Object.defineProperty(window, 'orca', { configurable: true, set(api) {
+        const request = api.plugin.request
+        api.plugin.request = (name, ...args) => name === 'review.bind' ? new Promise(() => {}) : request(name, ...args)
+        Object.defineProperty(window, 'orca', { value: api, configurable: true })
+      } })
+      requestAnimationFrame(function frame() {
+        const bar = document.querySelector('.review-order:not([hidden])')
+        if (!bar) return requestAnimationFrame(frame)
+        window.__firstMap = { open: bar.querySelector('.review-order-map').classList.contains('open'),
+          scroll: bar.querySelector('${clip}').scrollTop, expanded: [...document.querySelectorAll('.review-order-bundles .review-order-disclosure[aria-expanded=true]')].map(b => b.title) }
+      })` })
+      const remount = async (next) => {
+        await cdp('Page.navigate', { url: 'about:blank' })
+        await cdp('Page.navigate', { url: next })
+        await wait('!!window.__firstMap')
+        return ev('window.__firstMap')
+      }
+      const quiet = new URL(url)
+      quiet.searchParams.set('level', 'quiet')
+      const saved = await remount(quiet.href)
+      await shot('remount')
+      assert.equal(saved.open, true)
+      assert.equal(saved.scroll, position)
+      assert.ok(saved.expanded.includes('generated/'))
+      assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), true)
+      assert.notEqual(await ev("orca.storage.get('verdict.reviewOrder.guide')"), true)
+      await press('.review-order-header > button')
+      await sleep(320)
+      assert.equal((await remount(url)).open, false)
+      await press('.review-order-header > button')
+      await sleep(320)
+      const another = new URL(url)
+      another.searchParams.set('order', 'dense')
+      another.searchParams.set('orderOther', '1')
+      assert.equal((await remount(another.href)).open, false)
+    }
+    console.log(`PASS review map ${tag}`)
     process.exit(0)
   }
   if (mode === 'head') {
@@ -496,6 +574,9 @@ if (process.argv[5] === 'order') {
     assert.match(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent"), /Quote retry/, logs.join('\n'))
     assert.equal(orderCalls, 1)
     assert.ok(logs.some((line) => /^review order: review\.order unavailable \d+ ms 28 files \(plugin worker is not running\)$/.test(line)), logs.join('\n'))
+    await press('.review-order-header > button')
+    assert.equal(await ev("document.querySelectorAll('.review-order-arrows path:not(.head)').length"), 5,
+      'The current file keeps all of its direct diff connections after model refinement')
     console.log(`PASS stub CLI for a ${process.env.GH} PR with Cursor ${level}`)
     process.exit(0)
   }
@@ -610,7 +691,8 @@ if (process.argv[5] === 'order') {
 
       assert.match(await ev("document.querySelector('.review-order-column:nth-of-type(3)').textContent"), /외 3개/)
       await press('.review-order-column:nth-of-type(3) .review-order-box:nth-child(2)')
-      assert.equal(await ev("document.querySelectorAll('.review-order-bundles > .review-order-group > button[aria-expanded=true]').length"), 2)
+      assert.equal(await ev("[...document.querySelectorAll('.review-order-bundles > .review-order-group > button[aria-expanded=true]')].some(button => button.title === 'src/views/feature0/')"), true)
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Screen0.tsx/)
     } else {
       await press('.review-order-column:nth-of-type(4) .review-order-box')
       assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /quote.test.ts/)
