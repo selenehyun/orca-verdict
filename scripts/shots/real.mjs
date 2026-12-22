@@ -67,7 +67,7 @@ async function realDirector() {
 const sandbox = process.env.SELECTION_SANDBOX
 const selectionRequests = new Map()
 const orderRetry = process.argv[6] === 'retry'
-const orderModel = process.argv[5] === 'order' && (orderRetry || process.argv[6] === 'refined')
+const orderModel = process.argv[5] === 'order' && ['retry', 'refined', 'model-pr'].includes(process.argv[6])
 let orderCalls = 0
 if (sandbox || orderModel) {
   if (sandbox) {
@@ -103,12 +103,12 @@ readline.createInterface({ input: process.stdin }).once('line', () => {
     settings: { get: async (key) => key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined },
     storage: { get: async (key) => storage.get(key), set: async (key, value) => { storage.set(key, value); if (key.startsWith('cost:')) selectionEvents?.('storage', { key, value }) } },
     log: (message) => {
-      if (message.startsWith('review order:')) orderCalls++
+      if (/^review order: (?:ok|cli_error) /.test(message)) orderCalls++
       console.log('WORKER', message)
     }
   }, { tabWs: async () => {
-    if (!sandbox) throw new Error('No checkout')
-    return { path: sandbox, name: 'verdict-sandbox' }
+    if (!sandbox && !(orderModel && process.env.GH === 'checkout')) throw new Error('No checkout')
+    return { path: sandbox ?? root, name: 'verdict-sandbox' }
   } })
 }
 let selectionEvents
@@ -148,7 +148,7 @@ const server = createServer(async (req, res) => {
   const selectionName = req.url?.slice('/selection/'.length)
   const trace = selectionName === 'cursor.selectionTrace'
   const models = process.env.SELECTION_LIVE && ['director.open', 'director.plan', 'explain.warm', 'explain.ask'].includes(selectionName)
-  if (req.method === 'POST' && req.url.startsWith('/selection/') && ((sandbox && (trace || models)) || (orderModel && selectionName === 'review.order'))) {
+  if (req.method === 'POST' && req.url.startsWith('/selection/') && ((sandbox && (trace || models)) || (orderModel && ['review.order', 'review.orderStatus'].includes(selectionName)))) {
     if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
     let input = ''
     for await (const c of req) {
@@ -354,6 +354,104 @@ if (process.argv[5] === 'order') {
   assert.equal(await ev("document.querySelector('.review-order').hidden"), mode === 'one')
   assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
   const diffOrder = () => ev("[...document.querySelectorAll('.diff .file')].map(el => el.getAttribute('aria-label'))")
+  if (mode === 'dense') {
+    await press('.review-order-header > button')
+    await shot('map')
+    const point = await ev(`(() => {
+      const r = document.querySelector('.review-order-column:nth-of-type(2) button').getBoundingClientRect()
+      return [r.x + r.width / 2, r.y + r.height / 2]
+    })()`)
+    await mouse('mouseMoved', ...point, 0, 0)
+    await shot('hover')
+    const narrow = Number(process.env.W ?? 1400) <= 620
+    const geometry = await ev(`(() => {
+      const graph = document.querySelector('.review-order-graph')
+      const arrows = graph.querySelector('svg')
+      const origin = arrows.getScreenCTM()
+      const rects = [...graph.querySelectorAll('button')].map(box => [box.title, box.getBoundingClientRect()])
+      const paths = [...arrows.querySelectorAll('path:not(.head)')]
+      const segments = []
+      const active = []
+      const invalid = []
+      for (const path of paths) {
+        const points = []
+        let x = 0, y = 0
+        for (const [, op, coords] of path.getAttribute('d').matchAll(/([MHVL])([^MHVL]+)/g)) {
+          const [a, b] = coords.trim().split(/ +/).map(Number)
+          if (op !== 'V') x = a
+          if (op !== 'H') y = op === 'V' ? a : b
+          points.push([x + origin.e, y + origin.f])
+        }
+        for (let i = 1; i < points.length; i++) segments.push([path, points[i - 1], points[i]])
+        const [startX, startY] = points[0]
+        const [endX, endY] = points.at(-1)
+        const from = rects.find(([, r]) => Math.abs(r.right + 3 - startX) < 1 && startY >= r.top && startY <= r.bottom)
+        const to = rects.find(([, r]) => Math.abs(r.left - 4 - endX) < 1 && endY >= r.top && endY <= r.bottom)
+        if (!from || !to) invalid.push(path.getAttribute('d'))
+        if (path.classList.contains('active')) active.push([from?.[0], to?.[0]].join(' → '))
+      }
+      let overlaps = 0, through = 0
+      for (const [i, [path, [x, y], [u, v]]] of segments.entries()) {
+        const axis = x === u ? 0 : y === v ? 1 : -1
+        if (axis >= 0) {
+          const across = 1 - axis
+          const a = [x, y], b = [u, v]
+          for (const [other, c, d] of segments.slice(i + 1)) {
+            if (other === path || c[axis] !== a[axis] || d[axis] !== a[axis]) continue
+            if (Math.min(Math.max(a[across], b[across]), Math.max(c[across], d[across])) -
+                Math.max(Math.min(a[across], b[across]), Math.min(c[across], d[across])) > 0.1) overlaps++
+          }
+        }
+        const length = Math.hypot(x - u, y - v)
+        for (let s = 0; s <= length; s++) {
+          const f = s / (length || 1), a = x + f * (u - x), b = y + f * (v - y)
+          if (rects.some(([, r]) => r.left <= a && a <= r.right && r.top <= b && b <= r.bottom)) through++
+        }
+      }
+      const [a, b] = graph.querySelectorAll('.review-order-column')
+      const bg = getComputedStyle(graph.closest('.review-order')).backgroundColor
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')
+      const luminance = (color) => {
+        ctx.fillStyle = color
+        ctx.fillRect(0, 0, 1, 1)
+        return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).reduce((sum, byte, i) => {
+          const k = byte / 255
+          return sum + [0.2126, 0.7152, 0.0722][i] * (k <= 0.04045 ? k / 12.92 : ((k + 0.055) / 1.055) ** 2.4)
+        }, 0)
+      }
+      const contrast = (path) => {
+        const [a, b] = [luminance(getComputedStyle(path).stroke), luminance(bg)].sort((x, y) => y - x)
+        return (a + 0.05) / (b + 0.05)
+      }
+      return { boxes: rects.length, gap: b.getBoundingClientRect().left - a.getBoundingClientRect().right,
+        paths: paths.length, invalid, active: active.sort(), overlaps, through,
+        minContrast: Math.min(...paths.map(contrast)) }
+    })()`)
+    assert.equal(geometry.boxes, 28)
+    const quote = ['quote.ts → views/Quote.tsx', 'quote.ts → quote.test.ts', 'types/bill.ts → quote.ts', 'types/rate.ts → quote.ts'].sort()
+    if (narrow) {
+      assert.equal(geometry.paths, 0)
+      assert.match(await ev("document.querySelector('.review-order-relations:not([hidden])').textContent"), /quote.ts → quote.test.ts/)
+    } else {
+      assert.ok(geometry.gap >= 48, `Visible routing gap: ${geometry.gap}px`)
+      assert.ok(geometry.paths >= 20)
+      assert.deepEqual(geometry.invalid, [])
+      assert.equal(geometry.overlaps, 0, 'Separate connections must have separate lanes')
+      assert.equal(geometry.through, 0, 'No segment may cross a box')
+      assert.ok(geometry.minContrast >= 3, `Minimum line contrast: ${geometry.minContrast}`)
+      assert.deepEqual(geometry.active, quote)
+    }
+    await mouse('mouseMoved', 1, 1, 0, 0)
+    await ev("document.querySelector('.review-order-column:first-of-type button:last-of-type').focus()")
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+    await sleep(100)
+    assert.equal(await ev("document.activeElement.title"), 'quote.ts')
+    assert.deepEqual(await ev("[...document.querySelectorAll('.review-order-box.related')].map(box => box.title).sort()"),
+      ['quote.test.ts', 'types/bill.ts', 'types/rate.ts', 'views/Quote.tsx'])
+    console.log(`PASS dense review map ${tag}`)
+    process.exit(0)
+  }
   if (mode === 'head') {
     const count = () => ev("document.querySelector('.review-order-step:first-child .review-order-count')?.textContent")
     assert.equal(await count(), '1/1')
@@ -386,6 +484,17 @@ if (process.argv[5] === 'order') {
     assert.equal(await ev('typeof window.__releaseOrder'), 'undefined')
     assert.equal(orderCalls, 0)
     console.log('PASS Cursor Off does not request automatic refinement')
+    process.exit(0)
+  }
+  if (mode === 'model-pr') {
+    assert.equal(await ev('typeof window.__releaseOrder'), 'function', 'Automatic refinement reached the bridge')
+    for (let i = 0; i < 60 && !(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent.includes('Quote retry')")); i++) {
+      await ev('window.__releaseOrder()')
+      await sleep(100)
+    }
+    assert.match(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent"), /Quote retry/, logs.join('\n'))
+    assert.equal(orderCalls, 1)
+    console.log(`PASS stub CLI for a ${process.env.GH} PR with Cursor ${level}`)
     process.exit(0)
   }
   if (orderModel) {

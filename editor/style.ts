@@ -662,16 +662,19 @@ export const reviewOrderCss = String.raw`
 .review-order-map { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 160ms ease; }
 .review-order-map.open { grid-template-rows: 1fr; }
 .review-order-clip { min-height: 0; max-height: min(360px, 32vh); overflow: hidden; }
-.review-order-map.open .review-order-clip { overflow: auto; }
-.review-order-graph { align-items: start; position: relative; margin: 0 128px 0 12px; padding: 8px 0 12px; border-top: 1px solid var(--orca-border); }
+.review-order-map.open .review-order-clip { overflow: auto; scrollbar-gutter: stable; }
+.review-order-graph { align-items: start; position: relative; margin: 0 12px; padding: var(--order-top, 8px) 36px 12px; column-gap: 72px; border-top: 1px solid var(--orca-border); }
 .review-order-column { min-width: 0; display: grid; gap: 8px; }
 .review-order-box { position: relative; min-width: 0; min-height: 34px; display: grid; gap: 2px; align-content: center; padding: 5px 7px; background: var(--ctl); border: 1px solid var(--orca-border); border-radius: 6px; color: var(--orca-foreground); text-align: left; }
 .review-order-box:hover { background: var(--ctl-hover); }
 .review-order-box span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-order-box.done { color: var(--add); }
 .review-order-box[aria-current="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 10%, var(--surface)); }
-.review-order-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; fill: none; stroke: var(--orca-muted-foreground); stroke-width: 1; }
-.review-order-arrows .across { stroke: color-mix(in srgb, var(--orca-muted-foreground) 64%, var(--orca-card)); stroke-linejoin: round; }
+.review-order-relations { position: sticky; bottom: 0; z-index: 1; margin: 0 6px; padding: 4px 6px; background: var(--orca-card); overflow-wrap: anywhere; }
+.review-order-graph.narrow { column-gap: 6px; padding-inline: 0; }
+.review-order-box.related { box-shadow: inset 0 0 0 2px var(--focus); }
+.review-order-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; fill: none; stroke: color-mix(in srgb, var(--orca-foreground) 66%, var(--orca-card)); stroke-width: 1.5; stroke-linejoin: round; }
+.review-order-arrows .active { stroke: var(--focus); stroke-width: 3; }
 .review-order-step:focus-visible, .review-order-box:focus-visible, .review-order-disclosure:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .review-order-group { padding: 2px 6px; }
 .review-order-group .files { padding-bottom: 2px; }
