@@ -208,7 +208,7 @@ The bar below the header groups changed files into contracts, core logic, caller
 
 **Expand map** keeps the steps at the top and shows connections supported by the diff. Select a file to open it or a bundle to expand it in the Files tab. A step with more than six files groups them by folder, using feature names for files that share a folder. The map shows up to three bundles per step. The Files tab starts with the current step and bundle open and remembers manual changes. In a review with findings, the Findings tab keeps its existing layout.
 
-Verdict computes the initial order from the diff, including for a PR without a checkout. The configured director CLI can refine the order, names and reasons in one call per review head. Verdict keeps positions through the latest seen or current file when the refinement arrives, and retains the rule-based order when the CLI is unavailable or fails. New commits refresh the order while keeping the review’s seen history. When the cursor is enabled, its first-use guide offers to open the map. Cursor Off leaves the bar available.
+Verdict computes the initial order from the diff, including for a PR without a checkout. The configured director CLI can refine the order, names and reasons in one call per review head. Verdict keeps positions through the latest seen or current file when the refinement arrives and restores the applied order on reopening. If the CLI fails, the rule-based order stays visible and the next open can retry. New commits refresh the order while keeping the review’s seen history. When the cursor is enabled, its first-use guide offers to open the map. Cursor Off keeps the bar and map available and does not request automatic refinement.
 
 ## The agent cursor
 

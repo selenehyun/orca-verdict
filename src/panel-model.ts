@@ -247,6 +247,7 @@ export function refineOrder(base: ReviewOrder, raw: unknown, pinned: ReadonlySet
   const fixed = new Set(originalPaths.slice(0, lastPinned + 1))
   const lastFixedStep = owners.get(originalPaths[lastPinned] ?? '') ?? -1
   const claimed = new Set<string>()
+  const restoredFeatures = record(candidate.features)
   const features = Object.create(null) as Record<string, string>
   for (const item of list(candidate.steps).slice(0, labels.length)) {
     const { id, name, reason, bundles, paths } = record(item)
@@ -264,7 +265,7 @@ export function refineOrder(base: ReviewOrder, raw: unknown, pinned: ReadonlySet
       const { name, paths } = record(bundle)
       for (const path of list(paths)) add(path, label(name, 48))
     }
-    for (const path of list(paths)) add(path)
+    for (const path of list(paths)) add(path, typeof path === 'string' ? label(restoredFeatures[path], 48) : '')
   }
   for (const original of base.steps) {
     const step = steps.find(({ id }) => id === original.id)!
@@ -279,6 +280,15 @@ export function refineOrder(base: ReviewOrder, raw: unknown, pinned: ReadonlySet
   }))
   const relations = suggested.size ? base.relations.filter((edge) => suggested.has(JSON.stringify(edge))) : base.relations
   return { steps: steps.filter(({ paths }) => paths.length), features, relations }
+}
+
+export function restoreReviewOrder(base: ReviewOrder, value: unknown): ReviewOrder | undefined {
+  const saved = record(value)
+  if (!Array.isArray(saved.steps)) return
+  const relations = new Set(list(saved.relations).map((pair) => JSON.stringify(pair)))
+  return refineOrder({ ...base, relations: base.relations.filter((pair) => relations.has(JSON.stringify(pair))) }, {
+    steps: saved.steps, features: saved.features
+  }, new Set())
 }
 
 export function bundlesOf(step: OrderStep, order: ReviewOrder) {

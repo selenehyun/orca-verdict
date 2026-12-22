@@ -66,7 +66,8 @@ async function realDirector() {
 // go through the real worker handlers, scoped to a local verdict-sandbox checkout.
 const sandbox = process.env.SELECTION_SANDBOX
 const selectionRequests = new Map()
-const orderModel = process.argv[5] === 'order' && process.argv[6] === 'refined'
+const orderRetry = process.argv[6] === 'retry'
+const orderModel = process.argv[5] === 'order' && (orderRetry || process.argv[6] === 'refined')
 let orderCalls = 0
 if (sandbox || orderModel) {
   if (sandbox) {
@@ -78,7 +79,14 @@ if (sandbox || orderModel) {
   if (orderCli) {
     writeFileSync(orderCli, `#!${process.execPath}
 const readline = require('node:readline')
+const { existsSync, writeFileSync } = require('node:fs')
+const marker = __filename + '.failed'
 readline.createInterface({ input: process.stdin }).once('line', () => {
+  if (${orderRetry} && !existsSync(marker)) {
+    writeFileSync(marker, '')
+    console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in' }))
+    return
+  }
   console.log(JSON.stringify({ type: 'result', structured_output: {
     steps: [{ id: 1, name: 'Quote retry', reason: 'Review how retry reaches the quote screen.', paths: ['src/views/feature0/Screen0.tsx'], bundles: [] }],
     relations: []
@@ -292,7 +300,48 @@ if (process.argv[5] === 'order') {
   assert.equal(await ev("document.querySelector('.review-order').hidden"), mode === 'one')
   assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
   const diffOrder = () => ev("[...document.querySelectorAll('.diff .file')].map(el => el.getAttribute('aria-label'))")
+  if (mode === 'head') {
+    const count = () => ev("document.querySelector('.review-order-step:first-child .review-order-count')?.textContent")
+    assert.equal(await count(), '1/1')
+    await ev(`(() => {
+      const old = JSON.parse(window.__text)
+      const headSha = '1111111111111111111111111111111111111111'
+      const originalLoad = window.__handlers['gh.load']
+      const originalReload = window.__handlers['gh.reload']
+      for (const [name, original] of [['gh.load', originalLoad], ['gh.reload', originalReload]]) {
+        window.__handlers[name] = async (...args) => {
+          const out = await original(...args)
+          return { ...out, pr: { ...out.pr, headSha } }
+        }
+      }
+      window.__gh.viewed['src/types/quote.ts'] = 'UNVIEWED'
+      old.github.headSha = headSha
+      old.files[0].hunks[0].lines[2].text += ' // second head'
+      window.__handlers['gh.fresh'] = async ({ key }) => ({ review: old, key })
+    })()`)
+    await press('.gh-pr .icon-btn:last-child')
+    for (let i = 0; i < 80 && await count() !== '0/1'; i++) await sleep(100)
+    assert.equal(await count(), '0/1', 'An updated file must be reviewed again')
+    for (let i = 0; i < 20 && !(await ev("orca.storage.get('view:seed-review-order').then(prefs => !!prefs?.orderSeen)")); i++) await sleep(50)
+    const state = await ev(`orca.storage.get('view:seed-review-order').then(prefs => prefs.orderSeen)`)
+    assert.deepEqual(state, ['src/types/quote.ts'], 'The preceding head still contributes its seen positions')
+    console.log('PASS review progress on a new head')
+    process.exit(0)
+  }
+  if (orderModel && level === 'off') {
+    assert.equal(await ev('typeof window.__releaseOrder'), 'undefined')
+    assert.equal(orderCalls, 0)
+    console.log('PASS Cursor Off does not request automatic refinement')
+    process.exit(0)
+  }
   if (orderModel) {
+    if (orderRetry) {
+      await ev('window.__releaseOrder()')
+      for (let i = 0; i < 60 && !orderCalls; i++) await sleep(100)
+      assert.equal(orderCalls, 1)
+      await cdp('Page.reload')
+      for (let i = 0; i < 50 && !(await ev('typeof window.__releaseOrder === "function"')); i++) await sleep(100)
+    }
     await press('.review-order-step:nth-child(1)')
     await press('[data-anchor="bar.nextUnchecked"]')
     assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /quote.ts/)
@@ -301,14 +350,15 @@ if (process.argv[5] === 'order') {
     await ev('window.__releaseOrder()')
     for (let i = 0; i < 60 && !(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent.includes('Quote retry')")); i++) await sleep(100)
     assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote retry.*quote.ts/)
-    assert.deepEqual((await diffOrder()).slice(0, 4), ['src/types/quote.ts', 'src/quote.ts', 'src/views/feature0/Screen0.tsx', 'src/views/Quote.tsx'])
-    assert.equal(orderCalls, 1)
+    const updated = ['src/types/quote.ts', 'src/quote.ts', 'src/views/feature0/Screen0.tsx', 'src/views/Quote.tsx']
+    assert.deepEqual((await diffOrder()).slice(0, 4), updated)
+    await press('[data-anchor="bar.nextUnchecked"]')
+    assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Screen0.tsx/)
     await cdp('Page.reload')
-    for (let i = 0; i < 50 && !(await ev('typeof window.__releaseOrder === "function"')); i++) await sleep(100)
-    await ev('window.__releaseOrder()')
     for (let i = 0; i < 60 && !(await ev("document.querySelector('.review-order-step:nth-child(2)')?.textContent.includes('Quote retry')")); i++) await sleep(100)
-    assert.match(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent"), /Quote retry/)
-    assert.equal(orderCalls, 1)
+    assert.deepEqual((await diffOrder()).slice(0, 4), updated)
+    assert.equal(await ev('typeof window.__releaseOrder'), 'undefined')
+    assert.equal(orderCalls, orderRetry ? 2 : 1)
     console.log('PASS review order from worker and cached head')
     process.exit(0)
   }
@@ -327,6 +377,16 @@ if (process.argv[5] === 'order') {
       await cdp('Page.reload')
       await sleep(1600)
       assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), true)
+    }
+    if (mode === 'mixed' && !process.env.W) {
+      for (const [path, step] of [['src/quote.ts', 2], ['src/views/Quote.tsx', 3]]) {
+        const token = `.file[aria-label="${path}"] .editor.modified .view-line [class^=mtk]`
+        await ev(`document.querySelector(${JSON.stringify(token)})?.scrollIntoView({ block: 'center' })`)
+        await press(token)
+        assert.ok(await ev(`document.querySelector('.review-order-step:nth-child(${step})').getAttribute('aria-current') === 'step'`), `Clicking code in ${path} selects its step`)
+      }
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote.tsx/)
+      assert.ok(await ev("!!document.querySelector('[data-order-group=\"step:2\"] > button[aria-expanded=true]')"))
     }
     await press('.review-order-step:nth-child(3)')
     assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /Quote.tsx/)

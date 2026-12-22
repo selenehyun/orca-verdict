@@ -5,7 +5,7 @@ import type { FileRow } from './panel/panel'
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
-import { agentQuestionError, bundlesOf, latestAgentAnswer, type OrderStep, requestOrder, type ReviewOrder, ruleOrder, turnOf, waitingForAgent } from '../src/panel-model'
+import { agentQuestionError, bundlesOf, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, ruleOrder, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { failNote, type HubHost } from './github'
 import { type DiffSide, dragLines, type LineAnchor, rangeAnchor } from '../src/gh-model'
@@ -946,6 +946,9 @@ export function mountReviewOrder(host: {
   showFiles(): void
   draw(): void
   seen(): readonly string[]
+  historicallySeen(): readonly string[]
+  restored(key: string): unknown
+  store(key: string, order: ReviewOrder): void
   current(): string | undefined
   expanded(): Record<string, boolean>
   expand(key: string, open: boolean): void
@@ -1163,6 +1166,7 @@ export function mountReviewOrder(host: {
 
   return {
     bar,
+    redraw: draw,
     point: () => guidePoint,
     orderedFiles(r: Review) {
       const ordered = files === r.files ? order : ruleOrder(r.files, locale())
@@ -1185,7 +1189,11 @@ export function mountReviewOrder(host: {
         files = r.files
         language = locale()
         basis = ruleOrder(files, locale())
-        if (requested !== key) order = basis
+        if (requested !== key) {
+          const saved = restoreReviewOrder(basis, host.restored(key))
+          order = saved ?? basis
+          if (saved) requested = key
+        }
       }
       eligible = cursorReady
       if (eligible && done === false && basis.steps.length > 1 && !guide) guide = 'offer'
@@ -1193,12 +1201,13 @@ export function mountReviewOrder(host: {
       if (!canAsk || requested === key || !basis.steps.length || (r.repo && !r.files.every((file) => file.hunks))) return
       requested = key
       const own = ++turn
+      const initial = basis
       const byPath = new Map(r.files.map((file) => [file.path, file]))
       const input = basis.steps.flatMap(({ id, paths }) => paths.map((path) => ({
         path, step: id, excerpt: (byPath.get(path)?.hunks?.flatMap(({ lines }) => lines.filter(({ type }) => type !== 'ctx').slice(0, 5).map(({ type, text }) => `${type}: ${text.slice(0, 100)}`)).slice(0, 5).join('\n') ?? '')
       })))
-      void requestOrder(basis, async () => (await sent('review.order', { key: head, language: locale(), files: input, relations: basis.relations.slice(0, 250), author: r.createdBy?.agent, cost }, { timeoutMs: 28_000 })).result, () => {
-        const pinned = seen()
+      void requestOrder(initial, async () => (await sent('review.order', { key: head, language: locale(), files: input, relations: initial.relations.slice(0, 250), author: r.createdBy?.agent, cost }, { timeoutMs: 28_000 })).result, () => {
+        const pinned = new Set([...host.historicallySeen(), ...host.seen()])
         const current = currentPath()
         if (current) pinned.add(current)
         const view = diffEl.getBoundingClientRect()
@@ -1206,8 +1215,9 @@ export function mountReviewOrder(host: {
         if (reading) pinned.add(reading)
         return pinned
       }).then((refined) => {
-        if (own !== turn) return
+        if (own !== turn || refined === initial) return
         order = refined
+        host.store(head, order)
         host.draw()
       })
     },

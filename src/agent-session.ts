@@ -603,7 +603,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     const run = (async () => {
       const cacheKey = `review-order-v1:${digest}`
       const stored = await orca.storage.get(cacheKey).catch(() => null)
-      if (typeof stored === 'string') return { result: JSON.parse(stored).result as unknown, ms: 0 }
+      const saved = typeof stored === 'string' ? JSON.parse(stored).result as unknown : null
+      if (saved) return { result: saved, ms: 0 }
       const home = await deps.tabWs(panel.id).catch(() => undefined)
       // The tab's verified local workspace guards CLI selection. The process runs outside it and only receives the diff.
       const runner = await runnerFor(panel.id, 'director', home?.path ?? process.cwd(), author)
@@ -627,7 +628,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
         }, undefined, undefined, false, costTo(orca, cost, 'cursor'))
       })
       orca.log(`review order: ${answer.ms} ms${answer.result ? '' : ', rule fallback'}`)
-      await orca.storage.set(cacheKey, JSON.stringify(answer)).catch(() => undefined)
+      if (answer.result) await orca.storage.set(cacheKey, JSON.stringify(answer)).catch(() => undefined)
       return answer
     })().catch(() => blank)
     orderCalls.set(digest, run)

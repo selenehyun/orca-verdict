@@ -18,10 +18,10 @@ if (q.has('order')) {
   const source = JSON.parse(text)
   const names = ['src/types/quote.ts', 'src/quote.ts', 'src/views/Quote.tsx', 'src/quote.test.ts', 'pnpm-lock.yaml']
   const many = Array.from({ length: 43 }, (_, i) => `src/views/feature${i % 5}/Screen${i}.tsx`)
-  const paths = q.get('order') === 'one' ? names.slice(0, 1) : ['many', 'refined'].includes(q.get('order')) ? [...names, ...many] : names
+  const paths = q.get('order') === 'one' ? names.slice(0, 1) : ['many', 'refined', 'retry'].includes(q.get('order')) ? [...names, ...many] : names
   const imports = [null, './types/quote', '../quote', './quote']
   text = JSON.stringify({
-    ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '', repo: undefined, github: undefined, findings: [], notes: [],
+    ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '', repo: undefined, github: q.get('order') === 'head' ? source.github : undefined, findings: [], notes: [],
     files: paths.map((path, i) => ({
       path, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
         { type: 'ctx', oldNo: 1, newNo: 1, text: imports[i] ? `import { quote } from '${imports[i]}'` : '// Quote lookup' },
@@ -116,7 +116,7 @@ const handlers = {
 }
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
-if (q.get('order') === 'refined') handlers['review.order'] = async (input) => {
+if (['refined', 'retry'].includes(q.get('order'))) handlers['review.order'] = async (input) => {
   await new Promise((resolve) => { window.__releaseOrder = resolve })
   const response = await fetch('/selection/review.order', { method: 'POST', body: JSON.stringify(input) })
   const { output, error } = await response.json()
@@ -153,6 +153,7 @@ if (q.get('gh')) {
     window.__flowRefs = { headSha, baseSha: mergeBase, mergeBase }
   }
   const { head } = await import('./gh-stub.js?' + Date.now())
+  if (q.get('order') === 'head') window.__gh.viewed['src/types/quote.ts'] = 'VIEWED'
   // A checkout review whose diff is the PR's: pinned to its head.
   const r = JSON.parse(text)
   if (q.get('answerSelf')) {
