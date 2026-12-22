@@ -224,12 +224,15 @@ test('fits 80 fully populated worker rows within the answer and render limits', 
     const count = (tree: TreeSnapshot | string | null): number =>
       tree === null ? 0 : 1 + (typeof tree === 'string' ? 0 : (tree.children ?? []).reduce((n, child) => n + count(child), 0))
 
-    for (const over of [false, true]) {
+    for (const mode of ['even', 'even-over', 'skewed', 'skewed-over', 'full'] as const) {
       const projects = all.projects.map((project, i) => ({
         ...project,
         rows: [
           ...project.rows.map((row, j) => {
-            const length = (i === 0 ? (over ? [5, 4] : [7, 1])[j] : undefined) ?? 4
+            const index = i * 2 + j
+            const length = mode === 'full' ? 10 : mode.startsWith('skewed')
+              ? index < 32 ? 10 : Number(index === 32 && mode === 'skewed-over')
+              : index === 0 && mode === 'even-over' ? 5 : 4
             return { ...row, labels: row.labels!.slice(0, length), moreLabels: 15 - length }
           }),
           ...(i === 0 ? project.rows.map(row => ({ ...row, number: row.number + 2 })) : [])
@@ -242,19 +245,26 @@ test('fits 80 fully populated worker rows within the answer and render limits', 
       try {
         assert.equal(view.findAll({ type: 'ListItem' }).length, 80)
         assert.equal(view.findAll({ type: 'Image' }).filter(image => image.props.alt === '').length, 320)
-        assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, over ? 80 : 78)
-        assert.equal(view.findAll({ type: 'Text', text: '+8' }).length, over ? 0 : 1)
+        if (mode === 'even-over' || mode === 'full') {
+          assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 80)
+        }
+        if (mode.startsWith('skewed')) {
+          const rows = view.findAll({ type: 'ListItem' })
+          assert.match(rows[0]!.text, /9🧪+ \+5/u)
+          assert.match(rows[31]!.text, mode === 'skewed-over' ? /8🧪+ \+6/u : /9🧪+ \+5/u)
+          if (mode === 'skewed-over') assert.match(rows[32]!.text, /0🧪+ \+14/u)
+        }
         assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
         const tree = view.tree()
         const nodes = count(tree)
         const renderBytes = jsonSize(tree).bytes
-        console.log(`PR page at ${over ? 321 : 320} labels: ${renderBytes} render snapshot bytes, ${nodes} nodes incl. text`)
+        console.log(`PR page at ${mode}: ${renderBytes} render snapshot bytes, ${nodes} nodes incl. text`)
         assert.ok(nodes <= 5_000 && renderBytes <= 512 * 1024)
-        if (over) {
+        if (mode === 'even-over') {
           await view.toggle(view.findAll({ type: 'Collapsible' })[1]!)
           assert.equal(view.findAll({ type: 'Text', text: '+10' }).length, 1)
           assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 77)
-        } else {
+        } else if (mode === 'even') {
           await view.press({ type: 'Button', text: 'Next' })
           assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 80)
         }
@@ -267,44 +277,85 @@ test('fits 80 fully populated worker rows within the answer and render limits', 
   }
 })
 
-test('renders GitHub metadata and omits absent fields in the sidebar', async () => {
+test('reads GitHub metadata and omits absent worker fields', async () => {
   const { worker } = await seed({ metadata: true })
   try {
     const result = await worker.request('prs.read', { tab: 'review' })
     assert.ok(result.ok)
-    const view = await mount(sidebar, { locale: 'en', theme: 'light', host: mockHost({ requests: {
-      'prs.account': { ok: true, value: 'dev' }, 'prs.read': result
-    } }) })
-    try {
-      const rows = view.findAll({ type: 'ListItem' })
-      assert.equal(rows.length, 5)
-      for (const [i, status] of ['Draft', 'Review required', 'Changes requested', 'Approved'].entries()) {
-        assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*opened.*by dev.*${status} · New commits · updated.*12`))
-      }
-      assert.match(rows[0]!.text, /bug urgent infra docs fixtures overflow 🧪+/)
-      assert.match(rows[1]!.text, /label-9 label-10 \+2/)
-      assert.equal(view.findAll({ type: 'Text', text: /^label-\d+$/ }).length, 10)
-      const long = view.find({ type: 'Text', text: '🧪'.repeat(64) })
-      assert.equal(long?.props.truncate, true)
-      const chip = view.findAll({ type: 'Box', text: '🧪'.repeat(64) }).find(box => box.props.radius === 'full')
-      assert.equal(chip?.props.maxWidth, '100%')
-      assert.match(rows[4]!.text, /^Open Seed PR 5\s*#5$/)
-      const images = view.findAll({ type: 'Image' })
-      assert.deepEqual(images.filter(image => !!image.props.alt).map(image => [image.props.src, image.props.alt]), [
-        ['editor/pr-row/draft-light.png', 'Draft'], ['editor/pr-row/failed-light.png', 'Checks failed'], ['editor/pr-row/comments-light.png', 'Comments'],
-        ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/passed-light.png', 'Checks passed'], ['editor/pr-row/comments-light.png', 'Comments'],
-        ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/failed-light.png', 'Checks failed'], ['editor/pr-row/comments-light.png', 'Comments'],
-        ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/running-light.png', 'Checks running'], ['editor/pr-row/comments-light.png', 'Comments'],
-        ['editor/pr-row/open-light.png', 'Open']
-      ])
-      assert.ok(images.some(image => image.props.src === 'editor/pr-row/d73a49.png'))
-      assert.equal(view.findAll({ type: 'RelativeTime' }).filter(time => time.props.at === 1797674400000).length, 4)
-      assert.equal(view.findAll({ type: 'RelativeTime' }).filter(time => time.props.at === 1797847200000).length, 4)
-      assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
-    } finally {
-      await view.unmount()
-    }
+    const rows = result.value.list.review?.projects[0]?.rows
+    assert.deepEqual(rows?.map(row => [row.review, row.checks]), [
+      ['draft', 'failed'], ['required', 'passed'], ['changes', 'failed'], ['approved', 'running'], [undefined, undefined]
+    ])
+    assert.equal(rows?.[1]?.labels?.length, 10)
+    assert.equal(rows?.[1]?.moreLabels, 2)
+    assert.deepEqual(rows?.[4], { number: 5, title: 'Seed PR 5', author: '' })
   } finally {
     worker.deactivate()
+  }
+})
+
+test('renders GitHub metadata and omits absent fields in the sidebar', async () => {
+  const rows = (['draft', 'required', 'changes', 'approved'] as const).map((review, i) => ({
+    number: i + 1, title: `Seed PR ${i + 1}`, author: 'dev', created: 1797674400000, updated: 1797847200000,
+    attention: [] as string[], review, newCommits: true as const, comments: 12,
+    checks: (['failed', 'passed', 'failed', 'running'] as const)[i]!,
+    labels: i === 1 ? Array.from({ length: 10 }, (_, j) => ({ name: `label-${j + 1}`, color: '808080' })) : node(1).labels.nodes,
+    ...(i === 1 ? { moreLabels: 2 } : {})
+  }))
+  const projects = [{ key: 'org/app', name: 'App', count: 5, next: null, error: null, rows: [
+    ...rows, { number: 5, title: 'Seed PR 5', author: '', updated: 1797847200000, attention: [] }
+  ] }]
+  let failOpen!: (result: { ok: false; error: string }) => void
+  let started!: () => void
+  const opening = new Promise<void>(resolve => { started = resolve })
+  const view = await mount(sidebar, { locale: 'en', theme: 'light', host: mockHost({ requests: {
+    'prs.account': { ok: true, value: 'dev' },
+    'prs.read': { ok: true, value: { account: 'dev', current: null, list: { review: { at: 1797847200000, warning: null, projects } } } },
+    'prs.open': () => new Promise(resolve => { failOpen = resolve; started() })
+  } }) })
+  try {
+    const rows = view.findAll({ type: 'ListItem' })
+    assert.equal(rows.length, 5)
+    assert.match(rows[0]!.text, /Seed PR 1/)
+    assert.match(rows[0]!.text, /bug urgent infra docs fixtures overflow 🧪+/)
+    for (const [i, status] of ['Draft', 'Review required', 'Changes requested', 'Approved'].entries()) {
+      assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*opened.*by dev.*${status} · New commits · updated.*12`))
+    }
+    assert.match(rows[1]!.text, /label-9 label-10 \+2/)
+    assert.equal(view.findAll({ type: 'Text', text: /^label-\d+$/ }).length, 10)
+    const long = view.find({ type: 'Text', text: '🧪'.repeat(64) })
+    assert.equal(long?.props.truncate, true)
+    const chip = view.findAll({ type: 'Box', text: '🧪'.repeat(64) }).find(box => box.props.radius === 'full')
+    assert.equal(chip?.props.maxWidth, '100%')
+    assert.match(rows[4]!.text, /^Open Seed PR 5 #5 updated/)
+    const images = view.findAll({ type: 'Image' })
+    assert.deepEqual(images.filter(image => !!image.props.alt).map(image => [image.props.src, image.props.alt]), [
+      ['editor/pr-row/failed-light.png', 'Checks failed'], ['editor/pr-row/comments-light.png', 'Comments'],
+      ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/passed-light.png', 'Checks passed'], ['editor/pr-row/comments-light.png', 'Comments'],
+      ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/failed-light.png', 'Checks failed'], ['editor/pr-row/comments-light.png', 'Comments'],
+      ['editor/pr-row/open-light.png', 'Open'], ['editor/pr-row/running-light.png', 'Checks running'], ['editor/pr-row/comments-light.png', 'Comments'],
+      ['editor/pr-row/open-light.png', 'Open']
+    ])
+    assert.ok(images.some(image => image.props.src === 'editor/pr-row/d73a49.png'))
+    assert.equal(view.findAll({ type: 'RelativeTime' }).filter(time => time.props.at === 1797674400000).length, 4)
+    assert.equal(view.findAll({ type: 'RelativeTime' }).filter(time => time.props.at === 1797847200000).length, 6)
+    const draft = { type: 'ListItem', text: /Seed PR 1/ }
+    const draftAlt = () => view.findAll({ type: 'Image' }).find(image => image.props.src === 'editor/pr-row/draft-light.png')?.props.alt
+    assert.equal(draftAlt(), '')
+    assert.equal(rows[0]!.text.match(/Draft/g)?.length, 1)
+    const click = view.press(draft)
+    await opening
+    const redraw = view.rerender()
+    await new Promise<void>(resolve => setImmediate(() => resolve()))
+    assert.equal(draftAlt(), 'Draft')
+    failOpen({ ok: false, error: 'No workspace' })
+    await click
+    await redraw
+    assert.equal(draftAlt(), 'Draft')
+    assert.match(view.find(draft)!.text, /No workspace/)
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    failOpen?.({ ok: false, error: 'No workspace' })
+    await view.unmount()
   }
 })
