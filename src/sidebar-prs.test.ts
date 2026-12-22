@@ -272,7 +272,10 @@ test('fits 80 fully populated worker rows within the answer and render limits', 
           const [words, time] = layout.children as TreeSnapshot[]
           assert.equal(words?.type, 'Text')
           assert.equal(time?.type, 'Text')
-          if (layout.type === 'Box') assert.equal(words?.props?.truncate, true)
+          if (layout.type === 'Box') {
+            assert.equal(words?.props?.truncate, true)
+            assert.match(String(words?.children?.[0]), / ·$/)
+          }
           assert.ok(!time.children?.some(child => typeof child === 'string' && child.startsWith(' ·')))
         }
         assert.ok(elements(row).filter(node => node.type === 'RelativeTime').every(node => node.props?.muted === true))
@@ -339,7 +342,7 @@ test('renders GitHub metadata and omits absent fields in the sidebar', async () 
     assert.match(rows[0]!.text, /Seed PR 1/)
     assert.match(rows[0]!.text, /bug urgent infra docs fixtures overflow 🧪+/)
     for (const [i, status] of ['Draft', 'Review required', 'Changes requested', 'Approved'].entries()) {
-      assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*opened.*by dev.*${status} · New commits updated.*12`))
+      assert.match(rows[i]!.text, new RegExp(`Seed PR ${i + 1}.*opened.*by dev.*${status} · New commits · updated.*12`))
     }
     assert.match(rows[1]!.text, /label-9 label-10 \+2/)
     assert.equal(view.findAll({ type: 'Text', text: /^label-\d+$/ }).length, 10)

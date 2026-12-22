@@ -197,7 +197,7 @@ function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount:
         {(message || status || pr.updated !== undefined || pr.checks || pr.comments) && <Row gap="xs" justify="between" align="end">
           <Box direction="row" gap="xs" wrap grow>
             {message ? <Text size="xs" tone={failed ? 'warning' : 'neutral'} muted={!failed} truncate>{message}</Text> : <>
-              {status && <Text size="xs" muted truncate>{status}</Text>}
+              {status && <Text size="xs" muted truncate>{status + (pr.updated === undefined ? '' : ' ·')}</Text>}
               {pr.updated !== undefined && <Text size="xs" muted truncate>{updateBefore}<RelativeTime at={pr.updated} muted />{updateAfter}</Text>}
             </>}
           </Box>
