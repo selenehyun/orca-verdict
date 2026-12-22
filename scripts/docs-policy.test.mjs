@@ -29,6 +29,17 @@ test('docs skips image-only PRs and checks the review when a PR becomes ready', 
   assert.match(workflow, /^  ponytail-review:\n    name: ponytail-review\n    if: github\.event_name == 'pull_request' && !github\.event\.pull_request\.draft$/m)
 })
 
+test('docs CI and the full check use the shared checks first', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/docs.yml', import.meta.url), 'utf8')
+  const checkJob = workflow.match(/^  check:\n((?:^ +.*\n)+)/m)?.[1] ?? ''
+  assert.deepEqual([...checkJob.matchAll(/^(?:      - |        )run: (.*)$/gm)].map(([, command]) => command), [
+    'sh scripts/check-ci.sh',
+  ])
+  const full = readFileSync(new URL('./check.sh', import.meta.url), 'utf8')
+  const firstCheck = full.split('\n').find((line) => /\S/.test(line) && !/^(#|set -e$|export |cd )/.test(line))
+  assert.equal(firstCheck, 'sh scripts/check-ci.sh')
+})
+
 test('the ponytail-review check requires a visible tick in the PR body', () => {
   const policy = (body) => spawnSync(process.execPath, [join(import.meta.dirname, 'ponytail-review-policy.mjs')], {
     env: { ...process.env, PR_BODY: body }, encoding: 'utf8'

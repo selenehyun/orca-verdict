@@ -1,14 +1,9 @@
 #!/bin/sh
-# No symlinks, tsc, plugin test/check, frame entries, validate/release-entry, a stale MCP bundle check, the README check, then smoke; stops at the first failure. Run once before pushing.
+# Run the shared CI checks, then the Orca and browser checks. Run before merging.
 set -e
 export VERDICT_SKIP_MCP_POINTER=1
 cd "$(dirname "$0")/.."
-# Orca refuses to load or install a plugin that holds a symlink or submodule; validate does not say so.
-files=$(git ls-files -s)
-if echo "$files" | grep -E '^1[26]0000 '; then echo 'a tracked symlink or submodule (above): Orca refuses the plugin, commit a real file' >&2; exit 1; fi
-node scripts/catalog-files.mjs
-node scripts/readme-policy.mjs
-node --test scripts/docs-policy.test.mjs
+sh scripts/check-ci.sh
 # shortcut: this line-based check catches literal executable names and headless flags; use the launcher for indirect commands too.
 chrome=$(git grep -nIiE \
   -e '/Contents/MacOS/Google Chrome|--headless' \
@@ -37,16 +32,11 @@ npx -y -p typescript@7.1.2 tsc -p .
 orca plugin check . --json
 # A frame entry that is missing, or that a module imports (Orca answers that import with HTML: a blank editor); check does not say so.
 node scripts/frame-entries.mjs
-node scripts/check-build-values.mjs
 node scripts/dev.mjs
 orca plugin validate .dev-plugin --json
 orca plugin validate . --json
 # Reads HEAD's files as an install does, so commit first: file names, name collisions, the 2,000-file and 50 MiB limits.
 orca plugin release-entry . --json
-before=$(cat mcp/server.mjs mcp/tools.mjs | cksum)
-sh scripts/build-mcp.sh
-[ "$before" = "$(cat mcp/server.mjs mcp/tools.mjs | cksum)" ] || { echo 'mcp/*.mjs was stale: rebuilt it, commit the result' >&2; exit 1; }
-node scripts/docs.mjs --check
 # Popovers, late answers, a worker restart, the keys and the cursor off (scripts/shots/real.mjs popup); Chrome and its fonts are macOS's here, as for the images.
 if [ "$(uname)" = Darwin ]; then
   # External imports must resolve from the browser's /.shots/ URL.
@@ -165,5 +155,4 @@ fi
 for theme in dark light; do
   THEME="$theme" node scripts/flow.mjs --question-progress
 done
-node scripts/smoke.mjs
 node scripts/smoke.mjs --dev

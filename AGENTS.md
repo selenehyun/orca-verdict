@@ -1,6 +1,7 @@
 # Checks
 
-- Run `sh scripts/check.sh` once, after committing and right before pushing. It fails on a tracked symlink, runs tsc, `orca plugin test`, `check`, `scripts/frame-entries.mjs` (a frame entry missing or imported by a module), `validate`, `release-entry`, fails if `scripts/build-mcp.sh` changes the committed bundle, or if the README is stale, runs the `popup` shot scene (macOS, headless Chrome), then runs `scripts/smoke.mjs`; it stops at the first failure.
+- Run `sh scripts/check-ci.sh` after committing and before every push, including drafts. Before opening a PR, check its proposed body with `PR_BODY="$(cat path/to/pr-body.md)" sh scripts/check-ci.sh`.
+- Run the full `sh scripts/check.sh` on the final commit before merging. A draft may be pushed before the full check.
 - While iterating, run only what you touched ([Develop](docs/reference.md#develop)).
 - Run the live Codex flow only as required by [Releasing](docs/reference.md#releasing). PR checks run `scripts/flow.mjs` with `--question-progress` in dark and light themes and run both MCP smoke tests.
 - If a check fails, fix the cause before re-running. If it fails twice, stop and report.
