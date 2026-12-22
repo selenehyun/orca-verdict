@@ -22,7 +22,7 @@ import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, sp
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import type { ReviewOrder } from '../src/panel-model'
-import { applyTheme, button, fileFolded, filesShown, fitHeight, h, mountReviewOrder, newId, now, renderDiff, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff } from './diff'
+import { applyTheme, button, fileFolded, filesShown, fitHeight, h, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, cachedFileText, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -875,7 +875,8 @@ document.body.replaceChildren(slots.top, h('div', { class: 'slot' }, readingOrde
 // scrolls; on the next load it is put back while the editors settle (in place of scrolling to the current
 // finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
-export let restore: Scroll | undefined
+type ScrollRestore = Scroll & { anchor?: () => { scroller: HTMLElement; top: number } | undefined }
+export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
 const plist = () => slots.list.querySelector<HTMLElement>('.plist')
@@ -887,9 +888,11 @@ function keepScroll() {
 }
 diffEl.addEventListener('scroll', keepScroll, { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
-export function putBack(at = restore) {
+export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
-  diffEl.scrollTop = at.diff
+  const anchor = at.anchor?.()
+  if (anchor) anchor.scroller.scrollTop = anchor.top
+  else diffEl.scrollTop = at.diff
   const l = plist()
   if (l) l.scrollTop = at.list
 }
@@ -902,9 +905,9 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
 const RESTORE_MAX_MS = 60 * 60_000
 /** Every file's lines are in (refreshDiff) and every open editor has computed its diff (heights are final). */
 const diffsIn = () => !!review && (!review.repo || review.files.every((f) => f.hunks)) && [...sections.values()].every((s) => !s.editor || s.host.hidden || s.diffed)
-function restoreScroll(saved: Scroll) {
+function restoreScroll(saved: ScrollRestore) {
   restore = saved
-  diffEl.style.opacity = '0' // not visibility: Monaco's layers set their own
+  if (!saved.anchor) diffEl.style.opacity = '0' // not visibility: Monaco's layers set their own
   putBack()
   const begun = performance.now()
   let still = stillness(150, 1500)
@@ -915,9 +918,10 @@ function restoreScroll(saved: Scroll) {
     const now = performance.now()
     // Lines still loading: shown after the cap anyway (with their placeholders), and put back again once in.
     if (!ready && diffsIn()) ((ready = true), (still = stillness(150, 1500)))
-    const quiet = still(`${diffEl.scrollHeight}:${diffEl.scrollTop}:${diffEl.clientHeight}`, now)
+    const scroller = saved.anchor?.()?.scroller ?? diffEl
+    const quiet = still(`${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}`, now)
     if (quiet) diffEl.style.opacity = ''
-    if ((quiet && ready) || now - begun > 10_000) return endRestore()
+    if ((quiet && (ready || saved.anchor)) || now - begun > 10_000) return endRestore()
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
@@ -994,12 +998,25 @@ export const hub = mountGithub({
   },
   picked: () => void refreshChecks(), // of the PR before
   openFiles: (paths, unfold) => {
+    if (unfold) leaveWalk()
     for (const p of paths) if (review?.files.some((f) => f.path === p)) {
       if (unfold) folded.delete(p)
       expanded.add(p)
     }
     render()
   },
+  revealZone: revealDiffZone,
+  keepZonePosition: (target, y) => restoreScroll({
+    diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
+    anchor: () => {
+      const thread = target()
+      const title = thread?.querySelector('.gh-th-head')
+      if (thread && title && zoneIsDrawn(thread) && title.getClientRects().length) {
+        const scroller = thread.closest<HTMLElement>('.gh-apart-list') ?? diffEl
+        return { scroller, top: scroller.scrollTop + title.getBoundingClientRect().top - y }
+      }
+    }
+  }),
   // The inline box's 질문: about the finding in view, at the current stop when walking.
   finding: () => current()?.id,
   shows,
@@ -1906,6 +1923,28 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   render()
   revealTarget({ kind: 'lines', path: file.path, side: side === 'LEFT' ? 'old' : 'new', line: place.line, endLine: place.line })
 }
+function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number) {
+  const jump = ++answerJump
+  const source = review
+  if (!source) return
+  const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
+  // Monaco allows up to five seconds to compute a split diff before laying out its zones.
+  const deadline = performance.now() + 6000
+  const still = stillness(80, 1000)
+  endRestore()
+  const reveal = () => {
+    if (jump !== answerJump || !shows(source) || head(review) !== head(source) || walk) return
+    const section = sections.get(path)
+    const element = target()
+    const now = performance.now()
+    if (section && element && scrollToZone(section, element, (top) => height(element, top))) {
+      const box = element.getBoundingClientRect()
+      if (still(`${box.top}:${box.height}:${diffEl.scrollHeight}`, now) || now >= deadline) return
+    }
+    if (now < deadline) requestAnimationFrame(reveal)
+  }
+  requestAnimationFrame(reveal)
+}
 function revealTarget(ref: AnchorRef) {
   const behavior = scrollBehavior()
   if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
@@ -1921,8 +1960,7 @@ function revealTarget(ref: AnchorRef) {
     const m = diffModelLine(s, ref)
     if (!m) return
     const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
-    const y = s.track.getBoundingClientRect().top - diffEl.getBoundingClientRect().top + diffEl.scrollTop + ed.getTopForLineNumber(m)
-    diffEl.scrollTo({ top: Math.max(0, y - diffEl.clientHeight / 3), behavior })
+    scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), behavior)
   }))
 }
 cursor = mountCursor({

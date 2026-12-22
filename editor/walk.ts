@@ -16,7 +16,7 @@ import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '.
 import { agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/checks'
 import { type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
-import { addZone, button, fitHeight, h, newId, now, sections, syncScroll } from './diff'
+import { addZone, button, fitHeight, h, newId, now, scrollDiffTo, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
@@ -981,13 +981,7 @@ export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), car
   const f = current()
   const s = f && sections.get(f.file)
   if (!f || !s) return
-  const scrollFrom = (target: number, cardHeight = 0) => {
-    const viewport = diffEl.getBoundingClientRect()
-    const top = viewport.top + (card || s.host.hidden ? s.head.offsetHeight : 0)
-    const height = Math.max(0, Math.min(viewport.top + diffEl.clientHeight, innerHeight) - top)
-    const margin = Math.max(0, Math.min(height / 3, height - cardHeight))
-    diffEl.scrollTo({ top: Math.max(0, diffEl.scrollTop + target - top - margin), behavior })
-  }
+  const scrollFrom = (target: number, cardHeight = 0) => scrollDiffTo(s, target, behavior, card || s.host.hidden ? cardHeight : undefined)
   if (!s.editor || s.host.hidden) {
     const box = s.loose.querySelector(`#card-${CSS.escape(f.id)}`)
     if (box) {

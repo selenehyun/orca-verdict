@@ -9,7 +9,9 @@ const rpc = async (name, input) => {
   if (result.error) throw new Error(result.error)
   return result.ok
 }
-let text = panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
+const seeded = file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined
+let text = seeded ? JSON.stringify(seeded)
+  : panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
 // without hunks; =fail: that read fails the first time.
 // =norepo: no repo either, so nothing can read them.
@@ -110,6 +112,7 @@ const handlers = {
   'delta.changes': async () => ({ files: [] }),
   'explain.warm': async () => null,
   'review.refreshDiff': async () => {
+    if (seeded) return { files: seeded.files }
     if (!q.get('nohunks')) return { files: [] }
     await new Promise((r) => setTimeout(r, 1500))
     if (q.get('nohunks') === 'fail' && !diffReads++) throw new Error('git diff exited with code 128')

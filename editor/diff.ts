@@ -580,6 +580,40 @@ export function syncScroll(s: Section) {
   if (ed.getScrollTop() !== want) ed.setScrollTop(want)
 }
 
+export function scrollDiffTo(s: Section, target: number, behavior: ScrollBehavior, cardHeight?: number) {
+  const viewport = diffEl.getBoundingClientRect()
+  const top = viewport.top + (cardHeight !== undefined ? s.head.offsetHeight : 0)
+  const height = Math.max(0, Math.min(viewport.top + diffEl.clientHeight, innerHeight) - top)
+  const margin = Math.max(0, Math.min(height / 3, height - (cardHeight ?? 0)))
+  diffEl.scrollTo({ top: Math.max(0, diffEl.scrollTop + target - top - margin), behavior })
+}
+
+const zoneOf = new WeakMap<Element, { editor: monaco.editor.ICodeEditor; line: number; node: HTMLElement; preceding?: () => number }>()
+
+export function zoneIsDrawn(element: Element) {
+  const zone = zoneOf.get(element)
+  return !zone || zone.node.hasAttribute('monaco-visible-view-zone')
+}
+
+/** A virtual zone has no useful rectangle until Monaco draws it. Use its model line first. */
+export function scrollToZone(s: Section, element: HTMLElement, height: (top: number) => number): boolean {
+  const zone = zoneOf.get(element)
+  if (zone && s.split && !s.diffed) return false
+  if (zone && !zoneIsDrawn(element)) {
+    // Several model lines can share one folded row in Focus view.
+    if (focusMode) zone.editor.setPosition({ lineNumber: zone.line, column: 1 })
+    const offset = zone.editor.getBottomForLineNumber(zone.line) + (zone.preceding?.() ?? 0)
+    scrollDiffTo(s, s.track.getBoundingClientRect().top + offset, 'instant', 0)
+    syncScroll(s)
+    zone.editor.render(true)
+    return false
+  }
+  const { top, height: full } = element.getBoundingClientRect()
+  if (!full) return false
+  scrollDiffTo(s, top, 'instant', height(top))
+  return true
+}
+
 const wholeLines = (model: monaco.editor.ITextModel, from: number, to: number) => new monaco.Range(from, 1, to, model.getLineMaxColumn(to))
 function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   const { sides, deco, models } = s
@@ -792,11 +826,14 @@ function placeZones(s: Section, path: string, r: Review) {
     for (const id of s.zones) acc.removeZone(id)
     s.zones = []
     const bringCardFirst = (els: HTMLElement[]) => els.sort((a, b) => Number(b.id === cardId) - Number(a.id === cardId))
+    const inlineZones = new Map<number, monaco.editor.IViewZone>()
     for (const [afterLine, els] of inline) {
       bringCardFirst(els)
       const key = `${path}:inline:${afterLine}:${els.map((e) => e.className).join()}`
       const margin = ranged && els[0]?.id === cardId ? link(11) : undefined
-      s.zones.push(addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => zoneHeights.set(key, px), { margin, ordinal: 0 }).id)
+      const { id, zone } = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => zoneHeights.set(key, px), { margin, ordinal: 0 })
+      inlineZones.set(afterLine, zone)
+      s.zones.push(id)
     }
     const placed = new Map<number, { orig: number; els: HTMLElement[] }>()
     for (const [afterLine, els] of byLine) {
@@ -814,7 +851,7 @@ function placeZones(s: Section, path: string, r: Review) {
       const placedZone = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => {
         zoneHeights.set(key, px)
         if (twin) (twin.heightInPx = px), orig.changeViewZones((a) => twinIds.has(twin) && a.layoutZone(twinIds.get(twin)!))
-      }, { layer: s.split ? s.layer : undefined, margin, ordinal: 1 })
+      }, { layer: s.split ? s.layer : undefined, margin, ordinal: 1, preceding: () => inlineZones.get(afterLine)?.heightInPx ?? 0 })
       s.zones.push(placedZone.id)
       if (twin) {
         twin.heightInPx = placedZone.zone.heightInPx ?? 0
@@ -837,7 +874,13 @@ function placeZones(s: Section, path: string, r: Review) {
       twinIds.set(t.zone, id)
       return id
     })
-    for (const c of leftCards) s.twins.push(addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40, (px) => (zoneHeights.set(c.key, px), c.twin()), { layer: s.layer, ordinal: 1 }).id)
+    for (const c of leftCards) {
+      const preceding = twins.filter((t) => t.afterLine === c.oldLine).map((t) => t.zone)
+      const { id } = addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40,
+        (px) => (zoneHeights.set(c.key, px), c.twin()),
+        { layer: s.layer, ordinal: 1, preceding: () => preceding.reduce((height, z) => height + (z.heightInPx ?? 0), 0) })
+      s.twins.push(id)
+    }
   })
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
@@ -859,11 +902,12 @@ export function addZone(
   els: HTMLElement[],
   guess: number,
   measured?: (px: number) => void,
-  opts: { layer?: HTMLElement; margin?: HTMLElement; ordinal?: number } = {}
+  opts: { layer?: HTMLElement; margin?: HTMLElement; ordinal?: number; preceding?: () => number } = {}
 ): { id: string; zone: monaco.editor.IViewZone } {
   const inner = h('div', { class: 'zone-inner' }, ...els)
   // suppressMouseDown: true makes Monaco take the press (preventDefault + focus): no card click or text selection.
   const zone: monaco.editor.IViewZone = { afterLineNumber: afterLine, heightInPx: guess, domNode: h('div', { class: 'zone' }, opts.layer ? null : inner), marginDomNode: opts.margin, suppressMouseDown: false, showInHiddenAreas: true, ...(opts.ordinal !== undefined ? { ordinal: opts.ordinal } : {}) }
+  for (const el of els) zoneOf.set(el, { editor: ed, line: afterLine, node: zone.domNode, preceding: opts.preceding })
   if (opts.layer) {
     // The zone stays empty and only reserves the height; the content rides above both columns at its top.
     const slot = h('div', { class: 'zone layer-zone' }, inner)

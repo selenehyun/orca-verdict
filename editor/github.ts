@@ -36,6 +36,8 @@ export type HubHost = {
   picked(): void
   /** Opens a file's section (once threads load, files with threads open). */
   openFiles(paths: string[], unfold?: boolean): void
+  revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
+  keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
   ask(id: string, quote: Quote, text: string): boolean
   selectionWaiting(id: string, range: SelectionRange): void
@@ -459,7 +461,11 @@ function checkCheckout(fresh = false) {
       checkoutFor = next
       checkoutFailure = message ? { source: key, message } : undefined
       const anchor = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.gh-disclosure, .gh-row-resolved')?.dataset.anchor
+      const apart = '#gh-apart .gh-apart-list'
+      const scroll = document.querySelector(apart)?.scrollTop
       host.render()
+      const list = document.querySelector(apart)
+      if (list && scroll !== undefined) list.scrollTop = scroll
       if (anchor) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
     }
     return ok
@@ -1280,7 +1286,11 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
     if (folded) (openResolved.add(x.id), void checkCheckout())
-    else openResolved.delete(x.id)
+    else {
+      openResolved.delete(x.id)
+      const top = disclosure?.parentElement?.getBoundingClientRect().top
+      if (top !== undefined) host.keepZonePosition(() => document.getElementById(`ght-${x.id}`), top)
+    }
     host.render()
     if (focused) document.getElementById(`ght-${x.id}`)?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
   }) : null
@@ -1820,11 +1830,15 @@ function reveal(id: string) {
   const header = () => document.getElementById(`ght-${id}`)?.querySelector('.gh-th-head')
   const row = document.activeElement as HTMLElement | null
   const focused = row?.dataset.anchor === `ghrow.${id}`
+  let collapse = false
   if (x.isResolved) {
     const head = header()
     const box = head?.getBoundingClientRect()
     const visible = head && box && head.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
-    if (picked === id && visible && openResolved.has(id)) openResolved.delete(id)
+    if (picked === id && visible && openResolved.has(id)) {
+      collapse = openResolved.delete(id)
+      if (collapse) host.keepZonePosition(() => document.getElementById(`ght-${id}`), box.top)
+    }
     else (openResolved.add(id), void checkCheckout())
   }
   if (p.kind === 'apart') apartOpen = true
@@ -1833,7 +1847,10 @@ function reveal(id: string) {
   if (p.kind !== 'apart') host.openFiles([x.path], true)
   else host.render()
   if (focused) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(row.dataset.anchor!)}"]`)?.focus({ preventScroll: true })
-  requestAnimationFrame(() => requestAnimationFrame(() => header()?.scrollIntoView({ block: 'center' })))
+  if (collapse) return
+  if (p.kind === 'apart') requestAnimationFrame(() => header()?.scrollIntoView({ block: 'center' }))
+  else host.revealZone(x.path, () => document.getElementById(`ght-${id}`), (thread, top) =>
+    (thread.querySelector('.gh-c') ?? header() ?? thread).getBoundingClientRect().bottom - top)
 }
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
