@@ -5,8 +5,8 @@ import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
-import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type GhView, type PrMeta, type ViewedState } from './gh-model'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
+import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
@@ -339,9 +339,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
         let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
         let choice: PrChoiceGuard | undefined
         if (!ref || pick || ask) ref = await prOfHead(cwd!, repo?.head, { pick, ask, guard: (guard) => (choice = guard) })
-        const gh = new GitHub(verified
-          ? (args, stdin, write) => exec(['api', '--hostname', 'github.com', ...args.slice(1)], stdin, write)
-          : exec)
+        const gh = verified ? githubCom(exec) : new GitHub(exec)
         const { meta, threads, viewed } = await readPr(gh, ref)
         const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
         const key = JSON.stringify([pr.viewer, ref.owner, ref.repo, ref.number, cwd, repo?.head, pinned, choice?.version, ws?.id, github?.headSha])
@@ -354,16 +352,16 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
 
       // The default GitHub.com context is the only one whose credential can be checked locally here.
       const localHead = cwd && repo && !github ? await revParse(cwd, repo.head) : undefined
-      const account = ws && (pinned || localHead) && !ask && !pick && !process.env.GH_HOST && !process.env.GH_REPO
+      const account = ws && (pinned || localHead) && !ask && !pick
         ? await githubAccount(exec) : undefined
       const before = previous ? cache.get(previous)?.account : undefined
-      if (before && before !== account) throw new GhError('account', '')
+      if (before && account && before !== account) throw new GhError('account', '')
       const remotes = account && cwd && !github ? await remotesOf(cwd) : undefined
       const scope = `github:${JSON.stringify([ws?.id, ws?.path, github, repo, localHead, remotes, account])}`
       const result = peek ? account && cachedSnapshot<Awaited<ReturnType<typeof read>>>(scope, true)
         : account ? await readSnapshot(scope, 8_000, async () => {
           const value = await read(true)
-          if (account !== await githubAccount(exec)) throw new GhError('account', value.pr.viewer)
+          if (account !== value.pr.viewer.toLowerCase() || account !== await githubAccount(exec)) throw new GhError('account', value.pr.viewer)
           if (generation !== ghGeneration || (account && writing.size)) throw new GhError('changed', 'review updated')
           return value
         }, mode)
@@ -372,7 +370,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
       if (generation !== ghGeneration || (account && writing.size)) throw new GhError('changed', 'review updated')
       const { binding, lists, key, pr, count, unpushed } = result.value
       if (peek) binding.choice?.check()
-      const view = account && review ? cachedSnapshot<{ view: GhView }>(`gh-view:${scope}:${review}`, true)?.value.view : undefined
+      const view = account && review ? cachedSnapshot<{ view: PluginRequests['gh.view']['input']['view'] }>(`gh-view:${scope}:${review}`, true)?.value.view : undefined
       cache.set(key, { ...binding, ...(account ? { scope, workspace: ws?.id, account } : {}) })
       return { key, ...(view ? { view } : {}), snap: snapOf(lists), pr, threads: count, files: lists.viewed.length, first: firstPages(lists), ...(unpushed ? { unpushed } : {}), ...(result.stale ? { stale: true as const } : {}) }
     } catch (e) {

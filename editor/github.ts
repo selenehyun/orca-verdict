@@ -3,10 +3,10 @@
 // threads in the file header, the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
-import type { AgentChoice, AgentModel, AgentPicker, InstalledAgent } from '../src/protocol'
+import type { AgentChoice, AgentModel, AgentPicker, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
-import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhQuestion as Asked, type GhThread, type GhTurn as Turn, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { answerPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Inline } from '../src/gh-model'
@@ -637,7 +637,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const { github, repo } = review
     const pr = picked?.pr
     const previous = load
-    const next: GhLoad =
+    const next: GhLoad & { view?: GhView } =
       all || !previous
         ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(loadHere() && status === 'ready' ? { previous: loadHere()!.key } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
@@ -661,7 +661,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   }
 }
 
-function applyLoad(next: GhLoad, got: Awaited<ReturnType<typeof pages>>, now: Review, full: boolean) {
+function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typeof pages>>, now: Review, full: boolean) {
   const view = next.view
   delete next.first
   delete next.stale

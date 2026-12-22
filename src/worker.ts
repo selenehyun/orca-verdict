@@ -4,7 +4,6 @@
 import { REVIEW_EXT, DATA_DIR, MCP_NAME, MCP_POINTER_PATH, STATUS_PREFIX } from './build.mjs'
 import { writeAtomic } from './ask-reply'
 import type { OrcaWorkerApi, PanelRequestContext, PanelsApi } from 'orca/worker'
-import type { PluginRequests } from 'orca'
 import type { JsonValue } from 'orca/host'
 import { type Named, nameOf, sameReview } from './merge'
 import { createHash, randomUUID } from 'node:crypto'
@@ -23,7 +22,7 @@ import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { entriesOf, excludeReviews, realReviewsDir, recordDecisions } from './ledger-io'
 import { importId, reportId } from './import'
 import { callTool, readReport, updateReview } from '../mcp/tools'
-import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, mergeBaseOf } from './github'
+import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
@@ -354,18 +353,22 @@ export default function activate(host: OrcaWorkerApi): void {
   orca.panels.handle('delta.changes', async ({ snap, to }, { panel }) => partsOf({ files: capFiles(await gitChangedSince((await tabWs(panel.id)).path, snap, to)) }))
   orca.panels.handle('checks.pr', async ({ head, github, expected, mode }, { panel }) => {
     const ws = await tabWs(panel.id)
-    const read = async () => {
-      const r = await ghPrChecks(ws.path, head, github, expected)
+    const read = async (verified = false) => {
+      const r = await ghPrChecks(ws.path, head, github, expected, verified)
       return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), ...(r.sha ? { sha: r.sha } : {}), items: r.json ? ghChecks(r.json) : [] }
     }
     // No named PR means a branch lookup, which has to check its remote and selection each time.
-    const account = (github || expected) && !process.env.GH_HOST && !process.env.GH_REPO ? await githubAccount(ghExec(ws.path)) : undefined
+    const exec = ghExec(ws.path)
+    const account = (github || expected) ? await githubAccount(exec) : undefined
     if (mode !== 'peek' && !account) return read()
     const key = `checks:${JSON.stringify([ws.id, ws.path, head, github, expected, account])}`
-    if (mode === 'peek') return cachedSnapshot<PluginRequests['checks.pr']['output']>(key, true)?.value ?? { available: false, items: [] }
+    if (mode === 'peek') return cachedSnapshot<Awaited<ReturnType<typeof read>>>(key, true)?.value ?? { available: false, items: [] }
     const { value, stale } = await readSnapshot(key, 15_000, async () => {
-      const out = await read()
-      if (account !== await githubAccount(ghExec(ws.path))) throw new Error(coded('gh.err.account', { detail: '' }))
+      const gh = githubCom(exec)
+      const viewer = async () => (await viewerNow(gh)).toLowerCase() === account
+      if (!await viewer()) throw new GhError('account', '')
+      const out = await read(true)
+      if (!await viewer() || account !== await githubAccount(exec)) throw new GhError('account', '')
       return out
     }, mode === 'restore' ? 'restore' : 'force')
     return { ...value, ...(stale ? { stale } : {}) }
@@ -387,13 +390,15 @@ export default function activate(host: OrcaWorkerApi): void {
     const local = ws && await readLocal(ws).catch(() => undefined)
     if (local) return result(local)
     const exec = ghExec()
-    const account = ws && !process.env.GH_HOST && !process.env.GH_REPO ? await githubAccount(exec) : undefined
-    const gh = new GitHub(account ? (args, stdin, write) => exec(['api', '--hostname', 'github.com', ...args.slice(1)], stdin, write) : exec)
+    const account = ws ? await githubAccount(exec) : undefined
+    const gh = account ? githubCom(exec) : new GitHub(exec)
+    const viewer = async () => (await viewerNow(gh)).toLowerCase() === account
     const read = async () => {
+      if (account && !await viewer()) throw new GhError('account', '')
       const [base, head] = ref.split('...')
       const at = head ? await mergeBaseOf(gh, github, base!, head) : ref
       const file = await citedFileAt(gh, github, path, at, !!resolveSuffix)
-      if (account && account !== await githubAccount(exec)) throw new Error(coded('gh.err.account', { detail: '' }))
+      if (account && (!await viewer() || account !== await githubAccount(exec))) throw new GhError('account', '')
       return file
     }
     if (!account) return result(await read())

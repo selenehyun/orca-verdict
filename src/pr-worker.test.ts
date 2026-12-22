@@ -750,7 +750,8 @@ test('a remounted PR reads the worker snapshot, scoped to its head, workspace an
     tabWs: async (panel: string) => ({ ...ws, id: panel === 'other-workspace' ? 'other' : ws.id })
   } as never)
   const github = { owner: 'o', repo: 'app', number: 31, url: 'https://github.com/o/app/pull/31', headSha: 'a', baseSha: 'b' }
-  const fixture = `if (args[0] === 'auth') return [0, 'SYNTHETIC_ACCOUNT'];
+  const fixture = `if (args[0] === 'auth') throw new Error('no authentication subcommand belongs in a PR read')
+if (args.join(' ') === 'config get user --host github.com') return [0, 'LOCAL_ACCOUNT'];
 const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
 const none = { nodes: [], pageInfo: { hasNextPage: false } }
 const viewer = { login: 'SYNTHETIC_ACCOUNT' }
@@ -762,7 +763,7 @@ const title = fs.existsSync(log + '.written') ? 'Updated review' : 'Seeded revie
 const pr = { id: 'PR', number: variables?.number, title, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none }
 return api({ data: { viewer, repository: { pullRequest: pr } } })`
   const peek = (panel: string, target = github) => handlers['gh.peek']!({ github: target }, { panel: { id: panel } })
-  await withGh(fixture.replaceAll('SYNTHETIC_ACCOUNT', 'alice'), async () => {
+  await withGh(fixture.replace('LOCAL_ACCOUNT', 'alice').replace('SYNTHETIC_ACCOUNT', 'alice'), async () => {
     const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => handlers['gh.load']!({ github, mode: 'restore' }, { panel: { id: `frame-${i}` } })))
     assert.deepEqual(responses.map((value) => value?.pr.title), Array(10).fill('Seeded review'))
     assert.equal(reads.length, 1)
@@ -777,8 +778,25 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
     const updated = await handlers['gh.load']!({ github, mode: 'restore' }, { panel: { id: 'after-write' } })
     assert.equal(updated?.pr.title, 'Updated review')
   })
-  await withGh(fixture.replaceAll('SYNTHETIC_ACCOUNT', 'bob'), async () => {
+  await withGh(fixture.replace('LOCAL_ACCOUNT', 'bob').replace('SYNTHETIC_ACCOUNT', 'bob'), async () => {
     assert.equal(await peek('next-frame'), null)
+  })
+  const other = { ...github, number: 33 }
+  await withGh(fixture.replace('LOCAL_ACCOUNT', 'alice').replace('SYNTHETIC_ACCOUNT', 'bob'), async () => {
+    const at = { panel: { id: 'next-frame' } }
+    await assert.rejects(handlers['gh.load']!({ github: other, mode: 'restore' }, at), /gh.err.account/)
+    assert.equal(await peek('next-frame', other), null)
+    for (const name of ['GH_TOKEN', 'GITHUB_TOKEN']) {
+      const before = process.env[name]
+      process.env[name] = 'synthetic-env-override'
+      try {
+        assert.equal(await peek('next-frame'), null)
+        assert.equal((await handlers['gh.load']!({ github, mode: 'restore' }, at))?.pr.title, 'Seeded review')
+      } finally {
+        if (before === undefined) delete process.env[name]
+        else process.env[name] = before
+      }
+    }
   })
 })
 

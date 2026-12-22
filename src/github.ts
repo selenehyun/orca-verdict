@@ -1,5 +1,5 @@
 /** GitHub PR review sync through the person's own `gh` CLI (`gh api`, `gh api graphql`, `gh pr view`):
- *  GitHub requests use the CLI’s active authentication. Node only (the worker). Every page is fetched, rate limits are waited
+ *  no token is read or stored here. Node only (the worker). Every page is fetched, rate limits are waited
  *  out (reads) or reported (writes), GraphQL errors count even on HTTP 200, and a write whose outcome is
  *  unknown is checked by re-reading GitHub, never retried blind. */
 import { createHash } from 'node:crypto'
@@ -48,15 +48,21 @@ export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void)
   }
 }
 
-/** Keep the cache separate by the CLI's active credential without retaining or logging the token. */
+/** Local account name only. An override can authenticate as an entirely different account. */
 export async function githubAccount(exec: Exec): Promise<string | undefined> {
-  const result = await exec(['auth', 'token', '--hostname', 'github.com']).catch(() => undefined)
-  if (result?.code === 0 && result.stdout.trim()) return createHash('sha256').update(result.stdout.trim()).digest('hex')
+  if (['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_HOST', 'GH_REPO'].some((key) => process.env[key] !== undefined)) return
+  const result = await exec(['config', 'get', 'user', '--host', 'github.com']).catch(() => undefined)
+  const login = result?.stdout.trim()
+  if (result?.code === 0 && login && /^[a-z0-9][a-z0-9-]*$/i.test(login)) return login.toLowerCase()
 }
+
+/** The same explicit host whose local account name scopes snapshots. */
+export const githubCom = (exec: Exec) => new GitHub((args, stdin, write) =>
+  exec(['api', '--hostname', 'github.com', ...args.slice(1)], stdin, write))
 
 /** GitHub's checks (`gh pr checks`) on the review's PR, with the commit they ran on. `github` names the PR of a review that
  *  is its diff already; else the PR of `head` (prOfHead). */
-export async function ghPrChecks(cwd: string, head: string, github?: PrRef, expected?: PrRef): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string; sha?: string }> {
+export async function ghPrChecks(cwd: string, head: string, github?: PrRef, expected?: PrRef, githubComOnly = false): Promise<{ available: boolean; reason?: 'noGh' | 'noPr'; json?: string; sha?: string }> {
   let ref = github
   try {
     ref ??= await prOfHead(cwd, head, { expected })
@@ -66,7 +72,7 @@ export async function ghPrChecks(cwd: string, head: string, github?: PrRef, expe
     throw e
   }
   const gh = ghExec(cwd, 20_000)
-  const of = [String(ref.number), '--repo', `${ref.owner}/${ref.repo}`]
+  const of = [String(ref.number), '--repo', `${githubComOnly ? 'github.com/' : ''}${ref.owner}/${ref.repo}`]
   const headNow = () => gh(['pr', 'view', ...of, '--json', 'headRefOid', '--jq', '.headRefOid']).then((v) => (v.code === 0 ? v.stdout.trim() : ''))
   // gh pr checks does not say which commit it read: the head is read before and after, and a push in between reads again.
   let before = await headNow()
