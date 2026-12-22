@@ -65,6 +65,7 @@ declare module 'orca' {
       input: { ref: string; path: string; resolveSuffix?: boolean; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }
       output: { text: string; path?: string } | Parts
     }
+    'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored' | 'bridge_error'; files: number; ms: number }; output: { ok: true } }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
     'review.order': { input: { key: string; author?: string; language: string; files: { path: string; step: number; excerpt: string }[]; relations: [string, string][]; cost?: string }; output: { result: unknown; ms: number } }
     'director.open': { input: { brief: ReviewBrief; /** The tab's frame and the cursor's generation in it: an older one is refused. */ turn?: [string, number]; /** The review's ledger key: what the call costs is booked there. */ cost?: string }; output: DirectorStatus }

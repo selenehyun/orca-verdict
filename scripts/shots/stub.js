@@ -23,16 +23,35 @@ if (q.has('order')) {
   const orderMode = q.get('order')
   const short = ['src/types/quote.ts', ...Array.from({ length: 5 }, (_, i) => `src/types/model${i}.ts`), ...names.slice(1)]
   const paths = orderMode === 'one' ? names.slice(0, 1) : orderMode === 'short' ? short : orderMode === 'findings' ? [...names, 'src/retry.ts'] : ['many', 'refined', 'retry'].includes(orderMode) ? [...names, ...many] : names
+  const dense = ['dense', 'model-pr'].includes(orderMode) && [
+    'types/rate.ts', 'types/bill.ts', 'types/credit.ts', 'types/ledger.ts', 'types/receipt.ts',
+    'quote.ts', 'charge.ts', 'refund.ts', 'posting.ts', 'audit.ts', 'rounding.ts',
+    'views/Quote.tsx', 'views/Bill.tsx', 'views/Refund.tsx', 'views/Ledger.tsx', 'views/Receipt.tsx', 'views/Credit.tsx',
+    'quote.test.ts', 'charge.test.ts', 'refund.test.ts', 'posting.test.ts', 'audit.test.ts', 'rounding.test.ts',
+    'generated/rate.ts', 'generated/bill.ts', 'generated/credit.ts', 'generated/ledger.ts', 'generated/receipt.ts'
+  ]
+  const dependencies = {
+    'quote.ts': ['types/rate', 'types/bill'], 'charge.ts': ['types/bill', 'types/credit'],
+    'refund.ts': ['types/credit'], 'posting.ts': ['types/ledger', 'charge'], 'audit.ts': ['types/receipt'],
+    'rounding.ts': ['types/rate'], 'views/Quote.tsx': ['quote', 'types/rate'],
+    'views/Bill.tsx': ['charge', 'types/bill'], 'views/Refund.tsx': ['refund', 'types/bill'],
+    'views/Ledger.tsx': ['posting'], 'views/Receipt.tsx': ['audit', 'types/receipt'],
+    'views/Credit.tsx': ['types/credit'], 'quote.test.ts': ['quote', 'types/rate'], 'charge.test.ts': ['charge'],
+    'refund.test.ts': ['refund'], 'posting.test.ts': ['posting', 'types/ledger'], 'audit.test.ts': ['audit'],
+    'rounding.test.ts': ['rounding'], 'generated/rate.ts': ['types/rate'], 'generated/bill.ts': ['charge'],
+    'generated/credit.ts': ['types/credit'], 'generated/ledger.ts': ['posting'], 'generated/receipt.ts': ['types/receipt']
+  }
   const imports = [null, './types/quote', '../quote', './quote']
   text = JSON.stringify({
     ...source, id: 'seed-review-order', title: 'Quote lookup', summary: '',
-    repo: ['refined', 'retry'].includes(orderMode) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
-    github: orderMode === 'head' ? source.github : undefined,
+    repo: (['refined', 'retry'].includes(orderMode) || (orderMode === 'model-pr' && q.get('gh') === 'checkout')) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
+    github: ['head', 'model-pr'].includes(orderMode) ? source.github : undefined,
     findings: orderMode === 'findings' ? [{ id: 'review-order-finding', file: 'src/quote.ts', line: 2, title: 'Retry can fail', severity: 'major', message: 'Handle the retry failure.' }] : [],
     notes: [],
-    files: paths.map((path, i) => ({
+    files: (dense || paths).map((path, i) => ({
       path, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
-        { type: 'ctx', oldNo: 1, newNo: 1, text: imports[i] ? `import { quote } from '${imports[i]}'` : '// Quote lookup' },
+        ...(dense ? (dependencies[path] ?? []).map((dep, j) => ({ type: 'ctx', oldNo: j + 3, newNo: j + 3, text: `import '${path.includes('/') ? '../' : './'}${dep}'` })) : []),
+        { type: 'ctx', oldNo: 1, newNo: 1, text: !dense && imports[i] ? `import { quote } from '${imports[i]}'` : '// Quote lookup' },
         { type: 'del', oldNo: 2, text: 'export const quote = loadQuote()' },
         { type: 'add', newNo: 2, text: 'export const quote = loadQuote({ retry: 1 })' }
       ] }]
@@ -125,7 +144,9 @@ const handlers = {
 }
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
-if (['refined', 'retry'].includes(q.get('order'))) handlers['review.order'] = async (input) => {
+if (q.get('order') === 'model-pr') handlers['review.orderStatus'] = (input) =>
+  fetch('/selection/review.orderStatus', { method: 'POST', body: JSON.stringify(input) })
+if (['refined', 'retry', 'model-pr'].includes(q.get('order'))) handlers['review.order'] = async (input) => {
   await new Promise((resolve) => { window.__releaseOrder = resolve })
   const response = await fetch('/selection/review.order', { method: 'POST', body: JSON.stringify(input) })
   const { output, error } = await response.json()

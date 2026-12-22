@@ -1317,8 +1317,8 @@ export function render() {
   const head = r.github?.headSha ?? readHead(r.repo)
   const base = r.github?.mergeBase ?? r.repo?.mergeBase ?? r.github?.baseSha ?? r.repo?.base
   if (orderDiff?.files !== r.files) orderDiff = { files: r.files, fingerprint: textTag(JSON.stringify(r.files)) }
-  const cursorEnabled = cursor?.orderGuideReady() === true
-  readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), cursorEnabled && (bound || !!r.github), cursorEnabled && keyMode() === 'none', costKey)
+  const orderMode = cursor?.orderMode() ?? 'loading'
+  readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), orderMode, bound || !!r.github, orderMode === 'enabled' && keyMode() === 'none', costKey)
   const side = panel.render(r)
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   const returningFromWalk = !!diffEl.hidden

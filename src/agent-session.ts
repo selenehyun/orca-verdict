@@ -621,23 +621,48 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     const missing = !checkout ? coded('worker.noWorkspace') : found && !cli ? coded('cli.inCheckout', { cli: found }) : coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
     return { agent, model, effort, cli, missing }
   }
+  const logOrder = (reason: string, ms: number, files: number) => orca.log(`review order: ${reason} ${ms} ms ${files} files`)
+  orca.panels.handle('review.orderStatus', async (input) => {
+    const { reason, ms, files } = input
+    if (['cursor_off', 'workspace_pending', 'diff_pending', 'empty_diff', 'restored', 'bridge_error'].includes(reason) &&
+        Number.isSafeInteger(ms) && ms >= 0 && Number.isSafeInteger(files) && files >= 0) logOrder(reason, ms, files)
+    return { ok: true as const }
+  })
   const orderCalls = new Map<string, Promise<{ result: unknown; ms: number }>>()
   orca.panels.handle('review.order', async (input, { panel }) => {
-    const { key, author, language, files, relations, cost } = unpack(input, panel.id, 'review.order')
-    const blank = { result: null, ms: 0 }
-    if (typeof key !== 'string' || key.length > 2000 || !Array.isArray(files) || !files.length || !Array.isArray(relations)) return blank
+    const started = performance.now()
+    let count = 0
+    const logged = (reason: string, result: unknown = null) => {
+      const ms = Math.round(performance.now() - started)
+      logOrder(reason, ms, count)
+      return { result, ms }
+    }
+    let argsIn
+    try {
+      argsIn = unpack(input, panel.id, 'review.order')
+      if (!argsIn) return logged('invalid_input')
+    } catch {
+      return logged('invalid_upload')
+    }
+    const { key, author, language, files, relations, cost } = argsIn
+    count = Array.isArray(files) ? files.length : 0
+    if (typeof key !== 'string' || key.length > 2000 || !Array.isArray(files) || !files.length ||
+        !files.every((file) => typeof file?.path === 'string') || !Array.isArray(relations)) return logged('invalid_input')
     const digest = createHash('sha256').update(JSON.stringify([key, language, files.map(({ path }) => path)])).digest('hex')
     const cached = orderCalls.get(digest)
-    if (cached) return cached
+    if (cached) {
+      logOrder('in_flight', Math.round(performance.now() - started), count)
+      return cached
+    }
     const run = (async () => {
       const cacheKey = `review-order-v1:${digest}`
       const stored = await orca.storage.get(cacheKey).catch(() => null)
       const saved = typeof stored === 'string' ? JSON.parse(stored).result as unknown : null
-      if (saved) return { result: saved, ms: 0 }
+      if (saved) return logged('cached', saved)
       const home = await deps.tabWs(panel.id).catch(() => undefined)
       // The tab's verified local workspace guards CLI selection. The process runs outside it and only receives the diff.
       const runner = await runnerFor(panel.id, 'director', home?.path ?? process.cwd(), author)
-      if (!runner.cli) return blank
+      if (!runner.cli) return logged(codeOf(runner.missing) === 'cli.inCheckout' ? 'cli_in_checkout' : 'cli_not_found')
       const string = { type: 'string' }
       const array = (items: object) => ({ type: 'array', items })
       const object = (properties: Record<string, object>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
@@ -649,17 +674,21 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
       const args = cliArgs(runner.model || DEFAULT_MODEL, runner.effort, { title: '', findings: [] }, { system, schema })
       const answer = await new Promise<{ result: unknown; ms: number }>((resolve) => {
         const cli = new CliProcess([runner.cli!], args, () => {}, { checkout: home?.path })
-        const timer = setTimeout(() => cli.kill(), 20_000)
+        let timedOut = false
+        const timer = setTimeout(() => {
+          timedOut = true
+          cli.kill()
+        }, 20_000)
         cli.send(fenceUntrusted(JSON.stringify({ files, relations }), 60_000), (reply) => {
           clearTimeout(timer)
           cli.close()
-          resolve({ result: reply.error ? null : reply.raw ?? null, ms: Math.round(reply.resultMs) })
+          const result = reply.error ? null : reply.raw ?? null
+          resolve(logged(timedOut ? 'timeout' : reply.error ? 'cli_error' : result ? 'ok' : 'empty_result', result))
         }, undefined, undefined, false, costTo(orca, cost, 'cursor'))
       })
-      orca.log(`review order: ${answer.ms} ms${answer.result ? '' : ', rule fallback'}`)
       if (answer.result) await orca.storage.set(cacheKey, JSON.stringify(answer)).catch(() => undefined)
       return answer
-    })().catch(() => blank)
+    })().catch(() => logged('worker_error'))
     orderCalls.set(digest, run)
     void run.then(() => orderCalls.delete(digest))
     return run

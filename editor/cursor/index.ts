@@ -67,7 +67,7 @@ export type CursorHost = AnchorHost & {
   showQuestionFinding(id: string): void
 }
 export type CursorApi = {
-  orderGuideReady(): boolean
+  orderMode(): 'loading' | 'off' | 'enabled'
   signal(e: CursorEvent): void
   /** The header's cursor controls (the same element each time, so an open menu survives renders). */
   reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): boolean | void
@@ -1762,7 +1762,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   addEventListener('pagehide', () => start?.dispose())
 
   return {
-    orderGuideReady: () => tutorial !== undefined && level !== 'off',
+    orderMode: () => tutorial === undefined ? 'loading' : level === 'off' ? 'off' : 'enabled',
     signal(e) {
       if (e.kind === 'review-opened') {
         if (opened) return

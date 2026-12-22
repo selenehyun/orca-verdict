@@ -1,3 +1,4 @@
+import type { PluginRequestInput } from 'orca'
 import { sent } from './pending'
 import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
@@ -983,7 +984,7 @@ export function applyTheme() {
 const GUIDE_KEY = 'verdict.reviewOrder.guide'
 const MAP_BOXES = 3
 const short = (path: string) => path.split('/').at(-1)!
-const svg = (tag: string) => document.createElementNS('http://www.w3.org/2000/svg', tag)
+const svg = <K extends keyof SVGElementTagNameMap>(tag: K) => document.createElementNS('http://www.w3.org/2000/svg', tag)
 
 export function mountReviewOrder(host: {
   show(path: string): void
@@ -1004,7 +1005,8 @@ export function mountReviewOrder(host: {
   const arrows = svg('svg')
   arrows.classList.add('review-order-arrows')
   arrows.setAttribute('aria-hidden', 'true')
-  const map = h('div', { class: 'review-order-map', id: 'review-order-map' }, h('div', { class: 'review-order-clip' }, graph))
+  const relationText = h('div', { class: 'review-order-relations', role: 'status', hidden: true })
+  const map = h('div', { class: 'review-order-map', id: 'review-order-map' }, h('div', { class: 'review-order-clip' }, graph, relationText))
   const bubble = h('div', { class: 'review-order-guide', hidden: true, role: 'group' })
   bar.append(h('div', { class: 'review-order-header' }, stepsEl, toggle), map, bubble)
   let open = false
@@ -1014,6 +1016,16 @@ export function mountReviewOrder(host: {
   let files: Review['files'] | undefined
   let language = locale()
   let requested = ''
+  let orderReason: PluginRequestInput<'review.orderStatus'>['reason'] | undefined
+  let orderStarted = performance.now()
+  function logOrder(reason: NonNullable<typeof orderReason>, files: number) {
+    if (orderReason === reason) return
+    orderReason = reason
+    const ms = Math.round(performance.now() - orderStarted)
+    void orca.plugin.request('review.orderStatus', { reason, files, ms }).catch(() => {
+      console.warn(`review order: ${reason} ${ms} ms ${files} files`)
+    })
+  }
   let turn = 0
   let done: boolean | undefined
   let guide: 'offer' | 'start' | undefined
@@ -1060,56 +1072,151 @@ export function mountReviewOrder(host: {
   const stepKey = (step: OrderStep) => `step:${step.id}`
   const bundleKey = (step: OrderStep, name: string) => `${stepKey(step)}:${name}`
 
-  function drawArrows() {
-    if (!open || !graph.isConnected) return
-    const bounds = graph.getBoundingClientRect()
-    const connections = new Map<HTMLElement, Set<HTMLElement>>()
-    for (const [from, to] of order.relations) {
-      const a = mapBoxes.get(from)
-      const b = mapBoxes.get(to)
-      if (a && b && a !== b) {
-        const targets = connections.get(a) ?? new Set<HTMLElement>()
-        targets.add(b)
-        connections.set(a, targets)
-      }
+  let edges: { from: HTMLElement; to: HTMLElement; path?: SVGPathElement }[] = []
+  let arrowheads = new Map<HTMLElement, SVGPathElement>()
+  let narrow = false
+
+  function highlight() {
+    if (!open) return
+    const active = graph.querySelector('.review-order-box:focus-visible')
+      ?? graph.querySelector('.review-order-box:hover') ?? mapBoxes.get(currentPath() ?? '')
+    const related = new Set<Element>()
+    const incoming = new Set<HTMLElement>()
+    const activeEdges = edges.filter(({ from, to, path }) => (narrow || path) && (from === active || to === active))
+    for (const { from, to, path } of activeEdges) {
+      related.add(from === active ? to : from)
+      incoming.add(to)
+      if (path) arrows.append(path)
     }
-    const paths = [...connections].flatMap(([from, targets]) => [...targets].map((to) => {
-      const a = from.getBoundingClientRect()
-      const b = to.getBoundingClientRect()
-      const vertical = a.left === b.left
-      const right = a.left < b.left
-      const down = a.top < b.top
-      const x1 = (vertical ? a.left + a.width / 2 : right ? a.right : a.left) - bounds.left
-      const x2 = (vertical ? b.left + b.width / 2 : right ? b.left : b.right) - bounds.left
-      const y1 = (vertical ? down ? a.bottom : a.top : a.top + a.height / 2) - bounds.top
-      const y2 = (vertical ? down ? b.top : b.bottom : b.top + b.height / 2) - bounds.top
-      const path = svg('path')
-      const dx = vertical ? 0 : (x2 - x1) / 2
-      const dy = vertical ? (y2 - y1) / 2 : 0
-      const ax = vertical ? 0 : right ? -5 : 5
-      const ay = vertical ? down ? -5 : 5 : 0
-      const long = !vertical && Math.abs(x2 - x1) > 24
-      const edge = right ? 5 : -5
-      const lane = 3
-      const firstRow = long && Math.abs(a.top - b.top) < 1 && a.top - bounds.top < 20
-      if (long) path.classList.add('across')
-      const route = long
-        ? `H${x1 + edge} V${lane} H${x2 - edge} V${y2} H${x2}`
-        : `C${x1 + dx} ${y1 + dy} ${x2 - dx} ${y2 - dy} ${x2} ${y2}`
-      if (firstRow) {
-        const start = a.left + a.width / 2 - bounds.left
-        const end = b.left + b.width / 2 - bounds.left
-        const bottom = b.top - bounds.top
-        path.setAttribute('d', `M${start} ${a.top - bounds.top} V${lane} H${end} V${bottom} m-3 -4 l3 4 l3 -4`)
-        return path
-      }
-      path.setAttribute('d', `M${x1} ${y1} ${route} M${x2 + ax + (vertical ? -3 : 0)} ${y2 + ay + (vertical ? 0 : -3)} L${x2} ${y2} L${x2 + ax + (vertical ? 3 : 0)} ${y2 + ay + (vertical ? 0 : 3)}`)
-      return path
-    }))
-    arrows.replaceChildren(...paths)
+    for (const { path, from, to } of edges) path?.classList.toggle('active', from === active || to === active)
+    for (const [to, head] of arrowheads) {
+      head.classList.toggle('active', incoming.has(to))
+      arrows.append(head)
+    }
+    for (const box of new Set(mapBoxes.values())) box.classList.toggle('related', related.has(box))
+    relationText.hidden = !narrow || !activeEdges.length
+    if (!relationText.hidden) {
+      const label = (box: HTMLElement) => box.querySelector('span')?.textContent
+      const content = activeEdges.map(({ from, to }) => `${label(from)} → ${label(to)}`).join(' · ')
+      if (relationText.textContent !== content) relationText.textContent = content
+    }
   }
 
-  const size = new ResizeObserver(drawArrows)
+  for (const event of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
+    graph.addEventListener(event, () => requestAnimationFrame(highlight))
+  }
+
+  function drawArrows() {
+    if (!open || !graph.isConnected) return
+    arrows.replaceChildren()
+    arrowheads.clear()
+    const columns = Array.from(graph.querySelectorAll('.review-order-column'))
+    const boxColumns = new Map(columns.flatMap((column, i) =>
+      Array.from(column.querySelectorAll<HTMLElement>('.review-order-box'), (box) => [box, i] as const)))
+    const connections = new Map<HTMLElement, Set<HTMLElement>>()
+    for (const [source, target] of order.relations) {
+      const from = mapBoxes.get(source)
+      const to = mapBoxes.get(target)
+      if (!from || !to || from === to) continue
+      const targets = connections.get(from) ?? new Set<HTMLElement>()
+      targets.add(to)
+      connections.set(from, targets)
+    }
+    edges = [...connections].flatMap(([from, targets]) => [...targets].map((to) => ({ from, to })))
+    const topLanes: number[] = []
+    // A forward shortcut is redundant if it has a two-hop path through an intermediate column.
+    const routes = edges.filter(({ from, to }) => {
+      const a = boxColumns.get(from)!
+      const b = boxColumns.get(to)!
+      return ![...connections.get(from)!].some((via) => {
+        const middle = boxColumns.get(via)!
+        return a < middle && middle < b && connections.get(via)?.has(to)
+      })
+    }).map((edge) => ({
+      edge, start: boxColumns.get(edge.from)! + 1, end: boxColumns.get(edge.to)!, lane: -1
+    }))
+    // Top lanes can be reused after the last gutter the line crosses.
+    for (const route of routes.sort((a, b) => Math.min(a.start, a.end) - Math.min(b.start, b.end))) {
+      if (route.start === route.end) continue
+      const first = Math.min(route.start, route.end)
+      const free = topLanes.findIndex((last) => last < first)
+      route.lane = free < 0 ? topLanes.length : free
+      topLanes[route.lane] = Math.max(route.start, route.end)
+    }
+    narrow = !routes.length || graph.clientWidth < 140 * columns.length + 64 || topLanes.length > 16
+    graph.classList.toggle('narrow', narrow)
+    graph.style.setProperty('--order-top', narrow ? '8px' : `${8 + topLanes.length * 5}px`)
+    if (narrow) return highlight()
+    const bounds = graph.getBoundingClientRect()
+    const boxes = new Map([...boxColumns.keys()].map((box) => [box, box.getBoundingClientRect()]))
+    const gutters = Array.from({ length: columns.length + 1 }, (_, i) => ({
+      left: (columns[i - 1]?.getBoundingClientRect().right ?? bounds.left) - bounds.left,
+      right: (columns[i]?.getBoundingClientRect().left ?? bounds.right) - bounds.left,
+      lanes: [] as [number, number][][], ports: [] as number[]
+    }))
+    const lane = (i: number, a: number, b: number) => {
+      const gutter = gutters[i]!
+      const low = Math.min(a, b)
+      const high = Math.max(a, b)
+      const free = gutter.lanes.findIndex((runs) => runs.every(([start, end]) => high + 4 < start || low - 4 > end))
+      const slot = free < 0 ? gutter.lanes.length : free
+      const x = gutter.left + 9 + slot * 4
+      if (x > gutter.right - 17) narrow = true
+      const runs = gutter.lanes[slot] ??= []
+      runs.push([low, high])
+      return x
+    }
+    const port = (i: number, rect: DOMRect, incoming: boolean) => {
+      const used = gutters[i]!.ports
+      const mid = rect.top - bounds.top + rect.height / 2
+      for (let offset = 0; offset <= rect.height / 2 - 4; offset += 3) {
+        for (const y of [mid + (incoming ? 1 : -1) * offset, mid + (incoming ? -1 : 1) * offset]) {
+          if (used.some((other) => Math.abs(y - other) < 3)) continue
+          used.push(y)
+          return y
+        }
+      }
+      narrow = true
+      return mid
+    }
+    for (const route of routes) {
+      const { edge, start, end } = route
+      const a = boxes.get(edge.from)!
+      const b = boxes.get(edge.to)!
+      const x1 = a.right - bounds.left + 3
+      const x2 = b.left - bounds.left - 4
+      const y1 = port(start, a, false)
+      const y2 = port(end, b, true)
+      const tip = b.top - bounds.top + b.height / 2
+      const top = 5 + route.lane * 5
+      const out = lane(start, y1, start === end ? y2 : top)
+      const into = start === end ? out : lane(end, top, y2)
+      // The final diagonal fans into one arrowhead per target.
+      const path = svg('path')
+      path.setAttribute('d', `M${x1} ${y1} H${out} ${start === end ? '' : `V${top} H${into} `}V${y2} H${x2 - 9} L${x2} ${tip}`)
+      edge.path = path
+      if (!arrowheads.has(edge.to)) {
+        const head = svg('path')
+        head.classList.add('head')
+        head.setAttribute('d', `M${x2 - 6} ${tip - 4} L${x2} ${tip} L${x2 - 6} ${tip + 4}`)
+        arrowheads.set(edge.to, head)
+      }
+    }
+    if (narrow) {
+      graph.classList.add('narrow')
+      graph.style.setProperty('--order-top', '8px')
+      for (const edge of edges) delete edge.path
+      arrowheads.clear()
+    } else arrows.replaceChildren(...edges.flatMap(({ path }) => path ? [path] : []))
+    highlight()
+  }
+
+  let graphWidth = 0
+  const size = new ResizeObserver(() => {
+    if (graphWidth === graph.clientWidth) return
+    graphWidth = graph.clientWidth
+    drawArrows()
+  })
   size.observe(graph)
   addEventListener('pagehide', () => size.disconnect(), { once: true })
 
@@ -1217,9 +1324,11 @@ export function mountReviewOrder(host: {
       const byPath = new Map(r.files.map((file) => [file.path, file]))
       return ordered.steps.flatMap(({ paths }) => paths.flatMap((path) => byPath.get(path) ?? []))
     },
-    update(r: Review, head: string, canAsk: boolean, cursorReady: boolean, cost?: string) {
+    update(r: Review, head: string, cursorMode: 'loading' | 'off' | 'enabled', hasSource: boolean, cursorReady: boolean, cost?: string) {
       if (key !== head) {
         key = head
+        orderReason = undefined
+        orderStarted = performance.now()
         turn++
         files = undefined
         open = false
@@ -1236,13 +1345,20 @@ export function mountReviewOrder(host: {
         if (requested !== key) {
           const saved = restoreReviewOrder(basis, host.restored(key))
           order = saved ?? basis
-          if (saved) requested = key
+          if (saved) {
+            requested = key
+            logOrder('restored', r.files.length)
+          }
         }
       }
       eligible = cursorReady
       if (eligible && done === false && basis.steps.length > 1 && !guide) guide = 'offer'
       draw()
-      if (!canAsk || requested === key || !basis.steps.length || (r.repo && !r.files.every((file) => file.hunks))) return
+      if (requested === key || cursorMode === 'loading') return
+      if (cursorMode === 'off') return logOrder('cursor_off', r.files.length)
+      if (!hasSource) return logOrder('workspace_pending', r.files.length)
+      if (!basis.steps.length) return logOrder('empty_diff', r.files.length)
+      if (r.repo && !r.files.every((file) => file.hunks)) return logOrder('diff_pending', r.files.length)
       requested = key
       const own = ++turn
       const initial = basis
@@ -1250,7 +1366,14 @@ export function mountReviewOrder(host: {
       const input = basis.steps.flatMap(({ id, paths }) => paths.map((path) => ({
         path, step: id, excerpt: (byPath.get(path)?.hunks?.flatMap(({ lines }) => lines.filter(({ type }) => type !== 'ctx').slice(0, 5).map(({ type, text }) => `${type}: ${text.slice(0, 100)}`)).slice(0, 5).join('\n') ?? '')
       })))
-      void requestOrder(initial, async () => (await sent('review.order', { key: head, language: locale(), files: input, relations: initial.relations.slice(0, 250), author: r.createdBy?.agent, cost }, { timeoutMs: 28_000 })).result, () => {
+      void requestOrder(initial, async () => {
+        try {
+          return (await sent('review.order', { key: head, language: locale(), files: input, relations: initial.relations.slice(0, 250), author: r.createdBy?.agent, cost }, { timeoutMs: 28_000 })).result
+        } catch {
+          if (own === turn) logOrder('bridge_error', input.length)
+          return null
+        }
+      }, () => {
         const pinned = new Set([...host.historicallySeen(), ...host.seen()])
         const current = currentPath()
         if (current) pinned.add(current)
