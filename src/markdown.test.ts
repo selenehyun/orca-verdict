@@ -29,6 +29,37 @@ test('links and images without visible labels show their safe destination', () =
   assert.equal(visible(parseMarkdown('![](javascript:void(0))')).trim(), '![](javascript:void(0))')
 })
 
+test('a picture GitHub writes as HTML is a link, and never its tag', () => {
+  const src = 'https://github.com/user-attachments/assets/0b7f3c52-1111-4222-8333-944445555666'
+  const img = `<img width="1512" height="982" alt="image" src="${src}" />`
+  const link = (text: string, href = src) => ({ t: 'link', href, title: undefined, children: [{ t: 'text', text }] })
+  const p = (...inline: unknown[]) => ({ kind: 'p', inline })
+  const text = (value: string) => ({ t: 'text', text: value })
+  const literal = (value: string) => ({ kind: 'literal', text: value })
+  for (const [source, expected] of [
+    [img, [p(link('image'))]],
+    [`Now:\n${img}\nBetter.`, [p(text('Now:\n'), link('image'), text('\nBetter.'))]],
+    [`<img src='${src}'>`, [p(link('image'))]],
+    [`<IMG alt="a > b &amp; c" src=${src}>`, [p(link('a > b & c'))]],
+    [`<img alt="src=https://example.com/other" src="${src}">`, [p(link('src=https://example.com/other'))]],
+    [`${img}\nThe **menu**`, [p(link('image')), literal('The **menu**')]],
+    [`<a href="${src}"><img src="${src}" alt="Menu" style="max-width: 100%;"></a>`, [p(link('Menu'))]],
+    [`<a href="https://example.com/run"><img alt="Run" src="${src}"></a>`, [p(link('Run', 'https://example.com/run'))]],
+    [`<a href="javascript:void(0)"><img alt="Run" src="${src}"></a>`, [p(link('Run'))]],
+    [`<p align="center">\n  <a href="${src}">${img}</a>\n  ${img}\n</p>`, [p(link('image')), p(link('image'))]],
+    [`<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="https://example.com/dark.png">\n  <img alt="Logo" src="${src}">\n</picture>`, [p(link('Logo'))]],
+    [`<picture><source srcset="https://example.com/dark.png"><img alt="Logo" src="${src}"></picture> here`, [p(link('Logo'), text(' here'))]],
+    [`<table><tr><td>${img}</td></tr></table>`, [literal('<table><tr><td>'), p(link('image')), literal('</td></tr></table>')]],
+    [`<a href="https://example.com">${img}</a> https://example.com/next`, [p(link('image', 'https://example.com/'), text(' '), link('https://example.com/next', 'https://example.com/next'))]],
+    // Code, comments and unsafe addresses stay as written.
+    ['`' + img + '`', [p({ t: 'code', text: img })]],
+    ['```html\n' + img + '\n```', [{ kind: 'code', lang: 'html', text: img }]],
+    [`Use <code>${img}</code>`, [p(text('Use '), text('<code>'), text(img), text('</code>'))]],
+    ...[`<pre>${img}</pre>`, `<p><code>${img}</code></p>`, `<!-- ${img} -->`, '<img src="javascript:void(0)">', '<img src="http://example.com/a.png">',
+      '<img src="data:image/png;base64,AAAA">', '<img src="/a.png">', '<img alt="No address">'].map(html => [html, [literal(html)]])
+  ] as [string, unknown][]) assert.deepEqual(parseMarkdown(source), expected, source)
+})
+
 test('tables keep empty headings, align cells, and preserve code backslashes', () => {
   const src = ['Before', '', '| | Keyboard | Button |', '| --- | :---: | ---: |', '| 1 | `key\\|tap C:\\\\file` | [Run](https://example.com/run) |', '', 'After'].join('\r\n')
   const result = parseMarkdown(src)
@@ -43,7 +74,7 @@ test('tables keep empty headings, align cells, and preserve code backslashes', (
 test('a table keeps the whole lone HTML tag that follows it', () => {
   const [result] = parseMarkdown(table + '\n' + image)
   assert.ok(result.kind === 'table')
-  assert.equal(result.rows[1][0].map(p => 'text' in p ? p.text : '').join(''), image)
+  assert.deepEqual(result.rows[1][0], [{ t: 'link', href: 'https://example.com/shot.png', title: undefined, children: [{ t: 'text', text: 'Before | After' }] }])
   for (const html of ['<div> A | B\n--- | ---', '<ul> entire | tail\n</ul>']) {
     const blocks = parseMarkdown(html)
     assert.equal(blocks.length, 1)

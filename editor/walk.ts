@@ -239,6 +239,7 @@ export function openWalk(id: string, at = 0, track?: string) {
   const f = review?.findings.find((x) => x.id === id)
   if (!f || !walkStops(f, track).length) return
   cancelAnswerJump()
+  hub.closeWide()
   if (currentId !== id) focusFinding(id, false)
   walk = { id, at, ...(track ? { track } : {}) }
   endBatch()
@@ -248,6 +249,7 @@ export function openWalk(id: string, at = 0, track?: string) {
 export function openAnswerWalk(id: string, title: string, steps: Step[], source = review, error?: string) {
   if (!source || !shows(source) || !steps.length) return
   cancelAnswerJump()
+  hub.closeWide()
   const first = steps[0]
   const path = first.kind === 'trace' ? first.hops[0].path : first.kind === 'code' ? first.path : ''
   const finding: Finding = { id, file: path, line: 1, severity: 'info', title, message: '', thread: [], explain: { steps, requests: [] } }
@@ -695,7 +697,7 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     // Content is arriving: it is the answer now, so the cursor's busy label goes.
     if (shown && first) cursor?.thinking(false)
     // Only when the person is still on that card and not already walking: never move them.
-    if (shown && firstStep && currentId === f.id && mode.kind === 'none' && !walk) openWalk(f.id, 0, l.answerId)
+    if (shown && firstStep && currentId === f.id && mode.kind === 'none' && !walk && hub.wideEl.hidden) openWalk(f.id, 0, l.answerId)
   })
 }
 
@@ -744,7 +746,7 @@ export function renderWalk() {
       'div',
       { class: 'nav', 'data-anchor': 'walk.nav' },
       h('span', { class: 'walk-location' },
-        h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, stopWhere(at, stops.length, stop)),
+        h('span', { class: 'where', 'data-say': true }, stopWhere(at, stops.length, stop)),
         fileChip
       ),
       h('span', { class: 'spacer' }),
