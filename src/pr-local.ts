@@ -325,7 +325,8 @@ function appendPrPage(project: PrProject, next: PrProject): PrProject {
 
 export function sidebarRequests(
   orca: OrcaWorkerApi,
-  open: (ref: PrRef, projectPath: string) => Promise<unknown>,
+  /** `verify` asks GitHub for the account and rejects when it is not `account`. */
+  open: (ref: PrRef, projectPath: string, as: { account: string; verify: () => Promise<void> }) => Promise<unknown>,
   io = {
     gh: githubCom(ghExec(undefined, 25_000)),
     remotes: (path: string) => run('git', ['remote', '-v'], path)
@@ -487,9 +488,13 @@ export function sidebarRequests(
       const selected = candidates.find(w => w.id === previous) ??
         candidates.find(w => focus?.workspaceId === w.id) ??
         group?.projects.map(p => candidates.find(w => p.id === w.projectId && w.path.replace(/[\\/]+$/, '') === p.path.replace(/[\\/]+$/, ''))).find(Boolean)
-      if (await accountNow() !== account || signal.aborted) throw new Error(coded('prs.account'))
+      const verify = async () => {
+        if (await accountNow() !== account) throw new Error(coded('prs.account'))
+      }
+      if (!selected) await verify()
+      if (signal.aborted) throw new Error(coded('prs.account'))
       if (!selected) throw new Error(coded('prs.workspace'))
-      await open(ref, selected.path)
+      await open(ref, selected.path, { account, verify })
       opened.set(id, selected.id)
       if (opened.size > 200) opened.delete(opened.keys().next().value!)
       lastOpen = { workspace: selected.id, key: id }

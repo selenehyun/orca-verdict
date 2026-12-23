@@ -229,7 +229,7 @@ export default function activate(host: OrcaWorkerApi): void {
   })
   const sessionDeps = { ...ghDeps, peekWorkspace, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite }
   directorRequests(orca, sessionDeps)
-  const noteSidebarReview = sidebarRequests(orca, (ref, path) => openPullRequest(orca, ghDeps, ref, path, true))
+  const noteSidebarReview = sidebarRequests(orca, (ref, path, as) => openPullRequest(orca, ghDeps, ref, path, as))
   githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
   const { adopt } = sessionRequests(orca, sessionDeps, life.signal)
 

@@ -4,7 +4,7 @@ import { REVIEW_EXT, AUTO_OPEN_PR } from './build.mjs'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat, readdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
 import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
@@ -12,7 +12,7 @@ import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
 import { writeAtomic } from './ask-reply'
-import { codeOf, coded } from './i18n'
+import { codeOf, coded, t, text } from './i18n'
 import { changedFiles } from './gh-model'
 import { remotesOf } from './agent-session'
 import { cachedSnapshot, forgetSnapshots, readSnapshot, rememberSnapshot, unpack } from './handoff'
@@ -28,7 +28,7 @@ type Deps = {
   tabWs: (panel: string, tell?: boolean) => Promise<Workspace>
   tabPath?: (panel: string) => Promise<string>
 }
-type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string }
+type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string; unpushed?: number }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
 
 const revParse = (cwd: string, ref: string) =>
@@ -75,16 +75,73 @@ async function unpushedOf(cwd: string, ref: string, prHead: string, pr: PrRef): 
 let opens = 0
 /** Per folder and PR: the latest-started open whose file was written, and that file. */
 const written = new Map<string, { no: number; rel: string }>()
-/** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. */
-export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string, fromSidebar = false): Promise<string> {
-  const ws = await deps.resolveWorkspace(workspacePath)
+/** Per folder and PR, the review file opened last and the account it was read as: a review file does not say whose it is. In Orca's storage. */
+const KEPT_KEY = 'prs.kept'
+type Kept = Record<string, { account: string; file: string }>
+const keptOf = async (orca: OrcaWorkerApi) => ((await orca.storage.get(KEPT_KEY)) ?? {}) as Kept
+let keptSaves: Promise<unknown> = Promise.resolve()
+function keep(orca: OrcaWorkerApi, slot: string, now?: Kept[string]) {
+  const save = async () => {
+    const { [slot]: _, ...rest } = await keptOf(orca)
+    await orca.storage.set(KEPT_KEY, Object.fromEntries([...Object.entries(rest), ...(now ? [[slot, now] as const] : [])].slice(-200)))
+  }
+  return (keptSaves = keptSaves.then(save).catch((e: unknown) => orca.log(`kept review not noted: ${String(e)}`)))
+}
+/** The PR's kept review file, when it was read as `account` and still reads as this PR's. */
+async function keptReview(orca: OrcaWorkerApi, ws: Workspace, slot: string, ref: PrRef, account: string) {
+  try {
+    await keptSaves
+    const kept = (await keptOf(orca))[slot]
+    if (kept?.account !== account) return
+    const file = join(await realReviewsDir(ws.path), kept.file)
+    if (!(await lstat(file)).isFile()) return
+    const old = parseReview(await readFile(file, 'utf8'))
+    return old.ok && samePr(old.review.github, ref) ? { file, rel: join('.orca', 'reviews', kept.file) } : undefined
+  } catch (e) {
+    orca.log(`kept review not read: ${String(e)}`)
+  }
+}
+/** The slots whose kept review is being read again from GitHub. */
+const refreshing = new Set<string>()
+
+/** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. `as`: pressed in the sidebar
+ *  by that account; the review kept for it opens at once and GitHub is read behind it. */
+export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string, as?: { account: string; verify: () => Promise<void> }): Promise<string> {
+  const [ws, account] = await Promise.all([deps.resolveWorkspace(workspacePath), githubAccount(ghExec())])
   // Opens of one PR in one folder (a URL, a local worktree, the auto-open) overlap: a build started earlier that lands after a later
   // one was written is older GitHub, so the later one's file is opened instead of being refreshed back.
   const slot = `${ws.path}\0${`${ref.owner}/${ref.repo}`.toLowerCase()}#${ref.number}`
   const no = ++opens
   const exec = ghExec(ws.path)
-  const review = await buildRemoteReview(fromSidebar ? githubCom(exec) : new GitHub(exec), ref)
   const newer = () => ((written.get(slot)?.no ?? 0) > no ? written.get(slot) : undefined)
+  const build = async () => {
+    const building = buildRemoteReview(as ? githubCom(exec) : new GitHub(exec), ref)
+    building.catch(() => {}) // another account is the reason to give, whatever its build failed on
+    await as?.verify()
+    return building
+  }
+  const kept = as && account === as.account ? await keptReview(orca, ws, slot, ref, account) : undefined
+  if (kept) {
+    await deps.openInEditor(ws, kept.rel)
+    orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${kept.rel}, kept`)
+    if (!refreshing.has(slot)) {
+      refreshing.add(slot)
+      void build().then((fresh) => updateReview(kept.file, (old) => {
+        // Another diff is never put under an open tab, whose unsent text the worker cannot see: the tab says there are new commits.
+        const next = newer() ? undefined : nextRound(fresh, serializeReview(old))
+        if (!next || next === fresh) return undefined
+        written.set(slot, { no, rel: kept.rel })
+        return next
+      })).catch((e: Error) => {
+        orca.log(`${ref.owner}/${ref.repo}#${ref.number} not refreshed: ${e.message}`)
+        return orca.host.call('notifications.show', { title: t('gh.cachedReadFailed'), body: `${ref.owner}/${ref.repo}#${ref.number} · ${text(e.message)}` })
+      }).catch((e: Error) => orca.log(`notification not shown: ${e.message}`)).finally(() => refreshing.delete(slot))
+    }
+    return kept.rel
+  }
+  const review = await build()
+  // gh switched to another account meanwhile: whose review this is, is not known.
+  const same = account && (await githubAccount(exec)) === account
   const dir = await realReviewsDir(ws.path)
   await excludeReviews(ws.path, (m) => orca.log(m))
   // The PR's file holds the person's work on another head or diff (or does not parse): this round gets its own
@@ -127,6 +184,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   else if (!wrote) throw new Error(`no free review file for ${ref.owner}/${ref.repo}#${ref.number} in .orca/reviews`)
   else written.set(slot, { no, rel })
   if (written.size > 200) written.delete(written.keys().next().value!)
+  if (!later) await keep(orca, slot, same ? { account, file: basename(rel) } : undefined)
   await deps.openInEditor(ws, rel)
   orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${rel}`)
   return rel
@@ -319,10 +377,25 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
   })
 
-  let ghGeneration = 0
-  const changed = () => {
-    ghGeneration++
-    forgetSnapshots('github:')
+  const lockOf = (ref: PrRef) => `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase()
+  /** The write on its way to `ref`; without one (a branch's PR, not looked up yet) any. */
+  const writeTo = (ref?: PrRef) => (ref ? writing.get(lockOf(ref)) : writing.values().next().value)
+  // When each PR was last written to (`wrote`: with Viewed; `changed`: without), to tell a read that started before.
+  let clock = 0
+  let repicked = 0
+  const wrote = new Map<string, number>()
+  const changed = new Map<string, number>()
+  const isChanged = (ref: PrRef, since: number) => repicked > since || (changed.get(lockOf(ref)) ?? 0) > since
+  /** Drops what is kept of one PR. A branch's read on its way may be of it, so it is not kept either. */
+  const forget = (ref: PrRef) => {
+    wrote.set(lockOf(ref), ++clock)
+    forgetSnapshots((key, value) => value === undefined
+      ? key.startsWith('github:branch ') || key.startsWith(`github:${lockOf(ref)} `)
+      : key.startsWith('github:') && samePr((value as { binding?: Entry }).binding?.ref, ref))
+  }
+  const change = (ref: PrRef) => {
+    forget(ref)
+    changed.set(lockOf(ref), clock)
   }
 
   const load = async ({ github, repo, pick, ask, mode, review, tag, previous }: PluginRequests['gh.load']['input'], panel: string, peek = false) => {
@@ -330,8 +403,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const peekTime = (reason: string) => orca.log(`gh.peek ${reason} ${Date.now() - t0} ms`)
     const miss = (reason: string) => (peekTime(reason), null)
     try {
-      if (peek && writing.size) return miss('write_pending')
-      while (writing.size) await Promise.all(writing.values())
+      if (peek && writeTo(github)) return miss('write_pending')
+      for (let write; (write = writeTo(github)); ) await write
       const pinned = !!github
       const warmScope = (account: string) => `github:warm:${JSON.stringify([github, repo, review, tag, account])}`
       if (peek && review && tag) {
@@ -340,7 +413,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         if (!account) return miss('account_unknown')
         const scope = cachedSnapshot<string>(warmScope(account), true)?.value
         const result = scope && cachedSnapshot<{ binding: Entry; key: string; pr: PrMeta; lists: Lists; count: number; unpushed: number }>(scope, true)
-        if (writing.size || !result) return miss(writing.size ? 'write_pending' : 'cache_miss')
+        if (!result) return miss('cache_miss')
+        if (writeTo(result.value.binding.ref)) return miss('write_pending')
         const { binding, key, pr, lists, count, unpushed } = result.value
         binding.choice?.check()
         peekTime('cache_hit')
@@ -350,8 +424,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       if (peek && !ws) return miss('unbound')
       const cwd = repo || !github || pick || ask ? (ws ?? await deps.tabWs(panel)).path : undefined
       const exec = ghExec(cwd)
-      if (pick) changed()
-      const generation = ghGeneration
+      if (pick) {
+        repicked = ++clock
+        forgetSnapshots((key) => key.startsWith('github:'))
+      }
+      const began = clock
       const read = async (verified = false) => {
         let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
         let choice: PrChoiceGuard | undefined
@@ -375,22 +452,22 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const before = previous ? cache.get(previous)?.account : undefined
       if (before && account && before !== account) throw new GhError('account', '')
       const remotes = account && cwd && !github ? await remotesOf(cwd) : undefined
-      const scope = `github:${JSON.stringify([ws?.id, ws?.path, github, repo, localHead, remotes, account])}`
+      const scope = `github:${github ? lockOf(github) : 'branch'} ${JSON.stringify([ws?.id, ws?.path, github, repo, localHead, remotes, account])}`
       const result = peek ? account && cachedSnapshot<Awaited<ReturnType<typeof read>>>(scope, true)
         : account ? await readSnapshot(scope, 8_000, async () => {
           const value = await read(true)
           if (account !== value.pr.viewer.toLowerCase() || account !== await githubAccount(exec)) throw new GhError('account', value.pr.viewer)
-          if (generation !== ghGeneration || (account && writing.size)) throw new GhError('changed', 'review updated')
+          if (isChanged(value.binding.ref, began) || writeTo(value.binding.ref)) throw new GhError('changed', 'review updated')
           return value
         }, mode)
         : { value: await read(), stale: undefined }
       if (!result) return peek ? miss(account ? 'cache_miss' : 'account_unknown') : null
-      if (generation !== ghGeneration || (account && writing.size)) throw new GhError('changed', 'review updated')
       const { binding, lists, key, pr, count, unpushed } = result.value
+      if (isChanged(binding.ref, began) || (account && writeTo(binding.ref))) throw new GhError('changed', 'review updated')
       if (peek) binding.choice?.check()
       if (!peek && account && review && tag && (pinned || repo?.workspacePath === ws?.path)) rememberSnapshot(warmScope(account), scope, 300_000)
       const view = path ? cachedSnapshot<{ view: PluginRequests['gh.view']['input']['view'] }>(`gh-view:${JSON.stringify([scope, path, review])}`, true)?.value.view : undefined
-      cache.set(key, { ...binding, ...(account ? { scope, workspace: ws?.id, account } : {}) })
+      cache.set(key, { ...binding, unpushed, ...(account ? { scope, workspace: ws?.id, account } : {}) })
       return { key, ...(view ? { view } : {}), snap: snapOf(lists), pr, threads: count, files: lists.viewed.length, first: firstPages(lists), ...(unpushed ? { unpushed } : {}), ...(result.stale ? { stale: true as const } : {}) }
     } catch (e) {
       if (peek) return miss(codeOf((e as Error).message) ?? 'read_failed')
@@ -457,14 +534,14 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     // Viewed is independent of the pending review and review-thread writes.
     if (mutation.op === 'viewed') {
       try { return await write() } catch (err) { throw toError(err) }
-      finally { forgetSnapshots('github:') }
+      finally { forget(e.ref) }
     }
     // One write per PR, whichever tab sends it.
-    const lock = `${e.ref.owner}/${e.ref.repo}#${e.ref.number}`.toLowerCase()
+    const lock = lockOf(e.ref)
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
     let finished!: () => void
     writing.set(lock, new Promise((done) => { finished = done }))
-    changed()
+    change(e.ref)
     try {
       const result = await write()
       if (mutation.op === 'submit' || mutation.op === 'single') reviewed?.(e.ref, viewer)
@@ -472,7 +549,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     } catch (err) {
       throw toError(err)
     } finally {
-      changed()
+      change(e.ref)
       writing.delete(lock)
       finished()
     }
@@ -581,16 +658,19 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return data ? { data } : {}
   })
 
-  // Re-reads only the threads and Viewed states (after a write), keeping the key.
+  // Re-reads only the threads and Viewed states (after a write), keeping the key, and keeps them for the tab's next draw.
   orca.panels.handle('gh.reload', async ({ key, since }) => {
     const e = entry(key)
     try {
+      const began = clock
       if (!e.pinned) await recheck(e)
       const gh = new GitHub(ghExec(e.cwd))
       // With the description in the same query: a new head may come with a new one, and one query beats a second round trip.
       const { meta, threads, viewed } = await readPr(gh, e.ref)
       const pr = await movedBase(gh, e.ref, meta, since)
       const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
+      if (e.scope && e.account === pr.viewer.toLowerCase() && !writeTo(e.ref) && repicked <= began && (wrote.get(lockOf(e.ref)) ?? 0) <= began)
+        rememberSnapshot(e.scope, { binding: e, lists, key, pr, count: threads.length, unpushed: e.unpushed ?? 0 }, 8_000)
       return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists) }
     } catch (err) {
       throw toError(err)

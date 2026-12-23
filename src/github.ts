@@ -690,33 +690,33 @@ const stopsAll = (e: unknown) => e instanceof GhError && ['auth', 'sso', 'rateLi
 export async function buildRemoteReview(gh: GitHub, ref: PrRef, keep: string[] = []): Promise<Review> {
   type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string; ref?: string } }
   const at = `repos/${ref.owner}/${ref.repo}/pulls/${ref.number}`
+  // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there (unknown:
+  // they are `missing`, as base's tip would show base's own changes as the PR's), and line writes check it has not moved.
+  const baseOf = (p: Pull) => mergeBaseOf(gh, ref, p.base.sha, p.head.sha).catch((e) => {
+    if (stopsAll(e)) throw e
+    return undefined
+  })
+  const diffOf = (p: Pull) => Promise.all([gh.restAll<RestFile>(`${at}/files?per_page=100`, FILES_CAP / 100), baseOf(p)])
   // The file list has no commit of its own: read the PR again after it, so a push in between is not labelled with the old head.
   let pull = await gh.rest<Pull>(at)
-  let list = await gh.restAll<RestFile>(`${at}/files?per_page=100`, FILES_CAP / 100)
+  let [list, mergeBase] = await diffOf(pull)
   for (let tries = 1; ; tries++) {
     const now = await gh.rest<Pull>(at)
     if (now.head.sha === pull.head.sha && now.base.ref === pull.base.ref) {
       if (now.base.sha === pull.base.sha) break
       // A moved base tip moves the diff only with the merge base (base merged some of the head): else the list holds.
-      const [was, is] = await Promise.all([pull, now].map((p) => mergeBaseOf(gh, ref, p.base.sha, p.head.sha).catch(() => undefined)))
-      if (was && was === is) {
+      if (mergeBase && mergeBase === await baseOf(now)) {
         pull = now
         break
       }
     }
     if (tries >= 3) throw new GhError('stale', now.head.sha.slice(0, 7), { head: now.head.sha })
     pull = now
-    list = await gh.restAll<RestFile>(`${at}/files?per_page=100`, FILES_CAP / 100)
+    ;[list, mergeBase] = await diffOf(pull)
   }
   const { items, more } = list
   if (!items.length) throw new GhError('invalid', 'the pull request changes no files')
   const contents = (path: string, sha: string) => fileAt(gh, ref, path, sha)
-  // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there (unknown:
-  // they are `missing`, as base's tip would show base's own changes as the PR's), and line writes check it has not moved.
-  const mergeBase = await mergeBaseOf(gh, ref, pull.base.sha, pull.head.sha).catch((e) => {
-    if (stopsAll(e)) throw e
-    return undefined
-  })
   let rebuilt = 0
   const files: ReviewFile[] = []
   for (const f of items) {

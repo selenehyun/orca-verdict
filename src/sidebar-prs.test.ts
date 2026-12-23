@@ -110,7 +110,8 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
         handler(input, { panel: { ...ctx.panel, id: ctx.panel.contributionId },
           signal: name === 'prs.more' && options.moreSignal || ctx.signal }))
     } } as typeof orca.panels
-    const sidebar = sidebarRequests({ ...orca, panels }, async (ref, path) => {
+    const sidebar = sidebarRequests({ ...orca, panels }, async (ref, path, { verify }) => {
+      await verify()
       opens.push(`${path}#${ref.number}`)
     }, io)
     finish = (repo = 'app') => sidebar.reviewed({ owner: 'org', repo, number: 1 }, account)
