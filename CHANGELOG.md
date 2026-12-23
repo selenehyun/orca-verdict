@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+- **Changed behavior** is now on by default. After you open a GitHub pull request’s review, its Findings tab lists up to three AI-suggested changes in behavior. It uses your own Claude login, costs about $0.02 per pull request, runs again when you load new commits, and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict. If you had already turned it off, it stays off.
+- **Focus view** is now off by default. Turn it on with **Focus view** in the review header or by pressing `F`. If you had already turned it on or off, Verdict keeps your choice. The guide now introduces it; press `H` to replay the guide.
+- Orca asks you to approve this update, and Verdict gets no new permissions.
+- Reopening a pull request from the Verdict sidebar shows its last review right away while Verdict checks GitHub. If there are new commits, the review keeps its diff until you choose **Refresh**. Opening a pull request for the first time is faster too.
+- The Verdict sidebar shows your last list when you reopen it or switch tabs, and keeps it on screen during a refresh. It also remembers your tab and search after a restart.
+- In the sidebar’s **To review** tab, turn off **Only PRs assigned to me** to also see other people’s open pull requests that are neither drafts nor approved.
+- Selecting a GitHub thread goes straight to it instead of shaking the page around it, and the page stays still when the whole thread is already in view.
+- Syntax colors stay correct when a diff skips part of a file, such as the start of a long comment or string.
+- GitHub comments from the last 30 days show how long ago they were written. Older ones show the date. Point to the time to see the full date and time.
+- **Submit review** shows a pending count only when you have pending comments.
+
 ## 0.7.1
 
 - Pull requests in the Verdict sidebar now show an open or draft icon and, when available, labels, the author, when the pull request was opened and last updated, review and check status, and the comment count. Each row shows up to ten labels, with a shared limit across visible rows. `+N` counts the hidden labels.
