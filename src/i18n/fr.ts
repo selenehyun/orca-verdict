@@ -605,6 +605,8 @@ export const fr: Catalog = {
   'gh.replyPending': "Répondre (ajouté à votre revue en attente)",
   'gh.replyNowHint': "Publié tout de suite ; tout le monde sur la PR le voit.",
   'gh.replyPendingHint': "Ajouté à votre revue en attente ; les autres le voient à l'envoi.",
+  'gh.replySuggested': "Réponse suggérée : {text} Dans le champ de réponse vide, appuyez sur Tab pour l'utiliser ou sur Échap pour la masquer.",
+  'gh.replyUse': "Utiliser la réponse suggérée (Tab)",
   'gh.comment': "Commenter",
   'gh.commentTitle': "Commenter les lignes sélectionnées (ajouté à votre revue en attente)",
   'gh.crossHunk': "Un commentaire ne peut pas couvrir deux hunks",

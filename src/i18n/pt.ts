@@ -605,6 +605,8 @@ export const pt: Catalog = {
   'gh.replyPending': "Responder (entra na sua revisão pendente)",
   'gh.replyNowHint': "Publica na hora; todos no PR veem.",
   'gh.replyPendingHint': "Entra na sua revisão pendente; os outros veem quando você enviar.",
+  'gh.replySuggested': "Resposta sugerida: {text} Na caixa de resposta vazia, pressione Tab para usá-la ou Esc para ocultá-la.",
+  'gh.replyUse': "Usar a resposta sugerida (Tab)",
   'gh.comment': "Comentar",
   'gh.commentTitle': "Comentar as linhas selecionadas (entra na sua revisão pendente)",
   'gh.crossHunk': "Um comentário não pode abranger dois hunks",

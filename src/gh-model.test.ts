@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, commentTime, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, withSaved, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, commentTime, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, withSaved, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 import { locale, setLocale } from './i18n'
@@ -389,4 +389,20 @@ test('a saved write takes its place among the threads: once, at the end, and onl
   assert.deepEqual(withSaved(threads, { id: 'T2', isResolved: true }).map((x) => [x.isResolved, x.comments.length]), [[false, 1], [true, 1]])
   assert.deepEqual(withSaved(threads, { ...threads[0]!, id: 'T3' }).map((x) => x.id), ['T1', 'T2', 'T3'])
   assert.equal(withSaved(threads, { id: 'gone', comments: [c('4')] }), threads)
+})
+
+test('a suggested reply is asked for with who posts it, their role and who opened the thread', () => {
+  const by = (author?: string) => thread({ startLine: 1, comments: [{ id: 'c', author, body: 'Why?', createdAt: '', url: '', state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false }] })
+  const facts = (x: GhThread, pr: { viewer: string; author?: string }) => JSON.parse(/\{.*?\}/.exec(replyRequest(x, pr))![0]) as unknown
+  const lines = { suggestionLines: [1, 2] }
+  assert.deepEqual(facts(by('park'), { viewer: 'Kim', author: 'kim' }), { poster: 'Kim', role: 'author', prAuthor: 'kim', threadOpenedBy: 'park', ...lines })
+  assert.deepEqual(facts(by('kim'), { viewer: 'kim', author: 'lee' }), { poster: 'kim', role: 'reviewer', prAuthor: 'lee', threadOpenedBy: 'kim', ...lines })
+  assert.deepEqual(facts(by('park'), { viewer: 'kim', author: 'lee' }), { poster: 'kim', role: 'reviewer', prAuthor: 'lee', threadOpenedBy: 'park', ...lines })
+  assert.deepEqual(facts(by('park'), { viewer: '', author: 'lee' }), { role: 'unknown', prAuthor: 'lee', threadOpenedBy: 'park', ...lines })
+  assert.deepEqual(facts(by(), { viewer: 'kim' }), { poster: 'kim', role: 'unknown', ...lines })
+  // GitHub takes a suggestion block only on the new side of the current diff.
+  assert.deepEqual(facts(thread({}), { viewer: '' }), { role: 'unknown', suggestionLines: [2, 2] })
+  for (const over of [{ isOutdated: true }, { diffSide: 'LEFT' }, { startDiffSide: 'LEFT' }, { subjectType: 'FILE', line: null }] as Partial<GhThread>[])
+    assert.deepEqual(facts(thread(over), { viewer: '' }), { role: 'unknown' })
+  assert.match(replyRequest(by('park'), { viewer: 'kim', author: 'lee' }), /Markdown.*HTML/)
 })

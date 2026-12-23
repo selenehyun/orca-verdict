@@ -566,8 +566,17 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-input { display: block; min-height: 56px; resize: vertical; margin: 6px 0; }
 .gh-hint { font-size: 11px; color: var(--orca-muted-foreground); }
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
-.gh-reply:not(:focus-within):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
-.gh-reply:not(:focus-within):has(.gh-input:placeholder-shown) .gh-row { display: none; }
+.gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
+.gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-row { display: none; }
+/* A suggested reply lies over the empty box, which grows with it; the placeholder under it is the same text, for screen readers. */
+.gh-box { display: grid; margin: 6px 0; }
+.gh-box > * { grid-area: 1 / 1; min-width: 0; margin: 0; }
+.gh-ghost { display: none; padding: 6px calc(var(--ctl-px) + 1px); color: var(--orca-muted-foreground); white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
+.gh-input[data-suggestion]:placeholder-shown + .gh-ghost { display: block; }
+.gh-box > .gh-input[data-suggestion]:placeholder-shown { height: auto !important; resize: none; overflow: hidden; }
+.gh-box > .gh-input[data-suggestion]::placeholder { color: transparent; }
+.gh-take { margin-left: 4px; vertical-align: top; pointer-events: auto; }
+.gh-take kbd { vertical-align: top; }
 .gh-top:empty { display: none; }
 .gh-file-threads { padding: 0 0 4px; }
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }

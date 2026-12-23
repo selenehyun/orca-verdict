@@ -16,7 +16,16 @@ export function changeProposal(value: unknown): ChangeProposal | undefined {
       typeof commit !== 'boolean' || typeof push !== 'boolean' || (push && !commit)) return
   return { changes, commit, push }
 }
-export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T; proposal?: ChangeProposal }
+/** The GitHub reply an agent suggests with its answer: '' for none, undefined when it is not one. No control characters,
+ *  and none a person cannot see in the box before posting it, except the joiners and the emoji selector that writing needs,
+ *  at most two in a row: more would hide text. */
+export function suggestedReply(value: unknown): string | undefined {
+  if (value === undefined) return ''
+  if (typeof value !== 'string') return
+  const text = value.replace(/\r\n?/g, '\n').trim()
+  return text.length > 1000 || /[^\P{Cc}\n\t]|(?![\u200c\u200d\ufe0f])[\p{Cf}\p{Zl}\p{Zp}\p{DI}]|[\u200c\u200d\ufe0f]{3}/u.test(text) ? undefined : text
+}
+export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T; proposal?: ChangeProposal; githubReply?: string }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
 export const changeContextFile = (home: string, id: string) =>
   /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : undefined
@@ -59,7 +68,8 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
       budget -= size
       const agentId = r.agentId === 'claude' || r.agentId === 'codex' ? r.agentId : undefined
       const proposal = changeProposal(r.proposal)
-      out[id] = { ...(proposal ? { proposal } : {}), text: r.text, ...(agentId ? { agentId } : {}), at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
+      const githubReply = suggestedReply(r.githubReply)
+      out[id] = { ...(proposal ? { proposal } : {}), ...(githubReply ? { githubReply } : {}), text: r.text, ...(agentId ? { agentId } : {}), at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
     } catch {
       continue // half-written by hand: left for the next look
     }

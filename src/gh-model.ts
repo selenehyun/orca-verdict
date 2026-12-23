@@ -425,6 +425,21 @@ export function splitThreads(threads: readonly GhThread[], most = 4_000, budget 
 export const joinThreads = (threads: readonly GhThread[]) =>
   threads.reduce<GhThread[]>((out, t) => (out.at(-1)?.id === t.id ? (out[out.length - 1] = { ...t, comments: [...out.at(-1)!.comments, ...t.comments] }) : out.push(t), out), [])
 
+/** What an agent is asked for the reply suggested in a thread's box: whose reply it is, as facts. How to write one is in the
+ *  tool's own description (mcp/tools.ts), since a typed question holds 4,096 characters with the thread's comments in it. */
+export function replyRequest(x: GhThread, pr: Pick<PrMeta, 'viewer' | 'author'>): string {
+  const role = !pr.viewer || !pr.author ? 'unknown' : pr.viewer.toLowerCase() === pr.author.toLowerCase() ? 'author' : 'reviewer'
+  // GitHub puts a suggestion block in place of exactly the thread's lines, on the new side of the current diff only.
+  const lines = x.subjectType === 'LINE' && x.diffSide === 'RIGHT' && x.startDiffSide !== 'LEFT' && !x.isOutdated && x.line ? [x.startLine ?? x.line, x.line] : undefined
+  const facts = JSON.stringify({ poster: pr.viewer || undefined, role, prAuthor: pr.author, threadOpenedBy: x.comments[0]?.author, suggestionLines: lines })
+  const stance = {
+    author: 'The author agrees and says what will change, explains why it stays, or asks back.',
+    reviewer: 'A reviewer judges the author\'s change or answer and never promises a change, unless the comments say they will make it.',
+    unknown: 'Do not guess a role: stay neutral and promise no change.'
+  }[role]
+  return `Also pass githubReply as its description says: a reply for this GitHub thread, in GitHub Flavored Markdown without HTML, from the side of its poster: ${facts}. ${stance}`
+}
+
 /** Big lists cross in pages of at most `budget` JSON bytes and `most` values (jsonSize). `alone: false` (a page that shares its answer): an item over the budget waits for a page of its own. */
 export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000, alone = true, most = 9_000): { items: T[]; next?: number } {
   const out: T[] = []

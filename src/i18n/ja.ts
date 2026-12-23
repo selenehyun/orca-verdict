@@ -605,6 +605,8 @@ export const ja: Catalog = {
   'gh.replyPending': "返信 (保留中のレビューに追加)",
   'gh.replyNowHint': "すぐに投稿され、PR の全員が見られます。",
   'gh.replyPendingHint': "保留中のレビューに入ります。送信すると他の人に見えます。",
+  'gh.replySuggested': "返信の提案: {text} 空の返信欄で Tab を押すと入力され、Esc を押すと消えます。",
+  'gh.replyUse': "提案された返信を使う (Tab)",
   'gh.comment': "コメント",
   'gh.commentTitle': "選択した行にコメント (保留中のレビューに追加)",
   'gh.crossHunk': "コメントは 2 つの hunk にまたがれません",

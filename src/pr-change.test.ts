@@ -201,6 +201,7 @@ test('local commits a push would include are shown first; a new one needs anothe
   assert.equal(x.launches.length, 0)
   assert.equal((await x.apply((await x.prepare(id)).token)).state, 'sent')
   assert.match(x.launches[0].prompt, /approved pushing the 2 local commits/)
+  assert.match(x.launches[0].prompt, /githubReply/)
 }))
 test('a workspace behind the PR is said to be behind and stays as it is', () => rig({ existing: true }, async (x) => {
   await x.git('reset', '-q', '--hard', 'main')
@@ -292,9 +293,9 @@ test('a replaced proposal is shown again, never sent', () => rig({ existing: tru
   const id = await x.answer()
   const { token } = await x.prepare(id)
   const proposal = { ...PLAN, changes: ['Something else'] }
-  await writeReply(homedir(), id, { text: 'New', at: new Date().toISOString(), proposal })
+  await writeReply(homedir(), id, { text: 'New', at: new Date().toISOString(), proposal, githubReply: 'I will do something else.' })
   await refused(x.apply(token), 'ask.changeAgain')
-  assert.deepEqual(await x.prepare(id), { replacement: { text: 'New', proposal } })
+  assert.deepEqual(await x.prepare(id), { replacement: { text: 'New', proposal, githubReply: 'I will do something else.' } })
   assert.equal(x.launches.length, 0)
 }))
 test('a moved PR head stops the approval', () => rig({ existing: true }, async (x) => {
