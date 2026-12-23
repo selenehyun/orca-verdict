@@ -17,12 +17,12 @@ export function changeProposal(value: unknown): ChangeProposal | undefined {
   return { changes, commit, push }
 }
 /** The GitHub reply an agent suggests with its answer: '' for none, undefined when it is not one. No control characters,
- *  and none a person cannot see in the box before posting it (direction overrides, zero-width spaces, tags). */
+ *  and none a person cannot see in the box before posting it, except the joiners and the emoji selector that writing needs. */
 export function suggestedReply(value: unknown): string | undefined {
   if (value === undefined) return ''
   if (typeof value !== 'string') return
   const text = value.replace(/\r\n?/g, '\n').trim()
-  return text.length > 1000 || /[^\P{Cc}\n\t]|[\u200b\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/u.test(text) ? undefined : text
+  return text.length > 1000 || /[^\P{Cc}\n\t]|(?![\u200c\u200d\ufe0f])[\p{Cf}\p{Zl}\p{Zp}\p{DI}]/u.test(text) ? undefined : text
 }
 export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T; proposal?: ChangeProposal; githubReply?: string }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/

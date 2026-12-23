@@ -64,11 +64,14 @@ test('an answer can suggest a GitHub reply; one that is not plain short text nev
       assert.ok('replies' in got)
       return got.replies[id]
     }
-    await send('q-reply', ' Right, \u{1f468}\u200d\u{1f4bb}\r\n\r\nI will clamp `total` at 0. ')
-    assert.equal((await read('q-reply'))!.githubReply, 'Right, \u{1f468}\u200d\u{1f4bb}\n\nI will clamp `total` at 0.')
+    await send('q-reply', ' Right, \u2764\ufe0f \u{1f468}\u200d\u{1f4bb}\r\n\r\nI will clamp `total` at 0. ')
+    assert.equal((await read('q-reply'))!.githubReply, 'Right, \u2764\ufe0f \u{1f468}\u200d\u{1f4bb}\n\nI will clamp `total` at 0.')
+    // GitHub Markdown and tags alike come through as written: nothing is rewritten, the box shows it as text.
+    await send('q-markdown', 'Two things:\n\n- **Round** it\n- Keep <b>`VIP`</b>\n\n```suggestion\n  if (vip) return Math.round(total * 0.8)\n```')
+    assert.equal((await read('q-markdown'))!.githubReply, 'Two things:\n\n- **Round** it\n- Keep <b>`VIP`</b>\n\n```suggestion\n  if (vip) return Math.round(total * 0.8)\n```')
     await send('q-none', '')
     assert.equal('githubReply' in (await read('q-none'))!, false)
-    for (const bad of [['x'], null, 'x'.repeat(1001), 'a\u0007b', 'a\u202eb', 'a\u200bb', 'a\u{e0041}b'])
+    for (const bad of [['x'], null, 'x'.repeat(1001), 'a\u0007b', 'a\u202eb', 'a\u200bb', 'a\u{e0041}b', 'a\u200eb', 'a\u00adb', 'a\u3164b', 'a\u{e0100}b'])
       await assert.rejects(send('q-bad', bad), /githubReply/)
     // Written by something else than the tool: the answer still comes, without the reply.
     await writeFile(join(repliesDir(home), 'q-file.json'), JSON.stringify({ text: 'Yes.', at: '', githubReply: 'a\u202eb' }))
