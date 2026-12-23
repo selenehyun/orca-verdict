@@ -7074,6 +7074,53 @@ if (process.argv[5] === 'gh') {
       await shot(`skill-import-${name}`)
     }
   }
+  // The menu's last row, only where the repository is known to have no REVIEW.md (src/pr-local.ts draftReviewMd).
+  if (scene === 'review-md-draft') {
+    const assert = (await import('node:assert/strict')).default
+    const row = '.skills-md button.btn'
+    const openMenu = async (rules) => {
+      await ev(`sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(rules))})`)
+      await cdp('Page.reload')
+      await sleep(4000)
+      await press('header .skills-btn')
+      assert.equal(await ev("!!document.querySelector('.skills-pop')"), true)
+      return ev(`document.querySelector('${row}')?.textContent ?? null`)
+    }
+    assert.equal(await openMenu(null), null, 'a failed read')
+    assert.equal(await openMenu({ hash: 'x', text: 'x', rules: [] }), null, 'a REVIEW.md that says nothing of the order')
+    assert.equal(await openMenu({ hash: '', rules: [] }), null, 'nowhere to draft one')
+    assert.equal(await openMenu({ hash: '', rules: [], draftable: true }), 'REVIEW.md 초안 만들기')
+    await sleep(3000) // the skill list
+    assert.equal(await ev("document.querySelector('.skills-pop').lastElementChild.className"), 'skills-md')
+    await shot('review-md-row')
+    const box = await ev(`(() => { const pop = document.querySelector('.skills-pop'), wide = () => document.documentElement.scrollWidth, open = wide(); pop.hidden = true; const closed = wide(); pop.hidden = false; const p = pop.getBoundingClientRect(), b = document.querySelector('${row}').getBoundingClientRect(); return { left: p.left, right: innerWidth - p.right, inside: b.left >= p.left && b.right <= p.right, wider: open - closed } })()`)
+    assert.ok(box.left >= 0 && box.right >= 0 && box.inside && box.wider === 0, JSON.stringify(box))
+    // By keyboard, twice at once: one request, which fails; the row says why and offers it again.
+    await ev(`(() => {
+      window.__drafts = []
+      window.__handlers['skills.draftReviewMd'] = (input) => new Promise((ok, no) => window.__drafts.push({ input, ok, no }))
+      document.querySelector('${row}').focus()
+    })()`)
+    const at = await ev(`(() => { const b = document.querySelector('${row}').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+    await click(...at); await sleep(300)
+    assert.equal(await ev('window.__drafts.length'), 1)
+    assert.equal(await ev(`document.querySelector('${row}').getAttribute('aria-busy')`), 'true')
+    await ev(`window.__drafts[0].no(new Error('\u2063i18n:skills.draftLeft{"workspace":"review-md","error":"\u2063i18n:handoff.notTyped"}'))`)
+    await sleep(500)
+    assert.match(await ev("document.querySelector('.skills-md [role=alert]').textContent"), /review-md/)
+    await shot('review-md-failed')
+    const file = await ev('window.__text')
+    await press('.skills-md .fail-note button'); await sleep(200)
+    assert.equal(await ev('window.__drafts.length'), 2)
+    await ev("window.__drafts[1].ok({ workspace: 'review-md' })"); await sleep(500)
+    assert.equal(await ev("!!document.querySelector('.skills-pop')"), false)
+    assert.equal(await ev("document.activeElement.classList.contains('skills-btn')"), true)
+    assert.match(await ev('document.body.textContent'), /새 워크트리 review-md에서/)
+    assert.equal(await ev('window.__text'), file, 'the review is as it was')
+    await shot('review-md-started')
+    console.log('PASS review-md-draft')
+  }
   if (scene === 'skills') {
     await ev(`(() => {
       const write = (patch) => window.__replace(JSON.stringify(Object.assign(JSON.parse(window.__text), patch)))

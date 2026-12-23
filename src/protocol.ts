@@ -84,8 +84,8 @@ declare module 'orca' {
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an
      *  agent read out of it, once per content. No `rules`: none stored and `ask` is off, or the agent did not answer. Null: the
-     *  file could not be read. */
-    'review.rules': { input: { github?: Pick<GithubSource, 'owner' | 'repo' | 'baseSha' | 'baseRef'>; base?: string; ask: boolean; author?: string; cost?: string }; output: { hash: string; text?: string; rules?: ReviewRule[] } | null }
+     *  file could not be read. `draftable`: there is no such file, and `skills.draftReviewMd` can make a worktree to draft it in. */
+    'review.rules': { input: { github?: Pick<GithubSource, 'owner' | 'repo' | 'baseSha' | 'baseRef'>; base?: string; ask: boolean; author?: string; cost?: string }; output: { hash: string; text?: string; rules?: ReviewRule[]; draftable?: true } | null }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
     'review.order': { input: { key: string; /** REVIEW.md's text, for guidance that depends on what changed. */ guide?: string; author?: string; language: string; files: { path: string; step: number; excerpt: string }[]; relations: [string, string][]; cost?: string }; output: { result: unknown; ms: number } }
     'director.open': { input: { brief: ReviewBrief; /** The tab's frame and the cursor's generation in it: an older one is refused. */ turn?: [string, number]; /** The review's ledger key: what the call costs is booked there. */ cost?: string }; output: DirectorStatus }
@@ -189,6 +189,8 @@ declare module 'orca' {
     'skills.scan': { input: { agent: string }; output: { list: Skill[] } }
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
     'skills.list': { input: { locale: string; cost?: string; force?: true }; output: { list: Skill[]; agent: string } }
+    /** Opens the chosen agent on a REVIEW.md draft in a new worktree of the repository, in the background. `workspace`: its name. */
+    'skills.draftReviewMd': { input: { github?: Pick<GithubSource, 'owner' | 'repo'> }; output: { workspace: string } }
     /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only: its queued skills are
      *  dropped, the running one finishes. */
     'skills.cancel': { input: SkillsWhere & { run: string }; output: { ok: true } }

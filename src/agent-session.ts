@@ -33,6 +33,7 @@ import { reduce } from './decisions'
 import { type ReviewRule, reviewRules, RULE_TARGETS } from './panel-model'
 import { GhError, ghExec, githubCom, prOfHead, smallFileAt } from './github'
 import { isPrBranch, partsOf, repoOfRemote, samePr } from './gh-model'
+import { reviewMdProject } from './pr-local'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = {
@@ -100,7 +101,7 @@ async function remoteFor(orca: OrcaWorkerApi, name: string): Promise<string | un
 }
 
 const workTerminals = async (orca: OrcaWorkerApi) => new Set((await changeWork(orca)).map((w) => w.terminalId))
-async function liveAgent(orca: OrcaWorkerApi, ws: Ws): Promise<SessionAgent | undefined> {
+export async function liveAgent(orca: OrcaWorkerApi, ws: Ws): Promise<SessionAgent | undefined> {
   // The one deliver types into, so the chip and its focus show where a question goes.
   const skip = await workTerminals(orca)
   const a = readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((x) => !skip.has(x.terminalId ?? '')))
@@ -762,7 +763,13 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       return null
     }
     if (text === 'tooLarge') logRules(`over ${REVIEW_MD_MAX_BYTES} bytes, not used`)
-    if (text === 'tooLarge' || !text?.trim()) return { hash: '', rules: [] }
+    if (text === undefined) {
+      // A tab without a local workspace could not ask for the draft either.
+      const ws = await deps.tabWs(panel.id).catch(() => undefined)
+      const draftable = ws && await reviewMdProject(orca, ws, github).catch((e: unknown) => void logRules(`no project to draft it in: ${String(e)}`))
+      return { hash: '', rules: [], ...(draftable ? { draftable: true as const } : {}) }
+    }
+    if (text === 'tooLarge' || !text.trim()) return { hash: '', rules: [] }
     const hash = createHash('sha256').update(text).digest('hex')
     const stored = reviewRules({ rules: (await storedRules())[hash] })
     if (stored || !ask) return { hash, text, ...(stored ? { rules: stored } : {}) }

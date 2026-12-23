@@ -20,7 +20,7 @@ import { codeOf, coded, t } from './i18n'
 import { changedFiles } from './gh-model'
 import { remotesOf } from './agent-session'
 import { cachedSnapshot, CHANGE_SENT, changeWork, forgetSnapshots, launch, readSnapshot, rememberSnapshot, sessionIn, STARTING_MS, unpack } from './handoff'
-import { holdAutoOpen, openPrLocally, prInfo, pullSpec, type LocalCheckout, type PrInfo } from './pr-local'
+import { draftReviewMd, holdAutoOpen, openPrLocally, prInfo, pullSpec, reviewMdProject, type LocalCheckout, type PrInfo } from './pr-local'
 
 const PR_FORM = `open-pull-request${REVIEW_EXT}`
 
@@ -870,6 +870,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     } catch (e) {
       throw toError(e)
     }
+  })
+
+  orca.panels.handle('skills.draftReviewMd', async ({ github }, { panel }) => {
+    const project = await reviewMdProject(orca, await deps.tabWs(panel.id), github)
+    if (!project) throw new Error(coded('skills.draftNoProject'))
+    return draftReviewMd(orca, project, autoOpened)
   })
 
   // Avatars per URL, the 300 newest: one fetch each; a failed one is fetched again when next asked for.

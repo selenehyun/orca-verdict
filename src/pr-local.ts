@@ -5,7 +5,9 @@
 // included) and the branch Orca made, now unused, is deleted.
 import type { HiddenRepo, PrOrder, PrPart, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { fetchRemotes } from './agent-session'
+import { fetchRemotes, liveAgent } from './agent-session'
+import { MCP_NAME } from './build.mjs'
+import { launch, STARTING_MS } from './handoff'
 import { execProgram, lineOf } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { byName, IN_PROGRESS_SETTING, inProgressLabels, rehide } from './pr-labels'
@@ -180,6 +182,78 @@ export async function openPrLocally(
   if (made && made !== local) await exec('git', ['branch', '-d', made], ws.path).catch(() => '')
   step('open')
   return { file: await open(ws.path), workspaceId, created: true }
+}
+
+type DraftProject = Omit<WorktreeProject, 'remote'> & { remote?: string }
+/** The Orca project on this machine a REVIEW.md can be drafted in: one of the PR's repository (the tab's own first), else the
+ *  tab's. None for an SSH project, a plain folder or a repository Orca does not know. */
+export async function reviewMdProject(orca: OrcaWorkerApi, tab: { id: string }, github?: { owner: string; repo: string }, exec: Run = run): Promise<DraftProject | undefined> {
+  const own = (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === tab.id)?.projectId
+  if (github) {
+    const found = await projectsFor(orca, `${github.owner}/${github.repo}`, exec)
+    return found.find((p) => p.id === own) ?? found[0]
+  }
+  const p = own && (await orca.host.call('project.list')).projects.find((x) => x.id === own && x.kind === 'git' && local(x.hostId))
+  if (!p) return
+  const remotes = fetchRemotes(await exec('git', ['remote', '-v'], p.path)).map(([name]) => name!)
+  return { id: p.id, name: p.name, path: p.path, remote: remotes.find((name) => name === 'origin') ?? remotes[0] }
+}
+
+/** Fixed text: nothing from the repository or the PR goes into it. */
+const REVIEW_MD_PROMPT = [
+  'Draft a REVIEW.md for the repository in this worktree. Verdict made the worktree for this, from the default branch.',
+  `Call the ${MCP_NAME} MCP tool review_guide with { topic: "init-review-md" } and follow the skill it returns. If you do not have that tool, stop and tell the person.`,
+  'Show the person the draft. Commit, push or open a pull request only when the person asks for it.'
+].join(' ')
+
+/** The worktree last made for a project's draft: when an agent was started there, and whether that is certain.
+ *  shortcut: kept for the worker's life, so a press after a restart makes another worktree; store it if that is ever seen. */
+const drafts = new Map<string, { id: string; at?: number; ok?: true }>()
+const drafting = new Map<string, Promise<{ workspace: string }>>()
+/** Opens the chosen agent on the draft in a new worktree, in the background. A press meanwhile, from any tab, gets the same one. */
+export function draftReviewMd(orca: OrcaWorkerApi, p: DraftProject, seen: Set<string>, exec: Run = run) {
+  const running = drafting.get(p.id)
+  if (running) return running
+  const job = draftIn(orca, p, seen, exec).finally(() => drafting.delete(p.id))
+  drafting.set(p.id, job)
+  return job
+}
+async function draftIn(orca: OrcaWorkerApi, p: DraftProject, seen: Set<string>, exec: Run): Promise<{ workspace: string }> {
+  const find = async (id: string) => (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === id)
+  let kept = drafts.get(p.id)
+  let ws = kept && await find(kept.id)
+  const left = (e: Error) => new Error(coded('skills.draftLeft', { workspace: ws!.name, error: e.message }))
+  if (ws && kept?.at) {
+    const recent = Date.now() - kept.at < STARTING_MS
+    if (await liveAgent(orca, ws) || (kept.ok && recent)) return { workspace: ws.name }
+    // It may still be starting: never a second agent beside it.
+    if (recent) throw left(new Error(coded('skills.draftStarting')))
+    if (kept.ok) ws = undefined
+  }
+  if (!ws || !kept) {
+    // The remote's default branch as it is now, in a place of Verdict's own. Without a remote Orca picks the base.
+    let base: string | undefined
+    if (p.remote) {
+      const into = `refs/verdict/default/${p.remote}`
+      await exec('git', ['fetch', '--no-tags', p.remote, `+HEAD:${into}`], p.path)
+      base = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
+    }
+    const create = orca.host.call('workspace.create', { projectId: p.id, name: 'review-md', ...(base ? { baseBranch: base } : {}) }).then(({ workspaceId }) => (seen.add(workspaceId), workspaceId))
+    holdAutoOpen.add(create)
+    kept = { id: await create.finally(() => holdAutoOpen.delete(create)) }
+    drafts.set(p.id, kept)
+    ws = await find(kept.id)
+    if (!ws) throw new Error(coded('gh.local.lost'))
+  }
+  try {
+    await launch(orca, ws.id, REVIEW_MD_PROMPT)
+  } catch (e) {
+    // Refused outright: the next press starts one here. Otherwise it may be running.
+    drafts.set(p.id, { id: ws.id, ...((e as { untyped?: true }).untyped ? {} : { at: Date.now() }) })
+    throw left(e as Error)
+  }
+  drafts.set(p.id, { id: ws.id, at: Date.now(), ok: true })
+  return { workspace: ws.name }
 }
 
 type Project = { id: string; path: string; name: string }

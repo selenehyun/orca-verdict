@@ -238,6 +238,9 @@ const handlers = {
   },
   // ?order=review-md: a project whose REVIEW.md speaks of the order; held back while `hold-rules` is set, as a first read is; `long-reason`: a path stands in for a reason.
   'review.rules': async (input) => {
+    // Scene review-md-draft: the answer it wants (null: a read that failed).
+    const wanted = sessionStorage.getItem('rules-answer')
+    if (wanted) return JSON.parse(wanted)
     if (q.get('order') !== 'review-md') return null
     window.__rulesAsked = input
     if (sessionStorage.getItem('hold-rules')) await new Promise((resolve) => { window.__releaseRules = resolve })

@@ -1154,6 +1154,7 @@ const skills = mountSkills({
   openAgent: () => hub.openSession(),
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
+  draftable: () => readingOrder.draftable(),
   // `bound`: only as review.bind found it (cancel writes there); `home` may be the file's own repo.workspacePath, a hint for lists.
   where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}), ...(bound && home ? { bound: home } : {}) }),
   render: () => render(),
