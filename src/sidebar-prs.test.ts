@@ -1,5 +1,5 @@
 import { mock } from 'node:test'
-import type { JsonValue, PrPart } from 'orca'
+import type { JsonValue, PrListKey, PrPart } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type TreeSnapshot } from 'orca/testing'
 import { jsonSize } from './gh-model'
 import { githubCom, type Exec } from './github'
@@ -22,8 +22,8 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void> } = {}) {
-  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], storage: options.storage, results: {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; labels?: string; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void> } = {}) {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], storage: options.storage, settings: options.labels === undefined ? {} : { inProgressLabels: options.labels }, results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
     'workspace.readContext': options.focus === null ? null : focused(options.focus ?? 'main-other')
@@ -101,6 +101,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
   const githubFailures = new Set<string>()
   let finish!: (repo?: string) => void
   let opened!: (owner: string, repo: string) => void
+  let setLabels!: (value: string) => Promise<void>
   const worker = await mountWorker({ default: orca => {
     const io = { gh: githubCom(gh), localAccount: async () => options.localAccount === undefined ? account : options.localAccount ?? undefined, remotes: async (path: string) => {
       await options.onRemote?.(path)
@@ -121,9 +122,10 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       opens.push(`${path}#${ref.number}`)
     }, io)
     finish = (repo = 'app') => sidebar.reviewed({ owner: 'org', repo, number: 1 }, account)
+    setLabels = value => orca.settings.set('inProgressLabels', value)
     opened = (owner, repo) => sidebar.opened({ owner, repo, number: 1 })
   } }, { host })
-  return { worker, host, opens, searches, finish, opened, failRemote: (path: string) => unavailable.add(path),
+  return { worker, host, opens, searches, finish, opened, setLabels, failRemote: (path: string) => unavailable.add(path),
     restoreRemote: (path: string) => unavailable.delete(path), githubFailures, switchTo: (login: string) => { account = login } }
 }
 
@@ -650,8 +652,8 @@ test('a reviewed group stays stale after either kind of partial failure until it
 
 test('the review tab searches requested PRs, or those plus every PR still to be approved, and pages and caches each list', async () => {
   const { worker, searches, finish } = await seed()
-  const requested = 'ISSUE repo:org/app is:pr is:open review-requested:dev sort:updated-desc'
-  const wider = 'ISSUE_ADVANCED repo:org/app is:pr is:open (review-requested:dev OR (-author:dev draft:false -review:approved)) sort:updated-desc'
+  const requested = 'ISSUE_ADVANCED repo:org/app is:pr is:open review-requested:dev -label:"WIP","DMG" sort:updated-desc'
+  const wider = 'ISSUE_ADVANCED repo:org/app is:pr is:open (review-requested:dev OR (-author:dev draft:false -review:approved)) -label:"WIP","DMG" sort:updated-desc'
   const rows = async (tab: 'review' | 'needsReview') =>
     (await worker.request('prs.cache', { tab })).page?.projects.find(p => p.key === 'org/app')?.rows.map(pr => pr.number)
   try {
@@ -665,6 +667,120 @@ test('the review tab searches requested PRs, or those plus every PR still to be 
     finish()
     for (const tab of ['review', 'needsReview'] as const)
       assert.equal((await worker.request('prs.cache', { tab })).page?.stale, true)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('the lists in progress search the same PRs by label, and page and keep each list by itself', async () => {
+  const { worker, searches, host } = await seed()
+  const requested = 'ISSUE_ADVANCED repo:org/app is:pr is:open review-requested:dev label:"WIP","DMG" sort:updated-desc'
+  const wider = 'ISSUE_ADVANCED repo:org/app is:pr is:open (review-requested:dev OR (-author:dev draft:false -review:approved)) label:"WIP","DMG" sort:updated-desc'
+  const rows = async (tab: PrListKey) =>
+    (await worker.request('prs.cache', { tab })).page?.projects.find(p => p.key === 'org/app')?.rows.map(pr => pr.number)
+  try {
+    assert.ok((await worker.request('prs.account', {})).ok)
+    for (const tab of ['reviewInProgress', 'needsReviewInProgress', 'mine'] as const) assert.ok((await worker.request('prs.read', { tab })).ok)
+    assert.ok((await worker.request('prs.more', { account: 'dev', tab: 'needsReviewInProgress', key: 'org/app', after: 'seed-next' })).ok)
+    assert.deepEqual(searches, [`${requested} after null`, `${wider} after null`,
+      'ISSUE repo:org/app is:pr is:open author:dev sort:updated-desc after null', `${wider} after seed-next`])
+    assert.deepEqual(await rows('reviewInProgress'), [1])
+    assert.deepEqual(await rows('needsReviewInProgress'), [2, 4])
+    assert.equal(await rows('review'), undefined)
+    await until(() => 'prs.list.reviewInProgress' in host.data().storage && 'prs.list.needsReviewInProgress' in host.data().storage)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('label names reach the search quoted, once each and at most ten; without any nothing is filtered', async () => {
+  for (const [labels, filter] of [
+    [' needs  work ,WIP,, wip', '-label:"needs  work","wip" '],
+    ['"in progress", ui\\, (a OR b) -label:x', String.raw`-label:"\"in progress\"","ui\\","(a OR b) -label:x" `],
+    ['1,2,3,4,5,6,7,8,9,10,11', '-label:"1","2","3","4","5","6","7","8","9","10" '],
+    [',', ''], ['', '']
+  ] as const) {
+    const { worker, searches } = await seed({ labels })
+    try {
+      assert.ok((await worker.request('prs.read', { tab: 'review' })).ok)
+      assert.deepEqual(searches, [`ISSUE_ADVANCED repo:org/app is:pr is:open review-requested:dev ${filter}sort:updated-desc after null`])
+      if (filter) continue
+      // Never the unfiltered list under the name of the filtered one.
+      const none = await worker.request('prs.read', { tab: 'reviewInProgress' })
+      assert.ok(none.ok && none.value.list.reviewInProgress!.projects.every(p => p.error && !p.rows.length))
+      assert.equal(searches.length, 1)
+    } finally {
+      await worker.deactivate()
+    }
+  }
+})
+
+test('changed labels drop the review lists filtered by the old ones, in memory, in storage and after a restart', async () => {
+  const lists = ['review', 'needsReview', 'reviewInProgress', 'needsReviewInProgress', 'mine'] as const
+  const kept = async ({ worker }: { worker: Awaited<ReturnType<typeof seed>>['worker'] }) => {
+    const pages = await Promise.all(lists.map(tab => worker.request('prs.cache', { tab })))
+    return lists.filter((_, i) => pages[i]!.page)
+  }
+  const first = await seed()
+  let storage: Record<string, JsonValue>
+  const stored = () => lists.filter(tab => `prs.list.${tab}` in first.host.data().storage)
+  try {
+    await first.worker.request('prs.account', {})
+    for (const tab of lists) assert.ok((await first.worker.request('prs.read', { tab })).ok)
+    await until(() => stored().length === 5)
+    storage = structuredClone(first.host.data().storage) as Record<string, JsonValue>
+    await first.setLabels('wip,  Dmg')
+    assert.deepEqual(await kept(first), [...lists])
+    await first.setLabels('WIP')
+    assert.deepEqual(await kept(first), ['mine'])
+    await until(() => stored().length === 1)
+    assert.ok((await first.worker.request('prs.read', { tab: 'review' })).ok)
+    assert.match(first.searches.at(-1)!, / -label:"WIP" sort/)
+    assert.deepEqual(await kept(first), ['review', 'mine'])
+  } finally {
+    await first.worker.deactivate()
+  }
+  for (const [labels, left] of [['WIP, DMG', [...lists]], ['WIP', ['mine']]] as const) {
+    const again = await seed({ storage: structuredClone(storage), labels })
+    try {
+      assert.deepEqual(await kept(again), left)
+    } finally {
+      await again.worker.deactivate()
+    }
+  }
+})
+
+test('a list read while the labels change is not kept', async () => {
+  let release!: () => void
+  let started!: () => void
+  const paused = new Promise<void>(resolve => { release = resolve })
+  const reading = new Promise<void>(resolve => { started = resolve })
+  const { worker, setLabels } = await seed({ pause: () => { started(); return paused } })
+  try {
+    await worker.request('prs.account', {})
+    const read = worker.request('prs.read', { tab: 'review' })
+    await reading
+    await setLabels('On hold')
+    release()
+    await read
+    assert.deepEqual(await worker.request('prs.cache', { tab: 'review' }), {})
+  } finally {
+    release()
+    await worker.deactivate()
+  }
+})
+
+test('another account gets none of the lists in progress, kept or stored', async () => {
+  const { worker, host, switchTo } = await seed()
+  const stored = () => Object.keys(host.data().storage).filter(key => key.startsWith('prs.list.'))
+  try {
+    await worker.request('prs.account', {})
+    for (const tab of ['reviewInProgress', 'needsReviewInProgress'] as const) assert.ok((await worker.request('prs.read', { tab })).ok)
+    await until(() => stored().length === 2)
+    switchTo('someone-else')
+    assert.ok((await worker.request('prs.account', {})).ok)
+    for (const tab of ['reviewInProgress', 'needsReviewInProgress'] as const) assert.deepEqual(await worker.request('prs.cache', { tab }), {})
+    await until(() => !stored().length)
   } finally {
     await worker.deactivate()
   }

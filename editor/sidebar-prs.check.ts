@@ -31,11 +31,16 @@ const needsReview: PrSnapshot = {
     ...project.rows
   ] })
 }
+const labelled = (page: PrSnapshot, numbers: number[]): PrSnapshot => ({ ...page, projects: page.projects.slice(0, 1).map(project => {
+  const rows = numbers.map((number, i) => ({ number, title: `Rework payment step ${number}`, author: 'noah', created: now - 21_600_000, updated: now - 1_800_000, // i18n-exempt: seeded GitHub PR title
+    labels: [i ? { name: 'DMG', color: 'd73a49' } : { name: 'WIP', color: 'fbca04' }] }))
+  return { ...project, count: rows.length, rows }
+}) })
 export const seeded = {
   ok: true,
   value: {
     account: 'dev',
-    list: { review, needsReview, mine: { ...review, projects: [] }, all: review },
+    list: { review, needsReview, reviewInProgress: labelled(review, [330, 331]), needsReviewInProgress: labelled(review, [330, 331, 332]), mine: { ...review, projects: [] }, all: review },
     current: 'example/web-app#318'
   }
 } satisfies PrResult<PrRead>
@@ -52,6 +57,7 @@ const loading = (tab: PrTab) => ({
 export default defineCheck({
   grouped: { requests: listRequests },
   needsReview: { requests: listRequests, storage: { 'prs.assignedOnly': false } },
+  inProgress: { requests: listRequests, storage: { 'prs.inProgress': true } },
   loadingReview: loading('review'),
   loadingMine: loading('mine'),
   loadingAll: loading('all'),

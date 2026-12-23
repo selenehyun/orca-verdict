@@ -1,14 +1,14 @@
-import { storage, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
+import { settings, storage, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { listRequests, seeded } from './sidebar-prs.check.ts'
 
-type Drawn = { type: string; props: { title?: string; value?: string; checked?: boolean; children?: unknown; onChange(value: string | boolean): void } }
+type Drawn = { type: string; props: { title?: string; label?: string; value?: string; checked?: boolean; children?: unknown; onChange(value: string | boolean): void } }
 function drawn(node: unknown, type: string, title: string): Drawn | undefined {
   if (Array.isArray(node)) return node.map(child => drawn(child, type, title)).find(Boolean)
   if (!node || typeof node !== 'object') return
   const element = node as Drawn
-  return element.type === type && (element.props.title ?? '').includes(title) ? element : drawn(element.props?.children, type, title)
+  return element.type === type && (element.props.title ?? element.props.label ?? '').includes(title) ? element : drawn(element.props?.children, type, title)
 }
 
 /** Mounts the panel while a host answer is still pending. The first frame must come without it. */
@@ -37,7 +37,7 @@ function mountPending(host: MockHost, copies?: Record<string, unknown>, visible 
 }
 
 test('filters grouped pull requests, switches tabs and opens a row through the bridge', async () => {
-  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
     ...listRequests,
     'prs.open': input => {
       // The real JSON bridge refuses undefined, including nested keys.
@@ -81,7 +81,7 @@ test('shows a sign-in failure or a partial list alongside its unreadable project
     ...review, projects: [...review.projects, { key: 'example/denied', name: 'Denied', rows: [], count: 0, next: null, error: 'Access denied' }]
   } } } }
   for (const [requests, expected] of [[scenarios.signedOut.requests, /gh auth login/], [{ ...listRequests, 'prs.read': partial }, /Access denied/]] as const) {
-    const view = await mount(sidebar, { host: mockHost({ capabilities: ['workspace:read', 'storage:own'], requests }), locale: 'en' })
+    const view = await mount(sidebar, { host: mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests }), locale: 'en' })
     try {
       assert.ok(view.find({ type: 'Callout', text: expected }), view.summary().join('\n'))
       assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
@@ -97,7 +97,7 @@ test('checks accounts before refresh and shows the reason when opening fails', a
   const wait = new Promise<void>(resolve => { release = resolve })
   const refreshing = new Promise<void>(resolve => { started = resolve })
   let reviewReads = 0
-  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
     ...listRequests,
     'prs.read': async ({ tab }) => {
       if (tab === 'review' && ++reviewReads > 1) {
@@ -128,7 +128,7 @@ test('checks accounts before refresh and shows the reason when opening fails', a
 test('loads only the chosen tab when initially hidden, and rechecks the account when shown again', async () => {
   let account = 'dev'
   const reads: string[] = []
-  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
     ...listRequests,
     'prs.account': () => ({ ok: true, value: account }),
     'prs.read': ({ tab }) => {
@@ -162,7 +162,7 @@ test('keeps 50 groups with 20 matches each within the render budget, including d
     }))
   }))
   const value = { ...seeded.value, list: { review: { ...seeded.value.list.review, projects } } }
-  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
     ...listRequests, 'prs.kept': { ok: true, value }, 'prs.read': { ok: true, value }
   } })
   const view = await mount(sidebar, { host, locale: 'en' })
@@ -181,7 +181,7 @@ test('keeps 50 groups with 20 matches each within the render budget, including d
 test('keeps the display name in search through successive PR pages', async () => {
   const project = { ...seeded.value.list.review.projects[0]!, name: 'Display name', count: 3, next: 'first' }
   const value = { ...seeded.value, list: { review: { ...seeded.value.list.review, projects: [project] } } }
-  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
     ...listRequests,
     'prs.read': { ok: true, value },
     'prs.more': ({ after }) => ({ ok: true, value: {
@@ -205,7 +205,7 @@ test('keeps the display name in search through successive PR pages', async () =>
 test('updates the selected PR when leaving and returning to its workspace with a loaded list', async () => {
   const id = seeded.value.current
   let current: string | null = id
-  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
     ...listRequests, 'prs.current': () => current
   } })
   const view = await mount(sidebar, { host, locale: 'en' })
@@ -535,7 +535,7 @@ test('a tab press or search before the saved view arrives wins, and the untouche
 })
 
 test('folds changed in another window are kept, and a fold made during the re-read is not undone', async () => {
-  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: listRequests })
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: listRequests })
   let write!: (folds: Record<string, boolean>) => Promise<void>
   const otherWindow = await mountWorker({ default: orca => { write = folds => orca.storage.set('prs.folded', folds) } }, { host })
   const { mounting, change } = mountPending(host)
@@ -643,6 +643,7 @@ test('a stale partial reply waits for the next automatic refresh without looping
 })
 
 const assigned = { type: 'Checkbox', label: 'Only PRs assigned to me' }
+const progressing = { type: 'Checkbox', label: 'PRs in progress' }
 const unrequested = { type: 'ListItem', text: /Show upload progress/ }
 const requested = [/Retry only failed uploads/, /Move checkout totals/, /Handle expired payment methods/, /paused for a maintenance window/]
 
@@ -796,10 +797,10 @@ test('a checkbox change in another window loads that list once here, reuses a fr
 })
 
 /** Every state the box was drawn in, in order; undefined where only its space was kept. */
-const boxes = (frames: string[]) => frames.map(frame => drawn(JSON.parse(frame), 'Checkbox', '')?.props.checked)
+const boxes = (frames: string[], label = 'Only PRs assigned to me') => frames.map(frame => drawn(JSON.parse(frame), 'Checkbox', label)?.props.checked)
 
 /** Storage whose saved checkbox answers only once released, with what was saved when it was asked. */
-function slowChoice(saved: boolean) {
+function slowChoice(saved: boolean, box = 'prs.assignedOnly') {
   let release!: () => void
   const wait = new Promise<void>(resolve => { release = resolve })
   const reads: string[] = []
@@ -809,7 +810,7 @@ function slowChoice(saved: boolean) {
     'prs.read': input => { reads.push(input.tab); return listRequests['prs.read'](input) }
   }, results: {
     'storage.get': async ({ key }: { key: string }) => {
-      if (key !== 'prs.assignedOnly') return { value: null }
+      if (key !== box) return { value: null }
       const { value, unreadable } = kept
       if (unreadable) throw new Error('storage unavailable')
       await wait
@@ -828,7 +829,8 @@ test('a slow saved checkbox is never drawn or read in the other state, and a pre
       try {
         assert.match(await firstFrame, /Reading pull requests/)
         assert.equal(boxes(frames)[0], copy ?? undefined)
-        assert.equal(/"height":20\b/.test(frames[0]!), copy === null)
+        // The other box has no copy yet, so its space is kept either way.
+        assert.equal(frames[0]!.match(/"height":20\b/g)?.length, copy === null ? 2 : 1)
         if (pressed) change('Checkbox', !saved)
         release()
         const view = await mounting
@@ -859,7 +861,9 @@ test('an unreadable saved checkbox ends checked and is not remembered', async ()
     assert.equal(boxes(frames)[0], undefined)
     assert.equal(view.valueOf(assigned), true)
     assert.deepEqual(reads, ['review'])
+    assert.equal(view.valueOf(progressing), false)
     assert.equal(view.persisted.plugin['prs.lastAssigned'] ?? null, null)
+    assert.equal(view.persisted.plugin['prs.lastInProgress'] ?? null, null)
   } finally {
     await view.unmount()
   }
@@ -869,7 +873,7 @@ test('a saved checkbox that does not answer in two seconds is drawn checked with
   const { host, reads, kept, release } = slowChoice(true)
   const { firstFrame, frames, mounting } = mountPending(host)
   // The kit draws nothing more while an answer is pending, so ask the panel what it would draw now.
-  const box = () => drawn(sidebar.default(), 'Checkbox', '')
+  const box = () => drawn(sidebar.default(), 'Checkbox', 'Only PRs assigned to me')
   try {
     await firstFrame
     assert.equal(boxes(frames)[0], undefined)
@@ -911,7 +915,7 @@ test('reopening the sidebar draws the last tab, search and checkbox at once', as
   await before.select({ type: 'Tabs' }, 'all')
   await before.unmount()
   const copies = before.persisted.plugin
-  assert.deepEqual(copies, { 'prs.lastAssigned': false, 'prs.lastView': { tab: 'all', search: 'billing' } })
+  assert.deepEqual(copies, { 'prs.lastAssigned': false, 'prs.lastInProgress': false, 'prs.lastView': { tab: 'all', search: 'billing' } })
 
   let release!: () => void
   wait = new Promise<void>(resolve => { release = resolve })
@@ -964,6 +968,205 @@ test('a saved "off" with a saved "mine" tab reads only "mine", whichever answer 
       release()
       await (await mounting).unmount()
     }
+  }
+})
+
+const numbered = (n: number) => ({ type: 'ListItem', text: new RegExp(`Rework payment step ${n}`) })
+/** A host that notes which lists GitHub is asked for. */
+function countedHost(options: Parameters<typeof mockHost>[0] = {}) {
+  const reads: string[] = []
+  const host = mockHost({ ...options, requests: {
+    ...listRequests,
+    'prs.read': input => { reads.push(input.tab); return listRequests['prs.read'](input) },
+    ...options.requests
+  } })
+  return { host, reads }
+}
+
+test('"PRs in progress" shows only labelled PRs, together with either state of the first checkbox, and is remembered', async () => {
+  const { host, reads } = countedHost()
+  let view = await mount(sidebar, { host, locale: 'en' })
+  const count = (n: number) => assert.ok(view.find({ type: 'Tab', label: `To review ${n}` }), view.summary().join('\n'))
+  try {
+    assert.equal(view.valueOf(progressing), false)
+    count(4)
+    await view.toggle(progressing)
+    count(2)
+    assert.equal(view.findAll({ type: 'ListItem' }).length, 2)
+    assert.ok(view.find(numbered(331)))
+    await view.toggle(assigned)
+    count(3)
+    assert.ok(view.find(numbered(332)))
+    assert.equal(view.find(unrequested), null)
+    await view.toggle(progressing)
+    count(5)
+    assert.ok(view.find(unrequested))
+    assert.equal(view.find(numbered(332)), null)
+    await view.toggle(progressing)
+    count(3)
+    await view.select({ type: 'Tabs' }, 'all')
+    assert.equal(view.find(progressing), null)
+    assert.equal(view.findAll({ type: 'ListItem' }).length, 0)
+    await view.unmount()
+
+    view = await mount(sidebar, { host, locale: 'en' })
+    assert.equal(view.valueOf(progressing), true)
+    assert.equal(view.valueOf(assigned), false)
+    count(3)
+    assert.deepEqual(reads, ['review', 'reviewInProgress', 'needsReviewInProgress', 'needsReview', 'all', 'needsReviewInProgress'])
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('both checkboxes share one row that may wrap', async () => {
+  const view = await mount(sidebar, { host: countedHost().host, locale: 'en' })
+  try {
+    const row = (node: TreeSnapshot): TreeSnapshot | undefined => {
+      const children = (node.children ?? []).filter(child => typeof child !== 'string')
+      return children.some(child => child.type === 'Checkbox') ? node : children.map(row).find(Boolean)
+    }
+    const found = row(view.tree() as TreeSnapshot)
+    assert.equal(found?.type, 'Row')
+    assert.equal(found?.props?.wrap, true)
+    assert.deepEqual(found?.children?.map(child => typeof child !== 'string' && child.props?.label), ['Only PRs assigned to me', 'PRs in progress'])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a slow saved "PRs in progress" is never drawn or read in the other state, and a press made meanwhile wins', async () => {
+  for (const saved of [false, true]) {
+    for (const [copy, pressed] of [[null, false], [saved, false], [saved, true]] as const) {
+      const { host, reads, kept, release } = slowChoice(saved, 'prs.inProgress')
+      const { firstFrame, frames, mounting, change } = mountPending(host, { 'prs.lastInProgress': copy, 'prs.lastLabels': ['WIP'] })
+      try {
+        await firstFrame
+        assert.equal(boxes(frames, 'PRs in progress')[0], copy ?? undefined)
+        if (pressed) change('Checkbox', !saved, 'PRs in progress')
+        release()
+        const view = await mounting
+        await view.settled()
+        const shown = pressed ? !saved : saved
+        assert.equal(view.valueOf(progressing), shown)
+        assert.deepEqual(reads, [shown ? 'reviewInProgress' : 'review'])
+        if (!pressed) assert.ok(!boxes(frames, 'PRs in progress').includes(!saved))
+        assert.equal(kept.value, shown)
+        assert.equal(view.persisted.plugin['prs.lastInProgress'], shown)
+      } finally {
+        release()
+        await (await mounting).unmount()
+      }
+    }
+  }
+})
+
+test('"PRs in progress" changed in another window loads that list once here and writes nothing back', async () => {
+  const { host, reads } = countedHost()
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    for (const value of [true, false, true]) {
+      await storage.set('prs.inProgress', value)
+      await view.settled()
+      assert.equal(view.valueOf(progressing), value)
+      assert.equal(!!view.find(numbered(330)), value)
+    }
+    assert.deepEqual(reads, ['review', 'reviewInProgress'])
+    assert.equal(host.callsOf('storage.set').length, 3)
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the list in progress pages by itself, and when empty names its labels', async () => {
+  const base = seeded.value.list.reviewInProgress.projects[0]!
+  const more: string[] = []
+  let empty = false
+  const { host } = countedHost({ settings: { inProgressLabels: ' On hold ,wip' }, storage: { 'prs.inProgress': true }, requests: {
+    'prs.read': ({ tab }) => ({ ok: true, value: { account: 'dev', current: null, list: { [tab]: { ...seeded.value.list.review, at: Date.now(), projects: empty ? [] : [{ ...base, count: 3, next: 'next' }] } } } }),
+    'prs.more': ({ tab, after }) => { more.push(`${tab} ${after}`); return { ok: true, value: { ...base, count: 3, next: null, rows: [{ ...base.rows[0]!, number: 340, title: 'Rework payment step 340' }] } } }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    assert.ok(view.find({ type: 'Tab', label: 'To review 3' }))
+    await view.press({ type: 'Button', text: 'Load more' })
+    assert.ok(view.find(numbered(340)))
+    assert.deepEqual(more, ['reviewInProgress next'])
+    empty = true
+    await view.press({ type: 'IconButton', label: 'Refresh' })
+    assert.ok(view.find({ type: 'EmptyState', text: /No PRs in progress.*any of these labels: On hold, wip/s }), view.summary().join('\n'))
+    await view.toggle(progressing)
+    assert.ok(view.find({ type: 'EmptyState', text: /No reviews waiting for you/ }))
+    assert.equal(view.find({ type: 'EmptyState', text: /labels/ }), null)
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('without labels the checkbox is not offered, from the first draw on, and a saved "on" does not hide the list', async () => {
+  const { host, reads } = countedHost({ settings: { inProgressLabels: ' , ' }, storage: { 'prs.inProgress': true } })
+  const { firstFrame, frames, mounting } = mountPending(host, { 'prs.lastAssigned': true, 'prs.lastInProgress': true, 'prs.lastLabels': [] })
+  const view = await mounting
+  try {
+    await firstFrame
+    assert.ok(!frames.some(frame => frame.includes('PRs in progress') || /"height":20\b/.test(frame)))
+    assert.equal(view.find(progressing), null)
+    assert.ok(view.find({ type: 'ListItem', text: requested[0]! }))
+    await settings.set('inProgressLabels', 'WIP')
+    await view.settled()
+    assert.equal(view.valueOf(progressing), true)
+    assert.ok(view.find(numbered(330)))
+    assert.deepEqual(reads, ['review', 'reviewInProgress'])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a changed label setting drops the four review lists at once and reads only the shown one again', async () => {
+  let title = 'Before'
+  let wait = Promise.resolve()
+  let release = () => {}
+  const reads: string[] = []
+  const page = (tab: PrListKey) => ({ ...seeded.value.list.review, at: Date.now(), projects: [{ ...seeded.value.list.review.projects[0]!, count: 1, rows: [{ number: 1, title: `${title} ${tab}`, author: 'mina' }] }] })
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': async ({ tab }: { tab: PrListKey }) => {
+      reads.push(tab)
+      await wait
+      return { ok: true, value: { account: 'dev', current: null, list: { [tab]: page(tab) } } }
+    }
+  } }), locale: 'en' })
+  const row = (text: string) => view.find({ type: 'ListItem', text: new RegExp(text) })
+  try {
+    await view.select({ type: 'Tabs' }, 'mine')
+    await view.select({ type: 'Tabs' }, 'review')
+    await view.toggle(progressing)
+    assert.ok(row('Before reviewInProgress'))
+    title = 'After'
+    wait = new Promise<void>(resolve => { release = resolve })
+    const changed = settings.set('inProgressLabels', 'On hold')
+    const deadline = performance.now() + 2000
+    while (reads.length < 4 && performance.now() < deadline) await new Promise(resolve => setImmediate(resolve))
+    assert.ok(!JSON.stringify(sidebar.default()).includes('Before'))
+    release()
+    await changed
+    await view.settled()
+    assert.ok(row('After reviewInProgress'))
+    await view.toggle(progressing)
+    assert.ok(row('After review'))
+    await view.select({ type: 'Tabs' }, 'mine')
+    assert.ok(row('Before mine'))
+    assert.deepEqual(reads, ['review', 'mine', 'reviewInProgress', 'reviewInProgress', 'review'])
+
+    await settings.set('inProgressLabels', 'Later')
+    await view.settled()
+    assert.equal(reads.length, 5)
+    await view.select({ type: 'Tabs' }, 'review')
+    assert.equal(reads.length, 6)
+  } finally {
+    release()
+    await view.unmount()
   }
 })
 
