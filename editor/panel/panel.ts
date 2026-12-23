@@ -261,7 +261,7 @@ function paint(r: Review): HTMLElement {
     const behavior = places.length && h('div', { class: 'section changed-behavior-list' },
       h('div', { class: 'changed-behavior-head' }, t('behavior.title')),
       ...places.map((p) => btn([h('span', { class: 'tx' }, p.text), h('small', {}, `${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`)], {
-        class: 'row changed-behavior-row', title: p.text, 'aria-expanded': String(p.open), 'data-anchor': `row:${p.id}`
+        class: 'row changed-behavior-row', title: p.text, 'aria-expanded': String(p.open), 'data-anchor': `row:${p.id}`, 'data-now-row': p.id
       }, () => host?.focusBehavior?.(p))))
     list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...(behavior ? [behavior] : []), ...cleanRows(r))
   }
@@ -381,6 +381,7 @@ function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) 
       class: `row${g ? ' dup' : ''}${f.decision ? ' mute' : ''}`,
       style: `--sev: var(--tone-${levelFor(f).tone})`,
       'aria-current': String(isCur),
+      'data-now-row': isCur ? `card:${cur}` : undefined,
       'aria-expanded': g ? String(openGroups.has(g.key)) : undefined,
       'aria-label': g ? t('row.ariaGroup', { level: levelFor(f).label, title: f.title, n: g.members.length }) : t('row.ariaOne', { level: levelFor(f).label, title: f.title, file: f.file, line: f.line }),
       'data-anchor': g ? `group.${g.lead.id}` : `row.${f.id}`
@@ -396,7 +397,7 @@ function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) 
     h(
       'div',
       { class: 'sub', 'data-anchor': `group.${g.lead.id}.places` },
-      ...g.members.map((x) => btn([`${short(x.file)}:${x.line}`], { class: 'loc', 'aria-current': String(x.id === cur), 'data-anchor': `row.${x.id}` }, () => host!.focus(x.id)))
+      ...g.members.map((x) => btn([`${short(x.file)}:${x.line}`], { class: 'loc', 'aria-current': String(x.id === cur), 'data-now-row': `card:${x.id}`, 'data-anchor': `row.${x.id}` }, () => host!.focus(x.id)))
     )
   ]
 }

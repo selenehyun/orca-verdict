@@ -41,6 +41,8 @@ export type HubHost = {
   /** Opens a file's section (once threads load, files with threads open). `go`: the person goes there, so a folded one opens too
    *  and a walkthrough closes (not `inPlace`). */
   openFiles(paths: string[], go?: true | 'inPlace'): void
+  /** The person went to this box (`data-now`): the outline is its. */
+  chooseBox(box: string): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
@@ -1583,12 +1585,13 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
     const text = draftOf(replyKey)
     if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
+  const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]
   const heading = [
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
     x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
     tab && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
-    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0].slice(0, 80)}`) : null
+    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(markdown(firstLine).textContent || firstLine).slice(0, 80)}`) : null
   ]
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
@@ -1603,7 +1606,7 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
   }) : null
   const el = h(
     'section',
-    { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
+    { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'data-now': `thread:${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
     h(
       'header',
       { class: 'gh-th-head' },
@@ -1756,7 +1759,7 @@ function behaviorNote(p: BehaviorPlace): HTMLElement {
   }
   return h(
     'section',
-    { class: `gh changed-behavior-box${asking ? ' asking' : ''}`, role: 'note', 'aria-label': title, 'data-side': p.side, 'data-line': String(p.line) },
+    { class: `gh changed-behavior-box${asking ? ' asking' : ''}`, role: 'note', 'data-now': id, 'aria-label': title, 'data-side': p.side, 'data-line': String(p.line) },
     h('header', { class: 'gh-th-head' }, h('strong', {}, title), h('span', { class: 'spacer' }),
       btn(t('agent.ask'), { class: 'btn sm', title: t('behavior.ask'), 'aria-expanded': String(asking), 'data-anchor': `ask:${id}` }, toggle)),
     h('div', {}, p.text),
@@ -1862,7 +1865,7 @@ function composerEl(c: Composer): HTMLElement {
   const off = !!busy || !!blocked
   return h(
     'section',
-    { class: 'gh gh-compose', 'aria-label': t('gh.composeAria', { where }) },
+    { class: 'gh gh-compose', 'data-now': 'compose', 'aria-label': t('gh.composeAria', { where }) },
     h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', role: 'status' }, blocked) : null,
     textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
@@ -2283,12 +2286,11 @@ const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElement>('[
 function mergeAction(): { main: boolean; el: HTMLElement } | undefined {
   const { info, unapproved, error } = mergeHere() ?? {}
   const note = (text: string, role?: string) => h('span', { class: 'gh-merge-why', id: 'gh-merge-why', role }, text)
-  const openBtn = () => btn([t('gh.merge.open'), extIcon()], { class: 'btn', 'data-anchor': 'btn.ghMerge', 'aria-describedby': 'gh-merge-why' }, openPrPage)
   const line = (...parts: Child[]) => h('span', { class: 'gh-merge-line' }, ...parts)
-  if (mergeKey() && desk.mergeLost) return { main: false, el: line(openBtn(), note(t('gh.merge.why.unknown'), 'status')) }
-  if (error || unapproved) return { main: false, el: line(openBtn(), note(error ? textOf(error) : t('gh.merge.unapproved'))) }
+  if (mergeKey() && desk.mergeLost) return { main: false, el: line(note(t('gh.merge.why.unknown'), 'status')) }
+  if (error || unapproved) return { main: false, el: line(note(error ? textOf(error) : t('gh.merge.unapproved'))) }
   if (!info) return undefined
-  if (info.queue) return { main: true, el: info.queue === 'in' ? line(openBtn(), note(t('gh.merge.queued'))) : btn([t('gh.merge.queue'), extIcon()], { class: 'btn primary cta', 'data-anchor': 'btn.ghMerge' }, openPrPage) }
+  if (info.queue) return { main: true, el: info.queue === 'in' ? line(note(t('gh.merge.queued'))) : btn([t('gh.merge.queue'), extIcon()], { class: 'btn primary cta', 'data-anchor': 'btn.ghMerge' }, openPrPage) }
   const method = mergeMethod(info)
   if (!method) return { main: false, el: line(note(t('gh.merge.none'))) }
   const why = mergeBlock(info)
@@ -2430,8 +2432,8 @@ function header(): HTMLElement | null {
   return h(
     'div',
     { class: 'gh-pr', 'data-anchor': 'header.github' },
-    btn(`#${pr.number}`, { class: 'link', 'data-anchor': 'btn.ghPr', title: pr.url }, () => void orca.shell?.openExternal(pr.url).catch(() => null)),
-    btn(extIcon(), { class: 'icon-btn', 'aria-label': t('gh.openInBrowser'), title: `${t('gh.openInBrowser')} · ${pr.url}` }, () => void orca.shell?.openExternal(pr.url).catch(() => null)),
+    // With no merge button to say it, the reason is read with this one, which then gets the focus.
+    btn([`#${pr.number}`, extIcon()], { class: 'link', 'data-anchor': 'btn.ghPr', 'aria-label': t('gh.openInBrowser', { n: pr.number }), title: pr.url, 'aria-describedby': merging?.el.querySelector('.gh-merge-why:only-child') ? 'gh-merge-why' : undefined }, openPrPage),
     stateChip(pr),
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
     !remote() || r()?.repo ? busyBtn(t('gh.changePr'), { class: 'link', title: t('gh.changePrTitle') }, pending.busy(chooseKey()), () => void changePr()) : null,
@@ -2504,13 +2506,9 @@ function reveal(id: string) {
     openResolved.add(id)
     void checkCheckout()
   }
+  host.chooseBox(`thread:${id}`)
   host.openFiles([x.path], true)
-  let marked = false
-  host.revealZone(x.path, () => {
-    const el = card()
-    if (el && !marked) (marked = true), el.animate([{ boxShadow: '0 0 0 2px var(--focus)' }, { boxShadow: '0 0 0 2px var(--focus)', offset: 0.7 }, { boxShadow: '0 0 0 2px transparent' }], 1600)
-    return el
-  }, (thread, top) => (thread.querySelector('.gh-c') ?? thread.querySelector('.gh-th-head') ?? thread).getBoundingClientRect().bottom - top)
+  host.revealZone(x.path, card, (thread, top) => (thread.querySelector('.gh-c') ?? thread.querySelector('.gh-th-head') ?? thread).getBoundingClientRect().bottom - top)
 }
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
@@ -2618,6 +2616,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const pinned = (first?.review && (first.review.github?.headSha ?? readHead(first.review.repo)) !== head ? undefined : first) ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
   turnSources.set(turn, card.selection ? { ...pinned, selectionReview: pinned.review ?? source } : pinned)
   card.turns.push(turn)
+  if (!first && !card.thread && !card.behavior) host.chooseBox(`ask:${turn.id}`) // it takes the place of the box it was written in
   if (card.selection && !card.inlineSelection) host.selectionWaiting(turn.id, card.selection)
   host.render()
   const before = earlier(card.turns.slice(0, -1))
@@ -2976,7 +2975,7 @@ function askedEl(a: Asked): HTMLElement {
   }
   return h(
     'section',
-    { class: `gh gh-asked${a.behavior ? ' about-behavior' : ''}`, 'aria-label': a.thread || a.behavior ? a.title : t('ask.cardAria') },
+    { class: `gh gh-asked${a.behavior ? ' about-behavior' : ''}`, 'data-now': a.thread ? undefined : a.behavior ? noteId({ ...a, text: a.behavior }) : `ask:${a.turns[0]?.id}`, 'aria-label': a.thread || a.behavior ? a.title : t('ask.cardAria') },
     h(
       'header',
       { class: 'gh-th-head' },

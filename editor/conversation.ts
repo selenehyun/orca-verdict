@@ -205,6 +205,7 @@ export function closeWide(back = false) {
   const inside = back || wideEl.contains(document.activeElement)
   wideAt = undefined
   wideEl.hidden = true
+  delete wideEl.dataset.now
   wideEl.replaceChildren()
   parts.clear()
   markEntry(picked)
@@ -248,6 +249,7 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, by?: string) {
   ])
   wideEl.setAttribute('aria-label', isThread ? t('gh.threadAria', { where: head.querySelector('.gh-where')!.textContent!, state: t(`gh.state.${stateOf(x)}`) }) : `${x.author ?? t('gh.ghost')}, ${kindOf(x)}`)
   wideEl.hidden = false
+  wideEl.dataset.now = 'wide'
   if (go) {
     markEntry(picked)
     wideEl.focus({ preventScroll: true })

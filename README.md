@@ -42,6 +42,8 @@ Select a finding in the agent’s review.
 | `?` | Ask about the finding |
 | `⌘↵` (`Ctrl+Enter` on Windows and Linux) | Open the finish summary |
 
+A grey outline shows the box you are on. From a thread, a note or a comment opened wide, the first `A`, `D` or number that picks an option only goes back to the finding; press it again to decide.
+
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
 
 In a GitHub PR, mark changed files Viewed to fold them away. Files stay folded or open the way you left them until their code changes. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. Once the PR is approved, merge it from the header with a method the repository allows. Verdict only posts or merges when you tell it to.
