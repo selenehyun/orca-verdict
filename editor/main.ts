@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { focusSoon, mountGithub, tickCommentTimes } from './github'
+import { focusSoon, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -244,7 +244,7 @@ document.documentElement.lang = locale()
 const readKeys = async () => setKeys(await orca.settings.get().catch(() => ({})))
 await readKeys()
 orca.settings.onDidChange(({ key }) => {
-  if (isKeySetting(key)) void readKeys().then((changed) => changed && (cursor?.keysChanged(), render()))
+  if (isKeySetting(key)) void readKeys().then((changed) => changed && (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render()))
 })
 let diskChanged = false
 const markDiskChanged = () => {

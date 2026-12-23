@@ -273,6 +273,7 @@ export const zh: Catalog = {
   'key.openFile': "打开文件",
   'keys.where': "可在 Orca 设置的插件 › Verdict 中更改这些按键。",
   'keys.taken': "{action}：没有按键。{key} 已用于“{other}”。",
+  'keys.unread': "{action}：无法识别设置中的“{text}”。{key, select, none {} other {目前 {key} 可用。}}",
   'bar.status': '{selected, plural, =0 {} other {已选 # 条 · }}已判断 {decided} · 剩余 {left}',
   'cost.label': '预估费用',
   'cost.estimate': '基于 claude CLI 报告的 API 标价估算。订阅套餐下并非实际账单。',

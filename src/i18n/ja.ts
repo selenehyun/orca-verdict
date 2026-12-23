@@ -273,6 +273,7 @@ export const ja: Catalog = {
   'key.openFile': "ファイルを開く",
   'keys.where': "キーは Orca の設定のプラグイン › Verdict で変更できます。",
   'keys.taken': "{action}: キーなし。{key} は「{other}」が使っています。",
+  'keys.unread': "{action}: 設定の「{text}」を読み取れません。{key, select, none {} other {今は {key} が使えます。}}",
   'bar.status': '{selected, plural, =0 {} other {#件選択 · }}判断 {decided} · 残り {left}',
   'cost.label': '推定費用',
   'cost.estimate': 'claude CLI が報告した API 定価にもとづく推定です。サブスクリプションでは実際の請求額ではありません。',

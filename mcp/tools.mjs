@@ -280,6 +280,7 @@ var en = {
   "key.openFile": "Open file",
   "keys.where": "To change these keys, open Verdict in Orca's plugin settings.",
   "keys.taken": "{action} has no key: {key} is used for {other}.",
+  "keys.unread": "{action}: could not read \u201C{text}\u201D in settings.{key, select, none {} other { {key} works for now.}}",
   "bar.status": "{selected, plural, =0 {} other {# selected \xB7 }}Decided {decided} \xB7 {left} left",
   "cost.label": "Est. cost",
   "cost.estimate": "An estimate at API list prices, as the claude CLI reports them. On a subscription it isn't what you're billed.",
@@ -1154,6 +1155,7 @@ var es = {
   "key.openFile": "Abrir archivo",
   "keys.where": "Para cambiar estas teclas, abre Verdict en los ajustes de plugins de Orca.",
   "keys.taken": "{action} no tiene tecla: {key} se usa para {other}.",
+  "keys.unread": "{action}: no se pudo leer \xAB{text}\xBB en los ajustes.{key, select, none {} other { Por ahora funciona {key}.}}",
   "bar.status": "{selected, plural, =0 {} one {# seleccionada \xB7 } other {# seleccionadas \xB7 }}Decididas {decided} \xB7 quedan {left}",
   "cost.label": "Costo est.",
   "cost.estimate": "Estimaci\xF3n a precio de lista de la API, seg\xFAn lo informa claude CLI. Con una suscripci\xF3n no es lo que se te factura.",
@@ -2024,6 +2026,7 @@ var fr = {
   "key.openFile": "Ouvrir le fichier",
   "keys.where": "Pour changer ces touches, ouvrez Verdict dans les r\xE9glages des plugins d\u2019Orca.",
   "keys.taken": "{action} n\u2019a pas de touche : {key} sert \xE0 {other}.",
+  "keys.unread": "{action} : \xAB {text} \xBB est illisible dans les r\xE9glages.{key, select, none {} other { Pour l\u2019instant, {key} fonctionne.}}",
   "bar.status": "{selected, plural, =0 {} one {# s\xE9lectionn\xE9e \xB7 } other {# s\xE9lectionn\xE9es \xB7 }}D\xE9cid\xE9es {decided} \xB7 {left} restantes",
   "cost.label": "Co\xFBt est.",
   "cost.estimate": "Estimation au prix catalogue de l'API, tel que claude CLI l'indique. Avec un abonnement, ce n'est pas ce qui vous est factur\xE9.",
@@ -2894,6 +2897,7 @@ var ja = {
   "key.openFile": "\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304F",
   "keys.where": "\u30AD\u30FC\u306F Orca \u306E\u8A2D\u5B9A\u306E\u30D7\u30E9\u30B0\u30A4\u30F3 \u203A Verdict \u3067\u5909\u66F4\u3067\u304D\u307E\u3059\u3002",
   "keys.taken": "{action}: \u30AD\u30FC\u306A\u3057\u3002{key} \u306F\u300C{other}\u300D\u304C\u4F7F\u3063\u3066\u3044\u307E\u3059\u3002",
+  "keys.unread": "{action}: \u8A2D\u5B9A\u306E\u300C{text}\u300D\u3092\u8AAD\u307F\u53D6\u308C\u307E\u305B\u3093\u3002{key, select, none {} other {\u4ECA\u306F {key} \u304C\u4F7F\u3048\u307E\u3059\u3002}}",
   "bar.status": "{selected, plural, =0 {} other {#\u4EF6\u9078\u629E \xB7 }}\u5224\u65AD {decided} \xB7 \u6B8B\u308A {left}",
   "cost.label": "\u63A8\u5B9A\u8CBB\u7528",
   "cost.estimate": "claude CLI \u304C\u5831\u544A\u3057\u305F API \u5B9A\u4FA1\u306B\u3082\u3068\u3065\u304F\u63A8\u5B9A\u3067\u3059\u3002\u30B5\u30D6\u30B9\u30AF\u30EA\u30D7\u30B7\u30E7\u30F3\u3067\u306F\u5B9F\u969B\u306E\u8ACB\u6C42\u984D\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
@@ -3764,6 +3768,7 @@ var ko = {
   "key.openFile": "\uD30C\uC77C \uC5F4\uAE30",
   "keys.where": "\uD0A4\uB294 Orca \uC124\uC815\uC758 \uD50C\uB7EC\uADF8\uC778 \u203A Verdict\uC5D0\uC11C \uBC14\uAFD4\uC694.",
   "keys.taken": "{action}: \uD0A4 \uC5C6\uC74C. {key} \uD0A4\uB97C {other}\uC5D0\uC11C \uC368\uC694.",
+  "keys.unread": "{action}: \uC124\uC815\uC5D0 \uC801\uC740 \u201C{text}\u201D \uD0A4\uB97C \uC77D\uC744 \uC218 \uC5C6\uC5B4\uC694.{key, select, none {} other { \uC9C0\uAE08\uC740 {key} \uD0A4\uAC00 \uB3D9\uC791\uD574\uC694.}}",
   "bar.status": "{selected, plural, =0 {} other {#\uAC1C \uC120\uD0DD \xB7 }}\uD310\uC815 {decided} \xB7 \uB0A8\uC740 \uC9C0\uC801 {left}",
   "cost.label": "\uC608\uC0C1 \uBE44\uC6A9",
   "cost.estimate": "claude CLI\uAC00 \uC54C\uB824 \uC900 API \uC815\uAC00 \uAE30\uC900 \uCD94\uC815\uCE58\uC608\uC694. \uAD6C\uB3C5 \uC694\uAE08\uC81C\uC5D0\uC11C\uB294 \uC2E4\uC81C \uCCAD\uAD6C\uC561\uC774 \uC544\uB2C8\uC5D0\uC694.",
@@ -4634,6 +4639,7 @@ var pt = {
   "key.openFile": "Abrir arquivo",
   "keys.where": "Para mudar estas teclas, abra Verdict nas configura\xE7\xF5es de plugins do Orca.",
   "keys.taken": "{action} est\xE1 sem tecla: {key} \xE9 usada para {other}.",
+  "keys.unread": "{action}: n\xE3o foi poss\xEDvel ler \u201C{text}\u201D nas configura\xE7\xF5es.{key, select, none {} other { Por enquanto, {key} funciona.}}",
   "bar.status": "{selected, plural, =0 {} one {# selecionado \xB7 } other {# selecionados \xB7 }}Decididos {decided} \xB7 faltam {left}",
   "cost.label": "Custo est.",
   "cost.estimate": "Estimativa pelo pre\xE7o de tabela da API, como o claude CLI informa. Numa assinatura, n\xE3o \xE9 o valor cobrado.",
@@ -5504,6 +5510,7 @@ var zh = {
   "key.openFile": "\u6253\u5F00\u6587\u4EF6",
   "keys.where": "\u53EF\u5728 Orca \u8BBE\u7F6E\u7684\u63D2\u4EF6 \u203A Verdict \u4E2D\u66F4\u6539\u8FD9\u4E9B\u6309\u952E\u3002",
   "keys.taken": "{action}\uFF1A\u6CA1\u6709\u6309\u952E\u3002{key} \u5DF2\u7528\u4E8E\u201C{other}\u201D\u3002",
+  "keys.unread": "{action}\uFF1A\u65E0\u6CD5\u8BC6\u522B\u8BBE\u7F6E\u4E2D\u7684\u201C{text}\u201D\u3002{key, select, none {} other {\u76EE\u524D {key} \u53EF\u7528\u3002}}",
   "bar.status": "{selected, plural, =0 {} other {\u5DF2\u9009 # \u6761 \xB7 }}\u5DF2\u5224\u65AD {decided} \xB7 \u5269\u4F59 {left}",
   "cost.label": "\u9884\u4F30\u8D39\u7528",
   "cost.estimate": "\u57FA\u4E8E claude CLI \u62A5\u544A\u7684 API \u6807\u4EF7\u4F30\u7B97\u3002\u8BA2\u9605\u5957\u9910\u4E0B\u5E76\u975E\u5B9E\u9645\u8D26\u5355\u3002",
@@ -6274,15 +6281,16 @@ function resolveKeys(settings) {
   const wants = IDS.map((a) => {
     const own2 = parseKey(ACTIONS[a][0]);
     const value = settings[settingOf(a)];
-    const key = typeof value === "string" ? parseKey(value) ?? own2 : own2;
-    return { a, key, chosen: key !== own2 };
+    const read = typeof value === "string" ? parseKey(value) : own2;
+    const key = read ?? own2;
+    return { a, key, chosen: key !== own2, ...read === void 0 ? { unread: value } : {} };
   });
   const owner = /* @__PURE__ */ new Map();
   const out = /* @__PURE__ */ new Map();
-  for (const { a, key } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
+  for (const { a, key, unread } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
     const to = key ? owner.get(key) : void 0;
     if (key && !to) owner.set(key, a);
-    out.set(a, to ? { key: "", lost: { key, to } } : { key });
+    out.set(a, { ...to ? { key: "", lost: { key, to } } : { key }, ...unread ? { unread } : {} });
   }
   return out;
 }

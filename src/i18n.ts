@@ -245,21 +245,22 @@ function parseKey(text: string): string | undefined {
 }
 const withMods = (has: (m: string) => boolean, key: string) => [...['Meta', 'Control', 'Alt', 'Shift'].filter(has), key].join('+')
 
-type Bound = { key: string; /** Its key went to this action. */ lost?: { key: string; to: Action } }
+type Bound = { key: string; /** Its key went to this action. */ lost?: { key: string; to: Action }; /** What its setting says, when that is no key. */ unread?: string }
 /** Each action's key: a chosen one wins over a default, and of two chosen ones the first in the table. */
 function resolveKeys(settings: Record<string, unknown>): Map<Action, Bound> {
   const wants = IDS.map((a) => {
     const own = parseKey(ACTIONS[a][0])!
     const value = settings[settingOf(a)]
-    const key = typeof value === 'string' ? parseKey(value) ?? own : own
-    return { a, key, chosen: key !== own }
+    const read = typeof value === 'string' ? parseKey(value) : own
+    const key = read ?? own
+    return { a, key, chosen: key !== own, ...(read === undefined ? { unread: value as string } : {}) }
   })
   const owner = new Map<string, Action>()
   const out = new Map<Action, Bound>()
-  for (const { a, key } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
+  for (const { a, key, unread } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
     const to = key ? owner.get(key) : undefined
     if (key && !to) owner.set(key, a)
-    out.set(a, to ? { key: '', lost: { key, to } } : { key })
+    out.set(a, { ...(to ? { key: '', lost: { key, to } } : { key }), ...(unread ? { unread } : {}) })
   }
   return out
 }
@@ -267,11 +268,11 @@ function resolveKeys(settings: Record<string, unknown>): Map<Action, Bound> {
 let bound = resolveKeys({})
 /** Changes with the keys: for what is drawn once and kept. */
 export let keyStamp = ''
-/** Takes the settings; returns whether a key changed (the caller draws again). */
+/** Takes the settings; returns whether a key, or what is said of one, changed (the caller draws again). */
 export function setKeys(settings: Record<string, unknown>): boolean {
   bound = resolveKeys(settings)
   const was = keyStamp
-  const changed = IDS.filter((a) => bound.get(a)!.key !== parseKey(ACTIONS[a][0]))
+  const changed = IDS.filter((a) => bound.get(a)!.unread || bound.get(a)!.key !== parseKey(ACTIONS[a][0]))
   keyStamp = changed.map((a) => `${a}=${JSON.stringify(bound.get(a))}`).join()
   return keyStamp !== was
 }
@@ -295,6 +296,11 @@ export function ariaKey(a: Action): string | undefined {
 export const withKey = (label: string, a: Action) => (keyOf(a) ? `${label} (${keyOf(a)})` : label)
 /** Actions whose key another one took. */
 export const lostKeys = () => IDS.flatMap((a) => { const { lost } = bound.get(a)!; return lost ? [{ action: a, key: show(lost.key), to: lost.to }] : [] })
+/** Settings that cannot be read, for `keys.unread`: the text cut to one short line, and the key that works instead. */
+export const unreadKeys = () => IDS.flatMap((a) => {
+  const text = [...(bound.get(a)!.unread ?? '').replace(/[\p{C}\s]+/gu, ' ').trim()]
+  return text.length ? [{ action: t(ACTIONS[a][1]), text: text.length > 12 ? `${text.slice(0, 11).join('').trim()}…` : text.join(''), key: keyOf(a) ?? 'none' }] : []
+})
 /** What a person changed, for the director's prompt: '' while every key is its own. */
 export const changedKeys = () => IDS.filter((a) => bound.get(a)!.key !== parseKey(ACTIONS[a][0])).map((a) => `${ACTIONS[a][0]} is now ${keyOf(a) ?? 'no key'}`).join('; ')
 

@@ -280,6 +280,7 @@ export const en = {
   'key.openFile': "Open file",
   'keys.where': "To change these keys, open Verdict in Orca's plugin settings.",
   'keys.taken': "{action} has no key: {key} is used for {other}.",
+  'keys.unread': "{action}: could not read “{text}” in settings.{key, select, none {} other { {key} works for now.}}",
   'bar.status': '{selected, plural, =0 {} other {# selected · }}Decided {decided} · {left} left',
   'cost.label': 'Est. cost',
   'cost.estimate': "An estimate at API list prices, as the claude CLI reports them. On a subscription it isn't what you're billed.",

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, isKeySetting, keyOf, lostKeys, setKeys, setLocale, t, withKey } from '../i18n'
+import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, isKeySetting, keyOf, lostKeys, setKeys, setLocale, t, withKey, unreadKeys } from '../i18n'
 
 type Mods = Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>>
 const hit = (key: string, mods: Mods = {}, code = /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : '') =>
@@ -50,6 +50,20 @@ test('none is no key; what cannot be read, or cannot be changed, leaves the defa
     assert.deepEqual([hit('a'), keyOf('accept')], ['accept', 'A'], JSON.stringify(v))
   }
   setKeys({})
+})
+
+test('what cannot be read is said, short and on one line, with the key that works instead', () => {
+  const said = () => unreadKeys().map((u) => t('keys.unread', u))
+  setLocale('en')
+  assert.equal(setKeys({ keyAccept: 'ㅁ', keyUndo: 'none', keyList: 'G' }), true)
+  assert.deepEqual(said(), ['Accept: could not read “ㅁ” in settings. A works for now.'])
+  setKeys({ keyAccept: ' Control and\n\u202eShift and A', keyViewed: 'A' })
+  assert.deepEqual(said(), ['Accept: could not read “Control and…” in settings.'], 'A went to another action')
+  setLocale('ko')
+  setKeys({ keyAccept: 'ㅁ' })
+  assert.deepEqual(said(), ['수락: 설정에 적은 “ㅁ” 키를 읽을 수 없어요. 지금은 A 키가 동작해요.'])
+  assert.equal(setKeys({}), true, 'and the line goes when it is put right')
+  assert.deepEqual(said(), [])
 })
 
 test('one key, two actions: a chosen one wins over a default, and of two chosen ones the first in the list', () => {

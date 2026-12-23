@@ -13,7 +13,7 @@ import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../..
 import { waitingForAgent } from '../../src/panel-model'
 import { isTreePath, levelOf, selectionMarkKey, textTag, type CodeRef, type ExplainRequest, type Finding, type GithubSource, type Review, type ReviewFile, type SelectionExplanation, type SelectionRange, type Step } from '../../src/format'
 import { diffSource } from '../../src/gh-model'
-import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, coded, codeOf, keyOf, keyStamp, locale, lostKeys, t, text as textOf } from '../../src/i18n'
+import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, coded, codeOf, keyOf, keyStamp, locale, lostKeys, t, text as textOf, unreadKeys } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { button, h, keyTag, newId } from '../diff'
@@ -1712,7 +1712,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       h('hr'),
       button([h('span', {}, t('help.again')), kbd('guide')], { class: 'ac-row', 'aria-keyshortcuts': ariaKey('guide') }, () => startTutorial(true)),
       h('small', { class: 'ac-keys' }, t('keys.where')),
-      ...lostKeys().map(({ action, key, to }) => h('small', { class: 'ac-keys' }, t('keys.taken', { action: t(ACTIONS[action][1]), key, other: t(ACTIONS[to][1]) })))
+      ...lostKeys().map(({ action, key, to }) => h('small', { class: 'ac-keys' }, t('keys.taken', { action: t(ACTIONS[action][1]), key, other: t(ACTIONS[to][1]) }))),
+      ...unreadKeys().map((u) => h('small', { class: 'ac-keys' }, t('keys.unread', u)))
     )
     menu.querySelectorAll('button')[at]?.focus()
   }

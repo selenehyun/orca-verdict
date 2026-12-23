@@ -273,6 +273,7 @@ export const ko: Catalog = {
   'key.openFile': "파일 열기",
   'keys.where': "키는 Orca 설정의 플러그인 › Verdict에서 바꿔요.",
   'keys.taken': "{action}: 키 없음. {key} 키를 {other}에서 써요.",
+  'keys.unread': "{action}: 설정에 적은 “{text}” 키를 읽을 수 없어요.{key, select, none {} other { 지금은 {key} 키가 동작해요.}}",
   'bar.status': '{selected, plural, =0 {} other {#개 선택 · }}판정 {decided} · 남은 지적 {left}',
   'cost.label': '예상 비용',
   'cost.estimate': 'claude CLI가 알려 준 API 정가 기준 추정치예요. 구독 요금제에서는 실제 청구액이 아니에요.',

@@ -1406,6 +1406,11 @@ if (process.argv[5] === 'welcome') {
   await wait(`document.querySelector('${agent} .primary').textContent === '리뷰 열기'`)
   await press(`${agent} .primary`)
   await wait('window.__welcomeOpened === true')
+  const names = () => ev(`[...document.querySelectorAll('.welcome-keys kbd')].slice(0, 4).map((e) => e.textContent)`)
+  assert.deepEqual(await names(), ['A', 'D', 'C', '?'])
+  await ev(`orca.settings.set('keyAccept', 'G')`)
+  await sleep(300)
+  assert.deepEqual(await names(), ['G', 'D', 'C', '?'], 'an open welcome tab names the changed key')
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [])
   console.log('PASS welcome')
   process.exit(0)
@@ -7307,7 +7312,7 @@ if (process.argv[5] === 'keys') {
   await sleep(300)
   const was = await at()
   assert.equal(was[1], true)
-  await set({ keyList: ' cmd + shift + k ', keyAccept: 'G', keyComment: 'Shift+Q', keyMarks: 'Cmd+Shift+Y', keyUndo: 'none', keyExplain: 'D' })
+  await set({ keyList: ' cmd + shift + k ', keyAccept: 'G', keyComment: 'Shift+Q', keyMarks: 'Cmd+Shift+Y', keyUndo: 'none', keyExplain: 'D', keySelect: 'ㅁ<b>ㅠㅊㅇㄷㄹㅎㅗㅑㅐ' })
   assert.deepEqual(await at(), was, 'the diff and the focus stay')
 
   const mac = process.platform === 'darwin'
@@ -7323,7 +7328,7 @@ if (process.argv[5] === 'keys') {
   const old = await ev(`[...document.querySelectorAll('kbd')].filter((e) => e.checkVisibility()).map((e) => e.textContent).filter((k) => /^[ABCMU]$/.test(k))`)
   assert.deepEqual(old, [], 'no old key on screen')
   const notes = await ev(`[...document.querySelectorAll('.ac-menu .ac-keys')].map((e) => e.textContent)`)
-  assert.deepEqual(notes, ['키는 Orca 설정의 플러그인 › Verdict에서 바꿔요.', '기각: 키 없음. D 키를 단계별 설명에서 써요.'])
+  assert.deepEqual(notes, ['키는 Orca 설정의 플러그인 › Verdict에서 바꿔요.', '기각: 키 없음. D 키를 단계별 설명에서 써요.', '선택: 설정에 적은 “ㅁ<b>ㅠㅊㅇㄷㄹㅎㅗ…” 키를 읽을 수 없어요. 지금은 X 키가 동작해요.'])
   await shot('menu')
   await press('Escape', 'Escape')
 

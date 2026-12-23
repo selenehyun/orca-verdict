@@ -193,7 +193,7 @@ The letters and `?` in the table are defaults. Each one has a `Key: …` setting
 
 - **What to type:** one letter or symbol (`A`, `?`), or a key with Shift, Cmd, Ctrl or Alt (`Shift+J`, `Cmd+Shift+K`, `Alt+Slash`). `F1` to `F24` work too. Case and spaces do not matter. `Cmd` is Ctrl on Windows and Linux. Type the letter in Latin script: `ㅁ` is not read as `A`. Symbols with Shift, Cmd, Ctrl or Alt follow the US keyboard.
 - **No key:** type `none`. An emptied box goes back to the default, as for every Orca plugin setting.
-- **A text Verdict cannot read** leaves the default key working. Settings shows no error for it.
+- **A text Verdict cannot read** leaves the default key working. Orca's settings show no error for it; View settings in the review says which one.
 - **Two actions on one key:** a key you chose wins over a default. Of two you chose, the first in the settings list keeps it. The other action has no key, and View settings says why.
 - **Shift and a letter** does what the letter does, unless an action has that Shift key. With `Shift+J` moved elsewhere, `⇧J` is `J`.
 - **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵` and `⇧⌘↵`.

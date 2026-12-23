@@ -273,6 +273,7 @@ export const es: Catalog = {
   'key.openFile': "Abrir archivo",
   'keys.where': "Para cambiar estas teclas, abre Verdict en los ajustes de plugins de Orca.",
   'keys.taken': "{action} no tiene tecla: {key} se usa para {other}.",
+  'keys.unread': "{action}: no se pudo leer «{text}» en los ajustes.{key, select, none {} other { Por ahora funciona {key}.}}",
   'bar.status': '{selected, plural, =0 {} one {# seleccionada · } other {# seleccionadas · }}Decididas {decided} · quedan {left}',
   'cost.label': 'Costo est.',
   'cost.estimate': 'Estimación a precio de lista de la API, según lo informa claude CLI. Con una suscripción no es lo que se te factura.',

@@ -629,7 +629,7 @@ const REVIEW_MD_MAX_BYTES = 32 * 1024
 const DRIVES_KEY = 'skills.drives'
 /** Raised when the worker deactivates: the drivers started before it stop. */
 let generation = 0
-type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, and whether as a PR (its own prompt). */ code: string; source: Source; /** The open it belongs to: only plans of that one run on it. */ turn?: [string, number]; /** The PR its plans were asked with (its url). */ pr?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, whether as a PR (its own prompt), and the keys a person changed (its prompt and plans name them). */ code: string; source: Source; /** The open it belongs to: only plans of that one run on it. */ turn?: [string, number]; /** The PR its plans were asked with (its url). */ pr?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
@@ -868,7 +868,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     if (superseded()) return gone
     let s = sessions.get(panel.id)
     const head = brief.pr && brief.code
-    const code = `${brief.pr ? 'pr ' : ''}${brief.code ?? ''}`
+    const code = `${brief.pr ? 'pr ' : ''}${brief.code ?? ''}${brief.keys ? ` ${brief.keys}` : ''}`
     // The same tab with another turn ended this one, whose close is still on its way: what waits in it is not to be paid.
     const ended = !!s?.turn && !!turn && s.turn[0] === turn[0] && s.turn[1] !== turn[1]
     // Other code is a new prompt and a new warm-up: a fresh process, not setBrief. Only the same approved CLI in the same checkout,

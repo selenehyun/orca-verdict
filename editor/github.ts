@@ -3062,6 +3062,11 @@ let formStatus: HTMLElement | undefined
 onFrame('gh.localStep', ({ step }) => formBusy && formStatus && (formStatus.textContent = t(`gh.local.step.${step}`)))
 type PrInfo = Awaited<ReturnType<typeof lookUp>>
 const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
+/** The welcome tab's row of review keys; drawn again when one changes (main.ts). */
+export function welcomeKeys() {
+  const keys = [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]].filter(([key]) => key)
+  return h('div', { class: 'welcome-keys' }, h('strong', {}, t('welcome.keys')), ...keys.map(([key, label]) => h('span', {}, h('kbd', {}, key), ' ', label)))
+}
 /** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
  *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
 function openForm(text: string): HTMLElement {
@@ -3189,7 +3194,6 @@ function openForm(text: string): HTMLElement {
       e.preventDefault()
       void orca.shell?.openExternal(docs.getAttribute('href')!).catch(() => null)
     })
-    const keys = [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]].filter(([key]) => key)
     return h('main', { class: 'gh welcome' },
       h('h1', {}, t('welcome.title')), h('p', {}, t('welcome.desc')),
       h('div', { class: 'welcome-cards' },
@@ -3197,7 +3201,7 @@ function openForm(text: string): HTMLElement {
           h('h2', { id: 'welcome-pr' }, t('welcome.github')), h('p', {}, t('welcome.ghDesc')),
           h('div', { class: 'welcome-actions' }, input, remote), preview, status, ghStatus),
         welcomeAgent(welcome)),
-      h('div', { class: 'welcome-keys' }, h('strong', {}, t('welcome.keys')), ...keys.map(([key, label]) => h('span', {}, h('kbd', {}, key), ' ', label))),
+      welcomeKeys(),
       h('footer', {}, h('span', {}, t('welcome.reopen', { command: `${STATUS_PREFIX}Verdict: get started` })), docs))
   }
   const first = showChoices(options ?? '')
