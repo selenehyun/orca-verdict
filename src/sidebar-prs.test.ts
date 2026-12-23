@@ -1,3 +1,4 @@
+import type { JsonValue } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type TreeSnapshot } from 'orca/testing'
 import { jsonSize } from './gh-model'
 import { githubCom, type Exec } from './github'
@@ -20,8 +21,8 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void> } = {}) {
-  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], results: {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue> } = {}) {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], storage: options.storage, results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
     'workspace.readContext': options.focus === null ? null : focused(options.focus ?? 'main-other')
@@ -32,6 +33,8 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
   const searches: string[] = []
   const remotes: Record<string, string> = {
     '/seed/app': 'origin git@github.com:Org/App.git (fetch)\n',
+    '/seed/topic': 'origin git@github.com:Org/App.git (fetch)\n',
+    '/seed/other': 'origin git@github.com:Other/App.git (fetch)\n',
     '/seed/copy': 'origin https://github.com/org/app.git (fetch)\n',
     '/seed/denied': 'origin https://github.com/org/denied.git (fetch)\n'
   }
@@ -95,6 +98,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
   const unavailable = new Set<string>()
   const githubFailures = new Set<string>()
   let finish!: (repo?: string) => void
+  let opened!: (owner: string, repo: string) => void
   const worker = await mountWorker({ default: orca => {
     const io = { gh: githubCom(gh), localAccount: async () => account, remotes: async (path: string) => {
       await options.onRemote?.(path)
@@ -115,8 +119,9 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       opens.push(`${path}#${ref.number}`)
     }, io)
     finish = (repo = 'app') => sidebar.reviewed({ owner: 'org', repo, number: 1 }, account)
+    opened = (owner, repo) => sidebar.opened({ owner, repo, number: 1 })
   } }, { host })
-  return { worker, host, opens, searches, finish, failRemote: (path: string) => unavailable.add(path),
+  return { worker, host, opens, searches, finish, opened, failRemote: (path: string) => unavailable.add(path),
     restoreRemote: (path: string) => unavailable.delete(path), githubFailures, switchTo: (login: string) => { account = login } }
 }
 
@@ -677,6 +682,85 @@ test('a searched list says when a project has more PRs than GitHub Search return
       const shown = result.value.list.needsReview?.warning
       if (warning) assert.match(shown ?? '', warning)
       else assert.equal(shown, null)
+    } finally {
+      await worker.deactivate()
+    }
+  }
+})
+
+test('the focused repository is found by its remote: a worktree, another owner of the same name, or none', async () => {
+  for (const [focus, expected] of [['work-app', 'org/app'], ['main-other', 'other/app'], ['unknown-id', null], [null, null]] as const) {
+    const { worker, host } = await seed({ focus, onViewer: async () => assert.fail('asked GitHub') })
+    try {
+      // Two workspaces share this name and branch, so neither is taken for it.
+      if (focus === 'unknown-id') host.respond('workspace.readContext', { ...focused('work-app'), workspaceId: focus })
+      assert.deepEqual(await worker.request('prs.order', {}), { focused: expected, recent: [] })
+    } finally {
+      worker.deactivate()
+    }
+  }
+})
+
+test('recent projects are newest first, bounded, kept across a restart and dropped for another account', async () => {
+  const first = await seed({ focus: null })
+  const recent = async ({ worker }: Pick<typeof first, 'worker'>) => (await worker.request('prs.order', {})).recent
+  await first.worker.request('prs.account', {})
+  for (let i = 0; i < 25; i++) first.opened('Org', `p${i}`)
+  first.opened('org', 'p10')
+  const kept = await recent(first)
+  assert.equal(kept.length, 20)
+  assert.deepEqual(kept.slice(0, 3), ['org/p10', 'org/p24', 'org/p23'])
+  assert.equal(first.worker.posts.at(-1)?.event, 'prs.opened')
+  const storage = first.host.data().storage as Record<string, JsonValue>
+  await first.worker.deactivate()
+
+  const second = await seed({ focus: null, storage })
+  try {
+    assert.deepEqual(await recent(second), kept)
+    await second.worker.request('prs.account', {})
+    assert.deepEqual(await recent(second), kept)
+    second.switchTo('someone-else')
+    await second.worker.request('prs.account', {})
+    assert.deepEqual(await recent(second), [])
+  } finally {
+    await second.worker.deactivate()
+  }
+})
+
+test('past 50 projects the focused one is read with the first page and keeps its own place on the next', async () => {
+  const { worker, host } = await seed({ many: 60 })
+  // Sorted by path, p9 comes last.
+  host.respond('workspace.list', { workspaces: [workspace('last', 'p9', '/seed/p9')], truncated: false })
+  host.respond('workspace.readContext', { ...focused('last') })
+  const keys = async (offset: number) => {
+    const result = await worker.request('prs.read', { tab: 'all', offset })
+    assert.ok(result.ok)
+    assert.equal(result.value.list.all?.more, offset === 0)
+    return result.value.list.all!.projects.map(p => p.key)
+  }
+  try {
+    const first = await keys(0)
+    assert.equal(first.length, 51)
+    assert.equal(first.at(-1), 'org/p9')
+    const next = await keys(50)
+    assert.equal(next.length, 10)
+    assert.equal(next.at(-1), 'org/p9')
+  } finally {
+    worker.deactivate()
+  }
+})
+
+test('a damaged recent list is ignored, and the next opened PR repairs it', async () => {
+  for (const [saved, kept] of [
+    [{ account: 'dev' }, []],
+    ['x', []],
+    [{ account: 'dev', projects: [null, { key: 'org/kept', at: 1 }] }, ['org/kept']]
+  ] as [JsonValue, string[]][]) {
+    const { worker, opened } = await seed({ focus: 'work-app', storage: { 'prs.recent': saved } })
+    try {
+      assert.deepEqual(await worker.request('prs.order', {}), { focused: 'org/app', recent: kept })
+      opened('org', 'new')
+      assert.deepEqual(await worker.request('prs.order', {}), { focused: 'org/app', recent: ['org/new', ...kept] })
     } finally {
       await worker.deactivate()
     }

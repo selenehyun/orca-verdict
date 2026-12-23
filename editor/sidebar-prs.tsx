@@ -1,6 +1,6 @@
-import { atom, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, storage, Tab, Tabs, Text, type OrcaNode, type PanelContext } from 'orca'
+import { atom, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Spinner, Stack, storage, Tab, Tabs, Text, type OrcaNode, type PanelContext } from 'orca'
 import { codeOf, setLocale, t, text } from '../src/i18n'
-import type { PrListKey, PrProject, PrRead, PrTab, PrView, SidebarPr } from 'orca'
+import type { PrListKey, PrOrder, PrProject, PrRead, PrTab, PrView, SidebarPr } from 'orca'
 
 const tabs: PrTab[] = ['review', 'mine', 'all']
 const lists: PrListKey[] = [...tabs, 'needsReview']
@@ -14,7 +14,11 @@ const assignedOnly = atom<boolean | null>(null)
 const lastAssigned = atom<boolean | null>('prs.lastAssigned', null, { persist: 'plugin' })
 const lastView = atom<Pick<PrView, 'tab' | 'search'> | null>('prs.lastView', null, { persist: 'plugin' })
 const state = atom<PrRead>({ account: '', list: {}, current: null })
+// Taken while the panel is hidden or when the workspace changes, never on a press or a refresh: rows must not move under the pointer.
+const order = atom<PrOrder>({ focused: null, recent: [] })
 const busy = atom(true)
+/** The running refresh was asked for by the person. */
+const manual = atom(false)
 const error = atom('')
 const opening = atom('')
 const openError = atom<{ id: string; message: string } | null>(null)
@@ -29,7 +33,9 @@ let visible = false
 let assignedTurn = 0
 let savingAssigned = 0
 let request: AbortController | undefined
-let manual = false
+let orderAsked = 0
+let orderTaken = 0
+let workspace: string | null | undefined
 let reviewRevision = 0
 let currentRevision = 0
 let accountRevision = 0
@@ -37,6 +43,7 @@ let recovery: Promise<void>
 let viewEdits: Partial<PrView> | undefined
 let foldEdits = 0
 
+const refreshing = () => read(manual) && read(busy)
 const listOf = (tab: PrTab): PrListKey => tab === 'review' && read(assignedOnly) === false ? 'needsReview' : tab
 
 function showView(value: PrView) {
@@ -74,6 +81,20 @@ function saveFolds(value: Record<string, boolean>) {
   void storage.set('prs.folded', value).catch(() => {})
 }
 
+async function loadOrder(wanted = () => true) {
+  const signal = panelSignal
+  const turn = ++orderAsked
+  const next = await plugin.request('prs.order', {}, { signal }).catch(() => null)
+  if (!next || signal.aborted || turn < orderTaken || !wanted()) return
+  orderTaken = turn
+  set(order, next)
+}
+
+const loadHiddenOrder = () => void loadOrder(() => !visible)
+/** A list drawn without any order keeps its place: a late first answer waits for the next switch or showing.
+ *  Once an order was taken, a newer answer only differs when the person has moved meanwhile. */
+const loadFirstOrder = () => loadOrder(() => !visible || !!orderTaken || !Object.keys(read(state).list).length)
+
 function clear() {
   accountRevision++
   set(state, { account: '', list: {}, current: null })
@@ -98,7 +119,7 @@ async function refresh(force = false, groupPage?: number) {
   if (!read(visibility)) return
   request?.abort()
   const signal = (request = new AbortController()).signal
-  manual = force
+  set(manual, force)
   set(busy, true)
   set(error, '')
   const revisionAtStart = reviewRevision
@@ -117,10 +138,14 @@ async function refresh(force = false, groupPage?: number) {
       return
     }
     const account = verified.value
-    if (read(state).account !== account) {
+    const before = read(state).account
+    if (before !== account) {
       clear()
       offset = 0
       set(state, { ...read(state), account })
+      // Another account has other recent projects. Not awaited: a stuck answer must not hold the list.
+      if (before) set(order, { ...read(order), recent: [] })
+      void loadFirstOrder()
     }
     const page = read(state).list[selected]
     if (!force && page && !page.stale && Date.now() - page.at < FRESH_MS) {
@@ -164,6 +189,8 @@ export function setup(ctx: PanelContext) {
   visible = false
   const cached = (tab?: PrListKey) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
   viewEdits = undefined
+  workspace = undefined
+  orderTaken = 0
   // Another window can change either one.
   ctx.subscriptions.push(storage.onDidChange(({ key }) => {
     if (key === 'prs.assignedOnly') void loadAssigned()
@@ -173,7 +200,7 @@ export function setup(ctx: PanelContext) {
   set(view, { ...read(view), ...read(lastView) })
   const stored = new Promise<void>(resolve => {
     const late = setTimeout(resolve, SAVED_WAIT_MS)
-    void Promise.all([loadAssigned(), loadFolds()]).then(() => { clearTimeout(late); resolve() })
+    void Promise.all([loadAssigned(), loadFolds(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
   }).then(() => {
     // Unreadable or stuck storage: on is the default, and it is the smaller list.
     if (!ctx.signal.aborted && read(assignedOnly) === null) set(assignedOnly, true)
@@ -198,9 +225,19 @@ export function setup(ctx: PanelContext) {
     set(view, { ...read(view), groups })
     set(state, { account, list, current: read(state).current })
   })
-  const focus = () => { if (visible && !(manual && read(busy))) void refresh() }
+  const focus = () => { if (visible && !refreshing()) void refresh() }
   globalThis.addEventListener?.('focus', focus)
-  ctx.subscriptions.push(on('workspace.changed', focus))
+  ctx.subscriptions.push(on('workspace.changed', ({ context }) => {
+    // Also sent when a terminal opens, closes or is renamed.
+    const id = context && (context.workspaceId ?? `${context.displayName}\n${context.branch}`)
+    if (id !== workspace) {
+      // The first one tells where the person is now: mostly the workspace already asked for.
+      void (workspace === undefined ? loadFirstOrder() : loadOrder())
+      workspace = id
+    }
+    focus()
+  }))
+  ctx.subscriptions.push(plugin.on('prs.opened', loadHiddenOrder))
   ctx.subscriptions.push(plugin.on('prs.active', current => {
     currentRevision++
     set(state, { ...read(state), current })
@@ -457,9 +494,13 @@ function content(key: PrListKey, value: PrRead, query: string) {
   const fold = read(folded)
   const { groups: pages, offsets: offsetsByGroup } = read(view)
   const groupOffset = pages[key] ?? 0
+  const { focused, recent } = read(order)
+  const top = [focused, ...recent]
+  const rank = ({ key }: PrProject) => top.indexOf(key) + 1 || top.length + 1
+  const projects = [...page.projects].sort((a, b) => rank(a) - rank(b))
   // Reserve up to four labels for each visible row before allocating extras in display order.
   let remainingLabels = 320
-  const groups = page.projects.flatMap((project): GroupPage[] => {
+  const groups = projects.flatMap((project): GroupPage[] => {
     const rows = project.rows.filter(pr => `${project.name} ${project.key} ${pr.title} #${pr.number} ${pr.author}`.toLowerCase().includes(query))
     if (!rows.length && (query || !project.count)) return []
     const expanded = query || !(fold[project.key] ?? (key === 'all'))
@@ -499,7 +540,10 @@ export default function Sidebar() {
   const transitioning = shown !== visible
   if (transitioning) {
     visible = shown
-    if (!shown) request?.abort()
+    if (!shown) {
+      request?.abort()
+      queueMicrotask(() => { set(manual, false); loadHiddenOrder() })
+    }
     else queueMicrotask(() => { if (visible) void refresh() })
   }
   setLocale(env.locale)
@@ -509,14 +553,20 @@ export default function Sidebar() {
   const assigned = read(assignedOnly)
   const list = listOf(selected)
   const when = value.list[list]?.at
-  const updating = read(busy)
+  const spinning = refreshing()
   const failure = read(error)
   return <Box gap="sm">
     <Row align="center" justify="between">
       <Heading level={2}>{t('prs.title')}</Heading>
       <Row gap="xs" align="center">
         {when && <RelativeTime at={when} muted />}
-        <IconButton icon="refresh" label={t('prs.refresh')} disabled={updating} onPress={() => refresh(true, groups[list])} />
+        <Box direction="row" justify="center" width={32} height={32} shrink={false}>
+          {/* Clipped to nothing, not removed or disabled: either would drop the keyboard focus. */}
+          <Box width={spinning ? 0 : 32} height={spinning ? 0 : 32} shrink={false} scroll={spinning ? 'both' : undefined}>
+            <IconButton icon="refresh" variant="outline" label={t('prs.refresh')} onPress={() => { if (!refreshing()) return refresh(true, groups[list]) }} />
+          </Box>
+          {spinning && <Spinner label={t('prs.loading')} labelHidden />}
+        </Box>
       </Row>
     </Row>
     <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={search} onChange={s => editView({ search: s, offsets: {} })} />

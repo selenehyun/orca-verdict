@@ -1267,3 +1267,50 @@ return api({ data: { viewer: { login: 'dev' }, repository: { pullRequest: { id: 
     await Promise.all([dir, root].map((x) => rm(x, { recursive: true, force: true })))
   }
 })
+
+test('a PR opened from the sidebar, by URL or for a new workspace makes its project the most recent', async () => {
+  const { root, git } = await makeRepo()
+  const workspace = { id: 'w', projectId: 'app', kind: 'worktree', name: 'App', path: root, branch: 'main', hostId: 'local' }
+  const host = mockHost({ results: {
+    'workspace.open': { opened: true }, 'editor.open': { opened: true },
+    'project.list': { projects: [{ ...workspace, id: 'app', kind: 'git' }], truncated: false },
+    'workspace.list': { workspaces: [workspace], truncated: false },
+    'workspace.readContext': { workspaceId: 'w', displayName: 'App', branch: 'main', terminals: [] }
+  } })
+  try {
+    await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+    const worker = await mountWorker(main, { host })
+    try {
+      const recent = async () => (await worker.request('prs.order', {})).recent
+      await withGh(`if (args.at(-1) === 'graphql') return api({ data: { viewer: { login: 'dev' } } })
+${prApi('o', '1'.repeat(40), '2'.repeat(40))}`, async () => {
+        assert.deepEqual(await worker.request('prs.open', { account: 'dev', key: 'o/app', number: 3 }), { ok: true, value: 'o/app#3' })
+        assert.deepEqual(await recent(), ['o/app'])
+        await worker.command('review.openPr', 'https://github.com/O/lib/pull/3')
+        assert.deepEqual(await recent(), ['o/lib', 'o/app'])
+        const opened: string[] = []
+        await openCreatedPr({ log: () => {}, settings: { get: async () => true }, host: { call: async () => ({ opened: true }) } } as unknown as OrcaWorkerApi, {
+          resolveWorkspace: async () => ({ id: 'w', name: 'w', path: root }), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab'),
+          opened: ref => void opened.push(`${ref.owner}/${ref.repo}`)
+        }, { workspaceId: 'new', kind: 'worktree', path: root, branch: 'feature' }, new Set(), async () => ({ owner: 'o', repo: 'auto', number: 3 }))
+        assert.deepEqual(opened, ['o/auto'])
+      })
+    } finally {
+      await worker.deactivate()
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a PR opened again from its kept file makes its project the most recent', async () => {
+  await keptSidebar(async ({ worker, press, opened }) => {
+    assert.deepEqual(await press(), ok)
+    await worker.command('review.openPr', 'https://github.com/o/lib/pull/3')
+    assert.deepEqual((await worker.request('prs.order', {})).recent, ['o/lib', 'o/app'])
+    assert.deepEqual(await press(), ok)
+    assert.equal(opened().at(-1), KEPT)
+    assert.equal(worker.posts.filter((x) => x.event === 'gh.reopened').length, 1)
+    assert.deepEqual((await worker.request('prs.order', {})).recent, ['o/app', 'o/lib'])
+  })
+})

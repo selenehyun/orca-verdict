@@ -20,7 +20,7 @@ import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { entriesOf, excludeReviews, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
 import { callTool, readReport, updateReview } from '../mcp/tools'
-import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, viewerNow } from './github'
+import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, type PrRef, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
@@ -210,7 +210,7 @@ export default function activate(host: OrcaWorkerApi): void {
   if (process.env.ORCA_USER_DATA_PATH && !process.env.ORCA_PLUGIN_TEST_ROOT && !process.env.VERDICT_SKIP_MCP_POINTER && MCP_POINTER_PATH) void recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
-  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string, tell?: boolean) => tabWs(panel, tell), tabPath: (panel: string) => tabAt(panel, false, reach).then(({ real }) => real) }
+  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string, tell?: boolean) => tabWs(panel, tell), tabPath: (panel: string) => tabAt(panel, false, reach).then(({ real }) => real), opened: (ref: PrRef) => noteSidebarReview.opened(ref) }
   // Editors left open across a restart still wait for events of jobs this worker never had.
   orca.panels.post('worker.started', { gen: WORKER_GEN })
   // Only the exact bytes written by session bookkeeping can follow a known tag. An agent or editor

@@ -3,7 +3,7 @@
 // through Orca's own create (hooks, setup), started at the fetched PR head. Orca's create always makes a
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
-import type { PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
+import type { PrOrder, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes } from './agent-session'
 import { execProgram, lineOf } from './git'
@@ -171,6 +171,8 @@ type Project = { id: string; path: string; name: string }
 type Group = { key: string; projects: Project[]; unreadable?: boolean }
 type Remotes = Map<string, { path: string; key: string }>
 type Projects = { groups: Group[]; failed: PrProject[]; truncated: boolean; known: Remotes }
+/** Projects of the PRs opened last, newest first, and the account they were opened for ('' until one is checked). */
+type Recent = { account: string; projects: { key: string; at: number }[] }
 type Node = {
   number: number
   title: string
@@ -196,6 +198,8 @@ const tabs = ['review', 'needsReview', 'mine', 'all'] as const
 const PAGE = 20
 const GROUPS = 50
 const LABELS = 10
+const RECENT = 20
+const RECENT_KEY = 'prs.recent'
 const SEARCH_LIMIT = 1_000
 const local = (host: string | null) => host === null || host === 'local'
 const blank = (key: string, name: string, error: string | null): PrProject =>
@@ -206,6 +210,9 @@ const safeLogin = (s: string) => {
   if (!/^[a-z0-9][a-z0-9-]*$/i.test(s)) throw new Error(coded('prs.account'))
   return s.toLowerCase()
 }
+
+const repoKeyOf = (remotes: string) => fetchRemotes(remotes).sort(([a], [b]) => Number(b === 'origin') - Number(a === 'origin'))
+  .map(([, url]) => repoOfRemote(url!)).find(repo => repo && parsePrUrl(`${repo}#1`))
 
 async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promise<string>, previous?: Remotes): Promise<Projects> {
   const { projects, truncated } = await orca.host.call('project.list')
@@ -221,8 +228,7 @@ async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promis
     const old = previous?.get(p.id)
     const key = unreadable
       ? (old?.path === p.path ? old.key : undefined)
-      : fetchRemotes(answer.value).sort(([a], [b]) => Number(b === 'origin') - Number(a === 'origin'))
-        .map(([, url]) => repoOfRemote(url!)).find(repo => repo && parsePrUrl(`${repo}#1`))
+      : repoKeyOf(answer.value)
     if (!key) {
       if (unreadable) failed.push(blank(p.id, name, coded('prs.unreadable')))
       continue
@@ -361,7 +367,44 @@ export function sidebarRequests(
   let cachedAccount = ''
   let cachedView: PrView | undefined
   const cachedPages: Partial<Record<PrListKey, { page: PrSnapshot; offset: number }>> = {}
+  let recent: Recent = { account: '', projects: [] }
+  let recentLoad: Promise<void> | undefined
+  const recentLoaded = () => recentLoad ??= orca.storage.get(RECENT_KEY).then(saved => {
+    const { account, projects } = (saved ?? {}) as Partial<Recent>
+    if (typeof account === 'string' && Array.isArray(projects))
+      recent = { account, projects: projects.filter(p => typeof p?.key === 'string').slice(0, RECENT) }
+  })
+    .catch((e: unknown) => orca.log(`recent projects not read: ${String(e)}`))
+  const changeRecent = (change: (value: Recent) => Recent) => recentLoaded().then(() => {
+    const next = change(recent)
+    if (next === recent) return
+    // Nothing is stored until a PR was opened.
+    const save = !!(next.projects.length || recent.projects.length)
+    recent = next
+    if (save) return orca.storage.set(RECENT_KEY, recent)
+  }).catch((e: unknown) => orca.log(`recent projects not saved: ${String(e)}`))
+  /** The repository of the workspace the person is looking at: a worktree's is its project's. */
+  const focusedRepo = async (): Promise<string | null> => {
+    try {
+      const focus = await orca.host.call('workspace.readContext')
+      if (!focus) return null
+      const { workspaces } = await orca.host.call('workspace.list')
+      // readContext's id is not always workspace.list's id. A name and branch count only when no other workspace has both.
+      const named = workspaces.filter(w => w.name === focus.displayName && (w.branch ?? '') === focus.branch)
+      const at = workspaces.find(w => w.id === focus.workspaceId) ?? (named.length === 1 ? named[0] : undefined)
+      if (!at || !local(at.hostId)) return null
+      return (at.projectId && knownRemotes.get(at.projectId)?.key) || repoKeyOf(await io.remotes(at.path)) || null
+    } catch {
+      return null // Not a git folder, or gone: the other two rules still order the list.
+    }
+  }
+  orca.panels.handle('prs.order', async (): Promise<PrOrder> => {
+    const [focused] = await Promise.all([focusedRepo(), recentLoaded()])
+    return { focused, recent: recent.projects.map(p => p.key) }
+  })
   function cacheAccount(account: string) {
+    // Signing out alone keeps them: the same person may sign in again.
+    if (account) void changeRecent(old => old.account === account ? old : { account, projects: old.account ? [] : old.projects })
     if (cachedAccount === account) return
     cachedAccount = account
     for (const tab of tabs) delete cachedPages[tab]
@@ -398,6 +441,10 @@ export function sidebarRequests(
     guard()
     knownRemotes = known
     const batch = groups.slice(offset, offset + GROUPS)
+    // The panel can only put on top what was read: the focused project joins the first page, whatever its name.
+    const focused = !offset && groups.length > GROUPS && await focusedRepo()
+    const missing = focused && groups.slice(GROUPS).find(group => group.key === focused)
+    if (missing) batch.push(missing)
     const out: PrProject[] = []
     const kept = cachedAccount === account ? cachedPages[tab] : undefined
     const previous = new Map(kept?.offset === offset ? kept.page.projects.map(p => [p.key, p]) : [])
@@ -524,6 +571,11 @@ export function sidebarRequests(
     }
     orca.panels.post('prs.reviewed', { account, key }, { panel: 'pull-requests' })
   }
-  return Object.assign(active, { reviewed })
+  const openedPr = (ref: PrRef) => {
+    const key = idOf(ref).split('#')[0]!
+    void changeRecent(old => ({ ...old, projects: [{ key, at: Date.now() }, ...old.projects.filter(p => p.key !== key)].slice(0, RECENT) }))
+      .then(() => orca.panels.post('prs.opened', null, { panel: 'pull-requests' }))
+  }
+  return Object.assign(active, { reviewed, opened: openedPr })
 
 }
