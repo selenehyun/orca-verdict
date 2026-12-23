@@ -50,7 +50,12 @@ Object.assign(window.__handlers, {
     'gh.changeApply': async () => ({ state: 'sent', workId: 'work', workspaceId: 'ws1', workspace: rec.plan.branch, agent: 'claude', since: Date.now(), push: rec.plan.push, branch: rec.plan.branch })
   } : {}),
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
-  'gh.load': async () => (await firstLoad, await slow(q.get('pickerPr') ? 3000 : 150), { ...answer(), ...(rec.view ? { view: rec.view } : {}) }),
+  // sessionStorage.ghView: the view a scene kept before it reloads the page, for the account it was kept for, as the worker does.
+  'gh.load': async () => {
+    await firstLoad, await slow(q.get('pickerPr') ? 3000 : 150)
+    const got = answer(), kept = JSON.parse(sessionStorage.ghView ?? '{}')
+    return { ...got, ...(rec.view ? { view: rec.view } : {}), ...(kept.key === got.key ? { view: kept.view } : {}) }
+  },
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await (window.__reloadHeld ?? slow(100)), answer()),
   'gh.page': async () => ({ items: [] }),

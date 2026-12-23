@@ -1185,6 +1185,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const choice = choiceVersion
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const typed = draftKey && from.drafts.get(draftKey)
+  const used = m.op === 'reply' ? replyTurn(`reply:${m.threadId}`) : undefined
+  const suggested = used?.githubReply
   const verdictRevision = from.submitRevision
   const resolved = review.github && !review.repo && threads.some((x) => x.isResolved && (
     (m.op === 'reply' || m.op === 'unresolve') ? m.threadId === x.id :
@@ -1207,6 +1209,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   try {
     if (!writable) throw new Error(checkoutFailure?.message ?? coded('gh.resolvedReadOnly'))
     const out = await answered((again) => sent('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
+    if (used && used.githubReply === suggested) delete used.githubReply
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? from.inflight : undefined
     const now = at ? from.drafts.get(at.key) : undefined
@@ -1312,13 +1315,21 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation, 'data-box-scope': on.scope }) as HTMLTextAreaElement
   ta.value = on.drafts.get(key) ?? ''
-  const ghost = () => !ta.value && composer && !dismissedSuggestions.has(composer) ? suggestionOf(composer) : undefined
+  /** What a dismissed suggestion is remembered by. */
+  const offer = () => composer ?? replyTurn(key)
+  const ghost = () => {
+    const from = offer()
+    if (ta.value || !from || dismissedSuggestions.has(from)) return
+    return composer ? suggestionOf(composer) : replyTurn(key)?.githubReply
+  }
   const showGhost = () => {
     const suggestion = ghost()
     ta.placeholder = suggestion ?? placeholder
     ta.toggleAttribute('data-suggestion', !!suggestion)
     if (suggestion) ta.setAttribute('aria-keyshortcuts', 'Tab')
     else ta.removeAttribute('aria-keyshortcuts')
+    if (suggestion && !composer) ta.setAttribute('aria-description', t('gh.replySuggested', { text: suggestion }))
+    else ta.removeAttribute('aria-description')
   }
   showGhost()
   let nextMark = 0
@@ -1372,7 +1383,8 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     edit = undefined
     if (composer?.gh) on.drafts.delete(key) // reopening a finding uses its most recently edited range
     on.drafts.set(key, ta.value)
-    if (ta.value && composer) dismissedSuggestions.delete(composer)
+    const from = ta.value ? offer() : undefined
+    if (from) dismissedSuggestions.delete(from)
     showGhost()
     const x = threadOf(key)
     if (x) on.about.set(key, lineLabel(x))
@@ -1386,15 +1398,14 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     if (suggestion && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
       if (e.key === 'Tab') {
         e.preventDefault()
-        ta.setRangeText(suggestion, 0, 0, 'end')
-        ta.dispatchEvent(new Event('input', { bubbles: true }))
+        document.execCommand('insertText', false, suggestion) // unlike setRangeText, undo takes it out again
         // Keep the accepted original even though textarea editing uses normalized line endings.
         on.drafts.set(key, suggestion)
         return
       }
       if (e.key === 'Escape') {
         e.preventDefault()
-        dismissedSuggestions.add(composer!)
+        dismissedSuggestions.add(offer()!)
         showGhost()
         return
       }
@@ -1410,6 +1421,31 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
       ta.setSelectionRange(ta.value.length, ta.value.length)
     })
   return ta
+}
+/** The reply box with the suggestion written out in grey, however long, and its Tab key to press. Accepted by `ta` alone (textBox). */
+function replyBox(ta: HTMLTextAreaElement) {
+  const text = replyTurn(ta.dataset.key!)?.githubReply
+  if (!text) return ta
+  const take = btn(h('kbd', {}, 'Tab'), { class: 'gh-take', tabindex: '-1', title: t('gh.replyUse'), 'aria-label': t('gh.replyUse') }, () => {
+    ta.focus({ preventScroll: true })
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }))
+  })
+  take.addEventListener('mousedown', (e) => e.preventDefault())
+  return h('div', { class: 'gh-box' }, ta, h('div', { class: 'gh-ghost' }, h('span', { 'aria-hidden': 'true' }, text), ' ', take))
+}
+/** The question whose answer suggests a reply in this box: the thread's newest one, once answered. While that answer is on
+ *  its way there is none, since the direction may change. */
+function replyTurn(key: string): Turn | undefined {
+  const x = key.startsWith('reply:') ? threadOf(key) : undefined
+  if (!x?.viewerCanReply || x.isResolved) return
+  const last = asksHere().filter((a) => a.thread === x.id).flatMap((a) => a.turns).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).at(-1)
+  return last?.githubReply && (last.workId ? last.workAnswer : last.answer) !== undefined ? last : undefined
+}
+function suggestReply(turn: Turn, text?: string) {
+  dismissedSuggestions.delete(turn)
+  turn.githubReply = text
+  const key = `reply:${asksHere().find((a) => a.turns.includes(turn))?.thread}`
+  if (text && replyTurn(key) === turn && !desk.drafts.get(key)) announce(t('gh.replySuggested', { text }))
 }
 /** The thread a reply, an edit or a thread's question is in. */
 const threadOf = (key: string) => {
@@ -1553,7 +1589,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
             ? h(
                 'div',
                 { class: 'gh-reply' },
-                textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply),
+                replyBox(textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply)),
                 h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))
               )
             : null
@@ -1668,7 +1704,7 @@ function lineOrigin(path: string, anchor?: LineAnchor): CitationOrigin | undefin
 }
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor' | 'gh' | 'finding'>) => `${c.finding ? `finding:${encodeURIComponent(c.finding)}:` : ''}${c.gh ? 'new' : 'q'}:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
-const dismissedSuggestions = new WeakSet<Composer>()
+const dismissedSuggestions = new WeakSet<Composer | Turn>()
 const suggestionPlace = (f: Finding) => `${f.line}:${f.endLine ?? f.line}:${!!f.unconfirmed}`
 function suggestionOf(c: Composer): string | undefined {
   const pr = c.gh && loadHere()?.pr
@@ -2517,7 +2553,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   if (!source || !stays()) return false
   const first = card.turns[0] && turnSources.get(card.turns[0])
   const head = loadHere()?.pr.headSha
-  const turn: Turn = { id: `q-${crypto.randomUUID()}`, q, since: Date.now(),
+  const turn: Turn = { id: `q-${crypto.randomUUID()}`, q, since: Date.now(), order: nextOrder(),
     ...(head && head === (source.github?.headSha ?? readHead(source.repo)) ? { prHead: head } : {}) }
   const choice = shownChoice()
   // Thread questions use the thread's place at the time of asking, including its diff side.
@@ -2545,7 +2581,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments. Long comments would leave it no room.
   const front = place + (before.length > EARLIER_ROOM && said.length <= EARLIER_ROOM ? said + talk : talk + said)
   const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
-  const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length)
+  const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length, live?.viewerCanReply && !live.isResolved)
   if (!out) {
     if (card.selection) host.selectionCancelled(turn.id)
     card.turns.splice(card.turns.indexOf(turn), 1)
@@ -2564,6 +2600,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
 }
 /** Every question card, those of a PR not on screen too: their answers come all the same. */
 const allAsked = () => [...desks].flatMap((d) => d.asked)
+const nextOrder = () => 1 + Math.max(0, ...allAsked().flatMap((a) => a.turns).map((x) => x.order ?? 0))
 const drop = (card: Asked) => [...desks].forEach((d) => d.asked.includes(card) && d.asked.splice(d.asked.indexOf(card), 1))
 let polling: ReturnType<typeof setInterval> | undefined
 let ticks = 0
@@ -2603,6 +2640,7 @@ function poll() {
           if (!reply) continue
           if (x.workId) {
             x.workAnswer = reply.text
+            suggestReply(x, reply.githubReply)
             const selection = allAsked().find((a) => a.selection && a.turns.includes(x))?.selection
             const source = turnSources.get(x)?.selectionReview
             if (selection && source) host.selectionReplied({ ...selection, id: x.workId, summary: x.q, question: x.q,
@@ -2612,6 +2650,7 @@ function poll() {
           }
           if (x.prHead) x.proposal = reply.proposal
           x.answer = reply.text
+          suggestReply(x, reply.githubReply)
           x.agentId = reply.agentId
           x.steps = reply.steps === undefined ? undefined
             : parseExplain({ steps: reply.steps }, 'reply', () => {})?.steps.filter((step) => step.kind !== 'claim')
@@ -2678,6 +2717,7 @@ function showDelivery(turn: Turn, delivery: ChangeDelivery) {
   state.delivery = delivery
   state.step = undefined
   if (delivery.state === 'cancelled') return
+  if (!turn.workId) turn.order = nextOrder() // approved after any question so far: its result is the newest
   turn.workId = delivery.workId
   turn.since = delivery.since
   delete turn.late
@@ -2688,10 +2728,13 @@ let changeStatus: HTMLElement | undefined
 function announceChange(state: ChangeCard) {
   if (state.announced) return
   state.announced = true
+  announce(t('ask.changeAwaiting'))
+}
+function announce(text: string) {
   if (!changeStatus) document.body.append(changeStatus = h('div', { class: 'question-status', role: 'status' }))
   const el = changeStatus
   el.textContent = ''
-  requestAnimationFrame(() => { el.textContent = t('ask.changeAwaiting') })
+  requestAnimationFrame(() => { el.textContent = text })
 }
 /** The proposal the keyboard is in, by its question, and the button's text there: a redraw takes both off the page. */
 let changeFocus: { id: string; label: string } | undefined
@@ -2726,6 +2769,7 @@ function prepareChange(turn: Turn, note?: string) {
       turn.proposal = target.replacement.proposal
       turn.answer = target.replacement.text
       turn.steps = undefined
+      suggestReply(turn, target.replacement.githubReply)
       return
     }
     state.target = target
@@ -3337,7 +3381,7 @@ function agentToggle() {
   return toggle
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string, canPropose = false, /** How much of the context's end may be cut. */ cuttable = context.length): Promise<{ terminalId: string; agent: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string, canPropose = false, /** How much of the context's end may be cut. */ cuttable = context.length, canReply = false): Promise<{ terminalId: string; agent: string } | undefined> {
   const review = r()
   const on = desk
   const owner = on.drafts
@@ -3352,7 +3396,8 @@ async function askAgent(question: string, context: string, finding?: { id: strin
       ? `Answer with the ${MCP_NAME} MCP tool review_reply { id: "${replyId}", text, steps? } (brief Markdown with repository-relative file:line citations and optional code or trace steps when supported): the reviewer reads it in the review, under the code. Only if you do not have that tool, answer here in the terminal.`
       : 'Answer here in the terminal.'
   const propose = canPropose && replyId ? 'If the reviewer explicitly asks for an edit to this PR, answer with review_reply and include proposal: {changes: [short plain-text descriptions], commit: boolean, push: boolean}. Set commit or push only when the reviewer asked for it. Wait for the reviewer to approve in Verdict. Requests for a force push, other branches, merging, or posting on GitHub must be handled in the terminal; do not propose them.' : ''
-  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, how, 'Do not change code, commit, push or post to GitHub while answering.', propose, revision ? `Use ${revision} for this question, the earlier answers, and any code citations.` : '', question, context ? `Context:\n${context}` : ''].filter(Boolean).join('\n\n')
+  const suggest = canReply && replyId ? 'Also pass githubReply in that review_reply call: a short reply (at most 1000 characters) this person could post in the GitHub thread, for the whole conversation so far, in the thread\'s language and GitHub Markdown. Say what will be done ("I will fix it"); never say that something was changed, tested or posted when it was not. Do not mention this private conversation. Leave it out when no reply makes sense.' : ''
+  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, how, 'Do not change code, commit, push or post to GitHub while answering.', propose, suggest, revision ? `Use ${revision} for this question, the earlier answers, and any code citations.` : '', question, context ? `Context:\n${context}` : ''].filter(Boolean).join('\n\n')
   const here = () => {
     const now = r()
     const prNow = now?.github?.url ?? (now && loadedHere(now) ? load?.pr.url : undefined)

@@ -605,6 +605,8 @@ export const zh: Catalog = {
   'gh.replyPending': "回复（加入待提交的评审）",
   'gh.replyNowHint': "立即发布，PR 上的所有人都能看到。",
   'gh.replyPendingHint': "加入你待提交的评审；提交后其他人才能看到。",
+  'gh.replySuggested': "建议的回复：{text} 在空的回复框中按 Tab 使用，按 Esc 隐藏。",
+  'gh.replyUse': "使用建议的回复 (Tab)",
   'gh.comment': "评论",
   'gh.commentTitle': "评论所选行（加入待提交的评审）",
   'gh.crossHunk': "评论不能跨越两个 hunk",

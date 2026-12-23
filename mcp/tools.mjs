@@ -613,6 +613,8 @@ var en = {
   "gh.replyPending": "Reply (added to your pending review)",
   "gh.replyNowHint": "Posts right away; everyone on the PR sees it.",
   "gh.replyPendingHint": "Goes into your pending review; others see it when you submit.",
+  "gh.replySuggested": "Suggested reply: {text} In the empty reply box, press Tab to use it or Esc to hide it.",
+  "gh.replyUse": "Use the suggested reply (Tab)",
   "gh.comment": "Comment",
   "gh.commentTitle": "Comment on the selected lines (added to your pending review)",
   "gh.crossHunk": "A comment can't span two hunks",
@@ -1517,6 +1519,8 @@ var es = {
   "gh.replyPending": "Responder (se a\xF1ade a tu revisi\xF3n pendiente)",
   "gh.replyNowHint": "Se publica al instante; todos en el PR lo ven.",
   "gh.replyPendingHint": "Entra en tu revisi\xF3n pendiente; los dem\xE1s lo ven al enviarla.",
+  "gh.replySuggested": "Respuesta sugerida: {text} En el cuadro de respuesta vac\xEDo, pulsa Tab para usarla o Esc para ocultarla.",
+  "gh.replyUse": "Usar la respuesta sugerida (Tab)",
   "gh.comment": "Comentar",
   "gh.commentTitle": "Comentar las l\xEDneas seleccionadas (se a\xF1ade a tu revisi\xF3n pendiente)",
   "gh.crossHunk": "Un comentario no puede abarcar dos hunks",
@@ -2421,6 +2425,8 @@ var fr = {
   "gh.replyPending": "R\xE9pondre (ajout\xE9 \xE0 votre revue en attente)",
   "gh.replyNowHint": "Publi\xE9 tout de suite ; tout le monde sur la PR le voit.",
   "gh.replyPendingHint": "Ajout\xE9 \xE0 votre revue en attente ; les autres le voient \xE0 l'envoi.",
+  "gh.replySuggested": "R\xE9ponse sugg\xE9r\xE9e : {text} Dans le champ de r\xE9ponse vide, appuyez sur Tab pour l'utiliser ou sur \xC9chap pour la masquer.",
+  "gh.replyUse": "Utiliser la r\xE9ponse sugg\xE9r\xE9e (Tab)",
   "gh.comment": "Commenter",
   "gh.commentTitle": "Commenter les lignes s\xE9lectionn\xE9es (ajout\xE9 \xE0 votre revue en attente)",
   "gh.crossHunk": "Un commentaire ne peut pas couvrir deux hunks",
@@ -3325,6 +3331,8 @@ var ja = {
   "gh.replyPending": "\u8FD4\u4FE1 (\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u8FFD\u52A0)",
   "gh.replyNowHint": "\u3059\u3050\u306B\u6295\u7A3F\u3055\u308C\u3001PR \u306E\u5168\u54E1\u304C\u898B\u3089\u308C\u307E\u3059\u3002",
   "gh.replyPendingHint": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u5165\u308A\u307E\u3059\u3002\u9001\u4FE1\u3059\u308B\u3068\u4ED6\u306E\u4EBA\u306B\u898B\u3048\u307E\u3059\u3002",
+  "gh.replySuggested": "\u8FD4\u4FE1\u306E\u63D0\u6848: {text} \u7A7A\u306E\u8FD4\u4FE1\u6B04\u3067 Tab \u3092\u62BC\u3059\u3068\u5165\u529B\u3055\u308C\u3001Esc \u3092\u62BC\u3059\u3068\u6D88\u3048\u307E\u3059\u3002",
+  "gh.replyUse": "\u63D0\u6848\u3055\u308C\u305F\u8FD4\u4FE1\u3092\u4F7F\u3046 (Tab)",
   "gh.comment": "\u30B3\u30E1\u30F3\u30C8",
   "gh.commentTitle": "\u9078\u629E\u3057\u305F\u884C\u306B\u30B3\u30E1\u30F3\u30C8 (\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u8FFD\u52A0)",
   "gh.crossHunk": "\u30B3\u30E1\u30F3\u30C8\u306F 2 \u3064\u306E hunk \u306B\u307E\u305F\u304C\u308C\u307E\u305B\u3093",
@@ -4229,6 +4237,8 @@ var ko = {
   "gh.replyPending": "\uB2F5\uAE00 (\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC5D0 \uCD94\uAC00)",
   "gh.replyNowHint": "\uBC14\uB85C \uAC8C\uC2DC\uB418\uC5B4 PR\uC758 \uBAA8\uB4E0 \uC0AC\uB78C\uC774 \uBD10\uC694.",
   "gh.replyPendingHint": "\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC5D0 \uB4E4\uC5B4\uAC00\uC694. \uC81C\uCD9C\uD558\uBA74 \uB2E4\uB978 \uC0AC\uB78C\uC5D0\uAC8C \uBCF4\uC5EC\uC694.",
+  "gh.replySuggested": "\uB2F5\uAE00 \uC81C\uC548: {text} \uBE48 \uB2F5\uAE00 \uCE78\uC5D0\uC11C Tab\uC744 \uB204\uB974\uBA74 \uB4E4\uC5B4\uAC00\uACE0 Esc\uB97C \uB204\uB974\uBA74 \uC0AC\uB77C\uC838\uC694.",
+  "gh.replyUse": "\uB2F5\uAE00 \uC81C\uC548 \uB123\uAE30 (Tab)",
   "gh.comment": "\uB313\uAE00",
   "gh.commentTitle": "\uC120\uD0DD\uD55C \uC904\uC5D0 \uB313\uAE00 (\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC5D0 \uCD94\uAC00)",
   "gh.crossHunk": "\uB313\uAE00\uC758 \uC904 \uBC94\uC704\uB294 \uD55C \uBCC0\uACBD \uAD6C\uAC04 \uC548\uC5D0\uC11C \uC120\uD0DD\uD558\uC138\uC694.",
@@ -5133,6 +5143,8 @@ var pt = {
   "gh.replyPending": "Responder (entra na sua revis\xE3o pendente)",
   "gh.replyNowHint": "Publica na hora; todos no PR veem.",
   "gh.replyPendingHint": "Entra na sua revis\xE3o pendente; os outros veem quando voc\xEA enviar.",
+  "gh.replySuggested": "Resposta sugerida: {text} Na caixa de resposta vazia, pressione Tab para us\xE1-la ou Esc para ocult\xE1-la.",
+  "gh.replyUse": "Usar a resposta sugerida (Tab)",
   "gh.comment": "Comentar",
   "gh.commentTitle": "Comentar as linhas selecionadas (entra na sua revis\xE3o pendente)",
   "gh.crossHunk": "Um coment\xE1rio n\xE3o pode abranger dois hunks",
@@ -6037,6 +6049,8 @@ var zh = {
   "gh.replyPending": "\u56DE\u590D\uFF08\u52A0\u5165\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1\uFF09",
   "gh.replyNowHint": "\u7ACB\u5373\u53D1\u5E03\uFF0CPR \u4E0A\u7684\u6240\u6709\u4EBA\u90FD\u80FD\u770B\u5230\u3002",
   "gh.replyPendingHint": "\u52A0\u5165\u4F60\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1\uFF1B\u63D0\u4EA4\u540E\u5176\u4ED6\u4EBA\u624D\u80FD\u770B\u5230\u3002",
+  "gh.replySuggested": "\u5EFA\u8BAE\u7684\u56DE\u590D\uFF1A{text} \u5728\u7A7A\u7684\u56DE\u590D\u6846\u4E2D\u6309 Tab \u4F7F\u7528\uFF0C\u6309 Esc \u9690\u85CF\u3002",
+  "gh.replyUse": "\u4F7F\u7528\u5EFA\u8BAE\u7684\u56DE\u590D (Tab)",
   "gh.comment": "\u8BC4\u8BBA",
   "gh.commentTitle": "\u8BC4\u8BBA\u6240\u9009\u884C\uFF08\u52A0\u5165\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1\uFF09",
   "gh.crossHunk": "\u8BC4\u8BBA\u4E0D\u80FD\u8DE8\u8D8A\u4E24\u4E2A hunk",
@@ -7505,6 +7519,12 @@ function changeProposal(value) {
   const { changes, commit, push } = value;
   if (!Array.isArray(changes) || !changes.length || changes.length > 6 || !changes.every((line) => typeof line === "string" && line.trim() && line.length <= 300 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{DI}]/u.test(line)) || typeof commit !== "boolean" || typeof push !== "boolean" || push && !commit) return;
   return { changes, commit, push };
+}
+function suggestedReply(value) {
+  if (value === void 0) return "";
+  if (typeof value !== "string") return;
+  const text2 = value.replace(/\r\n?/g, "\n").trim();
+  return text2.length > 1e3 || /[^\P{Cc}\n\t]|[\u200b\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/u.test(text2) ? void 0 : text2;
 }
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var changeContextFile = (home, id) => /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : void 0;
@@ -9023,7 +9043,9 @@ async function reviewReply(args, ctx) {
   }
   const proposal = changeProposal(args.proposal);
   if (args.proposal !== void 0 && !proposal) fail("proposal: expected 1\u20136 short one-line change descriptions without invisible characters, and boolean commit and push flags (push requires commit)");
-  await writeReply(homedir2(), id, { ...proposal ? { proposal } : {}, text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString(), ...ctx.agentId ? { agentId: ctx.agentId } : {}, ...steps?.length ? { steps } : {} });
+  const githubReply = suggestedReply(args.githubReply);
+  if (githubReply === void 0) fail("githubReply: expected text of at most 1000 characters without invisible characters");
+  await writeReply(homedir2(), id, { ...proposal ? { proposal } : {}, ...githubReply ? { githubReply } : {}, text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString(), ...ctx.agentId ? { agentId: ctx.agentId } : {}, ...steps?.length ? { steps } : {} });
   return { id, delivered: true };
 }
 async function commitFiles(root, commit) {
@@ -9310,7 +9332,7 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 ## When Verdict asks
 - An inline PR question is answered with review_reply. When the person requests an edit, send a proposal and wait for a separate approved prompt. Only include commit or push if the person requested them.
 - A finding question sent to your terminal names a review file, review selector, findingId and requestId. Use review_get_explain_requests with those arguments. For kind "trace", call review_add_explain_steps with the same path, review, findingId and workspace (if present), the walkthrough steps, and the exact requestId in answers. For other attached questions, use review_answer with the same arguments and your answer as text.
-- A question from Verdict's inline box names an id: answer it with review_reply.
+- A question from Verdict's inline box names an id: answer it with review_reply. On a GitHub thread, also suggest the reply to post there in githubReply.
 - Asked for your review skills: report them with review_skills_report.
 - Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop.
 `;
@@ -9476,7 +9498,7 @@ var TOOLS = [
   {
     name: "review_reply",
     description: "Answer a question the reviewer asked from Verdict's inline box (the prompt gives its id). Markdown, brief, in the reviewer's language, citing file:line. It shows at once under the code they selected in Orca. If the question explicitly asks to change this PR, provide a proposal. Wait for approval. Force pushes, other branches, merging, and GitHub posts must be handled in the terminal.",
-    inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, proposal: { type: "object", additionalProperties: false, required: ["changes", "commit", "push"], properties: { changes: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", maxLength: 300 } }, commit: { type: "boolean", description: "True only when the person asked to commit or push." }, push: { type: "boolean", description: "True only when the person asked to push to this PR branch." } } }, steps: { type: "array", items: STEP, description: "Optional ordered code or trace steps for the walkthrough. Use repository-relative paths." } }, required: ["id", "text"] }
+    inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, proposal: { type: "object", additionalProperties: false, required: ["changes", "commit", "push"], properties: { changes: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", maxLength: 300 } }, commit: { type: "boolean", description: "True only when the person asked to commit or push." }, push: { type: "boolean", description: "True only when the person asked to push to this PR branch." } } }, githubReply: { type: "string", maxLength: 1e3, description: "Only for a question on a GitHub thread: the reply the person could post there, in the thread's language and GitHub Markdown. Shown as a suggestion, never posted by itself. Never say something was changed, tested or posted when it was not, and do not mention this private conversation. Leave it out when no reply makes sense." }, steps: { type: "array", items: STEP, description: "Optional ordered code or trace steps for the walkthrough. Use repository-relative paths." } }, required: ["id", "text"] }
   },
   {
     name: "review_attach_fix",

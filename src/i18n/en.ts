@@ -617,6 +617,8 @@ export const en = {
   'gh.replyPending': "Reply (added to your pending review)",
   'gh.replyNowHint': "Posts right away; everyone on the PR sees it.",
   'gh.replyPendingHint': "Goes into your pending review; others see it when you submit.",
+  'gh.replySuggested': "Suggested reply: {text} In the empty reply box, press Tab to use it or Esc to hide it.",
+  'gh.replyUse': "Use the suggested reply (Tab)",
   'gh.comment': "Comment",
   'gh.commentTitle': "Comment on the selected lines (added to your pending review)",
   'gh.crossHunk': "A comment can't span two hunks",

@@ -6476,6 +6476,196 @@ if (process.argv[5] === 'gh') {
   }
   // Ask on a GitHub thread in place (STALE=1 … gh threadask): the card opens inside the thread, waits, gets its
   // answer by id; a follow-up then gets none and, a minute later, the hint (a restart one with ?stale=1).
+  // The reply an answer suggests, in the thread's own reply box: shown, replaced, taken, hidden, kept and gone.
+  if (scene === 'reply-suggestion') {
+    const assert = (await import('node:assert/strict')).default
+    const thread = '#ght-PRRT_kwDOWX9GK87F8EU-'
+    const box = `document.querySelector('${thread} .gh-reply textarea')`
+    const until = async (condition) => {
+      for (let i = 0; i < 100; i++) {
+        if (await ev(condition)) return
+        await sleep(100)
+      }
+      throw new Error(condition + ' · ' + await ev(`document.querySelector('${thread}')?.innerText`))
+    }
+    const suggested = () => ev(`(() => { const g = document.querySelector('${thread} .gh-ghost'); return g?.checkVisibility() ? g.firstChild.textContent : null })()`)
+    const shows = (text) => until(`(() => { const g = document.querySelector('${thread} .gh-ghost'); return !!g?.checkVisibility() && g.firstChild.textContent === ${JSON.stringify(text)} })()`)
+    const value = () => ev(`${box}.value`)
+    const inBox = () => ev(`document.activeElement === ${box}`)
+    const focus = () => ev(`${box}.focus()`)
+    const command = async (key, code, name) => {
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, code, commands: [name] })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, code })
+    }
+    const clear = async () => { await focus(); await ev('document.activeElement.select()'); await command('Backspace', 'Backspace', 'DeleteBackward') }
+    const toBox = async () => { await ev(`document.querySelector('.diff').scrollBy(0, ${box}.getBoundingClientRect().top - 500)`); await sleep(700) }
+    let asked = 0
+    const sentId = async () => {
+      await until(`window.__asked?.length === ${++asked}`)
+      return ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
+    }
+    const ask = async (q) => { await press(`${thread} .gh-th-head button`, '질문'); await until(`!!document.querySelector('${thread} button[data-send^="ask:"]')`); await toBox(); await type(q); await press(`${thread} button[data-send^="ask:"]`); return sentId() }
+    const follow = async (q) => { await press(`${thread} .gh-asked .gh-ask textarea`); await type(q); await press(`${thread} .gh-asked .gh-ask button.primary`); return sentId() }
+    const answer = async (id, text, githubReply, more = {}) => {
+      await ev(`Object.assign(window.__suggest, ${JSON.stringify({ [id]: { text, at: '', agentId: 'claude', githubReply, ...more } })})`)
+      await until(`document.querySelector('${thread}').innerText.includes(${JSON.stringify(text)})`)
+    }
+    const stubs = () => ev(`(() => {
+      window.__suggest = {}
+      window.__said = []
+      Object.assign(window.__handlers, {
+        'ask.replies': ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) }),
+        'gh.view': ({ key, view }) => { sessionStorage.ghView = JSON.stringify({ key, view }); return { ok: true } },
+        'gh.checkout': () => ({ ok: true }),
+        'gh.changePrepare': ({ id }) => ({ token: id, projects: [], branch: 'sample/discount', existing: { id: 'sample', name: 'sample/discount' } }),
+        'gh.changeApply': () => ({ state: 'sent', workId: 'sample-work', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/discount', agent: 'claude', since: Date.now(), branch: 'sample/discount' })
+      })
+      new MutationObserver((all) => { for (const { target } of all) if (target.matches?.('body > .question-status') && target.textContent) window.__said.push(target.textContent) }).observe(document.body, { childList: true, subtree: true })
+    })()`)
+    const FIRST = '맞습니다. 합계가 10보다 작을 때 음수가 됩니다. 0 아래로 내려가지 않게 고치겠습니다.\n\n이 경우를 확인하는 테스트도 <b>함께</b> 추가하겠습니다.'
+    const NEWEST = '쿠폰을 적용하기 전에 `validate.ts:41`에서 최소 주문 금액을 확인하고 있어, 음수가 되는 경우는 없습니다.'
+    await stubs()
+    await until(`!!${box}`)
+    await toBox()
+
+    // No question: the box as it always was. Nor while the first answer is on its way.
+    assert.equal(await ev(`${box}.placeholder`), '답글 (바로 게시)')
+    assert.equal(await suggested(), null)
+    await shot('empty')
+    const first = await ask('이 지적이 맞아?')
+    assert.match(await ev('window.__asked.at(-1)'), /pass githubReply/)
+    assert.equal(await suggested(), null)
+    await answer(first, '맞습니다. 음수가 됩니다.', FIRST)
+    await shows(FIRST)
+    await toBox()
+    await shot('suggested')
+
+    // In full, as text, readable by eye and by ear, and still saying where a reply goes.
+    const look = `(() => {
+      const ta = ${box}, ghost = document.querySelector('${thread} .gh-ghost'), a = ta.getBoundingClientRect(), b = ghost.lastElementChild.getBoundingClientRect()
+      const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+      const over = (el) => { const up = []; for (let e = el; e; e = e.parentElement) up.unshift(getComputedStyle(e).backgroundColor); return up }
+      const lum = (colors) => { paint.clearRect(0, 0, 1, 1); for (const c of colors) { paint.fillStyle = c; paint.fillRect(0, 0, 1, 1) } return [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0) }
+      const back = over(ta), [hi, lo] = [lum(back), lum([...back, getComputedStyle(ghost).color])].sort((x, y) => y - x)
+      return { fits: b.bottom <= a.bottom && b.right <= a.right && a.left >= 0 && a.right <= innerWidth, html: ghost.querySelectorAll('b').length, contrast: (hi + .05) / (lo + .05), about: ta.getAttribute('aria-description'), name: ta.getAttribute('aria-label'), hint: document.querySelector('${thread} .gh-reply .gh-hint').checkVisibility() }
+    })()`
+    const seenBox = await ev(look)
+    console.log('LOOK', JSON.stringify(seenBox))
+    assert.deepEqual([seenBox.fits, seenBox.html, seenBox.hint, seenBox.name], [true, 0, true, '답글 (바로 게시)'])
+    assert.ok(seenBox.contrast >= 4.5, `contrast ${seenBox.contrast}`)
+    assert.ok(seenBox.about.includes('Tab') && seenBox.about.includes(FIRST))
+    await until(`window.__said.some((x) => x.includes('Tab') && x.includes('0 아래로 내려가지 않게'))`)
+    assert.equal(await unread(`${thread} .gh-reply textarea`), '')
+
+    // Out with Shift+Tab, away with Esc, and then Tab leaves too. Typing and clearing brings it back.
+    await focus()
+    await key('Tab', 'Tab', 8)
+    assert.equal(await inBox(), false)
+    await focus()
+    await key('Escape', 'Escape')
+    assert.deepEqual([await suggested(), await inBox(), await value()], [null, true, ''])
+    await key('Tab', 'Tab')
+    assert.deepEqual([await inBox(), await value()], [false, ''])
+    await focus()
+    await type('x')
+    assert.equal(await suggested(), null)
+    await clear()
+    await shows(FIRST)
+
+    // A follow-up takes the old one away at once. The newest question's answer wins, also over one that comes later.
+    const slow = await follow('쿠폰 검증에서 이미 막고 있지 않아?')
+    assert.equal(await suggested(), null)
+    const fast = await ask('다른 곳에서는?')
+    await answer(fast, '네, 막고 있습니다.', NEWEST)
+    await shows(NEWEST)
+    await answer(slow, '늦게 온 답입니다.', '늦게 온 제안')
+    await sleep(300)
+    assert.equal(await suggested(), NEWEST)
+
+    // Tab takes it as text the person can undo; so does its key under the mouse. Neither posts.
+    await focus()
+    await key('Tab', 'Tab')
+    assert.deepEqual([await value(), await inBox(), await ev(`${box}.selectionStart`)], [NEWEST, true, NEWEST.length])
+    await toBox()
+    await shot('accepted')
+    await command('z', 'KeyZ', 'Undo')
+    assert.equal(await value(), '')
+    await ev('document.activeElement.blur()')
+    await press(`${thread} .gh-take`)
+    assert.deepEqual([await value(), await inBox()], [NEWEST, true])
+    await type(' 고맙습니다.')
+    assert.deepEqual(await ev('window.__gh.writes'), [])
+
+    // What is in the box stays when another answer comes; cleared, the box shows that one.
+    const later = await ask('한 번 더 확인해줘')
+    await answer(later, '다시 확인했습니다.', '새 제안입니다.')
+    await sleep(300)
+    assert.deepEqual([await value(), await suggested()], [NEWEST + ' 고맙습니다.', null])
+    await clear()
+    await shows('새 제안입니다.')
+
+    // Not for another account or a resolved thread, and there again after both, and in the tab opened again.
+    const refresh = async () => { await press('.gh-pr button[aria-label="GitHub에서 새로고침"]'); await sleep(500) }
+    const viewer = await ev('window.__gh.pr.viewer')
+    await ev("window.__gh.pr.viewer = 'someone-else'")
+    await refresh()
+    await until(`!!${box}`)
+    assert.equal(await suggested(), null)
+    await ev(`window.__gh.pr.viewer = ${JSON.stringify(viewer)}`)
+    await refresh()
+    await shows('새 제안입니다.')
+    const resolve = (on) => ev(`Object.assign(window.__gh.threads().find((x) => 'ght-' + x.id === '${thread.slice(1)}'), { isResolved: ${on} })`)
+    await resolve(true)
+    await refresh()
+    await press(`${thread} .gh-disclosure`)
+    await until(`!!${box}`)
+    assert.equal(await suggested(), null)
+    await press(`${thread} .gh-disclosure`)
+    await resolve(false)
+    await refresh()
+    await shows('새 제안입니다.')
+    await sleep(400)
+    await cdp('Page.reload')
+    await until(`!!${box}`)
+    await stubs()
+    await shows('새 제안입니다.')
+    await toBox()
+
+    // An approved edit that ends later suggests from its result.
+    asked = 0
+    const edit = await ask('고쳐줘')
+    await answer(edit, '고칠 수 있습니다.', '고치겠습니다.', { proposal: { changes: ['음수 막기'], commit: false, push: false } })
+    await shows('고치겠습니다.')
+    await until(`!!document.querySelector('${thread} .gh-change button.primary:not(:disabled)')`)
+    await toBox()
+    await press(`${thread} .gh-change button.primary`)
+    await until(`document.querySelector('${thread}').innerText.includes('작업')`)
+    assert.equal(await suggested(), null)
+    await ev(`window.__suggest['sample-work'] = { text: '음수를 막았습니다.', at: '', githubReply: ${JSON.stringify(NEWEST)} }`)
+    await shows(NEWEST)
+
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
+    await sleep(800)
+    if (await ev(`document.querySelector('button.icon-btn[aria-expanded="true"]')?.textContent === '≡'`)) await press('button.icon-btn', '≡')
+    await toBox()
+    await shot('narrow')
+    const narrow = await ev(look)
+    console.log('NARROW', JSON.stringify(narrow))
+    assert.equal(narrow.fits, true)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
+    await sleep(500)
+
+    // Posted by the person's own press, once; the used suggestion does not come back.
+    await focus()
+    await key('Tab', 'Tab')
+    await press(`${thread} .gh-reply .gh-row button`)
+    await until(`window.__gh.writes.length === 1 && ${box}?.value === ''`)
+    await sleep(500)
+    assert.deepEqual(await ev('window.__gh.writes.map(({ op, body }) => [op, body])'), [['reply', NEWEST]])
+    assert.equal(await suggested(), null)
+    console.log('PASS reply suggestion: shown, replaced, taken, undone, hidden, kept, reopened, from a result, narrow and posted once')
+    process.exit(0)
+  }
   if (scene === 'threadask') {
     const card = () => ev(`[...document.querySelectorAll('.gh-thread .gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 200))`)
     const show = async () => { await ev(`(() => { const c = document.querySelector('.gh-thread .gh-asked'); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 300) })()`); await sleep(700) }

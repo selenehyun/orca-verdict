@@ -605,6 +605,8 @@ export const ko: Catalog = {
   'gh.replyPending': "답글 (보류 중 리뷰에 추가)",
   'gh.replyNowHint': "바로 게시되어 PR의 모든 사람이 봐요.",
   'gh.replyPendingHint': "보류 중 리뷰에 들어가요. 제출하면 다른 사람에게 보여요.",
+  'gh.replySuggested': "답글 제안: {text} 빈 답글 칸에서 Tab을 누르면 들어가고 Esc를 누르면 사라져요.",
+  'gh.replyUse': "답글 제안 넣기 (Tab)",
   'gh.comment': "댓글",
   'gh.commentTitle': "선택한 줄에 댓글 (보류 중 리뷰에 추가)",
   'gh.crossHunk': "댓글의 줄 범위는 한 변경 구간 안에서 선택하세요.",
