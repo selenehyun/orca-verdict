@@ -175,6 +175,25 @@ if (mode === 'conversation') {
     post('approved', 'maintainer', at(16), 'Good to go once the threads are closed.', { review: 'APPROVED' })
   ]
 }
+if (mode === 'pictures') {
+  const at = (hour) => `2026-12-10T${String(hour).padStart(2, '0')}:00:00Z`
+  const url = (n) => `https://github.com/user-attachments/assets/${String(n).repeat(8)}-1111-4111-8111-111111111111`
+  const post = (id, hour, body) => ({ id, author: hour % 2 ? 'contributor' : 'reviewer', createdAt: at(hour), body, url: `${github.url}#${id}`, state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false })
+  const words = (n) => Array.from({ length: n }, (_, i) => `Widget ${i + 1} takes its label from the shared list.`).join('\n\n')
+  recording.posts = [
+    post('plain', 1, `The list now:\n\n![The widget list](${url(1)})`),
+    post('sized', 2, `Before the change:\n\n<img width="1200" height="800" alt="The old list" src="${url(2)}" />`),
+    post('failed', 3, `This one is gone:\n\n![A lost picture](${url(3)})`),
+    post('video', 4, `A recording:\n\n${url(4)}`),
+    post('moving', 5, `And it moves:\n\n![A short loop](${url(5)})`),
+    post('elsewhere', 6, '![From elsewhere](https://example.com/shot.png)'),
+    ...Array.from({ length: 6 }, (_, i) => post(`words-${i}`, 7 + i, words(4))),
+    post('far', 14, `![Far below](${url(6)})`)
+  ]
+  const thread = recording.threads[0]
+  Object.assign(thread, { isResolved: false, comments: [`The label is cut off here:\n\n![The cut label](${url(7)})`, `As it should be:\n\n<img width="600" height="400" alt="The whole label" src="${url(8)}" />`, words(12), words(12)]
+    .map((body, i) => ({ ...thread.comments[i], body, createdAt: at(15 + i) })) })
+}
 const some = (n, text) => Array.from({ length: n }, (_, i) => text + (i + 1))
 // One file per place a box can have in split view. `rows` is how many rows the two sides need side by side, header included.
 export const boxCases = mode !== 'boxes' ? [] : [

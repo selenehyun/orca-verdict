@@ -351,7 +351,7 @@ if (q.get('prLauncher')) {
 }
 // ?live=<port>: gh.* go to scripts/shots/live.ts, the worker's real requests against GitHub (a sandbox PR).
 if (q.get('live'))
-  for (const n of ['gh.load', 'gh.reload', 'gh.page', 'gh.mutate', 'gh.fresh', 'gh.avatar', 'answer.part'])
+  for (const n of ['gh.load', 'gh.reload', 'gh.page', 'gh.mutate', 'gh.fresh', 'gh.avatar', 'gh.picture', 'answer.part'])
     handlers[n] = async (input) => {
       const r = await (await fetch(`http://127.0.0.1:${q.get('live')}/${n}`, { method: 'POST', body: JSON.stringify(input ?? {}) })).json()
       if (r.error) throw new Error(r.error)

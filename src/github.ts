@@ -248,29 +248,49 @@ type RawThread = Omit<GhThread, 'comments'> & { comments: Page<RawComment> }
 const said = (c: RawPost) => ({ id: c.id, ...(c.author ? { author: c.author.login } : {}), ...(c.author?.avatarUrl ? { avatarUrl: c.author.avatarUrl } : {}), ...(c.author?.__typename === 'Bot' ? { bot: true as const } : {}), ...(c.isMinimized ? { hidden: c.minimizedReason ?? '' } : {}), body: c.body, url: c.url })
 const comment = (c: RawComment): GhComment => ({ ...said(c), createdAt: c.createdAt, state: c.state, viewerCanUpdate: c.viewerCanUpdate, viewerCanDelete: c.viewerCanDelete, ...(c.diffHunk ? { diffHunk: c.diffHunk } : {}), ...(c.publishedAt && c.publishedAt !== c.createdAt ? { publishedAt: c.publishedAt } : {}) })
 
-/** An author's avatar as a data URI for the editor frame (its CSP allows only 'self' and data: images).
- *  Only GitHub's avatar host, only images, at most 256 KiB; anything else is undefined and the editor
- *  shows the initial. */
+/** What the editor frame shows of a picture (its CSP allows only 'self' and data: images); `moves`: it can be animated. */
+export type Picture = { data: string; moves?: true }
+/** The picture in an answer: png, jpeg, gif or webp by its first bytes, whatever the server calls it. Reading stops past `max` bytes. */
+async function pictureIn(r: Response, max: number): Promise<Picture | undefined> {
+  if (!r.ok || !r.body) return void (await r.body?.cancel())
+  let bin = ''
+  for await (const part of r.body) {
+    if (bin.length + part.length > max) return undefined // leaving the loop ends the download
+    for (const byte of part) bin += String.fromCharCode(byte)
+  }
+  const head = bin.slice(0, 4096)
+  const type = head.startsWith('\x89PNG\r\n\x1a\n') ? 'png' : head.startsWith('\xff\xd8\xff') ? 'jpeg' : /^GIF8[79]a/.test(head) ? 'gif' : /^RIFF[^]{4}WEBP/.test(head) ? 'webp' : undefined
+  if (!type) return undefined
+  const moves = type === 'gif' || (type === 'webp' && head.includes('ANIM')) || (type === 'png' && head.includes('acTL'))
+  return { data: `data:image/${type};base64,${btoa(bin)}`, ...(moves ? { moves } : {}) }
+}
+
+/** An author's avatar as a data URI. Only GitHub's avatar host, at most 256 KiB; anything else is undefined and the
+ *  editor shows the initial. */
 export async function fetchAvatar(url: string, get: (url: string) => Promise<Response> = (u) => fetch(u, { signal: AbortSignal.timeout(10_000) })): Promise<string | undefined> {
-  let u: URL
   try {
-    u = new URL(url)
+    const u = new URL(url)
+    if (u.protocol !== 'https:' || u.hostname !== 'avatars.githubusercontent.com') return undefined
+    return (await pictureIn(await get(u.href), 256 * 1024))?.data
   } catch {
     return undefined
   }
-  if (u.protocol !== 'https:' || u.hostname !== 'avatars.githubusercontent.com') return undefined
+}
+
+/** A picture attached to the comment `id`, at most 5 MiB; undefined when it cannot be read. GitHub's HTML of the comment
+ *  has an address for it that works five minutes without a token. That address is used here once, never kept or logged. */
+export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<Picture | undefined> {
+  if (typeof id !== 'string' || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(asset)) return undefined
   try {
-    const r = await get(u.href)
-    const type = (r.headers.get('content-type') ?? '').split(';')[0].trim()
-    if (!r.ok || !/^image\/(png|jpeg|gif|webp)$/.test(type)) return undefined
-    const bytes = new Uint8Array(await r.arrayBuffer())
-    if (bytes.length > 256 * 1024) return undefined
-    let bin = ''
-    for (const b of bytes) bin += String.fromCharCode(b)
-    return `data:${type};base64,${btoa(bin)}`
-  } catch {
-    return undefined
-  }
+    const { node } = await gh.graphql<{ node: { bodyHTML?: string } | null }>('query($id: ID!) { node(id: $id) { ... on Comment { bodyHTML } } }', { id }, { noWait: true })
+    for (const [, src] of (node?.bodyHTML ?? '').matchAll(/\ssrc="([^"]+)"/g)) {
+      if (!src!.includes(asset) || !URL.canParse(src!)) continue
+      const u = new URL(src!.replaceAll('&amp;', '&'))
+      if (u.origin !== 'https://private-user-images.githubusercontent.com' || u.username || u.password || !u.pathname.includes(asset)) continue
+      return await pictureIn(await get(u.href, { redirect: 'error', signal: AbortSignal.timeout(30_000) }), 5 * 1024 * 1024)
+    }
+  } catch {} // the editor keeps the link
+  return undefined
 }
 
 export type PrRef = { owner: string; repo: string; number: number }

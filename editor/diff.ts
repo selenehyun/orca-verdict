@@ -1137,7 +1137,18 @@ export function addZone(
     ed.changeViewZones((a) => a.layoutZone(id))
     measured?.(px)
   }
-  inner.addEventListener('finding-card-resize', resize)
+  inner.addEventListener('finding-card-resize', (e) => {
+    const [was, top] = [zone.heightInPx!, diffEl.scrollTop]
+    resize()
+    // It grew above the reading place (github.ts showPicture): the browser keeps that place only outside Monaco. All in this
+    // frame, or the text would jump and come back.
+    const s = (e as CustomEvent).detail === 'above' && [...sections.values()].find((x) => x.host.contains(inner))
+    if (!s) return
+    fitHeight(s, true)
+    if (restore || diffEl.scrollTop !== top) return // held in place there
+    diffEl.scrollTop = top + zone.heightInPx! - was
+    zoneIsDrawn(els[0]!)
+  })
   const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => {
     // Hidden since that report: observe afresh, or a zone shown again at the same size is never measured. The fresh
     // report of a zone still hidden says 0, which ends it.

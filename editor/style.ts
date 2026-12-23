@@ -548,6 +548,10 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .md pre code { background: none; padding: 0; white-space: pre; }
 .md pre.suggestion .lang { display: block; font-size: 11px; color: var(--orca-muted-foreground); margin-bottom: 4px; }
 .md a { color: var(--focus); }
+.md a.pic { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: top; border-radius: 4px; }
+.md a.pic:not(:has(img)) { background: var(--orca-muted); }
+.md a.pic img { display: block; width: 100%; aspect-ratio: inherit; object-fit: contain; }
+.md a.pic:focus-visible { outline-offset: -2px; } /* a cut comment would clip it */
 .md .md-literal { white-space: pre-wrap; overflow-wrap: anywhere; }
 .md li.md-task { list-style: none; }
 .md .md-task > input { margin: 0 6px 0 -20px; vertical-align: middle; accent-color: var(--focus); }

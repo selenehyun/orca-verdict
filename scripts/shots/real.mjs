@@ -5465,6 +5465,141 @@ if (process.argv[5] === 'gh') {
     console.log('PASS box-space')
     process.exit(0)
   }
+  // Pictures attached to comments: in place of their link once near the screen, and the reading place stays.
+  if (scene === 'pictures') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const asset = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`
+    const link = (n, inside = '.conv') => `document.querySelector('${inside} .md a[href$="${asset(n)}"]')`
+    const height = (n, inside) => ev(`${link(n, inside)}.getBoundingClientRect().height`)
+    const has = (n, inside) => `!!${link(n, inside)}?.querySelector('img')?.naturalWidth`
+    const asks = () => ev('(window.__pictureAsks ?? []).map(([id, asset]) => id + " " + asset[0])')
+    const holding = 'window.__pictureHeld = new Promise((go) => { window.__letGo = go }); true'
+    const hold = () => ev(holding)
+    const letGo = () => ev('window.__letGo(); true')
+    const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
+    const reduced = !!process.env.SELECTION_REDUCED
+    // Drawn here: a seeded screen of labels. 3 has no answer, and nothing may ask for 4 (a video).
+    const seedPictures = () => ev(`(() => {
+      const draw = (w, h, color) => {
+        const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d')
+        g.fillStyle = '#f6f8fa'; g.fillRect(0, 0, w, h)
+        g.fillStyle = color; g.fillRect(0, 0, w, h / 8)
+        g.fillStyle = '#57606a'; for (let y = h / 5; y < h - 20; y += h / 8) { g.fillRect(w / 20, y, w / 3, h / 30); g.fillRect(w / 2, y, w / 4, h / 30) }
+        return { data: c.toDataURL('image/png') }
+      }
+      const of = { 1: draw(800, 500, '#0969da'), 2: draw(1200, 800, '#8250df'), 5: { ...draw(400, 200, '#bf3989'), moves: true }, 6: draw(300, 200, '#1a7f37'), 7: draw(700, 420, '#cf222e'), 8: draw(600, 400, '#1a7f37') }
+      window.__pictures = Object.fromEntries(Object.entries(of).map(([n, p]) => [n.repeat(8) + '-1111-4111-8111-111111111111', p]))
+    })()`)
+    await seedPictures()
+    await hold()
+    await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
+    if (process.env.W) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
+    await conversation()
+    await wait('window.__pictureAsks?.length >= 3')
+    await sleep(300)
+
+    assert.deepEqual([...new Set(await asks())].filter((x) => !x.startsWith('seed-')).sort(), ['failed 3', 'moving 5', 'plain 1', 'sized 2'], 'only pictures near the screen are read: no video, nothing from elsewhere, none far below')
+    assert.equal(await ev(`${link(1)}.textContent`), 'The widget list', 'the link of before until it arrives')
+    const room = await height(2)
+    assert.ok(room > 100, 'the size in the comment keeps the room: ' + room)
+
+    if (process.env.W) {
+      await letGo()
+      await wait(has(1))
+      for (const id of ['plain', 'sized']) await ev(`document.querySelector('.conv [data-id="${id}"] .conv-more')?.click()`)
+      await wait(has(2))
+      await sleep(300)
+      await shot(`pictures-${tag}`)
+      assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
+      process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+    }
+
+    // The person reads on: the picture above has no size in its comment, and arrives now.
+    await ev(`document.querySelector('.conv [data-id="plain"] .conv-more').click()`)
+    await ev(`(() => { const list = document.querySelector('.plist'); list.scrollTop += document.querySelector('.conv [data-id="failed"]').getBoundingClientRect().top - list.getBoundingClientRect().top - 5 })()`)
+    await sleep(200)
+    const place = () => ev(`document.querySelector('.conv [data-id="video"]').getBoundingClientRect().top`)
+    const [before, small] = [await place(), await height(1)]
+    await letGo()
+    await wait(has(1))
+    await sleep(300)
+    assert.ok(await height(1) > small + 80, 'the picture took room')
+    assert.ok(Math.abs(await place() - before) <= 1, `the reading place stays: ${JSON.stringify([before, await place()])}`)
+    assert.equal(await height(2), room, 'the kept room is the room it takes')
+    assert.deepEqual(await ev(`[3, 4].map((n) => { const a = document.querySelector('.conv .md a[href*="/' + n + n + '"]'); return [a.textContent, a.className, a.querySelector('img')] })`),
+      [['A lost picture', '', null], [`https://github.com/user-attachments/assets/${asset(4)}`, '', null]], 'one that failed and a video are links')
+    assert.equal(await ev(has(5)), !reduced, 'one that moves stays a link where the person wants less motion')
+
+    // Alt text, keyboard and press, as the link has them.
+    await ev(`document.querySelector('.plist').scrollTop = 0`)
+    await ev(`window.__opened = []; orca.shell = { openExternal: async (u) => (window.__opened.push(u), { opened: true }) }`)
+    const { nodes } = await cdp('Accessibility.getFullAXTree')
+    assert.ok(nodes.some((n) => n.role?.value === 'link' && n.name?.value === 'The widget list'), 'its alt text names the link')
+    await click(...await rectOf('.conv [data-id="plain"] .md a'))
+    await key('Tab', 'Tab')
+    await key('Tab', 'Tab', 8)
+    assert.ok(await ev(`document.activeElement === ${link(1)} && getComputedStyle(${link(1)}).outlineStyle === 'solid'`), 'the keyboard reaches it, with a ring')
+    await shot(`pictures-focus-${tag}`)
+    await key('Enter', 'Enter')
+    await cdp('Input.dispatchKeyEvent', { type: 'char', text: '\r' })
+    await wait('window.__opened.length >= 1')
+    assert.ok((await ev('window.__opened')).every((u) => u.endsWith(asset(1))), 'it opens in the browser')
+
+    // Refresh draws the comment again: the picture is there in that very draw, the focus stays, and nothing is read again.
+    const read = await asks()
+    await ev(`(() => {
+      window.__gh.posts.find((c) => c.id === 'plain').body += '\\n\\nEdited since.'
+      window.__drawn = []
+      new MutationObserver(() => { const a = ${link(1)}, img = a?.querySelector('img'); window.__drawn.push([!!img?.complete && img.naturalWidth, Math.round(a?.getBoundingClientRect().height)]) }).observe(document.querySelector('.conv'), { childList: true, subtree: true })
+    })()`)
+    const tall = Math.round(await height(1))
+    await ev(`document.querySelector('.gh-pr button:last-child').click()`)
+    await wait(`document.querySelector('.conv [data-id="plain"]').textContent.includes('Edited since.')`)
+    const drawn = await ev('window.__drawn')
+    assert.ok(drawn.length && drawn.every(([w, h]) => w === 800 && h === tall), 'no draw without it: ' + JSON.stringify([tall, drawn]))
+    assert.ok(await ev(`document.activeElement === ${link(1)}`), 'the focus stays')
+    await sleep(300)
+    assert.deepEqual(await asks(), read, 'one that failed is not asked for again either')
+    await shot(`pictures-${tag}`)
+
+    // In a thread on the diff, read past its pictures while they are on their way.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: holding })
+    await cdp('Page.reload')
+    await sleep(300)
+    await wait(`!!${link(1)}?.classList.contains('pic')`)
+    await seedPictures()
+    // The tab is new: the size it saw before keeps the room of a picture whose comment has none.
+    assert.deepEqual([Math.round(await height(1)), await ev(has(1))], [tall, false], 'the room is there before the picture')
+    const card = '#ght-seed-thread'
+    await wait("!!document.querySelector('.diff .view-line') && !document.querySelector('.diff').style.opacity")
+    await sleep(500)
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').scrollIntoView({ block: 'center' })`)
+    await click(...await rectOf('[data-anchor="ghrow.seed-thread"]'))
+    await wait(`window.__pictureAsks?.some(([id]) => id === 'seed-comment-0') && window.__pictureAsks.some(([id]) => id === 'seed-comment-1')`)
+    await sleep(1200)
+    const third = `document.querySelector('${card} [id="ghc-seed-comment-2"]')`
+    await ev(`(() => { const diff = document.querySelector('.diff'); diff.scrollTop += ${third}.getBoundingClientRect().top - diff.getBoundingClientRect().top + 40 })()`)
+    await sleep(500)
+    const line = () => ev(`${third}.querySelectorAll('.md p')[6].getBoundingClientRect().top`)
+    const [from, card7] = [await line(), await height(7, card)]
+    assert.equal(await ev(has(7, card)), false, 'not here yet')
+    // As each frame was painted (Monaco draws late in it), not only at the end.
+    await ev(`(() => { window.__line = []; const at = ${third}.querySelectorAll('.md p')[6]; const each = () => { setTimeout(() => window.__line.push(at.getBoundingClientRect().top)); requestAnimationFrame(each) }; requestAnimationFrame(each) })()`)
+    await letGo()
+    await wait(`${has(7, card)} && ${has(8, card)}`)
+    await sleep(500)
+    assert.ok(await height(7, card) > card7 + 80)
+    assert.ok(Math.abs(await line() - from) <= 1, `the reading place in the thread stays: ${JSON.stringify([from, await line()])}`)
+    assert.deepEqual(await ev(`window.__line.filter((y) => Math.abs(y - ${from}) > 1)`), [], 'nor does it jump for a frame')
+    await ev(`document.querySelector('${card} .gh-th-head').scrollIntoView({ block: 'start' })`)
+    await sleep(500)
+    assert.ok(await ev(`(() => { const zone = document.querySelector('${card}').closest('.zone-inner').parentElement.getBoundingClientRect(), box = document.querySelector('${card}').getBoundingClientRect(); return box.bottom <= zone.bottom + 1 && [...document.querySelectorAll('${card} a.pic')].every((a) => { const r = a.getBoundingClientRect(); return r.height <= 361 && r.right <= box.right }) })()`), 'the card holds them')
+    await shot(`pictures-thread-${tag}`)
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    console.log('PASS pictures', mode)
+    process.exit(0)
+  }
   if (scene === 'conversation') {
     const assert = (await import('node:assert/strict')).default
     const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
