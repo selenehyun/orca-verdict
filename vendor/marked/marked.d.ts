@@ -20,6 +20,7 @@ export interface Token {
 }
 
 export class Lexer {
+  state: { inLink: boolean; inRawBlock: boolean }
   constructor(options?: object)
   lex(source: string): Token[]
   blockTokens(source: string): Token[]
@@ -31,7 +32,7 @@ export class Marked {
   defaults: object
   constructor(options: { extensions: {
     name: string
-    level: 'block'
+    level: 'block' | 'inline'
     tokenizer(this: { lexer: Lexer }, source: string): Token | undefined
   }[] })
 }
