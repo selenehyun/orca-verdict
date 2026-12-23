@@ -3,7 +3,7 @@
 // through Orca's own create (hooks, setup), started at the fetched PR head. Orca's create always makes a
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
-import type { PrProject, PrResult, PrSnapshot, PrTab, PrView, SidebarPr } from 'orca'
+import type { PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes } from './agent-session'
 import { execProgram, lineOf } from './git'
@@ -192,10 +192,11 @@ type Connection = {
   pageInfo: { hasNextPage: boolean; endCursor: string | null }
 }
 type PageQuery = { group: Group; after: string | null }
-const tabs = ['review', 'mine', 'all'] as const
+const tabs = ['review', 'needsReview', 'mine', 'all'] as const
 const PAGE = 20
 const GROUPS = 50
 const LABELS = 10
+const SEARCH_LIMIT = 1_000
 const local = (host: string | null) => host === null || host === 'local'
 const blank = (key: string, name: string, error: string | null): PrProject =>
   ({ key, name, error, count: 0, rows: [], next: null })
@@ -235,7 +236,7 @@ async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promis
   return { groups: [...groups.values()], failed, truncated, known }
 }
 
-function row(p: Node, tab: PrTab, account: string): SidebarPr[] {
+function row(p: Node, tab: PrListKey, account: string): SidebarPr[] {
   const author = p.author?.login ?? ''
   if (tab === 'mine' && author.toLowerCase() !== account) return []
   const review = p.isDraft ? 'draft' : p.reviewDecision === 'REVIEW_REQUIRED' ? 'required' :
@@ -271,7 +272,7 @@ const FIELDS = `number title author { login } createdAt updatedAt isDraft review
 const PAGE_INFO = 'pageInfo { hasNextPage endCursor }'
 
 /** Search the small subsets directly. Use a repository cursor for All, which may exceed GitHub Search's 1,000-result cap. */
-async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab: PrTab, batch: PageQuery[], first = PAGE): Promise<PrProject[]> {
+async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab: PrListKey, batch: PageQuery[], first = PAGE): Promise<PrProject[]> {
   const definitions = ['$viewer: String!']
   const variables: Record<string, string | null> = { viewer: account }
   const selections = batch.map(({ group, after }, i) => {
@@ -281,8 +282,12 @@ async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab
     const repository = `r${i}: repository(owner: $owner${i}, name: $repo${i})`
     if (tab === 'all') return `${repository} { pullRequests(first: ${first}, after: $after${i}, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount ${PAGE_INFO} nodes { ${FIELDS} } } }`
     definitions.push(`$q${i}: String!`)
-    variables[`q${i}`] = `repo:${group.key} is:pr is:open ${tab === 'mine' ? `author:${account}` : `review-requested:${account}`} sort:updated-desc`
-    return `${repository} { id } p${i}: search(type: ISSUE, query: $q${i}, first: ${first}, after: $after${i}) { issueCount ${PAGE_INFO} nodes { ... on PullRequest { ${FIELDS} } } }`
+    // review:required misses repositories without a branch rule, so ask for what is not approved instead.
+    // shortcut: GitHub Search stops at SEARCH_LIMIT results and the list says so, use the repository cursor if a project needs more.
+    const filter = tab === 'mine' ? `author:${account}` : tab === 'review' ? `review-requested:${account}` :
+      `(review-requested:${account} OR (-author:${account} draft:false -review:approved))`
+    variables[`q${i}`] = `repo:${group.key} is:pr is:open ${filter} sort:updated-desc`
+    return `${repository} { id } p${i}: search(type: ${tab === 'needsReview' ? 'ISSUE_ADVANCED' : 'ISSUE'}, query: $q${i}, first: ${first}, after: $after${i}) { issueCount ${PAGE_INFO} nodes { ... on PullRequest { ${FIELDS} } } }`
   })
   const reply = await gh.rest<{
     data?: { viewer?: { login: string } } & Record<string, { pullRequests?: Connection } & Connection | null>
@@ -327,6 +332,8 @@ export function sidebarRequests(
   }
 ) {
   let nextRead = 0
+  // The newest read of each open panel: windows share this worker and must not cancel each other.
+  const reads = new Map<string, number>()
   const opened = new Map<string, string>()
   let lastOpen: { workspace: string; key: string } | undefined
   let opening = false
@@ -352,7 +359,7 @@ export function sidebarRequests(
   let reviewRevision = 0
   let cachedAccount = ''
   let cachedView: PrView | undefined
-  const cachedPages: Partial<Record<PrTab, { page: PrSnapshot; offset: number }>> = {}
+  const cachedPages: Partial<Record<PrListKey, { page: PrSnapshot; offset: number }>> = {}
   function cacheAccount(account: string) {
     if (cachedAccount === account) return
     cachedAccount = account
@@ -376,12 +383,13 @@ export function sidebarRequests(
     }
     return checked
   })
-  orca.panels.handle('prs.read', ({ tab, account: expected, offset = 0 }, { signal }) => result(async () => {
+  orca.panels.handle('prs.read', ({ tab, account: expected, offset = 0 }, { signal, panel }) => result(async () => {
     if (!tabs.includes(tab) || !Number.isSafeInteger(offset) || offset < 0) throw new Error(coded('prs.unreadable'))
     const turn = ++nextRead
+    reads.set(panel.id, turn)
     const account = await accountNow()
     const guard = () => {
-      if (signal.aborted || turn !== nextRead || (expected && expected !== account)) throw new Error(coded('prs.account'))
+      if (signal.aborted || turn !== reads.get(panel.id) || (expected && expected !== account)) throw new Error(coded('prs.account'))
     }
     guard()
     const revision = reviewRevision
@@ -414,7 +422,8 @@ export function sidebarRequests(
     const page: PrSnapshot = {
       at: Date.now(), projects: [...out, ...failed.slice(Math.max(0, offset - groups.length), Math.max(0, offset + GROUPS - groups.length))],
       more: offset + GROUPS < groups.length + failed.length,
-      warning: truncated ? coded('prs.truncated') : null
+      warning: truncated ? coded('prs.truncated') :
+        tab !== 'all' && out.some(p => p.count > SEARCH_LIMIT) ? coded('prs.searchLimit') : null
     }
     const read = { account, list: { [tab]: page }, current: selected }
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))

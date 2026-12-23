@@ -20,7 +20,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void> } = {}) {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void> } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -29,6 +29,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
   let account = 'dev'
   let calls = 0
   const opens: string[] = []
+  const searches: string[] = []
   const remotes: Record<string, string> = {
     '/seed/app': 'origin git@github.com:Org/App.git (fetch)\n',
     '/seed/copy': 'origin https://github.com/org/app.git (fetch)\n',
@@ -46,6 +47,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       return answer({ data })
     }
     const n = ++calls
+    if (variables.q0) searches.push(`${/search\(type: (\w+)/.exec(query)?.[1]} ${variables.q0} after ${variables.after0}`)
     if (n === 1 && options.pause) await options.pause()
     if (options.limited) {
       if (n !== 1) throw new Error('unexpected batch after rate limit')
@@ -64,7 +66,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     assert.equal(variables.repo1 === undefined || variables.repo1 === 'denied', true)
     const all = query.includes('pullRequests(')
     data.r0 = all ? { pullRequests: connection(n, variables.after0 === null) } : { id: 'seed' }
-    if (!all) data.p0 = { ...connection(n), totalCount: undefined }
+    if (!all) data.p0 = { ...connection(n), totalCount: undefined, issueCount: options.count ?? 1 }
     if (options.metadata) {
       assert.match(query, /createdAt updatedAt/)
       assert.match(query, /totalCommentsCount/)
@@ -104,14 +106,16 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     } }
     const panels: typeof orca.panels = { ...orca.panels, handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
       return orca.panels.handle(name, (input, ctx) =>
-        handler(input, name === 'prs.more' && options.moreSignal ? { ...ctx, signal: options.moreSignal } : ctx))
+        // The kit gives every caller one id; Orca gives each open panel its own.
+        handler(input, { panel: { ...ctx.panel, id: ctx.panel.contributionId },
+          signal: name === 'prs.more' && options.moreSignal || ctx.signal }))
     } } as typeof orca.panels
     const sidebar = sidebarRequests({ ...orca, panels }, async (ref, path) => {
       opens.push(`${path}#${ref.number}`)
     }, io)
     finish = (repo = 'app') => sidebar.reviewed({ owner: 'org', repo, number: 1 }, account)
   } }, { host })
-  return { worker, host, opens, finish, failRemote: (path: string) => unavailable.add(path),
+  return { worker, host, opens, searches, finish, failRemote: (path: string) => unavailable.add(path),
     restoreRemote: (path: string) => unavailable.delete(path), githubFailures, switchTo: (login: string) => { account = login } }
 }
 
@@ -617,6 +621,61 @@ test('a reviewed group stays stale after either kind of partial failure until it
       assert.ok(recovered.ok)
       assert.equal(recovered.value.list.all?.stale, undefined)
       assert.equal(recovered.value.list.all?.projects.find(project => project.key === 'org/denied')?.error, null)
+    } finally {
+      await worker.deactivate()
+    }
+  }
+})
+
+test('the review tab searches requested PRs, or those plus every PR still to be approved, and pages and caches each list', async () => {
+  const { worker, searches, finish } = await seed()
+  const requested = 'ISSUE repo:org/app is:pr is:open review-requested:dev sort:updated-desc'
+  const wider = 'ISSUE_ADVANCED repo:org/app is:pr is:open (review-requested:dev OR (-author:dev draft:false -review:approved)) sort:updated-desc'
+  const rows = async (tab: 'review' | 'needsReview') =>
+    (await worker.request('prs.cache', { tab })).page?.projects.find(p => p.key === 'org/app')?.rows.map(pr => pr.number)
+  try {
+    assert.ok((await worker.request('prs.account', {})).ok)
+    assert.ok((await worker.request('prs.read', { tab: 'review' })).ok)
+    assert.ok((await worker.request('prs.read', { tab: 'needsReview' })).ok)
+    assert.ok((await worker.request('prs.more', { account: 'dev', tab: 'needsReview', key: 'org/app', after: 'seed-next' })).ok)
+    assert.deepEqual(searches, [`${requested} after null`, `${wider} after null`, `${wider} after seed-next`])
+    assert.deepEqual(await rows('review'), [1])
+    assert.deepEqual(await rows('needsReview'), [2, 3])
+    finish()
+    for (const tab of ['review', 'needsReview'] as const)
+      assert.equal((await worker.request('prs.cache', { tab })).page?.stale, true)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('two windows reading at once both get their list', async () => {
+  let release!: () => void
+  let started!: () => void
+  const paused = new Promise<void>(resolve => { release = resolve })
+  const reading = new Promise<void>(resolve => { started = resolve })
+  const { worker } = await seed({ pause: () => { started(); return paused } })
+  try {
+    const first = worker.request('prs.read', { tab: 'needsReview' }, { panel: 'window-1' })
+    await reading
+    assert.ok((await worker.request('prs.read', { tab: 'needsReview' }, { panel: 'window-2' })).ok)
+    release()
+    assert.ok((await first).ok)
+  } finally {
+    release()
+    await worker.deactivate()
+  }
+})
+
+test('a searched list says when a project has more PRs than GitHub Search returns', async () => {
+  for (const [count, warning] of [[1000, null], [1001, /prs.searchLimit/]] as const) {
+    const { worker } = await seed({ count })
+    try {
+      const result = await worker.request('prs.read', { tab: 'needsReview' })
+      assert.ok(result.ok)
+      const shown = result.value.list.needsReview?.warning
+      if (warning) assert.match(shown ?? '', warning)
+      else assert.equal(shown, null)
     } finally {
       await worker.deactivate()
     }

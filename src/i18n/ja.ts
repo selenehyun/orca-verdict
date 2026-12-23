@@ -819,7 +819,9 @@ export const ja: Catalog = {
   'prs.more': "もっと読み込む",
   'prs.partial': "一部のプロジェクトを読み込めませんでした",
   'prs.noMatch': "一致するプルリクエストがありません",
+  'prs.assignedOnly': "自分に割り当てられた PR のみ",
   'prs.noReview': "あなたのレビューを待つ PR はありません",
+  'prs.noNeedsReview': "レビューが必要な PR はありません",
   'prs.noMine': "自分が開いた PR はありません",
   'prs.noAll': "開いている PR はありません",
   'prs.showAll': "すべての PR を表示",
@@ -829,4 +831,5 @@ export const ja: Catalog = {
   'prs.previous': "前へ",
   'prs.next': "次へ",
   'prs.truncated': "Orca がプロジェクト一覧の一部だけを返しました。",
+  'prs.searchLimit': "ここでは、GitHub はプロジェクトごとに最近更新された PR を 1,000 件までしか返しません。",
 }

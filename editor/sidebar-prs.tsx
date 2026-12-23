@@ -1,10 +1,13 @@
-import { atom, Box, Button, Callout, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, Tab, Tabs, Text, type OrcaNode, type PanelContext } from 'orca'
+import { atom, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, storage, Tab, Tabs, Text, type OrcaNode, type PanelContext } from 'orca'
 import { codeOf, setLocale, t, text } from '../src/i18n'
-import type { PrProject, PrRead, PrTab, PrView, SidebarPr } from 'orca'
+import type { PrListKey, PrProject, PrRead, PrTab, PrView, SidebarPr } from 'orca'
 
 const tabs: PrTab[] = ['review', 'mine', 'all']
+const lists: PrListKey[] = [...tabs, 'needsReview']
 const view = atom<PrView>({ tab: 'review', search: '', offsets: {}, groups: {} })
 const folded = atom<Record<string, boolean>>('prs.folded', {}, { persist: 'storage' })
+// Not `persist: 'storage'`: Orca holds the panel's first draw until such an atom has loaded.
+const assignedOnly = atom(true)
 const state = atom<PrRead>({ account: '', list: {}, current: null })
 const busy = atom(true)
 const hydrated = atom(false)
@@ -18,12 +21,16 @@ const FRESH_MS = 5 * 60_000
 let visibility: PanelContext['visible']
 let panelSignal: AbortSignal
 let visible = false
+let assignedTurn = 0
+let savingAssigned = 0
 let request: AbortController | undefined
 let manual = false
 let reviewRevision = 0
 let currentRevision = 0
 let accountRevision = 0
 let recovery: Promise<void>
+
+const listOf = (tab: PrTab): PrListKey => tab === 'review' && !read(assignedOnly) ? 'needsReview' : tab
 
 function saveView(value: PrView) {
   set(view, value)
@@ -61,7 +68,8 @@ async function refresh(force = false, groupPage?: number) {
   try {
     await recovery
     if (signal.aborted) return
-    const { tab: selected, groups } = read(view)
+    const { tab, groups } = read(view)
+    const selected = listOf(tab)
     const revision = currentRevision
     let offset = groupPage ?? groups[selected] ?? 0
     const verified = await plugin.request('prs.account', {}, { signal })
@@ -117,8 +125,11 @@ export function setup(ctx: PanelContext) {
   visibility = ctx.visible
   panelSignal = ctx.signal
   visible = false
-  const cached = (tab?: PrTab) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
-  recovery = Promise.all([cached(), ...tabs.map(cached)]).then(([saved, ...pages]) => {
+  const cached = (tab?: PrListKey) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
+  ctx.subscriptions.push(storage.onDidChange(({ key }) => { if (key === 'prs.assignedOnly') void loadAssigned() }))
+  const choice = loadAssigned()
+  recovery = Promise.all([cached(), ...lists.map(cached)]).then(async ([saved, ...pages]) => {
+    await choice
     if (ctx.signal.aborted) return
     if (saved?.view) set(view, saved.view)
     set(hydrated, true)
@@ -126,7 +137,7 @@ export function setup(ctx: PanelContext) {
     if (!account) return
     const list: PrRead['list'] = {}
     const groups = { ...read(view).groups }
-    tabs.forEach((key, i) => {
+    lists.forEach((key, i) => {
       const cached = pages[i]
       if (cached?.account !== account) return
       list[key] = cached.page
@@ -149,12 +160,12 @@ export function setup(ctx: PanelContext) {
     if (account !== value.account) return
     reviewRevision++
     const list = { ...value.list }
-    for (const tab of tabs) {
+    for (const tab of lists) {
       const page = list[tab]
       if (page?.projects.some(p => p.key === key)) list[tab] = { ...page, stale: true }
     }
     set(state, { ...value, list })
-    if (visible && !read(busy) && list[read(view).tab]?.stale) void refresh()
+    if (visible && !read(busy) && list[listOf(read(view).tab)]?.stale) void refresh()
   }))
   return () => {
     visible = false
@@ -168,6 +179,31 @@ function select(value: string) {
   if (!next || read(view).tab === next) return
   saveView({ ...read(view), tab: next })
   void refresh()
+}
+
+/** Takes the saved choice, at the start and when another window changes it. Never writes, so windows cannot chase each other. */
+async function loadAssigned() {
+  const signal = panelSignal
+  const turn = ++assignedTurn
+  const saved = await storage.get('prs.assignedOnly').catch(() => undefined)
+  // A press made meanwhile wins over what was saved before it.
+  if (saved === undefined || signal.aborted || turn !== assignedTurn || savingAssigned) return
+  const value = saved !== false
+  if (value === read(assignedOnly)) return
+  set(assignedOnly, value)
+  if (visible && read(view).tab === 'review') void refresh()
+}
+
+function limitToAssigned(value: boolean) {
+  assignedTurn++
+  savingAssigned++
+  set(assignedOnly, value)
+  void refresh()
+  // Read back once saved: another window's change during the save was skipped above.
+  void storage.set('prs.assignedOnly', value).then(() => true, () => false).then(saved => {
+    savingAssigned--
+    if (saved) void loadAssigned()
+  })
 }
 
 async function open(project: PrProject, pr: SidebarPr) {
@@ -195,7 +231,7 @@ async function open(project: PrProject, pr: SidebarPr) {
   }
 }
 
-async function loadMore(project: PrProject, key: PrTab, limit: number) {
+async function loadMore(project: PrProject, key: PrListKey, limit: number) {
   if (!project.next || read(more) || read(busy) || !visible) return
   const signal = request?.signal
   if (!signal || signal.aborted) return
@@ -210,7 +246,7 @@ async function loadMore(project: PrProject, key: PrTab, limit: number) {
     const latest = current.list[key]
     if (signal.aborted || account !== current.account || page !== latest) return
     if (!result.ok && accountFailure(result.error)) fail(result.error)
-    else if (!result.ok) set(moreError, { id: project.key, message: result.error })
+    else if (!result.ok) set(moreError, { id: `${key}:${project.key}`, message: result.error })
     else {
       const next = result.value
       const known = new Set(project.rows.map(pr => pr.number))
@@ -222,7 +258,7 @@ async function loadMore(project: PrProject, key: PrTab, limit: number) {
       } } })
     }
   } catch (e) {
-    if (!signal.aborted) set(moreError, { id: project.key, message: String(e) })
+    if (!signal.aborted) set(moreError, { id: `${key}:${project.key}`, message: String(e) })
   } finally {
     set(more, '')
   }
@@ -271,7 +307,7 @@ function bar(width: number | `${number}%`, height = 12, radius: 'sm' | 'full' = 
   return <Box width={width} height={height} background="muted" radius={radius} shrink={false} />
 }
 
-function placeholder(key: PrTab) {
+function placeholder(key: PrListKey) {
   const heading = (i: number) => <Box key={i} height={38} justify="center" width={i % 2 ? 128 : 96} paddingX="sm">
     {i === 0 ? <Skeleton lines={1} label={t('prs.loading')} /> : bar('100%')}
   </Box>
@@ -330,7 +366,7 @@ function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount:
 
 type GroupPage = { project: PrProject; rows: SidebarPr[]; visibleRows: SidebarPr[] | null; offset: number }
 
-function group({ project, rows, visibleRows, offset }: GroupPage, key: PrTab, current: string | null, limit: number, labelCounts: number[]) {
+function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey, current: string | null, limit: number, labelCounts: number[]) {
   const id = `${key}:${project.key}`
   const move = (to: number) => saveView({ ...read(view), offsets: { ...read(view).offsets, [id]: to } })
   const moreRows = offset + limit < rows.length
@@ -353,12 +389,12 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrTab, cu
         {moreRows && <Button size="sm" variant="ghost" onPress={() => move(offset + limit)}>{t('prs.next')}</Button>}
         {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key ? 'prs.loading' : 'prs.more')}</Button>}
       </Row>}
-      {read(moreError)?.id === project.key && <Callout tone="danger">{text(read(moreError)?.message)}</Callout>}
+      {read(moreError)?.id === id && <Callout tone="danger">{text(read(moreError)?.message)}</Callout>}
     </Stack>}
   </Collapsible>
 }
 
-function content(key: PrTab, value: PrRead, query: string) {
+function content(key: PrListKey, value: PrRead, query: string) {
   const page = value.list[key]
   if (!page && read(hydrated) && !read(error)) return placeholder(key)
   if (!page) return null
@@ -393,8 +429,8 @@ function content(key: PrTab, value: PrRead, query: string) {
       {groupOffset > 0 && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset - 50)}>{t('prs.previous')}</Button>}
       {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
-    {groups.length ? rendered : <EmptyState title={t(query ? 'prs.noMatch' : key === 'review' ? 'prs.noReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
-      {key !== 'all' && !query && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
+    {groups.length ? rendered : <EmptyState title={t(query ? 'prs.noMatch' : key === 'review' ? 'prs.noReview' : key === 'needsReview' ? 'prs.noNeedsReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
+      {(key === 'mine' || key === 'needsReview') && !query && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
     </EmptyState>}
     {page.warning && <Callout tone="warning">{text(page.warning)}</Callout>}
     {!!failed.length && <Callout tone="warning" title={t('prs.partial')}>
@@ -415,7 +451,8 @@ export default function Sidebar() {
   const value = read(state)
   const { tab: selected, search, groups } = read(view)
   const query = search.trim().toLowerCase()
-  const when = value.list[selected]?.at
+  const list = listOf(selected)
+  const when = value.list[list]?.at
   const updating = read(busy)
   const failure = read(error)
   return <Box gap="sm">
@@ -423,15 +460,18 @@ export default function Sidebar() {
       <Heading level={2}>{t('prs.title')}</Heading>
       <Row gap="xs" align="center">
         {when && <RelativeTime at={when} muted />}
-        <IconButton icon="refresh" label={t('prs.refresh')} disabled={updating} onPress={() => refresh(true, groups[selected])} />
+        <IconButton icon="refresh" label={t('prs.refresh')} disabled={updating} onPress={() => refresh(true, groups[list])} />
       </Row>
     </Row>
     <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={search} onChange={s => saveView({ ...read(view), search: s, offsets: {} })} />
     <Tabs label={t('prs.title')} value={selected} onChange={select}>
       {tabs.map(key => {
-        const count = value.list[key]?.projects.reduce((n, project) => n + project.count, 0)
+        const count = value.list[listOf(key)]?.projects.reduce((n, project) => n + project.count, 0)
         return <Tab key={key} value={key} label={`${t(`prs.${key}`)}${count === undefined ? '' : ` ${count.toLocaleString(env.locale)}`}`}>
-          {selected === key && shown && content(key, value, query)}
+          {selected === key && shown && (key === 'review' ? <Stack gap="xs">
+            <Checkbox label={t('prs.assignedOnly')} checked={read(assignedOnly)} onChange={limitToAssigned} />
+            {content(list, value, query)}
+          </Stack> : content(key, value, query))}
         </Tab>
       })}
     </Tabs>

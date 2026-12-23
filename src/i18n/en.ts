@@ -831,7 +831,9 @@ export const en = {
   'prs.more': "Load more",
   'prs.partial': "Could not read some projects",
   'prs.noMatch': "No matching pull requests",
+  'prs.assignedOnly': "Only PRs assigned to me",
   'prs.noReview': "No reviews waiting for you",
+  'prs.noNeedsReview': "No pull requests need a review",
   'prs.noMine': "You have no open pull requests",
   'prs.noAll': "No open pull requests",
   'prs.showAll': "Show all pull requests",
@@ -841,4 +843,5 @@ export const en = {
   'prs.previous': "Previous",
   'prs.next': "Next",
   'prs.truncated': "Orca returned only part of the project list.",
+  'prs.searchLimit': "GitHub lists only the 1,000 most recently updated pull requests per project here.",
 } as const

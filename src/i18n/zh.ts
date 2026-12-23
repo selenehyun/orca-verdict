@@ -819,7 +819,9 @@ export const zh: Catalog = {
   'prs.more': "加载更多",
   'prs.partial': "无法读取部分项目",
   'prs.noMatch': "没有匹配的拉取请求",
+  'prs.assignedOnly': "仅显示分配给我的 PR",
   'prs.noReview': "没有等待你审查的 PR",
+  'prs.noNeedsReview': "没有需要审查的 PR",
   'prs.noMine': "你没有打开的拉取请求",
   'prs.noAll': "没有打开的拉取请求",
   'prs.showAll': "查看所有拉取请求",
@@ -829,4 +831,5 @@ export const zh: Catalog = {
   'prs.previous': "上一页",
   'prs.next': "下一页",
   'prs.truncated': "Orca 仅返回了部分项目。",
+  'prs.searchLimit': "GitHub 在此仅返回每个项目最近更新的 1,000 个 PR。",
 }

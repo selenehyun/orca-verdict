@@ -819,7 +819,9 @@ export const pt: Catalog = {
   'prs.more': "Carregar mais",
   'prs.partial': "Não foi possível ler alguns projetos",
   'prs.noMatch': "Nenhum pull request correspondente",
+  'prs.assignedOnly': "Somente PRs atribuídos a mim",
   'prs.noReview': "Nenhuma revisão aguarda você",
+  'prs.noNeedsReview': "Nenhum pull request precisa de revisão",
   'prs.noMine': "Você não tem pull requests abertos",
   'prs.noAll': "Nenhum pull request aberto",
   'prs.showAll': "Ver todos os pull requests",
@@ -829,4 +831,5 @@ export const pt: Catalog = {
   'prs.previous': "Anterior",
   'prs.next': "Próximo",
   'prs.truncated': "O Orca retornou apenas parte da lista de projetos.",
+  'prs.searchLimit': "Aqui, o GitHub retorna apenas os 1.000 pull requests atualizados mais recentemente de cada projeto.",
 }

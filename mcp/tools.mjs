@@ -827,7 +827,9 @@ var en = {
   "prs.more": "Load more",
   "prs.partial": "Could not read some projects",
   "prs.noMatch": "No matching pull requests",
+  "prs.assignedOnly": "Only PRs assigned to me",
   "prs.noReview": "No reviews waiting for you",
+  "prs.noNeedsReview": "No pull requests need a review",
   "prs.noMine": "You have no open pull requests",
   "prs.noAll": "No open pull requests",
   "prs.showAll": "Show all pull requests",
@@ -836,7 +838,8 @@ var en = {
   "prs.account": "The GitHub account changed. Refresh the list.",
   "prs.previous": "Previous",
   "prs.next": "Next",
-  "prs.truncated": "Orca returned only part of the project list."
+  "prs.truncated": "Orca returned only part of the project list.",
+  "prs.searchLimit": "GitHub lists only the 1,000 most recently updated pull requests per project here."
 };
 
 // src/i18n/es.ts
@@ -1648,7 +1651,9 @@ var es = {
   "prs.more": "Cargar m\xE1s",
   "prs.partial": "No se pudieron leer algunos proyectos",
   "prs.noMatch": "No hay pull requests coincidentes",
+  "prs.assignedOnly": "Solo las PR asignadas a m\xED",
   "prs.noReview": "No tienes revisiones pendientes",
+  "prs.noNeedsReview": "Ninguna pull request necesita revisi\xF3n",
   "prs.noMine": "No tienes pull requests abiertas",
   "prs.noAll": "No hay pull requests abiertas",
   "prs.showAll": "Ver todas las pull requests",
@@ -1657,7 +1662,8 @@ var es = {
   "prs.account": "Cambi\xF3 la cuenta de GitHub. Actualiza la lista.",
   "prs.previous": "Anterior",
   "prs.next": "Siguiente",
-  "prs.truncated": "Orca devolvi\xF3 solo parte de la lista de proyectos."
+  "prs.truncated": "Orca devolvi\xF3 solo parte de la lista de proyectos.",
+  "prs.searchLimit": "Aqu\xED GitHub solo muestra las 1000 pull requests actualizadas m\xE1s recientemente de cada proyecto."
 };
 
 // src/i18n/fr.ts
@@ -2469,7 +2475,9 @@ var fr = {
   "prs.more": "Charger la suite",
   "prs.partial": "Certains projets n\u2019ont pas pu \xEAtre lus",
   "prs.noMatch": "Aucune pull request correspondante",
+  "prs.assignedOnly": "Seulement les PR qui me sont assign\xE9es",
   "prs.noReview": "Aucune r\xE9vision ne vous attend",
+  "prs.noNeedsReview": "Aucune pull request \xE0 r\xE9viser",
   "prs.noMine": "Vous n\u2019avez aucune pull request ouverte",
   "prs.noAll": "Aucune pull request ouverte",
   "prs.showAll": "Voir toutes les pull requests",
@@ -2478,7 +2486,8 @@ var fr = {
   "prs.account": "Le compte GitHub a chang\xE9. Actualisez la liste.",
   "prs.previous": "Pr\xE9c\xE9dent",
   "prs.next": "Suivant",
-  "prs.truncated": "Orca n\u2019a renvoy\xE9 qu\u2019une partie des projets."
+  "prs.truncated": "Orca n\u2019a renvoy\xE9 qu\u2019une partie des projets.",
+  "prs.searchLimit": "Ici, GitHub ne renvoie que les 1 000 pull requests mises \xE0 jour le plus r\xE9cemment par projet."
 };
 
 // src/i18n/ja.ts
@@ -3290,7 +3299,9 @@ var ja = {
   "prs.more": "\u3082\u3063\u3068\u8AAD\u307F\u8FBC\u3080",
   "prs.partial": "\u4E00\u90E8\u306E\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F",
   "prs.noMatch": "\u4E00\u81F4\u3059\u308B\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8\u304C\u3042\u308A\u307E\u305B\u3093",
+  "prs.assignedOnly": "\u81EA\u5206\u306B\u5272\u308A\u5F53\u3066\u3089\u308C\u305F PR \u306E\u307F",
   "prs.noReview": "\u3042\u306A\u305F\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u5F85\u3064 PR \u306F\u3042\u308A\u307E\u305B\u3093",
+  "prs.noNeedsReview": "\u30EC\u30D3\u30E5\u30FC\u304C\u5FC5\u8981\u306A PR \u306F\u3042\u308A\u307E\u305B\u3093",
   "prs.noMine": "\u81EA\u5206\u304C\u958B\u3044\u305F PR \u306F\u3042\u308A\u307E\u305B\u3093",
   "prs.noAll": "\u958B\u3044\u3066\u3044\u308B PR \u306F\u3042\u308A\u307E\u305B\u3093",
   "prs.showAll": "\u3059\u3079\u3066\u306E PR \u3092\u8868\u793A",
@@ -3299,7 +3310,8 @@ var ja = {
   "prs.account": "GitHub \u30A2\u30AB\u30A6\u30F3\u30C8\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002\u4E00\u89A7\u3092\u66F4\u65B0\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "prs.previous": "\u524D\u3078",
   "prs.next": "\u6B21\u3078",
-  "prs.truncated": "Orca \u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u4E00\u89A7\u306E\u4E00\u90E8\u3060\u3051\u3092\u8FD4\u3057\u307E\u3057\u305F\u3002"
+  "prs.truncated": "Orca \u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u4E00\u89A7\u306E\u4E00\u90E8\u3060\u3051\u3092\u8FD4\u3057\u307E\u3057\u305F\u3002",
+  "prs.searchLimit": "\u3053\u3053\u3067\u306F\u3001GitHub \u306F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3054\u3068\u306B\u6700\u8FD1\u66F4\u65B0\u3055\u308C\u305F PR \u3092 1,000 \u4EF6\u307E\u3067\u3057\u304B\u8FD4\u3057\u307E\u305B\u3093\u3002"
 };
 
 // src/i18n/ko.ts
@@ -4111,7 +4123,9 @@ var ko = {
   "prs.more": "\uB354 \uBCF4\uAE30",
   "prs.partial": "\uC77C\uBD80 \uD504\uB85C\uC81D\uD2B8\uB97C \uC77D\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "prs.noMatch": "\uAC80\uC0C9\uC5D0 \uB9DE\uB294 PR\uC774 \uC5C6\uC5B4\uC694",
-  "prs.noReview": "\uAE30\uB2E4\uB9AC\uB294 \uB9AC\uBDF0\uAC00 \uC5C6\uC5B4\uC694",
+  "prs.assignedOnly": "\uD560\uB2F9\uB41C PR\uB9CC",
+  "prs.noReview": "\uB098\uC5D0\uAC8C \uD560\uB2F9\uB41C \uB9AC\uBDF0\uAC00 \uC5C6\uC5B4\uC694",
+  "prs.noNeedsReview": "\uB9AC\uBDF0\uAC00 \uD544\uC694\uD55C PR\uC774 \uC5C6\uC5B4\uC694",
   "prs.noMine": "\uB0B4\uAC00 \uC5F0 PR\uC774 \uC5C6\uC5B4\uC694",
   "prs.noAll": "\uC5F4\uB9B0 PR\uC774 \uC5C6\uC5B4\uC694",
   "prs.showAll": "\uC804\uCCB4 PR \uBCF4\uAE30",
@@ -4120,7 +4134,8 @@ var ko = {
   "prs.account": "GitHub \uACC4\uC815\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uBAA9\uB85D\uC744 \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694.",
   "prs.previous": "\uC774\uC804",
   "prs.next": "\uB2E4\uC74C",
-  "prs.truncated": "Orca\uAC00 \uD504\uB85C\uC81D\uD2B8 \uBAA9\uB85D\uC758 \uC77C\uBD80\uB9CC \uBC18\uD658\uD588\uC5B4\uC694."
+  "prs.truncated": "Orca\uAC00 \uD504\uB85C\uC81D\uD2B8 \uBAA9\uB85D\uC758 \uC77C\uBD80\uB9CC \uBC18\uD658\uD588\uC5B4\uC694.",
+  "prs.searchLimit": "GitHub\uAC00 \uD504\uB85C\uC81D\uD2B8\uB9C8\uB2E4 \uCD5C\uADFC\uC5D0 \uC5C5\uB370\uC774\uD2B8\uB41C PR 1,000\uAC1C\uAE4C\uC9C0\uB9CC \uBCF4\uC5EC\uC918\uC694."
 };
 
 // src/i18n/pt.ts
@@ -4932,7 +4947,9 @@ var pt = {
   "prs.more": "Carregar mais",
   "prs.partial": "N\xE3o foi poss\xEDvel ler alguns projetos",
   "prs.noMatch": "Nenhum pull request correspondente",
+  "prs.assignedOnly": "Somente PRs atribu\xEDdos a mim",
   "prs.noReview": "Nenhuma revis\xE3o aguarda voc\xEA",
+  "prs.noNeedsReview": "Nenhum pull request precisa de revis\xE3o",
   "prs.noMine": "Voc\xEA n\xE3o tem pull requests abertos",
   "prs.noAll": "Nenhum pull request aberto",
   "prs.showAll": "Ver todos os pull requests",
@@ -4941,7 +4958,8 @@ var pt = {
   "prs.account": "A conta do GitHub mudou. Atualize a lista.",
   "prs.previous": "Anterior",
   "prs.next": "Pr\xF3ximo",
-  "prs.truncated": "O Orca retornou apenas parte da lista de projetos."
+  "prs.truncated": "O Orca retornou apenas parte da lista de projetos.",
+  "prs.searchLimit": "Aqui, o GitHub retorna apenas os 1.000 pull requests atualizados mais recentemente de cada projeto."
 };
 
 // src/i18n/zh.ts
@@ -5753,7 +5771,9 @@ var zh = {
   "prs.more": "\u52A0\u8F7D\u66F4\u591A",
   "prs.partial": "\u65E0\u6CD5\u8BFB\u53D6\u90E8\u5206\u9879\u76EE",
   "prs.noMatch": "\u6CA1\u6709\u5339\u914D\u7684\u62C9\u53D6\u8BF7\u6C42",
+  "prs.assignedOnly": "\u4EC5\u663E\u793A\u5206\u914D\u7ED9\u6211\u7684 PR",
   "prs.noReview": "\u6CA1\u6709\u7B49\u5F85\u4F60\u5BA1\u67E5\u7684 PR",
+  "prs.noNeedsReview": "\u6CA1\u6709\u9700\u8981\u5BA1\u67E5\u7684 PR",
   "prs.noMine": "\u4F60\u6CA1\u6709\u6253\u5F00\u7684\u62C9\u53D6\u8BF7\u6C42",
   "prs.noAll": "\u6CA1\u6709\u6253\u5F00\u7684\u62C9\u53D6\u8BF7\u6C42",
   "prs.showAll": "\u67E5\u770B\u6240\u6709\u62C9\u53D6\u8BF7\u6C42",
@@ -5762,7 +5782,8 @@ var zh = {
   "prs.account": "GitHub \u8D26\u6237\u5DF2\u66F4\u6539\uFF0C\u8BF7\u5237\u65B0\u5217\u8868\u3002",
   "prs.previous": "\u4E0A\u4E00\u9875",
   "prs.next": "\u4E0B\u4E00\u9875",
-  "prs.truncated": "Orca \u4EC5\u8FD4\u56DE\u4E86\u90E8\u5206\u9879\u76EE\u3002"
+  "prs.truncated": "Orca \u4EC5\u8FD4\u56DE\u4E86\u90E8\u5206\u9879\u76EE\u3002",
+  "prs.searchLimit": "GitHub \u5728\u6B64\u4EC5\u8FD4\u56DE\u6BCF\u4E2A\u9879\u76EE\u6700\u8FD1\u66F4\u65B0\u7684 1,000 \u4E2A PR\u3002"
 };
 
 // src/i18n.ts

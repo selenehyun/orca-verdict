@@ -819,7 +819,9 @@ export const ko: Catalog = {
   'prs.more': "더 보기",
   'prs.partial': "일부 프로젝트를 읽지 못했어요",
   'prs.noMatch': "검색에 맞는 PR이 없어요",
-  'prs.noReview': "기다리는 리뷰가 없어요",
+  'prs.assignedOnly': "할당된 PR만",
+  'prs.noReview': "나에게 할당된 리뷰가 없어요",
+  'prs.noNeedsReview': "리뷰가 필요한 PR이 없어요",
   'prs.noMine': "내가 연 PR이 없어요",
   'prs.noAll': "열린 PR이 없어요",
   'prs.showAll': "전체 PR 보기",
@@ -829,4 +831,5 @@ export const ko: Catalog = {
   'prs.previous': "이전",
   'prs.next': "다음",
   'prs.truncated': "Orca가 프로젝트 목록의 일부만 반환했어요.",
+  'prs.searchLimit': "GitHub가 프로젝트마다 최근에 업데이트된 PR 1,000개까지만 보여줘요.",
 }

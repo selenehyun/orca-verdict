@@ -1,5 +1,5 @@
 import { defineCheck } from 'orca/testing'
-import type { PrRead, PrResult, PrSnapshot, PrTab } from 'orca'
+import type { PrListKey, PrRead, PrResult, PrSnapshot, PrTab } from 'orca'
 
 const now = Date.now()
 const review: PrSnapshot = {
@@ -24,26 +24,34 @@ const review: PrSnapshot = {
     ] }
   ]
 }
+const needsReview: PrSnapshot = {
+  ...review,
+  projects: review.projects.map((project, i) => i ? project : { ...project, count: 3, rows: [
+    { number: 325, title: 'Show upload progress in the task list', author: 'noah', created: now - 21_600_000, updated: now - 1_800_000, checks: 'passed' }, // i18n-exempt: seeded GitHub PR title
+    ...project.rows
+  ] })
+}
 export const seeded = {
   ok: true,
   value: {
     account: 'dev',
-    list: { review, mine: { ...review, projects: [] }, all: review },
+    list: { review, needsReview, mine: { ...review, projects: [] }, all: review },
     current: 'example/web-app#318'
   }
 } satisfies PrResult<PrRead>
-export const listRequests = { 'prs.account': { ok: true as const, value: 'dev' }, 'prs.read': ({ tab }: { tab: PrTab }) => ({ ...seeded, value: { ...seeded.value, list: { [tab]: seeded.value.list[tab] } } }), 'prs.current': seeded.value.current }
+export const listRequests = { 'prs.account': { ok: true as const, value: 'dev' }, 'prs.read': ({ tab }: { tab: PrListKey }) => ({ ...seeded, value: { ...seeded.value, list: { [tab]: seeded.value.list[tab] } } }), 'prs.current': seeded.value.current }
 
 // A settled check can show the cold list by seeding a response with no completed tab.
 const loading = (tab: PrTab) => ({
   requests: {
     ...listRequests,
-    'prs.cache': ({ tab: key }: { tab?: PrTab }) => key ? {} : { view: { tab, search: '', offsets: {}, groups: {} } },
+    'prs.cache': ({ tab: key }: { tab?: PrListKey }) => key ? {} : { view: { tab, search: '', offsets: {}, groups: {} } },
     'prs.read': { ok: true as const, value: { account: 'dev', list: {}, current: null } }
   }
 })
 export default defineCheck({
   grouped: { requests: listRequests },
+  needsReview: { requests: listRequests, storage: { 'prs.assignedOnly': false } },
   loadingReview: loading('review'),
   loadingMine: loading('mine'),
   loadingAll: loading('all'),
