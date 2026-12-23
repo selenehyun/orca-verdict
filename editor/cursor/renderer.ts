@@ -38,6 +38,8 @@ export class CursorRenderer {
   private detEl = document.createElement('div')
   private detAt: { x: number; y: number } | null = null
   private reveal: (() => void) | null = null
+  /** What had the keyboard before the detail's quote took it. */
+  private from: HTMLElement | null = null
   private s = Object.fromEntries(SHAPE_KEYS.map((k) => [k, { v: 0, vel: 0, t: 0 }])) as Record<(typeof SHAPE_KEYS)[number], SpringState>
   private frame = 0
   private last = 0
@@ -75,6 +77,7 @@ export class CursorRenderer {
       (e) => {
         if (!this.detAt || !this.detEl.contains(e.target as Node)) return
         e.stopPropagation()
+        if (!this.detEl.contains(document.activeElement)) this.from = document.activeElement as HTMLElement | null
         if ((e.target as HTMLElement).closest('.ac-basis')) this.reveal?.()
       },
       true
@@ -245,9 +248,17 @@ export class CursorRenderer {
     this.fadeIn(this.detEl)
     if (focused) basis.focus({ preventScroll: true })
   }
-  /** Moves the keyboard to the open detail's quote; false when it is already there, or a remark drawn without words has no detail. */
+  /** Tab: moves the keyboard to the open detail's quote. From the quote it goes back to where it was, and false: the key goes on from there.
+   *  A remark drawn without words has no detail: false too. */
   focusBasis() {
-    if (!this.detAt || this.detEl.contains(document.activeElement)) return false
+    const at = document.activeElement as HTMLElement | null
+    if (this.detEl.contains(at)) {
+      at!.blur()
+      if (this.from?.isConnected) this.from.focus({ preventScroll: true })
+      return false
+    }
+    if (!this.detAt) return false
+    this.from = at
     this.detEl.querySelector('button')?.focus({ preventScroll: true })
     return true
   }

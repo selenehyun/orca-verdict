@@ -3525,7 +3525,7 @@ if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
 }
 // sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
 // The quote in a remark's detail: Tab reaches it, and a click, Enter and Space each light up its line and leave the detail open.
-// node scripts/shots/real.mjs active sample unified remark-keys [finish|bare]
+// node scripts/shots/real.mjs active sample unified remark-keys [finish|bare|code]
 if (process.argv[5] === 'remark-keys') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expr, what) => {
@@ -3543,6 +3543,7 @@ if (process.argv[5] === 'remark-keys') {
   })()`)
   await until("window.__opens && !!document.querySelector('.editor.modified .view-line')", 'no code or director')
   await key('Escape', 'Escape')
+  if (mode === 'code') await ev(`document.querySelector('.file.collapsed[aria-label="src/api/index.ts"] .name').click()`) // a file after the card
   await ev('document.activeElement.blur()')
   await key('j', 'KeyJ'); await key('k', 'KeyK')
   if (mode === 'bare') {
@@ -3556,8 +3557,26 @@ if (process.argv[5] === 'remark-keys') {
     process.exit(0)
   }
   await until("document.querySelector('.ac').textContent.includes('Seeded remark')", 'no remark')
+  if (mode === 'code') {
+    // The keyboard in code after the card: the quote is a stop on the way, not a way back up.
+    assert.ok(await ev(`(() => {
+      const card = document.querySelector('#card-post-not-idempotent')
+      window.__code = [...document.querySelectorAll('.file .editor.modified :is(.native-edit-context, textarea.inputarea)')].filter((e) => card.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
+      window.__code?.focus({ preventScroll: true })
+      return !!window.__code && document.activeElement === window.__code
+    })()`), 'no code after the card')
+  }
   await key('Tab', 'Tab')
   await until("!!document.querySelector('.ac-det.in')", 'no detail')
+  if (mode === 'code') {
+    await key('Tab', 'Tab')
+    assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the quote')
+    await key('Tab', 'Tab'); await sleep(200)
+    const at = await ev(`(() => { const e = document.activeElement; return [e.className, !!(window.__code.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING), !!document.querySelector('.ac-det.in')] })()`)
+    assert.deepEqual(at.slice(1), [true, false], `Tab from the quote goes on after the code: ${at}`)
+    console.log('PASS remark-keys code', at[0])
+    process.exit(0)
+  }
   if (mode === 'finish') {
     await key('Tab', 'Tab')
     await key('Enter', 'Enter', MOD)

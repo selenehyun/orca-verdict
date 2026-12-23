@@ -1247,7 +1247,7 @@ var es = {
   "clean.seen": "Visto",
   "cursor.tag": "Agente",
   "cursor.basisHead": "Base (citada del diff, no generada)",
-  "cursor.detailKeys": "Esc cerrar \xB7 Tab y luego Intro, o clic en la cita = su l\xEDnea",
+  "cursor.detailKeys": "Esc cerrar \xB7 Tab y luego Enter, o clic en la cita = su l\xEDnea",
   "cursor.quieter": "Me quedo en silencio en este PR",
   "cursor.preparing": "Preparando",
   "cursor.noCli": "claude CLI no est\xE1 disponible",

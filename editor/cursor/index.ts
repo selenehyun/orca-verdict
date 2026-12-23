@@ -1771,7 +1771,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       const c = engine.current()
       if (!c?.kind || (c.phase && c.kind !== 'test-gap')) return
       if (e.key === 'Tab') {
-        // Again: on to its quote, then on as usual.
+        // Again: on to its quote, then on from where the keyboard was.
         if (c === expanded ? !renderer.focusBasis() : !engine.expand()) return
         expanded = c
         if (shown?.cue === c && shown.rect) present(c, shown.form, shown.rect)

@@ -570,7 +570,7 @@ document.addEventListener(
   (e) => {
     const r = host?.review()
     if (!host || !r || e.defaultPrevented || e.altKey || inPopup(e)) return
-    const t = e.target as HTMLElement
+    const t = (document.activeElement ?? e.target) as HTMLElement // Tab on a remark's quote gives the focus back first
     if (t.matches('textarea, input') && !t.classList.contains('inputarea')) return
     const mod = e.metaKey || e.ctrlKey
     const idle = host.mode() === 'none'
@@ -585,13 +585,13 @@ document.addEventListener(
       if (!g) return
       if (!e.repeat) (toggleGroup(g.key), host.render())
     } else if (e.key === 'Escape' && t.closest('.card')) t.blur()
-    // Only from nowhere (the page, or a remark's quote, which the key closes), the start card's end or read-only code before the card: Tab on any other control goes on to the next one, and
+    // Only from nowhere (the page), the start card's end or read-only code before the card: Tab on any other control goes on to the next one, and
     // from code after the card (a later file, the walkthrough) it would go round for ever.
-    else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.ac-basis, .inputarea, .native-edit-context, .ac-start li:last-child button'))) {
+    else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.inputarea, .native-edit-context, .ac-start li:last-child button'))) {
       const start = t === document.body && document.querySelector<HTMLElement>('.ac-start:not([hidden]) button')
       const card = document.getElementById(`card-${host.currentId()}`)
       if (t.closest('.editor.original [data-caret]')) return // by keyboard: the new side is next
-      if (t !== document.body && !t.matches('.ac-basis') && !(card && t.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)) return
+      if (t !== document.body && !(card && t.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)) return
       if (start) start.focus()
       else if (!host.focusCurrent()) return
     } else return
