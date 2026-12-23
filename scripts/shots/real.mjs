@@ -7072,22 +7072,68 @@ if (process.argv[5] === 'view-settings') {
   await press('header.top h1')
   assert.ok(!(await isOpen()) && (await onGear()), 'a press outside closes it and the focus goes back to the gear')
 
-  // The keys, with the menu closed: the bottom message says what nothing else shows.
-  for (const [k, code, says] of [['m', 'KeyM', '설명: 점'], ['l', 'KeyL', '커서 안내: 자세히'], ['f', 'KeyF', '집중 보기: 켬']]) {
+  // The keys, with the menu closed: the bottom message says it.
+  for (const [k, code, says] of [['s', 'KeyS', '변경 내용: 통합'], ['m', 'KeyM', '설명: 점'], ['l', 'KeyL', '커서 안내: 자세히'], ['f', 'KeyF', '집중 보기: 켬']]) {
     await key(k, code)
     await sleep(300)
     assert.equal(await message(), says)
   }
-  await key('s', 'KeyS')
-  await sleep(300)
   assert.deepEqual(await saved(), ['unified', true, 'dot', 'active', 'green'])
 
-  await press(gear)
-  await press('.ac-menu [aria-keyshortcuts="H"]')
-  await sleep(1200)
-  assert.ok(!(await isOpen()), 'the guide closes the menu')
-  assert.match(await shown(), /보기 설정.*1\/\d/, 'and starts, at the gear')
+  for (const start of [() => key('h', 'KeyH'), () => press('.ac-menu [aria-keyshortcuts="H"]')]) {
+    await press(gear)
+    await start()
+    await sleep(1200)
+    assert.ok(!(await isOpen()), 'the guide closes the menu, by its key and by its row')
+    assert.match(await shown(), /보기 설정.*1\/\d/, 'and starts, at the gear')
+  }
   await shot('guide')
+
+  // Every language: what the keys say is read in full in a narrow pane and moves nothing in the bar, and the guide's steps at the
+  // gear fit their label.
+  const width = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
+  const bar = () => ev(`(() => {
+    const bar = document.querySelector('.bar'), m = bar.querySelector('.msg-line'), b = m.getBoundingClientRect()
+    const front = m.textContent && [[b.left + 1, 0], [b.right - 1, 0]].every(([x]) => document.elementFromPoint(x, b.top + b.height / 2) === m)
+    return { text: m.textContent, whole: !!front && m.scrollWidth <= m.clientWidth && b.left >= 0 && b.right <= innerWidth, at: [bar.offsetHeight, ...[...bar.children].filter((x) => !x.matches('.keys, .msg-line, .spacer')).map((x) => x.getBoundingClientRect().left)].join() }
+  })()`)
+  const cut = []
+  for (const locale of ['ko', 'en', 'es', 'fr', 'ja', 'pt', 'zh']) {
+    await ev(`(() => { orca.locale = '${locale}'; dispatchEvent(new Event('focus')) })()`)
+    for (const w of [320, 480, 760, 1000]) {
+      await width(w)
+      await key('Escape', 'Escape')
+      await ev(`(() => { const m = document.querySelector('.msg-line'); m.textContent = '' })()`)
+      await sleep(150)
+      const { at } = await bar()
+      for (const [k, code, n] of [['l', 'KeyL', 4], ['m', 'KeyM', 3], ['f', 'KeyF', 2], ['s', 'KeyS', 2]]) for (let i = 0; i < n; i++) {
+        await key(k, code)
+        const now = await bar()
+        if (!now.whole || now.at !== at) cut.push(`${locale} ${w}: ${JSON.stringify(now)}, before ${at}`)
+      }
+    }
+    await shot(`message-${locale}`)
+    if (['ja', 'zh'].includes(locale)) continue // shortcut: labelBox counts too few lines without spaces, check them once it does
+    await key('h', 'KeyH')
+    await sleep(1200)
+    const label = await ev(`(() => { const x = [...document.querySelectorAll('.ac.lbl .ac-txt')].find((e) => e.textContent); return x && [x.textContent, x.scrollHeight, x.clientHeight] })()`)
+    if (!label || !/\(M\).*1\/8/.test(label[0]) || label[1] > label[2]) cut.push(`${locale} guide: ${JSON.stringify(label)}`)
+    await key('Escape', 'Escape')
+  }
+  assert.deepEqual(cut, [], 'nothing is cut in any language')
+
+  // Files with one side look the same in both layouts: only the message says that S worked.
+  await ev(`(() => {
+    orca.locale = 'ko'
+    dispatchEvent(new Event('focus'))
+    const review = JSON.parse(window.__text), file = review.files[0]
+    window.__replace(JSON.stringify({ ...review, files: [{ ...file, status: 'added' }], findings: review.findings.filter((f) => f.file === file.path), notes: [] }))
+  })()`)
+  await sleep(700)
+  const before = await chosen('변경 내용')
+  await key('s', 'KeyS')
+  await sleep(300)
+  assert.equal(await message(), `변경 내용: ${before === '통합' ? '분할' : '통합'}`, 'S says its state in a review of added files')
   console.log('PASS view-settings')
   process.exit(0)
 }

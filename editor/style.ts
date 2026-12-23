@@ -393,11 +393,16 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .bar-wrap > .compose { margin: 0; padding: 8px 16px 0; }
 .compose.in-card { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); }
 .compose .label { font-size: 11px; color: var(--orca-muted-foreground); }
-.bar { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px 0 20px; min-width: 0; }
+.bar { position: relative; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px 0 20px; min-width: 0; }
 .bar .keys { color: var(--orca-muted-foreground); font-size: var(--ctl-font); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* Inline kbds sit on the 18px line box (the kbd's height), not on the text baseline. */
 .bar .keys kbd { margin-right: 2px; vertical-align: top; }
 .bar .msg-line { font-size: 12px; color: var(--focus); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The keys give way to a message. One that goes by itself lies over the bar, so it is readable at any width and moves nothing. */
+.bar .keys:has(+ .msg-line:not(:empty)) { visibility: hidden; }
+.bar .keys:has(+ .msg-line:not(.passing, :empty)) { flex-basis: 0; }
+.bar .msg-line.passing:not(:empty) { position: absolute; z-index: 1; inset: 0 auto 0 20px; max-width: calc(100% - 36px); padding-right: 8px; background: var(--orca-background); line-height: 48px; }
+.bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
 .bar .spacer { flex: 1; }
 .bar .st { font-size: var(--ctl-font); }
 

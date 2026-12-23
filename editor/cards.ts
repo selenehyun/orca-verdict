@@ -11,7 +11,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, undo } from './main'
+import { accept, act, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, undo } from './main'
 import { button, codeSel, filesShown, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -1048,7 +1048,7 @@ export function renderBar() {
       h('span', { class: 'keys', 'data-anchor': 'bar.keys' }, ...(
         [['J/K', 'keys.finding'], ['⇧J/⇧K', 'keys.file'], ['X', 'keys.select'], ['Enter', 'keys.expand'], ['E', 'keys.explain'], ['C', 'keys.comment'], ['U', 'keys.undo']] as const
       ).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
-      h('span', { class: 'msg-line', role: 'status', 'aria-live': 'polite', 'data-anchor': 'bar.message' }, message),
+      h('span', { class: `msg-line${briefMessage ? ' passing' : ''}`, role: 'status', 'aria-live': 'polite', 'data-anchor': 'bar.message' }, message),
       h('span', { class: 'spacer' }),
       costButton(),
       nextUnchecked ? button(t('summary.nextUnchecked'), { class: 'btn sm', 'data-anchor': 'bar.nextUnchecked' }, () => {

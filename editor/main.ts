@@ -116,7 +116,7 @@ export function setView(next: ViewState) {
 /** `say`: by its key, with the menu that shows it closed. */
 export function toggleLayout(say = false) {
   const next = toggleAll(viewState())
-  if (say && walk) flash(`${t('aria.changes')}: ${t(`diff.${next.mode}`)}`, 3000, false) // the diff itself is not on screen
+  if (say) flash(`${t('aria.changes')}: ${t(`diff.${next.mode}`)}`, 3000, false) // a walkthrough or one-sided files look the same in both
   setView(next)
 }
 
@@ -140,6 +140,8 @@ export let draft = ''
 export let expanded = new Set<string>()
 export let openTexts = new Set<string>() // cards whose long text the person expanded
 export let message = ''
+/** It goes by itself after a moment; the others stay until the next one. */
+export let briefMessage = false
 /** Whether the last bind that settled gave this tab its file. */
 export let bound = false
 /** Why it did not (a remote workspace, a file moved or gone, several files that hold it, a write it has not shown yet, no
@@ -211,6 +213,7 @@ export function setCurrentLine(next: { file: string; line: number }) {
 /** The last action's result in the bar, for 2 s (errors stay until the next one). */
 export function flash(text: string, ms = 0, draw = true) {
   message = text
+  briefMessage = ms > 0
   clearTimeout(messageTimer)
   if (ms) messageTimer = window.setTimeout(() => ((message = ''), render()), ms)
   if (draw) render()

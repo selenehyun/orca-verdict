@@ -360,7 +360,7 @@ export const pt: Catalog = {
   'hint.btn.explain': 'E · Passo a passo',
   'hint.btn.more': '? · Perguntar ou pedir verificação',
   'hint.bar.send': '⌘↵ · Concluir revisão',
-  'cue.levelGuide': 'O cursor guia com frequência. Demais? Escolha Mínimo ou Desligado aqui, em Configurações de visualização (L).',
+  'cue.levelGuide': 'Guia demais? Escolha Mínimo ou Desligado aqui, em Configurações de visualização (L).',
   'cue.evidence': 'evidência',
   'cue.unsure': 'Na dúvida? Pressione C para comentar e perguntar',
   'cue.lines': 'As linhas de evidência estão aqui. A se estiver certo, D se não',

@@ -406,7 +406,7 @@ export const fr: Catalog = {
   'tut.3': 'A pour accepter si elle tient, D pour rejeter sinon. Essayez maintenant {step}',
   'tut.4': 'Vous êtes passé à la remarque suivante. Une erreur ? U l’annule {step}',
   'tut.comment': "Pas sûr ? C ouvre un commentaire. « Publier et transmettre » l'envoie à l'agent, et la remarque affiche « En attente de l'agent » jusqu'à sa réponse {step}",
-  'tut.focus': "Pour éclairer seulement là où regarder, appuyez sur F ou activez-la ici, dans Paramètres d'affichage. F de nouveau la désactive {step}",
+  'tut.focus': "Pour éclairer seulement là où regarder, appuyez sur F ou activez Vue concentrée ici, dans Paramètres d'affichage. F de nouveau la désactive {step}",
   'tut.5': 'Quand tout est décidé, terminez la revue ici. H affiche de nouveau le guide {step}',
   'tut.pr.files': "Les fichiers modifiés. ⇧J/⇧K pour passer de l'un à l'autre ; V ou la case Vu le marque vu sur GitHub {step} · Échap pour passer",
   'tut.pr.plus': "Survolez un numéro de ligne pour voir +, ou faites glisser sur plusieurs lignes, pour écrire un commentaire {step}",

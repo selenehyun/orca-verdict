@@ -1555,6 +1555,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (level === 'off' && !manual) return
     const r = host.review()
     if (!r) return
+    if (!menu.hidden) openMenu(false) // it would cover the guide
     const f = host.current()
     // A pull-request review may have no findings: its guide shows the GitHub controls instead.
     const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
@@ -1703,10 +1704,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         return b
       }, () => color, (c) => setColor(c))),
       h('hr'),
-      button([h('span', {}, t('help.again')), kbd('H')], { class: 'ac-row', 'aria-keyshortcuts': 'H' }, () => {
-        openMenu(false)
-        startTutorial(true)
-      })
+      button([h('span', {}, t('help.again')), kbd('H')], { class: 'ac-row', 'aria-keyshortcuts': 'H' }, () => startTutorial(true))
     )
   }
   function renderControls() {
