@@ -5119,6 +5119,7 @@ if (process.argv[5] === 'gh') {
       if (!a || !b) throw new Error('lines not on screen ' + JSON.stringify([a, b]))
       await drag(a, b); await sleep(600)
       await key('?', 'Slash', 8); await sleep(600)
+      for (let i = 0; i < 100 && !(await ev("!!document.querySelector('.gh-compose textarea')")); i++) await sleep(100) // a busy machine
       await press('.gh-compose textarea')
       await type(q); await press('.gh-compose button', '질문'); await sleep(100)
     }
