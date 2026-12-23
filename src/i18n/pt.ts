@@ -830,7 +830,6 @@ export const pt: Catalog = {
   'prs.noMine': "Você não tem pull requests abertos",
   'prs.noAll': "Nenhum pull request aberto",
   'prs.showAll': "Ver todos os pull requests",
-  'prs.hide': "Ocultar",
   'prs.hideRepo': "Ocultar {repo} da barra lateral",
   'prs.show': "Mostrar",
   'prs.showRepo': "Mostrar {repo} na barra lateral",

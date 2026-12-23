@@ -830,7 +830,6 @@ export const ko: Catalog = {
   'prs.noMine': "내가 연 PR이 없어요",
   'prs.noAll': "열린 PR이 없어요",
   'prs.showAll': "전체 PR 보기",
-  'prs.hide': "숨기기",
   'prs.hideRepo': "사이드바에서 {repo} 숨기기",
   'prs.show': "표시",
   'prs.showRepo': "사이드바에 {repo} 표시",
