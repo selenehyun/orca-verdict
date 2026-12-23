@@ -288,7 +288,7 @@ function paint(r: Review): HTMLElement {
 
 function header(m: PanelModel): HTMLElement[] {
   const { open, agent, done } = m.counts
-  return [h('div', { class: 'big', 'data-anchor': 'panel.count', role: 'status', 'aria-live': 'polite' }, h('b', {}, String(open)), h('span', {}, t('panel.count', { agent, done })))]
+  return [h('div', { class: 'big', 'data-anchor': 'panel.count' }, h('b', {}, String(open)), h('span', {}, t('panel.count', { agent, done })))]
 }
 
 /** 지적 n | 파일 n | 대화 n: the lists. */

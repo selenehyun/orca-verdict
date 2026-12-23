@@ -744,7 +744,7 @@ export function renderWalk() {
       'div',
       { class: 'nav', 'data-anchor': 'walk.nav' },
       h('span', { class: 'walk-location' },
-        h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, stopWhere(at, stops.length, stop)),
+        h('span', { class: 'where', 'data-say': true }, stopWhere(at, stops.length, stop)),
         fileChip
       ),
       h('span', { class: 'spacer' }),
