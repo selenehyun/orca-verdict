@@ -1214,6 +1214,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) delete turn.githubReply
   const verdictRevision = from.submitRevision
+  let failed = false
   const resolved = review.github && !review.repo && threads.some((x) => x.isResolved && (
     (m.op === 'reply' || m.op === 'unresolve') ? m.threadId === x.id :
       (m.op === 'edit' || m.op === 'delete') && x.comments.some((c) => c.id === m.commentId)
@@ -1278,6 +1279,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
         return focusMerge()
       }
     }
+    failed = true
     tell(why(e))
     // Refused for what GitHub holds now: show that, so the next press is about it.
     const code = codeOf(from.notice)
@@ -1291,6 +1293,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   }
   from.inflight = undefined
   busy = ''
+  // Not sent: back to its text, unless the person went on to something else.
+  if (failed && draftKey && from === desk && document.activeElement?.closest('.gh')?.querySelector(`[data-key="${CSS.escape(draftKey)}"]`)) focusKey = draftKey
   host.render()
 }
 
@@ -1313,6 +1317,12 @@ const lineLabel = (x: GhThread) => {
 }
 const stateLabel = (s: ThreadState) => t(`gh.state.${s}`)
 
+let kept: Element | undefined
+/** Focus a redraw took, given back (editor/main.ts): no move of the person, so it does not stop a focusSoon. */
+export function keepOn(el: HTMLElement) {
+  kept = el
+  el.focus({ preventScroll: true })
+}
 let focusEpoch = 0
 addEventListener('blur', () => focusEpoch++)
 /** Give a specific control focus a frame later, while the person is still here. */
@@ -1320,7 +1330,7 @@ export function focusSoon(focus: () => void) {
   const was = document.activeElement
   const epoch = focusEpoch
   requestAnimationFrame(() => {
-    if (epoch === focusEpoch && document.hasFocus() && (document.activeElement === was || document.activeElement === document.body)) focus()
+    if (epoch === focusEpoch && document.hasFocus() && [was, document.body, kept].includes(document.activeElement!)) focus()
   })
 }
 type MarkRange = { first: number; size: number }
@@ -2529,7 +2539,7 @@ function overlay(): HTMLElement | null {
     })
     return h('label', { class: 'gh-radio' }, input, h('span', {}, h('b', {}, t(`gh.event.${ev}`)), h('small', {}, t(`gh.eventDesc.${ev}`))))
   }
-  const summary = textBox('submit', t('gh.submitPlaceholder'), submit)
+  const summary = textBox('submit', t('gh.submitPlaceholder'), submit, '', () => ((desk.submitOpen = false), host.render()))
   summary.dataset.anchor = 'submit.text'
   const dialog = h(
     'div',

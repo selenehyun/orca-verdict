@@ -57,8 +57,8 @@ export const css = String.raw`
   color-scheme: light;
 }
 /* The box itself has the keyboard: blue inside the grey, so both show. */
-[data-now]:focus-visible { box-shadow: inset 0 0 0 4px var(--focus); }
-@media (forced-colors: active) { [data-now]:focus-visible { outline-width: 4px !important; outline-offset: -4px !important; } } /* no shadows there */
+[data-now]:focus-visible:not([data-quiet]) { box-shadow: inset 0 0 0 4px var(--focus); }
+@media (forced-colors: active) { [data-now]:focus-visible:not([data-quiet]) { outline-width: 4px !important; outline-offset: -4px !important; } } /* no shadows there */
 html.dark {
   --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 20%; --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
@@ -71,6 +71,9 @@ body { font: 13px/1.5 var(--orca-font-sans); display: grid; grid-template-column
 .list-slot { display: contents; }
 button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* The mouse went there, and a redraw gave it back (main.ts backOn): no ring, nor Monaco's own on a button in its zones. */
+[data-quiet]:focus { outline: none; }
+[data-quiet]:focus:not([data-now]) { outline: none !important; }
 kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--ctl-line); border-radius: 4px; font: 11px/1 var(--code-font); color: var(--orca-muted-foreground); }
 /* Text fields, one look everywhere: the host's input border and ring, a sans face, one focus ring (no outline
    beside the border). Listed by class so Monaco's own input area is never touched; :where keeps each field's own sizes winning. */

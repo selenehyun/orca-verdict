@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { behaviorId, focusAnchor, focusSoon, mountGithub, tickCommentTimes } from './github'
+import { behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -1575,13 +1575,103 @@ export function keepPopupFocus(): () => void {
     ;(next ?? now)?.focus()
   }
 }
+/** The control the person is on, by names a redraw keeps; `at` is the box that has the focus while the control is gone.
+ *  `from` is the one they were on before the dialog, note or text box (`layer`) it is in. `ring`: they came by keyboard. */
+type Held = { el: HTMLElement; own?: string; boxes: string[]; layer?: string; from?: Held; ring: boolean; at?: HTMLElement }
+let lastOn: Held | undefined
+let backing = false
+const LAYERS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]', '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
+const labelOf = (el: Element) => el.getAttribute('aria-label') ?? el.textContent
+const keptName = (el: HTMLElement) =>
+  el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
+const usable = (x: Element) => seen(x) && !x.matches(':disabled')
+const isId = (name: string) => name.startsWith('[id=')
+const firstSeen = (selector: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(selector)].find(seen)
+addEventListener('focusin', (e) => {
+  if (backing) return e.stopImmediatePropagation() // no one went there: a thread is not chosen by it
+  const el = e.target as HTMLElement
+  if (el.closest('.find-widget')) return void (lastOn = undefined)
+  const boxes: string[] = []
+  for (let x = el.parentElement; x; x = x.parentElement) if (keptName(x)) boxes.push(keptName(x)!)
+  const layer = LAYERS.find((x) => el.closest(x))
+  let from = layer ? lastOn : undefined
+  for (let x = lastOn; x && layer; x = x.from) if (x.layer === layer) from = x.from
+  lastOn = { el, own: keptName(el), boxes, layer, from, ring: el.matches(':focus-visible') }
+}, true)
+/** Before a redraw. Nothing has the focus though its control is there: the person left it. */
+function leftFocus() {
+  if (lastOn && document.activeElement === document.body && (lastOn.at ?? lastOn.el).checkVisibility() && usable(lastOn.at ?? lastOn.el)) lastOn = undefined
+}
+function sameControl({ el, own, boxes, layer, ring }: Held) {
+  if (layer === '.walk' && !ring) return // after a click there, Space goes on to the next step
+  if (usable(el)) return el
+  // The next card has an Accept too: a control in a card or a thread is only looked for in that one.
+  const id = boxes.find(isId)
+  const root = id ? firstSeen(id) : document
+  if (!root) return
+  const at = boxes.findIndex((x) => x === id || firstSeen(x, root))
+  if (at < 0 && boxes.length && !own) return
+  const all = [...(at < 0 || boxes[at] === id ? root : firstSeen(boxes[at], root)!).querySelectorAll<HTMLElement>(el.localName)].filter(usable)
+  if (own) return all.find((x) => x.matches(own))
+  if (at > 0) return
+  const toggles = all.filter((x) => el.ariaExpanded && x.ariaExpanded && x.className === el.className)
+  return all.find((x) => labelOf(x) === labelOf(el)) ?? (toggles.length === 1 ? toggles[0] : undefined) // its label may say the other state
+}
+/** Where the person goes on when the control is gone, nearest first. */
+function boxesOf({ el, own, boxes }: Held) {
+  const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
+  const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
+  return [...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
+    .filter((x): x is HTMLElement => !!x && seen(x))
+}
+/** After a redraw: the focus is on the same control, else on what opened the box that closed, else on the nearest box. Never a
+ *  scroll, and nothing when the focus is somewhere already. */
+function backOn(tries = 30) {
+  const was = lastOn
+  const free = () => {
+    const now = document.activeElement
+    // One hidden or disabled just now has the focus until the next frame.
+    return lastOn === was && !typed && document.hasFocus() && (!now || now === document.body || now === was?.at || !usable(now))
+  }
+  if (!was || !free()) return
+  const opener = was.from && !firstSeen(was.layer!) ? was.from : undefined
+  const back = sameControl(was) ? was : opener && sameControl(opener) ? opener : undefined
+  const give = (el: HTMLElement) => {
+    layOut(el)
+    if (!el.matches('[tabindex], button, a, input, textarea, summary')) el.tabIndex = -1
+    if (!(back ?? opener ?? was).ring) {
+      el.dataset.quiet = ''
+      el.addEventListener('blur', () => delete el.dataset.quiet, { once: true })
+    }
+    backing = true
+    keepOn(el)
+    backing = false
+    if (document.activeElement !== el) return false
+    if (el.matches(BOX)) typed = el as HTMLTextAreaElement
+    return true
+  }
+  if (back) {
+    const el = sameControl(back)!
+    if (give(el)) return void (lastOn = { ...back, el, at: undefined })
+  }
+  if (document.activeElement === was.at) return
+  if (tries < 30 && (!back || !tries)) {
+    const at = boxesOf(opener ?? was).slice(0, tries ? 1 : undefined).find(give)
+    const layer = at && LAYERS.find((x) => at.closest(x))
+    if (at) return void (lastOn = layer && layer !== was.layer ? { el: at, own: keptName(at), boxes: [], layer, from: was, ring: was.ring } : { ...(opener ?? was), at })
+  }
+  if (tries) requestAnimationFrame(() => free() && backOn(tries - 1)) // Monaco lays a card out some frames later
+}
+addEventListener('focus', () => backOn())
 /** The bottom bar alone, by render()'s rules: it holds the dismiss note. */
 export function drawBar() {
   if (waitsForText(render)) return
+  leftFocus()
   const refocus = keepPopupFocus()
   slots.bar.replaceChildren(renderBar())
   refocus()
   keepTyping()
+  backOn()
 }
 export function render() {
   if (!review || !drawn || waitsForText(render)) return
@@ -1591,6 +1681,7 @@ export function render() {
   noteViewed(review) // before the box: one in a file marked Viewed elsewhere stays
   settleBox()
   counts.renders++
+  leftFocus()
   const refocus = keepPopupFocus()
   const r = review
   const resizeHandle = document.activeElement?.closest('.card-resize')
@@ -1676,6 +1767,7 @@ export function render() {
   hub.keepView()
   if (openingFinish) slots.overlay.querySelector<HTMLElement>('.summary [data-autofocus]')?.focus()
   keepTyping()
+  backOn()
   pushStatus(r)
   cursor?.refresh()
 }
