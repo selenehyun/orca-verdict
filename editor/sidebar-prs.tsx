@@ -5,12 +5,11 @@ import type { PrListKey, PrProject, PrRead, PrTab, PrView, SidebarPr } from 'orc
 const tabs: PrTab[] = ['review', 'mine', 'all']
 const lists: PrListKey[] = [...tabs, 'needsReview']
 const view = atom<PrView>({ tab: 'review', search: '', offsets: {}, groups: {} })
-const folded = atom<Record<string, boolean>>('prs.folded', {}, { persist: 'storage' })
 // Not `persist: 'storage'`: Orca holds the panel's first draw until such an atom has loaded.
+const folded = atom<Record<string, boolean>>({})
 const assignedOnly = atom(true)
 const state = atom<PrRead>({ account: '', list: {}, current: null })
 const busy = atom(true)
-const hydrated = atom(false)
 const error = atom('')
 const opening = atom('')
 const openError = atom<{ id: string; message: string } | null>(null)
@@ -35,6 +34,11 @@ const listOf = (tab: PrTab): PrListKey => tab === 'review' && !read(assignedOnly
 function saveView(value: PrView) {
   set(view, value)
   void plugin.request('prs.cache', { view: value }, { signal: panelSignal }).catch(() => {})
+}
+
+function saveFolds(value: Record<string, boolean>) {
+  set(folded, value)
+  void storage.set('prs.folded', value).catch(() => {})
 }
 
 function clear() {
@@ -128,11 +132,13 @@ export function setup(ctx: PanelContext) {
   const cached = (tab?: PrListKey) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
   ctx.subscriptions.push(storage.onDidChange(({ key }) => { if (key === 'prs.assignedOnly') void loadAssigned() }))
   const choice = loadAssigned()
+  const folds = storage.get('prs.folded').catch(() => null)
   recovery = Promise.all([cached(), ...lists.map(cached)]).then(async ([saved, ...pages]) => {
     await choice
+    const kept = await folds
     if (ctx.signal.aborted) return
+    if (kept) set(folded, kept as Record<string, boolean>)
     if (saved?.view) set(view, saved.view)
-    set(hydrated, true)
     const account = pages.find(entry => entry?.account)?.account
     if (!account) return
     const list: PrRead['list'] = {}
@@ -154,7 +160,7 @@ export function setup(ctx: PanelContext) {
     set(state, { ...read(state), current })
   }))
   ctx.subscriptions.push(plugin.on('prs.reviewed', async ({ account, key }) => {
-    if (!read(hydrated)) await recovery
+    await recovery
     if (ctx.signal.aborted) return
     const value = read(state)
     if (account !== value.account) return
@@ -373,7 +379,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
   const failure = read(openError)
   const failedPr = rows.find(pr => failure?.id === `${project.key}#${pr.number}`)
   return <Collapsible key={project.key} title={`(${project.count.toLocaleString(env.locale)}) ${project.name}`} open={visibleRows !== null}
-    onChange={next => set(folded, { ...read(folded), [project.key]: !next })}>
+    onChange={next => saveFolds({ ...read(folded), [project.key]: !next })}>
     {visibleRows && <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}
       <List label={project.name}>{visibleRows.map((pr, i) => {
@@ -396,7 +402,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
 
 function content(key: PrListKey, value: PrRead, query: string) {
   const page = value.list[key]
-  if (!page && read(hydrated) && !read(error)) return placeholder(key)
+  if (!page && !read(error)) return placeholder(key)
   if (!page) return null
   const limit = Math.max(1, Math.min(PAGE, Math.floor(80 / page.projects.length)))
   const fold = read(folded)

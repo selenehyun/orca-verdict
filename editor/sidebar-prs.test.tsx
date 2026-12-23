@@ -391,7 +391,7 @@ test('cold open groups have non-interactive PR rows and one loading label, while
   }
 })
 
-test('a returning panel draws cached rows before account verification without an empty or loading state', async () => {
+test('the first draw shows loading rows while the worker is still starting, then cached rows before account verification', async () => {
   let releaseCache!: () => void
   let releaseAccount!: () => void
   let checking!: () => void
@@ -428,16 +428,56 @@ test('a returning panel draws cached rows before account verification without an
   } }), locale: 'en' })
   try {
     await firstPaint
-    assert.ok(frames.every(frame => !/Skeleton|EmptyState|Retry only failed uploads/.test(frame)))
+    assert.match(frames[0]!, /Reading pull requests/)
+    assert.ok(frames.every(frame => !/EmptyState|Retry only failed uploads/.test(frame)))
     releaseCache()
     await started
     await firstCachedPaint
     assert.ok(frames.some(frame => frame.includes('Retry only failed uploads')))
-    assert.ok(frames.every(frame => !/Skeleton|EmptyState/.test(frame)))
+    const cached = frames.findIndex(frame => frame.includes('Retry only failed uploads'))
+    assert.ok(frames.slice(cached).every(frame => !/Reading pull requests/.test(frame)))
+    assert.ok(frames.every(frame => !/EmptyState/.test(frame)))
     console.log(`Seeded sidebar cache paint: ${elapsed.toFixed(1)} ms (account check still pending)`)
   } finally {
     releaseCache()
     releaseAccount()
+    await (await mounting).unmount()
+  }
+})
+
+test('the first draw does not wait for the saved folds, which still apply when the list appears', async () => {
+  let release!: () => void
+  let painted!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const firstPaint = new Promise<void>(resolve => { painted = resolve })
+  const frames: string[] = []
+  const mounting = mount({
+    ...sidebar,
+    default: () => {
+      const frame = sidebar.default()
+      frames.push(JSON.stringify(frame))
+      painted()
+      return frame
+    }
+  }, { host: mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: listRequests, results: {
+    'storage.get': async () => { await wait; return { value: { 'example/web-app': true } } }
+  } }), locale: 'en' })
+  const late = setTimeout(release, 2000)
+  try {
+    await firstPaint
+    clearTimeout(late)
+    const early = frames.length
+    release()
+    const view = await mounting
+    assert.match(frames[0]!, /Reading pull requests/)
+    assert.ok(early > 0 && frames.every(frame => !frame.includes('Retry only failed uploads')))
+    assert.ok(view.find({ type: 'ListItem', text: /Handle expired payment methods/ }))
+    await view.toggle({ type: 'Collapsible', label: /web-app/ })
+    assert.ok(view.find({ type: 'ListItem', text: /Retry only failed uploads/ }))
+    assert.deepEqual(view.host.data().storage['prs.folded'], { 'example/web-app': false })
+  } finally {
+    clearTimeout(late)
+    release()
     await (await mounting).unmount()
   }
 })
