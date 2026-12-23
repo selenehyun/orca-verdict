@@ -8,8 +8,8 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
-import { changedFiles, checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
+import { changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
@@ -732,6 +732,32 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return pageOf<unknown>(kind === 'threads' ? e.threads : e.viewed, offset)
   })
 
+  /** Each merge whose outcome nobody knows, by PR: no other one of that head is sent until GitHub shows it merged, or still open
+   *  once LOST_MS have passed (`over`: kept, so that a tab that has not heard of it yet does not lock it again). */
+  const lostMerges = new Map<string, LostMerge & { over?: true }>()
+  const LOST_MS = 3 * 60_000
+  orca.panels.handle('gh.mergeInfo', async ({ key, lost }): Promise<PluginRequests['gh.mergeInfo']['output']> => {
+    const e = entry(key)
+    const lock = lockOf(e.ref)
+    const viewer = (JSON.parse(key) as [string])[0] // the account the PR was read as
+    const began = Date.now()
+    if (lost && !lostMerges.has(lock)) lostMerges.set(lock, lost)
+    try {
+      const info = await readMerge(new GitHub(ghExec(e.cwd)), e.ref, viewer)
+      if (typeof info === 'string') {
+        if (info === 'closed' && lostMerges.delete(lock)) reviewed?.(e.ref, viewer)
+        return info === 'unapproved' ? { unapproved: true } : {}
+      }
+      const known = lostMerges.get(lock)
+      if (known && known.head !== info.head) lostMerges.delete(lock)
+      else if (known && began - known.at >= LOST_MS) known.over = true
+      else if (known && !known.over) info.block = { why: 'unknown', at: known.at }
+      return { info }
+    } catch (err) {
+      throw toError(err)
+    }
+  })
+
   // Each write's outcome by its id, the 200 newest: an editor whose request timed out asks again and gets this one's,
   // never a second write (editor/pending.ts answered).
   const writes = new Map<string, Promise<Applied>>()
@@ -761,14 +787,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     // One write per PR, whichever tab sends it.
     const lock = lockOf(e.ref)
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
+    const known = lostMerges.get(lock)
+    if (mutation.op === 'merge' && known?.head === expectedHead && !known.over) throw toError(new GhError('unknownOutcome', 'mergePullRequest'))
     let finished!: () => void
     writing.set(lock, new Promise((done) => { finished = done }))
     change(e.ref)
     try {
       const result = await write()
-      if (mutation.op === 'submit' || mutation.op === 'single') reviewed?.(e.ref, viewer)
+      if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge') reviewed?.(e.ref, viewer)
       return result
     } catch (err) {
+      if (mutation.op === 'merge' && err instanceof GhError && err.code === 'unknownOutcome') lostMerges.set(lock, { head: expectedHead, at: Date.now() })
       throw toError(err)
     } finally {
       change(e.ref)

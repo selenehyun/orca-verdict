@@ -13,6 +13,11 @@ if (q.get('local')?.startsWith('intent')) pr.body = 'Fewer failed payments'
 const firstLoad = q.get('local') === 'intent-late' ? new Promise((r) => { window.__loadPr = r }) : undefined
 if (q.get('moved')) pr.headSha = 'c0ffee' + pr.headSha.slice(6)
 let threads = structuredClone(rec.threads)
+// ?local=merge: an approved PR; the scene puts what the merge read answers in window.__merge.
+if (q.get('local') === 'merge') {
+  Object.assign(pr, { isDraft: false, reviewDecision: 'APPROVED', baseRef: 'main' })
+  window.__merge = { methods: ['MERGE', 'SQUASH', 'REBASE'], method: 'SQUASH', approvals: 1, checks: { passed: 12, running: 0, failing: [] } }
+}
 // Avatars: the recording has none; ?avatars=1 gives each comment one, and gh.avatar answers a drawn face
 // (?avatars=fail answers nothing, so the initial stays).
 if (q.get('avatars')) for (const t of threads) for (const c of t.comments) c.author && (c.avatarUrl = `https://avatars.githubusercontent.com/u/${c.author.length}?s=40&v=4`)
@@ -43,12 +48,23 @@ Object.assign(window.__handlers, {
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
   'gh.load': async () => (await firstLoad, await slow(q.get('pickerPr') ? 3000 : 150), answer()),
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
-  'gh.reload': async () => (await slow(100), answer()),
+  'gh.reload': async () => (await (window.__reloadHeld ?? slow(100)), answer()),
   'gh.page': async () => ({ items: [] }),
+  'gh.mergeInfo': async ({ lost }) => {
+    window.__mergeReads = (window.__mergeReads ?? 0) + 1
+    const now = window.__merge
+    if (typeof now === 'string') throw new Error(now)
+    if (now === false) return { unapproved: true }
+    return now && pr.state === 'OPEN' ? { info: { head: pr.headSha, base: 'main', ...now, ...(lost?.head === pr.headSha && !window.__lostOver ? { block: { why: 'unknown', at: lost.at } } : {}) } } : {}
+  },
   'gh.mutate': async ({ expectedHead, mutation: m }) => {
     window.__gh.writes.push(m)
     await slow(250)
     if (expectedHead !== pr.headSha) throw new Error('\u2063i18n:gh.err.stale{"detail":"' + pr.headSha.slice(0, 7) + '"}')
+    if (m.op === 'merge') {
+      if (window.__mergeFail) throw new Error(window.__mergeFail)
+      pr.state = 'MERGED'
+    }
     if (m.op === 'thread' || m.op === 'reply') pendingId ??= 'PRR_stub'
     const find = (id) => threads.find((t) => t.id === id)
     const a = m.anchor

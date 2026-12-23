@@ -9,7 +9,7 @@ import type { Cue } from './cursor/cue'
 import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
 import type { CheckHunk, PrCheck, PrIntent, PrWarm } from './pr-digest'
-import type { GhLoad, LineAnchor, Maps, Parts, Versions } from './gh-model'
+import type { GhLoad, LineAnchor, LostMerge, Maps, MergeInfo, Parts, Versions } from './gh-model'
 import type { ChangeProposal } from './ask-reply'
 import type { Applied, Mutation, Seen } from './github'
 
@@ -148,6 +148,8 @@ declare module 'orca' {
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
+    /** Whether and how the loaded PR can be merged; none while merging is not offered (not open, no approval, no write access). `unapproved`: only an approval is missing. */
+    'gh.mergeInfo': { input: { key: string; /** A merge this tab knows to have no outcome. */ lost?: LostMerge }; output: { info?: MergeInfo; unapproved?: true } }
     /** One write; refused when GitHub no longer matches what the person saw (src/github.ts changedSince), or while
      *  another write to the PR runs. `id` names the write: `again` asks for its outcome after a lost answer, never sends it. */
     'gh.mutate': { input: Seen & { key: string; id: string; again?: true; mutation: Mutation }; output: Applied }
