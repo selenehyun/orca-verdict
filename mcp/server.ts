@@ -47,7 +47,7 @@ async function handle(msg: Msg): Promise<void> {
         serverInfo: { name: MCP_NAME, version: VERSION },
         // Short on purpose: every session pays for these; the full guide is the review_guide tool.
         instructions:
-          'Verdict is a code review inbox in Orca: you write findings on a diff, the person decides on each in Orca, you answer and fix. Call review_guide before your first Verdict step, even when a prompt names another tool, and again when its text is no longer in your context. Order: review_get_ledger, then review_create or review_import, tell the person to open it in Orca, poll review_get_decisions and review_get_explain_requests, and once submitted fix accepted findings and call review_attach_fix. When a Verdict prompt names a tool, call that tool.'
+          'Verdict is a code review inbox in Orca: you write findings on a diff, the person decides on each in Orca, you answer and fix. Call review_guide before your first Verdict step, even when a prompt names another tool, and again when its text is no longer in your context. Order: review_get_ledger, then review_create or review_import, tell the person to open it in Orca, poll review_get_decisions and review_get_explain_requests, and once submitted fix accepted findings and call review_attach_fix. When a Verdict prompt names a tool, call that tool. For a REVIEW.md: review_guide topic init-review-md.'
       })
     }
     case 'ping':

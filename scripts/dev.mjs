@@ -70,7 +70,7 @@ function write(target, content) {
 function build() {
   const files = execFileSync('git', [
     'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
-    'assets', 'editor', 'examples', 'mcp', 'scripts', 'src', 'vendor', 'LICENSE', 'tsconfig.json'
+    'assets', 'editor', 'examples', 'mcp', 'scripts', 'skills', 'src', 'vendor', 'LICENSE', 'tsconfig.json'
   ], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
   const keep = new Set([manifest, constants])
   for (const source of new Set(files)) {

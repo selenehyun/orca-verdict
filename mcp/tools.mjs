@@ -7777,6 +7777,7 @@ function fromCodeReview(data) {
 
 // mcp/tools.ts
 import { homedir as homedir2 } from "node:os";
+import { fileURLToPath } from "node:url";
 var ToolError = class extends Error {
   name = "ToolError";
 };
@@ -8746,8 +8747,8 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 var TOOLS = [
   {
     name: "review_guide",
-    description: "The full guide to working with Verdict: how to write findings, read the person's decisions, answer, and attach fixes. Call it before your first Verdict step, and again when its text is no longer in your context.",
-    inputSchema: { type: "object", properties: {} }
+    description: `The full guide to working with Verdict: how to write findings, read the person's decisions, answer, and attach fixes. Call it before your first Verdict step, and again when its text is no longer in your context. With topic "init-review-md" it returns instead how to draft or update a repository's REVIEW.md, for when the person asks for one.`,
+    inputSchema: { type: "object", properties: { topic: { enum: ["init-review-md"], description: "Leave out for the guide to Verdict." } } }
   },
   {
     name: "review_create",
@@ -8990,7 +8991,11 @@ var TOOLS = [
   }
 ];
 var HANDLERS = {
-  review_guide: async () => ({ guide: GUIDE }),
+  review_guide: async ({ topic }) => {
+    if (topic == null) return { guide: GUIDE };
+    if (topic !== "init-review-md") throw new ToolError(`topic: expected "init-review-md" or nothing, got ${JSON.stringify(topic)}`);
+    return { guide: await readFile3(fileURLToPath(new URL("../skills/init-review-md/SKILL.md", import.meta.url)), "utf8") };
+  },
   review_create: reviewCreate,
   review_get_ledger: reviewGetLedger,
   review_import: reviewImport,
