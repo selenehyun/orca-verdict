@@ -401,24 +401,33 @@ test('renders GitHub metadata and omits absent fields in the sidebar', async () 
   }
 })
 
-test('a new sidebar run restores the worker list and search without reading GitHub again', async () => {
-  const { worker, host, switchTo } = await seed({ readableDenied: true })
+test('an inaccessible repository does not invalidate fresh sidebar lists on return or tab switch', async () => {
+  const { worker, host, switchTo } = await seed()
   const reads = () => host.callsOf('plugin.request').filter(call => (call as { name: string }).name === 'prs.read')
   const row = { type: 'ListItem', text: /Seed PR 1/ }
   let view = await mount(sidebar, { host, locale: 'en' })
   try {
+    assert.equal(reads().length, 1)
+    assert.ok(view.find({ type: 'Callout', text: /Denied/ }))
+    await view.setVisible(false)
+    await view.setVisible(true)
+    assert.equal(reads().length, 1)
+    await view.select({ type: 'Tabs' }, 'mine')
+    assert.equal(reads().length, 2)
+    await view.select({ type: 'Tabs' }, 'review')
+    assert.equal(reads().length, 2)
     await view.type({ type: 'Input' }, 'Seed PR 1')
     assert.ok(view.find(row))
     await view.unmount()
     view = await mount(sidebar, { host, locale: 'en' })
-    assert.equal(reads().length, 1)
+    assert.equal(reads().length, 2)
     assert.equal(view.valueOf({ type: 'Input' }), 'Seed PR 1')
     assert.ok(view.find(row))
     await view.setVisible(false)
     switchTo('another')
     await view.setVisible(true)
     assert.equal(view.find(row), null)
-    assert.equal(reads().length, 2)
+    assert.equal(reads().length, 3)
     assert.deepEqual(view.persisted.storage, {})
   } finally {
     await view.unmount()
