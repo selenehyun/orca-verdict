@@ -110,7 +110,7 @@ export class PrClock {
 // ---------- start-card ----------
 // PR mode's start card (design §4): someone opened a PR and is not reviewing (idle since open, or only
 // skimming), so one card offers up to three files to start with. Shown once per PR head. Pure: the
-// editor (editor/cursor/start-card.ts) draws it, the tests run this.
+// editor (editor/cursor/index.ts) draws it, the tests run this.
 export const START_ROWS = 3
 const REASON_WORDS = 6
 
