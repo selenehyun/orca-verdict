@@ -892,7 +892,7 @@ function topSpot() {
       const y = () => (ed && line ? top(s.track) + ed.getTopForLineNumber(line) : top(s.section))
       if (y() >= bottom) return spot
       spot = { s, y }
-      if (y() >= edge + s.head.offsetHeight - 1) return spot
+      if (y() >= edge + (line ? s.head.offsetHeight : 0) - 1) return spot
     }
   }
   return spot
@@ -913,7 +913,8 @@ export function toggleList() {
   const at = box ? buttons(box).indexOf(was as HTMLElement) : -1
   const open = listState().collapsed
   prefs.listCollapsed = !open
-  listForced = open // opened by hand: a narrow window does not fold it again
+  listForced = false
+  listForced = open && listState().auto // only where the narrow window would fold it again at once
   savePrefs()
   holdDiff()
   render()

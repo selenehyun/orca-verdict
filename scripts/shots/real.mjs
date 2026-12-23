@@ -8097,6 +8097,28 @@ if (process.argv[5] === 'list-toggle') {
       assert.ok(Math.abs(now - before) <= 1, `B ${to} the list with ${left} px of a file left: the next file was at ${before}, now ${now}`)
     }
   }
+  // A list opened by hand in a unified diff still makes room for split.
+  await key('s', 'KeyS')
+  await sleep(600)
+  await is(false, 'S folds the list in a narrow window')
+  assert.ok(await ev(`!!document.querySelector('.side-by-side')`), 'S shows split')
+  await key('s', 'KeyS')
+  await sleep(600)
+  await is(true, 'and unified opens it again')
+  // At the top, a file head that takes two rows beside the list stays where it is.
+  const size = (width) => cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+  await size(600)
+  await sleep(300)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  const head = () => ev(`document.querySelector('.file-head').offsetHeight`)
+  await sleep(300)
+  const tall = await head()
+  await b()
+  assert.ok(await head() < tall, 'the head takes one row without the list')
+  await b()
+  assert.equal(await ev(`document.querySelector('main.diff').scrollTop`), 0, 'B opens the list: the head at the top stays')
+  await size(Number(process.env.W ?? 1400))
+  await sleep(600)
   // Once a press, and Mod+B is Orca's.
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'b', code: 'KeyB', autoRepeat: true })
   await b(MOD)
