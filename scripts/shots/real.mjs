@@ -4790,6 +4790,7 @@ if (process.argv[5] === 'gh') {
         nested: box.querySelector('li ul li')?.textContent.trim(),
         strike: box.querySelector('del')?.textContent,
         imageLabel: box.querySelector('a[href="https://example.com/preview.png"]')?.textContent,
+        pasted: box.querySelector('a[href="https://example.com/pasted.png"]')?.textContent,
         closed: details?.open === false && details.getBoundingClientRect().height <= details.querySelector('summary').getBoundingClientRect().height + 1,
         fits: !!zone && tail.getBoundingClientRect().bottom < reply.getBoundingClientRect().top &&
           reply.getBoundingClientRect().bottom <= zone.getBoundingClientRect().bottom
@@ -4799,7 +4800,7 @@ if (process.argv[5] === 'gh') {
       headings: ['', 'Keyboard', 'Button'], code: 'key|tap', link: 'https://example.com/run',
       inert: true, stripe: true, border: 'solid', scroll: true, visible: true,
       tail: 'Both runs use the same fixture.', checkboxes: [true, false], nested: 'Nested item',
-      strike: 'Old results', imageLabel: 'https://example.com/preview.png', closed: true, fits: true
+      strike: 'Old results', imageLabel: 'https://example.com/preview.png', pasted: 'Pasted', closed: true, fits: true
     })
     const height = () => ev(`document.querySelector('${md}').closest('.zone').getBoundingClientRect().height`)
     const closedHeight = await height()
@@ -5130,6 +5131,8 @@ if (process.argv[5] === 'gh') {
       ['general', 'bot', 'review', 'seed-thread', 'apart-0', 'apart-1', 'apart-2', 'apart-3', 'apart-4', 'apart-5', 'apart-6', 'apart-7', 'apart-8', 'gone-file', 'hidden', 'ghost', 'approved', 'links'])
     assert.ok(await ev(`document.querySelector('${item('general')}').textContent.includes('The labels read well now')`), 'a general comment')
     assert.ok(await ev(`document.querySelector('${item('review')}').textContent.includes('Two things before this can go in')`), "a review's text")
+    assert.deepEqual(await ev(`[...document.querySelectorAll('${item('ghost')} .md a')].map((a) => [a.textContent, a.href])`), [['Small screen', 'https://example.com/small.png']], 'a pasted picture is a link')
+    assert.ok(!await ev(`document.querySelector('.conv').textContent.includes('<img')`), 'no picture shows its tag')
     assert.ok(!await ev(`document.querySelector('.conv details').open`), 'a comment hidden on GitHub is folded')
     const { nodes } = await cdp('Accessibility.getFullAXTree')
     const names = nodes.filter((n) => n.role?.value === 'listitem').map((n) => n.name?.value)
@@ -5312,6 +5315,7 @@ if (process.argv[5] === 'gh') {
 
     await conversation(true)
     assert.equal(await ev(`[...document.querySelectorAll('.conv-item')].at(-1).dataset.id`), 'done')
+    assert.equal(await ev(`document.querySelector('${item('done')} .gh-sum').textContent.split(': ')[1]`), 'Typo in the label', 'a folded thread names its picture')
     console.log('PASS conversation')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
