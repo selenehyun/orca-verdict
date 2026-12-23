@@ -2499,12 +2499,7 @@ function reveal(id: string) {
   }
   host.chooseBox(`thread:${id}`)
   host.openFiles([x.path], true)
-  let marked = false
-  host.revealZone(x.path, () => {
-    const el = card()
-    if (el && !marked) (marked = true), el.animate([{ boxShadow: '0 0 0 2px var(--focus)' }, { boxShadow: '0 0 0 2px var(--focus)', offset: 0.7 }, { boxShadow: '0 0 0 2px transparent' }], 1600)
-    return el
-  }, (thread, top) => (thread.querySelector('.gh-c') ?? thread.querySelector('.gh-th-head') ?? thread).getBoundingClientRect().bottom - top)
+  host.revealZone(x.path, card, (thread, top) => (thread.querySelector('.gh-c') ?? thread.querySelector('.gh-th-head') ?? thread).getBoundingClientRect().bottom - top)
 }
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')

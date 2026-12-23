@@ -755,6 +755,7 @@ async function currentBox(assert) {
   const thread = await ev(`[...document.querySelectorAll('.gh-thread:not(.folded)')].find((e) => document.querySelector('[data-anchor="ghrow.' + e.id.slice(4) + '"]')).id.slice(4)`)
   await press(`[data-anchor="ghrow.${thread}"]`)
   await is('gh-thread', `entry.${thread}`, 'the thread pressed in the list')
+  assert.equal(await ev(`document.getElementById('ght-${thread}').getAnimations().length`), 0, 'its outline is the only mark on it')
   await capture('thread')
   assert.equal((await heights())[1], before[1], 'the outline takes no room')
   await ev('document.activeElement.blur()')
@@ -3450,16 +3451,16 @@ if (process.argv[5] === 'decision-autosave') {
   await now('walk-note')
   writeFileSync(join(OUT, `now-walk-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await key('a', 'KeyA')
-  await sleep(500)
-  await now('card')
-  if (await ev(`!!window.__doc?.review?.findings.find((f) => f.id === 'post-not-idempotent').decision`)) throw new Error('The first A in a walkthrough decided')
-  await key('a', 'KeyA')
+  if (await ev(`window.__doc?.review?.findings.find((f) => f.id === 'post-not-idempotent').decision?.state`) !== 'accepted') throw new Error('One A in its own walkthrough did not accept the finding')
   const autoSavedTag = textTag(await ev('window.__ackBuffer()'))
-  await press('[data-anchor="row.abort-listener-leak"]')
+  await press('[data-anchor="row.magic-retries"]')
+  await key('e', 'KeyE')
+  await sleep(500)
+  if (!await ev(`!!document.querySelector('.walk-note')`)) throw new Error('No walkthrough to dismiss from')
   await key('d', 'KeyD')
   await key('1', 'Digit1')
   await ev('window.__ackBuffer()')
-  await press('[data-anchor="row.magic-retries"]')
+  await press('[data-anchor="row.abort-listener-leak"]')
   await key('a', 'KeyA')
   await ev('window.__ackBuffer()')
   await ev(`(() => {
@@ -3486,7 +3487,7 @@ if (process.argv[5] === 'decision-autosave') {
     const decisions = window.__doc.review.findings.filter((f) => ['post-not-idempotent', 'abort-listener-leak', 'magic-retries'].includes(f.id)).map((f) => f.decision?.state)
     JSON.stringify({ decisions, sent: window.__questionSent, walk: !!document.querySelector('.walk-note'), banner: document.body.textContent.includes('디스크에서 다시 불러오기') })
   }`)
-  if (proof !== JSON.stringify({ decisions: ['accepted', 'dismissed', 'accepted'], sent: true, walk: true, banner: false })) throw new Error(`Unexpected decision flow: ${proof}
+  if (proof !== JSON.stringify({ decisions: ['accepted', 'accepted', 'dismissed'], sent: true, walk: true, banner: false })) throw new Error(`Unexpected decision flow: ${proof}
 ${logs.join(' ')}`)
   process.exit(0)
 }
@@ -4193,7 +4194,9 @@ if (process.argv[5] === 'finding-answers') {
     await key('1', 'Digit1')
     assert.equal(await ev("window.__doc?.review.findings.find(f => f.id === 'post-not-idempotent')?.decision?.state ?? null"), null,
       'A choice key in an answer walkthrough never decides the hidden finding')
-    await key('Escape', 'Escape')
+    await key('a', 'KeyA')
+    await sleep(400)
+    assert.deepEqual([await ev("document.querySelector('.walk').hidden"), (await outlined()).boxes], [true, ['card']], 'A there only goes back to the finding')
     f.explain.answers[0].steps = [{ id: 'unconfirmed-line', kind: 'code', ...place, line: 8, unconfirmed: true }]
     await replace()
     await ev(`document.querySelector('.answer-row .answer-ref').click()`)

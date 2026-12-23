@@ -401,10 +401,11 @@ const chooseAround = (e: Event) => {
 }
 document.addEventListener('click', chooseAround, true)
 document.addEventListener('focusin', (e) => (e.target as Element).matches('textarea:not(.inputarea), input') && chooseAround(e))
-/** A, D and E act on a finding the person looks at: from another box the first press only goes back to it. False: it is there already. */
+/** A, D and E act on a finding the person looks at: from another box the first press only goes back to it. False: it is there already,
+ *  also in its own walkthrough, which names it. */
 export function backToFinding(): boolean {
   const f = review?.findings.find((x) => x.id === lastId())
-  if (!f || nowBox() === cardBox(f.id)) return false
+  if (!f || walk?.id === f.id || nowBox() === cardBox(f.id)) return false
   leaveWalk()
   folded.delete(f.file)
   flash(t('toast.backToFinding'), 4000, false)
