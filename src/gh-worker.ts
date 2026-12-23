@@ -397,7 +397,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     if (review.github && !samePr(review.github, e.ref)) throw new Error(coded('ask.changeHead'))
     const journal = await orca.storage.get(changeJournalKey(id, source)) as ChangeDelivery | null
     if (journal) return { delivery: journal }
-    if ((review.github?.headSha ?? readHead(review.repo)) !== head) throw new Error(coded('ask.changeHead'))
+    if (!review.github && readHead(review.repo) !== head) throw new Error(coded('ask.changeHead'))
     const answer = await latest(id)
     const saved = answer?.proposal
     if (!answer) throw new Error(coded('gh.err.changed'))
@@ -457,7 +457,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const journal = await orca.storage.get(key) as ChangeDelivery | null
       if (journal) return journal
       const review = await readSource(a.source)
-      if (review.github ? !samePr(review.github, a.ref) || review.github.headSha !== a.head : readHead(review.repo) !== a.head)
+      if (review.github ? !samePr(review.github, a.ref) : readHead(review.repo) !== a.head)
         throw new Error(coded('ask.changeHead'))
       const verify = async () => {
         const [now, info] = await Promise.all([prMeta(githubCom(ghExec(home.path)), a.ref), prInfo(orca, a.ref)])

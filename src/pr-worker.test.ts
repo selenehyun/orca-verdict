@@ -331,7 +331,7 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
       const otherKey = await load(second)
       const id = `q-${crypto.randomUUID()}`
       const proposal = { changes: ['Keep the discount in one place'], commit: true, push: true }
-      const prepare = (p = proposal, q = id, f = frame, k = key) => worker.request('gh.changePrepare', { ...f, key: k, id: q, head: headSha, proposal: p })
+      const prepare = (p = proposal, q = id, f = frame, k = key, head = headSha) => worker.request('gh.changePrepare', { ...f, key: k, id: q, head, proposal: p })
       const answer = (q: string, p = proposal) => writeReply(homedir(), q, { text: 'I can edit the discount.', at: '2026-12-22T02:00:00Z', proposal: p })
       await answer(id)
       const target = await prepare()
@@ -380,9 +380,12 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
       assert.equal((await worker.request('gh.changeSession', { ...frame, id })).focused, true)
       const follow = await worker.request('agent.ask', { ...frame, changeQuestion: id, prompt: 'Follow-up', review: { tags: binding.tags } })
       assert.equal(follow.terminalId, sent.terminalId)
+      await git('commit', '--allow-empty', '-m', 'next PR head')
+      const nextHead = await sha(root, 'HEAD')
+      await writeFile(headFile, nextHead)
       const another = `q-${crypto.randomUUID()}`
       await answer(another)
-      const ready = await prepare(proposal, another)
+      const ready = await prepare(proposal, another, frame, key, nextHead)
       assert.ok('token' in ready && ready.existing?.id === 'checkout')
       uncertain = true
       const unknown = await worker.request('gh.changeApply', { ...input, token: ready.token })
@@ -391,7 +394,7 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
       await worker.deactivate()
       worker = await mountWorker(main, { host })
       key = await load(frame)
-      assert.deepEqual(await prepare(proposal, another), { delivery: unknown })
+      assert.deepEqual(await prepare(proposal, another, frame, key, nextHead), { delivery: unknown })
       assert.equal(prompts.length, 3)
     } finally {
       await worker.deactivate()
