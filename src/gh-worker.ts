@@ -18,7 +18,7 @@ import { changeContextFile, changeProposal, takeReplies, writeAtomic, type Chang
 import { codeOf, coded, t } from './i18n'
 import { remotesOf } from './agent-session'
 import { cachedSnapshot, CHANGE_SENT, changeWork, forgetSnapshots, launch, readSnapshot, rememberSnapshot, sessionIn, STARTING_MS, unpack } from './handoff'
-import { draftReviewMd, holdAutoOpen, openPrLocally, prInfo, pullSpec, reviewMdProject, type LocalCheckout, type PrInfo } from './pr-local'
+import { holdAutoOpen, openPrLocally, prInfo, pullSpec, reviewMdDrafts, reviewMdProject, type LocalCheckout, type PrInfo } from './pr-local'
 
 const PR_FORM = `open-pull-request${REVIEW_EXT}`
 
@@ -903,11 +903,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
   })
 
+  const drafts = reviewMdDrafts(orca, { autoOpened, quietly: openQuietly(orca), show: deps.openInEditor })
   orca.panels.handle('skills.draftReviewMd', async ({ github }, { panel }) => {
     const project = await reviewMdProject(orca, await deps.tabWs(panel.id), github)
     if (!project) throw new Error(coded('skills.draftNoProject'))
-    return draftReviewMd(orca, project, autoOpened)
+    return drafts.start(project)
   })
+  orca.panels.handle('skills.draft', async ({ github }, { panel }) => {
+    const ws = await deps.tabWs(panel.id)
+    return drafts.state(await reviewMdProject(orca, ws, github), ws.id)
+  })
+  orca.panels.handle('skills.draftSeen', async ({ project, open }) => (await drafts.tell(project, open), { ok: true as const }))
 
   // Avatars per URL, the 300 newest: one fetch each; a failed one is fetched again when next asked for.
   const avatars = new Map<string, Promise<string | undefined>>()
@@ -936,4 +942,5 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       throw toError(err)
     }
   })
+  return { drafts }
 }

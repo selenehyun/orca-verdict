@@ -8,11 +8,11 @@ import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkChanges, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorId, failNote, focusAnchor, type HubHost } from './github'
+import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { codeOf, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -130,12 +130,10 @@ export function filesShown(r: Review): ReviewFile[] {
   if (explanationMarks !== 'off') rest.push(...(r.selectionExplanations ?? []).map((x) => x.path))
   return [...readingOrder.orderedFiles(r), ...[...new Set(rest)].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))]
 }
-/** Open until the person folds it: every file in the files tab, and one outside the diff. Else a file with findings is open
- *  and one without opens on a click. */
-const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f) => f.path === path)
-/** Whether a file shows its head only. */
-export const fileFolded = (r: Review, path: string) =>
-  autoOpen(r) ? folded.has(path) : !r.findings.some((f) => f.file === path) && (opensItself(r, path) ? folded.has(path) : !expanded.has(path))
+/** Open by itself: every file in the files tab, one outside the diff and one with findings. The others open on a click. */
+const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f) => f.path === path) || r.findings.some((f) => f.file === path)
+/** Whether a file shows its head only: the person's choice, else its Viewed state, else whether it opens by itself. */
+export const fileFolded = (r: Review, path: string) => foldKept(r, path) ?? !(opensItself(r, path) || expanded.has(path))
 
 const splitOnScreen = (path: string) => splitRoom() && isSplit(path)
 
@@ -210,6 +208,11 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       sections.delete(path)
     }
   refreshBehaviorWidgets()
+  if (keyed && keyed.at !== currentId) setKeyed()
+  if (backToLine && hub.box() !== backToLine.box) { // closed, or another one took its place
+    if (!hub.box() && document.activeElement === document.body) focusSoon(backToLine.go)
+    backToLine = undefined
+  }
   if (resizeCard && document.activeElement === document.body) {
     const card = document.getElementById(resizeCard)
     if (!card) return
@@ -258,10 +261,10 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
     'header',
     { class: 'file-head', 'data-anchor': `code-file.${file.path}` },
     button(file.path, { class: 'name', 'aria-expanded': String(!collapsed), 'aria-label': collapsed ? t('file.expand', { path: file.path }) : t('file.collapse', { path: file.path }) }, () => {
-      if (review && opensItself(review, file.path)) collapsed ? folded.delete(file.path) : folded.add(file.path)
+      foldFile(file.path, !collapsed)
       if (collapsed) openFileSection(file.path)
-      else expanded.delete(file.path)
       render()
+      sections.get(file.path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
     }),
     file.previousPath ? h('span', { class: 'file-status renamed', title: file.previousPath }, t('file.renamedFrom', { path: file.previousPath })) : null,
     status === 'modified' || file.note === 'emptied' ? null : h('span', { class: `file-status ${status}` }, statusLabel(status)),
@@ -285,6 +288,16 @@ export function exposeZones(ed: monaco.editor.ICodeEditor) {
   }
   ed.onDidChangeModel(expose)
   ed.onDidChangeViewZones(expose)
+  // Monaco makes a zone as wide as its longest line and moves it with the code: our boxes keep to the part on screen (.zone-inner).
+  const fit = () => {
+    const { style } = ed.getContainerDomNode()
+    style.setProperty('--zone-w', `${ed.getLayoutInfo().contentWidth}px`)
+    style.setProperty('--zone-x', `${ed.getScrollLeft()}px`)
+  }
+  ed.onDidLayoutChange(fit)
+  ed.onDidChangeModel(fit) // another file starts at its left edge, with no scroll event
+  ed.onDidScrollChange((e) => e.scrollLeftChanged && fit())
+  fit()
 }
 
 /** Monaco's hovers and messages, over everything: inside a file of one or two lines they would be cut off. */
@@ -421,7 +434,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   const sides = s.sides
   colorDiff(s, file, r)
   ed.updateOptions({ ...editorOptions(file), renderSideBySide: split })
-  ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? '') })
+  ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? ''), tabIndex: split ? 0 : -1 }) // unified hides it
   ed.getModifiedEditor().updateOptions({ lineNumbers: (n) => String(sides.newNos[n - 1] ?? '') })
   s.split = split
   decorate(s, file.path, r, news)
@@ -429,7 +442,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   fitHeight(s)
 }
 
-// ---- The code a thread without a line was written on (the conversation tab): one small read-only diff editor each ----
+// ---- The code a thread without a line was written on (the conversation tab, at full width): one small read-only diff editor each ----
 type Snip = { el: HTMLElement; view: Parameters<HubHost['snippet']>[1]; editor?: monaco.editor.IStandaloneDiffEditor; models?: { original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel }; opts?: string }
 /** By thread id: the element (and its editor) is the same node across renders, so it is not rebuilt each time. */
 const snips = new Map<string, Snip>()
@@ -498,8 +511,8 @@ function drawSnip(id: string, sn: Snip) {
   const opts = JSON.stringify([typography, locale()])
   if (sn.opts !== opts) {
     sn.opts = opts
-    // The list is too narrow for two sides.
-    sn.editor.updateOptions({ ...editorOptions(sn.view.file), glyphMargin: false, hideUnchangedRegions: { enabled: false }, renderSideBySide: false })
+    // A few lines, unwrapped: one column.
+    sn.editor.updateOptions({ ...editorOptions(sn.view.file), wordWrap: 'off', glyphMargin: false, hideUnchangedRegions: { enabled: false }, renderSideBySide: false })
   }
 }
 
@@ -515,6 +528,22 @@ export function sweepSnips() {
   for (const [id, sn] of snips) if (!snipsShown.has(id)) disposeSnip(id, sn)
 }
 
+/** The code the person went to by keyboard (Tab or arrows, no click since), until they leave it or move to another finding.
+ *  Only there the caret shows (`data-caret`) and C comments on its line. */
+let keyed: { ed: monaco.editor.ICodeEditor; at: string | undefined; comment: () => void } | undefined
+let pressed = '' // the last key, '' after a click: Tab brings the focus, a movement key the caret; Escape and select all are no such move
+let backToLine: { box: unknown; go: () => void } | undefined // to the line C was pressed on, once the box it opened is closed
+function setKeyed(next?: typeof keyed) {
+  keyed?.ed.getDomNode()?.removeAttribute('data-caret')
+  keyed = next
+  next?.ed.getDomNode()?.setAttribute('data-caret', '')
+}
+addEventListener('keydown', (e) => void (pressed = e.key === 'Tab' && (e.metaKey || e.ctrlKey || e.altKey) ? '' : e.key), true)
+addEventListener('pointerdown', () => ((pressed = ''), setKeyed()), true)
+/** What C does in that code; undefined anywhere else. */
+export const lineComment = () => (keyed && !walk && keyed.at === currentId && keyed.ed.hasTextFocus() ? keyed.comment : undefined)
+const lastLine = (sel: monaco.editor.ISelection) => (sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber)
+
 /** A selection of lines gets a Comment button at its end: a GitHub comment on those lines (pending review).
  *  The modified side is RIGHT (a deleted file's one editor shows the old side: LEFT); split's left is LEFT. */
 function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
@@ -528,7 +557,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     tookEd = ed
     if (!sel) return
     const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
-    const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
+    const end = lastLine(sel)
     setCurrentLine({ file: path, line: nos[end - 1] ?? currentLine?.line ?? 1 })
     if (!review || walk || sel.isEmpty()) return
     const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
@@ -622,6 +651,33 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     lastPlus = { path, view, line: start }
     openBox(s, path, view, lo, hi, anchor, hub.active() ? undefined : 'ask', extend)
   }
+  const comment = () => {
+    const sel = ed.getSelection()
+    if (!sel || !usable()) return
+    const [from, to] = [sel.startLineNumber, lastLine(sel)]
+    if (from === to && nos()[from - 1] === undefined) return // a hunk header has no "+" either
+    const before = hub.box()
+    finish(from, to, from, false)
+    if (hub.box() !== before) backToLine = { box: hub.box(), go: () => void (ed.getModel() && (ed.setSelection(sel), ed.focus(), byKey())) } // new text meanwhile put the caret on row 1
+  }
+  const byKey = () => {
+    setKeyed({ ed, at: currentId, comment })
+    // The page scrolls, not the editor: it follows the caret.
+    requestAnimationFrame(() => {
+      const at = ed.getPosition()
+      if (!at || keyed?.ed !== ed) return
+      const { top, height } = roomIn(s, true)
+      const y = s.track.getBoundingClientRect().top + ed.getTopForPosition(at.lineNumber, at.column) - top
+      diffEl.scrollTop += Math.min(0, y) || Math.max(0, y + lineHeight() - height)
+      syncScroll(s)
+    })
+  }
+  ed.onDidFocusEditorText(() => pressed === 'Tab' && byKey())
+  ed.onDidBlurEditorText(() => document.hasFocus() && keyed?.ed === ed && setKeyed())
+  ed.onDidChangeCursorSelection((e) => {
+    if (e.source === 'keyboard') /^(Arrow|Home|End|Page)/.test(pressed) && byKey()
+    else if (keyed?.ed === ed) setKeyed() // moved by code (revealAnchors, new text): not a line the person chose
+  })
   const press = (e: PointerEvent | MouseEvent) => {
     if (e.button !== 0 || !(e.target as Element | null)?.closest?.('.gh-plus')) return
     e.preventDefault()
@@ -1102,6 +1158,19 @@ export function wireDiff() {
     for (const s of sections.values()) syncScroll(s)
     readingOrder.followScroll()
   }, { passive: true })
+  // From a covered button (a redraw gives the focus back without a scroll) the browser takes the next one for already in view.
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') requestAnimationFrame(() => {
+      const el = document.activeElement!
+      const s = !e.defaultPrevented && !el.matches('[tabindex="-1"]') && el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
+      if (!s) return
+      for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
+      const box = el.getBoundingClientRect()
+      const { top, height } = roomIn(s, true)
+      const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
+      if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
+    })
+  })
   document.body.append(probe, overflow.overflowWidgetsDomNode)
 }
 const ctx2d = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!
@@ -1114,20 +1183,34 @@ function hex(expr: string): string {
   ctx2d.fillRect(0, 0, 1, 1)
   return '#' + [...ctx2d.getImageData(0, 0, 1, 1).data].map((v) => v.toString(16).padStart(2, '0')).join('')
 }
+// Monaco's own colours a shade stronger, only where one is under 4.5:1 on an added, removed or current-finding line.
+const LIGHT_SYNTAX = {
+  comment: '006300', number: '065f3e', 'attribute.value.number': '065f3e', 'attribute.value.unit': '065f3e', type: '005e5e',
+  'keyword.flow': '8d00af', 'variable.predefined': '3b528c', annotation: '535353', 'metatag.html': '535353', constant: 'ad0000',
+  metatag: 'ad0000', 'metatag.content.html': 'ad0000', 'attribute.name': 'ad0000', invalid: '9e2525'
+}
+const DARK_SYNTAX = {
+  comment: '8aaa7d', keyword: '67a6da', tag: '67a6da', constant: '67a6da', 'metatag.html': '67a6da', 'keyword.flow': 'c88dc4',
+  'variable.predefined': '90a1cb', regexp: 'c98fb3', annotation: 'd98d8d', 'delimiter.html': 'a0a0a0', metatag: 'e48787', invalid: 'f77b7b'
+}
 export function applyTheme() {
   const dark = document.documentElement.classList.contains('dark')
   const bg = hex('var(--orca-background)')
   monaco.editor.defineTheme('orca', {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
-    rules: [],
+    rules: Object.entries(dark ? DARK_SYNTAX : LIGHT_SYNTAX).map(([token, foreground]) => ({ token, foreground })),
     colors: {
       'editor.background': bg,
       'editor.foreground': hex('var(--orca-foreground)'),
       'editorGutter.background': bg,
-      'editorLineNumber.foreground': hex('color-mix(in srgb, var(--orca-muted-foreground) 70%, transparent)'),
-      'editorLineNumber.activeForeground': hex('color-mix(in srgb, var(--orca-muted-foreground) 70%, transparent)'),
-      'editor.selectionBackground': hex('color-mix(in srgb, var(--focus) 30%, transparent)'),
+      'editorLineNumber.foreground': hex('var(--orca-muted-foreground)'),
+      'editorLineNumber.activeForeground': hex('var(--orca-muted-foreground)'),
+      // Bracket pairs: Monaco's colours, held to the same 4.5:1.
+      ...(dark
+        ? { 'editorBracketHighlight.foreground2': '#dd7dda', 'editorBracketHighlight.foreground3': '#2aa7ff' }
+        : { 'editorBracketHighlight.foreground1': '#0431f0', 'editorBracketHighlight.foreground2': '#206020' }),
+      'editor.selectionBackground': hex('color-mix(in srgb, var(--focus) 19%, transparent)'),
       'diffEditor.insertedLineBackground': hex('color-mix(in srgb, var(--add) var(--tint), transparent)'),
       'diffEditor.removedLineBackground': hex('color-mix(in srgb, var(--del) var(--tint), transparent)'),
       // Whole added/removed lines carry both the line and the text colour, so the text one stays light.
@@ -1280,8 +1363,18 @@ export function mountReviewOrder(host: {
   /** The rows that keep their place when a late answer arrives: seen, chosen, or being read. */
   const pinnedRows = (chosen = currentPath()) =>
     new Set([...host.historicallySeen(), ...host.seen(), chosen ?? '', ...readFiles().map((section) => section.getAttribute('aria-label') ?? '')])
-  /** Never in skim: files with a finding or a Changed behavior entry. */
-  const keptUp = (r: Review) => new Set([...r.findings.map(({ file }) => file), ...changedPlaces().map(({ path }) => path)])
+  /** The skim files that were pinned when their first such entry came: they keep that step until the review is next opened. */
+  const held = new Set<string>()
+  /** Never in skim: files with a finding or a Changed behavior entry, but for the held ones. */
+  function keptUp(r: Review) {
+    const keep = new Set([...r.findings.map(({ file }) => file), ...changedPlaces().map(({ path }) => path)])
+    const late = skimmed(order).filter((path) => keep.has(path) && !held.has(path))
+    // The file chosen at the last draw: the new finding may have become the current one since. None before the first draw: nobody reads yet.
+    const pinned = late.length && lastCurrent !== undefined ? pinnedRows(lastCurrent) : nobody
+    for (const path of late) if (pinned.has(path)) held.add(path)
+    for (const path of held) keep.delete(path)
+    return keep
+  }
   const nobody: ReadonlySet<string> = new Set()
   /** Takes files out of skim that got such an entry since. Whether any moved. */
   function lift(r: Review) {
@@ -1627,6 +1720,8 @@ export function mountReviewOrder(host: {
     },
     update(r: Review, head: string, cursorMode: 'loading' | 'off' | 'enabled', hasSource: boolean, cursorReady: boolean, cost?: string) {
       if (key !== head) {
+        // Another review, not a new diff of the one on screen.
+        if (JSON.parse(key || '[]')[0] !== JSON.parse(head)[0]) (held.clear(), (lastCurrent = undefined))
         key = head
         touched = false
         draftable = false

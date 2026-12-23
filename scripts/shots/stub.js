@@ -249,6 +249,8 @@ const handlers = {
       { pattern: 'apps/*/src/routes/**', target: 'skim', reason: '테스트와 validation이 자동으로 적용됨' }
     ] }
   },
+  // Scene review-md-draft sets what the worker knows of the draft.
+  'skills.draft': async () => JSON.parse(sessionStorage.getItem('draft-answer') ?? '{}'),
   // A checkout review whose branch has no PR (gh-stub.js replaces this with the recorded sandbox PR).
   'gh.load': async () => { throw new Error('\u2063i18n:gh.err.noPr') },
   'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' } })

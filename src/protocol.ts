@@ -57,6 +57,10 @@ export type SelectionTrace = {
   notes: { line: number; text: string }[]
 }
 
+/** A REVIEW.md draft in its worktree: being written (`asks`: that agent waits for the person; `starting`: it has not reported yet), there, or the agent
+ *  stopped without the file. */
+export type ReviewMdDraft = { kind: 'writing' | 'ready' | 'stopped'; project: string; terminalId?: string; asks?: string; starting?: true }
+
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
 
@@ -212,7 +216,11 @@ declare module 'orca' {
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
     'skills.list': { input: { locale: string; cost?: string; force?: true }; output: { list: Skill[]; agent: string } }
     /** Opens the chosen agent on a REVIEW.md draft in a new worktree of the repository, in the background. `workspace`: its name. */
-    'skills.draftReviewMd': { input: { github?: Pick<GithubSource, 'owner' | 'repo'> }; output: { workspace: string } }
+    'skills.draftReviewMd': { input: { github?: Pick<GithubSource, 'owner' | 'repo'> }; output: { workspace: string; /** A draft was there already: nothing was started. */ ready?: true } }
+    /** The REVIEW.md draft of the review's repository, and `notice`: a finished one the person was not told of (`name`: of that other project). */
+    'skills.draft': { input: { github?: Pick<GithubSource, 'owner' | 'repo'> }; output: { draft?: ReviewMdDraft; notice?: { project: string; name?: string } } }
+    /** The person was told of the project's draft; `open` takes them there. */
+    'skills.draftSeen': { input: { project: string; open?: true }; output: { ok: true } }
     /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only: its queued skills are
      *  dropped, the running one finishes. */
     'skills.cancel': { input: SkillsWhere & { run: string }; output: { ok: true } }
@@ -223,6 +231,8 @@ declare module 'orca' {
   }
   interface PluginPanelEvents {
     'welcome.done': { workspacePath: string }
+    /** A REVIEW.md draft moved on: ask skills.draft how it stands. */
+    'skills.draftChanged': Record<string, never>
     'gh.choiceHeld': { id: string }
     /** The sidebar opened this PR's kept review file: a tab already showing it reads GitHub again. */
     'gh.reopened': { owner: string; repo: string; number: number }

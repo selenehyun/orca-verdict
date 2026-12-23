@@ -120,9 +120,9 @@
 6 THEME=light W=900 WRAP=on node scripts/shots/real.mjs quiet sample unified finding-thread-width
 5 LOC=ko node scripts/shots/real.mjs off sample unified explanation-toggle-copy
 5 LOC=en node scripts/shots/real.mjs off sample unified explanation-toggle-copy
-5 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
-5 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 split explanation-dot-stack
-5 GH=remote EXPLAIN_LINE_HEIGHT=14 node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
+28 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
+40 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 split explanation-dot-stack
+28 GH=remote EXPLAIN_LINE_HEIGHT=14 node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
 5 node scripts/shots/real.mjs off sandbox-pr1-finding unified walk-pr-import
 6 GH=remote LOCAL=intent node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
 5 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
@@ -135,6 +135,7 @@
 10 node scripts/shots/real.mjs active sample unified walk-glide
 28 node scripts/shots/real.mjs active sample unified walk-anchor
 7 node scripts/shots/real.mjs active sample split walk-return
+4 node scripts/shots/real.mjs active sample unified walk-first-retry
 87 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
 11 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding split gh finding-answer-refresh
 7 GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation
@@ -152,8 +153,8 @@
 38 GH=remote AGENT=working THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh change-approval
 38 GH=remote AGENT=working THEME=light PREFIX=light- node scripts/shots/real.mjs off sandbox-pr1 unified gh change-approval
 17 GH=remote MOVED=1 VERIFY_REFRESH=1 DRAFT='A reply on its way' node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh refresh
-33 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
-33 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
+45 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
+45 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
 11 GH=remote LOC=en node scripts/shots/real.mjs quiet sandbox-pr1 unified gh optimistic
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-reopen
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh saved-at-once
@@ -161,6 +162,8 @@
 25 GH=remote LOCAL=merge THEME=light W=1000 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge
 15 GH=remote LOCAL=merge node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge-ends
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-in-folded-file
+67 GH=remote PERSIST=1 LOCAL=viewed node scripts/shots/real.mjs off thread-scroll unified gh viewed-fold
+15 PERSIST=1 node scripts/shots/real.mjs off sample unified gh viewed-fold
 9 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 9 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 9 GH=remote HOME_WS=1 PREFIX=remote- node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
@@ -206,6 +209,8 @@
 50 PERSIST=1 GH=remote LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh conversation
 6 GH=remote LOCAL=conversation THEME=dark W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
 6 GH=remote LOCAL=conversation THEME=light W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
+15 GH=remote LOCAL=conversation THEME=dark W=1400 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
+15 GH=remote LOCAL=conversation THEME=light W=760 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
 12 GH=remote AGENT=working LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh conversation
 10 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount comment
 11 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount dismiss

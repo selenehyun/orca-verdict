@@ -18,7 +18,7 @@ import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { button, h, newId } from '../diff'
-import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
+import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
@@ -131,6 +131,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     log({ ev: 'drop', id: c.id, source: c.source, form: c.form, reason: why })
   })
   let tutorial: string | null | undefined // undefined until loaded
+  /** The guide's sentence spoken last: its label is hidden from screen readers. */
+  let guideSaid = ''
   /** The running guide's step count and last cue (the script depends on the review). */
   let tut = { total: 0, last: '', manual: false }
   let tagSeen = TAG_TIMES
@@ -313,7 +315,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -575,9 +577,30 @@ export function mountCursor(host: CursorHost): CursorApi {
   card.addEventListener('mousedown', (e) => { if ((e.target as HTMLElement).closest('button, summary')) e.preventDefault() })
   addEventListener('keydown', (e) => {
     if (!answer || e.key !== 'Escape' || e.repeat) return
+    const dot = card.contains(document.activeElement) ? answerMark() : undefined
     signals.dismissSelection()
     clearSelection()
     draw()
+    dot?.focus({ preventScroll: true })
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }, true)
+  /** The dot the card was opened on; a redraw may have replaced it. */
+  const answerMark = () => {
+    const was = answer?.fallback
+    return !was || was.isConnected ? was : [...document.querySelectorAll<HTMLElement>(`.file[aria-label="${CSS.escape(answer!.saved!.path)}"] .selection-mark-dot`)].find((x) => x.dataset.line === was.dataset.line && x.title === was.title)
+  }
+  // The card is at the end of the page: Tab on its dot goes into it, and Tab past its end back to the dot. The next Tab goes on from there.
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.metaKey || e.ctrlKey || e.altKey || !answer || card.hidden) return
+    const dot = answerMark()
+    const stops = [...card.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], summary, [tabindex="0"]')].filter((x) => x.checkVisibility({ visibilityProperty: true }))
+    const at = document.activeElement
+    const into = at === dot && !e.shiftKey && !answer.passed
+    if (at === dot) answer.passed = false
+    if (!dot || !stops.length || !(into || at === stops.at(e.shiftKey ? 0 : -1))) return
+    if (!into) answer.passed = !e.shiftKey
+    ;(into ? stops[0]! : dot).focus({ preventScroll: true })
     e.preventDefault()
     e.stopImmediatePropagation()
   }, true)
@@ -915,6 +938,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     clearTimeout(wake)
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
+    if (cue?.source === 'tutorial' && cue.text && cue.text !== guideSaid) announce(keyLabel(guideSaid = cue.text), 'guide')
     if (placeQuestion() || (answer && answerRenderer === renderer && !card.hidden)) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
@@ -1565,6 +1589,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     })
     tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id, manual }
     engine.cancel('tutorial')
+    guideSaid = ''
     engine.offer(cues, 'tutorial')
     draw()
   }
@@ -2024,7 +2049,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
   el.className = 'ac-start'
   el.hidden = true
   el.setAttribute('aria-live', 'polite')
-  document.body.append(el)
+  document.body.prepend(el) // first in the Tab order while it shows
   let targets: AnchorRef[] = []
   let turn = 0 // counts renew()
   let back = false // it was on screen when the code changed: not a second showing

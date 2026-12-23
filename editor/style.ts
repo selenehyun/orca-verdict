@@ -5,7 +5,7 @@
 // Controls share one size set (--ctl-*): buttons, toggles and inputs, and one for chips/badges (--chip-*).
 export const css = String.raw`
 .changed-behavior-head { color: var(--orca-muted-foreground); font-size: 11px; padding: 8px 12px 4px; }
-.plist .row.changed-behavior-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 12px; text-align: left; }
+.plist .row.changed-behavior-row { display: flex; align-items: center; gap: 8px; width: calc(100% - 12px); padding: 7px 12px; text-align: left; }
 .changed-behavior-row .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changed-behavior-row small { max-width: 42%; min-width: 0; margin-left: auto; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changed-behavior-inline { box-sizing: border-box; height: 24px; min-width: 24px; line-height: 24px; margin-left: 8px; border: 0; background: none; color: var(--orca-muted-foreground); padding: 0; font-size: 11px; white-space: nowrap; overflow: hidden; cursor: pointer; }
@@ -34,7 +34,7 @@ export const css = String.raw`
 .selection-mark-dot.changed { color: var(--orca-muted-foreground); }
 .selection-mark-dot.changed .selection-mark-point { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
 .selection-mark-dot.in-file { padding: 0 4px; font-size: .85em; }
-.selection-mark-dot:focus-visible { outline: 1px solid var(--orca-ring); outline-offset: -1px; }
+.selection-mark-dot:focus-visible, .host .monaco-editor .selection-mark-dot:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
 .selection-mark-ink { cursor: pointer; background: color-mix(in srgb, var(--orca-primary) 16%, transparent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--orca-primary) 58%, transparent); text-underline-offset: 2px; }
 .selection-mark-ink.changed { text-decoration-style: dashed; }
 .ac-selection-stale { color: var(--orca-muted-foreground); }
@@ -43,6 +43,8 @@ export const css = String.raw`
   --tone-critical: var(--orca-destructive); --tone-caution: #b45309; --tone-minor: var(--orca-muted-foreground); --tone-info: #2563eb; --tone-neutral: color-mix(in srgb, var(--orca-foreground) 55%, transparent);
   --add: #1a7f37; --del: var(--orca-destructive);
   --focus: #2f6fde;
+  /* The box to look at now (main.ts showNow): grey, as blue is the keyboard's and purple the agent's. */
+  --now: color-mix(in srgb, var(--orca-foreground) 60%, var(--orca-background));
   --code-font: var(--orca-font-mono); --code-size: 12px; --code-lh: 1.6;
   --tint: 5%; --tint-hot: 16%; --tint-line: 9%;
   /* Cards and controls: a surface a step off the editor, hairlines from the foreground. */
@@ -54,8 +56,11 @@ export const css = String.raw`
   --chip-h: 18px; --chip-px: 6px; --chip-font: 11px; --chip-radius: 999px;
   color-scheme: light;
 }
+/* The box itself has the keyboard: blue inside the grey, so both show. */
+[data-now]:focus-visible { box-shadow: inset 0 0 0 4px var(--focus); }
+@media (forced-colors: active) { [data-now]:focus-visible { outline-width: 4px !important; outline-offset: -4px !important; } } /* no shadows there */
 html.dark {
-  --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 20%; --tint-line: 11%;
+  --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
   color-scheme: dark;
@@ -67,13 +72,14 @@ body { font: 13px/1.5 var(--orca-font-sans); display: grid; grid-template-column
 button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--ctl-line); border-radius: 4px; font: 11px/1 var(--code-font); color: var(--orca-muted-foreground); }
-/* Text fields, one look everywhere: the host's input border and ring, a sans face, one focus ring (no outline
-   beside the border). Listed by class so Monaco's own input area is never touched; :where keeps each field's own sizes winning. */
-:where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 5px var(--ctl-px); font: 13px/1.5 var(--orca-font-sans); color: inherit; background: transparent; border: 1px solid var(--orca-input); border-radius: var(--ctl-radius); transition: border-color .12s, box-shadow .12s; }
+/* Text fields, one look everywhere: a border that shows an empty field (3:1; the host's --orca-input is 1.3:1), a sans
+   face, one focus ring (no outline beside the border; high contrast shows the transparent one). Listed by class so
+   Monaco's own input area is never touched; :where keeps each field's own sizes winning. */
+:where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 5px var(--ctl-px); font: 13px/1.5 var(--orca-font-sans); color: inherit; background: transparent; border: 1px solid color-mix(in srgb, var(--orca-foreground) 50%, transparent); border-radius: var(--ctl-radius); transition: border-color .12s, box-shadow .12s; }
 html.dark :where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { background: color-mix(in srgb, var(--orca-input) 30%, transparent); }
 :where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input)::placeholder { color: var(--orca-muted-foreground); opacity: 1; }
 /* The html prefix outranks Monaco's .monaco-editor textarea:focus outline (cards sit in its view zones; its CSS loads later). */
-html :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input):focus-visible { outline: none; border-color: var(--orca-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 30%, transparent); }
+html :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input):focus-visible { outline: 2px solid transparent; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 30%, transparent); }
 :where(.gh-url, .gh-pick, .compose input) { padding-block: 0; }
 .gh-pick option { background: var(--orca-popover); color: var(--orca-popover-foreground); }
 input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--orca-primary); cursor: pointer; }
@@ -86,7 +92,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 /* Monaco diff editors: one per file, as tall as their content; the page scrolls. */
 .track { position: relative; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; box-shadow: 0 0 0 1px var(--orca-border); }
-.host .monaco-editor .cursors-layer { display: none; }
+.host .monaco-editor:not([data-caret]) .cursors-layer, .host .cursor-secondary { display: none; } /* secondary: revealAnchors */
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }
 .hot-line.tone-critical, .hot-edge.tone-critical { --sev: var(--tone-critical); } .hot-line.tone-caution, .hot-edge.tone-caution { --sev: var(--tone-caution); }
@@ -109,7 +115,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .gm.tone-critical { --sev: var(--tone-critical); } .gm.tone-caution { --sev: var(--tone-caution); } .gm.tone-minor { --sev: var(--tone-minor); } .gm.tone-info { --sev: var(--tone-info); } .gm.tone-neutral { --sev: var(--tone-neutral); }
 /* Above Monaco's .view-lines, which otherwise covers view zones: real clicks and text selection in a card went to the code layer. */
 .zone { white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
-.zone-inner { padding: 4px 0; }
+.zone-inner { width: var(--zone-w, auto); margin-left: var(--zone-x, 0); padding: 4px 0; }
 .zone .card { margin: 4px 0 8px; }
 .zone .chip { width: 100%; margin: 2px 0; }
 .zone .note { margin: 4px 24px 8px 0; }
@@ -159,8 +165,8 @@ span.unverified-why { margin-left: 8px; }
 .answer-row .progress { font-size: 12px; color: var(--orca-muted-foreground); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .answer-row .progress .link { margin-left: 8px; }
 span.verdict { font-weight: 600; }
-.verdict.v-confirmed { color: var(--add); background: color-mix(in srgb, var(--add) 14%, transparent); }
-.verdict.v-refuted { color: var(--tone-critical); background: color-mix(in srgb, var(--tone-critical) 14%, transparent); }
+.verdict.v-confirmed { color: color-mix(in srgb, var(--add) 80%, var(--orca-foreground)); background: color-mix(in srgb, var(--add) 14%, transparent); }
+.verdict.v-refuted { color: color-mix(in srgb, var(--tone-critical) 80%, var(--orca-foreground)); background: color-mix(in srgb, var(--tone-critical) 14%, transparent); }
 .verdict.v-unknown { color: var(--orca-muted-foreground); background: var(--ctl); }
 .evidence { margin: 0; padding-left: 16px; font-size: 12px; display: grid; gap: 2px; }
 .evidence li { overflow-wrap: anywhere; } .evidence li .link { margin-right: 6px; } .evidence code { white-space: pre-wrap; font-size: 11px; }
@@ -209,7 +215,7 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 .peek-note { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px 4px 20px; border-top: 1px solid var(--line); background: var(--surface); color: var(--orca-muted-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); overflow-wrap: anywhere; }
 .peek-note[hidden] { display: none; }
 .walk-host { flex: 1; min-height: 0; }
-.walk-patch { overflow: auto; font: var(--code-size)/1.6 var(--code-font); }
+.walk-patch { overflow: auto; padding-left: 24px; font: var(--code-size)/1.6 var(--code-font); }
 .walk { overflow: hidden; }
 .walk-host .monaco-editor .walk-line { background: color-mix(in srgb, var(--focus) 16%, transparent); }
 .walk-host .monaco-editor .walk-line.unverified { background: color-mix(in srgb, var(--orca-muted-foreground) 10%, transparent); }
@@ -224,7 +230,7 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 }
 .walk-host .monaco-editor .hot-edge { background: var(--focus); width: 3px !important; margin-left: 2px; }
 .walk-host .monaco-editor .cursors-layer { display: none; }
-.walk-note { margin: 4px 24px 12px 8px; padding: 12px 16px; max-width: 760px; border-radius: calc(var(--orca-radius) * 1.5); background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: inset 3px 0 0 var(--focus), 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.12); }
+.walk-note { margin: 4px 24px 12px 8px; padding: 12px 16px; max-width: 760px; border-radius: calc(var(--orca-radius) * 1.5); background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: inset 3px 0 0 var(--ctl-line-hover), 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.12); }
 .walk-note p { margin: 4px 0; }
 .walk-note .suggestion { color: var(--orca-muted-foreground); }
 .walk-note-head { display: flex; align-items: center; gap: 8px; font-size: 11px; }
@@ -249,6 +255,7 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 .seg[aria-checked="true"] { background: var(--orca-background); color: var(--orca-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
 .hintbar:has(.btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hintbar.draft-ready { color: var(--orca-foreground); }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
 .checks-wrap { position: relative; }
 .checks { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); white-space: nowrap; border: 1px solid var(--ctl-line); }
@@ -293,7 +300,6 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .file-head .btn, .file-head .gh-viewed, .file-head .gh-badge { font-family: var(--orca-font-sans); }
-.file.collapsed .file-head { opacity: .7; }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }
@@ -307,7 +313,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .one-add { background: color-mix(in srgb, var(--add) var(--tint), transparent); }
 .one-del { background: color-mix(in srgb, var(--del) var(--tint), transparent); }
 
-.hunk-head { padding: 0 8px; color: var(--orca-muted-foreground); font: 11px var(--code-font); opacity: .8; }
+.hunk-head { padding: 0 8px; color: var(--orca-muted-foreground); font: 11px var(--code-font); }
 
 .sign { color: var(--orca-muted-foreground); user-select: none; }
 .code { overflow-wrap: anywhere; white-space: pre-wrap; padding-right: 8px; }
@@ -315,8 +321,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .row.del { background: color-mix(in srgb, var(--del) var(--tint), transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--del) 60%, transparent); }
 .row.add .sign { color: var(--add); } .row.del .sign { color: var(--del); }
 
-/* Cards: the current finding is the one open card, an inline zone of the editor (like a peek view): square, flush to the code column, hairlines top and bottom, the severity as a 3px rail and an accent top edge. */
-.card { display: flex; flex-direction: column; height: var(--finding-card-height, auto); min-height: var(--finding-card-controls, 0px); max-height: 60vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; overflow-wrap: anywhere; border-top: 2px solid var(--focus); border-bottom: 1px solid var(--orca-border); box-shadow: inset 3px 0 0 var(--sev); overflow: hidden; }
+/* Cards: the current finding is the one open card, an inline zone of the editor (like a peek view): square, flush to the code column, hairlines top and bottom, the severity as a rail. */
+.card { display: flex; flex-direction: column; height: var(--finding-card-height, auto); min-height: var(--finding-card-controls, 0px); max-height: 60vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; overflow-wrap: anywhere; border-top: 2px solid transparent; border-bottom: 1px solid var(--orca-border); box-shadow: inset 5px 0 0 var(--sev); overflow: hidden; }
 .card.finding-height-set { min-height: calc(var(--finding-card-controls, 0px) + var(--finding-card-body-min, 0px)); max-height: 85vh; }
 .card-head { flex: none; padding: 14px 18px 0 20px; }
 .card-body { flex: 1 1 auto; padding: 0 18px 0 20px; overflow: auto; min-height: 0; }
@@ -358,7 +364,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .edit { margin-top: 8px; }
 .edit .label { font-size: 12px; color: var(--orca-muted-foreground); }
 div.revisit { display: flex; gap: 8px; align-items: baseline; margin: 0 0 10px; padding: 6px 10px; border-radius: 6px; font-size: 12.5px; background: color-mix(in srgb, var(--tone-caution) 10%, var(--surface)); }
-div.revisit b { color: var(--tone-caution); white-space: nowrap; }
+div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-foreground)); white-space: nowrap; }
 .meta .st.unverified { color: var(--tone-caution); }
 .meta .st.agreed { font-size: 11px; padding: 0 6px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
 .card-foot.options .opts { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
@@ -431,7 +437,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
 .bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
-.bar .st { font-size: var(--ctl-font); }
+.bar .st { gap: 0; font-size: var(--ctl-font); white-space: pre; }
 
 /* Finish summary */
 .overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--orca-background) 70%, transparent); display: grid; place-items: center; z-index: 10; }
@@ -455,7 +461,8 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .summary .warn { background: var(--orca-card); margin: 8px 0 0; }
 @media (max-width: 520px) {
   .summary { padding: 16px; }
-  .bar:has([data-anchor="bar.nextUnchecked"]) .st { display: none; }
+  .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
+  .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
 .summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }
@@ -494,7 +501,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .gh-pr .ic { display: inline-flex; width: 14px; height: 14px; } .gh-pr .ic svg { width: 100%; height: 100%; fill: currentColor; }
 .gh-state { border: 1px solid var(--ctl-line); }
 .gh-state.open { color: var(--add); border-color: color-mix(in srgb, var(--add) 45%, transparent); }
-.gh-state.merged { color: #8250df; } .gh-state.closed { color: var(--orca-destructive); }
+.gh-state.merged { color: #8250df; } html.dark .gh-state.merged { color: #a371f7; } .gh-state.closed { color: var(--orca-destructive); }
 .gh-decision { color: var(--orca-foreground); }
 .gh-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; margin: 0 16px 8px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--orca-border); background: var(--surface); font-size: 12px; }
 .gh-banner.err { border-color: color-mix(in srgb, var(--orca-destructive) 50%, transparent); }
@@ -507,11 +514,9 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 #gh-away > .fold-toggle b { color: var(--orca-foreground); }
 .gh-apart-list { max-height: 50vh; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .gh-apart-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-snip { position: relative; margin: 8px 0; }
 .gh { font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); white-space: normal; }
 .gh-thread, .gh-compose, .gh-asked { margin: 4px 0 8px; background: var(--surface); border: 1px solid var(--orca-border); border-left: 3px solid color-mix(in srgb, var(--orca-foreground) 35%, transparent); border-radius: 6px; padding: 8px 12px; }
-.gh-compose, .gh-asked { border-left-color: var(--focus); }
 .gh-asked .gh-where { font-family: var(--orca-font-sans); }
 .gh-turn + .gh-turn { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--orca-border); }
 .gh-change { margin-top: 8px; padding: 8px 10px; background: var(--surface-raised, var(--orca-background)); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; }
@@ -524,7 +529,6 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-compose .gh-where { font-family: var(--orca-font-sans); }
 .gh-suggestion-key { display: none; }
 .gh-compose:has(textarea[data-suggestion]:placeholder-shown) .gh-suggestion-key { display: inline-flex; }
-.gh-thread.resolved { opacity: .8; }
 .gh-thread.folded { padding: 4px 12px; }
 .gh-th-head, .gh-meta, .gh-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .gh-th-head { min-height: var(--ctl-h-sm); } .gh-th-head .gh-where, .gh-th-head .gh-sum { flex: 0 1 auto; }
@@ -612,12 +616,29 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The list is narrow: the buttons keep together on a line of their own. */
 .conv-item .gh-th-head > .spacer { flex-basis: 100%; height: 0; }
 .conv-item .link { color: var(--focus); min-height: var(--ctl-h-sm); border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
+.conv-item[aria-current="true"] :is(.link, .md a) { color: color-mix(in srgb, var(--focus) 80%, var(--orca-foreground)); }
 .conv-cut { max-height: 9em; overflow: hidden; }
 .conv-cut.bot { max-height: 3.4em; }
 .conv-cut.over { mask-image: linear-gradient(#000 calc(100% - 1.6em), transparent); }
 .conv-cut.open { max-height: none; mask-image: none; }
 .conv-cut:not(.over, .open) + .conv-more { display: none; }
 .conv .gh-banner { margin: 8px 12px; }
+/* Code in the narrow list: one row that opens its entry over the diff. */
+.conv-code { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; margin: 4px 0; padding: 0 8px; border-radius: 4px; background: var(--orca-muted); font: 12px var(--orca-font-sans); text-align: left; }
+.conv-code:hover { background: var(--ctl-hover); }
+.conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-muted-foreground); }
+.conv-code .link { padding: 0; }
+.conv-code:focus-visible { outline-offset: -2px; } /* the cut would clip it */
+.diff[inert], .walk[inert] { isolation: isolate; }
+.wide { grid-column: 2; grid-row: 1; z-index: 1; min-width: 0; overflow: auto; padding: 0 24px 24px; background: var(--orca-background); font: 13px/1.5 var(--orca-font-sans); overflow-wrap: anywhere; }
+.wide[hidden] { display: none; }
+.wide:focus-visible { outline-offset: -2px; }
+/* Inside the outline (2px), which it would cover. */
+.wide-head { position: sticky; top: 2px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px -22px 8px; padding: 6px 22px 8px; background: var(--orca-background); box-shadow: 0 1px 0 var(--orca-border); }
+.wide pre { scroll-margin-top: 60px; }
+.wide .link { color: var(--focus); min-height: var(--ctl-h-sm); }
+/* The agent's cursor and its cards are about the code behind. */
+body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det, .ac-ask) { visibility: hidden !important; }
 .host .monaco-editor .shown-line { background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }
@@ -737,6 +758,23 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .file-note { color: var(--orca-muted-foreground); padding: 8px 12px; }
 .file-status.renamed { font-family: var(--code-font); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* A press area of 24px around smaller controls; their look stays. Links in running text keep their line. */
+:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize) { position: relative; }
+:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize)::before { content: ''; position: absolute; inset: -3px -2px; }
+.ask-quote .link::before { inset-inline: -8px; }
+.skill-chip::before { inset: -2px 0; }
+/* The card clips below its handle, so the area goes up, under the footer's buttons. */
+.card-resize::before { inset: -17px 0 0; }
+.card-foot button { position: relative; z-index: 1; }
+
+/* High contrast drops backgrounds and shadows: what is current or pressed gets an outline (thicker with the keyboard on it),
+   and marks that are only a colour keep it. */
+@media (forced-colors: active) {
+  :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
+  :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
+  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+}
 `
 
 export const reviewOrderCss = String.raw`
@@ -752,8 +790,8 @@ export const reviewOrderCss = String.raw`
 .review-order-step:hover, .review-order-disclosure:hover { background: var(--ctl-hover); }
 .review-order-step[aria-current="step"] { color: var(--orca-foreground); font-weight: 600; }
 .review-order-number { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ctl-hover); font-variant-numeric: tabular-nums; }
-.review-order-number.done { color: var(--add); background: color-mix(in srgb, var(--add) 12%, transparent); }
-.review-order-step[aria-current="step"] .review-order-number:not(.done) { color: var(--tone-info); background: color-mix(in srgb, var(--tone-info) 15%, transparent); }
+.review-order-number.done { color: color-mix(in srgb, var(--add) 80%, var(--orca-foreground)); background: color-mix(in srgb, var(--add) 12%, transparent); }
+.review-order-step[aria-current="step"] .review-order-number:not(.done) { color: color-mix(in srgb, var(--tone-info) 80%, var(--orca-foreground)); background: color-mix(in srgb, var(--tone-info) 15%, transparent); }
 .review-order-name, .review-order-file { overflow: hidden; text-overflow: ellipsis; }
 .review-order-count, .review-order-file, .review-order small, .review-order-group small { color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; font-weight: 400; }
 .review-order-file { flex: 0 1 auto; }

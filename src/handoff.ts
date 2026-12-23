@@ -22,7 +22,7 @@ export const FIX_PROMPT = (file: string, id?: string) =>
   [
     `The human finished judging the code review ${file}.`,
     `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''} } for that file. ${id ? 'Pass the same path and review to every other Verdict tool you call for it. ' : ''}If one says the file holds another review now, stop and tell the human.`,
-    'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
+    'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones, unless their suggestion says what dismissing them changes. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
     'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
     'Do not commit, push or post to GitHub: the owner reviews the changes first.'
@@ -122,17 +122,27 @@ export const isInside = (dir: string, file: string) => {
   return !!rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
-/** The newest review file anywhere in a workspace but the folders `nested` in it, found as the hand-off finds files. */
-export async function newestReviewFile(root: string, nested: string[] = []): Promise<{ file: string; t: number } | undefined> {
+/** The newest review file anywhere in a workspace but the folders `nested` in it, found as the hand-off finds files. `of`: only
+ *  a review of that file. */
+export async function newestReviewFile(root: string, nested: string[] = [], of?: string): Promise<{ file: string; t: number } | undefined> {
   const files = (await reviewFiles(root)).filter((file) => !nested.some((dir) => isInside(dir, file)))
   // One deleted since the walk is passed over.
   const dated = await Promise.all(files.map((file) => stat(file).then((x) => [{ file, t: x.mtimeMs }], () => [])))
   // The open-PR form (review.openPr) is no review; told by its text, since a review may have any name.
   for (const x of dated.flat().sort((a, b) => b.t - a.t)) {
     const raw = await readFile(x.file, 'utf8').catch(() => '')
-    if (!isPrForm(raw) && !welcomeWorkspace(raw)) return x
+    const r = of === undefined ? undefined : parseReview(raw)
+    if (r ? r.ok && r.review.files.some((f) => f.path === of) : !isPrForm(raw) && !welcomeWorkspace(raw)) return x
   }
   return undefined
+}
+
+/** The REVIEW.md written in a draft's worktree, and what to open for it: the review of it, else the file itself. */
+export async function reviewMdDraft(root: string): Promise<{ rel: string; t: number } | undefined> {
+  const file = await lstat(join(root, 'REVIEW.md')).catch(() => undefined)
+  if (!file?.isFile()) return
+  const review = await newestReviewFile(join(root, '.orca', 'reviews'), [], 'REVIEW.md')
+  return { rel: review ? relative(root, review.file) : 'REVIEW.md', t: file.mtimeMs }
 }
 
 /** Puts the editor's submitted review on disk, so the agent reads it without the person pressing ⌘S.

@@ -10,7 +10,7 @@ import { t, text as textOf } from '../src/i18n'
 import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
-import { cancelAnswerJump, codeViews, diffEl, flash, mode, review, showInDiff, shows } from './main'
+import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, review, showInDiff, shows } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
@@ -753,7 +753,8 @@ export function wireSymbols() {
     const spoken = document.querySelector('.monaco-editor-overlaymessage:not(.fadeOut)') ? message : undefined
     spoken?.closeMessage()
     message = undefined
-    if (!review || e.isComposing || mode.kind === 'finish' || (!inPeek && inPopup(e)) || (el.matches?.('textarea, input') && !el.classList.contains('inputarea'))) return
+    // A comment open at full width is over the code.
+    if (!review || e.isComposing || mode.kind === 'finish' || !hub.wideEl.hidden || (!inPeek && inPopup(e)) || (el.matches?.('textarea, input') && !el.classList.contains('inputarea'))) return
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey
     if (shown && plain && (e.key === 'F4' || (e.key === 'F12' && inPeek && !shown.widget?._preview.hasTextFocus()))) {
       stop(e)

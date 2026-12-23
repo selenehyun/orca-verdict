@@ -138,12 +138,17 @@ export function navOrder(m: PanelModel): string[] {
   return [...m.first, ...m.batch].flatMap((s) => s.groups.map((g) => g.lead.id))
 }
 
+/** The rows J and K go through, and which of them `id` is in (-1: none). */
+export function rowAt(m: PanelModel, id: string | undefined) {
+  const open = navOrder(m)
+  const order = open.length ? open : [...m.outside, ...m.decided].map((f) => f.id)
+  return { order, at: order.findIndex((x) => x === id || (!!id && groupTargets(m, x).includes(id))) }
+}
+
 /** J (1) and K (-1) from finding `id`: the next row as drawn, wrapping. From one that is in no open row (decided,
  *  filtered out) they start at the list's ends; with every finding decided they go through the rest. */
 export function stepRow(m: PanelModel, id: string | undefined, by: 1 | -1): string | undefined {
-  const open = navOrder(m)
-  const order = open.length ? open : [...m.outside, ...m.decided].map((f) => f.id)
-  const at = order.findIndex((x) => x === id || (!!id && groupTargets(m, x).includes(id)))
+  const { order, at } = rowAt(m, id)
   return order[at < 0 ? (by > 0 ? 0 : order.length - 1) : (at + by + order.length) % order.length]
 }
 

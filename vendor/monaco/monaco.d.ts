@@ -50,6 +50,7 @@ export declare namespace editor {
   type IMouseTarget = { type: number; position: { lineNumber: number; column: number } | null }
   type IEditorMouseEvent = { target: IMouseTarget; event: { browserEvent: MouseEvent } }
   type IEditorOptions = {
+    tabIndex?: number
     ariaLabel?: string
     smoothScrolling?: boolean
     readOnly?: boolean
@@ -106,9 +107,10 @@ export declare namespace editor {
     layoutContentWidget(widget: IContentWidget): void
     removeContentWidget(widget: IContentWidget): void
     getDomNode(): HTMLElement | null
+    getContainerDomNode(): HTMLElement
     getScrolledVisiblePosition(position: { lineNumber: number; column: number }): { top: number; left: number; height: number } | null
     getTargetAtClientPoint(clientX: number, clientY: number): IMouseTarget | null
-    onDidScrollChange(listener: () => void): IDisposable
+    onDidScrollChange(listener: (e: { scrollLeftChanged: boolean }) => void): IDisposable
     onDidLayoutChange(listener: () => void): IDisposable
     onDidChangeModel(listener: () => void): IDisposable
     onDidChangeViewZones(listener: () => void): IDisposable
@@ -119,6 +121,9 @@ export declare namespace editor {
     getContribution<T>(id: string): T
     trigger(source: string, handlerId: string, payload: unknown): void
     getTopForLineNumber(line: number): number
+    getTopForPosition(line: number, column: number): number
+    getPosition(): { lineNumber: number; column: number } | null
+    focus(): void
     getBottomForLineNumber(line: number): number
     render(forceRedraw?: boolean): void
     setScrollTop(top: number): void
@@ -140,6 +145,7 @@ export declare namespace editor {
     createDecorationsCollection(decorations?: IModelDeltaDecoration[]): IEditorDecorationsCollection
     changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void
     updateOptions(options: IEditorOptions): void
+    setSelection(selection: ISelection): void
     setSelections(selections: Selection[]): void
     getModel(): ITextModel | null
     setModel(model: ITextModel | null): void
