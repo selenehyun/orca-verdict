@@ -6,7 +6,7 @@ import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduc
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorAnchor, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
+import { behaviorAnchor, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
 import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
@@ -56,14 +56,12 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // only seeds it until the person picks one.
 type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
-const markModes = ['dot', 'highlight', 'off'] as const
 const MARKS_KEY = 'selectionExplanationMarks'
-export let explanationMarks: typeof markModes[number] = 'dot'
-function cycleExplanationMarks() {
-  explanationMarks = markModes[(markModes.indexOf(explanationMarks) + 1) % markModes.length]!
+export let explanationMarks: typeof MARKS[number] = 'dot'
+function setMarks(next: typeof MARKS[number]) {
+  explanationMarks = next
   void orca.storage.set(MARKS_KEY, explanationMarks).catch((e: unknown) => console.warn('explanation marks mode not saved', e))
   render()
-  document.querySelector<HTMLElement>('.selection-marks-mode')?.focus()
 }
 const FOCUS_KEY = 'focusMode'
 export let focusMode = false // F: dim what is not under review and fold quiet context
@@ -105,7 +103,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = focus === true
   diffMode = split
-  explanationMarks = markModes.find((m) => m === marks) ?? 'dot'
+  explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
 }
 export const viewState = (): ViewState => ({ mode: diffMode, overrides: prefs.overrides })
 export function setView(next: ViewState) {
@@ -114,6 +112,12 @@ export function setView(next: ViewState) {
   prefs.overrides = next.overrides
   savePrefs()
   render()
+}
+/** `say`: by its key, with the menu that shows it closed. */
+export function toggleLayout(say = false) {
+  const next = toggleAll(viewState())
+  if (say && walk) flash(`${t('aria.changes')}: ${t(`diff.${next.mode}`)}`, 3000, false) // the diff itself is not on screen
+  setView(next)
 }
 
 // ---- session state ----
@@ -213,8 +217,9 @@ export function flash(text: string, ms = 0, draw = true) {
 }
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 export const scrollBehavior = (): ScrollBehavior => (reduceMotion.matches ? 'auto' : 'smooth')
-export function toggleFocus() {
+export function toggleFocus(say = false) {
   focusMode = !focusMode
+  if (say) flash(t(focusMode ? 'focus.on' : 'focus.off'), 3000, false)
   void orca.storage.set(FOCUS_KEY, focusMode).catch((e: unknown) => console.warn('focus mode not saved', e))
   render()
   scrollToCurrent()
@@ -1311,14 +1316,19 @@ function keepTyping() {
 /** Return focus to the same control after a redraw, or to its container if the control disappeared. */
 export function keepPopupFocus(): () => void {
   const was = document.activeElement as HTMLElement | null
-  const pop = was?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *)')
+  const pop = was?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
   if (!was || !pop) return () => {}
+  const top = pop.scrollTop
   const summary = pop.matches('.summary')
   const name = (el: HTMLElement) => summary && el.dataset.anchor
     ? `anchor:${el.dataset.anchor}`
     : el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
   return () => {
-    if (was.isConnected) return was.focus()
+    if (was.isConnected) {
+      was.focus({ preventScroll: true })
+      pop.scrollTop = top // taken off the page and put back, it lost this
+      return
+    }
     const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
     const controls = summary ? 'button:not(:disabled), summary' : 'button, input'
     const next = summary && was.matches('.primary')
@@ -1354,8 +1364,6 @@ export function render() {
   const list = listState()
   document.body.classList.toggle('list-collapsed', list.collapsed)
   const p = progress(r)
-  const seg = (m: DiffMode, label: string) =>
-    button(label, { class: 'seg', 'aria-pressed': String(diffMode === m), title: `${label} (S)` }, () => diffMode !== m && setView(toggleAll(viewState())))
   slots.top.replaceChildren(
     h(
       'header',
@@ -1381,11 +1389,6 @@ export function render() {
         : h('span', { class: 'progress', role: 'status', 'aria-live': 'polite', 'data-anchor': 'header.status' }, p.text)),
       checksPill(r),
       statusPill(r),
-      button(t('focus.label'), { class: 'seg solo', 'aria-pressed': String(focusMode), title: t('focus.title'), 'aria-keyshortcuts': 'F', 'data-anchor': 'btn.focus' }, toggleFocus),
-      h('div', { class: 'segmented', role: 'group', 'aria-label': t('diff.modeAria'), 'aria-keyshortcuts': 'S' }, seg('unified', t('diff.unified')), seg('split', t('diff.split'))),
-      button(t('selectionMarks.label', { mode: t(`selectionMarks.${explanationMarks}`) }), {
-        class: 'seg solo selection-marks-mode', title: t('selectionMarks.tooltip'), 'aria-keyshortcuts': 'M'
-      }, cycleExplanationMarks),
       cursor?.controls(),
       h('div', { class: 'meter', role: 'progressbar', 'aria-label': t('meter.aria'), 'aria-valuemin': '0', 'aria-valuemax': String(p.total), 'aria-valuenow': String(p.decided) }, h('span', { style: `width: ${p.total ? (100 * p.decided) / p.total : 0}%` }))
     )
@@ -2166,7 +2169,10 @@ cursor = mountCursor({
   saveExplanation,
   followSelectionAnswer: openAnswerWalk,
   selectionRange: hub.selectionRange,
-  cycleExplanationMarks,
+  view: () => ({ layout: diffMode, focus: focusMode, marks: explanationMarks }),
+  toggleLayout: () => toggleLayout(),
+  toggleFocus: () => toggleFocus(),
+  setMarks,
   cost: () => costKey,
   current,
   walking: () => !!walk,

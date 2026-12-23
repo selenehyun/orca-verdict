@@ -137,8 +137,8 @@ test('labels stay one short line', () => {
 test('the local guide highlights the cursor control before the review steps', () => {
   const cues = tutorialCues({ todo: 4, finding: { file: 'src/api/client.ts', line: 20, endLine: 28 } })
   assert.deepEqual(cues.slice(0, 2).map(({ form, target, dim }) => ({ form, target, dim })), [
-    { form: 'spotlight', target: { kind: 'element', id: 'header.level' }, dim: { kind: 'element', id: 'header.level' } },
-    { form: 'label', target: { kind: 'element', id: 'header.level' }, dim: { kind: 'element', id: 'header.level' } }
+    { form: 'spotlight', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' } },
+    { form: 'label', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' } }
   ])
   const decision = cues.find((c) => c.until === 'decision')
   assert.equal(decision?.id, 'tutorial:4:1')
@@ -153,22 +153,23 @@ test('the local guide highlights the cursor control before the review steps', ()
 test('the pull-request guide: files, the gutter +, threads, submit, agent, open PR; finding steps only with a finding', () => {
   const steps = (cues: Cue[]) => cues.filter((c) => c.form === 'label').map((c) => (c.target.kind === 'element' ? c.target.id : c.target.kind))
   const bare = tutorialCues({ todo: 0, pr: { line: { file: 'src/cart.ts', line: 3 } } })
-  assert.deepEqual(steps(bare), ['header.level', 'tab.files', 'lines', 'section.github', 'btn.ghSubmit', 'header.agent', 'btn.focus', 'header.github'])
+  assert.deepEqual(steps(bare), ['header.settings', 'tab.files', 'lines', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.settings', 'header.github'])
   for (const c of bare) if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/8`), c.id)
   assert.match(bare.at(-1)!.text!, /⌘⌥G/)
-  assert.deepEqual(steps(tutorialCues({ todo: 0, pr: {} })), ['header.level', 'tab.files', 'section.github', 'btn.ghSubmit', 'header.agent', 'btn.focus', 'header.github'], 'no changed line: no + step')
+  assert.deepEqual(steps(tutorialCues({ todo: 0, pr: {} })), ['header.settings', 'tab.files', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.settings', 'header.github'], 'no changed line: no + step')
   const withFinding = tutorialCues({ todo: 1, finding: { file: 'src/cart.ts', line: 9 }, pr: {} })
-  assert.deepEqual(steps(withFinding), ['header.level', 'tab.files', 'lines', 'card.actions', 'section.github', 'btn.ghSubmit', 'header.agent', 'btn.focus', 'header.github'])
+  assert.deepEqual(steps(withFinding), ['header.settings', 'tab.files', 'lines', 'card.actions', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.settings', 'header.github'])
   assert.equal(withFinding.find((c) => c.until === 'decision')?.id, 'tutorial:4:1')
   for (const c of [...bare, ...withFinding]) assert.equal(typeof validateCue(c), 'object', c.id)
-  assert.deepEqual(steps(tutorialCues({ todo: 0 })), ['header.level', 'header.status', 'btn.focus', 'bar.send'], 'a local review with no findings skips the finding steps')
+  assert.deepEqual(steps(tutorialCues({ todo: 0 })), ['header.settings', 'header.status', 'header.settings', 'bar.send'], 'a local review with no findings skips the finding steps')
 })
 
 test('both guides show Focus view just before the last step, and pressing F there does not move them on', () => {
   for (const ctx of [{ todo: 4, finding: { file: 'a.ts', line: 3 } }, { todo: 0, pr: {} }]) {
     const cues = tutorialCues(ctx)
-    const at = cues.findIndex((c) => c.form === 'label' && c.target.kind === 'element' && c.target.id === 'btn.focus')
-    assert.equal(tutorialStep(cues[at]!.id), tutorialStep(cues.at(-1)!.id) - 1)
+    const at = cues.findIndex((c) => c.id.startsWith(`tutorial:${tutorialStep(cues.at(-1)!.id) - 1}:`) && c.form === 'label')
+    assert.deepEqual(cues[at]!.target, { kind: 'element', id: 'header.settings' })
+    assert.match(cues[at]!.text!, /\bF\b/)
     let now = 0
     const engine = new CueEngine(() => now, 'normal')
     engine.offer(cues.slice(at), 'tutorial')

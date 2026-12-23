@@ -3,7 +3,6 @@
 import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
-import { toggleAll } from '../src/diff-model'
 import { unread } from '../src/gh-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
@@ -12,7 +11,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, setView, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, undo, viewState } from './main'
+import { accept, act, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, undo } from './main'
 import { button, codeSel, filesShown, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -1252,10 +1251,10 @@ export function bindKeys() {
       else if (key === 'x' || key === 'X') {
         if (!currentId) return
         once(() => (selected.has(currentId!) ? selected.delete(currentId!) : selected.add(currentId!), render()))
-      } else if (key === 's') once(() => setView(toggleAll(viewState())))
+      } else if (key === 's') once(() => toggleLayout(true))
       else if (key === 'S') once(toggleFileSplit)
       else if (key === 'o' || key === 'O') once(openInOrca)
-      else if (key === 'f' || key === 'F') once(toggleFocus)
+      else if (key === 'f' || key === 'F') once(() => toggleFocus(true))
       else if (key === 'e' || key === 'E') once(() => (walk ? closeWalk() : currentId && openWalk(currentId)))
       else if (key === '?') once(() => (codeSel && selHere() ? codeSel.open() : requestMore()))
       else return

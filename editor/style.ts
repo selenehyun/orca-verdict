@@ -220,11 +220,7 @@ span.verdict { font-weight: 600; }
 .segmented { display: inline-flex; flex: none; height: var(--ctl-h); padding: 2px; border-radius: var(--ctl-radius); background: var(--orca-muted); }
 .seg { display: inline-flex; align-items: center; height: 100%; font-size: var(--ctl-font); padding: 0 var(--ctl-px); border-radius: calc(var(--ctl-radius) - 2px); color: var(--orca-muted-foreground); white-space: nowrap; }
 .seg:hover { color: var(--orca-foreground); }
-.seg[aria-pressed="true"] { background: var(--orca-background); color: var(--orca-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
-/* A lone toggle (집중 보기) is a button that stays pressed: the .btn box, tinted while on. */
-.seg.solo { flex: none; height: var(--ctl-h); border: 1px solid var(--ctl-line); background: var(--ctl); color: var(--orca-foreground); border-radius: var(--ctl-radius); }
-.seg.solo:hover { background: var(--ctl-hover); border-color: var(--ctl-line-hover); }
-.seg.solo[aria-pressed="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 18%, var(--orca-background)); box-shadow: none; }
+.seg[aria-checked="true"] { background: var(--orca-background); color: var(--orca-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
 .hintbar:has(.btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }

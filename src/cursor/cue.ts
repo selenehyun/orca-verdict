@@ -17,8 +17,7 @@ export const ELEMENT_ANCHORS = {
   header: 'the header row',
   'header.title': 'the review title',
   'header.status': 'the progress sentence (decided/total, and how many of the most important level are left)',
-  'header.level': 'the cursor quietness control',
-  'header.help': 'the Guide (tutorial) button',
+  'header.settings': 'the gear button (View settings) at the right end of the header; its menu has Unified / Split (S), Focus view (F: dims and folds what is not under review; off until the person turns it on), Explains (M), Cursor guide level (L) and colour, and Show the guide again (H)',
   list: 'the finding list on the left',
   'list.current': 'the current finding in the list',
   'panel.count': 'the big count of findings still to decide at the top of the list (with how many wait on the agent)',
@@ -67,8 +66,7 @@ export const ELEMENT_ANCHORS = {
   'section.github': "the GitHub threads in the list (open ones first); a row jumps to the thread's line",
   'header.github': 'the pull request in the header (its number, link and state)',
   'btn.ghSubmit': 'button Pending n · Submit review: sends the pending GitHub comments as one review',
-  'header.agent': 'button Open agent: starts or focuses the agent session for this review',
-  'btn.focus': 'button Focus view (F): dims and folds what is not under review; off until the person turns it on'
+  'header.agent': 'button Open agent: starts or focuses the agent session for this review'
 } as const
 /** Per-item anchors: list rows, diff file headers and closed finding cards. */
 export type ItemAnchor = `row.${string}` | `group.${string}` | `file.${string}` | `chip.${string}` | `code-file.${string}`

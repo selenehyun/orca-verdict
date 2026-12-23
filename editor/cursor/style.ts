@@ -73,27 +73,35 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-question-dots i:nth-child(2) { animation-delay: .15s; }
 .ac-question-dots i:nth-child(3) { animation-delay: .3s; }
 @media (prefers-reduced-motion: reduce) { .ac-question-dots i { animation: none; } }
-/* Header: the quietness control and the tutorial button. */
-.ac-ctl { position: relative; display: inline-flex; align-items: center; gap: 8px; }
-.ac-ctl .ac-mark { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--agent)); flex: none; }
-.ac-ctl .ac-mark.off { background: transparent; box-shadow: inset 0 0 0 1.5px rgb(var(--agent)); }
-.ac-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(324px, calc(100vw - 16px)); padding: 4px; border-radius: 8px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.25); display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); column-gap: 8px; }
-.ac-menu[hidden] { display: none; }
-.ac-menu > * { grid-column: 1 / -1; }
-.ac-menu button { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: 6px; text-align: left; }
-.ac-menu > [role="menuitemradio"] { display: grid; grid-template-columns: subgrid; }
-.ac-menu :is([role="menuitemradio"], .ac-colors) > span { white-space: nowrap; }
-.ac-menu button:hover, .ac-menu button:focus-visible { background: var(--ctl-hover); }
-.ac-menu button[aria-checked="true"]::before { content: '●'; color: rgb(var(--agent)); font-size: 9px; }
-.ac-menu button[aria-checked="false"]::before { content: '●'; visibility: hidden; font-size: 9px; }
+/* Header: the gear and its view settings menu, fixed so that it fits a narrow, zoomed or wrapped header. */
+.ac-ctl { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.btn.ac-gear { width: var(--ctl-h); padding: 0; }
+.ac-menu { position: fixed; z-index: 40; box-sizing: border-box; width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 6px; border-radius: 8px; background: var(--orca-popover); color: var(--orca-popover-foreground); font-size: 12.5px; box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.25); }
+.ac-menu [hidden], .ac-menu[hidden] { display: none; }
+.ac-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; box-sizing: border-box; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 6px; text-align: left; }
+.ac-row > span { flex: 1 1 auto; min-width: 0; }
+.ac-row span kbd { margin-left: 6px; }
+.ac-row small { display: block; }
+button.ac-row { flex-wrap: nowrap; }
+.ac-menu :is(button.ac-row, .ac-levels button):is(:hover, :focus-visible) { background: var(--ctl-hover); }
 .ac-menu small { color: var(--orca-muted-foreground); font-size: 11px; overflow-wrap: anywhere; }
 .ac-menu:lang(ko) small { word-break: keep-all; }
 .ac-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
-.ac-menu .ac-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; font-size: 11px; color: var(--orca-muted-foreground); }
-.ac-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
-.ac-menu .ac-colors button { flex: none; width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
-.ac-menu .ac-colors button::before { content: none !important; }
-.ac-menu .ac-colors button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3.5px var(--orca-foreground); }
+.ac-row [aria-expanded]::after { content: '▾'; }
+.ac-row [aria-expanded="true"]::after { content: '▴'; }
+[role="switch"] > i { position: relative; flex: none; width: 28px; height: 16px; border-radius: 99px; background: var(--orca-muted-foreground); }
+[role="switch"] > i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+[role="switch"][aria-checked="true"] > i { background: var(--focus); }
+[role="switch"][aria-checked="true"] > i::after { left: 14px; }
+.ac-levels { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); column-gap: 8px; }
+.ac-levels button { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.ac-levels span { white-space: nowrap; }
+.ac-levels button::before { content: '●'; color: rgb(var(--agent-line)); font-size: 9px; }
+.ac-levels button[aria-checked="false"]::before { visibility: hidden; }
+.ac-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.ac-swatches button { flex: none; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.ac-swatches button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3.5px var(--orca-foreground); }
+.ac-swatches button:focus-visible { outline-offset: 4px; }
 /* PR mode's start card (editor/cursor/start-card.ts): the agent's outline on a popover, top-right of the code. */
 .ac-start { position: fixed; z-index: 32; width: max-content; max-width: min(360px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px 14px 10px; border-radius: 10px; border: 1.5px solid rgb(var(--agent-line)); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.28); font: 13px/1.4 var(--orca-font-sans); opacity: 0; transform: translateY(-6px); transition: opacity 180ms ease, transform 220ms cubic-bezier(.2,.8,.2,1); }
 .ac-start.in { opacity: 1; transform: none; }
