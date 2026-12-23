@@ -50,6 +50,7 @@ export declare namespace editor {
   type IMouseTarget = { type: number; position: { lineNumber: number; column: number } | null }
   type IEditorMouseEvent = { target: IMouseTarget; event: { browserEvent: MouseEvent } }
   type IEditorOptions = {
+    tabIndex?: number
     ariaLabel?: string
     smoothScrolling?: boolean
     readOnly?: boolean
@@ -115,6 +116,9 @@ export declare namespace editor {
     getContentHeight(): number
     getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number }
     getTopForLineNumber(line: number): number
+    getTopForPosition(line: number, column: number): number
+    getPosition(): { lineNumber: number; column: number } | null
+    focus(): void
     getBottomForLineNumber(line: number): number
     render(forceRedraw?: boolean): void
     setScrollTop(top: number): void
@@ -135,6 +139,7 @@ export declare namespace editor {
     createDecorationsCollection(decorations?: IModelDeltaDecoration[]): IEditorDecorationsCollection
     changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void
     updateOptions(options: IEditorOptions): void
+    setSelection(selection: ISelection): void
     setSelections(selections: Selection[]): void
     getModel(): ITextModel | null
     setModel(model: ITextModel | null): void

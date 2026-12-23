@@ -67,7 +67,7 @@ export function mountStartCard(host: StartCardHost): StartCardApi {
   el.className = 'ac-start'
   el.hidden = true
   el.setAttribute('aria-live', 'polite')
-  document.body.append(el)
+  document.body.prepend(el) // first in the Tab order while it shows
   let targets: AnchorRef[] = []
   let turn = 0 // counts renew()
   let back = false // it was on screen when the code changed: not a second showing

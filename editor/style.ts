@@ -92,7 +92,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 /* Monaco diff editors: one per file, as tall as their content; the page scrolls. */
 .track { position: relative; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; box-shadow: 0 0 0 1px var(--orca-border); }
-.host .monaco-editor .cursors-layer { display: none; }
+.host .monaco-editor:not([data-caret]) .cursors-layer, .host .cursor-secondary { display: none; } /* secondary: revealAnchors */
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }
 .hot-line.tone-critical, .hot-edge.tone-critical { --sev: var(--tone-critical); } .hot-line.tone-caution, .hot-edge.tone-caution { --sev: var(--tone-caution); }
