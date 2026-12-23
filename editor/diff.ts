@@ -664,12 +664,16 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   for (const type of ['pointerdown', 'mousedown'] as const) ed.getDomNode()!.addEventListener(type, press, true)
 }
 
-export function fitHeight(s: Section) {
+export function fitHeight(s: Section, aligned = false) {
   const ed = s.editor
   const width = s.host.clientWidth
   if (!ed || !width) return // Preserve the last layout while the diff or tab is hidden.
   const mod = ed.getModifiedEditor().getContentHeight()
-  const content = s.split ? Math.max(mod, ed.getOriginalEditor().getContentHeight()) : mod
+  const orig = s.split ? ed.getOriginalEditor().getContentHeight() : mod
+  // Monaco fits its filler to a changed card in its next task. Until then one side is short, and the page would scroll to
+  // make up for that and back.
+  if (s.diffed && orig !== mod && !aligned) return void setTimeout(() => s.editor === ed && fitHeight(s, true))
+  const content = Math.max(mod, orig)
   const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)
   const height = Math.min(content, Math.max(200, diffEl.clientHeight - stick))
   if (s.track.style.height !== `${content}px`) s.track.style.height = `${content}px`
