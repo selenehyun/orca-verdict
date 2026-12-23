@@ -2547,7 +2547,7 @@ export const elapsed = (since: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 // shortcut: a longer conversation can lose its oldest answers to the prompt's 4,096 characters, so the box no longer says it is sent; hand it over in the review file when that matters.
-const EARLIER_ROOM = 2000
+const EARLIER_ROOM = 1600
 const earlier = (turns: Turn[]) => turns.map((x) => `Q: ${x.q}\nA: ${x.answer ?? '(no answer yet)'}${x.workAnswer ? `\nResult of the approved edit: ${x.workAnswer}` : ''}`).reverse().join('\n\n')
 const saidIn = (x: GhThread) => x.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`).join('\n')
 /** What to ask for the thread's reply box; nothing where no reply can be posted. */

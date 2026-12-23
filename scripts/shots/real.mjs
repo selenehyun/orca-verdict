@@ -6572,6 +6572,17 @@ if (process.argv[5] === 'gh') {
     await key('Tab', 'Tab')
     assert.equal(await value(), REVIEW)
     await clear()
+
+    // The longest talk the box promises to send leaves room for ordinary comments behind it, also with the request for a reply.
+    const talk = 'Q: 짧은 질문\nA: \n\nQ: 반올림을 요청하는 게 맞아?\nA: 네, 요청하는 것이 좋습니다.'.length
+    await answer(await follow('짧은 질문'), '가'.repeat(1600 - talk), '')
+    await people('sample-author', [viewer, '나'.repeat(300)], ['sample-author', '다'.repeat(300) + '끝'])
+    assert.ok((await ev(`document.querySelector('${thread} .gh-asked .gh-ask textarea').placeholder`)).includes('대화도 함께'))
+    await follow('라'.repeat(150))
+    const full = await ev('window.__asked.at(-1)')
+    const commentsEnd = full.indexOf('다끝') + 2
+    console.log('ROOM', JSON.stringify({ fixed: full.indexOf('라라'), place: full.indexOf('\n\nEarlier') - full.indexOf('\n\nContext:') , commentsEnd, left: 4094 - commentsEnd }))
+    assert.ok(full.includes('네, 요청하는 것이 좋습니다.\n\nCurrent GitHub comments:') && commentsEnd > 602 && commentsEnd <= 4094, `${commentsEnd}`)
     await press(`${thread} .gh-asked button[aria-label="닫기"]`)
     await until(`!document.querySelector('${thread} .gh-asked')`)
     assert.equal(await suggested(), null)
