@@ -21,6 +21,10 @@ if (mode === 'left-zone' || mode === 'conversation') {
   hunk.lines.splice(3, 0, ...Array.from({ length: 6 }, (_, i) => ({ type: 'del', oldNo: 157 + i, text: `// Removed ${i}` })))
   for (const line of hunk.lines.slice(-3)) line.oldNo += 6
 }
+// LOCAL=viewed (scene viewed-fold): what GitHub says and which file a push changed, kept by the scene over a reload.
+const seed = JSON.parse(sessionStorage.getItem('seed') ?? '{}')
+if (seed.short) files.splice(3)
+for (const file of files) if (seed.pushed?.includes(file.path)) file.hunks[0].lines[0].text = '// Pushed since'
 const github = { owner: 'fixture', repo: 'widgets', number: 42, url: 'https://github.com/fixture/widgets/pull/42', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
 const findings = ['undrawn', 'slow-diff', 'walk'].includes(mode) ? [{
   id: 'seed', file: path(0), line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [],
@@ -33,13 +37,16 @@ if (mode === 'stacked') findings.push({
 const source = params.get('gh') === 'checkout'
   ? { repo: { base: github.baseSha, head: github.headSha, headSha: github.headSha, mergeBase: github.baseSha } }
   : { github }
+if (mode === 'viewed') findings.push({ id: 'seed', file: path(2), line: 70, severity: 'blocking', title: 'Check the seeded widget', message: 'Review this widget.', thread: [] })
+if (seed.options) findings.push({ id: 'choice', file: path(3), line: 5, severity: 'minor', title: 'Pick a label', message: 'Pick one.', thread: [], options: ['First', 'Second'] })
+if (seed.fix) Object.assign(findings[0], { decision: { state: 'accepted', submitted: true, at: '2026-01-01T00:00:00Z' }, fix: { hunks: [], noChange: 'Already so.' } })
 export const review = { version: 4, title: 'Widget cleanup', status: 'open', ...source, files, findings, notes: [] }
 export const recording = {
   pr: { ...github, mergeBase: github.baseSha, id: 'seed-pr', title: review.title, state: 'OPEN', isDraft: false, viewer: 'reviewer', author: 'contributor' },
-  viewed: Object.fromEntries(files.map(f => [f.path, 'UNVIEWED'])),
+  viewed: { ...Object.fromEntries(files.map(f => [f.path, 'UNVIEWED'])), ...seed.viewed },
   threads: [{
     id: 'seed-thread', path: path(24), subjectType: 'LINE', diffSide: 'RIGHT', startDiffSide: 'RIGHT',
-    startLine: 169, line: 175, originalStartLine: 169, originalLine: 175, isResolved: !['unresolved', 'outdated', 'markdown'].includes(mode), isOutdated: mode === 'outdated',
+    startLine: 169, line: 175, originalStartLine: 169, originalLine: 175, isResolved: !['unresolved', 'outdated', 'markdown', 'viewed'].includes(mode), isOutdated: mode === 'outdated',
     viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true,
     comments: ['Can the widget label be shorter?', 'Shortened the label.', 'The new label reads well.', 'Thanks.'].map((body, i) => ({
       id: `seed-comment-${i}`, author: i % 2 ? 'contributor' : 'reviewer', body, state: 'SUBMITTED', createdAt: '2026-01-01T00:00:00Z'

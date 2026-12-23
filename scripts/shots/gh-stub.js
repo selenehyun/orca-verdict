@@ -8,9 +8,9 @@ const rec = window.__syntaxScenario === 'thread' ? (await import('./syntax.js'))
   : await (await fetch('./' + (q.get('rec') ?? 'sandbox-pr1.rec.json'))).json()
 const pr = { ...rec.pr, ...window.__flowRefs }
 export const head = rec.pr.headSha
-// ?local=intent-late: the first load waits for window.__loadPr().
+// ?local=intent-late, or the seed's `hold` (scene viewed-fold): the first load waits for window.__loadPr().
 if (q.get('local')?.startsWith('intent')) pr.body = 'Fewer failed payments'
-const firstLoad = q.get('local') === 'intent-late' ? new Promise((r) => { window.__loadPr = r }) : undefined
+const firstLoad = q.get('local') === 'intent-late' || JSON.parse(sessionStorage.getItem('seed') ?? '{}').hold ? new Promise((r) => { window.__loadPr = r }) : undefined
 if (q.get('moved')) pr.headSha = 'c0ffee' + pr.headSha.slice(6)
 let threads = structuredClone(rec.threads)
 // ?local=merge: an approved PR; the scene puts what the merge read answers in window.__merge.
@@ -60,6 +60,8 @@ Object.assign(window.__handlers, {
   },
   // Its quick copy has no view: that comes with gh.load.
   ...(q.get('local') === 'conversation' && !sessionStorage.getItem('gh-cold') ? { 'gh.peek': async () => { const { view, ...copy } = answer(); return copy } } : {}),
+  // The seed's `copy`: the saved copy is shown before the held load.
+  ...(JSON.parse(sessionStorage.getItem('seed') ?? '{}').copy ? { 'gh.peek': async () => answer() } : {}),
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await (window.__reloadHeld ?? slow(100)), answer()),
   'gh.page': async ({ kind, offset }) => (kind === 'posts' ? pageOf(offset) : { items: [] }),

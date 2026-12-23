@@ -12,7 +12,7 @@ import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmi
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, undo } from './main'
-import { button, codeSel, filesShown, h, now, selHere } from './diff'
+import { button, codeSel, fileFolded, filesShown, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
@@ -1228,7 +1228,10 @@ export function bindKeys() {
     else {
       const key = e.key
       const files = listTab() === 'files'
-      if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
+      // A folded file hides the finding these keys would decide: it opens first.
+      // With findings picked, D and A act on those, but A on a fix that waits for its verdict acts on this one.
+      if (current() && /^[aAdDrR1-9]$/.test(key) && !walk && !(selected.size && (/[dD]/.test(key) || (/[aA]/.test(key) && !fixPending(current()!)))) && fileFolded(review!, current()!.file)) once(() => focusFinding(currentId))
+      else if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
       else if (key === 'j') stepFinding(1)
       else if (key === 'k') stepFinding(-1)
       else if ((key === 'v' || key === 'V') && hub.active()) once(() => hub.toggleViewed(currentLine?.file ?? current()?.file ?? review!.files[0].path))

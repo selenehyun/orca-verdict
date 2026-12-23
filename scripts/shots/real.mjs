@@ -8428,6 +8428,413 @@ if (process.argv[5] === 'gh') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
     await press('button', '해결'); await sleep(900); await shot('resolved')
   }
+  if (scene === 'viewed-fold') {
+    // GH=remote PERSIST=1 LOCAL=viewed ... thread-scroll: the PR cases. PERSIST=1 ... sample: a review without a PR.
+    // Every case starts from a fresh load and runs, so one failure does not hide the next.
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 120; i++) { const v = await ev(expr); if (v) return v; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const w = (n) => `src/widget-${String(n).padStart(2, '0')}.tsx`
+    const file = (path) => `.file[aria-label="${path}"]`
+    const box = (path) => `${file(path)} .gh-viewed input`
+    const name = (path) => `${file(path)} .file-head .name`
+    const row = (path) => `[data-anchor="file.${path}"] input`
+    const folded = (path) => ev(`(() => {
+      const f = document.querySelector('${file(path)}'), closed = f.classList.contains('collapsed')
+      if (f.querySelector('.name').getAttribute('aria-expanded') !== String(!closed)) throw new Error('aria-expanded')
+      if (closed && [...f.querySelectorAll('.track, .loose, .gh-top')].some(e => e.offsetHeight)) throw new Error('code still shown')
+      return closed
+    })()`)
+    const checked = (path) => ev(`document.querySelector('${box(path)}').checked`)
+    const press = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).click(); true`)
+    const focus = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).focus({ preventScroll: true }); true`)
+    const frames = (n) => ev(`new Promise(done => { let i = ${n}; const tick = () => i-- ? requestAnimationFrame(tick) : done(true); tick() })`)
+    const typeIn = async (sel, text) => { await focus(sel); await cdp('Input.insertText', { text }); await sleep(100) }
+    // Each file's folded state in every frame the diff was visible, from the page's start.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+      if (sessionStorage.getItem('fresh')) { sessionStorage.removeItem('fresh'); sessionStorage.removeItem('mem') }
+      window.__seen = {}
+      requestAnimationFrame(function look() {
+        const diff = document.querySelector('.diff')
+        if (diff && getComputedStyle(diff).opacity !== '0') for (const f of diff.querySelectorAll('.file')) {
+          const states = window.__seen[f.getAttribute('aria-label')] ??= [], now = f.classList.contains('collapsed')
+          if (states.at(-1) !== now) states.push(now)
+        }
+        requestAnimationFrame(look)
+      })` })
+    const pr = process.env.GH === 'remote'
+    const load = async (seed = {}, fresh = false) => {
+      await ev(`sessionStorage.setItem('seed', ${JSON.stringify(JSON.stringify(seed))}); ${fresh} && sessionStorage.setItem('fresh', '1'); window.__old = true`)
+      await cdp('Page.reload')
+      await wait("!window.__old && document.querySelectorAll('.file').length > 2")
+      if (pr && !seed.hold) await wait("document.querySelector('.gh-viewed input:not(:disabled)')")
+      await sleep(700)
+    }
+    // Each Viewed write waits for the case: __answer() takes it, __answer(true) refuses it.
+    const holdWrites = () => ev(`(() => { const send = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async (input) => {
+      if (await new Promise(done => { window.__answer = done })) throw new Error('\\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}')
+      return send(input) } })()`)
+    const answer = async (refuse) => { await wait('!!window.__answer'); await ev(`window.__answer(${refuse}); window.__answer = undefined; true`); await sleep(500) }
+    const failed = []
+    const only = process.env.CASE
+    const test = async (title, run) => {
+      if (only && !title.includes(only)) return
+      try { await run(); console.log('PASS', title) } catch (e) { failed.push(title); console.log('FAIL', title + ':', e.message.split('\n').slice(0, 6).join(' ')) }
+    }
+    const top = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top`)
+    if (!pr) {
+      await test('a review without a pull request remembers folds', async () => {
+        await load({}, true)
+        assert.equal(await ev("document.querySelector('.gh-viewed')"), null)
+        assert.equal(await folded('src/api/client.ts'), false)
+        await press(name('src/api/client.ts'))
+        assert.equal(await folded('src/api/client.ts'), true, 'a file with findings folds by hand')
+        assert.equal(await folded('src/api/index.ts'), true)
+        await press(name('src/api/index.ts'))
+        await sleep(500)
+        await load()
+        assert.deepEqual(await ev("[window.__seen['src/api/client.ts'], window.__seen['src/api/index.ts']]"), [[true], [false]])
+        await shot('viewed-fold-local')
+      })
+      await test('a file folded before its lines are read opens when they change', async () => {
+        // As a review an agent wrote: its lines are read after it opens, and `changed` is what a later read finds.
+        await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+          history.replaceState(null, '', location.href.replace('&nohunks=&', '&nohunks=1&'))
+          const get = window.fetch
+          window.fetch = async (url, ...rest) => {
+            const answer = await get(url, ...rest)
+            if (!sessionStorage.getItem('changed') || !String(url).includes('sample')) return answer
+            const review = await answer.json()
+            review.files.find((f) => f.path === 'src/api/client.ts').hunks[0].lines[0].text = '// Changed since'
+            return new Response(JSON.stringify(review))
+          }` })
+        const lines = async () => { await wait("document.querySelector('.file .view-line')"); await sleep(600) }
+        await load({}, true)
+        assert.equal(await ev("document.querySelector('.file .view-line')"), null, 'the lines are not read yet')
+        await press(name('src/api/client.ts'))
+        assert.equal(await folded('src/api/client.ts'), true)
+        await press(name('src/api/index.ts'))
+        await lines()
+        await load()
+        await lines()
+        assert.equal(await folded('src/api/client.ts'), true, 'the same lines')
+        await ev("sessionStorage.setItem('changed', '1')")
+        await load()
+        await lines()
+        assert.equal(await folded('src/api/client.ts'), false, 'new lines')
+      })
+      process.exit(failed.length ? 1 : 0)
+    }
+    await test('Viewed folds at once and opens again, from the header, the list and V', async () => {
+      await load({}, true)
+      await press('[data-anchor="tab.files"]')
+      await holdWrites()
+      await focus(box(w(1)))
+      await shot('viewed-fold-open')
+      await key(' ', 'Space')
+      assert.deepEqual([await checked(w(1)), await folded(w(1))], [true, true], 'folded before GitHub answers')
+      assert.equal(await ev(`document.activeElement === document.querySelector('${box(w(1))}')`), true, 'focus stays on the header box')
+      await answer(false)
+      assert.equal(await folded(w(1)), true)
+      await shot('viewed-fold-checked')
+      await key(' ', 'Space')
+      assert.deepEqual([await checked(w(1)), await folded(w(1))], [false, false], 'unchecking opens it')
+      await answer(false)
+      await focus(row(w(4)))
+      await key(' ', 'Space')
+      assert.equal(await folded(w(4)), true, 'the box in the files tab')
+      assert.equal(await ev(`document.activeElement === document.querySelector('${row(w(4))}')`), true, 'focus stays on the list box')
+      await answer(false)
+      await press(`[data-anchor="file.${w(6)}"] .fname`)
+      await sleep(900)
+      await key('v', 'KeyV')
+      assert.equal(await folded(w(6)), true, 'V')
+      await answer(false)
+    })
+    await test('a refused write puts the file back, unless the person chose meanwhile', async () => {
+      await load({}, true)
+      await press('[data-anchor="tab.files"]')
+      await holdWrites()
+      await press(box(w(1)))
+      assert.equal(await folded(w(1)), true)
+      await answer(true)
+      assert.deepEqual([await checked(w(1)), await folded(w(1))], [false, false])
+      await press(box(w(1)))
+      await press(name(w(1)))
+      assert.equal(await folded(w(1)), false)
+      await press(name(w(1)))
+      await answer(true)
+      assert.deepEqual([await checked(w(1)), await folded(w(1))], [false, true], 'folded by hand while it was on its way')
+      await press(name(w(3)))
+      await press(box(w(3)))
+      await answer(true)
+      assert.equal(await folded(w(3)), true, 'folded by hand before the press')
+    })
+    await test('already Viewed is folded at the first draw, changed since is open', async () => {
+      const viewed = { [w(0)]: 'VIEWED', [w(2)]: 'VIEWED', [w(3)]: 'DISMISSED' }
+      await load({ viewed }, true)
+      const seen = () => ev(`[window.__seen['${w(0)}'], window.__seen['${w(2)}'], window.__seen['${w(3)}']]`)
+      assert.deepEqual([await folded(w(0)), await folded(w(2)), await folded(w(3))], [true, true, false], 'the first visit')
+      await shot('viewed-fold-first')
+      await load({ viewed, hold: true })
+      assert.deepEqual((await seen()).slice(0, 2), [[true], [true]], 'later, before GitHub answers')
+      await ev('window.__loadPr(); true')
+      await sleep(900)
+      assert.deepEqual((await seen()).slice(0, 2), [[true], [true]], 'and after')
+    })
+    await test('the first visit shows the code at once, and keeps its place when the folds arrive', async () => {
+      const viewed = { [w(0)]: 'VIEWED', [w(1)]: 'VIEWED', [w(2)]: 'VIEWED' }
+      for (const wheel of [false, true]) {
+        await load({ viewed, hold: true }, true)
+        await press('[data-anchor="tab.files"]')
+        if (wheel) {
+          await sleep(1200) // the opening settles on the finding for 1.5 s
+          await ev(`document.querySelector('.diff').scrollTop += ${await top(file(w(4)))} + 300`)
+          await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 500, deltaX: 0, deltaY: 100 })
+          await sleep(400)
+        }
+        assert.equal(await ev("getComputedStyle(document.querySelector('.diff')).opacity"), '1', 'shown before GitHub answers')
+        assert.deepEqual([await folded(w(0)), await folded(w(2))], [false, false])
+        const at = await top(file(w(4)))
+        await ev('window.__loadPr(); true')
+        await wait(`document.querySelector('${file(w(2))}').classList.contains('collapsed')`)
+        await sleep(600)
+        assert.deepEqual(await ev(`[0, 1, 2].map(n => window.__seen['src/widget-0' + n + '.tsx'].slice(-2))`), [[false, true], [false, true], [false, true]], 'each folds once')
+        if (wheel) assert.ok(Math.abs(await top(file(w(4))) - at) <= 1, `the file on screen stays: ${at}, ${await top(file(w(4)))}`)
+        else assert.ok(Math.abs(await top(`${file(w(2))} .file-head`)) <= 1, 'the file on screen folds under its header')
+      }
+    })
+    await test('what the person opens, folds or goes to before GitHub answers stays so', async () => {
+      const viewed = Object.fromEntries([0, 1, 2, 5, 24].map((n) => [w(n), 'VIEWED']))
+      await load({ viewed, hold: true }, true)
+      await press(name(w(1)))
+      assert.equal(await folded(w(1)), false)
+      await press('[data-anchor="tab.files"]')
+      await press(`[data-anchor="file.${w(5)}"] .fname`)
+      await press('[data-anchor="tab.findings"]')
+      await press('[data-anchor="row.seed"]')
+      await sleep(500)
+      await ev('window.__loadPr(); true')
+      await wait(`document.querySelector('${box(w(2))}')?.checked`)
+      await sleep(600)
+      assert.deepEqual(await Promise.all([0, 1, 2, 5, 24].map((n) => folded(w(n)))), [true, false, false, false, true])
+      assert.equal(await checked(w(2)), true)
+      assert.ok(await ev("document.querySelector('#card-seed').getClientRects().length"), 'its card is still shown')
+      // Unmarked elsewhere since the last visit: one folded again by hand stays folded, the others open.
+      await load({ hold: true })
+      assert.deepEqual([await folded(w(0)), await folded(w(24))], [true, true])
+      await press(name(w(0)))
+      await press(name(w(0)))
+      await ev('window.__loadPr(); true')
+      await wait(`!document.querySelector('${file(w(24))}').classList.contains('collapsed')`)
+      assert.deepEqual([await folded(w(0)), await checked(w(0))], [true, false])
+    })
+    await test('a file folded before GitHub answers opens when its code changes, and stays open after the answer', async () => {
+      for (const copy of [false, true]) {
+        await load({ hold: true, copy }, true)
+        await press('[data-anchor="tab.files"]')
+        await press(name(w(6)))
+        assert.equal(await folded(w(6)), true)
+        await ev(`(() => { const r = JSON.parse(window.__text); r.files[6].hunks[0].lines[0].text = '// New code'; window.__replace(JSON.stringify(r)) })()`)
+        await sleep(600)
+        assert.equal(await folded(w(6)), false, `changed, saved copy: ${copy}`)
+        await ev(`window.__gh.viewed['${w(0)}'] = 'VIEWED'; window.__loadPr(); true`)
+        await wait(`document.querySelector('${box(w(0))}')?.checked`)
+        await sleep(300)
+        assert.equal(await folded(w(6)), false, `answered, saved copy: ${copy}`)
+      }
+    })
+    await test('a failed read over a saved copy does not end what the person did before the answer', async () => {
+      await load({ hold: true, copy: true }, true)
+      await press('[data-anchor="tab.files"]')
+      await ev("window.__loadPr(Promise.reject(new Error('\\u2063i18n:gh.err.network{}'))); true")
+      await wait("document.querySelector('.gh-banner')")
+      await press(`[data-anchor="file.${w(3)}"] .fname`)
+      await ev(`window.__gh.viewed['${w(3)}'] = window.__gh.viewed['${w(4)}'] = 'VIEWED'; window.__handlers['gh.load'] = window.__handlers['gh.reload']; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+      await wait(`document.querySelector('${box(w(3))}')?.checked`)
+      await sleep(500)
+      assert.deepEqual([await folded(w(3)), await folded(w(4))], [false, true])
+    })
+    await test('a file with a question being typed on its finding stays open', async () => {
+      await load({}, true)
+      await press('[data-anchor="row.seed"]')
+      await sleep(500)
+      await key('?', 'Slash')
+      await wait("document.activeElement?.matches('.ask-more textarea')")
+      await cdp('Input.insertText', { text: 'Half a' })
+      await ev(`window.__gh.viewed['${w(2)}'] = window.__gh.viewed['${w(1)}'] = 'VIEWED'; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+      await wait(`document.querySelector('${box(w(2))}').checked`)
+      await sleep(500)
+      await cdp('Input.insertText', { text: ' thought' })
+      assert.deepEqual([await folded(w(1)), await folded(w(2))], [true, false])
+      assert.equal(await ev("document.querySelector('.ask-more textarea')?.value"), 'Half a thought')
+    })
+    const decided = () => ev('window.__doc?.review.findings.map(f => f.decision?.choice ?? f.decision?.state ?? null) ?? [null, null]')
+    await test('a dismiss begun before the fold is not finished in a folded file', async () => {
+      await load({ options: true }, true)
+      await press('[data-anchor="row.seed"]')
+      await sleep(500)
+      await key('d', 'KeyD')
+      await press(name(w(2)))
+      assert.equal(await folded(w(2)), true)
+      await key('1', 'Digit1')
+      assert.deepEqual([await decided(), await folded(w(2))], [[null, null], false])
+    })
+    await test('an option is not picked in a folded file while another finding is selected', async () => {
+      await load({ options: true }, true)
+      await press('[data-anchor="row.seed"]')
+      await sleep(500)
+      await key('x', 'KeyX')
+      await press('[data-anchor="row.choice"]')
+      await sleep(500)
+      await press(name(w(3)))
+      await key('2', 'Digit2')
+      assert.deepEqual([await decided(), await folded(w(3))], [[null, null], false])
+      await key('2', 'Digit2')
+      assert.deepEqual(await decided(), [null, 'Second'])
+    })
+    await test('A and R on a fix waiting in a folded file act on it alone while another finding is selected', async () => {
+      for (const [k, code, verdict] of [['a', 'KeyA', 'ok'], ['r', 'KeyR', 'reopened']]) {
+        await load({ options: true, fix: true }, true)
+        await press('[data-anchor="row.choice"]')
+        await sleep(500)
+        await key('x', 'KeyX')
+        await press('[data-anchor="chip.seed"]')
+        await sleep(500)
+        await press(name(w(2)))
+        assert.equal(await folded(w(2)), true)
+        const verdicts = () => ev('window.__doc?.review.findings.map(f => f.fix?.verdict ?? null) ?? [null, null]')
+        await key(k, code)
+        assert.deepEqual([await verdicts(), await folded(w(2))], [[null, null], false])
+        await key(k, code)
+        assert.deepEqual([await verdicts(), (await decided())[1]], [[verdict, null], null])
+      }
+    })
+    await test('A on a file without findings does nothing while a finding is selected', async () => {
+      await load({}, true)
+      await press('[data-anchor="row.seed"]')
+      await key('x', 'KeyX')
+      await press('[data-anchor="tab.files"]')
+      await press(`[data-anchor="file.${w(6)}"] .fname`)
+      await sleep(300)
+      const errors = () => logs.filter((l) => l.startsWith('EXC'))
+      const before = errors().length
+      await key('a', 'KeyA')
+      await sleep(200)
+      assert.deepEqual([errors().slice(before), (await decided())[0]], [[], null])
+    })
+    await test('a choice by hand outlives a reload', async () => {
+      const viewed = { [w(1)]: 'VIEWED', [w(2)]: 'VIEWED' }
+      await load({ viewed }, true)
+      await press('[data-anchor="tab.files"]')
+      await press(name(w(1)))
+      await press(name(w(3)))
+      assert.deepEqual([await folded(w(1)), await checked(w(1)), await folded(w(3))], [false, true, true])
+      await sleep(500)
+      await load({ viewed, hold: true })
+      await ev('window.__loadPr(); true')
+      await sleep(900)
+      assert.deepEqual(await ev(`[1, 2, 3].map(n => window.__seen['src/widget-0' + n + '.tsx'])`), [[false], [true], [true]])
+      assert.ok(await ev("JSON.stringify(Object.entries(JSON.parse(sessionStorage.getItem('mem'))).filter(([k]) => k.startsWith('view:'))).length < 4000"), 'small in storage')
+      await press(name(w(1)))
+      assert.equal(await ev(`document.activeElement === document.querySelector('${name(w(1))}')`), true, 'focus stays on the file name')
+    })
+    await test('a push drops the choice on the file it changed', async () => {
+      const viewed = { [w(1)]: 'VIEWED', [w(4)]: 'VIEWED' }
+      await load({ viewed }, true)
+      await press('[data-anchor="tab.files"]')
+      for (const n of [3, 5]) await press(name(w(n)))
+      await press(name(w(4)))
+      await sleep(500)
+      await load({ viewed: { [w(1)]: 'DISMISSED', [w(4)]: 'VIEWED' }, pushed: [w(1), w(3), w(4)] })
+      assert.deepEqual(await Promise.all([1, 3, 4, 5].map(n => folded(w(n)))), [false, false, true, true])
+    })
+    await test('the folded header stays in place', async () => {
+      await load({}, true)
+      await press('[data-anchor="tab.files"]')
+      await sleep(700)
+      for (const n of [5, 27]) {
+        await ev(`(() => { const d = document.querySelector('.diff'), f = document.querySelector('${file(w(n))}'); d.scrollTop += f.getBoundingClientRect().top - d.getBoundingClientRect().top + 1500 })()`)
+        await sleep(500)
+        assert.ok(Math.abs(await top(`${file(w(n))} .file-head`)) <= 1, 'the header is stuck')
+        if (n === 5) await shot('viewed-fold-deep')
+        await ev(`(() => { const tops = window.__tops = []; const at = () => {
+          if (window.__tops !== tops) return
+          const d = document.querySelector('.diff').getBoundingClientRect().top, h = document.querySelector('${file(w(n))} .file-head').getBoundingClientRect().top - d
+          tops.push(Math.round(h)); requestAnimationFrame(at) }; requestAnimationFrame(at) })()`)
+        await press(box(w(n)))
+        await frames(40)
+        if (n === 5) await shot('viewed-fold-stuck')
+        assert.equal(await folded(w(n)), true)
+        assert.deepEqual(await ev('[...new Set(window.__tops)]'), [0], 'no frame shows it elsewhere')
+        if (n === 5) {
+          const gap = await top(`${file(w(6))} .file-head`) - await ev(`document.querySelector('${file(w(5))} .file-head').offsetHeight`)
+          assert.ok(gap >= 0 && gap <= 25, `the next file is right below: ${gap}`)
+          await press(name(w(n)))
+          await frames(60)
+          assert.deepEqual([await folded(w(n)), Math.round(await top(file(w(n))))], [false, 0], 'opened at its first line')
+          await press(name(w(n)))
+        }
+      }
+      // The files left are shorter than the pane.
+      await load({ short: true, viewed: { [w(0)]: 'VIEWED', [w(1)]: 'VIEWED' } }, true)
+      await press('[data-anchor="tab.files"]')
+      await sleep(900)
+      await ev(`document.querySelector('.diff').scrollTop += ${await top(file(w(2)))} + 1500`)
+      await sleep(400)
+      await press(box(w(2)))
+      await frames(20)
+      assert.ok(Math.abs(await top(`${file(w(2))} .file-head`)) <= 1, 'also in a short PR')
+    })
+    await test('a file in the middle of the screen folds and opens in place', async () => {
+      await load({}, true)
+      await press('[data-anchor="tab.files"]')
+      await sleep(900)
+      await ev(`document.querySelector('.diff').scrollTop += ${await top(file(w(9)))} - 300`)
+      await sleep(400)
+      const before = await top(`${file(w(9))} .file-head`)
+      for (let i = 0; i < 2; i++) {
+        await press(box(w(9)))
+        await frames(20)
+        assert.ok(Math.abs(await top(`${file(w(9))} .file-head`) - before) <= 1)
+      }
+    })
+    await test('going into a folded file opens it and leaves Viewed', async () => {
+      const viewed = { [w(2)]: 'VIEWED', [w(24)]: 'VIEWED' }
+      await load({ viewed }, true)
+      assert.deepEqual([await folded(w(2)), await folded(w(24))], [true, true])
+      await key('a', 'KeyA')
+      assert.equal(await ev("window.__doc?.review.findings[0].decision"), undefined, 'a key never decides a finding that is folded away')
+      assert.equal(await folded(w(2)), false)
+      await press(name(w(2)))
+      await press('[data-anchor="row.seed"]')
+      await wait("document.querySelector('#card-seed')?.getClientRects().length")
+      assert.deepEqual([await folded(w(2)), await checked(w(2))], [false, true])
+      await key('c', 'KeyC')
+      const note = '.compose textarea, .gh-compose textarea'
+      await wait(`document.activeElement?.matches('${note}')`) // also in a file that opened in the frame before
+      await typeIn(note, 'Unsent note')
+      await sleep(400) // a new box scrolls itself into view
+      await press(name(w(2)))
+      assert.equal(await folded(w(2)), true)
+      await press(name(w(2)))
+      await sleep(700)
+      assert.ok(Math.abs(await top(file(w(2)))) <= 1, 'a file opened for the first time stays at its first line')
+      await press('[data-anchor="row.seed"]')
+      await wait(`[...document.querySelectorAll('${note}')].some(e => e.value === 'Unsent note' && e.getClientRects().length)`)
+      await conversation()
+      await press('[data-anchor="ghrow.seed-thread"]')
+      await wait("document.querySelector('#ght-seed-thread')?.getClientRects().length")
+      assert.deepEqual([await folded(w(24)), await checked(w(24))], [false, true])
+      await sleep(900)
+      await typeIn('#ght-seed-thread .gh-reply textarea', 'Unsent reply')
+      await press(name(w(24)))
+      await press(name(w(24)))
+      await sleep(500)
+      assert.equal(await ev("document.querySelector('#ght-seed-thread .gh-reply textarea').value"), 'Unsent reply')
+    })
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    process.exit(failed.length ? 1 : 0)
+  }
   if (scene === 'thread-in-folded-file') {
     const assert = (await import('node:assert/strict')).default
     for (const [path, id, body] of [
