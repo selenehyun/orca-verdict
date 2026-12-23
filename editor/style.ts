@@ -92,7 +92,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 /* Monaco diff editors: one per file, as tall as their content; the page scrolls. */
 .track { position: relative; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; box-shadow: 0 0 0 1px var(--orca-border); }
-.host .monaco-editor .cursors-layer { display: none; }
+.host .monaco-editor:not([data-caret]) .cursors-layer, .host .cursor-secondary { display: none; } /* secondary: revealAnchors */
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }
 .hot-line.tone-critical, .hot-edge.tone-critical { --sev: var(--tone-critical); } .hot-line.tone-caution, .hot-edge.tone-caution { --sev: var(--tone-caution); }
@@ -115,7 +115,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .gm.tone-critical { --sev: var(--tone-critical); } .gm.tone-caution { --sev: var(--tone-caution); } .gm.tone-minor { --sev: var(--tone-minor); } .gm.tone-info { --sev: var(--tone-info); } .gm.tone-neutral { --sev: var(--tone-neutral); }
 /* Above Monaco's .view-lines, which otherwise covers view zones: real clicks and text selection in a card went to the code layer. */
 .zone { white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
-.zone-inner { padding: 4px 0; }
+.zone-inner { width: var(--zone-w, auto); margin-left: var(--zone-x, 0); padding: 4px 0; }
 .zone .card { margin: 4px 0 8px; }
 .zone .chip { width: 100%; margin: 2px 0; }
 .zone .note { margin: 4px 24px 8px 0; }
@@ -415,7 +415,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
 .bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
-.bar .st { font-size: var(--ctl-font); }
+.bar .st { gap: 0; font-size: var(--ctl-font); white-space: pre; }
 
 /* Finish summary */
 .overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--orca-background) 70%, transparent); display: grid; place-items: center; z-index: 10; }
@@ -439,7 +439,8 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .summary .warn { background: var(--orca-card); margin: 8px 0 0; }
 @media (max-width: 520px) {
   .summary { padding: 16px; }
-  .bar:has([data-anchor="bar.nextUnchecked"]) .st { display: none; }
+  .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
+  .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
 .summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }
@@ -491,7 +492,6 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 #gh-away > .fold-toggle b { color: var(--orca-foreground); }
 .gh-apart-list { max-height: 50vh; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .gh-apart-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-snip { position: relative; margin: 8px 0; }
 .gh { font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); white-space: normal; }
 .gh-thread, .gh-compose, .gh-asked { margin: 4px 0 8px; background: var(--surface); border: 1px solid var(--orca-border); border-left: 3px solid color-mix(in srgb, var(--orca-foreground) 35%, transparent); border-radius: 6px; padding: 8px 12px; }
@@ -601,6 +601,22 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .conv-cut.open { max-height: none; mask-image: none; }
 .conv-cut:not(.over, .open) + .conv-more { display: none; }
 .conv .gh-banner { margin: 8px 12px; }
+/* Code in the narrow list: one row that opens its entry over the diff. */
+.conv-code { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; margin: 4px 0; padding: 0 8px; border-radius: 4px; background: var(--orca-muted); font: 12px var(--orca-font-sans); text-align: left; }
+.conv-code:hover { background: var(--ctl-hover); }
+.conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-muted-foreground); }
+.conv-code .link { padding: 0; }
+.conv-code:focus-visible { outline-offset: -2px; } /* the cut would clip it */
+.diff[inert], .walk[inert] { isolation: isolate; }
+.wide { grid-column: 2; grid-row: 1; z-index: 1; min-width: 0; overflow: auto; padding: 0 24px 24px; background: var(--orca-background); font: 13px/1.5 var(--orca-font-sans); overflow-wrap: anywhere; }
+.wide[hidden] { display: none; }
+.wide:focus-visible { outline-offset: -2px; }
+/* Inside the outline (2px), which it would cover. */
+.wide-head { position: sticky; top: 2px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px -22px 8px; padding: 6px 22px 8px; background: var(--orca-background); box-shadow: 0 1px 0 var(--orca-border); }
+.wide pre { scroll-margin-top: 60px; }
+.wide .link { color: var(--focus); min-height: var(--ctl-h-sm); }
+/* The agent's cursor and its cards are about the code behind. */
+body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det, .ac-ask) { visibility: hidden !important; }
 .host .monaco-editor .shown-line { background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }

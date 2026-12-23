@@ -120,9 +120,9 @@
 6 THEME=light W=900 WRAP=on node scripts/shots/real.mjs quiet sample unified finding-thread-width
 5 LOC=ko node scripts/shots/real.mjs off sample unified explanation-toggle-copy
 5 LOC=en node scripts/shots/real.mjs off sample unified explanation-toggle-copy
-5 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
-5 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 split explanation-dot-stack
-5 GH=remote EXPLAIN_LINE_HEIGHT=14 node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
+28 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
+40 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 split explanation-dot-stack
+28 GH=remote EXPLAIN_LINE_HEIGHT=14 node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
 5 node scripts/shots/real.mjs off sandbox-pr1-finding unified walk-pr-import
 6 GH=remote LOCAL=intent node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
 5 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
@@ -209,6 +209,8 @@
 50 PERSIST=1 GH=remote LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh conversation
 6 GH=remote LOCAL=conversation THEME=dark W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
 6 GH=remote LOCAL=conversation THEME=light W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
+15 GH=remote LOCAL=conversation THEME=dark W=1400 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
+15 GH=remote LOCAL=conversation THEME=light W=760 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
 12 GH=remote AGENT=working LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh conversation
 10 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount comment
 11 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount dismiss

@@ -12,7 +12,7 @@ import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
-import { conversationEl, markEntry, redrawEntries, shownWhole } from './conversation'
+import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl } from './conversation'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -453,7 +453,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -1585,9 +1585,8 @@ export function commentEl(c: GhComment, readOnly: boolean): HTMLElement {
   )
 }
 
-/** A thread as a card on the diff, or whole in the conversation tab (`tab`: it has no line there) with the code it was written on:
- *  its last lines, or all of it. */
-export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; toggle(): void }): HTMLElement {
+/** A thread as a card on the diff, or whole in the conversation tab (`tab`: it has no line there) with the row of the code it was written on. */
+export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement }): HTMLElement {
   const on = desk
   const state = threadState(x)
   const folded = x.isResolved && !openResolved.has(x.id)
@@ -1598,10 +1597,6 @@ export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; to
     const text = draftOf(replyKey)
     if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
-  const hunk = tab ? x.comments[0]?.diffHunk : undefined
-  const tail = hunk && hunkTail(hunk, x)
-  const code = tab?.whole ? hunk : tail
-  const view = code ? hunkView(x.path, code, x) : undefined
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]
   const heading = [
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
@@ -1638,8 +1633,7 @@ export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; to
       ? cards().filter((a) => a.thread === x.id).map(askedEl) // a question in flight stays in view when the thread folds
       : [
           checkoutError ? h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, textOf(checkoutError)), btn(t('action.retry'), { class: 'btn sm' }, () => void checkCheckout())) : readOnly ? h('p', { class: 'gh-hint' }, t('gh.resolvedReadOnly')) : null,
-          view ? host.snippet(x.id, view) : code ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, code) : null,
-          tab && tail !== hunk ? btn(t(tab.whole ? 'gh.lessCode' : 'gh.moreCode'), { class: 'link', 'aria-expanded': String(tab.whole), 'data-anchor': `ghcode.${x.id}` }, tab.toggle) : null,
+          tab?.code,
           ...x.comments.map((c) => commentEl(c, readOnly)),
           ...cards().filter((a) => a.thread === x.id).map(askedEl),
           on.askOpen.has(x.id) ? askBox(x.id, t('agent.askPlaceholder'), () => {
@@ -1682,11 +1676,15 @@ export function placeEl(x: GhThread): HTMLElement {
 /** What a thread drawn whole in the conversation tab goes by: it is drawn again when this changes, and only then. */
 export const threadSig = (x: GhThread) => JSON.stringify([desk.scope, x, placementOf(x), nowAt(x), cards().filter((a) => a.thread === x.id), proposalsOf(cards().filter((a) => a.thread === x.id)), openResolved.has(x.id), desk.askOpen.has(x.id), x.comments.some((c) => c.id === desk.editing) && [desk.editing, desk.editFrom],
   x.isResolved && [busy === 'unresolve', hasCheckout(), checkoutFailure], desk.inflight?.key === `reply:${x.id}`, cuts.get(x.path), sessionReady() && session.agent?.agent, load?.pr.pending?.id, load?.pr.author, locale()])
-/** The snippet of such a thread, kept for as long as each draw names it. */
-export const keepSnippet = (x: GhThread, whole: boolean) => {
-  const hunk = !(x.isResolved && !openResolved.has(x.id)) && x.comments[0]?.diffHunk
-  const view = hunk && hunkView(x.path, whole ? hunk : hunkTail(hunk, x), x)
-  return view ? host.snippet(x.id, view) : undefined
+/** The code such a thread was written on: its last lines, or (`whole`) all of it. The snippet is kept for as long as each draw asks for it. */
+export function writtenOn(x: GhThread, whole: boolean) {
+  const hunk = x.comments[0]?.diffHunk
+  if (!hunk) return
+  const tail = hunkTail(hunk, x)
+  const code = whole ? hunk : tail
+  const view = hunkView(x.path, code, x)
+  return { more: tail !== hunk, lines: view ? view.file.hunks![0].lines.length : code.split('\n').length,
+    el: () => view ? host.snippet(x.id, view) : h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, code) }
 }
 
 /** The commented lines on the diff: every line thread's model lines, drawn faint by the editor; the thread
