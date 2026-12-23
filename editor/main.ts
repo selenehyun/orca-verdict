@@ -258,6 +258,7 @@ export function setReview(next: Review) {
 }
 
 export function openSelectionAnswer(entry: SelectionExplanation) {
+  hub.closeWide()
   if (entry.question && walk) leaveWalk()
   const opened = cursor?.reopenExplanation(entry)
   if (opened && entry.unread && review?.selectionExplanations && !docApi.readOnly) {
@@ -351,6 +352,7 @@ export const cancelAnswerJump = () => {
 export function focusFinding(id: string | undefined, scroll = true) {
   if (!id || !review) return
   cancelAnswerJump()
+  hub.closeWide()
   if (walk?.answer) leaveWalk()
   // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
   if (mode.kind === 'dismiss' && id !== currentId && !mode.ids.includes(id)) putAside()
@@ -383,6 +385,7 @@ const cardBox = (id: string | undefined) => id && `card:${id}`
 /** The one box with the outline. Boxes name themselves with `data-now`; nothing else decides which one it is. */
 const nowBox = () =>
   slots.overlay.firstElementChild ? undefined // the dialog is
+    : !hub.wideEl.hidden ? 'wide' // over all of these
     : walk ? 'step'
     : chosenBoxes.find((box) => document.querySelector(`[data-now="${CSS.escape(box)}"]`)) ?? cardBox(currentId)
 /** Only for what the person does: news, an approval or a failure never calls it. */
@@ -402,7 +405,7 @@ function showNow() {
 // Pressing or writing in a box chooses it; the keyboard only passing through does not.
 const chooseAround = (e: Event) => {
   const box = (e.target as Element).closest<HTMLElement>('[data-now]')?.dataset.now
-  if (box && box !== 'step') chooseBox(box) // the step has it only while its walkthrough is open
+  if (box && box !== 'step' && box !== 'wide') chooseBox(box) // these have it only while they are open
 }
 document.addEventListener('click', chooseAround, true)
 document.addEventListener('focusin', (e) => (e.target as Element).matches('textarea:not(.inputarea), input') && chooseAround(e))
@@ -477,6 +480,7 @@ export function stepFile(delta: number) {
 export function showFile(path: string, header = false, place?: Behavior) {
   if (!review) return
   cancelAnswerJump()
+  hub.closeWide()
   const first = header ? undefined : orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
   unfold(path)
   openFileSection(path)
@@ -737,6 +741,7 @@ function followReview(was: Review, now: Review) {
   undoStack = []
   if (restore) endRestore()
   shownAt = undefined
+  hub.closeWide()
   leaveReview(was)
 }
 /** Whether a dismiss, comment or ask box is drawn now: on the open card (its file not folded), or on the walkthrough's step it was opened at. */
@@ -923,11 +928,13 @@ const oneSided = (path: string) => { const f = review?.files.find((x) => x.path 
 // Split needs ~480px a side: with the list open on a narrow window, fold it (not saved) and say so.
 let listForced = false
 const SIDE_MIN = 480
+/** At 320px (400% zoom) an open list leaves the code no room: it is folded until opened there, and the saved fold is left alone. 0: Orca hid the tab. */
+const tiny = () => innerWidth > 0 && innerWidth <= 520
 function listState() {
   const anySplit = review?.files.some((f) => isSplit(f.path)) ?? false
   const narrow = anySplit && innerWidth - 280 - 40 < SIDE_MIN * 2
-  const auto = narrow && !prefs.listCollapsed && !listForced
-  return { collapsed: prefs.listCollapsed || auto, auto, cramped: narrow && listForced && !prefs.listCollapsed }
+  const auto = !listForced && (tiny() || (narrow && !prefs.listCollapsed))
+  return { collapsed: auto || (prefs.listCollapsed && !tiny()), auto, cramped: narrow && listForced && !prefs.listCollapsed }
 }
 /** The header's ≡ and B. */
 export function toggleList() {
@@ -936,7 +943,7 @@ export function toggleList() {
   const buttons = (x: HTMLElement) => [...x.querySelectorAll<HTMLElement>('button, a, summary')]
   const at = box ? buttons(box).indexOf(was as HTMLElement) : -1
   const open = listState().collapsed
-  prefs.listCollapsed = !open
+  if (!tiny()) prefs.listCollapsed = !open
   listForced = false
   listForced = open && listState().auto // only where the narrow window would fold it again at once
   savePrefs()
@@ -1087,7 +1094,7 @@ export const readingOrder = mountReviewOrder({
   showFiles: () => {
     tabPicked = prefs.tab = 'files'
     delete prefs.conversation
-    prefs.listCollapsed = false
+    if (!tiny()) prefs.listCollapsed = false
     listForced = true
     savePrefs()
   },
@@ -1335,7 +1342,7 @@ export const hub = mountGithub({
   },
   picked: () => { if (drawn) void refreshChecks('restore') }, // of the PR before
   openFiles: (paths, go) => {
-    if (go === true) leaveWalk()
+    if (go === true) (leaveWalk(), hub.closeWide())
     for (const p of paths) if (review?.files.some((f) => f.path === p)) {
       if (go) unfold(p)
       expanded.add(p)
@@ -1386,6 +1393,7 @@ export const hub = mountGithub({
   },
   snippet
 })
+walkEl.after(hub.wideEl)
 mergesFor({ boxes: () => hub.boxPaths(), tooBig: () => flash(t('error.mergeTooBig'), 12_000, false) })
 // 리뷰 스킬 ▾ (editor/skills.ts): the attached session's review skills, run one after another.
 const skills = mountSkills({
@@ -1657,14 +1665,17 @@ export function render() {
   const recovery = changed ? [h('div', { class: 'hintbar', 'data-say': t('sync.changed') }, t('sync.changed'), ' ', boundFile ? h('code', { title: boundFile }, boundFile.split(/[/\\]/).at(-1)) : null, ' ',
     button(t('sync.reload'), { class: 'btn sm', disabled: reload.busy('disk') || submitting() }, reloadDisk),
     reload.error('disk') ? h('span', { 'data-say': true }, textOf(reload.error('disk')!)) : null)] : []
-  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...unsentBoxes(), ...(hint ? [h('div', { class: 'hintbar', 'data-say': true }, hint)] : []), ...renderDelta())
+  slots.hint.replaceChildren(...renderBrief(r), ...skills.notice(), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...unsentBoxes(), ...(hint ? [h('div', { class: 'hintbar', 'data-say': true }, hint)] : []), ...renderDelta())
   const head = r.github?.headSha ?? readHead(r.repo)
   const base = r.github?.mergeBase ?? r.repo?.mergeBase ?? r.github?.baseSha ?? r.repo?.base
   if (orderDiff?.files !== r.files) orderDiff = { files: r.files, fingerprint: textTag(JSON.stringify(r.files)) }
   const orderMode = cursor?.orderMode() ?? 'loading'
   readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), orderMode, bound || !!r.github, orderMode === 'enabled' && keyMode() === 'none', costKey)
   const side = panel.render(r)
+  hub.drawWide()
   sweepSnips()
+  // Covered, not hidden: its place, folds and texts stay, and nothing in it takes the keyboard.
+  diffEl.inert = walkEl.inert = !hub.wideEl.hidden
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   const returningFromWalk = !!diffEl.hidden
   // Step checks may redraw between pointerdown and click. A changed review or step still draws at once.
@@ -2321,6 +2332,7 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
 }
 /** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment. */
 function showLine(path: string, side: 'old' | 'new', line: number, mark = false) {
+  hub.closeWide()
   leaveWalk()
   unfold(path)
   openFileSection(path)
@@ -2440,7 +2452,7 @@ cursor = mountCursor({
     const f = walkFinding()
     return f && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
-  blocked: () => mode.kind === 'finish',
+  blocked: () => mode.kind === 'finish' || !hub.wideEl.hidden,
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
   // A focused text box counts too: a thread reply or any box the person is writing in.
   composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
