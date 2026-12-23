@@ -1498,8 +1498,8 @@ if (process.argv[5] === 'order') {
       near(was.after[0], was.before[0], `chosen first at ${height}`)
       assert.deepEqual(await steps(), all.slice(1))
     }
-    // Scrolled by hand to `y`, the top of the second file: what is on screen from the top down stays, whichever file is chosen.
-    for (const [what, step, y, first] of [
+    // Scrolled by hand to `y`, the top of the second file: what is on screen from the top down stays, whichever file is chosen. In one theme: it is about places.
+    for (const [what, step, y, first] of process.env.THEME === 'light' ? [] : [
       ['none chosen, the end of the first file above', 0, 124, service],
       ['only the end of the chosen file in view', 1, 124, service],
       ['only the last pixels of the chosen file in view', 1, 82, service],
@@ -1518,6 +1518,32 @@ if (process.argv[5] === 'order') {
       near(was.before[1], y, `${what}: scrolled`)
       near(was.after[1], y, what)
       assert.deepEqual(await steps(), first === list ? all : all.slice(1), what)
+    }
+    if (process.env.THEME !== 'light') {
+      // REVIEW.md changed while the tab was away: the rules come while the old scroll position is being put back.
+      await late(360, 'none', () => press(`.frow[data-anchor="file.${service}"] .fname`))
+      await ev(`document.querySelector('.diff').scrollTop += ${await top(service)} - 20`)
+      await sleep(700)
+      await ev("sessionStorage.setItem('first-pattern', 'yarn.lock')")
+      await cdp('Page.reload')
+      await settled("document.querySelectorAll('.review-order-step').length === 5")
+      await sleep(1500)
+      near(await top(service), 20, 'back on the tab with other rules')
+      // The review is written after the rules came, before the scroll they wait for ends on the second file.
+      await late(360, service, async () => ev(`(() => {
+        const diff = document.querySelector('.diff')
+        let left = ${await top(service)} - 20, steps = 40, since = 0
+        const timer = setInterval(() => {
+          const by = Math.round(left / steps)
+          diff.scrollTop += by
+          left -= by
+          if (!sessionStorage.getItem('hold-rules') && ++since === 5) window.__replace(JSON.stringify({ ...JSON.parse(window.__text), branch: window.__wrote = 'written' }))
+          if (!--steps) clearInterval(timer)
+        }, 50)
+      })()`), false)
+      assert.equal(await ev('window.__wrote'), 'written', 'The review was written during the scroll')
+      near(await top(service), 20, 'a review write during the scroll')
+      assert.deepEqual(await steps(), all.slice(1), 'a review write during the scroll')
     }
     await size(900)
     // A long path as the reason wraps: the list never scrolls sideways.

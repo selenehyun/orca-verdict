@@ -244,7 +244,7 @@ const handlers = {
     if (q.get('order') !== 'review-md') return null
     window.__rulesAsked = input
     if (sessionStorage.getItem('hold-rules')) await new Promise((resolve) => { window.__releaseRules = resolve })
-    return { hash: 'seeded', text: 'seeded', rules: [
+    return { hash: sessionStorage.getItem('first-pattern') ?? 'seeded', text: 'seeded', rules: [
       { pattern: sessionStorage.getItem('first-pattern') ?? 'apps/*/src/services/**/domain/**', target: 'first', reason: sessionStorage.getItem('long-reason') ? 'apps/shop-api/src/services/order/domain/aggregates/orderLineCalculationAndRoundingRulesForEveryCurrencyWeSell.ts' : '업무 규칙이 여기에 있음' },
       { pattern: 'apps/*/src/routes/**', target: 'skim', reason: '테스트와 validation이 자동으로 적용됨' }
     ] }

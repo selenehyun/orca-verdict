@@ -1259,15 +1259,17 @@ export function mountReviewOrder(host: {
     // Unread, or read without an answer from the agent: the order stays, and the next open asks again.
     if (!read || at !== key || !files) return
     if (read.draftable) (draftable = true), host.draw()
-    guidance = { hash: read.rules ? read.hash : '', text: read.text, rules: read.rules ?? [] }
-    if (!read.rules || (order.review ?? '') === read.hash) return
+    const same = () => (order.review ?? '') === read.hash
     const early = fresh && !touched && performance.now() - orderStarted < SETTLE_MS
-    // A jump under way would end off its file when others land above it: late rules wait until the diff is at rest.
-    for (let from; !early && from !== diffEl.scrollTop;) {
+    // A jump under way, or the old place being put back, would end off its file when others land above it: late rules wait until the diff is at rest.
+    for (let from; read.rules && !same() && !early && (restore || from !== diffEl.scrollTop);) {
       from = diffEl.scrollTop
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    if (at !== key || !files || (order.review ?? '') === read.hash) return
+    if (at !== key || !files) return
+    // Not before the wait: a review written meanwhile would be ordered by the rules with nothing held.
+    guidance = { hash: read.rules ? read.hash : '', text: read.text, rules: read.rules ?? [] }
+    if (!read.rules || same()) return
     // The chosen file and the files under the eye keep their step. What is read stays where it is on screen: the chosen file while all of it shows, else the file at the top.
     const chosen = host.current() ?? ''
     const pinned = pinnedRows(chosen)
