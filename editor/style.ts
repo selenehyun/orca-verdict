@@ -186,6 +186,23 @@ span.verdict { font-weight: 600; }
 .walk-location:has(.walk-file-chip:not([hidden])) .where { opacity: 0; }
 .narration .where { font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .narration .spacer { flex: 1; }
+.narration .trail { flex-wrap: wrap; } .narration .trail .where { color: var(--orca-foreground); font-weight: 600; min-width: 0; overflow-wrap: anywhere; } .narration .trail .side { font-size: 11px; color: var(--orca-muted-foreground); }
+/* Go to definition: the name under the pointer with the modifier held, and the list under its line. */
+::highlight(symbol-link) { text-decoration: underline; color: var(--focus); }
+html.symbol-link .monaco-editor .view-line, html.symbol-link .monaco-editor .view-line * { cursor: pointer !important; }
+.symbols-said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+html.symbols-busy, html.symbols-busy * { cursor: progress !important; }
+html.symbols-caret .monaco-editor .cursors-layer { display: block; }
+.monaco-editor .peekview-widget > .body { display: block; }
+.peekview-widget .monaco-progress-container { position: relative; height: 0; overflow: visible; z-index: 1; }
+.peekview-widget .progress-bit { background: var(--vscode-progressBar-background); }
+@media (prefers-reduced-motion: reduce) { .peekview-widget .monaco-progress-container.infinite .progress-bit { width: 100%; animation: none; } }
+.peekview-widget .monaco-tl-twistie { --verdict-icon: ''; transform: none !important; }
+.peekview-widget .monaco-tl-twistie::before { flex: none; box-sizing: border-box; width: 7px; height: 7px; border: solid; border-radius: 0; border-width: 0 1.2px 1.2px 0; transform: translateY(-1.5px) rotate(45deg); }
+.peekview-widget .monaco-tl-twistie.collapsed::before { transform: translateX(-1.5px) rotate(-45deg); }
+.peekview-widget .monaco-tl-twistie:not(.collapsible)::before { display: none; }
+.peek-note { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px 4px 20px; border-top: 1px solid var(--line); background: var(--surface); color: var(--orca-muted-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); overflow-wrap: anywhere; }
+.peek-note[hidden] { display: none; }
 .walk-host { flex: 1; min-height: 0; }
 .walk-patch { overflow: auto; font: var(--code-size)/1.6 var(--code-font); }
 .walk { overflow: hidden; }

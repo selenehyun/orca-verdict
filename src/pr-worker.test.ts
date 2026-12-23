@@ -64,6 +64,34 @@ test('file.read uses GitHub for a pinned PR without a bound checkout', async () 
   })
 })
 
+test('names in a PR without a clone resolve through its imports, and usages say they cover its files only', async () => {
+  const head = 'a'.repeat(40)
+  const files = {
+    'src/cart.ts': "import { taxFor } from './tax'\nexport const sum = taxFor('north')\n",
+    'src/tax.ts': 'export function taxFor(region: string) {\n  return region.length\n}\n',
+    'src/elsewhere.ts': "import { taxFor } from './tax'\ntaxFor('south')\n"
+  }
+  await withGh(`const files = ${JSON.stringify(files)}, path = args.at(-1)
+    if (path === 'repos/o/app/git/commits/${head}') return api({ tree: { sha: 'e1' } })
+    if (path === 'repos/o/app/git/trees/e1?recursive=1') return api({ tree: Object.keys(files).map((path) => ({ path, type: 'blob' })) })
+    const text = files[/^repos\\/o\\/app\\/contents\\/(.*)\\?ref=${head}$/.exec(path)?.[1]]
+    return text ? [0, 'HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + text] : [1, '', 'unexpected endpoint: ' + path]`, async () => {
+    const worker = await mountWorker(main)
+    try {
+      const where = { ref: head, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/cart.ts'] }
+      const spot = { path: 'src/cart.ts', line: 2, col: 20, word: 'taxFor' }
+      const answer = await worker.request('symbols.find', { id: 'd', want: 'definition', where, spot })
+      assert.deepEqual(answer.state === 'found' && answer.places?.map((p) => `${p.path}:${p.line}`), ['src/tax.ts:1'])
+      const uses = await worker.request('symbols.find', { id: 'u', want: 'usages', where, spot })
+      assert.equal(uses.state === 'found' && uses.scope, 'pr')
+      const rows = worker.posts.flatMap((p) => (p.event === 'symbols.live' ? (p.payload as { rows: { path: string; line: number }[] }).rows : []))
+      assert.deepEqual(rows.map((r) => `${r.path}:${r.line}`), ['src/cart.ts:1', 'src/cart.ts:2'])
+    } finally {
+      await worker.deactivate()
+    }
+  })
+})
+
 test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request without a clone, none with one', async () => {
   const github = { owner: 'o', repo: 'app', baseSha: 'b'.repeat(40), baseRef: 'release/1#x' }
   const found = (text: string) => `return api({ type: 'file', encoding: 'base64', size: ${text.length}, content: Buffer.from('${text}').toString('base64') })`

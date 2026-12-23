@@ -1,0 +1,307 @@
+// Go to definition and usages on the real screen, answered by the real engine (src/symbols-thread.mjs) over invented files.
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Finder, take } from '../../src/symbols-thread.mjs'
+import { base, head, review } from './symbols.js'
+
+const finder = (files) => new Finder({
+  tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]),
+  grep: async (names, within) => Object.keys(files).filter((p) => names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
+})
+export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode, name, logs }) {
+  const wait = async (expr) => {
+    for (let i = 0; i < 60; i++) {
+      const result = await ev(expr)
+      if (result) return result
+      await sleep(100)
+    }
+    throw new Error(`Timed out: ${expr}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
+  }
+  const capture = async (stage) => {
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(join(OUT, `symbols-${name}-${stage}.png`), Buffer.from(data, 'base64'))
+  }
+  // The page asks; the engine here answers, its rows first. `__hold`: the end waits, as in a big repository.
+  await wait('!!window.__handlers')
+  await ev(`(() => {
+    const files = ${JSON.stringify({ a: head, b: base })}
+    window.__asked = []
+    window.__answers = []
+    window.__handlers['file.read'] = async ({ ref, path }) => ({ text: files[ref[0]][path] })
+    window.__handlers['symbols.find'] = (input) => new Promise((done) => {
+      __asked.push(input)
+      __answers[__asked.length - 1] = async ({ answer, rows }) => {
+        if (window.__hold) await new Promise((go) => { window.__go = go })
+        const send = () => { for (const batch of rows) for (const tell of __pon['symbols.live']) tell({ id: input.id, ...batch }) }
+        if (window.__late) return done(answer), setTimeout(send, 100)
+        send()
+        if (window.__holdEnd) await new Promise((go) => { window.__go = go })
+        done(answer)
+      }
+    })
+  })()`)
+  let answered = 0
+  let started = false
+  const engine = { a: finder(head), b: finder(base) }
+  const serve = (async () => {
+    for (;;) {
+      const input = await ev(`__asked[${answered}]`)
+      if (!input) { await sleep(30); continue }
+      const n = answered++
+      const f = engine[input.where.ref[0]]
+      const rows = []
+      started ||= !input.loaded
+      const answer = !started ? { state: 'gone' } : input.want === 'definition' ? await f.definition(input.spot) : await take(f.usages(input.spot, input.where.files), (x) => rows.push(x))
+      if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
+      await ev(`__answers[${n}](${JSON.stringify({ answer, rows })}), true`)
+    }
+  })()
+  void serve.catch((e) => logs.push(`engine: ${e.stack}`))
+  /** The middle of \`word\` in the first line on screen that holds \`text\`. */
+  const place = (text, word) => wait(`(() => {
+    for (const line of document.querySelectorAll('.view-line')) {
+      if (!line.checkVisibility() || !line.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)})) continue
+      const nodes = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+      for (let n = nodes.nextNode(); n; n = nodes.nextNode()) {
+        const i = n.textContent.replaceAll('\\u00a0', ' ').indexOf(${JSON.stringify(word)})
+        if (i < 0) continue
+        const r = document.createRange()
+        r.setStart(n, i); r.setEnd(n, i + ${word.length})
+        const b = r.getBoundingClientRect()
+        const x = b.x + b.width / 2, y = b.y + b.height / 2
+        // Unified view keeps the old side's own lines under the ones it shows.
+        if (b.width && line.contains(document.elementFromPoint(x, y))) return [x, y]
+      }
+    }
+  })()`)
+  /** Where it is once the page has stopped moving: a peek that closes gives its room back some frames later. */
+  const at = async (text, word) => {
+    for (let last, same = 0; ;) {
+      const now = await place(text, word)
+      same = String(now) === String(last) ? same + 1 : 0
+      if (same === 3) return now
+      last = now
+      await sleep(40)
+    }
+  }
+  const press = (type, [x, y], modifiers = 0, buttons = type === 'mousePressed' ? 1 : 0) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, modifiers })
+  const follow = async (point) => { await press('mouseMoved', point, MOD); await press('mousePressed', point, MOD); await press('mouseReleased', point, MOD) }
+  /** What the page asked for by itself; a pointer resting on a name asks only what is loaded. */
+  const searches = () => ev('__asked.filter((x) => !x.loaded).length')
+  const reader = (path) => wait(`document.querySelector('.walk:not([hidden]) .trail .where')?.textContent.startsWith(${JSON.stringify(path)}) && !!document.querySelector('.walk-host .walk-line')`)
+  const inDiff = () => wait(`document.querySelector('.walk')?.hidden && !document.querySelector('.diff').hidden`)
+  /** The name the keyboard is on. */
+  const caret = () => ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    const e = editor.getEditors().find((x) => x.hasTextFocus())
+    const p = e?.getPosition()
+    return p ? e.getModel().getWordAtPosition(p)?.word : undefined
+  })()`)
+  const onName = async (word) => { for (let i = 0; i < 60; i++) { if (await caret() === word) return; await sleep(50) } assert.fail(`the keyboard is on ${await caret()}, not ${word}`) }
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  if (await ev('innerWidth < 600')) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
+  await at('taxFor(cart.region)', 'taxFor')
+  await sleep(500)
+
+  const peek = '.peekview-widget'
+  const title = `document.querySelector('${peek} .peekview-title')?.innerText.replace(/\\s+/g, ' ')`
+  const chosen = `document.querySelector('${peek} .monaco-list-row.selected')?.innerText.replaceAll('\\u00a0', ' ').trim()`
+  const files = `[...document.querySelectorAll('${peek} .reference-file')].map((x) => ['.label-name', '.label-description', '.count'].map((c) => x.querySelector(c)?.textContent).join(' '))`
+  const closed = () => wait(`!document.querySelector('${peek}')`)
+  const back = () => (process.platform === 'darwin' ? key('-', 'Minus', 2) : key('ArrowLeft', 'ArrowLeft', 1))
+  const forward = () => (process.platform === 'darwin' ? key('_', 'Minus', 10) : key('ArrowRight', 'ArrowRight', 1))
+  // Pressed as the browser does, so what has the focus takes it.
+  const real = async (name, windowsVirtualKeyCode, text) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode, ...(text && type === 'keyDown' ? { text } : {}) }) }
+  const enter = () => real('Enter', 13, '\r')
+  const down = () => real('ArrowDown', 40)
+  const linked = `document.querySelector('.goto-definition-link')?.textContent`
+  const lit = `!!document.querySelector('.symbolHighlight')`
+
+  // Before the service has loaded, the modifier links the name by its look alone and starts nothing; a plain click neither.
+  const tax = await at('taxFor(cart.region)', 'taxFor')
+  await press('mouseMoved', tax, MOD)
+  await wait(`${linked} === 'taxFor'`)
+  assert.equal(await ev(`getComputedStyle(document.querySelector('.goto-definition-link')).cursor`), 'pointer')
+  await press('mouseMoved', tax, 0)
+  await wait(`!${linked}`)
+  await click(...tax)
+  await sleep(200)
+  assert.equal(await searches(), 0, 'pointing and a plain click start no search')
+
+  /** The file list: what is unfolded, the marked file and its scroll place. A jump leaves it alone, there and back. */
+  const narrow = await ev('innerWidth < 600') // the list is put away there
+  const list = async () => !narrow && ev(`(() => { const l = document.querySelector('.plist'); return { open: [...document.querySelectorAll('.review-order-disclosure')].map((x) => x.ariaExpanded).join(), files: l.querySelectorAll('.frow').length, on: l.querySelector('.frow.cur')?.dataset.anchor, top: l.scrollTop } })()`)
+  const listed = await list()
+
+  // One definition outside the review: straight there, near the middle, lit for a moment. Back, forward, and Esc to the start.
+  const top = await ev(`document.querySelector('.diff').scrollTop`)
+  await follow(await at('taxFor(cart.region)', 'taxFor'))
+  await reader('src/billing/tax.ts:65')
+  await wait(lit)
+  await capture('reader')
+  assert.deepEqual(await list(), listed, 'the file list stays as it was in the reader')
+  await onName('taxFor')
+  await wait(`!${lit}`)
+  const [, y] = await at('export function taxFor', 'taxFor')
+  const [from, tall] = await ev(`(({ top, height }) => [top, height])(document.querySelector('.walk-host').getBoundingClientRect())`)
+  assert.ok(y > from + tall * 0.25 && y < from + tall * 0.9, `the definition is in view, at ${y} of ${from}+${tall}`)
+  await follow(await at('return rateOf(region)', 'rateOf'))
+  await reader('src/billing/rates.ts:3')
+  await onName('rateOf')
+  await back()
+  await reader('src/billing/tax.ts:65')
+  await onName('rateOf')
+  await forward()
+  await reader('src/billing/rates.ts:3')
+  await onName('rateOf')
+  await key('Escape', 'Escape')
+  await inDiff()
+  await onName('taxFor')
+  assert.equal(await ev(`document.querySelector('.diff').scrollTop`), top)
+  assert.deepEqual(await list(), listed, 'and after it')
+  // Its scroll place too, in a list longer than its room.
+  if (!narrow) {
+    await ev(`document.querySelector('.plist').style.maxHeight = '120px', document.querySelector('.plist').scrollTop = 40, true`)
+    await sleep(200)
+    const scrolled = { ...listed, top: 40 }
+    assert.deepEqual(await list(), scrolled)
+    await follow(await at('taxFor(cart.region)', 'taxFor'))
+    await reader('src/billing/tax.ts:65')
+    await onName('taxFor')
+    assert.deepEqual(await list(), scrolled, 'in the reader')
+    await key('Escape', 'Escape')
+    await inDiff()
+    await onName('taxFor')
+    assert.deepEqual(await list(), scrolled, 'back in the diff')
+    await ev(`document.querySelector('.plist').style.maxHeight = '', true`)
+  }
+
+  // Loaded now: the link shows the definition's code.
+  await press('mouseMoved', [tax[0], tax[1] - 40], 0)
+  await press('mouseMoved', tax, MOD)
+  await wait(`document.querySelector('.monaco-hover')?.innerText.replaceAll('\\u00a0', ' ').includes('return rateOf(region)')`)
+  await sleep(400) // it fades in
+  await capture('link')
+  await press('mouseMoved', [5, 5], 0)
+
+  // F12 on the definition: its usages in the peek, this review's first. The keyboard chooses, the preview follows.
+  await key('F12', 'F12')
+  await reader('src/billing/tax.ts:65')
+  await onName('taxFor')
+  await key('F12', 'F12')
+  await wait(`${files}.length === 3 && ${chosen}`)
+  assert.deepEqual(await ev(files), ['checkout.ts src 2', 'total.ts src/invoice 2', 'report.ts src/admin 2'])
+  assert.match(await ev(title), /^checkout\.ts src .*\(6\)$/)
+  const previewed = `document.querySelector('${peek} .preview .view-lines')?.innerText.replaceAll('\\u00a0', ' ')`
+  if (narrow) assert.equal(await ev(`document.querySelector('${peek} .preview').checkVisibility()`), false, 'the list alone when there is no room')
+  else await wait(`${previewed}.includes('taxFor(cart.region)')`)
+  await sleep(300)
+  await capture('peek')
+  for (let i = 0; i < 2; i++) await down()
+  await enter() // opens the file's rows
+  await wait(`document.querySelectorAll('${peek} .monaco-list-row').length === 7`)
+  for (let i = 0; i < 2; i++) await down()
+  assert.match(await ev(`document.querySelector('${peek} .monaco-list-row.focused').innerText.replaceAll('\\u00a0', ' ')`), /=> taxFor\(region\)/)
+  await enter()
+  await inDiff()
+  await onName('taxFor')
+  assert.equal(await ev(`document.activeElement.closest('.file').getAttribute('aria-label')`), 'src/invoice/total.ts')
+  await back()
+  await reader('src/billing/tax.ts:65')
+  await wait(`${chosen}?.includes('=> taxFor(region)')`)
+  await key('Escape', 'Escape') // the peek
+  await closed()
+  await onName('taxFor')
+  await key('Escape', 'Escape') // the reader
+  await inDiff()
+
+  // The names below are past the edge of a narrow window.
+  if (narrow) return console.log(`PASS symbols ${name}`)
+
+  // A method goes to the class it belongs to, in the diff itself; back returns to the call.
+  await follow(await at('coupon.apply(cart.total)', 'apply'))
+  await onName('apply')
+  assert.equal(await ev(`document.querySelector('.walk').hidden`), true)
+  assert.equal(await ev(`document.activeElement.closest('.file').getAttribute('aria-label')`), 'src/coupon.ts')
+  await back()
+  await wait(`document.activeElement?.closest('.file')?.getAttribute('aria-label') === 'src/checkout.ts'`)
+
+  // Several definitions: the peek, under the line in the diff. Its keys are its own: J is no review shortcut there.
+  await follow(await at('Mode.live', 'Mode'))
+  await wait(`${title}?.startsWith('mode.ts') && ${title}.endsWith('(2)')`)
+  await wait(`${previewed}.includes('export const Mode')`)
+  const nos = `[...document.querySelectorAll('.file[aria-label="src/checkout.ts"] .original .line-numbers')].map((x) => Math.round(x.getBoundingClientRect().top - x.closest('.monaco-editor').getBoundingClientRect().top) % 20)`
+  await sleep(600)
+  assert.equal(new Set(await ev(nos)).size, 1, 'line numbers stay on their lines')
+  await capture('several')
+  // F4 takes the peek along to the next one.
+  await key('F4', 'F4')
+  await reader('src/mode.ts:3')
+  await wait(`${title}?.startsWith('mode.ts') && ${chosen}?.includes('const Mode')`)
+  await key('Escape', 'Escape')
+  await closed()
+  await onName('Mode')
+  await back()
+  await wait(`${title}?.startsWith('mode.ts')`)
+  await inDiff()
+  await key('Escape', 'Escape')
+  await closed()
+  await onName('Mode')
+
+  // Peek at one definition without leaving.
+  await click(...(await at('taxFor(cart.region)', 'taxFor')))
+  await key('F12', 'F12', 1)
+  await wait(`${title}?.startsWith('tax.ts') && ${previewed}?.includes('export function taxFor')`)
+  assert.equal(await ev(`document.querySelector('.walk').hidden`), true)
+  await key('Escape', 'Escape')
+  await closed()
+
+  // A removed line is looked up on the base side.
+  await follow(await at('flatTax(cart.total)', 'flatTax'))
+  await reader('src/billing/flat.ts:2')
+  await key('Escape', 'Escape')
+  await inDiff()
+
+  // Its own usages open above the removed lines, and their old numbers stay beside them. Here the rows arrive after the answer.
+  await ev('window.__late = true')
+  await follow(await at('checkout(cart: Cart) {', 'cart'))
+  await wait(`${title}?.endsWith('(2)') && ${previewed}?.includes('return cart.total + tax')`)
+  await sleep(600)
+  await capture('removed')
+  await ev('window.__late = false')
+  const four = await ev(`(() => { const b = [...document.querySelectorAll('.file[aria-label="src/checkout.ts"] .original .line-numbers')].find((x) => x.textContent.trim() === '4').getBoundingClientRect(); return b.top + b.height / 2 })()`)
+  assert.ok(Math.abs(four - (await at('checkout(cart: Cart) {', 'cart'))[1]) < 6, 'the old number stays beside its removed line')
+  await key('Escape', 'Escape')
+  await closed()
+
+  // Still searching: the progress line, and what has been searched. Cancelled, it shows nothing later.
+  await ev('window.__holdEnd = true')
+  await click(...(await at('taxFor(cart.region)', 'taxFor')))
+  await key('F12', 'F12', 8)
+  await wait(`!!document.querySelector('${peek} .monaco-progress-container.active') && ${files}.length > 0`)
+  await sleep(600)
+  await capture('searching')
+  await key('Escape', 'Escape')
+  await closed()
+  await ev('window.__holdEnd = false; window.__go?.(), true')
+  await sleep(100)
+  assert.equal(await ev(`!!document.querySelector('${peek}')`), false, 'a cancelled search shows nothing later')
+
+  // Nothing to go to: said at the name, gone with the next key.
+  const said = `document.querySelector('.monaco-editor-overlaymessage:not(.fadeOut)')?.innerText`
+  await follow(await at('coupon.apply(cart.total)', 'total'))
+  await inDiff().catch(() => {})
+  await key('Escape', 'Escape')
+  const before = await searches()
+  await ev(`document.querySelector('.file[aria-label="notes.py"]').scrollIntoView(), true`)
+  await sleep(300)
+  await follow(await at('print(total)', 'total'))
+  await wait(`${said}?.includes('notes.py')`)
+  assert.equal(await searches(), before)
+  await sleep(200)
+  await capture('not-found')
+  await key('ArrowRight', 'ArrowRight')
+  await wait(`!${said}`)
+  console.log(`PASS symbols ${name}`)
+}

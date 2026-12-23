@@ -3,9 +3,8 @@
 import type { GithubSource, Hunk, Review } from '../format'
 import type { AnchorRef, Side } from './cue'
 import type { CursorEvent, Level } from './screen'
-import type { StartRow } from '../pr-digest'
+import { type StartRow, textId } from '../pr-digest'
 import { ledgerKey } from '../cost'
-import { textId } from '../pr-digest'
 
 /** Idle thresholds after the review opened (or after the last activity once the person engaged). The
  *  rules pick by level: quiet waits for the second. */

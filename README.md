@@ -101,6 +101,8 @@ The review-order bar shows where to start and what you’ve seen. Open the chang
 
 A project can decide that order in a `REVIEW.md` at the top of its repository, [in its own words](docs/reference.md#reviewmd): what to look at first and what is safe to skim.
 
+**Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. `Esc` returns you to the line where you started. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/explain-light.png">
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
@@ -188,4 +190,4 @@ See the [development commands](docs/reference.md#develop) and [worktree rules](A
 
 ## License
 
-[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), [Marked](vendor/marked/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices.
+[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), [Marked](vendor/marked/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices. [TypeScript](vendor/typescript/LICENSE) is under the Apache License 2.0.

@@ -225,3 +225,5 @@
 13 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount restored-edit
 12 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount digits
 25 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-followup 11
+11 THEME=dark node scripts/shots/real.mjs off symbols unified symbols
+11 THEME=light node scripts/shots/real.mjs off symbols split symbols

@@ -1,0 +1,90 @@
+// Invented source for the symbols scene (go to definition and usages): a shop that charges tax by region.
+const row = (type, text, oldNo, newNo) => ({ type, text, ...(oldNo ? { oldNo } : {}), ...(newNo ? { newNo } : {}) })
+export const base = {
+  'src/checkout.ts': `import { flatTax } from './billing/flat'
+import type { Cart } from './cart'
+
+export function checkout(cart: Cart) {
+  const tax = flatTax(cart.total)
+  return cart.total + tax
+}
+`,
+  'src/billing/flat.ts': `/** One rate for everybody. */
+export function flatTax(total: number): number {
+  return total * 0.1
+}
+`,
+  'src/cart.ts': `export type Cart = { total: number; region: string }
+`
+}
+export const head = {
+  ...base,
+  'src/checkout.ts': `import { taxFor } from './billing/tax'
+import { Coupon } from './coupon'
+import { Mode } from './mode'
+import type { Cart } from './cart'
+
+export function checkout(cart: Cart, coupon: Coupon) {
+  const tax = taxFor(cart.region)
+  const total = coupon.apply(cart.total)
+  const mode = Mode.live
+  return { mode, total: total * (1 + tax) }
+}
+`,
+  'src/coupon.ts': `export class Coupon {
+  constructor(readonly rate: number) {}
+  apply(total: number): number {
+    return total * (1 - this.rate)
+  }
+}
+`,
+  'src/theme.ts': `export class Theme {
+  apply(name: string): string {
+    return name
+  }
+}
+export const dark = new Theme().apply('dark')
+`,
+  'src/mode.ts': `/** Where money moves for real. */
+export type Mode = 'live' | 'test'
+export const Mode = { live: 'live', test: 'test' } as const
+`,
+  'src/billing/tax.ts': `import { rateOf } from './rates'
+
+${Array.from({ length: 60 }, (_, i) => `const note${i} = ${i}`).join('\n')}
+
+/** Tax share of a region; unknown regions pay none. */
+export function taxFor(region: string): number {
+  return rateOf(region) ?? 0
+}
+`,
+  'src/billing/rates.ts': `const RATES: Record<string, number> = { north: 0.1, south: 0.19 }
+
+export function rateOf(region: string): number | undefined {
+  return RATES[region]
+}
+`,
+  'src/invoice/total.ts': `import { taxFor } from '../billing/tax'
+export const share = (region: string) => taxFor(region)
+`,
+  'src/admin/report.ts': `import { taxFor } from '../billing/tax'
+export const north = taxFor('north')
+`
+}
+const lines = (text) => text.split('\n').slice(0, -1)
+const before = lines(base['src/checkout.ts'])
+const after = lines(head['src/checkout.ts'])
+export const review = {
+  version: 3, title: 'Charge tax by region', summary: '', status: 'open',
+  repo: { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40), mergeBase: 'b'.repeat(40) },
+  findings: [], notes: [],
+  files: [
+    { path: 'src/checkout.ts', hunks: [{ header: '@@ -1,7 +1,11 @@', lines: [
+      row('del', before[0], 1), ...[0, 1, 2].map((i) => row('add', after[i], 0, i + 1)), row('ctx', before[1], 2, 4), row('ctx', '', 3, 5),
+      row('del', before[3], 4), row('del', before[4], 5), row('del', before[5], 6), ...[5, 6, 7, 8, 9].map((i) => row('add', after[i], 0, i + 1)), row('ctx', '}', 7, 11)
+    ] }] },
+    { path: 'src/coupon.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,6 @@', lines: lines(head['src/coupon.ts']).map((t, i) => row('add', t, 0, i + 1)) }] },
+    { path: 'src/invoice/total.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,2 @@', lines: lines(head['src/invoice/total.ts']).map((t, i) => row('add', t, 0, i + 1)) }] },
+    { path: 'notes.py', status: 'added', hunks: [{ header: '@@ -0,0 +1,1 @@', lines: [row('add', 'print(total)', 0, 1)] }] }
+  ]
+}

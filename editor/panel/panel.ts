@@ -3,8 +3,7 @@
 // one folded 판단 완료 line, and the finding-free files at the end. It only draws src/panel-model.ts and
 // asks the editor (PanelHost) to focus, decide and scroll; the document is never touched here. Its width
 // lives in orca.storage; "seen" is the editor's opened files.
-import { DISMISS_REASONS, type Finding, type Review } from '../../src/format'
-import { levelOf, type Level } from '../../src/format'
+import { DISMISS_REASONS, type Finding, type Review, levelOf, type Level } from '../../src/format'
 import { reasonLabel } from '../../src/decisions'
 import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'

@@ -60,6 +60,21 @@ export type SelectionTrace = {
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
 
+/** A side of the review as file.read names it, and the review's files: usages in them come first. */
+export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; files?: string[] }
+/** A name where the person sees it, 1-based. */
+export type SymbolSpot = { path: string; line: number; col: number; word: string }
+export type SymbolPlace = { path: string; line: number; col: number; len: number; text: string }
+export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number; /** Places with that name whose meaning could not be told. */ unsure: number }
+/** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
+ *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped
+ *  search the worker no longer holds. `limit`: memory or file limits ended it. */
+export type SymbolAnswer =
+  | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; scope?: 'pr'; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
+  | { state: 'library'; name: string }
+  | { state: 'unknown'; limit?: true }
+  | { state: 'none' | 'gone' | 'cancelled' }
+
 declare module 'orca' {
   interface PluginRequests {
     /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
@@ -81,6 +96,11 @@ declare module 'orca' {
       input: { ref: string; path: string; resolveSuffix?: boolean; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }
       output: { text: string; path?: string } | Parts
     }
+    /** Go to definition, or usages, of a name: by meaning, in the reviewed commit (src/symbols.ts). Usages arrive as
+     *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. */
+    'symbols.find': { input: { id: string; want: 'definition' | 'usages'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true }; output: SymbolAnswer }
+    /** A file as the review shows it, uncommitted lines included. */
+    'symbols.text': { input: { where: SymbolWhere; path: string }; output: { text: string } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an
      *  agent read out of it, once per content. No `rules`: none stored and `ask` is off, or the agent did not answer. Null: the
@@ -217,6 +237,7 @@ declare module 'orca' {
     /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
      *  passed the format and no-repeat checks. */
     'cursor.selectionAnswer': { id: string; text: string }
+    'symbols.live': SymbolRows & { id: string }
     'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }
     /** How an investigation ended: a verdict with evidence, or why there is none. */
     'explain.done': { requestId: string; result: InvestigateResult }

@@ -1,0 +1,752 @@
+// Go to definition and usages from code, in the diff and in the reader: ⌘-click, F12, ⇧F12, ⌥F12, the way back and forward.
+// The link, its preview, the peek and the message at the cursor are Monaco's own, the parts VSCode uses. The meaning comes from
+// the worker (src/symbols.ts): nothing starts its TypeScript service before a click or a key.
+import { type CodeRef, type Review } from '../src/format'
+import { stillness } from '../src/diff-model'
+import { anchorLine } from '../src/gh-model'
+import type { CodeView } from './cursor/anchors'
+import { historyKey, inPopup, modKey } from '../src/cursor/geometry'
+import { t, text as textOf } from '../src/i18n'
+import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
+import * as monaco from '../vendor/monaco/monaco.js'
+import { button, h, newId, sections, syncScroll } from './diff'
+import { cancelAnswerJump, codeViews, diffEl, flash, mode, review, showInDiff, shows } from './main'
+import { onFrame, tab, whole, why } from './pending'
+import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
+
+const LANGUAGE = /\.[cm]?[jt]sx?$/
+const WORD = /[\p{ID_Start}$_][\p{ID_Continue}$]*/gu
+const KEYWORDS = new Set('abstract as async await boolean break case catch class const continue debugger declare default delete do else enum export extends false finally for from function get if implements import in infer instanceof interface is keyof let module namespace never new null number of package private protected public readonly return satisfies set static string super switch throw true try type typeof undefined unknown var void while with yield'.split(' '))
+/** A search shorter than this shows nothing but its result. */
+const QUIET_MS = 150
+
+/** A name on screen. `path` is the review's (a renamed file's new one). */
+type Spot = { path: string; ref: CodeRef; line: number; col: number; word: string }
+type Listing = {
+  id: string
+  want: 'definition' | 'usages'
+  spot: Spot
+  /** Where the peek opens: the name asked about, or the usage F4 went to. */
+  anchor: Spot
+  /** Shows a single definition too, instead of going there. */
+  peek?: boolean
+  source: Review
+  places: SymbolPlace[]
+  /** The place last chosen. */
+  at: number
+  progress?: { searched: number; files: number }
+  unsure: number
+  /** None while the search runs. */
+  end?: SymbolAnswer | { state: 'language' | 'stopped' } | { state: 'failed'; error: string }
+}
+/** A place left by a jump, as it was. */
+type Left = { source: Review; walk: typeof walk; diffTop: number; editorTop: number; spot?: Spot; list?: Listing }
+
+// What this uses of Monaco 0.55.1's references peek (contrib/gotoSymbol/browser/peek), which its public API doesn't cover.
+type PeekRef = { constructor: new (first: boolean, file: PeekFile, link: { uri: monaco.Uri; range: monaco.editor.IRange }, changed: () => void) => PeekRef; uri: monaco.Uri; range: monaco.editor.IRange }
+type PeekFile = { constructor: new (model: PeekModel, uri: monaco.Uri) => PeekFile; uri: monaco.Uri; children: PeekRef[] }
+type PeekModel = { groups: PeekFile[]; references: PeekRef[]; nextOrPreviousReference(from: PeekRef, next: boolean): PeekRef }
+type PeekWidget = {
+  domNode: HTMLElement
+  layoutData: { heightInLines: number }
+  options: { ordinal?: number }
+  show(where: monaco.editor.IRange): void
+  focusOnReferenceTree(): void
+  _uriLabel: { getUriLabel(uri: monaco.Uri & { path: string }): string }
+  _revealedReference?: PeekRef
+  _preview: monaco.editor.ICodeEditor
+  _splitView: { viewItems: { setVisible(visible: boolean): void }[] }
+  _tree: { getInput(): unknown; setInput(input: unknown): Promise<void>; _updateChildren(): Promise<void>; getFocus(): (PeekRef | PeekFile)[]; getDataNode(file: PeekFile): unknown; tree: { toggleCollapsed(node: unknown): boolean } }
+  _dim: { width: number; height: number }
+  _getFocusedReference(): PeekRef | undefined
+  _doLayoutBody(height: number, width: number): void
+  _onWidth(width: number): void
+  _relayout(lines: number): void
+  setSelection(ref: PeekRef): Promise<void>
+  setMetaTitle(text: string): void
+  onDidClose(listener: () => void): monaco.IDisposable
+}
+type PeekController = { _model?: PeekModel; _widget?: PeekWidget; openReference(ref: PeekRef): void; _gotoReference(ref: PeekRef): void; closeWidget(focusEditor: boolean): void }
+type Message = { showMessage(text: string, at: { lineNumber: number; column: number }): void; closeMessage(): void; _messageWidget: { value?: { getDomNode(): HTMLElement } } }
+type Models = { createModelReference(uri: monaco.Uri): Promise<{ object: { textEditorModel: monaco.editor.ITextModel }; dispose(): void }> }
+
+let past: Left[] = []
+let future: Left[] = []
+let search: { list: Listing; stop: AbortController } | undefined
+let shown: { list: Listing; size: { width: number; height: number }; widget?: PeekWidget; model?: PeekModel; draw(): void; close(): void } | undefined
+let last: Spot | undefined
+let message: Message | undefined
+/** The name last pressed, for a message there. */
+let pressed: Range | undefined
+const said = h('p', { class: 'symbols-said', role: 'status' })
+const say = (text: string) => void (said.textContent = text)
+
+const sideOf = (ref: CodeRef) => (ref === 'base' ? 'old' : 'new')
+/** The path git has on that side. */
+const gitPath = (r: Review, { path, ref }: Pick<Spot, 'path' | 'ref'>) => (ref === 'base' ? (r.files.find((f) => f.path === path)?.previousPath ?? path) : path)
+const reviewFile = (r: Review, { path, ref }: { path: string; ref: CodeRef }) => (ref === 'base' ? r.files.find((f) => f.previousPath === path) : undefined) ?? r.files.find((f) => f.path === path)
+const nameAt = (text: string, offset: number) => [...text.matchAll(WORD)].find((m) => m.index <= offset && offset <= m.index + m[0].length)
+
+// ---- the name under the pointer or the keyboard ----
+/** Unified view draws removed lines itself, outside its editor's lines. Their numbers are in the old side's margin, on the same row. */
+function removedLine(row: Element, y: number): { path: string; line: number; text: string } | undefined {
+  for (const [path, s] of sections) {
+    if (!s.editor || !s.host.contains(row)) continue
+    const old = s.editor.getOriginalEditor()
+    const model = old.getModel()
+    const box = old.getDomNode()?.getBoundingClientRect()
+    const at = box && old.getTargetAtClientPoint(box.left + 4, y)?.position?.lineNumber
+    const line = at && s.sides.oldNos[at - 1]
+    return line && model ? { path, line, text: model.getLineContent(at) } : undefined
+  }
+}
+function spotAt(x: number, y: number): { spot: Spot; range: Range; removed?: true } | undefined {
+  const under = document.elementFromPoint(x, y)
+  const row = under?.closest('.monaco-editor .view-line')
+  if (!row || under!.closest('.zone, .gh-snip')) return
+  const caret = document.caretRangeFromPoint(x, y)
+  if (!caret || !row.contains(caret.startContainer)) return
+  const before = document.createRange()
+  before.setStart(row, 0)
+  before.setEnd(caret.startContainer, caret.startOffset)
+  const text = row.textContent!.replaceAll('\u00a0', ' ')
+  const m = nameAt(text, before.toString().length)
+  if (!m || KEYWORDS.has(m[0])) return
+  const range = rangeOf(row, m.index, m.index + m[0].length)
+  // Past the end of a line the nearest name is not under the pointer.
+  if (!range || ![...range.getClientRects()].some((r) => x >= r.left - 1 && x <= r.right + 1)) return
+  if (row.closest('.view-zones')) {
+    const line = removedLine(row, y)
+    const at = line?.text.indexOf(text.trimEnd()) ?? -1
+    return line && at >= 0 ? { spot: { path: line.path, ref: 'base', line: line.line, col: at + m.index + 1, word: m[0] }, range, removed: true } : undefined
+  }
+  const views = row.closest('.peekview-widget') ? previewView() : codeViews().filter((v) => v.editor.getDomNode()?.contains(row))
+  const at = views[0]?.editor.getTargetAtClientPoint(x, y)?.position
+  const spot = at && spotIn(views, at.lineNumber, at.column)
+  return spot && spot.word === m[0] ? { spot, range } : undefined
+}
+function rangeOf(row: Element, from: number, to: number) {
+  const range = document.createRange()
+  const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+  let at = 0
+  let started = false
+  for (let n = texts.nextNode(); n; n = texts.nextNode()) {
+    const end = at + n.textContent!.length
+    if (!started && from < end) (range.setStart(n, from - at), (started = true))
+    if (started && to <= end) return range.setEnd(n, to - at), range
+    at = end
+  }
+}
+function spotIn(views: CodeView[], modelLine: number, column: number): Spot | undefined {
+  for (const v of views) {
+    const line = v.fromModel(modelLine)
+    const m = line && nameAt(v.editor.getModel()!.getLineContent(modelLine), column - 1)
+    if (m) return { path: v.path, ref: v.side === 'old' ? 'base' : 'head', line, col: m.index + 1, word: m[0] }
+  }
+}
+/** The code beside the peek's list: a whole file, so its lines are the file's. */
+function previewView(): CodeView[] {
+  const editor = shown?.widget?._preview
+  const at = editor?.getModel() && placeAt(editor.getModel()!.uri)
+  return editor && at ? [{ path: reviewFile(shown!.list.source, at)?.path ?? at.path, side: sideOf(at.ref), editor, toModel: (n) => n, fromModel: (n) => n }] : []
+}
+/** The name the keyboard is on: at the caret of the code in focus, or the one last asked about. */
+function keyboardSpot(): Spot | undefined {
+  const views = [...previewView(), ...codeViews()]
+  const focused = views.filter((v) => v.editor.hasTextFocus())
+  const at = focused[0]?.editor.getSelection()
+  return at ? spotIn(focused, at.startLineNumber, at.startColumn) : views.some((v) => v.path === last?.path) ? last : undefined
+}
+const viewOf = (spot: Spot) => {
+  const view = codeViews().find((v) => v.path === spot.path && v.side === sideOf(spot.ref) && v.toModel(spot.line))
+  return view && { editor: view.editor, line: view.toModel(spot.line)! }
+}
+
+// ---- a file's whole text, for the link's preview and the peek ----
+const uriOf = (ref: CodeRef, path: string) => monaco.Uri.parse(`symbol-${ref}:/${path.split('/').map(encodeURIComponent).join('/')}`)
+const placeAt = (uri: monaco.Uri): { ref: CodeRef; path: string } | undefined => {
+  const { scheme, path } = uri as monaco.Uri & { scheme: string; path: string }
+  return scheme === 'symbol-base' || scheme === 'symbol-head' ? { ref: scheme === 'symbol-base' ? 'base' : 'head', path: path.slice(1) } : undefined
+}
+/** `path`: as git has it on that side. */
+function textIn(r: Review, ref: CodeRef, path: string): Promise<string | undefined> {
+  // Lines no commit has yet: the review's own text of the file.
+  const where = ref === 'head' && r.repo && !r.repo.headSha ? whereFor(r, { path, ref }) : undefined
+  return where ? whole('symbols.text', { where: { ...where, files: [] }, path }).then((x) => x.text) : diffText(ref, reviewFile(r, { path, ref })?.path ?? path, r).read()
+}
+/** Link without a preview: the service is not loaded, so nothing is known yet. */
+const UNREAD = monaco.Uri.parse('symbol-unread:/')
+const models = new Map<string, { model: Promise<monaco.editor.ITextModel>; users: number }>()
+/** Monaco finds only files that are open already; these are read for as long as something shows them. */
+let served = false
+function serveModels(editor: monaco.editor.ICodeEditor) {
+  if (served) return
+  served = true
+  // One service for every editor; the link of any has it.
+  const { textModelResolverService: service } = editor.getContribution<{ textModelResolverService: Models }>('editor.contrib.gotodefinitionatposition')
+  const open = service.createModelReference.bind(service)
+  service.createModelReference = async (uri) => {
+    const at = placeAt(uri)
+    if (!at && uri !== UNREAD) return open(uri)
+    const source = shown?.list.source ?? review!
+    const key = uri.toString()
+    const had = models.get(key) ?? { model: (at ? textIn(source, at.ref, at.path).catch(() => undefined) : Promise.resolve('')).then((x) => monaco.editor.createModel(x ?? t('symbols.noPreview'), x === undefined ? 'plaintext' : undefined, uri)), users: 0 }
+    models.set(key, had)
+    had.users++
+    const model = await had.model
+    let mine = true
+    return { object: { textEditorModel: model }, dispose() {
+      if (!mine || (mine = false, --had.users)) return
+      models.delete(key)
+      model.dispose()
+    } }
+  }
+}
+
+// ---- ⌘ held: the name under the pointer is a link ----
+/** Unified view's removed lines are outside Monaco's lines, so its link cannot be there: the same look, without the preview. */
+const highlight = new Highlight()
+let pointer = { x: -1, y: -1 }
+function link(range?: Range) {
+  highlight.clear()
+  if (range) highlight.add(range)
+  document.documentElement.classList.toggle('symbol-link', !!range)
+}
+type Keys = { metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }
+function hover(e: Keys) {
+  const at = modKey(e) && !e.altKey && !e.shiftKey && mode.kind !== 'finish' ? spotAt(pointer.x, pointer.y) : undefined
+  link(at?.removed && LANGUAGE.test(at.spot.path) ? at.range : undefined)
+}
+/** Tells Monaco's link which keys are down now, without the pointer moving. */
+const movedOn = ({ metaKey, ctrlKey, altKey, shiftKey }: Partial<Keys> = {}) =>
+  document.elementFromPoint(pointer.x, pointer.y)?.closest('.monaco-editor .view-line')?.dispatchEvent(new MouseEvent('mousemove', { clientX: pointer.x, clientY: pointer.y, metaKey, ctrlKey, altKey, shiftKey, bubbles: true }))
+/** Monaco asks this for the name under the pointer while the key is held, never for a click or a key: those are ours. */
+async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: number; column: number }, token: { onCancellationRequested(listener: () => void): unknown }) {
+  const views = [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
+  const spot = spotIn(views, at.lineNumber, at.column)
+  const source = review
+  if (!spot || !source || KEYWORDS.has(spot.word) || !LANGUAGE.test(spot.path)) return
+  const where = whereFor(source, spot)
+  if (!where) return
+  serveModels(views[0].editor)
+  const stop = new AbortController()
+  token.onCancellationRequested(() => stop.abort())
+  const found = await tab('symbols.find', { id: newId(), want: 'definition', loaded: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal: stop.signal, timeoutMs: 5000 }).catch(() => undefined)
+  if (!found || found.state === 'gone' || found.state === 'library') return { uri: UNREAD, range: rangeAt(1, 1, 0) }
+  // Nine lines: past eight, Monaco cuts the preview where the definition's indentation ends.
+  return found.state === 'found' ? found.places?.map((p) => ({ uri: uriOf(spot.ref, p.path), range: { ...rangeAt(p.line, 1, 0), endLineNumber: p.line + 9 } })) : undefined
+}
+
+// ---- searching ----
+/** shortcut: as many of the review's files as one frame message holds; past it usages in the rest come later in the list. */
+function filesOf(r: Review): string[] {
+  let room = 40_000
+  return r.files.map((f) => f.path).filter((p) => (room -= p.length * 3 + 3) > 0)
+}
+function whereFor(r: Review, spot: Pick<Spot, 'path' | 'ref'>): SymbolWhere | undefined {
+  const { where } = whereOf(spot.ref, spot.path, r)
+  return where && { ref: where.ref, ...(where.github ? { github: where.github } : {}), files: filesOf(r) }
+}
+function endSearch() {
+  if (!search) return
+  search.stop.abort()
+  search.list.end ??= { state: 'stopped' }
+  search = undefined
+  document.documentElement.classList.remove('symbols-busy')
+}
+async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spot }: { list?: Listing; peek?: boolean; anchor?: Spot } = {}) {
+  const source = review
+  if (!source) return
+  cancelAnswerJump()
+  onceWalkShown()
+  endSearch()
+  last = spot
+  const resume = list?.end && 'resume' in list.end ? list.end.resume : undefined
+  if (!list) (shown?.close(), (list = { id: newId(), want, spot, anchor, peek, source, places: [], at: 0, unsure: 0 }))
+  const l = list
+  l.end = undefined
+  if (!LANGUAGE.test(spot.path)) return (l.end = { state: 'language' }), settle(l)
+  const stop = new AbortController()
+  search = { list: l, stop }
+  shown?.draw()
+  const slow = setTimeout(() => {
+    if (shown) return
+    document.documentElement.classList.add('symbols-busy')
+    say(l.want === 'usages' ? t('symbols.searchingUsages', { name: spot.word }) : t('symbols.searching'))
+  }, QUIET_MS)
+  const run = async (resume?: number): Promise<Listing['end']> => {
+    const where = whereFor(source, spot)
+    if (!where) return { state: 'failed', error: t('error.noSource') }
+    const had = l.places.length
+    const end = await tab('symbols.find', { id: l.id, want: l.want, where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}) }, { signal: stop.signal, timeoutMs: 110_000 })
+      .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
+    // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
+    const sent = end.state === 'found' ? end.sent ?? 0 : 0
+    for (const until = performance.now() + 3000; l.places.length - had < sent && !stop.signal.aborted;) {
+      if (performance.now() > until) return { state: 'stopped' }
+      await new Promise((go) => setTimeout(go, 20))
+    }
+    return end
+  }
+  let end = await run(resume)
+  // The name is its definition: its usages are what is left to see.
+  if (end?.state === 'found' && l.want === 'definition' && !peek && end.self && !stop.signal.aborted) {
+    l.want = 'usages'
+    end = await run()
+  }
+  if (end?.state === 'gone' && !stop.signal.aborted) {
+    // The worker let the stopped search go: from the start.
+    shown?.close()
+    l.places = []
+    l.at = 0
+    end = await run()
+  }
+  clearTimeout(slow)
+  if (stop.signal.aborted || search?.stop !== stop) return
+  endSearch()
+  if (!shows(source)) return shown?.close()
+  l.end = end
+  if (end?.state === 'found' && l.want === 'definition') {
+    l.places = end.places ?? []
+    if (l.places.length === 1 && !peek) return void go(l.places[0], l)
+  }
+  if (end?.state === 'found' && end.unsure) l.unsure = end.unsure
+  settle(l)
+}
+/** A search that ended: in the peek when there is something to show, or said at the name. */
+function settle(l: Listing) {
+  if (!l.places.length) return shown?.close(), tell(l.anchor, noteOf(l) || t('symbols.none', { name: l.spot.word }))
+  open(l)
+  say([titleOf(l), noteOf(l) || t('symbols.done')].join('. '))
+}
+function receive({ id, rows, searched, files, unsure }: { id: string; rows: SymbolPlace[]; searched: number; files: number; unsure: number }) {
+  const l = search?.list
+  if (l?.id !== id) return
+  l.places.push(...rows)
+  l.progress = { searched, files }
+  l.unsure = unsure
+  if (l.places.length) open(l)
+}
+
+// ---- the message at the name ----
+function tell(spot: Spot, text: string) {
+  const at = viewOf(spot)
+  // A removed line of the unified view: the message is drawn at the next line and moved to the name.
+  const editor = at?.editor ?? sections.get(spot.path)?.editor?.getModifiedEditor()
+  if (!editor?.getDomNode()?.checkVisibility()) return flash(text, 5000)
+  const show = () => {
+    const position = at ? { lineNumber: at.line, column: spot.col } : { lineNumber: afterRemoved(spot) ?? 1, column: 1 }
+    const m = message = editor.getContribution<Message>('editor.contrib.messageController')
+    m.showMessage(text, position)
+    const name = at ? undefined : pressed?.getBoundingClientRect()
+    const node = m._messageWidget.value?.getDomNode()
+    if (name && node) requestAnimationFrame(() => {
+      const box = node.getBoundingClientRect()
+      node.style.translate = `${name.left - box.left}px ${node.classList.contains('below') ? name.bottom - box.top : name.top - box.bottom}px`
+    })
+  }
+  focusName(spot, show)
+}
+const afterRemoved = ({ path, line }: Spot) => {
+  const file = review?.files.find((f) => f.path === path)
+  return file && anchorLine(file, 'LEFT', line)
+}
+
+// ---- the peek under the line ----
+const titleOf = ({ want, places }: Listing) => `${t(want === 'usages' ? 'symbols.usages' : 'symbols.definitions')} (${places.length})`
+/** What the count alone would hide: a search that goes on, or one that could not see everything. */
+function noteOf({ want, end, spot, places, progress, unsure }: Listing): string {
+  const { word: name } = spot
+  if (!end) return progress ? t('symbols.progress', { done: progress.searched, files: progress.files }) : t('symbols.searchingUsages', { name })
+  if (end.state === 'language') return t('symbols.language', { file: spot.path.slice(spot.path.lastIndexOf('/') + 1) })
+  if (end.state === 'failed') return t('symbols.failed', { error: end.error })
+  if (end.state === 'stopped') return t('symbols.stopped')
+  if (end.state === 'library') return t('symbols.library', { name, library: end.name })
+  if (end.state === 'unknown') return t(end.limit ? 'symbols.unknownLimit' : 'symbols.unknown', { name })
+  if (end.state !== 'found') return t('symbols.none', { name })
+  if (want === 'definition') return ''
+  return [
+    places.length ? '' : t('symbols.noUsages', { name }),
+    end.more ? t('symbols.more', { done: progress?.searched ?? 0, files: progress?.files ?? 0 }) : end.limit ? t('symbols.memory') : '',
+    end.scope ? t('symbols.prOnly') : '',
+    unsure ? t('symbols.unsure', { n: unsure }) : ''
+  ].filter(Boolean).join(' ')
+}
+const rangeAt = (line: number, col: number, len: number) => ({ startLineNumber: line, startColumn: col, endLineNumber: line, endColumn: col + len })
+const refOf = (l: Listing, p: SymbolPlace) => ({ uri: uriOf(l.spot.ref, p.path), range: rangeAt(p.line, p.col, p.len) })
+/** What the peek starts from: Monaco builds its model from what a provider answers. */
+let firstRefs: ReturnType<typeof refOf>[] = []
+/** As VSCode opens it, or as the person last left it. */
+let lines = 18
+
+function open(l: Listing) {
+  if (shown?.list === l) return shown.draw()
+  shown?.close()
+  if (!shows(l.source)) return
+  document.documentElement.classList.remove('symbols-busy')
+  const { anchor } = l
+  const at = viewOf(anchor)
+  // A removed line of the unified view has no line of its own to sit under: above the block, as its comments are.
+  const editor = at?.editor ?? (!walk && anchor.ref === 'base' ? sections.get(anchor.path)?.editor?.getModifiedEditor() : undefined)
+  const line = at?.line ?? afterRemoved(anchor)
+  if (!editor || line === undefined) return
+  const controller = editor.getContribution<PeekController>('editor.contrib.referencesController')
+  const bar = h('div', { class: 'monaco-progress-container infinite', 'aria-hidden': 'true' }, h('div', { class: 'progress-bit' }))
+  const foot = h('div', { class: 'peek-note' })
+  let drawn = 0
+  let added: Promise<unknown> = Promise.resolve()
+  const me: NonNullable<typeof shown> = shown = {
+    list: l, size: { width: 0, height: 0 },
+    draw() {
+      const { widget, model } = me
+      if (!widget || !model) return
+      widget.setMetaTitle(titleOf(l))
+      bar.classList.toggle('active', !l.end)
+      const again = l.end?.state === 'found' && l.end.more ? t('symbols.keepSearching') : l.end?.state === 'stopped' || l.end?.state === 'failed' ? t('action.retry') : undefined
+      foot.replaceChildren(h('span', {}, noteOf(l)), ...(again ? [button(again, { class: 'btn sm' }, () => {
+        const whole = l.end?.state === 'found'
+        void ask(l.spot, l.want, { anchor: l.anchor, ...(whole ? { list: l } : {}) })
+      })] : []))
+      foot.hidden = !noteOf(l)
+      // Closed meanwhile, the tree gives up what it was drawing.
+      added = added.then(() => add(l.places.slice(drawn))).catch((e: unknown) => { if (shown === me) console.error(e) })
+      const { width, height } = me.size
+      widget._doLayoutBody(height, width)
+    },
+    close() {
+      if (shown === me) shown = undefined
+      if (me.widget) lines = me.widget.layoutData.heightInLines
+      // Not ours yet while Monaco still reads the first file.
+      if (controller._widget === (me.widget ?? controller._widget)) controller.closeWidget(false)
+    }
+  }
+  /** Rows are only added, below: one being read or pressed never moves. */
+  const add = async (places: SymbolPlace[]) => {
+    const { widget, model } = me
+    if (!places.length || !widget || !model) return
+    drawn += places.length
+    const { constructor: File, children: [{ constructor: Ref }] } = model.groups[0]
+    for (const place of places) {
+      const { uri, range } = refOf(l, place)
+      let file = model.groups.find((g) => g.uri.toString() === uri.toString())
+      if (!file) model.groups.push(file = new File(model, uri))
+      const ref = new Ref(false, file, { uri, range }, () => {})
+      file.children.push(ref)
+      model.references.push(ref)
+    }
+    if (widget._tree.getInput() === model || model.groups.length === 1) return widget._tree._updateChildren()
+    // The first other file: from one file's rows to a tree of files, where the row shown until now is folded away.
+    const at = widget._getFocusedReference()
+    await widget._tree.setInput(model)
+    widget._revealedReference = undefined
+    if (at && shown === me) await widget.setSelection(at)
+  }
+  serveModels(editor)
+  firstRefs = [refOf(l, l.places[0])]
+  drawn = 1
+  editor.setPosition({ lineNumber: line, column: at ? anchor.col : 1 })
+  editor.trigger('verdict', 'editor.action.referenceSearch.trigger', {})
+  void (async () => {
+    // Monaco asks its provider first, builds the peek, reads the file and chooses the row.
+    for (const until = performance.now() + 30_000; shown === me && !controller._widget?._tree.getFocus().length && performance.now() < until;) await new Promise(requestAnimationFrame)
+    const widget = controller._widget
+    if (shown !== me || !widget || !controller._model) return me.close()
+    const model = me.model = controller._model
+    me.widget = widget
+    controller.openReference = controller._gotoReference = (ref) => void pick(l, ref)
+    widget._uriLabel.getUriLabel = (uri) => uri.path.replace(/^\//, '')
+    widget.onDidClose(() => {
+      if (shown !== me) return
+      // Its own ×.
+      shown = undefined
+      if (search?.list === l) endSearch()
+      focusName(l.anchor)
+    })
+    const body = widget.domNode.querySelector('.body')!
+    body.before(bar)
+    body.after(foot)
+    widget.domNode.setAttribute('role', 'group')
+    widget.domNode.setAttribute('aria-label', l.spot.word)
+    const layout = widget._doLayoutBody
+    widget._doLayoutBody = (height, width) => {
+      me.size = { height, width }
+      // Too narrow for both: the list, which says where, stays.
+      widget._splitView.viewItems[0].setVisible(width >= 420)
+      layout.call(widget, height - foot.offsetHeight, width)
+    }
+    widget._onWidth = (width) => widget._doLayoutBody(me.size.height, width)
+    me.size = { width: widget._dim.width, height: widget._dim.height }
+    // The diff's editors leave scrolling to the page; the preview scrolls by itself, and its line numbers are the file's.
+    widget._preview.updateOptions({ lineNumbers: 'on', glyphMargin: false, lineDecorationsWidth: 10, padding: { top: 0, bottom: 0 }, scrollbar: { vertical: 'auto', horizontal: 'auto', handleMouseWheel: true, alwaysConsumeMouseWheel: true } })
+    widget._preview.onDidChangeModel(() => {
+      const shownFile = widget._preview.getModel() && placeAt(widget._preview.getModel()!.uri)
+      if (shownFile) widget._preview.updateOptions({ ariaLabel: shownFile.path })
+    })
+    // Under its line, above the cards there and removed lines, whose old numbers would part from them. Shown again: Monaco reads the order only then.
+    widget.options.ordinal = -1
+    widget.show(rangeAt(line, at ? anchor.col : 1, 0))
+    widget.focusOnReferenceTree()
+    const room = (walk ? walkEditor!.getDomNode()! : diffEl).clientHeight
+    widget._relayout(Math.max(8, Math.min(lines, Math.floor(room * 0.7 / (editor.getBottomForLineNumber(line) - editor.getTopForLineNumber(line))))))
+    me.draw()
+    const chosen = l.places[l.at] ?? l.places[0]
+    await added
+    if (shown !== me) return
+    widget._revealedReference = undefined
+    await widget.setSelection(model.references.find((r) => same(l, chosen, r)) ?? model.references[0])
+    if (shown === me) reveal(widget, editor, line)
+  })()
+}
+const same = (l: Listing, p: SymbolPlace, r: PeekRef) => r.range.startLineNumber === p.line && r.range.startColumn === p.col && r.uri.toString() === uriOf(l.spot.ref, p.path).toString()
+/** Scrolls the page to the peek and its line. Not scrollIntoView: that scrolls Monaco's own boxes too, and its line numbers come apart. */
+function reveal(widget: PeekWidget, editor: monaco.editor.ICodeEditor, line: number) {
+  const still = stillness(80, 700)
+  const step = () => {
+    if (shown?.widget !== widget) return
+    const reader = walk ? walkEditor! : undefined
+    const view = (reader?.getDomNode() ?? diffEl).getBoundingClientRect()
+    const head = reader ? 0 : (sections.get(shown.list.anchor.path)?.head.offsetHeight ?? 0)
+    // By its line: Monaco keeps a peek that is off screen far above the page.
+    const zero = editor.getDomNode()!.getBoundingClientRect().top - editor.getScrollTop()
+    const top = zero + editor.getTopForLineNumber(line)
+    const bottom = zero + editor.getBottomForLineNumber(line) + widget.domNode.offsetHeight
+    const by = Math.round(Math.min(top - view.top - head, Math.max(0, bottom + 8 - view.bottom)))
+    if (by && reader) reader.setScrollTop(reader.getScrollTop() + by)
+    else if (by) diffEl.scrollTop += by
+    for (const s of sections.values()) if (!walk) syncScroll(s)
+    if (!still(`${top}:${bottom}`, performance.now())) requestAnimationFrame(step)
+  }
+  step()
+}
+/** Enter, a double click or the title: goes to that place. */
+function pick(l: Listing, { uri, range }: Pick<PeekRef, 'uri' | 'range'>, keep = false) {
+  const to = placeAt(uri)
+  if (!to) return
+  l.at = Math.max(0, l.places.findIndex((p) => p.path === to.path && p.line === range.startLineNumber && p.col === range.startColumn))
+  const p = l.places[l.at]
+  // A double click elsewhere in the preview goes to that line.
+  return go(p.path === to.path && p.line === range.startLineNumber ? p : { path: to.path, line: range.startLineNumber, col: range.startColumn, len: 0, text: '' }, l, keep)
+}
+/** F4, ⇧F4: the next or previous place, the peek with it. */
+function step(next: boolean) {
+  const { list, widget, model } = shown ?? {}
+  const from = widget?._getFocusedReference()
+  if (list && model && from) void pick(list, model.nextOrPreviousReference(from, next), true)
+}
+function dismiss() {
+  const spot = shown?.list.anchor ?? search?.list.anchor
+  endSearch()
+  shown?.close()
+  if (spot) focusName(spot)
+}
+
+// ---- going there, and back ----
+/** Puts the keyboard on a name once its line is drawn. */
+function focusName(spot: Spot, then?: () => void) {
+  const until = performance.now() + 3000
+  const source = review
+  const step = () => {
+    if (review !== source && !(source && shows(source))) return
+    const at = viewOf(spot)
+    const node = at?.editor.getDomNode()
+    if (at && node?.getBoundingClientRect().width) {
+      at.editor.setPosition({ lineNumber: at.line, column: spot.col })
+      at.editor.focus()
+      document.documentElement.classList.add('symbols-caret')
+      return then?.()
+    }
+    const removed = !at && spot.ref === 'base' && !walk ? sections.get(spot.path)?.editor : undefined
+    if (performance.now() < until && !removed) return void requestAnimationFrame(step)
+    removed?.getModifiedEditor().focus()
+    then?.()
+  }
+  requestAnimationFrame(step)
+}
+/** The name a jump led to, lit for as long as VSCode does once it stands still on screen. */
+function light(spot: Spot) {
+  const still = stillness(80, 1500)
+  const step = () => {
+    const at = viewOf(spot)
+    if (!at) return
+    const y = at.editor.getScrolledVisiblePosition({ lineNumber: at.line, column: spot.col })?.top
+    if (!still(`${y}:${at.editor.getDomNode()?.getBoundingClientRect().top}`, performance.now())) return void requestAnimationFrame(step)
+    const mark = at.editor.createDecorationsCollection([{ range: new monaco.Range(at.line, spot.col, at.line, spot.col + spot.word.length), options: { className: 'symbolHighlight' } }])
+    setTimeout(() => mark.clear(), 350)
+  }
+  step()
+}
+const here = (spot: Spot | undefined, list?: Listing): Left => ({
+  source: review!, walk, diffTop: diffEl.scrollTop, editorTop: walk ? walkEditor!.getScrollTop() : 0, spot,
+  // As it is now: a search that goes on elsewhere is not this one's any more.
+  ...(list ? { list: { ...list, places: [...list.places], end: list.end ?? { state: 'stopped' } } } : {})
+})
+/** `keep`: the peek comes along (F4). */
+async function go(place: SymbolPlace, from: Listing, keep = false) {
+  const source = from.source
+  if (!shows(source)) return
+  const { ref } = from.spot
+  const file = reviewFile(source, { path: place.path, ref })
+  const spot: Spot = { path: file?.path ?? place.path, ref, line: place.line, col: place.col, word: place.text.slice(0, place.len) }
+  const left = here(from.anchor, shown?.list === from ? from : undefined)
+  // Leaving a list still filling ends its search.
+  if (!keep) endSearch()
+  const arrive = () => {
+    past.push(left)
+    future = []
+    last = spot
+    say(t('symbols.went', { place: `${spot.path}:${spot.line}` }))
+  }
+  const landed = () => {
+    light(spot)
+    if (!keep) return
+    from.anchor = spot
+    open(from)
+  }
+  cancelAnswerJump()
+  if (file && showInDiff(file, ref, place.line)) {
+    shown?.close()
+    arrive()
+    return focusName(spot, landed)
+  }
+  let shownReview = source
+  // The reader shows the review's own text of a file with lines no commit has yet.
+  if (file && ref === 'head' && source.repo && !source.repo.headSha && file.content?.head === undefined) {
+    const text = await textIn(source, ref, place.path).catch(() => undefined)
+    if (!shows(source)) return
+    if (text !== undefined) shownReview = { ...source, files: source.files.map((f) => (f === file ? { ...f, content: { ...f.content, head: text } } : f)) }
+  }
+  shown?.close()
+  arrive()
+  onceWalkShown(() => focusName(spot, landed))
+  openTrail({ path: spot.path, ref, line: spot.line }, shownReview, { back: () => travel(past, future), leave })
+}
+/** One step from `from`, which holds it last; where the person is now goes on `to`. */
+function travel(from: Left[], to: Left[]) {
+  const next = from.pop()
+  if (!next) return
+  to.push(here(keyboardSpot() ?? last, shown?.list))
+  restore(next)
+}
+/** Out of the reader, to where it was first opened from. */
+function leave() {
+  let i = past.length - 1
+  while (i > 0 && past[i].walk?.answer?.trail) i--
+  const next = past[i]
+  past = past.slice(0, Math.max(i, 0))
+  future = [here(keyboardSpot() ?? last)]
+  if (next) restore(next)
+}
+function restore(to: Left) {
+  if (!shows(to.source)) return void (past = [], future = [])
+  endSearch()
+  shown?.close()
+  const settle = () => {
+    if (to.walk) walkEditor!.setScrollTop(to.editorTop)
+    else diffEl.scrollTop = to.diffTop
+  }
+  const arrive = () => {
+    settle()
+    if (to.list) focusName(to.list.anchor, () => open(to.list!))
+    else if (to.spot) focusName(to.spot, settle)
+    if (!to.list) requestAnimationFrame(settle)
+  }
+  last = to.spot
+  onceWalkShown(to.walk ? arrive : undefined)
+  resumeWalk(to.walk)
+  if (!to.walk) requestAnimationFrame(arrive)
+}
+
+/** Monaco's own words in the peek, by their place in its 0.55.1 bundle; it fills in {0}, {1}. Every language is ours. */
+const PEEK_WORDS: Record<number, () => string> = {
+  1077: () => `${t('symbols.definitions')} ({0})`, 1079: () => t('symbols.searching'), 1080: () => (shown ? titleOf(shown.list) : ''), 1081: () => `${t('symbols.usages')} ({0})`, 1082: () => `${t('symbols.usages')} ({0})`, 1083: () => t('symbols.usages'), 1084: () => t('symbols.noPreview'),
+  1087: () => '{0}:{1}', 1088: () => '{0}, {1}:{2}', 1089: () => '{1} (1)', 1090: () => '{2} ({0})',
+  // Said by Monaco for the first row alone: we say the count when the search ends.
+  1091: () => '', 1092: () => '', 1093: () => '', 1094: () => '', 1317: () => t('action.close')
+}
+export function wireSymbols() {
+  const words = {}
+  for (const [at, get] of Object.entries(PEEK_WORDS)) Object.defineProperty(words, at, { get, enumerable: true })
+  Object.assign(globalThis, { _VSCODE_NLS_MESSAGES: words })
+  monaco.languages.registerReferenceProvider('*', { provideReferences: () => firstRefs })
+  monaco.languages.registerDefinitionProvider('*', { provideDefinition: definitionFor })
+  CSS.highlights.set('symbol-link', highlight)
+  document.body.append(said)
+  onFrame('symbols.live', receive)
+  addEventListener('pointermove', (e) => {
+    pointer = { x: e.clientX, y: e.clientY }
+    if (modKey(e) || highlight.size) hover(e)
+  }, { passive: true })
+  for (const type of ['blur', 'scroll', 'keyup'] as const) addEventListener(type, () => highlight.size && link(), true)
+  // Monaco hears the key only in the editor with the focus: a pointer already resting on a name moves again for it.
+  for (const type of ['keydown', 'keyup'] as const) addEventListener(type, (e) => {
+    if (e.repeat || !['Meta', 'Control'].includes(e.key)) return
+    hover(e)
+    movedOn(e)
+  }, true)
+  // Before every other listener of the page: a press that follows a name is no press on the code (no current line, no
+  // painted uses, no selection, no model call).
+  let press: { spot: Spot; x: number; y: number } | undefined
+  let swallow = false
+  const stop = (e: Event) => (e.preventDefault(), e.stopImmediatePropagation())
+  addEventListener('pointerdown', (e) => {
+    document.documentElement.classList.remove('symbols-caret')
+    message?.closeMessage()
+    message = undefined
+    swallow = false
+    press = undefined
+    if (e.button !== 0 || !modKey(e) || e.altKey || e.shiftKey || mode.kind === 'finish') return
+    const at = spotAt(e.clientX, e.clientY)
+    if (!at) return
+    press = { spot: at.spot, x: e.clientX, y: e.clientY }
+    pressed = at.range
+    swallow = true
+    stop(e)
+  }, true)
+  // A click with no count is a key's (Enter on a button), not that press.
+  for (const type of ['mousedown', 'mouseup', 'click'] as const) addEventListener(type, (e) => swallow && e.detail && stop(e), true)
+  addEventListener('pointerup', (e) => {
+    if (!swallow) return
+    stop(e)
+    const at = press
+    press = undefined
+    link()
+    movedOn()
+    if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) <= 3) void ask(at.spot, 'definition', { anchor: anchorFor(at.spot, e.target as Element) })
+  }, true)
+  addEventListener('keydown', (e) => {
+    const el = e.target as Element
+    const inPeek = !!el.closest?.('.peekview-widget')
+    if (['Meta', 'Control', 'Shift', 'Alt'].includes(e.key)) return
+    const spoken = message
+    spoken?.closeMessage()
+    message = undefined
+    if (!review || e.isComposing || mode.kind === 'finish' || (!inPeek && inPopup(e)) || (el.matches?.('textarea, input') && !el.classList.contains('inputarea'))) return
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey
+    if (shown && plain && (e.key === 'F4' || (e.key === 'F12' && inPeek && !shown.widget?._preview.hasTextFocus()))) {
+      stop(e)
+      step(!e.shiftKey)
+    } else if (inPeek && plain && !e.shiftKey && e.key === 'Enter' && el.closest('.ref-tree')) {
+      // As in VSCode: a file folds and unfolds, a place opens. Monaco's own tree leaves both to the pointer.
+      const tree = shown?.widget?._tree
+      const at = tree?.getFocus()[0]
+      stop(e)
+      if (e.repeat || !tree || !at) return
+      if ('children' in at) tree.tree.toggleCollapsed(tree.getDataNode(at))
+      else void pick(shown!.list, at)
+    } else if (e.key === 'F12' && !e.metaKey && !e.ctrlKey && !(e.altKey && e.shiftKey)) {
+      stop(e)
+      if (e.repeat) return
+      const spot = keyboardSpot()
+      if (spot) void ask(spot, e.shiftKey ? 'usages' : 'definition', { peek: e.altKey, anchor: anchorFor(spot, el) })
+      else flash(t('symbols.pickName'), 3000)
+    } else if (historyKey(e) && (past.length || future.length)) {
+      stop(e)
+      if (!e.repeat) historyKey(e) === 'back' ? travel(past, future) : travel(future, past)
+    } else if (e.key === 'Escape' && plain && !e.shiftKey && mode.kind === 'none' && (spoken || search || shown)) {
+      stop(e)
+      if (!e.repeat && (search || shown)) dismiss()
+    }
+  }, true)
+}
+/** A name in the peek's own code is answered where that peek is. */
+const anchorFor = (spot: Spot, el: Element) => (el.closest?.('.peekview-widget') ? shown?.list.anchor : undefined) ?? spot

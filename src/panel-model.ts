@@ -1,9 +1,7 @@
 /** The left panel as data: sections, same-cause groups, counts, the bulk line of `batch` levels and the finding-free files.
  *  Pure: no DOM, no `orca`. The editor's panel (editor/panel/) only draws this. */
-import { findingState, orderFindings } from './decisions'
-import { fileStatus, type ExplainRequest, type Finding, type Review, type ReviewFile, type Severity } from './format'
-import { scaleOf, type Level } from './format'
-import { byAction, needsDecision, sectionOf, type ActionSection } from './decisions'
+import { findingState, orderFindings, byAction, needsDecision, sectionOf, type ActionSection } from './decisions'
+import { fileStatus, type ExplainRequest, type Finding, type Review, type ReviewFile, type Severity, scaleOf, type Level } from './format'
 import { coded, type Locale, t } from './i18n'
 import { AGENT_WAIT_S } from './explain'
 
