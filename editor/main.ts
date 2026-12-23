@@ -873,6 +873,53 @@ function listState() {
   const auto = narrow && !prefs.listCollapsed && !listForced
   return { collapsed: prefs.listCollapsed || auto, auto, cramped: narrow && listForced && !prefs.listCollapsed }
 }
+/** Holds the top line of the diff where it is on screen while a new width wraps the lines and cards again. */
+function holdDiff() {
+  if (diffEl.hidden) return
+  const top = (x: Element) => x.getBoundingClientRect().top
+  const { top: edge, bottom } = diffEl.getBoundingClientRect()
+  const [path, shown] = [...sections].filter(([, s]) => s.section.getBoundingClientRect().bottom > edge + s.head.offsetHeight)
+    .sort(([, a], [, b]) => top(a.section) - top(b.section))[0] ?? []
+  if (!path || !shown) return
+  let line = 0 // 0: no code shows, the file's head
+  const y = () => {
+    const s = sections.get(path)
+    if (!s?.section.isConnected || diffEl.hidden) return
+    return line && s.editor && !s.host.hidden ? top(s.track) + s.editor.getModifiedEditor().getTopForLineNumber(line) : top(s.section)
+  }
+  const lines = shown.editor && !shown.host.hidden ? shown.editor.getModifiedEditor().getModel()?.getLineCount() ?? 0 : 0
+  while (line < lines && (!line || y()! < edge + shown.head.offsetHeight)) line++
+  if (line > 1 && y()! > bottom) line-- // a card fills the screen: the line it is under
+  const was = y()!
+  return () => {
+    endRestore()
+    cancelAnswerJump()
+    restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(), anchor: () => {
+      const now = y()
+      return now === undefined ? undefined : { scroller: diffEl, top: diffEl.scrollTop + now - was }
+    } })
+  }
+}
+/** The header's ≡ and B. */
+export function toggleList() {
+  const hold = holdDiff()
+  // render() draws these slots' buttons anew: the same one gets the focus back.
+  const was = document.activeElement
+  const slot = [slots.top, slots.hint, slots.bar].find((x) => x.contains(was))
+  const buttons = (x: HTMLElement) => [...x.querySelectorAll<HTMLElement>('button, a, summary')]
+  const at = slot ? buttons(slot).indexOf(was as HTMLElement) : -1
+  const inList = slots.list.contains(was)
+  if (listState().auto) listForced = true
+  else {
+    prefs.listCollapsed = !prefs.listCollapsed
+    listForced = false
+    savePrefs()
+  }
+  render()
+  hold?.()
+  const next = inList && listState().collapsed ? buttons(slots.top)[0] : slot && buttons(slot)[at]
+  next?.focus({ preventScroll: true })
+}
 export function openFileSection(path: string) {
   expanded.add(path)
   if (!prefs.opened.includes(path)) {
@@ -1366,20 +1413,13 @@ export function render() {
   walkEl.setAttribute('aria-label', t('aria.walk'))
   const list = listState()
   document.body.classList.toggle('list-collapsed', list.collapsed)
+  const listLabel = list.collapsed ? t('list.expand') : t('list.collapse')
   const p = progress(r)
   slots.top.replaceChildren(
     h(
       'header',
       { class: 'top', 'data-anchor': 'header' },
-      button('≡', { class: 'icon-btn', 'aria-label': list.collapsed ? t('list.expand') : t('list.collapse'), 'aria-expanded': String(!list.collapsed) }, () => {
-        if (list.auto) listForced = true
-        else {
-          prefs.listCollapsed = !prefs.listCollapsed
-          listForced = false
-          savePrefs()
-        }
-        render()
-      }),
+      button('≡', { class: 'icon-btn', 'aria-label': listLabel, title: `${listLabel} (B)`, 'aria-keyshortcuts': 'B', 'aria-expanded': String(!list.collapsed) }, toggleList),
       h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
       hub.header(),
       hub.sessionChip(),
