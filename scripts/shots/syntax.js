@@ -28,6 +28,16 @@ export const many = {
   ...review, files: Array.from({ length: 60 }, (_, i) => ({ ...review.files[0], path: `lantern-${String(i).padStart(2, '0')}.ts` }))
 }
 
+// A tall deleted block and a foldable run above the restored lines, and a finding whose card takes text.
+export const deleted = {
+  ...review,
+  findings: [{ id: 'lantern-finding', file: path, line: first + 2, title: 'Brighter lamp', severity: 'minor', message: 'Check the wattage.' }],
+  files: [{ path, hunks: [review.files[0].hunks[0],
+    { header: '@@ -4,120 +3,0 @@', lines: Array.from({ length: 120 }, (_, i) => row('del', 'const gap = 0;', i + 4)) },
+    { header: '@@ -200,30 +200,30 @@', lines: Array.from({ length: 30 }, (_, i) => row('ctx', 'const gap = 0;', i + 200)) },
+    ...review.files[0].hunks.slice(1)] }, review.files[1]]
+}
+
 const jsonLines = ['/*', ...Array(155).fill('    ' + 'lantern '.repeat(250)), '    last line', '*/']
 export const jump = {
   ...review, files: [{

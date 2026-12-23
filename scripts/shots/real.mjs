@@ -490,6 +490,80 @@ if (process.argv[5] === 'syntax') {
     assert.ok(await ev("document.querySelector('.host .view-line')?.isConnected"))
     process.exit(0)
   }
+  if (scenario === 'deleted') {
+    // Read what is on screen: asking a model for its tokens would tokenize it.
+    const [keyword, string] = process.env.THEME === 'light' ? ['rgb(0, 0, 255)', 'rgb(163, 21, 21)'] : ['rgb(86, 156, 214)', 'rgb(206, 145, 120)']
+    const split = mode === 'split'
+    await ev(`(() => {
+      window.__line = (text) => [...document.querySelectorAll('.file[aria-label="lantern.ts"] .line-delete .view-line')].find(e => e.textContent.replaceAll('\\u00a0', ' ') === text)
+      window.__color = (text) => { const span = __line(text)?.querySelector('span span'); return span && getComputedStyle(span).color }
+    })()`)
+    // The language loads after the first paint: deleted lines get their colours then, without a source.
+    await wait(split ? "document.querySelector('.view-line span[class*=mtk]')" : `__color('const low = 2;') === '${keyword}'`)
+    await wait('window.__syntaxReads?.length === 2')
+    await ev("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Focus view')).click(); true")
+    await wait("document.querySelector('.diff-hidden-lines')")
+    await key('j', 'KeyJ')
+    await key('c', 'KeyC')
+    await wait("document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.closest('.in-card')")
+    await cdp('Input.insertText', { text: 'unsent words' })
+    await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      window.__original = editor.getModels().find(m => m.uri.scheme === 'review-original' && m.uri.path === '/lantern.ts')
+      window.__zoneChanges = 0
+      editor.getEditors().find(e => e.getModel() === __original).onDidChangeViewZones(() => __zoneChanges++)
+      // An embedded language is still loading when the sources arrive.
+      const probe = editor.createModel('', 'typescript')
+      const support = probe.tokenization.tokens.get()._tokenizer.tokenizationSupport
+      probe.dispose()
+      const old = support.getLoadStatus
+      window.__loads = []
+      support.getLoadStatus = () => ({ loaded: false, promise: new Promise(resolve => __loads.push(resolve)) })
+      window.__loaded = () => { support.getLoadStatus = old; __loads.forEach(resolve => resolve()) }
+    })()`)
+    await sleep(1000)
+    const screen = () => ev(`(() => {
+      const box = document.activeElement
+      return { scroll: document.querySelector('.diff').scrollTop, box: box.value, inCard: !!box.closest('.in-card'), folds: [...document.querySelectorAll('.diff-hidden-lines')].map(e => e.textContent), end: document.querySelectorAll('.file')[1].getBoundingClientRect().top }
+    })()`)
+    const before = await screen()
+    assert.ok(before.scroll > 1000, 'the tall deleted block is above the screen')
+    assert.deepEqual([before.box, before.inCard, before.folds.length > 0], ['unsent words', true, true])
+    await ev(`(() => {
+      window.__box = document.activeElement
+      window.__zoneChanges = 0
+      window.__seen = new Set()
+      const frame = () => { __seen.add(__color('const low = 2;')); requestAnimationFrame(frame) }
+      frame()
+      __syntaxReads.forEach(resolve => resolve())
+    })()`)
+    await wait('__loads.length === 2')
+    await sleep(300)
+    assert.equal(await ev('__zoneChanges'), 0, 'nothing is drawn again while the language loads')
+    await ev('__loaded(); true')
+    if (split) await wait('__original.tokenization.hasAccurateTokensForLine(__original.getLineCount())')
+    else {
+      await wait(`__color('const watts = 3;') === '${keyword}'`)
+      assert.equal(await ev("__color('warm glow')"), string)
+      assert.equal(await ev("__color('const later = 7;')"), keyword)
+    }
+    await sleep(500)
+    assert.deepEqual(await screen(), before)
+    assert.equal(await ev('document.activeElement === __box'), true)
+    assert.deepEqual(await ev('[...__seen]'), split ? [null] : [keyword], 'a deleted line lost its colour for a frame')
+    const drawn = await ev('__zoneChanges')
+    console.log('Zone changes on the old side:', drawn)
+    if (split) assert.equal(drawn, 0)
+    await sleep(300)
+    assert.equal(await ev('__zoneChanges'), drawn, 'drawn again with nothing changed')
+    await capture('deleted')
+    // Monaco resets the model itself when a language arrives late; the lines must come back from that too.
+    await ev('__zoneChanges = 0; __original.tokenization.resetTokenization(); true')
+    await sleep(500)
+    if (!split) assert.equal(await ev("__color('const watts = 3;')"), keyword)
+    assert.deepEqual(await screen(), before)
+    process.exit(0)
+  }
   if (scenario === 'reject') {
     await wait('window.__syntaxReads?.length === 2')
     // The first source finds an embedded language still loading; that load fails after the source has changed.

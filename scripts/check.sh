@@ -100,6 +100,7 @@ if [ "$(uname)" = Darwin ]; then
     THEME="$theme" node scripts/shots/real.mjs off sample split monaco-icons
     for mode in split unified; do
       THEME="$theme" LOC=en node scripts/shots/real.mjs off syntax "$mode" syntax
+      THEME="$theme" LOC=en node scripts/shots/real.mjs off syntax "$mode" syntax deleted
       THEME="$theme" WRAP=on node scripts/shots/real.mjs off sample "$mode" finding-range
       for width in 1440 900; do
         THEME="$theme" W="$width" WRAP=on node scripts/shots/real.mjs off sample "$mode" finding-height

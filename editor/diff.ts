@@ -8,7 +8,7 @@ import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, bundlesOf, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, ruleOrder, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { diffSyntax } from './diff-syntax'
+import { diffSyntax, repaintDeleted } from './diff-syntax'
 import { failNote, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { codeOf, locale, t } from '../src/i18n'
@@ -307,6 +307,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(), renderSideBySide: split, useInlineViewWhenSpaceIsLimited: false, theme: 'orca' })
     counts.editors++
     s.editor.setModel(s.models)
+    repaintDeleted(s.editor, s.models.original, () => !!s.split)
     s.host.append(s.layer)
     const sideways = (e: WheelEvent) => {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
@@ -438,6 +439,7 @@ function drawSnip(id: string, sn: Snip) {
     diffSyntax(sn.models.modified, sides.newNos)
     sn.editor = monaco.editor.createDiffEditor(sn.el, { ...editorOptions(), glyphMargin: false, hideUnchangedRegions: { enabled: false }, automaticLayout: true, theme: 'orca' })
     sn.editor.setModel(sn.models)
+    repaintDeleted(sn.editor, sn.models.original, () => !!sn.split)
     const ed = sn.editor
     // The panel scrolls, not the editor; a sideways wheel scrolls its long lines (as the file diffs do).
     sn.el.addEventListener('wheel', (e) => {

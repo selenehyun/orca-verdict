@@ -6,14 +6,18 @@ type Support = {
   tokenizeEncoded(text: string, hasEOL: boolean, state: State): { tokens: Uint32Array; endState: State }
   getLoadStatus?(): { loaded: true } | { loaded: false; promise: Promise<void> }
 }
+type TokenChange = { semanticTokensApplied: boolean; ranges: unknown[] }
 type Grammar = {
   _tokenizer: { tokenizationSupport: Support; initialState: State; guessStartState(line: number): State } | null
   refreshAllVisibleLineTokens(): void
   todo_resetTokenization(): void
+  _onDidChangeTokens?: { fire(change: TokenChange): void }
 }
 type DiffModel = editor.ITextModel & {
   onWillDispose(listener: () => void): void
-  tokenization: { tokens: { get(): Grammar }; resetTokenization(): void }
+  isDisposed(): boolean
+  onDidChangeTokens(listener: (change: TokenChange) => void): void
+  tokenization: { tokens: { get(): Grammar }; resetTokenization(): void; hasAccurateTokensForLine?(line: number): boolean }
 }
 type Nos = (number | undefined)[]
 type Source = { host: HTMLElement; key: string; read(): Promise<string | undefined> }
@@ -74,6 +78,21 @@ const noop = () => {}
 export function diffSyntax(model: editor.ITextModel, nos: Nos, source?: Source) {
   if (!configure.has(model)) configure.set(model, install(model as DiffModel))
   configure.get(model)!(nos, source)
+}
+
+/** A unified view's deleted lines are copies of the old side's tokens, which Monaco draws again at most once. Draw them
+ *  again when a reset's last tokens arrive: any zone change on the old side makes Monaco lay out its own zones again. */
+export function repaintDeleted(ed: editor.IStandaloneDiffEditor, original: editor.ITextModel, isSplit: () => boolean) {
+  const model = original as DiffModel
+  try {
+    // A reset announces its blank tokens before it replaces the tokenizer, so look once it is done.
+    model.onDidChangeTokens(({ ranges }) => ranges.length && queueMicrotask(() => {
+      if (model.isDisposed() || isSplit() || !model.tokenization.hasAccurateTokensForLine?.(model.getLineCount())) return
+      ed.getOriginalEditor().changeViewZones((zones) => {
+        zones.removeZone(zones.addZone({ afterLineNumber: 0, heightInPx: 0, domNode: document.createElement('div') }))
+      })
+    }))
+  } catch {}
 }
 
 function install(model: DiffModel): (nos: Nos, source?: Source) => void {
@@ -156,7 +175,11 @@ function install(model: DiffModel): (nos: Nos, source?: Source) => void {
                 if (active && scan === run) disable()
               })
             } else {
+              const fresh = actual.getInitialState()
+              if ([...result.value.values()].every((state) => state.equals(fresh))) return
               seeds = result.value
+              // Use up Monaco's own single redraw of the deleted lines now: during the reset it would copy blank ones.
+              grammar._onDidChangeTokens?.fire({ semanticTokensApplied: false, ranges: [] })
               t.resetTokenization()
             }
             return
