@@ -705,6 +705,7 @@ export const en = {
   'order.show': "Show me the map",
   'order.start': "Start with file 1",
   'order.later': "Later",
+  'order.first': "Look first",
   'order.types': "Types and API",
   'order.typesReason': "Read the contracts that shape the change.",
   'order.core': "Core logic",

@@ -327,6 +327,19 @@ export async function gitFileAt(cwd: string, ref: string, path: string, resolveS
   throw new Error(listed === '' || isDir ? coded('git.noPath', { path, ref }) : `git cat-file failed: ${error.message}`)
 }
 
+/** A file at the repository's top on the newest of `refs` that exist here (nothing is fetched). Null when none does, undefined
+ *  where the commit has no such file. */
+export async function smallFileAtTip(cwd: string, refs: string[], path: string, max: number): Promise<string | undefined | null | 'tooLarge'> {
+  const found = await Promise.all(refs.filter(isSafeRef).map((ref) => run(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((sha) => sha.trim(), () => '')))
+  const tips = found.filter(Boolean)
+  if (!tips.length) return null
+  // The newest by date: a branch or remote-tracking ref left behind loses.
+  const tip = (await run(cwd, ['rev-list', '--no-walk=sorted', '-1', ...tips])).trim()
+  const [, blob, size] = /^100\d{3} blob ([0-9a-f]+) +(\d+)\t/.exec(await run(cwd, ['ls-tree', '-l', '-z', '--full-tree', tip, '--', literal(path)])) ?? []
+  if (!blob) return
+  return Number(size) > max ? 'tooLarge' : run(cwd, ['cat-file', 'blob', blob])
+}
+
 /** The branch's own changes: from the merge base, so commits that landed on base since are not shown as reverted. */
 export function gitDiff(cwd: string, base: string, head: string): Promise<ReviewFile[]> {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error('base and head must be plain git refs'))

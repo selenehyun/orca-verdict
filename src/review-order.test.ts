@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { ReviewFile } from './format'
-import { bundlesOf, refineOrder, requestOrder, ruleOrder } from './panel-model'
+import { bundlesOf, byReason, guidedReason, guideOrder, refineOrder, requestOrder, restoreReviewOrder, reviewRules, type ReviewOrder, ruleOrder } from './panel-model'
 
 const core = 'src/quote.ts'
 const api = 'src/types.ts'
@@ -67,4 +67,103 @@ test('48 files retain folder bundles within five steps', () => {
   assert.deepEqual(bundlesOf(order.steps[0]!, order).map(({ name, paths }) => [name, paths.length]), [
     ['src/views/feature0/', 12], ['src/views/feature1/', 12], ['src/views/feature2/', 12], ['src/views/feature3/', 12]
   ])
+})
+
+test('an app or package folder named after a step does not decide it; a folder that is the word does', () => {
+  const step = (path: string) => ruleOrder([{ path }], 'en').steps[0]!.id
+  const placed = (paths: string[]) => paths.map(step)
+  assert.deepEqual(placed([
+    'apps/core-api/src/routes/orders/post.ts', 'apps/core-api/src/domain/order.ts', 'apps/core-api/src/services/order-service.ts', 'apps/core-api/src/order.test.ts'
+  ]), [2, 1, 1, 3])
+  assert.deepEqual(placed(['packages/ui-kit/src/color.ts', 'apps/text-editor/src/save.ts', 'libs/web-view/index.ts', 'apps/order.types/src/total.ts']), [1, 1, 1, 1])
+  assert.deepEqual(placed(['src/api/orders.ts', 'types/order.ts', 'src/__types__/order.ts', 'db/schemas/order.ts', 'src/order.schema.ts', 'src/api.ts', 'src/order-types.ts']), [0, 0, 0, 0, 0, 0, 0])
+  assert.deepEqual(placed(['packages/ui/color.ts', 'src/views/order.ts', 'src/order.controller.ts', 'src/order-view.ts']), [2, 2, 2, 2])
+})
+
+// ---- REVIEW.md ----
+const none: ReadonlySet<string> = new Set()
+const domain = 'apps/core-api/src/domain/order.ts'
+const service = 'apps/core-api/src/services/order.ts'
+const post = 'apps/core-api/src/routes/orders/post.ts'
+const patch = 'apps/core-api/src/routes/orders/_id/patch.ts'
+const change: ReviewFile[] = [post, 'yarn.lock', service, patch, domain].map((path) => ({ path }))
+const rules = reviewRules({ rules: [
+  { pattern: 'apps/*/src/domain/**', target: 'first', reason: 'Business rules live here' },
+  { pattern: '**/routes/**', target: 'skim', reason: 'REVIEW.md: Validated by the framework' }
+] })!
+const guide = (order: ReviewOrder, o: Partial<Parameters<typeof guideOrder>[3]> = {}) => guideOrder(order, change, 'en', { rules, keep: none, pinned: none, ...o })
+const shown = (order: ReviewOrder) => order.steps.map(({ id, paths }) => [id, ...paths])
+
+test('REVIEW.md rules put files first or in skim, and a reason stands only over its own files', () => {
+  const order = guide(ruleOrder(change, 'ko'))
+  assert.deepEqual(shown(order), [[-1, domain], [1, service], [4, post, patch, 'yarn.lock']])
+  assert.equal(guideOrder(ruleOrder(change, 'ko'), change, 'ko', { rules, keep: none, pinned: none }).steps[0]!.name, '먼저 볼 것')
+  assert.deepEqual(byReason(order, order.steps[2]!.paths, (path) => path), [
+    { reason: 'REVIEW.md: Validated by the framework', items: [post, patch] }, { reason: undefined, items: ['yarn.lock'] }
+  ])
+  assert.deepEqual(shown(guideOrder(ruleOrder(change, 'en'), change, 'en', { rules: [], keep: none, pinned: none })), [[1, service, domain], [2, post, patch], [4, 'yarn.lock']])
+})
+
+test('a file named like a built-in property gets no made-up reason', () => {
+  assert.equal(guidedReason(ruleOrder([{ path: 'constructor' }], 'en'), ['constructor']), undefined)
+})
+
+test('a folder bundle never mixes files a rule is about with others', () => {
+  const many = [...Array.from({ length: 5 }, (_, i) => ({ path: `src/routes/r${i}.ts` })), { path: 'src/routes/pnpm.lock' }, { path: 'a.lock' }]
+  const order = guideOrder(ruleOrder(many, 'en'), many, 'en', { rules: reviewRules({ rules: [{ pattern: 'src/routes/*.ts', target: 'skim', reason: 'r' }] })!, keep: none, pinned: none })
+  assert.deepEqual(bundlesOf(order.steps[0]!, order).map(({ name, paths }) => [name, paths.length]), [['src/routes/', 5], ['src/routes/', 1], ['./', 1]])
+})
+
+test('paths and globs as people write them match; unusable patterns and answers are dropped', () => {
+  const match = (pattern: string) => {
+    const paths = ['src/routes/a.ts', 'src/a.ts', 'app/[id]/page.md', 'yarn.lock', 'pkg/yarn.lock', 'src/routes.old/a.ts'].map((path) => ({ path }))
+    return Object.keys(guideOrder(ruleOrder(paths, 'en'), paths, 'en', { rules: reviewRules({ rules: [{ pattern, target: 'first', reason: '' }] })!, keep: none, pinned: none }).guided).sort()
+  }
+  assert.deepEqual(match('src/routes'), ['src/routes/a.ts'])
+  assert.deepEqual(match('routes/'), ['src/routes/a.ts'])
+  assert.deepEqual(match('./src/*'), ['src/a.ts'])
+  assert.deepEqual(match('/yarn.lock'), ['yarn.lock'])
+  assert.deepEqual(match('yarn.lock'), ['pkg/yarn.lock', 'yarn.lock'])
+  assert.deepEqual(match('app/[id]/page.md'), ['app/[id]/page.md'])
+  assert.deepEqual(match('src/**/?.{ts,tsx}'), ['src/a.ts', 'src/routes.old/a.ts', 'src/routes/a.ts'])
+  for (const pattern of ['', '**', '**/*', '!src/a.ts', '../src/a.ts', 'src\\a.ts', 'src//a.ts', 'src/\u0000a.ts', `src/${'a'.repeat(200)}`, '{a,b}{a,b}{a,b}{a,b}', `a${`{${','.repeat(62)}}`.repeat(3)}`])
+    assert.deepEqual(reviewRules({ rules: [{ pattern, target: 'skim', reason: 'x' }] }), [], pattern)
+  assert.deepEqual(reviewRules({ rules: [null, 'src', { pattern: 1, target: 'skim' }, { pattern: 'src/a.ts', target: 'hide', reason: 'x' }] }), [])
+  assert.equal(reviewRules({ steps: [] }), undefined)
+  assert.equal(reviewRules({ rules: Array.from({ length: 900 }, (_, i) => ({ pattern: `src/${i}`, target: 'skim', reason: 'x' })) })!.length, 40)
+  // Without a reason the pattern stands in; control characters and length are cut.
+  assert.deepEqual(reviewRules({ rules: [{ pattern: 'src/a.ts', target: 'core', reason: '' }] }), [{ pattern: 'src/a.ts/**', target: 'core', reason: 'src/a.ts' }])
+  assert.equal(reviewRules({ rules: [{ pattern: 'a.ts', target: 'core', reason: `a\u202e\n b${'x'.repeat(900)}` }] })![0]!.reason.slice(0, 4), 'a bx')
+})
+
+test('late rules leave the seen rows and everything before them in place', () => {
+  const base = ruleOrder(change, 'en')
+  assert.deepEqual(shown(base), [[1, service, domain], [2, post, patch], [4, 'yarn.lock']])
+  assert.deepEqual(shown(guide(base, { pinned: new Set([service]) })), [[1, service, domain], [4, post, patch, 'yarn.lock']])
+  assert.deepEqual(shown(guide(base, { pinned: new Set([post]) })), [[1, service, domain], [2, post], [4, patch, 'yarn.lock']])
+})
+
+test('a rule never puts a file with a finding in skim, also when the finding comes later', () => {
+  assert.deepEqual(shown(guide(ruleOrder(change, 'en'), { keep: new Set([patch]) })), [[-1, domain], [1, service], [2, patch], [4, post, 'yarn.lock']])
+  const later = guide(guide(ruleOrder(change, 'en')), { keep: new Set([patch]), only: new Set([patch]) })
+  assert.deepEqual(shown(later), [[-1, domain], [1, service], [2, patch], [4, post, 'yarn.lock']])
+  assert.equal(later.guided[patch], undefined)
+})
+
+test('the refinement keeps the rules and only moves a file up out of their skim', async () => {
+  const base = guide(ruleOrder(change, 'en'))
+  const raise = (only: ReadonlySet<string>, pinned: ReadonlySet<string>) => guide(base, { keep: only, only, pinned })
+  const answer = (steps: unknown) => requestOrder(base, async () => ({ steps, relations: [] }), () => none, raise)
+  // `patch` is raised. `post`, only repeated in skim and first, is not. The domain file stays first, the lockfile in skim, and nothing goes down.
+  assert.deepEqual(shown(await answer([{ id: 1, paths: [domain, patch, 'yarn.lock'], bundles: [] }, { id: 4, paths: [service, post] }, { id: -1, name: 'x', paths: [service, post] }])),
+    [[-1, domain], [1, service, patch], [4, post, 'yarn.lock']])
+  assert.deepEqual(shown(await requestOrder(base, async () => ({ steps: [{ id: 1, paths: [patch] }] }), () => new Set([patch]), raise)), shown(base), 'a row being read stays')
+})
+
+test('an order kept from an earlier visit comes back as it was, without what no rule could have done', () => {
+  const base = ruleOrder(change, 'en')
+  const saved = { ...guide(base, { pinned: new Set([post]) }), review: 'h', unrefined: true as const }
+  const back = restoreReviewOrder(base, JSON.parse(JSON.stringify(saved)), 'en')!
+  assert.deepEqual([shown(back), back.review, back.unrefined], [[[1, service, domain], [2, post], [4, patch, 'yarn.lock']], 'h', true])
+  assert.deepEqual(shown(restoreReviewOrder(base, { steps: [{ id: -1, paths: [service] }, { id: 4, paths: [domain] }, { id: 2, paths: ['yarn.lock', 'gone.ts', post, post] }] }, 'en')!), shown(base))
 })

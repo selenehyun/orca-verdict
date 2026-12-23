@@ -704,7 +704,8 @@ export const reviewOrderCss = String.raw`
 .review-order-group .files { padding-bottom: 2px; }
 .review-order-disclosure { width: 100%; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 5px; border-radius: 6px; padding: 5px 8px; border: 0; background: transparent; color: var(--orca-foreground); text-align: left; font-size: 12px; font-weight: 600; }
 .review-order-disclosure > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.review-order-group > p { color: var(--orca-muted-foreground); font-size: 12px; margin: 1px 8px 5px 25px; }
+.review-order-group > p { color: var(--orca-muted-foreground); font-size: 12px; margin: 1px 8px 5px 25px; overflow-wrap: anywhere; }
+.review-order-group > :not(button) + p { margin-top: 10px; }
 .review-order-bundles { padding-left: 12px; }
 .review-order-guide { position: fixed; z-index: 29; box-sizing: border-box; width: max-content; word-break: keep-all; line-height: 1.5; max-width: min(320px, calc(100vw - 16px)); padding: 10px 12px; border: 1px solid var(--orca-border); border-radius: 6px; background: rgb(var(--agent)); color: rgb(var(--agent-ink)); overflow-wrap: anywhere; }
 .review-order-guide p { margin: 4px 0 8px; }

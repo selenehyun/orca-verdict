@@ -95,6 +95,8 @@ When you return to a recently opened review, Verdict can show the last PR and ag
 
 The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The grouped **Files** tab follows the same order.
 
+A project can decide that order in a `REVIEW.md` at the top of its repository, [in its own words](docs/reference.md#reviewmd): what to look at first and what is safe to skim.
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/explain-light.png">
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">

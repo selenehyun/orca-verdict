@@ -693,6 +693,7 @@ export const ja: Catalog = {
   'order.show': "マップを見る",
   'order.start': "最初のファイルを見る",
   'order.later': "後で",
+  'order.first': "最初に見るもの",
   'order.types': "型とAPI",
   'order.typesReason': "変更の基準となる契約を確認します。",
   'order.core': "主要なロジック",

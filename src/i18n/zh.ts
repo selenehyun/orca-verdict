@@ -693,6 +693,7 @@ export const zh: Catalog = {
   'order.show': "查看关系图",
   'order.start': "从第一个文件开始",
   'order.later': "稍后",
+  'order.first': "优先查看",
   'order.types': "类型和 API",
   'order.typesReason': "先查看这次变更涉及的接口约定。",
   'order.core': "核心逻辑",

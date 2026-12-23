@@ -693,6 +693,7 @@ export const ko: Catalog = {
   'order.show': "지도 펼쳐 보기",
   'order.start': "1번부터 보기",
   'order.later': "나중에",
+  'order.first': "먼저 볼 것",
   'order.types': "타입·API",
   'order.typesReason': "변경의 기준이 되는 계약부터 확인하세요.",
   'order.core': "핵심 로직",

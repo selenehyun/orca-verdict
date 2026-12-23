@@ -1129,6 +1129,94 @@ if (process.argv[5] === 'order') {
     console.log('PASS review order from worker and cached head')
     process.exit(0)
   }
+  if (mode === 'review-md') {
+    const routes = ['apps/shop-api/src/routes/orders/post.ts', 'apps/shop-api/src/routes/orders/_id/patch.ts']
+    const domain = 'apps/shop-api/src/services/order/domain/order.ts'
+    const service = 'apps/shop-api/src/services/order/application/order-service.ts'
+    const steps = () => ev("[...document.querySelectorAll('.review-order-step .review-order-name')].map(el => el.textContent)")
+    // Each reason line with the file names under it, as drawn.
+    const reasons = (id) => ev(`[...document.querySelectorAll('[data-order-group="step:${id}"] > :is(p, .files, .review-order-bundles)')].reduce((out, el) => {
+      if (el.tagName === 'P') out.push([el.textContent])
+      else out.at(-1).push([...el.querySelectorAll('[title]')].map(row => row.title).filter(title => /\\.(ts|tsx|lock)$/.test(title)).join())
+      return out
+    }, [])`)
+    const settled = async (expr) => {
+      for (let i = 0; i < 60; i++) {
+        if (await ev(expr)) return
+        await sleep(50)
+      }
+      throw new Error(expr + ' ' + JSON.stringify([await steps(), await diffOrder()]))
+    }
+    const open = async (id) => {
+      if (await ev(`document.querySelector('[data-order-group="step:${id}"] > button').getAttribute('aria-expanded')`) !== 'true') await press(`[data-order-group="step:${id}"] > button`)
+    }
+    // Stored rules: there from the start, the cursor off and no agent asked.
+    assert.deepEqual(await steps(), ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것'])
+    assert.deepEqual(await ev('({ ask: __rulesAsked.ask, base: __rulesAsked.base })'), { ask: false, base: 'main' })
+    assert.deepEqual([(await diffOrder())[0], (await diffOrder()).slice(-3)], [domain, [...routes, 'yarn.lock']])
+    await open(-1)
+    await open(4)
+    const skim = await reasons(4)
+    assert.deepEqual((await reasons(-1)).map(([reason]) => reason), ['REVIEW.md: 업무 규칙이 여기에 있음'])
+    assert.deepEqual(skim.map(([reason]) => reason), ['REVIEW.md: 테스트와 validation이 자동으로 적용됨', '생성 파일, 잠금 파일, 이름 변경과 import 변경을 훑어보세요.'])
+    assert.ok(!skim[0][1].includes('yarn.lock') && skim[1][1].includes('yarn.lock'), 'No reason stands over a file it is not about: ' + JSON.stringify(skim))
+    assert.equal(await ev("document.querySelector('.review-order-step:last-child').title"), '훑어봐도 되는 것')
+    await shot('steps')
+    // A finding on a route takes it out of skim, whatever REVIEW.md says. The file being read, below it, stays under the eye.
+    const size = (height, width = Number(process.env.W ?? 1400)) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    await size(360)
+    await press('.review-order-step:nth-child(4)')
+    await sleep(600)
+    const reading = () => ev(`(() => { const top = document.querySelector('.diff').getBoundingClientRect().top; return Math.round(document.querySelector('.file[aria-label="apps/shop-api/test/order.test.ts"]').getBoundingClientRect().top - top) })()`)
+    await ev(`document.querySelector('.diff').scrollTop += ${await reading()} - 10`)
+    await sleep(300)
+    const place = await reading()
+    assert.ok(place <= 24, `The file being read is at the top: ${place}`)
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.findings = [{ id: 'route', file: ${JSON.stringify(routes[1])}, line: 2, title: 'Anyone can patch an order', severity: 'major', message: 'The permission check is gone.' }]
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await settled(`document.querySelector('.review-order-step:last-child .review-order-count').textContent.endsWith('/2')`)
+    assert.deepEqual((await diffOrder()).slice(-2), [routes[0], 'yarn.lock'])
+    await sleep(500)
+    assert.ok(Math.abs(await reading() - place) <= 2, `The file being read moved from ${place} to ${await reading()}`)
+    await size(900)
+    // Rules that come late: the rows seen by then stay where they were.
+    const url = await ev('location.href')
+    await cdp('Page.navigate', { url: `${site}/wire.mjs` }) // the page saves as it leaves: cleared after it
+    await sleep(200)
+    await ev("(sessionStorage.clear(), sessionStorage.setItem('hold-rules', '1'))")
+    await cdp('Page.navigate', { url })
+    await settled("typeof window.__releaseRules === 'function' && document.querySelectorAll('.diff .file').length === 8")
+    assert.deepEqual(await steps(), ['핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것'])
+    await press('.review-order-step:nth-child(1)')
+    const before = await diffOrder()
+    assert.deepEqual(before.slice(0, 2), [domain, service])
+    await ev("(sessionStorage.removeItem('hold-rules'), window.__releaseRules())")
+    await settled("document.querySelector('.review-order-step:last-child .review-order-count').textContent.endsWith('/3')")
+    assert.deepEqual((await diffOrder()).slice(0, 2), before.slice(0, 2))
+    assert.deepEqual(await steps(), ['핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것'])
+    await cdp('Page.reload')
+    await settled("document.querySelector('.review-order-step:last-child .review-order-count')?.textContent.endsWith('/3')")
+    assert.deepEqual((await diffOrder()).slice(0, 2), before.slice(0, 2), 'and on the next visit')
+    // A long path as the reason wraps: the list never scrolls sideways.
+    await cdp('Page.navigate', { url: `${site}/wire.mjs` })
+    await sleep(200)
+    await ev("(sessionStorage.clear(), sessionStorage.setItem('long-reason', '1'))")
+    await cdp('Page.navigate', { url })
+    await settled("document.querySelectorAll('.review-order-step').length === 5")
+    await open(-1)
+    for (const width of [1400, 320]) {
+      await size(900, width)
+      await sleep(300)
+      const [shown, needed] = await ev(`(() => { const p = document.querySelector('[data-order-group="step:-1"] > p'); return [p.clientWidth, p.scrollWidth] })()`)
+      assert.ok(shown > 0 && needed <= shown, `At ${width} px the reason needs ${needed} px and has ${shown}`)
+      await shot(`long-reason-${width}`)
+    }
+    console.log(`PASS REVIEW.md order ${tag}`)
+    process.exit(0)
+  }
   if (mode === 'findings') {
     await press('.review-order-step:nth-child(2)')
     assert.match(await ev("document.querySelector('.review-order-step:nth-child(2)').textContent"), /1\/2.*quote.ts/)

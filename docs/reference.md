@@ -256,7 +256,27 @@ The bar below the header groups changed files into contracts, core logic, caller
 
 **Expand map** keeps the steps at the top and shows the file in view and its direct connections. Hover or focus another box to see its connections. When the window is narrow, those connections appear as text. Select a box to jump to its file. A bundle also expands in the **Files** tab and opens its first unseen file, or its first file when all are seen. Steps with more than six files group them by folder or feature name. Extra bundles share the last box, so files inside it can still show connections. Open maps, map scroll positions, and expanded groups return when you switch back to the review tab. In a review with findings, the Findings tab keeps its existing layout.
 
-Verdict computes the initial order from the diff, including for a PR without a checkout. The configured director CLI can refine the order, names and reasons in one call per review head. Verdict keeps positions through the latest seen or current file when the refinement arrives and restores the applied order on reopening. If the CLI fails, the rule-based order stays visible and the next open can retry. New commits refresh the order while keeping the review’s seen history. When the cursor is enabled, its first-use guide offers to open the map. Cursor Off keeps the bar and map available and does not request automatic refinement.
+Verdict computes the initial order from the diff, including for a PR without a checkout. A folder decides a step only when its whole name is the word: `src/api/` holds contracts, `apps/core-api/` does not. The configured director CLI can refine the order, names and reasons in one call per review head. Verdict keeps positions through the latest seen or current file when the refinement arrives and restores the applied order on reopening. If the CLI fails, the rule-based order stays visible and the next open can retry. New commits refresh the order while keeping the review’s seen history. When the cursor is enabled, its first-use guide offers to open the map. Cursor Off keeps the bar and map available and does not request automatic refinement.
+
+#### REVIEW.md
+
+Write what matters in a `REVIEW.md` at the top of the repository, in any language. No headings or syntax are needed, and paths and globs work too:
+
+```markdown
+Business rules live in the domain folders, so read those first.
+Routes under `apps/*/src/routes/**` get validation and tests automatically: skim them, unless permissions change.
+```
+
+Files the project wants read first go into a **Look first** step at the front. The line over them gives the project's reason, starting with `REVIEW.md:`. Files the text says nothing about keep the usual order.
+
+- **Which file is read:** the one at the tip of the base branch, so a pull request cannot lower its own files. A checkout is read with git, without a fetch. Without one, `gh` reads it in one request. A file over 32 KiB counts as missing, with a line in the plugin log.
+- **Who reads it:** the file's text goes to the agent chosen for the cursor. It turns the text into path rules once per content, and the cost is booked on the review that was open. Later reviews are sorted by the stored rules without a model call. The rules of the 30 most recent versions are kept.
+- **Guidance that depends on the change**, such as "unless permissions change", is judged by the refinement of each review, which gets the text too when it has rules. It can only take a file out of **Safe to skim**.
+- A file with a finding or a **Changed behavior** entry is never put in **Safe to skim** because of `REVIEW.md`.
+- Rules that arrive late leave the rows up to the last seen or current file in place. The first review after `REVIEW.md` changes can therefore keep its first files where they were, without a **Look first** step.
+- When the agent fails, takes over 20 seconds or is missing, or the cursor is off, the stored rules hold, else the usual order. A call that failed is not made again for the same text and agent settings for ten minutes, unless you were signed out.
+
+Claude Code's own code review also reads `REVIEW.md`, so one file can guide both.
 
 ## The agent cursor
 
