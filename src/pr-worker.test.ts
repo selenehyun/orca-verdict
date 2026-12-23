@@ -921,14 +921,16 @@ test("a PR read straddling an account change is discarded, during the pages or a
   const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: 'a', baseSha: 'b' }
   const read = `const body = JSON.parse(fs.readFileSync(0, 'utf8')), q = body.query
 const last = q === 'query { viewer { login } }'
+if (q.includes('headRefOid')) fs.appendFileSync(log + '.reads', '.') // each read of the PR starts with this
+const read = fs.readFileSync(log + '.reads', 'utf8').length
 const viewer = { login: SWITCHED ? 'bob' : 'alice' }
 if (last) return api({ data: { viewer } })
 const pr = (x) => api({ data: { viewer, repository: { pullRequest: x } } }), none = { hasNextPage: false, endCursor: null }
 if (q.includes('reviewThreads')) return pr({ reviewThreads: { nodes: [], pageInfo: none } })
-if (q.includes('viewerViewedState')) return pr({ files: { nodes: [{ path: 'a.ts', viewerViewedState: n <= 3 ? 'VIEWED' : 'UNVIEWED' }], pageInfo: none } })
+if (q.includes('viewerViewedState')) return pr({ files: { nodes: [{ path: 'a.ts', viewerViewedState: read === 1 ? 'VIEWED' : 'UNVIEWED' }], pageInfo: none } })
 return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: 'b', baseRefName: 'main', headRefOid: 'a', headRefName: 'f', reviews: { nodes: [] } })`
   // The pages can disagree with the final account even when they agreed with the first one.
-  for (const changed of ["q.includes('viewerViewedState') && n <= 3", 'last && n === 4']) await withGh(read.replace('SWITCHED', changed), async () => {
+  for (const changed of ["q.includes('viewerViewedState') && read === 1", 'last && read === 1']) await withGh(read.replace('SWITCHED', changed), async () => {
     const got = await handlers['gh.load']!({ github }, { panel: { id: 'tab' } })
     assert.deepEqual([got.pr.viewer, got.first.viewed.items], ['alice', [['a.ts', 'UNVIEWED']]])
   })
@@ -971,7 +973,7 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
     assert.equal(await peek('next-frame', { ...github, number: 32 }), null)
     const bound = { panel: { id: 'original' } }
     const saved = await handlers['gh.load']!(early, bound)
-    const view = { resolved: [], apart: false, picker: false, drafts: [['reply:T', 'Local draft']] }
+    const view = { resolved: [], more: ['c1'], picker: false, drafts: [['reply:T', 'Local draft']] }
     await handlers['gh.view']!({ key: saved!.key, review: early.review, view, at: 1 }, bound)
     const warm = await handlers['gh.peek']!(early, unbound)
     assert.equal(warm?.pr.title, 'Seeded review')
@@ -1021,6 +1023,42 @@ return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: pr } } 
     for (let start = 2; start <= 201; start += 10) await Promise.all(Array.from({ length: 10 }, (_, i) => load(start + i)))
     assert.equal((await handlers['gh.reload']!({ key: first.key }, at)).pr.number, 1)
   })
+})
+
+test('comments that are slow to come do not hold the threads back, and the next read takes them up unless something was written since', async () => {
+  const handlers: Record<string, (i: object, at: object) => Promise<{ key: string; first: { threads: { items: unknown[] }; posts: { items: { id: string }[] } }; postsFailed?: object }>> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'ws', path: tmpdir() }) } as never)
+  const dir = await mkdtemp(join(tmpdir(), 'slow-posts-'))
+  const go = (k: number) => writeFile(join(dir, `go${k}`), '')
+  try {
+    // The first two requests for the comments answer once `go1` and `go2` are there; the third has one comment more.
+    await withGh(`const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8')), page = (nodes) => ({ nodes, pageInfo: { hasNextPage: false } })
+let k = 0
+if (query.includes('isMinimized') && query.includes('comments(first: 100')) {
+  fs.appendFileSync('${dir}/asked', '.')
+  k = fs.readFileSync('${dir}/asked', 'utf8').length
+  for (const end = Date.now() + 30_000; k < 3 && !fs.existsSync('${dir}/go' + k) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+}
+const thread = { id: 'T', path: 'a.ts', comments: page([]) }
+const pr = { id: 'PR', number: variables.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: page([]), reviewThreads: page([thread]), files: page([]),
+  comments: page(['late', 'mine'].slice(0, k > 2 ? 2 : 1).map((id) => ({ id, body: id, url: '', createdAt: '2026-12-18T00:00:00Z', author: null }))) }
+return api({ data: { markFileAsViewed: { pullRequest: { id: 'PR' } }, viewer: { login: 'me' }, repository: { pullRequest: pr } } })`, async () => {
+      const load = () => handlers['gh.load']!({ github: { owner: 'o', repo: 'app', number: 9 } }, { panel: { id: 'tab' } })
+      const first = await load()
+      assert.equal(first.first.threads.items.length, 1)
+      assert.deepEqual([first.first.posts.items, Object.keys(first.postsFailed ?? {})], [[], ['comments']])
+      await go(1)
+      const second = await load()
+      assert.deepEqual([second.first.posts.items.map((c) => c.id), second.postsFailed], [['late'], undefined])
+      assert.deepEqual(Object.keys((await load()).postsFailed ?? {}), ['comments'])
+      await handlers['gh.mutate']!({ key: first.key, id: 'w', mutation: { op: 'viewed', path: 'a.ts', viewed: true }, expectedHead: 'a', diff: { head: 'a', baseSha: 'b' }, pending: null, viewer: 'me' }, { panel: { id: 'tab' } })
+      await go(2)
+      assert.deepEqual((await load()).first.posts.items.map((c) => c.id), ['late', 'mine'])
+    })
+  } finally {
+    await Promise.all([go(1), go(2)])
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test("새로고침 keeps the lines of the files it is told something is on, when not all of the PR's fit", async () => {

@@ -22,7 +22,16 @@ export type GhComment = {
   viewerCanUpdate: boolean
   viewerCanDelete: boolean
   diffHunk?: string
+  /** When its review was submitted, if that is later than it was written: GitHub orders by it. */
+  publishedAt?: string
+  bot?: true
+  /** Hidden on GitHub (minimized): why, '' when it does not say. */
+  hidden?: string
+  /** The text a review was submitted with: what the review said. */
+  review?: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED'
 }
+/** Which of the PR's general comments and review texts could not be read, and why. */
+export type PostsFailed = { comments?: string; reviews?: string }
 /** A comment's time as github.com words it: relative up to 30 days, then the date (with the year if it is another one). */
 export function commentTime(iso: string, now = Date.now()): string {
   const at = new Date(iso)
@@ -170,10 +179,11 @@ export type GhLoad = {
   pr: PrMeta
   threads: number
   files: number
+  postsFailed?: PostsFailed
   /** Commits on the review's branch that no remote has (checkout reviews whose head is not the PR's): only a push makes them match. */
   unpushed?: number
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
-  first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
+  first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number }; posts: { items: GhComment[]; next?: number } }
 }
 export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'whichPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge' | 'mergeChanged' | 'mergePolicy' | 'mergeBypass'
 
@@ -324,6 +334,64 @@ export function hunkView(path: string, diffHunk: string, t: GhThread): { file: R
   return { file: { path, status: 'modified', hunks: [{ header: text[0], lines }] }, original: covered.flatMap((c) => c.o ?? []), modified: covered.flatMap((c) => c.m ?? []) }
 }
 
+/** The last lines of a comment's hunk, as github.com shows them: up to the commented line, with its whole range (of ten lines at most). */
+export function hunkTail(diffHunk: string, t: GhThread): string {
+  const text = diffHunk.split('\n')
+  const head = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text[0] ?? '')
+  const from = Math.max(text.length - 10, Math.min(text.length - 4, hunkLines(diffHunk, t)[0] ?? Infinity))
+  if (!head || from <= 1) return diffHunk
+  const cut = text.slice(1, from)
+  const skipped = (other: string) => cut.filter((l) => !l.startsWith(other) && !l.startsWith('\\')).length
+  return [`@@ -${Number(head[1]) + skipped('+')} +${Number(head[2]) + skipped('-')} @@`, ...text.slice(from)].join('\n')
+}
+
+/** Where the code a thread was written on is in the diff now: the one line of its side with the same words, below the same
+ *  three lines. The diff is only a part of the file, so the words alone could be another place's. Undefined: not certain. */
+export function lineNow(file: ReviewFile, t: GhThread): { side: DiffSide; line: number } | undefined {
+  const hunk = t.comments[0]?.diffHunk
+  const end = hunk && hunkLines(hunk, t).at(-1)
+  if (!end || !t.diffSide) return undefined
+  const side = t.diffSide
+  const was = hunk.split('\n').slice(1, end + 1).filter((l) => l[0] === ' ' || l[0] === (side === 'LEFT' ? '-' : '+')).slice(-4).map((l) => l.slice(1))
+  if (was.length < 4 || !/[\p{L}\p{N}]/u.test(was[3]!)) return undefined
+  const same = (file.hunks ?? []).flatMap((x) => {
+    const rows = x.lines.filter((l) => l.type !== (side === 'LEFT' ? 'add' : 'del'))
+    return rows.filter((_, i) => i > 2 && was.every((text, k) => rows[i - 3 + k]!.text === text))
+  })
+  const line = side === 'LEFT' ? same[0]?.oldNo : same[0]?.newNo
+  return same.length === 1 && line ? { side, line } : undefined
+}
+
+/** What the conversation tab lists, oldest first as on github.com (a review's text before its threads), the resolved threads apart. */
+export function conversationOf(threads: readonly GhThread[], posts: readonly GhComment[]): { open: (GhThread | GhComment)[]; resolved: GhThread[]; /** Hidden comments are not counted, replies are part of their thread. */ count: number } {
+  const at = (x: GhThread | GhComment) => {
+    const c = 'comments' in x ? x.comments[0] : x
+    return Date.parse(c?.publishedAt ?? c?.createdAt ?? '') || 0
+  }
+  const sorted = <T extends GhThread | GhComment>(xs: T[]) => xs.sort((a, b) => at(a) - at(b))
+  return {
+    open: sorted([...posts, ...threads.filter((t) => !t.isResolved)]),
+    resolved: sorted(threads.filter((t) => t.isResolved)),
+    count: threads.length + posts.filter((c) => c.hidden === undefined).length
+  }
+}
+
+/** A github.com link to a line: a file at a commit (`sha`), or a line of a PR's diff (`pr`; the file by its path's SHA-256). */
+export function codeLink(href: string): { side: DiffSide; line: number } & ({ sha: string; path: string } | { pr: string; hash: string }) | undefined {
+  try {
+    const u = new URL(href)
+    if (u.origin !== 'https://github.com') return undefined
+    const blob = /^\/[^/]+\/[^/]+\/blob\/([0-9a-f]{40})\/(.+)$/.exec(u.pathname)
+    const line = /^#L(\d+)(?:C\d+)?(?:-L\d+(?:C\d+)?)?$/.exec(u.hash)
+    if (blob && line) return { sha: blob[1]!, path: decodeURIComponent(blob[2]!), side: 'RIGHT', line: Number(line[1]) }
+    const pr = /^\/([^/]+\/[^/]+)\/pull\/(\d+)\/(?:files|changes)\/?$/.exec(u.pathname)
+    const at = /^#diff-([0-9a-f]{64})([LR])(\d+)(?:-[LR]\d+)?$/.exec(u.hash)
+    return pr && at ? { pr: `${pr[1]}#${pr[2]}`.toLowerCase(), hash: at[1]!, side: at[2] === 'L' ? 'LEFT' : 'RIGHT', line: Number(at[3]) } : undefined
+  } catch {
+    return undefined // no URL, or a broken % in the path
+  }
+}
+
 /** A LEFT line that is a deleted row: its original-model line (buildSides). Unified shows deleted rows in
  *  Monaco's own zone and split on the left editor, so a card on it goes under that row, not above. */
 export function oldAnchor(file: ReviewFile, side: DiffSide, line: number): number | undefined {
@@ -424,6 +492,21 @@ export function splitThreads(threads: readonly GhThread[], most = 4_000, budget 
 }
 export const joinThreads = (threads: readonly GhThread[]) =>
   threads.reduce<GhThread[]>((out, t) => (out.at(-1)?.id === t.id ? (out[out.length - 1] = { ...t, comments: [...out.at(-1)!.comments, ...t.comments] }) : out.push(t), out), [])
+
+/** What an agent is asked for the reply suggested in a thread's box: whose reply it is, as facts. How to write one is in the
+ *  tool's own description (mcp/tools.ts), since a typed question holds 4,096 characters with the thread's comments in it. */
+export function replyRequest(x: GhThread, pr: Pick<PrMeta, 'viewer' | 'author'>): string {
+  const role = !pr.viewer || !pr.author ? 'unknown' : pr.viewer.toLowerCase() === pr.author.toLowerCase() ? 'author' : 'reviewer'
+  // GitHub puts a suggestion block in place of exactly the thread's lines, on the new side of the current diff only.
+  const lines = x.subjectType === 'LINE' && x.diffSide === 'RIGHT' && x.startDiffSide !== 'LEFT' && !x.isOutdated && x.line ? [x.startLine ?? x.line, x.line] : undefined
+  const facts = JSON.stringify({ poster: pr.viewer || undefined, role, prAuthor: pr.author, threadOpenedBy: x.comments[0]?.author, suggestionLines: lines })
+  const stance = {
+    author: 'The author agrees and says what will change, explains why it stays, or asks back.',
+    reviewer: 'A reviewer judges the author\'s change or answer and never promises a change, unless the comments say they will make it.',
+    unknown: 'Do not guess a role: stay neutral and promise no change.'
+  }[role]
+  return `Also pass githubReply as its description says: a reply for this GitHub thread, in GitHub Flavored Markdown without HTML, from the side of its poster: ${facts}. ${stance}`
+}
 
 /** Big lists cross in pages of at most `budget` JSON bytes and `most` values (jsonSize). `alone: false` (a page that shares its answer): an item over the budget waits for a page of its own. */
 export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000, alone = true, most = 9_000): { items: T[]; next?: number } {

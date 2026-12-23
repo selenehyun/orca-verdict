@@ -44,7 +44,7 @@ Select a finding in the agent’s review.
 
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
 
-In a GitHub PR, mark changed files Viewed to update the check immediately. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. Once the PR is approved, merge it from the header with a method the repository allows. Verdict only posts or merges when you tell it to.
+In a GitHub PR, mark changed files Viewed to fold them away. Files stay folded or open the way you left them until their code changes. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. Once the PR is approved, merge it from the header with a method the repository allows. Verdict only posts or merges when you tell it to.
 
 ## If you get stuck
 
@@ -86,8 +86,12 @@ See [review keys and drafts](docs/reference.md#using-it) and [how the agent rece
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/pr-light.png">
-  <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files and GitHub threads beside a split diff, with a pending reply in a thread">
+  <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files beside a split diff, with a pending reply in a thread">
 </picture>
+
+Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply.
+
+The **Conversation** tab lists the PR's comments, review summaries and threads. Press a thread to see it in the code while the list keeps your place.
 
 You can open a PR in a worktree to work on it locally. You can also ask for an edit in a PR question card: when the agent proposes one, approve it there. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
 

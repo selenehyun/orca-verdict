@@ -149,6 +149,8 @@
 13 GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=unpinned PREFIX=unpinned- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
 27 GH=remote AGENT=working ANSWER_TEST=sequence PREFIX=sequence- node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
 19 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
+13 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-redraw
+45 GH=remote AGENT=working WRAP=on PREFIX=suggest- node scripts/shots/real.mjs off sandbox-pr1 unified gh reply-suggestion
 38 GH=remote AGENT=working THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh change-approval
 38 GH=remote AGENT=working THEME=light PREFIX=light- node scripts/shots/real.mjs off sandbox-pr1 unified gh change-approval
 17 GH=remote MOVED=1 VERIFY_REFRESH=1 DRAFT='A reply on its way' node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh refresh
@@ -161,6 +163,8 @@
 25 GH=remote LOCAL=merge THEME=light W=1000 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge
 15 GH=remote LOCAL=merge node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge-ends
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-in-folded-file
+67 GH=remote PERSIST=1 LOCAL=viewed node scripts/shots/real.mjs off thread-scroll unified gh viewed-fold
+15 PERSIST=1 node scripts/shots/real.mjs off sample unified gh viewed-fold
 9 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 9 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 9 GH=remote HOME_WS=1 PREFIX=remote- node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
@@ -189,18 +193,24 @@
 6 GH=checkout HOME_WS=1 LOCAL=line node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 5 GH=checkout HOME_WS=1 LOCAL=unresolved node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 5 GH=checkout HOME_WS=1 LOCAL=outdated node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
+30 GH=remote LOCAL=boxes THEME=dark LOC=en PREFIX=dark- node scripts/shots/real.mjs off thread-scroll split gh box-space
+30 GH=remote LOCAL=boxes THEME=light LOC=en PREFIX=light- node scripts/shots/real.mjs off thread-scroll split gh box-space
 8 GH=remote SLOW=1 LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh thread-steady
 8 GH=remote SLOW=2 LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh thread-steady
 8 GH=remote SLOW=1 LOCAL=steady node scripts/shots/real.mjs off thread-scroll split gh thread-steady
 8 GH=remote SLOW=2 LOCAL=steady node scripts/shots/real.mjs off thread-scroll split gh thread-steady
 5 GH=remote LOCAL=stacked node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
-6 GH=remote LOCAL=apart-fold node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 8 GH=remote LOCAL=left-zone node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 6 GH=remote LOCAL=refresh node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 8 GH=remote LOCAL=focus node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 7 GH=remote LOCAL=slow-diff node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 9 GH=remote LOCAL=markdown THEME=dark LOC=en W=1100 node scripts/shots/real.mjs off thread-scroll unified gh markdown
 9 GH=remote LOCAL=markdown THEME=light LOC=en W=1100 node scripts/shots/real.mjs off thread-scroll unified gh markdown
+50 PERSIST=1 GH=remote LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh conversation
+50 PERSIST=1 GH=remote LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh conversation
+6 GH=remote LOCAL=conversation THEME=dark W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
+6 GH=remote LOCAL=conversation THEME=light W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
+12 GH=remote AGENT=working LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh conversation
 10 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount comment
 11 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount dismiss
 10 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount ask

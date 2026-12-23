@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { coded } from './i18n'
 import { DIFF, execProgram, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
 import { bothSides, type Review, type ReviewFile } from './format'
-import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, MERGE_METHODS, type MergeInfo, type MergeMethod, type PrChoice, type PrMeta, type Saved, type ViewedState } from './gh-model'
+import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, MERGE_METHODS, type MergeInfo, type MergeMethod, type PostsFailed, type PrChoice, type PrMeta, type Saved, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
 export type Exec = (args: string[], stdin?: string, write?: boolean) => Promise<ExecResult>
@@ -228,7 +228,7 @@ function errorOf(h: Http, write?: boolean): GhError {
 }
 
 // ---- reads ----
-const COMMENT = 'id body createdAt url state viewerCanUpdate viewerCanDelete diffHunk author { login avatarUrl(size: 40) }'
+const COMMENT = 'id body createdAt url state viewerCanUpdate viewerCanDelete diffHunk publishedAt isMinimized minimizedReason author { __typename login avatarUrl(size: 40) }'
 const THREAD_ONLY = 'id path subjectType line startLine diffSide startDiffSide originalLine originalStartLine isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve'
 const THREAD = `${THREAD_ONLY} comments(first: 50) { nodes { ${COMMENT} } pageInfo { hasNextPage endCursor } }`
 /** A thread just made: it has one comment. */
@@ -241,9 +241,12 @@ async function* nodesOf<T>(read: (after: string | null) => Promise<Page<T>>, fir
     if (!page.pageInfo.hasNextPage) return
   }
 }
-type RawComment = Omit<GhComment, 'author' | 'avatarUrl' | 'diffHunk'> & { author: { login: string; avatarUrl?: string } | null; diffHunk?: string | null }
+type RawAuthor = { login: string; avatarUrl?: string; __typename?: string } | null
+type RawPost = { id: string; body: string; url: string; author: RawAuthor; isMinimized?: boolean; minimizedReason?: string | null }
+type RawComment = Omit<GhComment, 'author' | 'avatarUrl' | 'diffHunk' | 'publishedAt'> & RawPost & { diffHunk?: string | null; publishedAt?: string | null }
 type RawThread = Omit<GhThread, 'comments'> & { comments: Page<RawComment> }
-const comment = (c: RawComment): GhComment => ({ id: c.id, ...(c.author ? { author: c.author.login } : {}), ...(c.author?.avatarUrl ? { avatarUrl: c.author.avatarUrl } : {}), body: c.body, createdAt: c.createdAt, url: c.url, state: c.state, viewerCanUpdate: c.viewerCanUpdate, viewerCanDelete: c.viewerCanDelete, ...(c.diffHunk ? { diffHunk: c.diffHunk } : {}) })
+const said = (c: RawPost) => ({ id: c.id, ...(c.author ? { author: c.author.login } : {}), ...(c.author?.avatarUrl ? { avatarUrl: c.author.avatarUrl } : {}), ...(c.author?.__typename === 'Bot' ? { bot: true as const } : {}), ...(c.isMinimized ? { hidden: c.minimizedReason ?? '' } : {}), body: c.body, url: c.url })
+const comment = (c: RawComment): GhComment => ({ ...said(c), createdAt: c.createdAt, state: c.state, viewerCanUpdate: c.viewerCanUpdate, viewerCanDelete: c.viewerCanDelete, ...(c.diffHunk ? { diffHunk: c.diffHunk } : {}), ...(c.publishedAt && c.publishedAt !== c.createdAt ? { publishedAt: c.publishedAt } : {}) })
 
 /** An author's avatar as a data URI for the editor frame (its CSP allows only 'self' and data: images).
  *  Only GitHub's avatar host, only images, at most 256 KiB; anything else is undefined and the editor
@@ -281,11 +284,11 @@ const markOf = (body: string, drafts: Draft[]) => createHash('sha256').update(JS
 /** The PR now. `body` (the description, up to 65k chars) only when asked: write checks call this often and need none of it.
  *  `pending.mark` covers every draft: past 100 the older ones are paged first and the PR is read again, so its state is
  *  always the last thing read. `ids`: also the ids of the draft's comments and of `thread`'s, paged the same way. */
-export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; comment?: string; ids?: boolean; thread?: string } = {}): Promise<PrMeta & { comment?: CommentNow | null; ids?: Set<string> }> {
+export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; comment?: string; ids?: boolean; thread?: string } = {}): Promise<PrMeta & { comment?: CommentNow | null; ids?: Set<string>; updatedAt?: string }> {
   type Drafts = { totalCount: number; nodes?: Draft[]; pageInfo?: { hasPreviousPage: boolean; startCursor: string | null } }
-  type R = { viewer: { login: string }; comment?: CommentNow | null; thread?: { comments: { nodes: { id: string }[]; pageInfo: { hasPreviousPage: boolean } } } | null; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; body?: string; commit?: { oid: string } | null; comments: Drafts }[] } } | null } | null }
+  type R = { viewer: { login: string }; comment?: CommentNow | null; thread?: { comments: { nodes: { id: string }[]; pageInfo: { hasPreviousPage: boolean } } } | null; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; updatedAt?: string; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; body?: string; commit?: { oid: string } | null; comments: Drafts }[] } } | null } | null }
   const now = () => gh.graphql<R>(
-    `query(${PR_ARGS}${o.comment ? ', $cid: ID!' : ''}${o.thread ? ', $tid: ID!' : ''}) { viewer { login } ${o.comment ? 'comment: node(id: $cid) { ... on PullRequestReviewComment { body state } } ' : ''}${o.thread ? 'thread: node(id: $tid) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id } pageInfo { hasPreviousPage } } } } ' : ''}${PR_AT} id number url title ${o.body ? 'body ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id body commit { oid } comments(last: 100) { ${DRAFTS} } } } } } }`,
+    `query(${PR_ARGS}${o.comment ? ', $cid: ID!' : ''}${o.thread ? ', $tid: ID!' : ''}) { viewer { login } ${o.comment ? 'comment: node(id: $cid) { ... on PullRequestReviewComment { body state } } ' : ''}${o.thread ? 'thread: node(id: $tid) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id } pageInfo { hasPreviousPage } } } } ' : ''}${PR_AT} id number url title ${o.body ? 'body updatedAt ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id body commit { oid } comments(last: 100) { ${DRAFTS} } } } } } }`,
     { ...ref, ...(o.comment ? { cid: o.comment } : {}), ...(o.thread ? { tid: o.thread } : {}) }
   )
   let d = await now()
@@ -309,11 +312,11 @@ export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; commen
   const pend = p.reviews.nodes[0]
   const drafts = pend?.comments.nodes ?? []
   if (o.ids) for (const c of [...older, ...drafts, ...(d.thread?.comments.nodes ?? [])]) ids.add(c.id)
-  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
+  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
 }
 
-async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown>, viewer?: string): Promise<T> {
-  const d = await gh.graphql<T & { viewer?: { login: string } }>(query, vars)
+async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown>, viewer?: string, o?: { noWait: true }): Promise<T> {
+  const d = await gh.graphql<T & { viewer?: { login: string } }>(query, vars, o)
   if (viewer && d.viewer?.login !== viewer) throw new GhError('account', d.viewer?.login ?? '')
   return d
 }
@@ -321,8 +324,8 @@ async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown
 const commentsOf = (gh: GitHub, thread: string, fields: string, viewer?: string) => async (after: string | null) =>
   (await pageAs<{ node: { comments: Page<never> } }>(gh, `query($id: ID!, $after: String) { ${viewer ? 'viewer { login }' : ''} node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after }, viewer)).node.comments
 /** One of the PR's lists, page by page. */
-const prList = <T>(gh: GitHub, ref: PrRef, list: string, args: string, fields: string, viewer?: string) =>
-  nodesOf<T>(async (after) => (await pageAs<{ repository: { pullRequest: Record<string, Page<T>> } }>(gh, `query(${PR_ARGS}, $after: String) { ${viewer ? 'viewer { login }' : ''} ${PR_AT} ${list}(${args}, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after }, viewer)).repository.pullRequest[list]!)
+const prList = <T>(gh: GitHub, ref: PrRef, list: string, args: string, fields: string, viewer?: string, o?: { noWait: true }) =>
+  nodesOf<T>(async (after) => (await pageAs<{ repository: { pullRequest: Record<string, Page<T>> } }>(gh, `query(${PR_ARGS}, $after: String) { ${viewer ? 'viewer { login }' : ''} ${PR_AT} ${list}(${args}, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after }, viewer, o)).repository.pullRequest[list]!)
 
 /** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
 export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string): Promise<GhThread[]> {
@@ -333,6 +336,52 @@ export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string): Prom
     out.push({ ...t, comments })
   }
   return out
+}
+
+/** How long the comments may take once the threads are in. */
+const POSTS_GRACE_MS = 3_000
+/** The one read of each PR, account and kind that nobody has shown yet, with the PR's `updatedAt` as it began. Whoever asks joins it,
+ *  running or done, so a PR with thousands of comments gets there; one from before a change of the PR is left for a new one. */
+const postReads = new Map<string, { at?: string; read: Promise<GhComment[]> }>()
+const postsOf = (ref: PrRef) => `${ref.owner}/${ref.repo}#${ref.number} `.toLowerCase()
+/** After a write from here, which GitHub may count into `updatedAt` a second late. */
+export const forgetPosts = (ref: PrRef) => { for (const key of postReads.keys()) if (key.startsWith(postsOf(ref))) postReads.delete(key) }
+const POST = 'id body url isMinimized minimizedReason author { __typename login avatarUrl(size: 40) }'
+/** The PR's general comments and the text of its submitted reviews (the viewer's pending one is not among them). A kind that
+ *  cannot be read is told in `failed`, at once also for a rate limit, and soon after `others` (the threads, read beside it) when it
+ *  is slow: they do not wait. Read only: neither can be edited here. */
+export async function listPosts(gh: GitHub, ref: PrRef, viewer?: string, others: Promise<unknown> = new Promise(() => {}), updatedAt?: string): Promise<{ posts: GhComment[]; failed?: PostsFailed }> {
+  const failed: PostsFailed = {}
+  const readOnly = { viewerCanUpdate: false, viewerCanDelete: false }
+  const late = others.then(() => new Promise<undefined>((r) => setTimeout(r, POSTS_GRACE_MS)))
+  const read = async <T extends RawPost>(kind: keyof PostsFailed, args: string, fields: string, post: (raw: T) => Pick<GhComment, 'createdAt' | 'state' | 'review'>) => {
+    const all = async () => {
+      const out: GhComment[] = []
+      for await (const raw of prList<T>(gh, ref, kind, `first: 100${args}`, `${POST} ${fields}`, viewer, { noWait: true })) if (raw.body.trim()) out.push({ ...said(raw), ...readOnly, ...post(raw) })
+      return out
+    }
+    const key = `${postsOf(ref)}${viewer} ${kind}`
+    const known = postReads.get(key)
+    const reading = known && known.at === updatedAt ? known : { at: updatedAt, read: all() }
+    const drop = () => { if (postReads.get(key) === reading) postReads.delete(key) }
+    if (reading !== known) (postReads.set(key, reading), reading.read.catch(drop))
+    try {
+      const read = await Promise.race([reading.read, late])
+      if (read) return drop(), read
+      failed[kind] = coded('gh.unread.slow')
+      return []
+    } catch (e) {
+      // Another account now: all of the PR is read again (readPr).
+      if (e instanceof GhError && e.code === 'account') throw e
+      failed[kind] = (e as Error).message
+      return []
+    }
+  }
+  const posts = await Promise.all([
+    read<RawPost & { createdAt: string }>('comments', '', 'createdAt', (c) => ({ createdAt: c.createdAt, state: 'SUBMITTED' })),
+    read<RawPost & { submittedAt: string; state: NonNullable<GhComment['review']> }>('reviews', ', states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]', 'submittedAt state', (x) => ({ createdAt: x.submittedAt, state: 'SUBMITTED', review: x.state }))
+  ])
+  return { posts: posts.flat(), ...(Object.keys(failed).length ? { failed } : {}) }
 }
 
 /** Every review comment's id, and nothing else of them: before a single comment, which tells its own by not being here. */

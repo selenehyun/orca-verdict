@@ -125,7 +125,7 @@ else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { i
   x.apply = (token: string, more: Any = {}) => x.request('gh.changeApply', { token, projectId: 'project', choice: { id: 'codex' }, context: 'Thread', ...more })
   x.ask = () => x.request('agent.ask', { github: { owner: 'o', repo: 'app', headRef: 'feature', number: 3 }, prompt: 'Why this name?' })
   x.view = (at: number, questions: Any[], drafts: string[][] = []) =>
-    x.request('gh.view', { key: x.key, review: review.id, at: Date.now() + at, view: { resolved: [], apart: false, picker: false, drafts, questions } })
+    x.request('gh.view', { key: x.key, review: review.id, at: Date.now() + at, view: { resolved: [], picker: false, drafts, questions } })
   x.logs = () => worker.logs
   x.records = async (prefix: string) => Object.keys(host.data().storage).filter((key) => key.startsWith(prefix)).sort()
   try {
@@ -201,6 +201,7 @@ test('local commits a push would include are shown first; a new one needs anothe
   assert.equal(x.launches.length, 0)
   assert.equal((await x.apply((await x.prepare(id)).token)).state, 'sent')
   assert.match(x.launches[0].prompt, /approved pushing the 2 local commits/)
+  assert.match(x.launches[0].prompt, /githubReply/)
 }))
 test('a workspace behind the PR is said to be behind and stays as it is', () => rig({ existing: true }, async (x) => {
   await x.git('reset', '-q', '--hard', 'main')
@@ -292,9 +293,9 @@ test('a replaced proposal is shown again, never sent', () => rig({ existing: tru
   const id = await x.answer()
   const { token } = await x.prepare(id)
   const proposal = { ...PLAN, changes: ['Something else'] }
-  await writeReply(homedir(), id, { text: 'New', at: new Date().toISOString(), proposal })
+  await writeReply(homedir(), id, { text: 'New', at: new Date().toISOString(), proposal, githubReply: 'I will do something else.' })
   await refused(x.apply(token), 'ask.changeAgain')
-  assert.deepEqual(await x.prepare(id), { replacement: { text: 'New', proposal } })
+  assert.deepEqual(await x.prepare(id), { replacement: { text: 'New', proposal, githubReply: 'I will do something else.' } })
   assert.equal(x.launches.length, 0)
 }))
 test('a moved PR head stops the approval', () => rig({ existing: true }, async (x) => {

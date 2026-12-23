@@ -49,6 +49,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | unexplained fix hunk | Not explained | 설명 없는 변경 | 説明のない変更 | 没有说明的改动 | Sin explicar | Non expliquée | Sem explicação |
 | review header | What this change does / Verdict / Not checked | 변경 내용 요약 / 판정 / 확인하지 못한 항목 | この変更がすること / 判定 / 確認できなかったこと | 此变更做了什么 / 结论 / 未能核实 | Qué hace este cambio / Veredicto / Sin comprobar | Ce que fait ce changement / Verdict / Non vérifié | O que esta mudança faz / Veredito / Não verificado |
 | GitHub review thread | GitHub thread | GitHub 스레드 | GitHub スレッド | GitHub 讨论 | hilo de GitHub | fil GitHub | thread do GitHub |
+| the PR's comments, review summaries and threads (GitHub's Conversation) | Conversation | 대화 | 会話 | 对话 | Conversación | Conversation | Conversa |
 | pending review (comments only you see until submitted) | Pending | 보류 중 | 保留中 | 待提交 | Pendiente | En attente | Pendente |
 | submit a GitHub review | Submit review | 리뷰 제출 | レビューを送信 | 提交评审 | Enviar revisión | Envoyer la revue | Enviar revisão |
 | resolve / unresolve a thread | Resolve / Reopen | 해결 / 해결 취소 | 解決 / 解決を取り消す | 解决 / 取消解决 | Resolver / Reabrir | Résoudre / Rouvrir | Resolver / Reabrir |

@@ -481,8 +481,8 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .gh-choice { gap: 8px; max-width: 100%; } .gh-choice-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 32ch; color: var(--orca-muted-foreground); }
 .gh-choices:not([hidden]) { display: grid; gap: 8px; justify-items: start; } .gh-choices p { margin: 0; }
 .gh-apart { margin: 0 16px 8px; }
-.gh-apart > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
-.gh-apart > .fold-toggle b { color: var(--orca-foreground); }
+#gh-away > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
+#gh-away > .fold-toggle b { color: var(--orca-foreground); }
 .gh-apart-list { max-height: 50vh; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .gh-apart-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -566,10 +566,37 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-input { display: block; min-height: 56px; resize: vertical; margin: 6px 0; }
 .gh-hint { font-size: 11px; color: var(--orca-muted-foreground); }
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
-.gh-reply:not(:focus-within):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
-.gh-reply:not(:focus-within):has(.gh-input:placeholder-shown) .gh-row { display: none; }
+.gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
+.gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-row { display: none; }
+/* A suggested reply lies over the empty box, which grows with it; the placeholder under it is the same text, for screen readers. */
+.gh-box { display: grid; margin: 6px 0; }
+.gh-box > * { grid-area: 1 / 1; min-width: 0; margin: 0; }
+.gh-ghost { display: none; padding: 6px calc(var(--ctl-px) + 1px); color: var(--orca-muted-foreground); white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
+.gh-input[data-suggestion]:placeholder-shown + .gh-ghost { display: block; }
+.gh-box > .gh-input[data-suggestion]:placeholder-shown { height: auto !important; resize: none; overflow: hidden; }
+.gh-box > .gh-input[data-suggestion]::placeholder { color: transparent; }
+.gh-take { margin-left: 4px; vertical-align: top; pointer-events: auto; }
+.gh-take kbd { vertical-align: top; }
 .gh-top:empty { display: none; }
 .gh-file-threads { padding: 0 0 4px; }
+/* The conversation tab (conversation.ts): entries between rules, the current one marked as a list row is. */
+.conv-item { min-width: 0; margin: 0 6px; padding: 8px 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; scroll-margin: 8px; }
+.conv-item:first-child { border-top-color: transparent; }
+.conv-item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); border-radius: 6px; }
+.conv-item .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
+.conv-item > .gh-c, .conv-item > .gh-th-head + .gh-c { padding: 0; border-top: 0; }
+.conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
+.conv-item .gh-where { white-space: normal; }
+/* The list is narrow: the buttons keep together on a line of their own. */
+.conv-item .gh-th-head > .spacer { flex-basis: 100%; height: 0; }
+.conv-item .link { color: var(--focus); min-height: var(--ctl-h-sm); border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
+.conv-cut { max-height: 9em; overflow: hidden; }
+.conv-cut.bot { max-height: 3.4em; }
+.conv-cut.over { mask-image: linear-gradient(#000 calc(100% - 1.6em), transparent); }
+.conv-cut.open { max-height: none; mask-image: none; }
+.conv-cut:not(.over, .open) + .conv-more { display: none; }
+.conv .gh-banner { margin: 8px 12px; }
+.host .monaco-editor .shown-line { background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }
 .gh-sel { padding-left: 16px; margin-top: -2px; }

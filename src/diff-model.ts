@@ -87,25 +87,61 @@ export function hunkRanges(s: Sides): { old: [number, number]; new: [number, num
 /** Index of the hunk holding modified model line `at`. */
 export const hunkOf = (s: Sides, at: number): number => s.headers.filter((h) => h <= at).length - 1
 
-/** Split: the line on the other side on the same row as line `n` of side `from` inside its change (or the
- *  change's last line there when that side is shorter), for the twin of a card under that row. */
-export function splitRow(s: Sides, n: number, from: 'old' | 'new' = 'old'): number {
-  const [a, b] = from === 'old' ? [0, 1] : [1, 0]
-  // A shared line (context, a header) has its own pair: the other side's line is known, not guessed.
-  const same = s.pairs.find((p) => p[a] === n)
-  if (same) return same[b]
-  const before = s.pairs.filter((p) => p[a] < n).pop() ?? [0, 0]
-  const next = s.pairs.find((p) => p[a] > n)
-  const end = next ? next[b] - 1 : (from === 'old' ? s.newNos : s.oldNos).length
-  return Math.min(before[b] + (n - before[a]), end)
+/** Monaco's line change: an end of 0 is a side without lines, the change then being right after its start line. */
+export type LineChange = {
+  originalStartLineNumber: number; originalEndLineNumber: number; modifiedStartLineNumber: number; modifiedEndLineNumber: number
+  charChanges?: {
+    originalStartLineNumber: number; originalStartColumn: number; originalEndLineNumber: number; originalEndColumn: number
+    modifiedStartLineNumber: number; modifiedStartColumn: number; modifiedEndLineNumber: number; modifiedEndColumn: number
+  }[]
 }
 
-/** Split view: where a card under modified model line `m` goes on each side. Under `m` when the next line
- *  is shared (context, a header); inside a change, at the end of the change on both sides, so the card has
- *  the same lines above it on the left and the right. */
-export function splitAnchor(s: Sides, m: number): { orig: number; mod: number } {
-  const next = s.pairs.find(([, pm]) => pm > m)
-  return next ? { orig: next[0] - 1, mod: next[1] - 1 } : { orig: s.oldNos.length, mod: s.newNos.length }
+/** The hunks' own changes, until Monaco has computed its diff. */
+export function hunkChanges(s: Sides): LineChange[] {
+  const ends: [number, number][] = [...s.pairs, [s.oldNos.length + 1, s.newNos.length + 1]]
+  return ends.flatMap(([o, m], i) => {
+    const [po, pm] = ends[i - 1] ?? [0, 0]
+    if (o === po + 1 && m === pm + 1) return []
+    const side = (from: number, to: number) => (to > from + 1 ? [from + 1, to - 1] : [from, 0])
+    const [[os, oe], [ms, me]] = [side(po, o), side(pm, m)]
+    return [{ originalStartLineNumber: os, originalEndLineNumber: oe, modifiedStartLineNumber: ms, modifiedEndLineNumber: me }]
+  })
+}
+
+/** Split: the line on the other side in the same row as line `n` of side `from`, for the twin of a card under it. None where
+ *  the other side has only filler: Monaco makes that taller for the card, and would count a twin on another row once more.
+ *  It lines the sides up in steps inside a change too (its computeRangeAlignment), so the row is counted within the step.
+ *  `width`: an original line's last column. */
+export function splitRow(changes: LineChange[], n: number, from: 'old' | 'new', width: (line: number) => number = () => Infinity): number | undefined {
+  const to = from === 'old' ? 'new' : 'old'
+  let shift = 0
+  for (const c of changes) {
+    const start = { old: c.originalStartLineNumber + (c.originalEndLineNumber ? 0 : 1), new: c.modifiedStartLineNumber + (c.modifiedEndLineNumber ? 0 : 1) }
+    const end = { old: c.originalEndLineNumber ? c.originalEndLineNumber + 1 : start.old, new: c.modifiedEndLineNumber ? c.modifiedEndLineNumber + 1 : start.new }
+    if (n < start[from]) break
+    const steps = (c.charChanges ?? []).flatMap((x) => [
+      ...(x.originalStartColumn > 1 && x.modifiedStartColumn > 1 ? [{ old: x.originalStartLineNumber, new: x.modifiedStartLineNumber }] : []),
+      ...(x.originalEndColumn < width(x.originalEndLineNumber) ? [{ old: x.originalEndLineNumber, new: x.modifiedEndLineNumber }] : [])
+    ])
+    let at = start
+    let first = true
+    for (const step of [...steps, end]) {
+      if (step.old < at.old || step.new < at.new) continue
+      if (!first && step !== end && (step.old === at.old || step.new === at.new)) continue
+      first = false
+      const row = at[to] + n - at[from]
+      if (n < step[from]) return row < step[to] ? row : undefined
+      at = step
+    }
+    shift = end[to] - end[from]
+  }
+  return n + shift
+}
+
+/** Split view: the modified model line a card for line `m` goes under. `m` itself when the next line is shared (context, a
+ *  header); inside a change, the change's last line. */
+export function splitAnchor(s: Sides, m: number): number {
+  return (s.pairs.find(([, pm]) => pm > m)?.[1] ?? s.newNos.length + 1) - 1
 }
 
 // ---- Diff layout: the unified/split toggle state. Pure. ----

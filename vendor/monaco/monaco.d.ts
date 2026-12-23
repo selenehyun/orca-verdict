@@ -152,6 +152,7 @@ export declare namespace editor {
     updateOptions(options: IDiffEditorOptions): void
     layout(dimension?: { width: number; height: number }): void
     onDidUpdateDiff(listener: () => void): IDisposable
+    getLineChanges(): import('../../src/diff-model').LineChange[] | null
   }
   function create(domElement: HTMLElement, options?: IEditorOptions & { value?: string; language?: string }): ICodeEditor & IDisposable
   function createDiffEditor(domElement: HTMLElement, options?: IDiffEditorOptions & { theme?: string }): IStandaloneDiffEditor

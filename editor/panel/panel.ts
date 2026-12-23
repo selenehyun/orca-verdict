@@ -80,10 +80,9 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 
 .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 12px 8px 26px; }
 .bulk .d { flex: 1 1 100%; font-size: 12px; color: var(--orca-muted-foreground); }
-/* Sub-headings under a section (a folder, 미해결/해결됨): one size, on the rows' left edge. */
-.gh-list .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gh-list .row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabs { display: flex; gap: 4px; margin-top: 10px; }
+/* Sub-headings under a section (a folder) and the conversation's own words: one size, on the rows' left edge. */
+.conv .gh-sub, .plist > .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
 .tab { display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .tab:hover { color: var(--orca-foreground); }
 .tab[aria-selected="true"] { background: var(--orca-accent); color: var(--orca-accent-foreground); font-weight: 600; }
@@ -130,12 +129,12 @@ export type PanelHost = {
   dismiss(): void
   mode(): string
   render(): void
-  /** The GitHub threads section, when the review is linked to a PR. */
-  github?(): HTMLElement | null
+  /** The PR's comments and threads, when the review is linked to one: how many once it is read, and the list. */
+  conversation?(): { count?: number; el(): HTMLElement } | undefined
   /** GitHub's Viewed files, when linked: then they, not the opened files, count as seen. */
   fileGroups?(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement): HTMLElement
   viewed?(): string[] | undefined
-  /** 지적 / 파일: which list shows. Files is the default while there is nothing to decide. */
+  /** 지적 / 파일 / 대화: which list shows. Files is the default while there is nothing to decide. */
   tab(): ListTab
   setTab(tab: ListTab): void
   /** Every changed file, in review order, for the files tab. */
@@ -143,7 +142,7 @@ export type PanelHost = {
   /** Sets GitHub Viewed for a file (only an explicit check does); undefined when the review is not linked. */
   toggleViewed?(path: string): void
 }
-export type ListTab = 'findings' | 'files'
+export type ListTab = 'findings' | 'files' | 'conversation'
 export type FileRow = { path: string; plus: number; minus: number; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
 type Child = Node | string | false | undefined | null
@@ -175,6 +174,8 @@ document.head.append(style)
 
 let host: PanelHost | undefined
 const openGroups = new Set<string>()
+let shownTab: ListTab | undefined
+const scrolls: Partial<Record<ListTab, number>> = {}
 /** Folds the person opened (true) or closed (false). */
 const openFolds: Record<string, boolean | undefined> = {}
 
@@ -239,14 +240,22 @@ function paint(r: Review): HTMLElement {
   const m = panelModel(r)
   const cur = host?.currentId()
   labelFixed()
-  head.replaceChildren(...header(m), tabs(r))
-  const scroll = list.scrollTop
-  const gh = [host?.github?.()].filter((x): x is HTMLElement => !!x)
-  const places = host?.tab() === 'findings' ? host.behavior?.() ?? [] : []
+  const talk = host?.conversation?.()
+  const tab = host!.tab()
+  head.replaceChildren(...header(m), tabs(r, talk))
+  // Each list keeps its own place while another one shows.
+  if (shownTab && shownTab !== tab) scrolls[shownTab] = list.scrollTop
+  const scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.scrollTop
+  const places = tab === 'findings' ? host!.behavior?.() ?? [] : []
   list.classList.toggle('with-changed-behavior', !!places.length)
-  if (host?.tab() === 'files') {
-    const rows = host.files()
-    list.replaceChildren(host.fileGroups?.(rows, fileTree) ?? fileTree(rows), ...gh)
+  if (tab === 'conversation' && talk) {
+    // The same element each time, its entries too: only what changed is drawn, and the browser keeps the place around it.
+    const el = talk.el()
+    if (list.firstElementChild !== el) list.replaceChildren(el)
+  }
+  else if (tab === 'files') {
+    const rows = host!.files()
+    list.replaceChildren(host!.fileGroups?.(rows, fileTree) ?? fileTree(rows))
   }
   else {
     const behavior = places.length && h('div', { class: 'section changed-behavior-list' },
@@ -254,9 +263,10 @@ function paint(r: Review): HTMLElement {
       ...places.map((p) => btn([h('span', { class: 'tx' }, p.text), h('small', {}, `${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`)], {
         class: 'row changed-behavior-row', title: p.text, 'aria-expanded': String(p.open), 'data-anchor': `row:${p.id}`
       }, () => host?.focusBehavior?.(p))))
-    list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...(behavior ? [behavior] : []), ...gh, ...cleanRows(r))
+    list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...(behavior ? [behavior] : []), ...cleanRows(r))
   }
-  list.scrollTop = scroll
+  if (tab !== 'conversation' || shownTab !== tab) list.scrollTop = scroll
+  shownTab = tab
   const cov = cleanFiles(r, seenPaths())
   const covLine = cov.total
     ? btn(
@@ -281,12 +291,12 @@ function header(m: PanelModel): HTMLElement[] {
   return [h('div', { class: 'big', 'data-anchor': 'panel.count', role: 'status', 'aria-live': 'polite' }, h('b', {}, String(open)), h('span', {}, t('panel.count', { agent, done })))]
 }
 
-/** 지적 n | 파일 n: the two lists. */
-function tabs(r: Review): HTMLElement {
+/** 지적 n | 파일 n | 대화 n: the lists. */
+function tabs(r: Review, talk: ReturnType<NonNullable<PanelHost['conversation']>>): HTMLElement {
   const cur = host!.tab()
   const tab = (id: ListTab, label: string) =>
     btn([label], { class: 'tab', role: 'tab', 'aria-selected': String(cur === id), 'data-anchor': `tab.${id}` }, () => host!.setTab(id))
-  return h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('tabs.aria') }, tab('findings', t('tabs.findings', { n: r.findings.length })), tab('files', t('tabs.files', { n: r.files.length })))
+  return h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('tabs.aria') }, tab('findings', t('tabs.findings', { n: r.findings.length })), tab('files', t('tabs.files', { n: r.files.length })), talk && tab('conversation', talk.count === undefined ? t('gh.conversation') : t('tabs.conversation', { n: talk.count })))
 }
 
 /** The files tab: like a "Files changed" list, by folder, each with its counts, threads and Viewed box. */
