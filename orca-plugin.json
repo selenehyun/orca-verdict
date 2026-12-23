@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "verdict",
   "name": "Verdict",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Review GitHub pull requests and decide which findings an agent should fix, right on the diff in Orca.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",
