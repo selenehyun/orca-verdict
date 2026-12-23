@@ -21,7 +21,7 @@ import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { entriesOf, excludeReviews, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
 import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, type PrRef, viewerNow } from './github'
-import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput } from './gh-worker'
+import { autoOpened, branchPrOf, changeBindingKey, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
@@ -572,8 +572,18 @@ export default function activate(host: OrcaWorkerApi): void {
     const roots = workspaces.filter(isLocal).map((w) => w.path)
     const hint = [...boundFiles.values()].reverse().find(({ peek, file }) => peek?.review === (id ?? title) && tags?.includes(peek.tag) && roots.some((root) => isInside(root, file)))
     const preferred = hint && await reach(hint.file, hint.real).then(() => hint.file, () => undefined)
-    const found = await findReviewFile(roots, title, findingIds, id, tags, canCatchUp, preferred)
+    let found = await findReviewFile(roots, title, findingIds, id, tags, canCatchUp, preferred)
       .finally(() => orca.log(`review.bind search ${Math.round(performance.now() - searchAt)} ms (workspace list ${Math.round(searchAt - listedAt)} ms)`))
+    // A move deliberately keeps the review id. Its two known paths can be told apart by their exact text.
+    if (Array.isArray(found) && tags?.length && !kept && !lost) {
+      const moved = await orca.storage.get(changeBindingKey(id ?? title))
+      if (Array.isArray(moved)) {
+        const matching = await Promise.all(found.filter((file) => moved.includes(file)).map((file) =>
+          reachText(file).then(({ text }) => tags.includes(textTag(text)) ? file : undefined, () => undefined)))
+        const exact = matching.filter((file) => file !== undefined)
+        if (exact.length === 1) found = exact[0]
+      }
+    }
     if (Array.isArray(found) || (lost && found && !kept))
       return { choose: await Promise.all([found].flat().map(async (file) => {
         const ws = (await ownerOf(file))!

@@ -21,17 +21,25 @@ const remotes: Record<string, string> = {
   '/p/remote': 'origin\tgit@github.com:selenehyun/verdict-sandbox.git (fetch)\n',
   '/p/fork': 'origin\tgit@github.com:someone/verdict-sandbox.git (fetch)\norigin\tgit@github.com:selenehyun/verdict-sandbox.git (push)\n'
 }
-function fake(opts: { cross?: boolean; canModify?: boolean; state?: string; workspaces?: unknown[]; made?: string; extra?: typeof projects; prAt?: Record<string, string>; branches?: Record<string, string>; atHead?: string } = {}) {
+function fake(opts: { cross?: boolean; canModify?: boolean; state?: string; workspaces?: unknown[]; made?: string; extra?: typeof projects; prAt?: Record<string, string>; branches?: Record<string, string>; atHead?: string; createFails?: boolean } = {}) {
   const calls: { method: string; params: unknown }[] = []
   const cmds: string[] = []
   let made = false
+  let createFails = opts.createFails
   const orca = {
     host: {
       call: async (method: string, params: unknown) => {
         calls.push({ method, params })
         if (method === 'project.list') return { projects: [...projects, ...(opts.extra ?? [])], truncated: false }
         if (method === 'workspace.list') return { workspaces: [...(opts.workspaces ?? []), ...(made ? [{ id: 'ws-new', name: 'fix/x', projectId: 'sandbox', path: '/w/new', branch: opts.made ?? 'tim/fix-x' }] : [])], truncated: false }
-        if (method === 'workspace.create') return (made = true), { workspaceId: 'ws-new' }
+        if (method === 'workspace.create') {
+          if (createFails) {
+            createFails = false
+            throw new Error('create interrupted')
+          }
+          made = true
+          return { workspaceId: 'ws-new' }
+        }
         return {}
       }
     }
@@ -160,6 +168,31 @@ test('a failed step surfaces its error and leaves the auto-open hold released', 
   const e = await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), exec).catch((x: Error) => x)
   assert.match((e as Error).message, /already checked out/)
   assert.equal(holdAutoOpen.size, 0)
+})
+
+test('retry worktree preparation from fetch, creation, checkout or open failures', async () => {
+  for (const failure of ['fetch', 'create', 'checkout', 'open']) {
+    const f = fake({ createFails: failure === 'create' })
+    let failed = false
+    const exec: Run = (bin, args, cwd) => {
+      if (!failed && (failure === 'fetch' && args[0] === 'fetch' || failure === 'checkout' && bin === 'gh' && args[1] === 'checkout')) {
+        failed = true
+        return Promise.reject(new Error(`${failure} interrupted`))
+      }
+      return f.exec(bin, args, cwd)
+    }
+    const checkpoint = {}
+    const open = () => openPrLocally(f.orca, ref, 'sandbox', () => {}, async (path) => {
+      if (failure === 'open' && !failed) {
+        failed = true
+        throw new Error('open interrupted')
+      }
+      return path
+    }, new Set(), exec, checkpoint)
+    await assert.rejects(open(), new RegExp(`${failure} interrupted`))
+    assert.deepEqual(await open(), { file: '/w/new', workspaceId: 'ws-new', created: true })
+    assert.equal(f.calls.filter(({ method }) => method === 'workspace.create').length, failure === 'create' ? 2 : 1)
+  }
 })
 
 test('a malformed PR never reaches git or gh', async () => {

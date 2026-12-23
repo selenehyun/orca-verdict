@@ -3,7 +3,7 @@
 // threads in the file header, the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
-import type { AgentChoice, AgentModel, AgentPicker, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
+import type { AgentChoice, AgentModel, AgentPicker, ChangeStep, ChangeTarget, MovedReview, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
 import { anchorLine, commentTime, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
@@ -12,7 +12,7 @@ import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOr
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
-import { diskTags, held } from './sync'
+import { diskTags, held, snapshotBase } from './sync'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { carryReview, changedFiles, diffSource, editSpan, samePr, unread } from '../src/gh-model'
@@ -25,6 +25,7 @@ export type HubHost = {
   review(): Review | undefined
   where(): { workspacePath?: string }
   render(): void
+  flushForChange(): Promise<void>
   afterText(draw: () => void): void
   flash(text: string): void
   /** 새로고침 swapped the review onto the PR head's diff in place; `changed`: files whose diff changed. */
@@ -81,11 +82,11 @@ function extIcon() {
   el.innerHTML = '<svg viewBox="0 0 16 16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z"/></svg>'
   return el
 }
-export function btn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, onClick: () => void) {
+export function btn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, onClick: (event: MouseEvent) => void) {
   const b = h('button', { type: 'button', ...attrs }, ...(Array.isArray(label) ? label : [label]))
   b.addEventListener('click', (e) => {
     e.stopPropagation()
-    onClick()
+    onClick(e)
   })
   return b
 }
@@ -380,14 +381,9 @@ let viewTimer = 0
 let provisional = false
 let showPicker = false
 let returnFocus = ''
-function keepView(immediate = false) {
-  clearTimeout(viewTimer)
-  const review = r()
-  if (!review || !active() || !load || provisional) return
-  const { key } = load
-  const name = viewName(review)
+function captureView(): GhView {
   const focused = (document.activeElement as HTMLElement | null)?.dataset.anchor
-  const view = {
+  return {
     resolved: [...openResolved], apart: apartOpen, picker: !!pickerPanel, drafts: [...desk.drafts],
     ...(desk.askOpen.size ? { askOpen: [...desk.askOpen] } : {}),
     ...(desk.asked.length ? { questions: desk.asked.flatMap((a) => {
@@ -400,6 +396,15 @@ function keepView(immediate = false) {
     ...(focused ? { focus: focused } : {}),
     ...(focusKey ? { draftFocus: focusKey } : {})
   }
+}
+function keepView(immediate = false) {
+  clearTimeout(viewTimer)
+  const review = r()
+  if (!review || !active() || !load || provisional) return
+  const { key } = load
+  const name = viewName(review)
+  if (moved || changeRunning) return
+  const view = captureView()
   // Question turns can change while this save is waiting, and the bridge rejects undefined fields.
   const encoded = JSON.stringify(view)
   const signature = JSON.stringify([key, name, encoded])
@@ -418,7 +423,7 @@ addEventListener('input', () => keepView())
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher,
+  return { sync, warm, movedNotice, checkMoved, moving: () => changeRunning || !!moved, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -745,6 +750,15 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       apartOpen = view.apart
       showPicker = view.picker
       returnFocus = view.focus ?? ''
+      if (returnFocus.startsWith('change:')) {
+        const anchor = returnFocus
+        const card = view.questions?.find((question) => question.turns.some((turn) => `change:${turn.id}` === anchor))
+        if (card) {
+          host.openFiles([card.path], true)
+          const target = () => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)
+          host.revealZone(card.path, target, (el) => { el.focus({ preventScroll: true }); return el.offsetHeight })
+        }
+      }
       focusKey = view.draftFocus ?? ''
       if (view.composer) desk.composer = boxOf(view.composer)
       desk.editing = view.editing
@@ -2154,12 +2168,13 @@ function overlay(): HTMLElement | null {
 function sig(path: string): string {
   // Without GitHub the box (질문 about selected lines) is still a card.
   const mine = cards().filter((x) => x.path === path)
+  const proposals = mine.flatMap((card) => card.turns.filter((turn) => turn.proposal).map((turn) => changeCards.get(turn)))
   // The file-level box's 질문 on its way (its button spins); other boxes' asks show as cards, already in `mine`.
   const sending = desk.composer?.path === path && !desk.composer.anchor && isAsking(composerKey(desk.composer))
   const cut = cuts.get(path)
-  if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, sending, cut]) : ''
+  if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposals, changeRunning, sending, cut]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
+  return JSON.stringify([desk.scope, mine, proposals, changeRunning, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
 }
 
 // ---- questions about selected lines, answered in place ----
@@ -2178,7 +2193,10 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const source = r()
   if (!source || !stays()) return false
   const first = card.turns[0] && turnSources.get(card.turns[0])
-  const turn: Turn = { id: `q-${crypto.randomUUID()}`, q, since: Date.now() }
+  const head = loadHere()?.pr.headSha
+  const turn: Turn = { id: `q-${crypto.randomUUID()}`, q, since: Date.now(),
+    ...(head && head === (source.github?.headSha ?? readHead(source.repo)) ? { prHead: head } : {}) }
+  const choice = shownChoice()
   // Thread questions use the thread's place at the time of asking, including its diff side.
   const live = card.thread ? threads.find((x) => x.id === card.thread) : undefined
   const anchor = card.anchor
@@ -2198,7 +2216,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const revision = pinned.review && citationRevision(pinned.review, pinned.origin?.ref ?? 'head')
   const comments = live?.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`).join('\n')
   const context = `${pinned.context}${comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''}${before ? `\n\nEarlier questions here:\n${before}` : ''}`
-  const out = await askAgent(q, context, undefined, turn.id, stays, revision || undefined)
+  const out = await askAgent(q, context, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined)
   if (!out) {
     if (card.selection) host.selectionCancelled(turn.id)
     card.turns.splice(card.turns.indexOf(turn), 1)
@@ -2209,6 +2227,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   card.terminalId = out.terminalId
   turn.since = Date.now()
   turn.recipientId = answerAgentId(out.agent)
+  turn.choice = out.agent === choice.id ? choice : { id: out.agent }
   turn.sent = true
   poll()
   host.render()
@@ -2222,7 +2241,8 @@ let ticks = 0
 // The ids still to look at, newest first: the worker looks at 50 at most, so each look takes the next 50 of them, and a
 // round over all starts again once they are taken (a page number would skip some when answers shrink the list).
 let toLook: string[] = []
-const waiting = () => allAsked().flatMap((a) => a.turns).filter((x) => x.sent && x.answer === undefined).reverse()
+const replyKey = (turn: Turn) => turn.workId ?? turn.id
+const waiting = () => allAsked().flatMap((a) => a.turns).filter((x) => x.sent && (x.workId ? x.workAnswer === undefined : x.answer === undefined)).reverse()
 /** While any question waits: takes its answer (by id), ticks the elapsed time, and turns late ones into the hint. */
 function poll() {
   if (polling) return
@@ -2234,7 +2254,7 @@ function poll() {
     let changed = false
     for (const a of allAsked())
       for (const x of a.turns)
-        if (x.sent && x.answer === undefined && !x.late && Date.now() - x.since > REPLY_WAIT_MS) {
+        if (x.sent && (x.workId ? x.workAnswer === undefined : x.answer === undefined) && !x.late && Date.now() - x.since > REPLY_WAIT_MS) {
           x.late = changed = true
           if (a.selection) host.selectionCancelled(x.id)
           if (a.terminalId && a.stale === undefined) void lookStale(a)
@@ -2243,15 +2263,21 @@ function poll() {
     // Once every wait is past the hint, look every 10 s instead of every second.
     if (looking || (open.every((x) => x.late) && ticks++ % 10)) return
     looking = true
-    const ids = new Set(open.map((x) => x.id))
+    const ids = new Set(open.map(replyKey))
     toLook = toLook.filter((id) => ids.has(id))
     if (!toLook.length) toLook = [...ids]
     void whole('ask.replies', { ids: toLook.splice(0, 50) })
       .then(({ replies }) => {
         let got = false
         for (const x of open) {
-          const reply = replies[x.id]
+          const reply = replies[replyKey(x)]
           if (!reply) continue
+          if (x.workId) {
+            x.workAnswer = reply.text
+            got = true
+            continue
+          }
+          if (x.prHead) x.proposal = reply.proposal
           x.answer = reply.text
           x.agentId = reply.agentId
           x.steps = reply.steps === undefined ? undefined
@@ -2260,7 +2286,7 @@ function poll() {
           const source = turnSources.get(x)?.selectionReview
           if (selection?.selection && source) {
             host.selectionReplied({ ...selection.selection, id: x.id, summary: x.q, question: x.q, text: reply.text, agentId: x.agentId, unread: true, steps: x.steps, diffTag: textTag(diffSource(source)) }, source, (saved) => {
-              if (selection.inlineSelection) return
+              if (selection.inlineSelection || x.proposal) { selection.inlineSelection = true; return }
               if (saved) drop(selection)
               else {
                 selection.fallback = true
@@ -2270,7 +2296,7 @@ function poll() {
           }
           got = true
         }
-        if (got) host.render()
+        if (got) { keepView(true); host.render() }
       })
       .catch(() => null)
       .finally(() => (looking = false))
@@ -2282,6 +2308,122 @@ async function lookStale(a: Asked) {
   if (out?.stale === undefined) return
   a.stale = out.stale
   host.render()
+}
+let moved: MovedReview | undefined
+let changeRunning = false
+async function checkMoved() {
+  const result = await tab('gh.changeMoved', {}).catch(() => undefined)
+  if (result?.moved) { moved = result.moved; host.render() }
+}
+onFrame('gh.changeWasMoved', () => void checkMoved())
+function movedNotice() {
+  if (!moved) return null
+  return h('div', { class: 'hintbar move-notice', role: 'status' }, h('span', {}, t('ask.changeMoved', { workspace: moved.name })),
+    btn(t('ask.changeGo'), { class: 'btn sm' }, () => void tab('gh.changeMoved', { open: true }).catch((e) => host.flash(textOf(why(e))))))
+}
+
+type ChangeCard = { loading?: boolean; target?: ChangeTarget; project?: string; working?: true; error?: string; step?: ChangeStep }
+const changeCards = new WeakMap<Turn, ChangeCard>()
+function changeState(turn: Turn) {
+  let state = changeCards.get(turn)
+  if (!state) { state = {}; changeCards.set(turn, state) }
+  return state
+}
+onFrame('gh.changeStep', ({ token, step }) => {
+  const turn = allAsked().flatMap((card) => card.turns).find((turn) => changeCards.get(turn)?.target?.token === token)
+  if (turn) { changeState(turn).step = step; host.render() }
+})
+function changeBox(card: Asked, turn: Turn) {
+  if (!turn.proposal || !turn.prHead || !turn.choice) return null
+  if (turn.workId) return h('div', { class: 'gh-change', role: 'status' }, turn.workAnswer === undefined
+    ? h('span', {}, agentWho(turn.recipientId), t(turn.late ? 'ask.late' : 'ask.changeWorking'))
+    : answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review))
+  if (turn.cancelled) return h('div', { class: 'gh-hint' }, t('ask.changeCancelled'))
+  const state = changeState(turn)
+  const prepare = () => {
+    const key = loadHere()?.key
+    if (!key || !turn.prHead || !turn.proposal) return
+    if (state.loading) return
+    state.loading = true
+    state.error = undefined
+    void tab('gh.changePrepare', { key, id: turn.id, head: turn.prHead, proposal: turn.proposal }, LONG).then((target) => {
+      state.target = target
+      state.project = target.projects[0]?.id
+    }, (e: unknown) => { state.error = why(e) }).finally(() => { state.loading = false; host.render() })
+  }
+  if (!state.target && !state.error && !state.loading && loadHere()) prepare()
+  const target = state.target
+  const agent = displayAgent(turn.choice.id)
+  const run = async (event: MouseEvent) => {
+    if (!event.isTrusted || !target || !turn.choice || state.working || changeRunning || moved || turn.cancelled ||
+        !asksHere().includes(card) || codeOf(state.error ?? '') === 'ask.changeHead') return
+    state.working = true
+    changeRunning = true
+    state.error = undefined
+    state.step = target.existing ? 'send' : 'fetch'
+    const view = captureView()
+    host.render()
+    try {
+      await host.flushForChange()
+      const shown = r(), base = snapshotBase()
+      if (!shown || !base || !sameReview(base, shown) || !asksHere().includes(card))
+        throw new Error(coded('handoff.otherReview'))
+      const context = JSON.stringify({ location: card.path, lines: card.anchor, code: card.code, context: turnSources.get(turn)?.context ?? card.context,
+        conversation: card.turns.slice(0, card.turns.indexOf(turn) + 1).map(({ q, answer }) => ({ q, answer })) })
+      const result = await ofTab(() => sent('gh.changeApply', { token: target.token, projectId: state.project, choice: turn.choice!, context, view, draft: { base, shown } }, LONG))
+      if (result.moved) moved = result.moved
+      card.terminalId = result.terminalId
+      turn.workId = result.workId
+      turn.since = Date.now()
+      turn.late = false
+      poll()
+    } catch (e) {
+      state.error = why(e)
+      state.step = undefined
+    } finally {
+      state.working = undefined
+      changeRunning = false
+      keepView(true)
+      host.render()
+    }
+  }
+  const pick = target && !target.existing && target.projects.length > 1
+    ? h('select', { class: 'gh-pick', 'aria-label': t('gh.local.project') }, ...target.projects.map((p) => h('option', { value: p.id }, p.name)))
+    : undefined
+  if (pick) {
+    pick.value = state.project ?? ''
+    pick.addEventListener('change', () => { state.project = pick.value })
+  }
+  const steps: ChangeStep[] = target?.existing ? (hasCheckout() ? ['send'] : ['send', 'open']) : ['fetch', 'create', 'checkout', 'send', 'open']
+  const current = state.step ? steps.indexOf(state.step) : -1
+  const retry = state.error && !['ask.changeHead', 'agent.launchUnconfirmed'].includes(codeOf(state.error) ?? '')
+  const noProject = target && !target.existing && !target.projects.length
+  return h('div', { class: 'gh-change' },
+    current >= 0 ? h('ol', { role: 'status' }, ...steps.map((step, i) => h('li', { 'aria-current': i === current ? 'step' : undefined },
+      h('span', { 'aria-hidden': 'true' }, i < current ? '✓ ' : i === current ? '◌ ' : '· '),
+      step === 'send' ? t('ask.changeSending', { agent }) : t(`gh.local.step.${step}`)))) :
+    h('div', {},
+      h('strong', {}, t('ask.changeTitle')),
+      h('ul', {},
+        ...turn.proposal.changes.map((line) => h('li', {}, line)),
+        target?.existing ? h('li', {}, t('gh.local.existing', { name: target.existing.name })) :
+          target && !noProject ? h('li', {}, t('ask.changeNew', { agent })) : null,
+        target?.push ? h('li', {}, t('ask.changePush', { branch: target.branch })) :
+          target && turn.proposal.commit ? h('li', {}, t('ask.changeCommit')) : null,
+        target?.forkNoPush ? h('li', {}, t('gh.local.forkNoPush')) : null),
+      pick,
+      h('div', { role: 'status', class: 'gh-hint' }, state.error ? textOf(state.error) :
+        noProject ? t('gh.local.noProject', { repo: `${loadHere()?.pr.owner}/${loadHere()?.pr.repo}` }) : !target ? t('gh.local.looking') : ''),
+      h('div', { class: 'gh-row' },
+        target && !noProject && !state.error ? btn(t(target.push ? 'ask.changeApprovePush' : 'ask.changeApprove'), { class: 'btn sm primary', disabled: changeRunning }, (e) => void run(e)) :
+          retry ? btn(t('action.retry'), { class: 'btn sm primary', disabled: changeRunning }, (e) => target ? void run(e) : prepare()) : null,
+        btn(t('action.cancel'), { class: 'btn sm', disabled: changeRunning }, (e) => {
+          if (!e.isTrusted || state.working && state.step) return
+          turn.cancelled = true
+          void orca.storage.set(`change-cancel:${turn.id}`, true).catch((e: unknown) => host.flash(textOf(why(e))))
+          keepView(true)
+          host.render()
+        }))))
 }
 function askedEl(a: Asked): HTMLElement {
   const key = `ask-more:${a.turns[0]?.id}`
@@ -2306,7 +2448,7 @@ function askedEl(a: Asked): HTMLElement {
     if (reply) (first?.tagName === 'P' ? first : reply).prepend(agentWho(x.agentId))
     return h(
       'div',
-      { class: 'gh-turn' },
+      { class: 'gh-turn', 'data-anchor': `change:${x.id}`, tabindex: '-1' },
       h('p', { class: 'gh-q' }, x.q),
       reply
         ? h('div', {}, reply,
@@ -2315,7 +2457,8 @@ function askedEl(a: Asked): HTMLElement {
               : null)
         : x.late
           ? h('div', { class: 'gh-late', role: 'status' }, agentWho(x.recipientId), h('span', {}, t(a.stale ? 'ask.lateRestart' : 'ask.late')), a.terminalId ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
-          : h('div', { class: 'gh-waiting', role: 'status' }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))
+          : h('div', { class: 'gh-waiting', role: 'status' }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since))),
+      changeBox(a, x)
     )
   }
   return h(
@@ -2330,7 +2473,7 @@ function askedEl(a: Asked): HTMLElement {
       btn('×', { class: 'btn sm icon-btn', 'aria-label': t('action.close'), title: t('action.close') }, () => (drop(a), host.render()))
     ),
     ...a.turns.map(turnEl),
-    last?.answer !== undefined
+    last?.answer !== undefined && !changeRunning && (!last.proposal || last.cancelled || last.workAnswer !== undefined)
       ? h('div', { class: 'gh-ask' }, textBox(key, t('ask.more'), () => void more()), h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), btn([t('agent.ask'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void more())))
       : null
   )
@@ -2778,7 +2921,7 @@ function agentToggle() {
   return toggle
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string): Promise<{ terminalId: string; agent: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string, canPropose = false): Promise<{ terminalId: string; agent: string } | undefined> {
   const review = r()
   const on = desk
   const owner = on.drafts
@@ -2792,7 +2935,8 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     : replyId
       ? `Answer with the ${MCP_NAME} MCP tool review_reply { id: "${replyId}", text, steps? } (brief Markdown with repository-relative file:line citations and optional code or trace steps when supported): the reviewer reads it in the review, under the code. Only if you do not have that tool, answer here in the terminal.`
       : 'Answer here in the terminal.'
-  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, how, 'Do not change code, commit, push or post to GitHub.', revision ? `Use ${revision} for this question, the earlier answers, and any code citations.` : '', question, context ? `Context:\n${context}` : ''].filter(Boolean).join('\n\n')
+  const propose = canPropose && replyId ? 'If the reviewer explicitly asks for an edit to this PR, answer with review_reply and include proposal: {changes: [short plain-text descriptions], commit: boolean, push: boolean}. Set commit or push only when the reviewer asked for it. Wait for the reviewer to approve in Verdict. Requests for a force push, other branches, merging, or posting on GitHub must be handled in the terminal; do not propose them.' : ''
+  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, how, 'Do not change code, commit, push or post to GitHub while answering.', propose, revision ? `Use ${revision} for this question, the earlier answers, and any code citations.` : '', question, context ? `Context:\n${context}` : ''].filter(Boolean).join('\n\n')
   const here = () => {
     const now = r()
     const prNow = now?.github?.url ?? (now && loadedHere(now) ? load?.pr.url : undefined)

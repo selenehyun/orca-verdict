@@ -7,7 +7,16 @@ import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'no
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T }
+export type ChangeProposal = { changes: string[]; commit: boolean; push: boolean }
+export function changeProposal(value: unknown): ChangeProposal | undefined {
+  if (!value || typeof value !== 'object') return
+  const { changes, commit, push } = value as Partial<ChangeProposal>
+  if (!Array.isArray(changes) || !changes.length || changes.length > 6 ||
+      !changes.every((line) => typeof line === 'string' && line.trim() && line.length <= 300 && !/[\r\n\x00-\x1f\x7f]/.test(line)) ||
+      typeof commit !== 'boolean' || typeof push !== 'boolean' || (push && !commit)) return
+  return { changes, commit, push }
+}
+export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T; proposal?: ChangeProposal }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
 export const repliesDir = (home: string) => join(home, DATA_DIR, 'replies')
 
@@ -47,7 +56,8 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
       if (size > budget) continue // the next look, once the frame has the ones before
       budget -= size
       const agentId = r.agentId === 'claude' || r.agentId === 'codex' ? r.agentId : undefined
-      out[id] = { text: r.text, ...(agentId ? { agentId } : {}), at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
+      const proposal = changeProposal(r.proposal)
+      out[id] = { ...(proposal ? { proposal } : {}), text: r.text, ...(agentId ? { agentId } : {}), at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
     } catch {
       continue // half-written by hand: left for the next look
     }

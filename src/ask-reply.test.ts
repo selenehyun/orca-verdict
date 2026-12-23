@@ -28,6 +28,27 @@ test('review_reply routes each answer to its question id; taking one leaves the 
   }
 })
 
+test('an inline answer can carry a proposal but no authorization', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'verdict-proposal-'))
+  const previous = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+  process.env.HOME = process.env.USERPROFILE = home
+  const worker = await mountWorker(main, { host: mockHost({}) })
+  try {
+    const proposal = { changes: ['Regenerate the lockfile'], commit: true, push: true }
+    await callTool('review_reply', { id: 'q-change', text: 'I can update the lockfile.', proposal: { ...proposal, approved: true }, token: 'q-change' }, { cwd: home })
+    const response = await worker.request('ask.replies', { ids: ['q-change'] })
+    assert.ok('replies' in response)
+    assert.deepEqual(response.replies['q-change'].proposal, proposal)
+    assert.equal('token' in response.replies['q-change'], false)
+    await assert.rejects(worker.request('gh.changeApply', { token: 'q-change', choice: { id: 'codex' }, context: '', view: { resolved: [], drafts: [], apart: false, picker: false } }), /gh.err.changed/)
+    await assert.rejects(callTool('review_reply', { id: 'q-invalid', text: 'Invalid', proposal: { ...proposal, commit: false } }, { cwd: home }), /push requires commit/)
+  } finally {
+    await worker.deactivate()
+    for (const [key, value] of Object.entries(previous)) value === undefined ? delete process.env[key] : (process.env[key] = value)
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
 test('review_reply carries ordered trace hops to the line question', async () => {
   const homedir = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'
   const previous = process.env[homedir]

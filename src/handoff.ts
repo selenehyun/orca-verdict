@@ -320,6 +320,8 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
   before?: () => Promise<unknown>
   /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
   anyLive?: boolean
+  /** A question follow-up starts a fresh matching agent when none is live. */
+  launchChoice?: AgentChoice
   /** Only the agent in this terminal (the session the person chose): waited for while it starts, refused when gone, never sent elsewhere. */
   terminalId?: string
 }
@@ -508,8 +510,8 @@ export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?
 }
 
 /** Only called once a new session is needed. An uncertain CLI result is never retried as another launch. */
-export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string, before?: () => Promise<unknown>) {
-  const { choice, agents } = agent === undefined ? await agentPicker(orca, workspaceId, 1500) : { choice: { id: agent } as AgentChoice, agents: undefined }
+export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string | AgentChoice, before?: () => Promise<unknown>) {
+  const { choice, agents } = agent === undefined ? await agentPicker(orca, workspaceId, 1500) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
   const name = agentName(choice, agents)
   const refused = (key: 'agent.choiceUnavailable' | 'agent.modelUnavailable', detail = '') =>
     nothingTyped(new Error(coded(key, { agent: name, model: choice.model ?? '', detail: detail ? ` ${detail}` : '' })))
@@ -575,7 +577,7 @@ export const asksPerson = (a: { terminalId: string | null; agent: string | null 
  *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
   const to = await reach(orca, ws, o).catch(nothingTyped)
-  if (!to) return { path: 'launch', ...await launch(orca, ws.id, prompt, o.fixAgent, o.before) }
+  if (!to) return { path: 'launch', ...await launch(orca, ws.id, prompt, o.launchChoice ?? o.fixAgent, o.before) }
   await o.before?.().catch(nothingTyped) // reach can wait minutes
   // A pinned agent can exit while before() saves the request, leaving a shell in the same panel.
   await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined)
@@ -612,6 +614,10 @@ async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Se
       await canType()
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
+  }
+  if (o.launchChoice) {
+    await canType()
+    return
   }
   // (2) Resume an earlier session: the named one, else the workspace's newest that no terminal runs.
   const { sessions } = await orca.host.call('agent.listSessions', { workspaceId: ws.id, limit: 50 })

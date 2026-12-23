@@ -62,6 +62,8 @@ export function caughtUp(tags: string[], ms = 2000): Promise<boolean> {
 /** Which file the tab has open, for the worker to tell copies of one review apart (Orca gives the editor no path): the
  *  last outside text and recent buffer edits that Orca may still be saving. */
 export const diskTags = () => [...new Set([...(decoded === undefined ? [] : [textTag(decoded)]), ...(pendingTag ? [pendingTag] : []), ...acknowledged])]
+export const snapshotBase = () => observedDisk
+
 
 /** An outside document whose text is the review on screen, as it would be written: nothing to redraw. */
 export const sameAsShown = (value: ParseResult, shown: Review | undefined) => value.ok && !!shown && raw.get(value) === serializeReview(shown)
@@ -640,6 +642,10 @@ export async function readDrafts<T>(scope: string): Promise<DraftEntry<T>[]> {
  *  so two frames that recovered the same text can each keep their edits. */
 const draftWrites = new Set<() => Promise<boolean>>()
 globalThis.addEventListener?.('pagehide', () => { for (const flush of draftWrites) void flush() })
+export async function flushDrafts() {
+  if ((await Promise.all([...draftWrites].map((flush) => flush()))).some((saved) => !saved))
+    throw new Error(t('draft.failed', { detail: '' }))
+}
 export function draftSlot<T>(scope: string, failed: (error: unknown) => void, restored?: DraftEntry<T>) {
   const newKey = () => `${draftPrefix(scope)}${Date.now()}:${crypto.randomUUID()}`
   let key = newKey()
