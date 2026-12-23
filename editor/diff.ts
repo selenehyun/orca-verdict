@@ -99,7 +99,8 @@ export function refreshBehaviorWidgets() {
       const open = selected?.line === place.line && selected.side === place.side
       // Unified deletions sit in Monaco's own zone. Use the same adjacent anchor as GitHub left-side threads.
       const prefix = side === 'LEFT' && !original ? `−L${place.line} · ` : ''
-      const note = button(h('span', {}, open ? '…' : prefix + place.text), { class: 'changed-behavior-inline', title: t('behavior.title'),
+      const label = h('span', {}, open ? '…' : prefix + place.text)
+      const note = button(label, { class: 'changed-behavior-inline', title: t('behavior.title'),
         // 24px to press, centred on a line that is often lower.
         style: `margin-top: ${(lineHeight() - 24) / 2}px`,
         'aria-label': prefix + place.text, 'data-anchor': behaviorId(place), 'aria-expanded': String(open), 'data-side': place.side, 'data-line': String(place.line) }, () => focusBehavior(place))
@@ -110,7 +111,7 @@ export function refreshBehaviorWidgets() {
           const position = { lineNumber, column }
           const at = editor.getScrolledVisiblePosition(position)
           const available = (editor.getDomNode()?.clientWidth ?? 0) - (at?.left ?? 0) - 15
-          note.style.maxWidth = `${Math.max(0, available)}px`
+          label.style.maxWidth = `${Math.max(0, available)}px` // Monaco sets its own on the button
           return at && available >= 24 ? { position, preference: [0] } : null
         }
       }
@@ -951,8 +952,6 @@ function placeZones(s: Section, path: string, r: Review) {
   const orig = s.editor!.getOriginalEditor()
   // Split: a card goes where both sides have the same lines above it, with an empty twin on the left.
   const twins: { afterLine: number; row: number; zone: monaco.editor.IViewZone }[] = []
-  // Zones under one old line go in the order of their rows on the right; Monaco's own come after them (ordinal 10000).
-  const rowOrdinal = (row: number) => 1 + row / 1e7
   const leftCards: { oldLine: number; row: number; els: HTMLElement[]; key: string; twin: () => void }[] = []
   mod.changeViewZones((acc) => {
     for (const id of s.zones) acc.removeZone(id)
@@ -979,7 +978,7 @@ function placeZones(s: Section, path: string, r: Review) {
       const key = `${path}:${s.split}:${afterLine}:${els.map((e) => e.className).join()}`
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
       const margin = !s.split && els[0]?.id === cardId ? link(ranged ? 11 : 30) : undefined
-      const twin = s.split ? { domNode: h('div', { class: 'zone' }), afterLineNumber: origLine, heightInPx: 0, ordinal: rowOrdinal(afterLine), showInHiddenAreas: true } : undefined
+      const twin = s.split ? { domNode: h('div', { class: 'zone' }), afterLineNumber: origLine, heightInPx: 0, ordinal: 1, showInHiddenAreas: true } : undefined
       const placedZone = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => {
         zoneHeights.set(key, px)
         if (twin) (twin.heightInPx = px), orig.changeViewZones((a) => twinIds.has(twin) && a.layoutZone(twinIds.get(twin)!))
@@ -1002,7 +1001,11 @@ function placeZones(s: Section, path: string, r: Review) {
   const twinIds = new Map<monaco.editor.IViewZone, string>()
   orig.changeViewZones((acc) => {
     for (const id of s.twins) acc.removeZone(id)
+    // Zones under one old line go in the order of their rows on the right. Monaco keeps whole ordinals only.
+    const rows = [...new Set([...twins, ...leftCards].map((x) => x.row))].sort((a, b) => a - b)
+    const ordinal = (row: number) => 1 + rows.indexOf(row)
     s.twins = twins.map((t) => {
+      t.zone.ordinal = ordinal(t.row)
       const id = acc.addZone(t.zone)
       twinIds.set(t.zone, id)
       return id
@@ -1011,7 +1014,7 @@ function placeZones(s: Section, path: string, r: Review) {
       const preceding = twins.filter((t) => t.afterLine === c.oldLine && t.row <= c.row).map((t) => t.zone)
       const { id } = addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40,
         (px) => (zoneHeights.set(c.key, px), c.twin()),
-        { layer: s.layer, ordinal: rowOrdinal(c.row), preceding: () => preceding.reduce((height, z) => height + (z.heightInPx ?? 0), 0) })
+        { layer: s.layer, ordinal: ordinal(c.row), preceding: () => preceding.reduce((height, z) => height + (z.heightInPx ?? 0), 0) })
       s.twins.push(id)
     }
   })

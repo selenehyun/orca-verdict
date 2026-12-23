@@ -830,6 +830,7 @@ if (process.argv[5] === 'changed-behavior') {
     await focused(opener)
     await sleep(400) // the bar for unsent text pushes the diff down
     assert.equal(await ev("document.querySelector('.changed-behavior-row').getAttribute('aria-expanded')"), 'false')
+    if (roomy) assert.ok(await ev(`(() => { const b = document.querySelector('${sentence}'); return b.getBoundingClientRect().right <= b.closest('.monaco-editor').getBoundingClientRect().right })()`), 'the sentence button stays on its side')
     await press(opener)
     await press(button)
     await focused(input)
