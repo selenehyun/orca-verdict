@@ -463,6 +463,10 @@ if (process.argv[5] === 'syntax') {
       model.tokenization.forceTokenization(2)
       return model.tokenization.getLineTokens(2).getStandardTokenType(0)
     })()`), 0)
+    const name = "document.querySelector('.gh-snip .editor.modified :is(.native-edit-context, textarea.inputarea)').getAttribute('aria-label')"
+    assert.match(await ev(name), /, After$/)
+    await ev("orca.locale = 'ko'; true")
+    await wait(`${name}.endsWith(', 변경 후')`)
     process.exit(0)
   }
   if (scenario === 'jump') {
@@ -1555,6 +1559,12 @@ if (process.argv[5] === 'explanation-dot-stack') {
     return gutter?.width && code?.width && [gutter.width, number.getBoundingClientRect().left, code.left]
   })()`
   const unmarked = await until(layout)
+  const before = process.env.LOC === 'en' ? 'Before' : '변경 전'
+  for (const [file, side, name] of [['src/legacy.ts', 'modified', 'src/legacy.ts'], ['src/text.ts', 'original', 'src/format.ts']]) { // deleted, renamed
+    const input = `document.querySelector('.file[aria-label="${file}"] .editor.${side} :is(.native-edit-context, textarea.inputarea)')`
+    await until(`!!${input}`)
+    assert.equal(await ev(`${input}.getAttribute('aria-label')`), `${name}, ${before}`)
+  }
   for (const count of [1, 2, 4]) {
     const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explain' : 'explains'}` : `설명 ${count}개`
     await ev(`(() => {
@@ -7015,6 +7025,17 @@ if (process.argv[5] === 'popup') {
   for (let i = 0; i < 30 && (await focusIn('.walk')); i++) { await key('Tab', 'Tab'); await sleep(60) }
   check(!(await focusIn('.walk')), 'Tab leaves the walkthrough')
   await key('Escape', 'Escape')
+  await sleep(500)
+  // Its file comes before another open one: Tab from that code goes on, not back to the card.
+  for (const view of ['unified', 'split']) {
+    if (view === 'split') await key('s', 'KeyS')
+    await press('[data-anchor="row.abort-listener-leak"]')
+    await ev('document.activeElement.blur()')
+    let presses = 0
+    for (; presses < 40 && !(await focusIn('[data-anchor="bar.send"]')); presses++) { await key('Tab', 'Tab'); await sleep(60) }
+    check(presses < 40, `Tab goes from the card to the finish button in ${view} view: ${presses} presses`)
+  }
+  await key('s', 'KeyS')
   await sleep(500)
   await press(`[data-anchor="row.${pick}"]`)
   await ev(`document.querySelector('[data-anchor="header.level"]').focus()`)

@@ -554,8 +554,11 @@ document.addEventListener(
       if (!g) return
       if (!e.repeat) (toggleGroup(g.key), host.render())
     } else if (e.key === 'Escape' && t.closest('.card')) t.blur()
-    // Only from nowhere (the page) or the read-only code: Tab on any other control goes on to the next one.
-    else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || (t.matches('.inputarea, .native-edit-context') && !t.closest('.walk')))) {
+    // Only from nowhere (the page) or read-only code before the card: Tab on any other control goes on to the next one, and
+    // from code after the card (a later file, the walkthrough) it would go round for ever.
+    else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.inputarea, .native-edit-context'))) {
+      const card = document.getElementById(`card-${host.currentId()}`)
+      if (t !== document.body && !(card && t.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)) return
       if (!host.focusCurrent()) return
     } else return
     e.preventDefault()
