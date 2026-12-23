@@ -45,8 +45,12 @@ Object.assign(window.__handlers, {
     for (const step of ['fetch', 'create', 'checkout']) { say(step); await slow(900); if (step === 'checkout' && q.get('local') === 'fail') throw new Error("gh pr checkout: fatal: 'feat/verdict-sync' is already checked out at '/Users/me/verdict-sandbox'") }
     say('open'); await slow(500); return { file: 'x', workspaceId: 'ws-new', created: true }
   },
+  ...(rec.plan ? {
+    'gh.changePrepare': async ({ id }) => ({ token: id, ...rec.plan }),
+    'gh.changeApply': async () => ({ state: 'sent', workId: 'work', workspaceId: 'ws1', workspace: rec.plan.branch, agent: 'claude', since: Date.now(), push: rec.plan.push, branch: rec.plan.branch })
+  } : {}),
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
-  'gh.load': async () => (await firstLoad, await slow(q.get('pickerPr') ? 3000 : 150), answer()),
+  'gh.load': async () => (await firstLoad, await slow(q.get('pickerPr') ? 3000 : 150), { ...answer(), ...(rec.view ? { view: rec.view } : {}) }),
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await (window.__reloadHeld ?? slow(100)), answer()),
   'gh.page': async () => ({ items: [] }),

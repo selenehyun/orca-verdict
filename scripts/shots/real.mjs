@@ -4638,6 +4638,197 @@ if (process.argv[5] === 'gh') {
     await sleep(300)
     await shot(`markdown-open-${process.env.THEME ?? 'dark'}`)
   }
+  // Split: a box takes its height once, right under its line, and the two sides stay lined up above and below it.
+  if (scene === 'box-space') {
+    const assert = (await import('node:assert/strict')).default
+    const view = (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    await view(1400, 1500)
+    const cases = await ev("import('./thread-scroll.js').then((m) => m.boxCases)")
+    await ev(`window.__boxes = (name) => {
+      const file = document.querySelector('.file[aria-label="' + name + '.yaml"]')
+      const lines = (side) => Object.fromEntries([...file.querySelectorAll('.editor.' + side + ' .line-numbers')].filter((e) => e.textContent.trim())
+        .map((e) => { const { top, bottom } = e.parentElement.getBoundingClientRect(); return [e.textContent.trim().replace(/\\D/g, ''), [Math.round(top), Math.round(bottom)]] }))
+      const boxes = [...file.querySelectorAll('.zone-inner')].map((e) => { const { top, bottom } = e.getBoundingClientRect(); return [Math.round(top), Math.round(bottom)] }).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0])
+      return { LEFT: lines('original'), RIGHT: lines('modified'), boxes, tall: [...file.querySelectorAll('.zone-inner')].reduce((sum, e) => sum + e.offsetHeight, 0), height: file.querySelector('.track').offsetHeight }
+    }`)
+    const frames = (n) => ev(`new Promise((done) => { let n = ${n}; const next = () => n-- ? requestAnimationFrame(next) : done(); next() })`)
+    const open = async (name, boxed = true) => {
+      await ev(`(() => {
+        const file = document.querySelector('.file[aria-label="${name}.yaml"]')
+        if (file.classList.contains('collapsed')) file.querySelector('.file-head .name').click()
+        document.querySelector('.file[aria-label="${name}.yaml"]').scrollIntoView()
+      })()`)
+      let last, same = 0
+      for (let i = 0; i < 100 && same < 4; i++) {
+        await sleep(80)
+        const now = JSON.stringify(await ev(`window.__boxes('${name}')`)) ?? ''
+        same = now === last && now.includes('"boxes":[[') === boxed ? same + 1 : 0
+        last = now
+      }
+      return JSON.parse(last)
+    }
+    /** What is wrong with a file's rows: read from the hunk and the drawn line numbers, not from the editor's own zones. */
+    const wrong = ({ lines, rows, ask, thread, comment }, { LEFT, RIGHT, boxes, tall, height }) => {
+      const out = [], near = (a, b) => Math.abs(a - b) <= 1
+      const lh = RIGHT[1][1] - RIGHT[1][0]
+      const own = [ask, thread, comment].filter(Boolean)
+      const space = height - rows * lh - tall
+      if (!near(space, 0)) out.push(`${space}px of extra space`)
+      let o = 0, n = 0
+      for (const l of lines) {
+        if (l[0] !== '+') o++
+        if (l[0] !== '-') n++
+        if (l[0] === ' ' && LEFT[o] && RIGHT[n] && !near(LEFT[o][0], RIGHT[n][0])) out.push(`${l} is ${LEFT[o][0] - RIGHT[n][0]}px apart`)
+      }
+      for (const [side, line] of own) {
+        const { [side]: at } = { LEFT, RIGHT }
+        // An unchanged LEFT line has its box on the right.
+        if (!boxes.some(([top]) => near(top, at[line][1]) || boxes.some(([a, b]) => near(a, at[line][1]) && near(b, top)))) out.push(`no box right under ${side} ${line}`)
+      }
+      for (const [side, all] of Object.entries({ LEFT, RIGHT })) for (const [line, [a, b]] of Object.entries(all))
+        if (boxes.some(([top, bottom]) => a < bottom - 1 && b > top + 1)) out.push(`a box covers ${side} ${line}`)
+      return out
+    }
+    const failed = {}
+    const check = async (when, names = cases.map((c) => c.name)) => {
+      for (const c of cases.filter((c) => names.includes(c.name))) {
+        const got = await open(c.name)
+        if (process.env.BOX_LOG) console.log(when, c.name, JSON.stringify(got))
+        const bad = wrong(c, got)
+        if (bad.length) failed[`${c.name}, ${when}`] = bad
+      }
+    }
+    await check('opened')
+    await open('added')
+    assert.ok(await ev("!!document.querySelector('.gh-change button.primary')"), 'the approval box is in its card')
+    await shot(`box-space-${process.env.THEME ?? 'dark'}`)
+    // An answer arrives in pieces: the lines above its box never move, and every frame between leaves at most the new piece out.
+    for (const [name, side] of [['added', 'RIGHT'], ['deleted', 'LEFT'], ['more-added', 'RIGHT']]) {
+      await open(name)
+      const seen = await ev(`new Promise((done) => {
+        const box = document.querySelector('.file[aria-label="${name}.yaml"] .gh-asked'), seen = []
+        let n = 0
+        box.style.minHeight = box.offsetHeight + 'px'
+        // Read as each frame is painted: a size observer comes after the frame's own callbacks.
+        const probe = document.body.appendChild(document.createElement('div'))
+        probe.style.cssText = 'position: fixed; width: 1px'
+        new ResizeObserver(() => seen.push(window.__boxes('${name}'))).observe(probe)
+        const next = () => {
+          probe.style.height = 1 + n % 2 + 'px'
+          if (n < 60 && n % 3 === 0) box.style.minHeight = parseFloat(box.style.minHeight) + (n < 45 ? 20 : -40) + 'px'
+          n++ < 75 ? requestAnimationFrame(next) : (probe.remove(), done(seen))
+        }
+        next()
+      })`)
+      const above = seen.map(({ LEFT, RIGHT, boxes }) => JSON.stringify([LEFT, RIGHT].map((all) => Object.entries(all).filter(([, [, b]]) => b <= boxes[0][0] + 1))))
+      if (new Set(above).size > 1) failed[`${name}, growing`] = [`the lines above moved: ${[...new Set(above)].length} places`]
+      const c = cases.find((c) => c.name === name)
+      const last = Math.max(...Object.keys(seen[0].LEFT)), end = Math.max(...Object.keys(seen[0].RIGHT))
+      // A frame can come before the page has made room for the last line.
+      const apart = seen.filter(({ LEFT, RIGHT }) => LEFT[last] && RIGHT[end]).map(({ LEFT, RIGHT }) => Math.abs(LEFT[last][0] - RIGHT[end][0]))
+      console.log('BOX SPACE growing', name, `apart below: ${JSON.stringify(apart)}`)
+      if (apart.filter(Boolean).length) (failed[`${name}, growing`] ??= []).push(`the lines below came apart in ${apart.filter(Boolean).length} of ${apart.length} frames, by up to ${Math.max(...apart)}px`)
+      const bad = wrong(c, await open(name))
+      if (bad.length) failed[`${name}, grown`] = bad
+      await ev(`document.querySelector('.file[aria-label="${name}.yaml"] .gh-asked').style.minHeight = ''; true`)
+    }
+    await view(900, 1500)
+    await frames(10)
+    await check('narrow')
+    await view(1400, 1500)
+    await frames(10)
+    await check('wide again', ['added', 'deleted', 'more-added'])
+    await key('f', 'KeyF')
+    await frames(10)
+    const { height } = await open('folds')
+    const folds = await ev("window.__boxes('folds')")
+    const pairs = [[12, 12], [13, 16]].filter(([o, n]) => folds.LEFT[o]?.[0] !== folds.RIGHT[n]?.[0])
+    if (pairs.length || !folds.LEFT[12] || folds.LEFT[1]) failed['folds, focus view'] = [JSON.stringify(folds)]
+    console.log('BOX SPACE folds', height, JSON.stringify(folds))
+    await key('f', 'KeyF')
+    await frames(10)
+    // The review is written anew with other lines, as an agent's fix does, while the boxes are open and one answer grows.
+    const rewrite = async (next) => {
+      for (const c of cases) if (next[c.name]) [c.lines, c.rows] = next[c.name]
+      return ev(`((next) => {
+        const doc = JSON.parse(window.__text)
+        for (const [name, [lines]] of Object.entries(next)) {
+          let oldNo = 0, newNo = 0
+          doc.files.find((f) => f.path === name + '.yaml').hunks = [{ header: '@@ -1 +1 @@', lines: lines.map((l) => ({ type: { ' ': 'ctx', '+': 'add', '-': 'del' }[l[0]],
+            ...(l[0] !== '+' ? { oldNo: ++oldNo } : {}), ...(l[0] !== '-' ? { newNo: ++newNo } : {}), text: l.slice(1) })) }]
+        }
+        let n = 0
+        return new Promise((done) => {
+          const grow = () => {
+            document.querySelector('.file[aria-label="new-shrinks.yaml"] .gh-asked').style.minHeight = 200 + 10 * n + 'px'
+            // A throw here reaches the page like one in Orca's own call would.
+            if (n === 5) setTimeout(() => window.__replace(JSON.stringify(doc)))
+            n++ < 40 ? requestAnimationFrame(grow) : done(true)
+          }
+          grow()
+        })
+      })(${JSON.stringify(next)})`)
+    }
+    const changed = ['old-shrinks', 'new-shrinks', 'comment', 'folds']
+    const context = (from) => Array.from({ length: 12 }, (_, i) => ` ${from} ${i}`)
+    await open('new-shrinks')
+    await rewrite({
+      'old-shrinks': [[' a', '-o1', '+n1', '+n2', '+n3', ' c'], 6],
+      'new-shrinks': [[' a', '-o1', '-o2', '-o3', '+n1', ' c'], 6],
+      comment: [[' a', ' b', '+n1', '+n2', ' c'], 6],
+      folds: [[...context('before'), '+n1', '+n2', '+n3', '+n4', ...context('after')], 29]
+    })
+    await check('written anew', changed)
+    assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
+    // And back to more lines; a file that cannot be drawn leaves the ones after it alone.
+    await ev(`Object.defineProperty(document.querySelector('.file[aria-label="old-shrinks.yaml"] .host'), 'clientWidth', { configurable: true, get() { throw new Error('one file fails') } }); true`)
+    await rewrite({
+      'old-shrinks': [[' a', '-o1', '-o2', '+n1', '+n2', '+n3', ' c'], 6],
+      'new-shrinks': [[' a', '-o1', '-o2', '-o3', '+n1', '+n2', '+n3', '+n4', '+n5', ' c'], 8],
+      comment: [[' a', ' b', '+n1', '+n2', '+n3', ' c'], 7],
+      folds: [[...context('before'), '+n1', '+n2', '+n3', ...context('after')], 28]
+    })
+    await check('written anew, one file failing', changed.slice(1))
+    assert.ok(logs.some((l) => l.includes('one file fails')), 'the failure is reported')
+    await ev(`delete document.querySelector('.file[aria-label="old-shrinks.yaml"] .host').clientWidth`)
+    await open('added')
+    await press('.gh-change button.primary')
+    assert.ok(await ev("!!document.querySelector('.gh-change') && !document.querySelector('.gh-change button.primary')"), 'the result takes the place of the approval box')
+    await check('approved', ['added'])
+    await open('comment')
+    await press('.gh-compose button', 'Cancel')
+    const left = wrong({ ...cases.find((c) => c.name === 'comment'), comment: undefined }, await open('comment', false))
+    if (left.length) failed['comment, closed'] = left
+    // One line between the removed ones and the box changes: until the new diff is in, the page keeps the rows it has.
+    const still = async (view, text) => {
+      await open('below-removed')
+      const seen = await ev(`new Promise((done) => {
+        const file = document.querySelector('.file[aria-label="below-removed.yaml"]'), probe = document.body.appendChild(document.createElement('div')), seen = []
+        const doc = JSON.parse(window.__text)
+        doc.files.find((f) => f.path === 'below-removed.yaml').hunks[0].lines.find((l) => l.newNo === 3).text = '${text}'
+        probe.style.cssText = 'position: fixed; width: 1px'
+        new ResizeObserver(() => seen.push([Math.round(file.querySelector('.gh-asked').getBoundingClientRect().top), file.querySelector('.track').offsetHeight])).observe(probe)
+        let n = 0
+        const next = () => {
+          probe.style.height = 1 + n % 2 + 'px'
+          if (n === 5) setTimeout(() => window.__replace(JSON.stringify(doc))) // a task of its own, as from Orca
+          n++ < 60 ? requestAnimationFrame(next) : (probe.remove(), done(seen))
+        }
+        next()
+      })`)
+      const places = seen.filter((x, i) => String(x) !== String(seen[i - 1]))
+      console.log('BOX SPACE refreshed', view, 'box top, file height:', JSON.stringify(places))
+      assert.ok(seen.length > 30 && await ev(`document.querySelector('.file[aria-label="below-removed.yaml"] .editor.modified').textContent.includes('${text}')`), 'the new line is drawn')
+      if (places.length > 1) failed[`below-removed, refreshed in ${view}`] = places
+    }
+    await still('split', 'second')
+    await key('s', 'KeyS')
+    await frames(10)
+    await still('unified', 'third')
+    assert.deepEqual(failed, {})
+    console.log('PASS box-space')
+    process.exit(0)
+  }
   if (scene === 'thread-steady') {
     const assert = (await import('node:assert/strict')).default
     const row = (id) => `[data-anchor="ghrow.${id}"]`
