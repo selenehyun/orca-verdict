@@ -1579,12 +1579,13 @@ export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; to
   const tail = hunk && hunkTail(hunk, x)
   const code = tab?.whole ? hunk : tail
   const view = code ? hunkView(x.path, code, x) : undefined
+  const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]
   const heading = [
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
     x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
     tab && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
-    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0].slice(0, 80)}`) : null
+    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(markdown(firstLine).textContent || firstLine).slice(0, 80)}`) : null
   ]
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure

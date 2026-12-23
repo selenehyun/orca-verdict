@@ -37,8 +37,38 @@ function decode(text: string) {
   })
 }
 
-// Recognize only simple details containers; all other HTML stays text.
+// GitHub writes a pasted picture as an <img> tag, alone or in <a>, <p> or <picture>. An unquoted `<` ends a tag, so a scan stays short.
+const attributes = `(?=[\\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>`
+const picture = `((?:<(?:a|p|picture|source)${attributes}\\s*){0,8})(<img${attributes})(?:\\s*</(?:a|p|picture)\\s*>)*`
+const pictureStart = /* @__PURE__ */ new RegExp('^' + picture, 'i')
+// In an HTML block, a tag in a comment or in code is not a picture.
+const pictureInHtml = /* @__PURE__ */ new RegExp(`<!--[^]*?(?:-->|$)|<(code|pre|kbd|script|style|textarea)(?=[\\s>])[^]*?(?:</\\1\\s*>|$)|${picture}`, 'gi')
+function attribute(tag: string, name: string) {
+  for (const [, key, ...value] of tag.replace(/^<\w+/, '').matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
+    if (key.toLowerCase() === name) return value.find(v => v !== undefined)
+  }
+}
+/** The tag as Markdown's image token, or as its link when an <a> goes elsewhere. Without a safe address it stays text. */
+function pictureToken(raw: string, wrappers: string, img: string): Token | undefined {
+  const src = attribute(img, 'src')
+  if (!src || !safeHref(decode(src))) return
+  const link = attribute(/<a(?=\s)[^]*/i.exec(wrappers)?.[0] ?? '', 'href')
+  return { type: 'image', raw, href: link && safeHref(decode(link)) ? link : src, text: attribute(img, 'alt')?.trim() || 'image' }
+}
+
+// Recognize only pictures and simple details containers; all other HTML stays text.
 const markdown = /* @__PURE__ */ new Marked({ extensions: [{
+  name: 'picture',
+  level: 'inline',
+  tokenizer(source) {
+    const { state } = this.lexer
+    const match = state.inRawBlock ? null : pictureStart.exec(source)
+    const token = match ? pictureToken(match[0], match[1], match[2]) : undefined
+    // Marked does not see the </a> taken here.
+    if (token && /<\/a\s*>/i.test(token.raw)) state.inLink = false
+    return token
+  }
+}, {
   name: 'details',
   level: 'block',
   tokenizer(source) {
@@ -185,9 +215,13 @@ export function parseMarkdown(src: string): Block[] {
         out.push({
           kind: 'table', align: token.align ?? [], header: header.map(t => inlines(t.tokens)),
           rows: rows.map((row, i) => row.map((t, col) => {
-            const content = inlines(t.tokens)
-            const tail = tails[i]
-            if (tail && col === header.length - 1) content.push({ t: 'text', text: tail })
+            const tail = col === header.length - 1 ? tails[i] : ''
+            // A `|` in a picture's alt text split its tag into cells.
+            const match = tail ? pictureStart.exec((t.text ?? '') + tail) : null
+            const image = match ? pictureToken(match[0], match[1], match[2]) : undefined
+            const content = inlines(image ? [image] : t.tokens)
+            const rest = image ? ((t.text ?? '') + tail).slice(image.raw.length) : tail
+            if (rest) content.push({ t: 'text', text: rest })
             return content
           }))
         })
@@ -201,6 +235,19 @@ export function parseMarkdown(src: string): Block[] {
         else out.push({ kind: 'p', inline: inlines(token.tokens ?? [token]) })
       }
       else if (token.type === 'hr') out.push({ kind: 'hr' })
+      else if (token.type === 'html') {
+        let at = 0
+        for (const match of token.raw.matchAll(pictureInHtml)) {
+          const image = match[3] ? pictureToken(match[0], match[2], match[3]) : undefined
+          if (!image) continue
+          const before = token.raw.slice(at, match.index).trim()
+          if (before) out.push(literal(before))
+          out.push({ kind: 'p', inline: inlines([image]) })
+          at = match.index + match[0].length
+        }
+        const rest = token.raw.slice(at)
+        if (!at || rest.trim()) out.push(literal(at ? rest.trim() : rest))
+      }
       else if (token.type !== 'space' && token.type !== 'checkbox') out.push(literal(token.raw))
     }
     return out
