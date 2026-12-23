@@ -3821,6 +3821,22 @@ if (process.argv[5] === 'disk-recovery') {
   if (await ev("document.querySelector('h1').textContent") !== oldTitle) throw new Error('The invalid disk write hid the review')
   const rect = await ev("[...document.querySelectorAll('button')].find(b => b.textContent === '디스크에서 다시 불러오기').getBoundingClientRect().toJSON()")
   await shot('changed')
+  // A reload that fails is said once each time it is pressed, not again on a redraw.
+  await ev(`(() => {
+    window.__reload = window.__handlers['review.reload']
+    window.__handlers['review.reload'] = async () => { throw new Error('Disk is gone') }
+    window.__said = []
+    new MutationObserver((all) => { for (const { addedNodes } of all) for (const n of addedNodes) if (n.matches?.('[role=alert]') || n.querySelector?.('[role=alert]') || n.parentElement?.matches('body > .question-status')) window.__said.push(n.textContent) }).observe(document.body, { childList: true, subtree: true })
+  })()`)
+  for (const n of [1, 2]) {
+    await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await sleep(300)
+    for (let i = 0; i < 2; i++) { await key('j', 'KeyJ'); await sleep(300) }
+    const said = await ev('window.__said.splice(0)')
+    if (said.filter((x) => /^\d+\/\d+, /.test(x)).length !== 2) throw new Error(`J did not redraw: ${said.join(' | ')}`)
+    if (said.filter((x) => x.includes('Disk is gone')).length !== 1) throw new Error(`Failed reload ${n} is not said once: ${said.join(' | ')}`)
+  }
+  await ev("window.__handlers['review.reload'] = window.__reload; 0")
   await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
   await sleep(300)
   if (await ev("document.querySelector('h1').textContent") !== 'Reloaded review') throw new Error('Reload did not show the disk review')
@@ -4241,8 +4257,26 @@ if (process.argv[5] === 'finding-answers') {
     { ...question, id: 'trace', kind: 'trace', text: '호출 경로' }
   ]
   f.explain = { steps: [], requests }
+  // What a screen reader is told: each text put into the one status that stays on the page.
+  await ev(`(() => {
+    window.__said = []
+    new MutationObserver((all) => { for (const { addedNodes } of all) for (const n of addedNodes) if (n.parentElement?.matches('body > .question-status')) window.__said.push(n.textContent) }).observe(document.body, { childList: true, subtree: true })
+  })()`)
+  const said = () => ev('window.__said.splice(0)')
   const row = await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').getBoundingClientRect().toJSON()`)
   await click(row.left + 30, row.top + row.height / 2)
+  if (!baseline) {
+    // Down the list and back: the number is the row's place on screen.
+    await said()
+    const steps = []
+    for (const press of ['j', 'j', 'k', 'k']) {
+      await key(press, press === 'j' ? 'KeyJ' : 'KeyK')
+      await sleep(300)
+      const shown = await ev("(() => { const rows = [...document.querySelectorAll('.list-slot .row[data-anchor^=\"row.\"]')]; return rows.findIndex((x) => x.matches('[aria-current=true]')) + 1 })()")
+      steps.push([(await said()).filter((x) => /^\d+\/\d+, /.test(x)).map((x) => x.split(',')[0]).join(), shown])
+    }
+    assert.deepEqual(steps, [['2/5', 2], ['3/5', 3], ['2/5', 2], ['1/5', 1]], 'J and K say the row the list shows')
+  }
   const replace = async () => {
     await ev(`window.__replace(${JSON.stringify(JSON.stringify(file))})`)
     await sleep(600)
@@ -4260,7 +4294,13 @@ if (process.argv[5] === 'finding-answers') {
   const diagram = '\n\n```mermaid\nflowchart LR\n A[POST] --> B[Retry]\n```'
   f.thread = [{ id: 'why-answer', requestId: 'why', from: 'agent', at: answeredAt, text: 'POST가 성공한 뒤 응답이 끊기면 같은 작업이 반복됩니다.' + diagram }]
   f.explain.answers = [{ id: 'live-diagram', choice: 'more', at: answeredAt, steps: [], answer: '이해 안 됨 답변' + diagram }]
+  await said()
   await replace()
+  if (!baseline) {
+    assert.deepEqual((await said()).filter((x) => x.startsWith('새 답변')), [`새 답변 6: ${f.title}`], 'Answers that arrive are said once, with the finding')
+    await replace()
+    assert.deepEqual(await said(), [], 'A redraw says nothing again')
+  }
   await ev(`document.querySelector('[data-question="retry"]').previousElementSibling.scrollIntoView({ block: 'start' })`)
   await sleep(250)
   await shot('answer-card')
@@ -4347,6 +4387,32 @@ if (process.argv[5] === 'finding-answers') {
     await sleep(700)
     assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/api\/retry\.ts:10/, 'The next suffix resolves to its own embedded file')
     assert.ok(await ev(`[...document.querySelectorAll('.walk-host .view-line')].some(row => row.textContent.includes('setTimeout'))`), 'The next hop displays retry.ts code')
+    await key('Escape', 'Escape')
+    await sleep(300)
+    // J with an answer in the same moment: both are said, the focus stays, and the status outlives the redraws.
+    await said()
+    await ev("document.activeElement.blur(); window.__status = document.querySelector('body > .question-status')")
+    f.thread.push({ id: 'second-answer', from: 'agent', at: new Date().toISOString(), text: '한 번 더 확인했습니다.' })
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify(file))}); 0`)
+    await key('j', 'KeyJ')
+    await sleep(600)
+    const card = await ev("document.querySelector('.card').getAttribute('aria-label')")
+    const heard = await said()
+    const went = heard.filter((x) => /^\d+\/\d+, /.test(x))
+    assert.equal(went.length, 1, heard.join(' | '))
+    const [, nth, total, level, title] = /^(\d+)\/(\d+), ([^,]+), (.+)$/s.exec(went[0])
+    assert.ok(Number(nth) >= 1 && Number(nth) <= Number(total) && card.includes(level) && card.includes(title), `${went[0]} | ${card}`)
+    assert.equal(heard.filter((x) => x === `새 답변 1: ${f.title}`).length, 1, heard.join(' | '))
+    assert.equal(await ev('document.activeElement === document.body'), true, 'Speaking moves no focus')
+    // H: the guide's own sentence, once, though its label is redrawn as it moves.
+    await key('h', 'KeyH')
+    await sleep(2500)
+    const guide = (await said()).filter((x) => /1\/\d/.test(x))
+    assert.equal(guide.length, 1, guide.join(' | '))
+    assert.ok(guide[0].startsWith(await ev("document.querySelector('.ac .ac-txt').firstChild.textContent.trim()")), guide[0])
+    await key('Escape', 'Escape')
+    assert.equal(await ev("window.__status.isConnected && window.__status.getAttribute('role') === 'status'"), true)
+    assert.deepEqual(await ev("[...document.querySelectorAll('.top [role=status], .bar [role=status], .list-slot [role=status], .card [role=status]')].map((x) => x.className)"), [], 'Nothing redrawn is a live region of its own')
   }
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
@@ -4801,6 +4867,7 @@ if (process.argv[5] === 'gh') {
         nested: box.querySelector('li ul li')?.textContent.trim(),
         strike: box.querySelector('del')?.textContent,
         imageLabel: box.querySelector('a[href="https://example.com/preview.png"]')?.textContent,
+        pasted: box.querySelector('a[href="https://example.com/pasted.png"]')?.textContent,
         closed: details?.open === false && details.getBoundingClientRect().height <= details.querySelector('summary').getBoundingClientRect().height + 1,
         fits: !!zone && tail.getBoundingClientRect().bottom < reply.getBoundingClientRect().top &&
           reply.getBoundingClientRect().bottom <= zone.getBoundingClientRect().bottom
@@ -4810,7 +4877,7 @@ if (process.argv[5] === 'gh') {
       headings: ['', 'Keyboard', 'Button'], code: 'key|tap', link: 'https://example.com/run',
       inert: true, stripe: true, border: 'solid', scroll: true, visible: true,
       tail: 'Both runs use the same fixture.', checkboxes: [true, false], nested: 'Nested item',
-      strike: 'Old results', imageLabel: 'https://example.com/preview.png', closed: true, fits: true
+      strike: 'Old results', imageLabel: 'https://example.com/preview.png', pasted: 'Pasted', closed: true, fits: true
     })
     const height = () => ev(`document.querySelector('${md}').closest('.zone').getBoundingClientRect().height`)
     const closedHeight = await height()
@@ -5141,6 +5208,8 @@ if (process.argv[5] === 'gh') {
       ['general', 'bot', 'review', 'seed-thread', 'apart-0', 'apart-1', 'apart-2', 'apart-3', 'apart-4', 'apart-5', 'apart-6', 'apart-7', 'apart-8', 'gone-file', 'hidden', 'ghost', 'approved', 'links'])
     assert.ok(await ev(`document.querySelector('${item('general')}').textContent.includes('The labels read well now')`), 'a general comment')
     assert.ok(await ev(`document.querySelector('${item('review')}').textContent.includes('Two things before this can go in')`), "a review's text")
+    assert.deepEqual(await ev(`[...document.querySelectorAll('${item('ghost')} .md a')].map((a) => [a.textContent, a.href])`), [['Small screen', 'https://example.com/small.png']], 'a pasted picture is a link')
+    assert.ok(!await ev(`document.querySelector('.conv').textContent.includes('<img')`), 'no picture shows its tag')
     assert.ok(!await ev(`document.querySelector('.conv details').open`), 'a comment hidden on GitHub is folded')
     const { nodes } = await cdp('Accessibility.getFullAXTree')
     const names = nodes.filter((n) => n.role?.value === 'listitem').map((n) => n.name?.value)
@@ -5323,6 +5392,7 @@ if (process.argv[5] === 'gh') {
 
     await conversation(true)
     assert.equal(await ev(`[...document.querySelectorAll('.conv-item')].at(-1).dataset.id`), 'done')
+    assert.equal(await ev(`document.querySelector('${item('done')} .gh-sum').textContent.split(': ')[1]`), 'Typo in the label', 'a folded thread names its picture')
 
     // What is current, in Orca's own colours: a link written in the comment, and the file's counts.
     await ev(`${seeded}.comments[0].body = 'See [the report](https://example.com/report).'; true`)
@@ -5960,7 +6030,7 @@ if (process.argv[5] === 'gh') {
     await type('Saved first')
     await ev(`window.__reloadHeld = new Promise((r) => (window.__letReload = r)); 0`)
     await key('Enter', 'Enter', MOD)
-    await until(`document.querySelector('#ght-PRRT_kwDOWX9GK87F8EU-').textContent.includes('Saved first') && !document.querySelector('.gh-banner[role=status]')`)
+    await until(`document.querySelector('#ght-PRRT_kwDOWX9GK87F8EU-').textContent.includes('Saved first') && !document.querySelector('.gh-banner[data-say]')`)
     assert.equal(await ev(`${at('btn.ghMerge')}.ariaDisabled`), 'true')
     await click('btn.ghMerge')
     assert.equal(await ev(`!!${dialog}`), false)
@@ -6595,7 +6665,7 @@ if (process.argv[5] === 'gh') {
         })
         // Each text the hidden status is given, once per proposal.
         window.__said = []
-        new MutationObserver((all) => { for (const { target } of all) if (target.matches?.('body > .question-status') && target.textContent) window.__said.push(target.textContent) }).observe(document.body, { childList: true, subtree: true })
+        new MutationObserver((all) => { for (const { addedNodes } of all) for (const n of addedNodes) if (n.parentElement?.matches('body > .question-status')) window.__said.push(n.textContent) }).observe(document.body, { childList: true, subtree: true })
       })()`)
       const awaited = () => ev("window.__said.filter((x) => x === '승인을 기다리고 있어요').length")
 
@@ -7021,7 +7091,7 @@ if (process.argv[5] === 'gh') {
         'gh.changePrepare': ({ id }) => ({ token: id, projects: [], branch: 'sample/discount', existing: { id: 'sample', name: 'sample/discount' } }),
         'gh.changeApply': ({ context }) => (window.__work = JSON.parse(context), { state: 'sent', workId: 'sample-work', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/discount', agent: 'claude', since: Date.now(), branch: 'sample/discount' })
       })
-      new MutationObserver((all) => { for (const { target } of all) if (target.matches?.('body > .question-status') && target.textContent) window.__said.push(target.textContent) }).observe(document.body, { childList: true, subtree: true })
+      new MutationObserver((all) => { for (const { addedNodes } of all) for (const n of addedNodes) if (n.parentElement?.matches('body > .question-status')) window.__said.push(n.textContent) }).observe(document.body, { childList: true, subtree: true })
     })()`)
     const FIRST = '맞습니다. `total * 0.8`은 소수가 될 수 있습니다. `Math.round`로 반올림하고, 이 경우의 테스트도 추가하겠습니다.'
     const NEWEST = '금액은 결제 직전에 `validate.ts:41`에서 정수로 반올림하고 있어, 소수로 결제되는 경우는 없습니다.'
@@ -8501,7 +8571,7 @@ if (process.argv[5] === 'gh') {
       await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), skillRun: ${JSON.stringify(skillRun)} }))`)
       await sleep(250)
       assert.ok(await rectOf(name === 'failed' ? '.skill-chip + .skill-chip.failed' : '.skill-chip.running'))
-      assert.equal(await ev("document.querySelector('.skill-chips [role=status]')?.textContent ?? null"), label)
+      assert.equal(await ev("document.querySelector('.skill-chips [data-say]')?.textContent ?? null"), label)
       await shot(`skill-import-${name}`)
     }
   }

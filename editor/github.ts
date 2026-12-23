@@ -452,6 +452,7 @@ addEventListener('input', () => keepView())
 
 export function mountGithub(next: HubHost) {
   host = next
+  document.body.append(spoken)
   return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
@@ -1590,12 +1591,13 @@ export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; to
   const tail = hunk && hunkTail(hunk, x)
   const code = tab?.whole ? hunk : tail
   const view = code ? hunkView(x.path, code, x) : undefined
+  const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]
   const heading = [
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
     x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
     tab && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
-    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0].slice(0, 80)}`) : null
+    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(markdown(firstLine).textContent || firstLine).slice(0, 80)}`) : null
   ]
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
@@ -1868,7 +1870,7 @@ function composerEl(c: Composer): HTMLElement {
     'section',
     { class: 'gh gh-compose', 'data-now': 'compose', 'aria-label': t('gh.composeAria', { where }) },
     h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
-    blocked ? h('p', { class: 'gh-banner warn', role: 'status' }, blocked) : null,
+    blocked ? h('p', { class: 'gh-banner warn', 'data-say': true }, blocked) : null,
     textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
     h(
       'div',
@@ -2422,7 +2424,7 @@ function mergeDialog(): HTMLElement | null {
 /** The header's PR line: number, state, review decision, pending count and submit. */
 function header(): HTMLElement | null {
   if (status === 'off') return null
-  if (!active() || !load) return h('span', { class: 'gh-pr muted', role: 'status' }, status === 'error' ? t('gh.failed') : t('gh.loading'))
+  if (!active() || !load) return h('span', { class: 'gh-pr muted', 'data-say': true }, status === 'error' ? t('gh.failed') : t('gh.loading'))
   const pr = load.pr
   const refreshing = pending.busy(freshKey())
   const count = pr.pending?.count ?? 0
@@ -2462,8 +2464,8 @@ function banners(): HTMLElement[] {
     out.push(
       h(
         'div',
-        { class: 'gh-banner warn', role: 'status' },
-        h('span', {}, headMoved() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')),
+        { class: 'gh-banner warn' },
+        h('span', { 'data-say': true }, headMoved() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')),
         busyBtn(t('gh.rebuild'), { class: 'btn sm', disabled: !!busy, 'data-anchor': 'btn.ghFresh' }, pending.busy(freshKey()), () => void freshen()),
         failNote(pending, freshKey(), () => void freshen())
       )
@@ -2473,7 +2475,7 @@ function banners(): HTMLElement[] {
     const stale = ['gh.err.stale', 'gh.err.mergeChanged'].includes(codeOf(desk.notice) ?? '')
     out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(desk.notice)), stale ? btn(t('gh.refresh'), { class: 'btn sm' }, () => void freshen()) : null, btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((desk.notice = ''), host.render()))))
   }
-  if (busy) out.push(h('div', { class: 'gh-banner', role: 'status' }, t('gh.sending')))
+  if (busy) out.push(h('div', { class: 'gh-banner', 'data-say': true }, t('gh.sending')))
   const homeless = [...lostTexts(), ...[...new Set(cards().map((a) => a.path))].filter(gone).flatMap(looseAsks).map(askedEl)]
   if (homeless.length) out.push(h('div', { class: 'gh-apart' }, h('div', { class: 'gh-apart-list' }, ...homeless)))
   return out
@@ -2481,7 +2483,7 @@ function banners(): HTMLElement[] {
 
 /** The conversation tab: its count once the PR is read, and its list. None for a review without a PR. */
 function conversation(): { count?: number; el(): HTMLElement } | undefined {
-  if (!active()) return remote() ? { el: () => h('p', { class: 'gh-sub', role: 'status' }, t(status === 'error' ? 'gh.failed' : 'gh.loading')) } : undefined
+  if (!active()) return remote() ? { el: () => h('p', { class: 'gh-sub', 'data-say': true }, t(status === 'error' ? 'gh.failed' : 'gh.loading')) } : undefined
   const rows = conversationOf(threads, posts)
   return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void refresh(true), draw: host.render, by: load?.pr.author }) }
 }
@@ -2687,6 +2689,7 @@ function poll() {
         for (const x of open) {
           const reply = replies[replyKey(x)]
           if (!reply) continue
+          announce(`${t('delta.answered', { n: 1 })}: ${x.q}`, 'answer')
           if (x.workId) {
             x.workAnswer = reply.text
             suggestReply(x, reply.githubReply)
@@ -2778,18 +2781,32 @@ function showDelivery(turn: Turn, delivery: ChangeDelivery) {
   delete turn.late
   poll()
 }
-/** Stays on the page: a live region redrawn with its text is not read aloud. */
-let changeStatus: HTMLElement | undefined
+/** The one place that speaks what happens. It stays on the page: a live region redrawn with its text is read twice or not at all. */
+const spoken = h('div', { class: 'question-status', role: 'status', 'aria-atomic': 'false' })
 function announceChange(state: ChangeCard) {
   if (state.announced) return
   state.announced = true
   announce(t('ask.changeAwaiting'))
 }
-function announce(text: string) {
-  if (!changeStatus) document.body.append(changeStatus = h('div', { class: 'question-status', role: 'status' }))
-  const el = changeStatus
-  el.textContent = ''
-  requestAnimationFrame(() => { el.textContent = text })
+/** The latest of a kind takes the place of the one before, but an answer that arrived never gives way. */
+export function announce(text: string, kind = 'message') {
+  if (!text) return
+  if (kind !== 'answer') spoken.querySelector(`[data-kind="${kind}"]`)?.remove()
+  const line = h('div', { 'data-kind': kind }, text)
+  spoken.append(line)
+  setTimeout(() => line.remove(), 10_000)
+}
+let shownBefore: string[] = []
+/** After a redraw: speaks what the `data-say` elements say (the attribute, or their text) that was not on the page before it. */
+export function announceDrawn() {
+  const before = shownBefore
+  shownBefore = [...document.querySelectorAll<HTMLElement>('[data-say]:not(.walk[hidden] *)')].map((x) => x.dataset.say || x.textContent!).filter(Boolean)
+  const fresh = shownBefore.filter((text) => {
+    const at = before.indexOf(text)
+    if (at >= 0) before.splice(at, 1)
+    return at < 0
+  })
+  announce([...new Set(fresh)].join(' · '), 'drawn')
 }
 /** The proposal the keyboard is in, by its question, and the button's text there: a redraw takes both off the page. */
 let changeFocus: { id: string; label: string } | undefined
@@ -2854,10 +2871,10 @@ function changeBox(card: Asked, turn: Turn) {
   if (delivery) return changeGroup(turn, 'gh-change', delivery.workspace,
     h('div', {}, delivery.workspace),
     turn.workAnswer === undefined ? h('ul', {}, ...changes, going(delivery)) : null,
-    turn.workAnswer !== undefined ? h('div', { role: 'status' }, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review))
-      : delivery.state === 'sending' ? h('div', { role: 'status' }, t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }))
-        // The clock is outside the status: inside, a screen reader would read it out every second.
-        : h('div', {}, h('span', { role: 'status' }, t('ask.changeDone.send'), ' · ', displayAgent(delivery.agent), ' ', t(turn.late ? 'ask.late' : 'ask.changeWorking')), ' ',
+    turn.workAnswer !== undefined ? h('div', {}, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review))
+      : delivery.state === 'sending' ? h('div', { 'data-say': true }, t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }))
+        // The clock is outside: inside, a screen reader would read it out every second.
+        : h('div', {}, h('span', { 'data-say': true }, t('ask.changeDone.send'), ' · ', displayAgent(delivery.agent), ' ', t(turn.late ? 'ask.late' : 'ask.changeWorking')), ' ',
           h('span', { 'data-since': String(delivery.since) }, elapsed(delivery.since))))
   if (!target && !state.error && !state.step && !state.loading) prepareChange(turn)
   const agent = displayAgent(turn.choice.id)
@@ -2898,9 +2915,9 @@ function changeBox(card: Asked, turn: Turn) {
     return sent('gh.changeApply', { token: target!.token, ...(state.project ? { projectId: state.project } : {}), choice: turn.choice!, context }, LONG)
   })
   const steps: ChangeStep[] = state.step === 'send' && (!target || target.existing) ? ['send'] : ['fetch', 'create', 'checkout', 'send']
-  if (state.step) return changeGroup(turn, 'gh-change', t('ask.changeTitle'), h('div', { role: 'status' }, h('ol', {}, ...steps.slice(0, steps.indexOf(state.step) + 1).map((step) => h('li', {},
+  if (state.step) return changeGroup(turn, 'gh-change', t('ask.changeTitle'), h('div', {}, h('ol', {}, ...steps.slice(0, steps.indexOf(state.step) + 1).map((step) => h('li', {},
     h('span', { 'aria-hidden': 'true' }, step === state.step ? '◌ ' : '✓ '),
-    step !== state.step ? t(`ask.changeDone.${step}`) : step === 'send' ? t('ask.changeSending', { agent }) : t(`gh.local.step.${step}`))))))
+    h('span', { 'data-say': true }, step !== state.step ? t(`ask.changeDone.${step}`) : step === 'send' ? t('ask.changeSending', { agent }) : t(`gh.local.step.${step}`)))))))
   const existing = target?.existing
   const noProject = target && !existing && !target.projects.length
   const pick = target && !existing && target.projects.length > 1
@@ -2924,7 +2941,7 @@ function changeBox(card: Asked, turn: Turn) {
         turn.proposal.push && !target.push ? h('li', {}, t(target.forkNoPush ? 'gh.local.forkNoPush' : 'ask.changeLocalOnly')) : null
       ])),
     pick,
-    h('div', { role: 'status', class: 'gh-hint' }, status),
+    h('div', { 'data-say': true, class: 'gh-hint' }, status),
     h('div', { class: 'gh-row' },
       target?.busy || noProject || !target && state.error
         ? ['ask.changeHead', 'ask.changeExpired'].includes(codeOf(state.error ?? '') ?? '') ? null
@@ -2969,8 +2986,8 @@ function askedEl(a: Asked): HTMLElement {
               ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source))
               : null)
         : x.late
-          ? h('div', { class: 'gh-late', role: 'status' }, agentWho(x.recipientId), h('span', {}, t(a.stale ? 'ask.lateRestart' : 'ask.late')), terminalId && !work ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
-          : h('div', { class: 'gh-waiting', role: 'status' }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since))),
+          ? h('div', { class: 'gh-late' }, agentWho(x.recipientId), h('span', { 'data-say': true }, t(a.stale ? 'ask.lateRestart' : 'ask.late')), terminalId && !work ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
+          : h('div', { class: 'gh-waiting', 'data-say': `${answerAgentName(x.recipientId)} · ${t('ask.waitingReply')}` }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since))),
       changeBox(a, x)
     )
   }
@@ -3427,7 +3444,7 @@ function sessionChip(): HTMLElement | null {
   }
   const unavailable = picker?.agents && !picker.agents.some((a) => a.id === choice.id)
   const problem = choiceError(session.error) ? textOf(session.error) : unavailable ? t('agent.choiceUnavailable', { agent: name }) : ''
-  return h('div', { class: 'agent-picker-control' }, open, toggle, problem ? h('span', { class: 'agent-picker-error', role: 'status', title: problem }, problem) : null)
+  return h('div', { class: 'agent-picker-control' }, open, toggle, problem ? h('span', { class: 'agent-picker-error', 'data-say': true, title: problem }, problem) : null)
 }
 function chevron() {
   const el = h('span', { 'aria-hidden': 'true' })
