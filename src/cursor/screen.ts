@@ -302,7 +302,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
               ]) satisfies Step
             ]
           : []),
-        say('section.github', 'tut.pr.threads', 4500),
+        say('tab.conversation', 'tut.pr.threads', 4500),
         say('btn.ghSubmit', 'tut.pr.submit', 4500),
         say('header.agent', 'tut.pr.agent', 4500),
         focus,

@@ -55,7 +55,7 @@ if (args.includes('graphql')) {
   const pull = { id: 'seed', url: ${JSON.stringify(github.url)}, number: ${github.number},
     title: 'Seeded refresh', state: 'OPEN', isDraft: false, reviewDecision: null,
     baseRefOid: ${JSON.stringify(base)}, headRefOid: ${JSON.stringify(head)}, baseRefName: 'main',
-    reviews: { nodes: [] }, files: page, reviewThreads: page }
+    reviews: page, comments: page, files: page, reviewThreads: page }
   body = { data: { viewer, repository: { pullRequest: pull } } }
 }
 else if (endpoint.includes('/compare/')) body = { merge_base_commit: { sha: ${JSON.stringify(base)} } }

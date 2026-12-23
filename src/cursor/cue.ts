@@ -63,7 +63,7 @@ export const ELEMENT_ANCHORS = {
   'walk.next': 'the walkthrough next button (Space)',
   'walk.note': "the walkthrough's note under the step lines",
   'tab.files': 'the Files tab above the list: every changed file, with its threads and Viewed box',
-  'section.github': "the GitHub threads in the list (open ones first); a row jumps to the thread's line",
+  'tab.conversation': "the Conversation tab above the list: the pull request's comments, review summaries and threads; a thread's place there jumps to it in the code",
   'header.github': 'the pull request in the header (its number, link and state)',
   'btn.ghSubmit': 'button Pending n · Submit review: sends the pending GitHub comments as one review',
   'header.agent': 'button Open agent: starts or focuses the agent session for this review'

@@ -1,25 +1,24 @@
-// GitHub PR sync in the review editor: the header's PR line and submit, the list's thread section, thread
-// cards on the diff (styled apart from findings), outdated threads with their original hunk, file-level
-// threads in the file header, the comment composer, and the Viewed checkbox. State is this editor
+// GitHub PR sync in the review editor: the header's PR line and submit, thread cards on the diff
+// (styled apart from findings), file-level threads in the file header, what the conversation tab shows (conversation.ts),
+// the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
-import { anchorLine, commentTime, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
+import { conversationEl, markEntry, redrawEntries, shownWhole } from './conversation'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
-import { type LostMerge, type MergeInfo, type MergeMethod, carryReview, changedFiles, diffSource, editSpan, replyRequest, samePr, unread } from '../src/gh-model'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { answerAgentId, type AnswerAgentId, fileStatus, parseExplain, parseReview, readHead, serializeReview, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
+import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, parseExplain, parseReview, readHead, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 export type BehaviorPlace = { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean }
 export type HubHost = {
@@ -46,6 +45,8 @@ export type HubHost = {
   selectionReplied(entry: SelectionExplanation, source: Review, settled: (saved: boolean) => void): void
   follow(id: string, title: string, steps: Step[], source: Review): void
   jump(place: CitationPlace, source: Review): void
+  /** Shows a file of the diff at a line of it (none: at its head), in front of the walkthrough. */
+  showCode(path: string, at?: { side: DiffSide; line: number }): void
   finding(): string | undefined
   /** The changed behaviors on the diff; `open`: its note is. */
   behaviors(): BehaviorPlace[]
@@ -131,10 +132,23 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>):
     const a = h('a', { href, title: p.title ?? href, rel: 'noreferrer' }, ...inlineNodes(p.children))
     a.addEventListener('click', (e) => {
       e.preventDefault()
-      void orca.shell?.openExternal(href).catch(() => null)
+      void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
     })
     return [a]
   })
+}
+/** The line of the diff on screen a GitHub link names: only at the very commit the diff shows, where its line numbers hold. */
+async function placeOfLink(href: string) {
+  const link = codeLink(href)
+  const pr = link && loadHere()?.pr
+  if (!pr) return undefined
+  let file: ReviewFile | undefined
+  if ('sha' in link) file = link.sha === diffShown().head ? r()?.files.find((f) => f.path === link.path) : undefined
+  else if (headMatches() && link.pr === `${pr.owner}/${pr.repo}#${pr.number}`.toLowerCase()) for (const f of r()?.files ?? []) {
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(f.path)))
+    if ([...hash].map((b) => b.toString(16).padStart(2, '0')).join('') === link.hash) file = f
+  }
+  return file && anchorLine(file, link.side, link.line) ? { path: file.path, side: link.side, line: link.line } : undefined
 }
 export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
   let detailIndex = 0
@@ -295,7 +309,10 @@ let load: GhLoad | undefined
 /** The head the review shows: a URL review's own head; in checkout mode the PR head when it loaded. */
 let snapshotHead = ''
 let source = ''
-let threads: GhThread[] = []
+export let threads: GhThread[] = []
+/** The PR's general comments and review texts. */
+let posts: GhComment[] = []
+let postsFailed: PostsFailed = {}
 let viewed: Record<string, ViewedState> = {}
 let busy = ''
 /** Inline ask boxes whose question is on its way (a second press is ignored). */
@@ -315,8 +332,7 @@ function startAsk(key: string, owner = desk.drafts) {
 const turnSources = new WeakMap<Turn, { review: Review | null; origin?: CitationOrigin; context: string; selectionReview?: Review }>()
 
 const REPLY_WAIT_MS = 60_000
-let apartOpen = false
-const openResolved = new Set<string>()
+export const openResolved = new Set<string>()
 const openMarkdownDetails = new Map<string, { content: string; open: boolean }>()
 /** Open and unsent text for one review, PR and account. The desk of the loaded PR is the only one that can write. */
 type Desk = {
@@ -381,7 +397,7 @@ const pressContext = () => {
   const pr = review && loadedHere(review) ? load?.pr : undefined
   return JSON.stringify([review && prOf(review), pr?.url, pr?.headSha, pr?.pending?.id, pr?.viewer])
 }
-let focusKey = ''
+export let focusKey = ''
 let openedOnce = false
 
 const viewName = (review: Review) => review.id ?? review.title
@@ -399,7 +415,7 @@ function keepView(immediate = false) {
   const name = viewName(review)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.anchor
   const view = {
-    resolved: [...openResolved], apart: apartOpen, picker: !!pickerPanel, drafts: [...desk.drafts],
+    resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), picker: !!pickerPanel, drafts: [...desk.drafts],
     ...(desk.askOpen.size ? { askOpen: [...desk.askOpen] } : {}),
     ...(desk.asked.length ? { questions: desk.asked.flatMap((a) => {
       const turns = a.turns.filter((x) => x.sent)
@@ -429,7 +445,7 @@ addEventListener('input', () => keepView())
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, listSection, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, reveal, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -557,12 +573,8 @@ function checkCheckout(fresh = false) {
     if (checkoutFor !== next || checkoutFailure?.source !== (message ? key : undefined) || checkoutFailure?.message !== (message || undefined)) {
       checkoutFor = next
       checkoutFailure = message ? { source: key, message } : undefined
-      const anchor = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.gh-disclosure, .gh-row-resolved')?.dataset.anchor
-      const apart = '#gh-apart .gh-apart-list'
-      const scroll = document.querySelector(apart)?.scrollTop
+      const anchor = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.gh-disclosure')?.dataset.anchor
       host.render()
-      const list = document.querySelector(apart)
-      if (list && scroll !== undefined) list.scrollTop = scroll
       if (anchor) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
     }
     return ok
@@ -669,8 +681,8 @@ const choiceBtns = (which: string, take: (pr: PrChoice) => void) =>
 const stateChip = (pr: { state: string; isDraft?: boolean }) => h('span', { class: `gh-state ${pr.state.toLowerCase()}` }, pr.isDraft && pr.state === 'OPEN' ? t('gh.pr.draft') : t(`gh.pr.${pr.state.toLowerCase() as 'open' | 'closed' | 'merged'}`))
 /** Every thread and Viewed state: the first pages came with the load, the rest one request per page. */
 async function pages(l: GhLoad) {
-  const all: { threads: GhThread[]; viewed: [string, ViewedState][] } = { threads: [...(l.first?.threads.items ?? [])], viewed: [...(l.first?.viewed.items ?? [])] }
-  for (const kind of ['threads', 'viewed'] as const) {
+  const all: { threads: GhThread[]; viewed: [string, ViewedState][]; posts: GhComment[] } = { threads: [...(l.first?.threads.items ?? [])], viewed: [...(l.first?.viewed.items ?? [])], posts: [...(l.first?.posts.items ?? [])] }
+  for (const kind of ['threads', 'viewed', 'posts'] as const) {
     for (let offset: number | undefined = l.first ? l.first[kind].next : 0; offset !== undefined; ) {
       const input = { snap: l.snap, kind, offset }
       const p: { items: unknown[]; next?: number } = await readGithub('gh.page', () => frameRequest('gh.page', input))
@@ -743,26 +755,32 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
 
 function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typeof pages>>, now: Review, full: boolean) {
   const view = next.view
+  const failed = next.postsFailed ?? {}
+  // What could not be read again stays as it was read before.
+  if (loadHere() && samePr(load!.pr, next.pr) && load!.pr.viewer === next.pr.viewer) got.posts.push(...posts.filter((c) => (c.review ? failed.reviews : failed.comments) && !got.posts.some((x) => x.id === c.id)))
+  delete next.postsFailed
   delete next.first
   delete next.stale
   delete next.view
   const equivalent = loadHere() && status === 'ready' && !error &&
-    JSON.stringify([load!.key, load!.pr, load!.unpushed ?? 0, threads, viewed]) ===
-    JSON.stringify([next.key, next.pr, next.unpushed ?? 0, got.threads, Object.fromEntries(got.viewed)])
+    JSON.stringify([load!.key, load!.pr, load!.unpushed ?? 0, threads, viewed, posts, postsFailed]) ===
+    JSON.stringify([next.key, next.pr, next.unpushed ?? 0, got.threads, Object.fromEntries(got.viewed), got.posts, failed])
   const beforePr = active() ? loadHere()?.pr : undefined
   load = next
   if (full) loadedFor = loadSource(now)
   if (full) snapshotHead = now.github?.headSha ?? next.pr.headSha
   threads = got.threads
+  posts = got.posts
+  postsFailed = failed
   viewed = Object.fromEntries(got.viewed)
   seat()
   const viewKey = JSON.stringify([source, now.id ?? now.title, next.pr.viewer])
   if (!provisional && restoredView !== viewKey) {
-    if (restoredView) openResolved.clear()
+    if (restoredView) (openResolved.clear(), shownWhole.clear())
     restoredView = viewKey
     if (view) {
       for (const id of view.resolved) openResolved.add(id)
-      apartOpen = view.apart
+      for (const id of view.more ?? []) shownWhole.add(id)
       showPicker = view.picker
       returnFocus = view.focus ?? ''
       focusKey = view.draftFocus ?? ''
@@ -782,6 +800,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       }
       if (waiting().length) poll()
       for (const [key, text] of view.drafts) keep(desk, key, text)
+      redrawEntries()
     }
   }
   if (!threads.some((x) => x.comments.some((c) => c.id === desk.editing))) desk.editing = undefined // deleted on GitHub: its text goes to lostTexts
@@ -1278,7 +1297,7 @@ export function tickCommentTimes() {
     if (el.textContent !== text) el.textContent = text
   }
 }
-const placementOf = (x: GhThread): Placement => placeThread(r()?.files ?? [], x, headMatches())
+export const placementOf = (x: GhThread): Placement => placeThread(r()?.files ?? [], x, headMatches())
 const lineLabel = (x: GhThread) => {
   const line = x.line ?? x.originalLine
   const start = x.startLine ?? x.originalStartLine
@@ -1499,7 +1518,7 @@ function avatarEl(login: string | undefined, url: string | undefined): HTMLEleme
   return el
 }
 
-function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
+export function commentEl(c: GhComment, readOnly: boolean): HTMLElement {
   const on = desk
   const own = !readOnly && (c.viewerCanUpdate || c.viewerCanDelete)
   const key = `edit:${c.id}`
@@ -1509,9 +1528,11 @@ function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
         'div',
         { class: 'gh-edit' },
         textBox(key, t('gh.editPlaceholder'), () => save(), c.body),
-        h('div', { class: 'gh-row' }, btn(t('gh.save'), { class: 'btn primary sm', disabled: !!busy }, () => save()), btn(t('action.cancel'), { class: 'btn sm' }, () => ((desk.editing = undefined), desk.drafts.delete(key), host.render())))
+        h('div', { class: 'gh-row' }, btn(t('gh.save'), { class: 'btn primary sm', disabled: !!busy, 'data-write': true }, () => save()), btn(t('action.cancel'), { class: 'btn sm' }, () => ((desk.editing = undefined), desk.drafts.delete(key), host.render())))
       )
-    : markdown(c.body, undefined, false, undefined, `comment:${c.id}`)
+    : c.hidden !== undefined
+      ? h('details', {}, h('summary', {}, t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })), markdown(c.body, undefined, false, undefined, `comment:${c.id}`))
+      : markdown(c.body, undefined, false, undefined, `comment:${c.id}`)
   // What an edit or a delete goes by: the comment as this card shows it.
   const was = { body: c.body, state: c.state }
   function save() {
@@ -1528,10 +1549,12 @@ function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
       h('b', {}, c.author ?? t('gh.ghost')),
       c.author && c.author === load?.pr.author ? h('span', { class: 'gh-badge' }, t('gh.authorBadge')) : null,
       h('time', { datetime: c.createdAt, title: fullTime(c.createdAt) }, commentTime(c.createdAt)),
+      c.bot ? h('span', { class: 'gh-badge' }, 'bot') : null,
+      c.review ? h('span', { class: `gh-badge${c.review === 'APPROVED' ? ' ok' : c.review === 'CHANGES_REQUESTED' ? ' warn' : ''}` }, t(`gh.review.${c.review}`)) : null,
       c.state === 'PENDING' ? h('span', { class: 'gh-badge pending' }, t('gh.pendingBadge')) : null,
       h('span', { class: 'spacer' }),
-      own && !isEditing && c.viewerCanUpdate ? btn(t('gh.edit'), { class: 'link', disabled: !!busy }, () => (untouched(desk, `edit:${desk.editing}`) && desk.drafts.delete(`edit:${desk.editing}`), (desk.editing = c.id), (desk.editFrom = c.body), (focusKey = key), host.render())) : null,
-      own && !isEditing && c.viewerCanDelete ? btn(t('gh.delete'), { class: 'link danger', disabled: !!busy }, () => void write(on, 'delete', { op: 'delete', commentId: c.id, was })) : null
+      own && !isEditing && c.viewerCanUpdate ? btn(t('gh.edit'), { class: 'link', disabled: !!busy, 'data-write': true }, () => (untouched(desk, `edit:${desk.editing}`) && desk.drafts.delete(`edit:${desk.editing}`), (desk.editing = c.id), (desk.editFrom = c.body), (focusKey = key), host.render())) : null,
+      own && !isEditing && c.viewerCanDelete ? btn(t('gh.delete'), { class: 'link danger', disabled: !!busy, 'data-write': true }, () => void write(on, 'delete', { op: 'delete', commentId: c.id, was })) : null
     ),
     // Edited on GitHub while its box is open here: that text too, as saving replaces it.
     isEditing && desk.editFrom !== c.body ? markdown(c.body, undefined, false, undefined, `comment:${c.id}`) : null,
@@ -1539,7 +1562,9 @@ function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
   )
 }
 
-function threadEl(x: GhThread, apart?: string): HTMLElement {
+/** A thread as a card on the diff, or whole in the conversation tab (`tab`: it has no line there) with the code it was written on:
+ *  its last lines, or all of it. */
+export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; toggle(): void }): HTMLElement {
   const on = desk
   const state = threadState(x)
   const folded = x.isResolved && !openResolved.has(x.id)
@@ -1550,14 +1575,15 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     const text = draftOf(replyKey)
     if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
-  const hunk = apart ? x.comments[0]?.diffHunk : undefined
-  const view = hunk ? hunkView(x.path, hunk, x) : undefined
+  const hunk = tab ? x.comments[0]?.diffHunk : undefined
+  const tail = hunk && hunkTail(hunk, x)
+  const code = tab?.whole ? hunk : tail
+  const view = code ? hunkView(x.path, code, x) : undefined
   const heading = [
-    ghMark(),
-    h('span', { class: 'gh-where' }, lineLabel(x)),
+    ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
     x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
-    apart && apart !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${apart as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
+    tab && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
     folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0].slice(0, 80)}`) : null
   ]
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
@@ -1565,7 +1591,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     if (folded) (openResolved.add(x.id), void checkCheckout())
     else {
       openResolved.delete(x.id)
-      const top = disclosure?.parentElement?.getBoundingClientRect().top
+      const top = tab ? undefined : disclosure?.parentElement?.getBoundingClientRect().top
       if (top !== undefined) host.keepZonePosition(() => document.getElementById(`ght-${x.id}`), top)
     }
     host.render()
@@ -1577,17 +1603,20 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     h(
       'header',
       { class: 'gh-th-head' },
+      tab ? placeEl(x) : null,
+      tab && tab.reason !== 'noFile' && !nowAt(x) ? h('span', { class: 'gh-hint' }, t('gh.toFile')) : null,
       ...(disclosure ? [disclosure] : [...heading, h('span', { class: 'spacer' })]),
       folded ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)) }, () => (on.askOpen.has(x.id) ? on.askOpen.delete(x.id) : (on.askOpen.add(x.id), (focusKey = `ask:${x.id}`)), host.render())),
-      x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
-      x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
+      x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
+      x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
     ),
     ...(folded
       ? cards().filter((a) => a.thread === x.id).map(askedEl) // a question in flight stays in view when the thread folds
       : [
           checkoutError ? h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, textOf(checkoutError)), btn(t('action.retry'), { class: 'btn sm' }, () => void checkCheckout())) : readOnly ? h('p', { class: 'gh-hint' }, t('gh.resolvedReadOnly')) : null,
-          view ? host.snippet(x.id, view) : hunk ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, hunk) : null,
-          ...x.comments.map((c) => commentEl(x, c, readOnly)),
+          view ? host.snippet(x.id, view) : code ? h('pre', { class: 'gh-hunk', 'aria-label': t('gh.originalHunk') }, code) : null,
+          tab && tail !== hunk ? btn(t(tab.whole ? 'gh.lessCode' : 'gh.moreCode'), { class: 'link', 'aria-expanded': String(tab.whole), 'data-anchor': `ghcode.${x.id}` }, tab.toggle) : null,
+          ...x.comments.map((c) => commentEl(c, readOnly)),
           ...cards().filter((a) => a.thread === x.id).map(askedEl),
           on.askOpen.has(x.id) ? askBox(x.id, t('agent.askPlaceholder'), () => {
             const thread = active() ? threads.find((y) => y.id === x.id) : undefined
@@ -1598,7 +1627,7 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
                 'div',
                 { class: 'gh-reply' },
                 replyBox(textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply)),
-                h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))
+                h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-write': true, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))
               )
             : null
         ])
@@ -1607,7 +1636,33 @@ function threadEl(x: GhThread, apart?: string): HTMLElement {
     el.addEventListener(on, () => hover(x.id))
     el.addEventListener(off, (e) => (e as FocusEvent).relatedTarget instanceof Node && el.contains((e as FocusEvent).relatedTarget as Node) ? null : hover(undefined))
   }
+  if (!tab) for (const on of ['focusin', 'click'] as const) el.addEventListener(on, () => {
+    // Each redraw gives the focus back to the box typed in: that is no new choice.
+    if (on === 'focusin' && picked === x.id) return
+    choose(x.id)
+    markEntry(x.id, true)
+  })
   return el
+}
+/** The line an earlier one is at now, when that is certain (lineNow). */
+const nowAt = (x: GhThread) => {
+  const file = r()!.files.find((f) => f.path === x.path)
+  return file && lineNow(file, x)
+}
+/** Where a thread is, pressed to see it in the code. Only words when its file is not in this diff. */
+export function placeEl(x: GhThread): HTMLElement {
+  const p = placementOf(x)
+  if (p.kind === 'apart' && p.reason === 'noFile') return h('span', { class: 'gh-where' }, lineLabel(x))
+  return btn(lineLabel(x), { class: 'link gh-where', title: t(p.kind !== 'apart' ? 'gh.toCode' : nowAt(x) ? 'gh.toCodeNow' : 'gh.toFile'), 'data-anchor': `ghrow.${x.id}` }, () => reveal(x.id))
+}
+/** What a thread drawn whole in the conversation tab goes by: it is drawn again when this changes, and only then. */
+export const threadSig = (x: GhThread) => JSON.stringify([desk.scope, x, placementOf(x), nowAt(x), cards().filter((a) => a.thread === x.id), proposalsOf(cards().filter((a) => a.thread === x.id)), openResolved.has(x.id), desk.askOpen.has(x.id), x.comments.some((c) => c.id === desk.editing) && [desk.editing, desk.editFrom],
+  x.isResolved && [busy === 'unresolve', hasCheckout(), checkoutFailure], desk.inflight?.key === `reply:${x.id}`, cuts.get(x.path), sessionReady() && session.agent?.agent, load?.pr.pending?.id, load?.pr.author, locale()])
+/** The snippet of such a thread, kept for as long as each draw names it. */
+export const keepSnippet = (x: GhThread, whole: boolean) => {
+  const hunk = !(x.isResolved && !openResolved.has(x.id)) && x.comments[0]?.diffHunk
+  const view = hunk && hunkView(x.path, whole ? hunk : hunkTail(hunk, x), x)
+  return view ? host.snippet(x.id, view) : undefined
 }
 
 /** The commented lines on the diff: every line thread's model lines, drawn faint by the editor; the thread
@@ -1622,7 +1677,14 @@ function marks(file: ReviewFile): { cls: string; original: number[]; modified: n
   return out
 }
 let hovered: string | undefined
-let picked: string | undefined
+export let picked: string | undefined
+/** It was chosen in the list: pressed there again, it folds. */
+let fromList = false
+function choose(id: string, list = false) {
+  picked = id
+  fromList = list
+  hover(hovered)
+}
 const hotStyle = document.head.appendChild(document.createElement('style'))
 function hover(id: string | undefined) {
   hovered = id
@@ -2372,7 +2434,7 @@ function header(): HTMLElement | null {
 }
 
 /** Above the diff: why GitHub is not reachable (with the fix), a moved head, the 3,000-file cap, the last
- *  refused write, and the threads that have no current line, each with the hunk it was written on. */
+ *  refused write, and texts whose place is gone. */
 function banners(): HTMLElement[] {
   const out: HTMLElement[] = []
   const review = r()
@@ -2402,80 +2464,44 @@ function banners(): HTMLElement[] {
   if (busy) out.push(h('div', { class: 'gh-banner', role: 'status' }, t('gh.sending')))
   const homeless = [...lostTexts(), ...[...new Set(cards().map((a) => a.path))].filter(gone).flatMap(looseAsks).map(askedEl)]
   if (homeless.length) out.push(h('div', { class: 'gh-apart' }, h('div', { class: 'gh-apart-list' }, ...homeless)))
-  const apart = active() ? threads.map((x) => [x, placementOf(x)] as const).filter(([, p]) => p.kind === 'apart') : []
-  if (apart.length) {
-    const sec = h('section', { class: 'gh-apart', id: 'gh-apart' })
-    sec.append(btn([h('b', {}, t('gh.apartTitle', { n: apart.length })), h('span', {}, t('gh.apartDesc'))], { class: 'fold-toggle', 'aria-expanded': String(apartOpen) }, () => ((apartOpen = !apartOpen), host.render())))
-    // Capped and scrollable on its own (keyboard too), so the diff below stays in view.
-    if (apartOpen) sec.append(h('div', { class: 'gh-apart-list', role: 'region', tabindex: '0', 'aria-label': t('gh.apartTitle', { n: apart.length }) }, ...apart.map(([x, p]) => threadEl(x, p.kind === 'apart' ? p.reason : undefined))))
-    out.push(sec)
-  }
   return out
 }
 
-/** The left list's "GitHub threads": unresolved, outdated, resolved; a row shows its thread. */
-function listSection(): HTMLElement | null {
-  if (!active()) return null
-  const groups: Record<ThreadState, GhThread[]> = { unresolved: [], outdated: [], resolved: [] }
-  for (const x of threads) groups[threadState(x)].push(x)
-  const sec = h('div', { class: 'section gh-list', 'data-anchor': 'section.github' }, h('div', { class: 'sec' }, h('span', { class: 'name' }, t('gh.listTitle')), h('span', { class: 'cnt' }, String(groups.unresolved.length))))
-  for (const s of ['unresolved', 'outdated', 'resolved'] as const) {
-    if (!groups[s].length) continue
-    sec.append(h('div', { class: 'gh-sub' }, `${stateLabel(s)} ${groups[s].length}`))
-    for (const x of groups[s])
-      sec.append(
-        btn(
-          [h('span', { class: 'g', 'aria-hidden': 'true' }, s === 'resolved' ? '✓' : s === 'outdated' ? '↺' : '●'), h('span', { class: 't' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(x.comments[0]?.body ?? '').split('\n')[0]}`), h('span', { class: 'm' }, lineLabel(x))],
-          { class: `row compact gh-row-${s}${s === 'resolved' ? ' mute' : ''}`, 'data-anchor': `ghrow.${x.id}` },
-          () => reveal(x.id)
-        )
-      )
-  }
-  if (!threads.length) sec.append(h('div', { class: 'gh-sub' }, t('gh.noThreads')))
-  return sec
+/** The conversation tab: its count once the PR is read, and its list. None for a review without a PR. */
+function conversation(): { count?: number; el(): HTMLElement } | undefined {
+  if (!active()) return remote() ? { el: () => h('p', { class: 'gh-sub', role: 'status' }, t(status === 'error' ? 'gh.failed' : 'gh.loading')) } : undefined
+  const rows = conversationOf(threads, posts)
+  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void refresh(true), draw: host.render, by: load?.pr.author }) }
 }
 
-/** Shows one thread: opens its file (or the apart area, or its fold) and scrolls to it. */
+/** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at
+ *  the same line when that is certain. The list it was pressed in stays where it is. */
 function reveal(id: string) {
   const x = threads.find((y) => y.id === id)
   if (!x) return
-  const p = placementOf(x)
-  const header = () => document.getElementById(`ght-${id}`)?.querySelector('.gh-th-head')
-  const row = document.activeElement as HTMLElement | null
-  const focused = row?.dataset.anchor === `ghrow.${id}`
-  let collapse = false
+  const card = () => document.getElementById(`ght-${id}`)
+  const again = fromList && picked === id
+  choose(id, true)
+  markEntry(id)
+  if (placementOf(x).kind === 'apart') return host.showCode(x.path, nowAt(x))
   if (x.isResolved) {
-    const head = header()
+    const head = card()?.querySelector('.gh-th-head')
     const box = head?.getBoundingClientRect()
     const visible = head && box && head.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
-    if (picked === id && visible && openResolved.has(id)) {
-      collapse = openResolved.delete(id)
-      if (collapse) host.keepZonePosition(() => document.getElementById(`ght-${id}`), box.top)
+    if (again && visible && openResolved.delete(id)) {
+      host.keepZonePosition(card, box.top)
+      return host.openFiles([x.path], true)
     }
-    else (openResolved.add(id), void checkCheckout())
+    openResolved.add(id)
+    void checkCheckout()
   }
-  if (p.kind === 'apart') apartOpen = true
-  picked = id
-  hover(hovered)
-  if (p.kind !== 'apart') host.openFiles([x.path], true)
-  else {
-    const scroll = document.querySelector('.gh-apart-list')?.scrollTop
-    host.render()
-    const list = document.querySelector('.gh-apart-list')
-    if (list && scroll !== undefined) list.scrollTop = scroll // drawn anew
-  }
-  if (focused) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(row.dataset.anchor!)}"]`)?.focus({ preventScroll: true })
-  if (collapse) return
-  if (p.kind === 'apart') requestAnimationFrame(() => {
-    const thread = document.getElementById(`ght-${id}`)
-    const list = thread?.closest('.gh-apart-list')
-    if (!thread || !list) return
-    const at = thread.getBoundingClientRect()
-    const room = list.getBoundingClientRect()
-    if (at.top < room.top || at.bottom > room.bottom) header()?.scrollIntoView({ block: 'center' })
-  })
-  else host.revealZone(x.path, () => document.getElementById(`ght-${id}`), (thread, top) =>
-    (thread.querySelector('.gh-c') ?? header() ?? thread).getBoundingClientRect().bottom - top)
+  host.openFiles([x.path], true)
+  let marked = false
+  host.revealZone(x.path, () => {
+    const el = card()
+    if (el && !marked) (marked = true), el.animate([{ boxShadow: '0 0 0 2px var(--focus)' }, { boxShadow: '0 0 0 2px var(--focus)', offset: 0.7 }, { boxShadow: '0 0 0 2px transparent' }], 1600)
+    return el
+  }, (thread, top) => (thread.querySelector('.gh-c') ?? thread.querySelector('.gh-th-head') ?? thread).getBoundingClientRect().bottom - top)
 }
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
@@ -2527,18 +2553,19 @@ function overlay(): HTMLElement | null {
   return h('div', { class: 'overlay' }, dialog)
 }
 
+/** The state of the changes proposed in these cards. */
+const proposalsOf = (cards: Asked[]) => cards.flatMap((card) => card.turns.filter((turn) => turn.proposal).map((turn) => changeCards.get(turn)))
 /** Everything a file's cards depend on, so its editor redraws when they change (never on typing). */
 function sig(path: string): string {
   // Without GitHub the box (질문 about selected lines) is still a card.
   const mine = cards().filter((x) => x.path === path)
-  const proposals = mine.flatMap((card) => card.turns.filter((turn) => turn.proposal).map((turn) => changeCards.get(turn)))
   // The file-level box's 질문 on its way (its button spins); other boxes' asks show as cards, already in `mine`.
   const sending = desk.composer?.path === path && !desk.composer.anchor && isAsking(composerKey(desk.composer))
   const cut = cuts.get(path)
   const asking = host.behaviors().some((p) => p.open && p.path === path && desk.askOpen.has(behaviorId(p))) && [sessionReady() && session.agent?.agent]
-  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposals, sending, cut, asking]) : ''
+  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), sending, cut, asking]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, proposals, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
+  return JSON.stringify([desk.scope, mine, proposalsOf(mine), sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
 }
 
 // ---- questions about selected lines, answered in place ----

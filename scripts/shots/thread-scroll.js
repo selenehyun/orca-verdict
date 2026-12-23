@@ -15,7 +15,7 @@ files[24].hunks.push({
     ...Array.from({ length: 3 }, (_, i) => ({ type: 'ctx', oldNo: 157 + i, newNo: 183 + i, text: `// After ${i}` }))
   ]
 })
-if (mode === 'left-zone') {
+if (mode === 'left-zone' || mode === 'conversation') {
   const hunk = files[24].hunks[1]
   hunk.header = '@@ -154,12 +154,32 @@'
   hunk.lines.splice(3, 0, ...Array.from({ length: 6 }, (_, i) => ({ type: 'del', oldNo: 157 + i, text: `// Removed ${i}` })))
@@ -131,23 +131,40 @@ if (mode === 'focus') {
     comments: [{ ...thread.comments[0], id: 'earlier-comment', body: 'Long feedback.\n\n'.repeat(50) }]
   })
 }
-if (mode === 'apart-fold') {
-  const thread = recording.threads[0]
-  thread.isOutdated = true
-  recording.threads.unshift(...Array.from({ length: 9 }, (_, i) => ({
-    ...thread, id: `earlier-thread-${i}`, isResolved: false,
-    comments: [{ ...thread.comments[0], id: `earlier-comment-${i}`, body: 'Earlier feedback.' }]
-  })))
-}
-
 if (mode === 'steady') {
   const thread = recording.threads[0]
   Object.assign(thread, { isResolved: false, startLine: 170, line: 170 })
   thread.comments[0].body = 'Long feedback.\n\n'.repeat(60)
   recording.threads.push({ ...thread, id: 'below-thread', startLine: 182, line: 182, comments: [{ ...thread.comments[1], id: 'below-comment' }] })
-  for (let i = 0; i < 6; i++) recording.threads.push({
-    ...thread, id: `apart-${i}`, isOutdated: true, comments: [{ ...thread.comments[1], id: `apart-comment-${i}` }]
+}
+if (mode === 'conversation') {
+  const at = (day, hour = 9) => `2026-12-${day}T0${hour}:00:00Z`
+  const post = (id, author, createdAt, body, more = {}) => ({ id, ...(author ? { author } : {}), createdAt, body, url: `${github.url}#${id}`, state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false, ...more })
+  const hashOf = async (name) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name)))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  const [hash, deleted] = await Promise.all([hashOf(path(7)), hashOf(path(24))])
+  const [thread] = recording.threads
+  Object.assign(thread, { isResolved: false, comments: thread.comments.map((c, i) => ({ ...c, createdAt: at(12, i + 1) })) })
+  const apart = (id, createdAt, over, body) => ({
+    ...thread, id, path: path(3), line: null, startLine: null, startDiffSide: null, originalStartLine: null, originalLine: 90, isOutdated: true, ...over,
+    comments: [{ ...thread.comments[0], id: `${id}-comment`, body, createdAt, diffHunk: ['@@ -0,0 +60,31 @@', ...Array.from({ length: 31 }, (_, i) => `+const widget${60 + i} = "Example ${60 + i}";`)].join('\n') }]
   })
+  recording.threads.push(
+    ...Array.from({ length: 9 }, (_, i) => apart(`apart-${i}`, at(13, i + 1), {}, ['Is this label still used?', 'This one repeats the label above.', 'Could the two share a name?'][i % 3])),
+    apart('gone-file', at(14, 1), { path: 'src/old-widget.tsx' }, 'This file can go.'),
+    apart('done', at(12), { isResolved: true }, 'Typo in the label.')
+  )
+  // The same words as a line there now, below other ones: not certainly that line.
+  const elsewhere = recording.threads.find((x) => x.id === 'apart-1').comments[0]
+  elsewhere.diffHunk = elsewhere.diffHunk.replace('Example 89', 'Another 89')
+  recording.posts = [
+    post('general', 'contributor', at(10), ['The labels read well now. What changed since the last round:', '', ...Array.from({ length: 9 }, (_, i) => `- Widget ${i + 1} takes its label from the shared list`), '', '```ts', `export const labels = { ${Array.from({ length: 12 }, (_, i) => `widget${i}: 'Example ${i}'`).join(', ')} }`, '```'].join('\n')),
+    post('ghost', undefined, at(15), 'I tried this on a small screen and the labels fit.'),
+    post('hidden', 'visitor', at(14), 'First!', { hidden: 'OFF_TOPIC' }),
+    post('bot', 'widget-checks', at(11, 1), ['### Bundle report', '', '| File | Before | After | Change | Compressed | Notes |', '| --- | ---: | ---: | ---: | ---: | --- |', ...Array.from({ length: 8 }, (_, i) => `| src/widget-0${i}.tsx | 12.4 kB | 12.1 kB | -0.3 kB | 4.2 kB | no change in its exports |`)].join('\n'), { bot: true }),
+    post('links', 'reviewer', at(17), ['Places to look at:', `- [The label here](https://github.com/fixture/widgets/blob/${github.headSha}/src/widget-05.tsx#L60)`, `- [and in the diff](${github.url}/files#diff-${hash}R130)`, `- [as it was before](https://github.com/fixture/widgets/blob/${'c'.repeat(40)}/src/widget-05.tsx#L60)`, '- [the report](https://example.com/report)', `- [the line it replaces](${github.url}/files#diff-${deleted}L161)`].join('\n')),
+    post('review', 'reviewer', at(11, 2), 'Two things before this can go in: the label length, and the old file.', { review: 'CHANGES_REQUESTED' }),
+    post('approved', 'maintainer', at(16), 'Good to go once the threads are closed.', { review: 'APPROVED' })
+  ]
 }
 const some = (n, text) => Array.from({ length: n }, (_, i) => text + (i + 1))
 // One file per place a box can have in split view. `rows` is how many rows the two sides need side by side, header included.

@@ -20,10 +20,9 @@ import { button, h, newId } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
-import { CursorRenderer } from './renderer'
+import { CursorRenderer, cursorCss } from './renderer'
 import { DWELL_S, Signals } from './signals'
 import { mountStartCard, type StartCardApi } from './start-card'
-import { cursorCss } from './style'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
 type LineTarget = Extract<AnchorRef, { kind: 'lines' }>

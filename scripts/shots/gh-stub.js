@@ -31,12 +31,14 @@ for (let i = 0; i < Number(q.get('many') ?? 0); i++) { const k = structuredClone
 const pending = () => threads.flatMap((t) => t.comments).filter((c) => c.state === 'PENDING').length
 const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendingId, count: pending() } } : {}) })
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
-// The worker's memory of an open tab, for the scene that reopens a question card.
-const keepsView = q.get('behavior')?.startsWith('ask')
+// The worker's memory of an open tab, for the scenes that reopen one.
+const keepsView = q.get('behavior')?.startsWith('ask') || q.get('local') === 'conversation'
 // A copy, as from the worker: a later write never changes what the editor holds.
-const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
+const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, ...(window.__gh.postsFailed ? { postsFailed: window.__gh.postsFailed } : {}), first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) }, posts: window.__gh.postsFailed ? { items: window.__gh.posts.filter((c) => c.review) } : pageOf(0) }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
+// Two a page, so the editor asks for the rest.
+const pageOf = (from) => ({ items: window.__gh.posts.slice(from, from + 2), ...(from + 2 < window.__gh.posts.length ? { next: from + 2 } : {}) })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
-window.__gh = { pr, threads: () => threads, viewed, writes: [] }
+window.__gh = { pr, threads: () => threads, viewed, writes: [], posts: rec.posts ?? [] }
 Object.assign(window.__handlers, {
   // The open dialog: ?local=none (no matching project), two (a choice), fork, fail (an error at checkout).
   'gh.prInfo': async ({ url }) => (await slow(200), { github: { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }, title: 'Verdict sync test (do not merge)', headRef: 'feat/verdict-sync', cross: q.get('local') === 'fork', canPush: q.get('local') !== 'fork', projects: q.get('local') === 'none' ? [] : q.get('local') === 'two' ? [{ id: 'a', name: 'verdict-sandbox' }, { id: 'b', name: 'verdict-sandbox (2)' }] : [{ id: 'a', name: 'verdict-sandbox' }] }),
@@ -52,13 +54,15 @@ Object.assign(window.__handlers, {
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
   // sessionStorage.ghView: the view a scene kept before it reloads the page, for the account it was kept for, as the worker does.
   'gh.load': async () => {
-    await firstLoad, await slow(q.get('pickerPr') ? 3000 : 150)
+    await firstLoad, await slow(q.get('pickerPr') || sessionStorage.getItem('gh-cold') ? 3000 : sessionStorage.getItem('gh-late') ? 1500 : 150)
     const got = answer(), kept = JSON.parse(sessionStorage.ghView ?? '{}')
     return { ...got, ...(rec.view ? { view: rec.view } : {}), ...(kept.key === got.key ? { view: kept.view } : {}) }
   },
+  // Its quick copy has no view: that comes with gh.load.
+  ...(q.get('local') === 'conversation' && !sessionStorage.getItem('gh-cold') ? { 'gh.peek': async () => { const { view, ...copy } = answer(); return copy } } : {}),
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await (window.__reloadHeld ?? slow(100)), answer()),
-  'gh.page': async () => ({ items: [] }),
+  'gh.page': async ({ kind, offset }) => (kind === 'posts' ? pageOf(offset) : { items: [] }),
   'gh.mergeInfo': async ({ lost }) => {
     window.__mergeReads = (window.__mergeReads ?? 0) + 1
     const now = window.__merge
