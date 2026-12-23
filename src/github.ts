@@ -338,17 +338,35 @@ export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string): Prom
   return out
 }
 
+/** How long the comments may take once the threads are in. */
+const POSTS_GRACE_MS = 3_000
+/** Reads that took longer, by account, PR and kind: the next read takes one up where it is, so a PR with thousands of comments gets there. */
+const slowReads = new Map<string, Promise<GhComment[]>>()
 const POST = 'id body url isMinimized minimizedReason author { __typename login avatarUrl(size: 40) }'
 /** The PR's general comments and the text of its submitted reviews (the viewer's pending one is not among them). A kind that
- *  cannot be read is told in `failed`, at once also for a rate limit: the threads, read beside it, do not wait. Read only: neither can be edited here. */
-export async function listPosts(gh: GitHub, ref: PrRef, viewer?: string): Promise<{ posts: GhComment[]; failed?: PostsFailed }> {
+ *  cannot be read is told in `failed`, at once also for a rate limit, and soon after `others` (the threads, read beside it) when it
+ *  is slow: they do not wait. Read only: neither can be edited here. */
+export async function listPosts(gh: GitHub, ref: PrRef, viewer?: string, others: Promise<unknown> = new Promise(() => {})): Promise<{ posts: GhComment[]; failed?: PostsFailed }> {
   const failed: PostsFailed = {}
   const readOnly = { viewerCanUpdate: false, viewerCanDelete: false }
+  const late = others.then(() => new Promise<undefined>((r) => setTimeout(r, POSTS_GRACE_MS)))
   const read = async <T extends RawPost>(kind: keyof PostsFailed, args: string, fields: string, post: (raw: T) => Pick<GhComment, 'createdAt' | 'state' | 'review'>) => {
-    const out: GhComment[] = []
-    try {
+    const all = async () => {
+      const out: GhComment[] = []
       for await (const raw of prList<T>(gh, ref, kind, `first: 100${args}`, `${POST} ${fields}`, viewer, { noWait: true })) if (raw.body.trim()) out.push({ ...said(raw), ...readOnly, ...post(raw) })
       return out
+    }
+    const key = JSON.stringify([viewer, ref.owner, ref.repo, ref.number, kind])
+    const reading = slowReads.get(key) ?? all()
+    slowReads.delete(key)
+    try {
+      const read = await Promise.race([reading, late])
+      if (read) return read
+      slowReads.set(key, reading)
+      const drop = () => { if (slowReads.get(key) === reading) slowReads.delete(key) }
+      reading.then(() => setTimeout(drop, 60_000), drop) // asked for later than that, they are read anew
+      failed[kind] = coded('gh.unread.slow')
+      return []
     } catch (e) {
       // Another account now: all of the PR is read again (readPr).
       if (e instanceof GhError && e.code === 'account') throw e

@@ -19,7 +19,7 @@ import { inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
-import { anchorLine, diffSource, fitted } from '../src/gh-model'
+import { anchorLine, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import type { ReviewOrder } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
@@ -1011,16 +1011,23 @@ function restoreScroll(saved: ScrollRestore) {
   const begun = performance.now()
   let still = stillness(150, 1500)
   let ready = diffsIn()
+  // The conversation is empty until the PR is read: there is no place in it to go back to yet.
+  const listIn = () => !!saved.anchor || !prefs.conversation || !!plist()?.querySelector('.conv')
+  let listed = listIn()
+  let placed = false
   const tick = () => {
     if (restore !== saved) return // ended, or another review's since
+    if (placed) saved.diff = diffEl.scrollTop // only the list is waited for: the code may move
     putBack()
     const now = performance.now()
     // Lines still loading: shown after the cap anyway (with their placeholders), and put back again once in.
     if (!ready && diffsIn()) ((ready = true), (still = stillness(150, 1500)))
+    if (!listed && listIn()) ((listed = true), (still = stillness(150, 1500)))
     const scroller = saved.anchor?.()?.scroller ?? diffEl
-    const quiet = still(`${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}`, now)
+    const quiet = still(`${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}:${plist()?.scrollHeight}`, now)
     if (quiet) diffEl.style.opacity = ''
-    if ((quiet && (ready || saved.anchor)) || now - begun > 10_000) return endRestore()
+    placed ||= quiet && (ready || !!saved.anchor)
+    if ((placed && quiet && listed) || now - begun > 10_000) return endRestore()
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
@@ -1133,7 +1140,8 @@ export const hub = mountGithub({
   showCode: (path, at) => {
     if (!at) return showFile(path, true)
     cancelAnswerJump()
-    showLine(path, at.side === 'LEFT' ? 'old' : 'new', at.line, true)
+    const file = review?.files.find((f) => f.path === path)
+    showLine(path, at.side === 'LEFT' ? 'old' : 'new', at.line, !!file && !inDeletedZone(file, at.side, at.line))
   },
   ask: (id, quote, text) => {
     const f = review?.findings.find((finding) => finding.id === id)
@@ -2051,6 +2059,8 @@ function ensureTarget(ref: AnchorRef): HTMLElement | null {
   }
   return s.section
 }
+/** A deleted row of a unified diff: its anchor is the line before the deletion, not the row. */
+const inDeletedZone = (file: ReviewFile, side: DiffSide, line: number) => !(splitRoom() && isSplit(file.path)) && oldAnchor(file, side, line) !== undefined
 async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   if (!review || !shows(source)) return
   cancelAnswerJump()
@@ -2083,9 +2093,7 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   }
   const side = place.ref === 'base' ? 'LEFT' : 'RIGHT'
   if (!file || anchorLine(file, side, place.line) === undefined) return read()
-  // Unified diff anchors a removed block before the deletion, not at its requested row.
-  if (side === 'LEFT' && !isOneSided(file) && !(splitRoom() && isSplit(file.path)) &&
-      file.hunks?.some((hunk) => hunk.lines.some((line) => line.type === 'del' && line.oldNo === place.line))) return read()
+  if (inDeletedZone(file, side, place.line)) return read()
   showLine(file.path, side === 'LEFT' ? 'old' : 'new', place.line)
 }
 /** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment. */

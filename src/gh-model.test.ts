@@ -434,13 +434,19 @@ test("a thread's code is cut to its last lines, numbered as before", () => {
   assert.equal(hunkTail(short.comments[0].diffHunk!, short), '@@ -1,3 +1,20 @@\n+a\n+b')
 })
 
-test('a thread on earlier code goes to its line only when one line, and one alone, still says the same', () => {
-  const at = (text: string, over: Partial<GhThread> = {}) => lineNow(file, thread({ line: null, originalLine: 1, comments: oldCode(text), ...over }))
-  assert.deepEqual(at('+two-b'), { side: 'RIGHT', line: 3 })
-  assert.equal(at('+no longer here'), undefined)
-  assert.equal(at('+gone'), undefined, 'deleted: not on the new side')
-  const twice = parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,2 @@', ' same', '+same'].join('\n'))[0]
-  assert.equal(lineNow(twice, thread({ line: null, originalLine: 1, comments: oldCode('+same') })), undefined)
+test('a thread on earlier code goes to its line only when that line, below the same three, is there once', () => {
+  const z = ['function z(x) {', '  load(x)', '  if (!x) {', '    return null', '  }']
+  const now = (...lines: string[]) => parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', `@@ -200,1 +200,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n'))[0]
+  const at = (hunk: string[], ...lines: string[]) => lineNow(now(...lines), thread({ line: null, originalLine: hunk.filter((l) => l[0] !== '-').length, comments: oldCode(...hunk) }))
+  const old = z.slice(0, 4).map((l) => `+${l}`)
+  assert.deepEqual(at(old, ...z), { side: 'RIGHT', line: 203 })
+  assert.deepEqual(at([...old.slice(0, 2), '-  gone()', ...old.slice(2)], ...z), { side: 'RIGHT', line: 203 }, 'rows of the other side are not above it')
+  assert.equal(at(['+function a(y) {', '+  read(y)', '+  if (!x) {', '+    return null'], ...z), undefined, 'the same words in another function')
+  assert.equal(at(old.slice(1), ...z), undefined, 'too little above it to tell')
+  assert.equal(at(old, ...z, ...z), undefined, 'there twice')
+  assert.equal(at([...old, '+  }'], ...z), undefined, 'a bracket alone')
+  const left = parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', '@@ -10,4 +10,1 @@', ...z.slice(0, 4).map((l) => `-${l}`), '+x'].join('\n'))[0]
+  assert.deepEqual(lineNow(left, thread({ line: null, diffSide: 'LEFT', originalLine: 4, comments: oldCode(...old.map((l) => ` ${l.slice(1)}`)) })), { side: 'LEFT', line: 13 })
 })
 
 test('links to a line on github.com: a file at a full commit and a PR\'s own diff; nothing else is one', () => {

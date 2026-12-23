@@ -12,7 +12,7 @@ import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
-import { conversationEl, markEntry, shownWhole } from './conversation'
+import { conversationEl, markEntry, redrawEntries, shownWhole } from './conversation'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -800,6 +800,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       }
       if (waiting().length) poll()
       for (const [key, text] of view.drafts) keep(desk, key, text)
+      redrawEntries()
     }
   }
   if (!threads.some((x) => x.comments.some((c) => c.id === desk.editing))) desk.editing = undefined // deleted on GitHub: its text goes to lostTexts
@@ -1603,6 +1604,7 @@ export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; to
       'header',
       { class: 'gh-th-head' },
       tab ? placeEl(x) : null,
+      tab && tab.reason !== 'noFile' && !nowAt(x) ? h('span', { class: 'gh-hint' }, t('gh.toFile')) : null,
       ...(disclosure ? [disclosure] : [...heading, h('span', { class: 'spacer' })]),
       folded ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)) }, () => (on.askOpen.has(x.id) ? on.askOpen.delete(x.id) : (on.askOpen.add(x.id), (focusKey = `ask:${x.id}`)), host.render())),
       x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
@@ -1642,14 +1644,19 @@ export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; to
   })
   return el
 }
+/** The line an earlier one is at now, when that is certain (lineNow). */
+const nowAt = (x: GhThread) => {
+  const file = r()!.files.find((f) => f.path === x.path)
+  return file && lineNow(file, x)
+}
 /** Where a thread is, pressed to see it in the code. Only words when its file is not in this diff. */
 export function placeEl(x: GhThread): HTMLElement {
   const p = placementOf(x)
   if (p.kind === 'apart' && p.reason === 'noFile') return h('span', { class: 'gh-where' }, lineLabel(x))
-  return btn(lineLabel(x), { class: 'link gh-where', title: t(p.kind === 'apart' ? 'gh.toCodeNow' : 'gh.toCode'), 'data-anchor': `ghrow.${x.id}` }, () => reveal(x.id))
+  return btn(lineLabel(x), { class: 'link gh-where', title: t(p.kind !== 'apart' ? 'gh.toCode' : nowAt(x) ? 'gh.toCodeNow' : 'gh.toFile'), 'data-anchor': `ghrow.${x.id}` }, () => reveal(x.id))
 }
 /** What a thread drawn whole in the conversation tab goes by: it is drawn again when this changes, and only then. */
-export const threadSig = (x: GhThread) => JSON.stringify([desk.scope, x, placementOf(x), cards().filter((a) => a.thread === x.id), proposalsOf(cards().filter((a) => a.thread === x.id)), openResolved.has(x.id), desk.askOpen.has(x.id), x.comments.some((c) => c.id === desk.editing) && [desk.editing, desk.editFrom],
+export const threadSig = (x: GhThread) => JSON.stringify([desk.scope, x, placementOf(x), nowAt(x), cards().filter((a) => a.thread === x.id), proposalsOf(cards().filter((a) => a.thread === x.id)), openResolved.has(x.id), desk.askOpen.has(x.id), x.comments.some((c) => c.id === desk.editing) && [desk.editing, desk.editFrom],
   x.isResolved && [busy === 'unresolve', hasCheckout(), checkoutFailure], desk.inflight?.key === `reply:${x.id}`, cuts.get(x.path), sessionReady() && session.agent?.agent, load?.pr.pending?.id, load?.pr.author, locale()])
 /** The snippet of such a thread, kept for as long as each draw names it. */
 export const keepSnippet = (x: GhThread, whole: boolean) => {
@@ -1671,8 +1678,11 @@ function marks(file: ReviewFile): { cls: string; original: number[]; modified: n
 }
 let hovered: string | undefined
 export let picked: string | undefined
-function choose(id: string) {
+/** It was chosen in the list: pressed there again, it folds. */
+let fromList = false
+function choose(id: string, list = false) {
   picked = id
+  fromList = list
   hover(hovered)
 }
 const hotStyle = document.head.appendChild(document.createElement('style'))
@@ -2464,16 +2474,16 @@ function conversation(): { count?: number; el(): HTMLElement } | undefined {
   return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void refresh(true), draw: host.render, by: load?.pr.author }) }
 }
 
-/** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at the
- *  line with the same words when there is just one. The list it was pressed in stays where it is. */
+/** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at
+ *  the same line when that is certain. The list it was pressed in stays where it is. */
 function reveal(id: string) {
   const x = threads.find((y) => y.id === id)
   if (!x) return
   const card = () => document.getElementById(`ght-${id}`)
-  const again = picked === id
-  choose(id)
+  const again = fromList && picked === id
+  choose(id, true)
   markEntry(id)
-  if (placementOf(x).kind === 'apart') return host.showCode(x.path, lineNow(r()!.files.find((f) => f.path === x.path)!, x))
+  if (placementOf(x).kind === 'apart') return host.showCode(x.path, nowAt(x))
   if (x.isResolved) {
     const head = card()?.querySelector('.gh-th-head')
     const box = head?.getBoundingClientRect()

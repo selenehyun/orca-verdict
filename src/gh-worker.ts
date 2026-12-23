@@ -331,7 +331,8 @@ async function readPr(gh: GitHub, ref: PrRef) {
   for (let tries = 1; ; tries++) {
     try {
       const meta = await prMeta(gh, ref, { body: true })
-      const [threads, viewed, said] = await Promise.all([listThreads(gh, ref, meta.viewer), listViewed(gh, ref, meta.viewer), listPosts(gh, ref, meta.viewer)])
+      const lists = Promise.all([listThreads(gh, ref, meta.viewer), listViewed(gh, ref, meta.viewer)])
+      const [[threads, viewed], said] = await Promise.all([lists, listPosts(gh, ref, meta.viewer, lists)])
       const now = await viewerNow(gh)
       if (now !== meta.viewer) throw new GhError('account', now)
       return { meta, threads, viewed, said }

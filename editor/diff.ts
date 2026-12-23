@@ -431,6 +431,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
 type Snip = { el: HTMLElement; view: Parameters<HubHost['snippet']>[1]; editor?: monaco.editor.IStandaloneDiffEditor; models?: { original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel }; opts?: string }
 /** By thread id: the element (and its editor) is the same node across renders, so it is not rebuilt each time. */
 const snips = new Map<string, Snip>()
+/** Its rows and a sideways scroll bar (12 px in Monaco), needed or not: drawn or drawn again, it takes the same room and moves nothing. */
+const snipRoom = (view: Snip['view']) => (view.file.hunks![0].lines.length + 1) * lineHeight() + 12
 export const snipsShown = new Set<string>()
 // Made when first in view (the list clips it): a PR with many outdated threads does not build every editor up front.
 const snipSeen = new IntersectionObserver((entries) => {
@@ -451,9 +453,8 @@ export function snippet(id: string, view: Snip['view']): HTMLElement {
     sn = undefined
   }
   if (!sn) {
-    const rows = view.file.hunks![0].lines.length + 1
     sn = { el: h('div', { class: 'host gh-snip', 'data-snip': id, role: 'group', 'aria-label': t('gh.originalHunk') }), view }
-    sn.el.style.height = `${rows * lineHeight()}px` // a placeholder until it is drawn
+    sn.el.style.height = `${snipRoom(view)}px` // a placeholder until it is drawn
     snips.set(id, sn)
     snipSeen.observe(sn.el)
   }
@@ -480,7 +481,7 @@ function drawSnip(id: string, sn: Snip) {
       e.preventDefault()
       for (const side of [ed.getModifiedEditor(), ed.getOriginalEditor()]) side.setScrollLeft(side.getScrollLeft() + e.deltaX)
     }, { passive: false })
-    const fit = () => (sn.el.style.height = `${ed.getModifiedEditor().getContentHeight()}px`)
+    const fit = () => (sn.el.style.height = `${Math.max(snipRoom(sn.view), ed.getModifiedEditor().getContentHeight())}px`)
     ed.getModifiedEditor().onDidContentSizeChange(fit)
     ed.onDidUpdateDiff(fit)
     ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? '') })

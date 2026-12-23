@@ -202,8 +202,8 @@
 7 GH=remote LOCAL=slow-diff node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 9 GH=remote LOCAL=markdown THEME=dark LOC=en W=1100 node scripts/shots/real.mjs off thread-scroll unified gh markdown
 9 GH=remote LOCAL=markdown THEME=light LOC=en W=1100 node scripts/shots/real.mjs off thread-scroll unified gh markdown
-30 GH=remote LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh conversation
-30 GH=remote LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh conversation
+50 PERSIST=1 GH=remote LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh conversation
+50 PERSIST=1 GH=remote LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh conversation
 6 GH=remote LOCAL=conversation THEME=dark W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
 6 GH=remote LOCAL=conversation THEME=light W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
 10 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount comment

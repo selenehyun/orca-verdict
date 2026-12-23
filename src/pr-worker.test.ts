@@ -1025,6 +1025,37 @@ return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: pr } } 
   })
 })
 
+test('comments that are slow to come do not hold the threads back, and the next read takes them up', async () => {
+  const handlers: Record<string, (i: object, at: object) => Promise<{ first: { threads: { items: unknown[] }; posts: { items: { id: string }[] } }; postsFailed?: object }>> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => assert.fail('a pinned PR needs no workspace') } as never)
+  const dir = await mkdtemp(join(tmpdir(), 'slow-posts-'))
+  const go = join(dir, 'go')
+  try {
+    // The comments' only request answers once `go` is there; a second one would fail.
+    await withGh(`const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8')), page = (nodes) => ({ nodes, pageInfo: { hasNextPage: false } })
+if (query.includes('isMinimized') && query.includes('comments(first: 100')) {
+  if (fs.existsSync('${dir}/asked')) return [1, '', 'comments asked for twice']
+  fs.writeFileSync('${dir}/asked', '')
+  for (const end = Date.now() + 30_000; !fs.existsSync('${go}') && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+}
+const thread = { id: 'T', path: 'a.ts', comments: page([]) }
+const pr = { id: 'PR', number: variables.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: page([]), reviewThreads: page([thread]), files: page([]),
+  comments: page([{ id: 'late', body: 'Here at last', url: '', createdAt: '2026-12-18T00:00:00Z', author: null }]) }
+return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: pr } } })`, async () => {
+      const load = () => handlers['gh.load']!({ github: { owner: 'o', repo: 'app', number: 9 } }, { panel: { id: 'tab' } })
+      const first = await load()
+      assert.equal(first.first.threads.items.length, 1)
+      assert.deepEqual([first.first.posts.items, Object.keys(first.postsFailed ?? {})], [[], ['comments']])
+      await writeFile(go, '')
+      const second = await load()
+      assert.deepEqual([second.first.posts.items.map((c) => c.id), second.postsFailed], [['late'], undefined])
+    })
+  } finally {
+    await writeFile(go, '')
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test("새로고침 keeps the lines of the files it is told something is on, when not all of the PR's fit", async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ parts: string }>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('no workspace'), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') })

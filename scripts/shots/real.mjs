@@ -4852,14 +4852,21 @@ if (process.argv[5] === 'gh') {
       for (let i = 0, last; i < 60 && still < 5; i++) { await sleep(100); const top = await ev("document.querySelector('.diff').scrollTop"); still = top === last ? still + 1 : 0; last = top }
     }
     /** Pressed where it is: the list must not scroll to be pressed. */
-    const pressHere = async (sel) => {
+    const pressHere = async (sel, wholeWay = true) => {
       await ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`)
       await sleep(200)
       const before = await list()
       await click(...await rectOf(sel))
-      await settled()
+      if (wholeWay) await settled()
       assert.equal(await list(), before, 'the reading place stays: ' + sel)
       assert.ok(await ev(`document.activeElement.matches(${JSON.stringify(sel)})`), 'the focus stays: ' + sel)
+    }
+    /** Pressed, is a line of the code lit up. */
+    const marks = async (sel) => {
+      await wait("!document.querySelector('.diff .shown-line')")
+      await pressHere(sel, false)
+      for (let i = 0; i < 25; i++) { if (await ev("!!document.querySelector('.diff .shown-line')")) return true; await sleep(80) }
+      return false
     }
     const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
 
@@ -4912,6 +4919,12 @@ if (process.argv[5] === 'gh') {
     await shot(`conversation-old-${tag}`)
     assert.ok(await ev(codeInView('const widget90 = "Example 90"')), 'its line now')
     assert.ok(!await ev(`!!document.querySelector('${place('gone-file')}')`))
+    // The same words below other lines are not its line: only its file, as the entry says.
+    const fileOnly = (id) => ev(`document.querySelector('${item(id)} .gh-th-head').textContent.includes('파일만 열어요')`)
+    assert.deepEqual([await fileOnly('apart-0'), await fileOnly('apart-1')], [false, true])
+    assert.deepEqual([await marks(place('apart-0')), await marks(place('apart-1'))], [true, false], 'only a certain line is lit up')
+    await settled()
+    await shot(`conversation-file-only-${tag}`)
 
     // Links: a line this diff shows opens here, by commit or by the PR's diff; any other in the browser.
     await ev(`window.__opened = []; orca.shell = { openExternal: async (u) => (window.__opened.push(u), { opened: true }) }`)
@@ -4925,6 +4938,11 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await ev('window.__opened'), [`https://github.com/fixture/widgets/blob/${'c'.repeat(40)}/src/widget-05.tsx#L60`, 'https://example.com/report'])
     assert.equal(await ev("document.querySelector('.diff').scrollTop"), place3)
 
+    // A deleted line in the unified view: shown, and the line above it is not lit up in its place.
+    assert.equal(await marks(`${item('links')} li:nth-child(5) a`), false)
+    await settled()
+    assert.ok(await ev(codeInView('// Before 2')), 'where the deleted lines are')
+
     // Chosen in the code: its entry is marked and comes into view.
     await pressHere(place('seed-thread'))
     await ev(`document.querySelector('.plist').scrollTop = 1e6`)
@@ -4936,6 +4954,33 @@ if (process.argv[5] === 'gh') {
     await click(...await rectOf('#ght-seed-thread .gh-th-head'))
     await sleep(300)
     assert.equal(await ev(`document.querySelector('.tab[aria-selected="true"]').dataset.anchor`), 'tab.files', 'another tab stays')
+
+    // A resolved thread opened in the code: the first press on its place in the list shows it, and does not fold it.
+    const seeded = "window.__gh.threads().find((t) => t.id === 'seed-thread')"
+    await ev(`${seeded}.isResolved = true`)
+    await refresh()
+    await conversation(true)
+    await settled()
+    await click(...await rectOf('#ght-seed-thread .gh-disclosure'))
+    await settled()
+    const unfolded = () => ev("document.querySelector('#ght-seed-thread .gh-disclosure')?.getAttribute('aria-expanded')")
+    assert.equal(await unfolded(), 'true')
+    await pressHere(place('seed-thread'))
+    assert.equal(await unfolded(), 'true', 'opened in the code, pressed once in the list')
+    await ev(`${seeded}.isResolved = false`)
+    await refresh()
+
+    // Another tab and back: nothing in the list moves.
+    await conversation()
+    await ev(`document.querySelector('${item('apart-3')}').scrollIntoView({ block: 'start' })`)
+    await sleep(1000)
+    const tops = () => ev(`[document.querySelector('.plist').scrollTop, ...['apart-3', 'apart-4', 'apart-5'].map((id) => Math.round(document.querySelector('.conv [data-id="' + id + '"]').getBoundingClientRect().top))]`)
+    const stood = await tops()
+    await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+    await sleep(300)
+    await ev(`document.querySelector('[data-anchor="tab.conversation"]').click()`)
+    await sleep(1000)
+    assert.deepEqual(await tops(), stood, 'the reading place after another tab')
 
     // A refresh draws again only what changed: place, focus, typed words and what was opened stay.
     await conversation()
@@ -4951,6 +4996,51 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await ev(`[document.activeElement.value, !!document.activeElement.closest('[data-id="apart-3"]'), !!document.querySelector('${item('general')} .conv-cut.open')]`), ['Half a thought', true, true])
     const lift = await ev(`document.querySelector('${item('review')}').offsetHeight - window.__same.review.offsetHeight`)
     assert.ok(Math.abs(await list() - at) < 80, 'the reading place moves by no more than the entry above it shrank: ' + JSON.stringify([at, await list(), lift]))
+
+    // Reopened: the list is first drawn from the worker's quick copy, then the unsent reply and the opened comment are back in it.
+    const reopen = async () => {
+      await sleep(800) // the view and the scroll are saved a moment later
+      await cdp('Page.reload'); await sleep(500)
+      await wait("document.querySelectorAll('.conv-item').length > 9")
+      await sleep(1500)
+    }
+    const reply = `document.querySelector('${item('apart-3')} .gh-reply textarea')`
+    await reopen()
+    assert.equal(await ev(`${reply}.value`), 'Half a thought', 'the unsent reply after reopening')
+    await ev(`${reply}.focus(); ${reply}.setSelectionRange(99, 99)`)
+    await type(' more')
+    assert.equal(await ev(`${reply}.value`), 'Half a thought more')
+    const unfoldedNow = () => ev(`document.querySelector('${item('general')} .conv-cut').classList.contains('open')`)
+    assert.ok(await unfoldedNow(), 'an opened comment after reopening')
+    await press(`${item('general')} .conv-more`)
+    assert.ok(!await unfoldedNow(), 'its first press folds it')
+    // The PR comes three seconds late: the reading place is still found.
+    await ev(`document.querySelector('${item('apart-4')}').scrollIntoView({ block: 'start' }); sessionStorage.setItem('gh-cold', '1')`)
+    await sleep(1000)
+    const [, , left] = await tops()
+    await reopen()
+    const [, , found] = await tops()
+    assert.ok(Math.abs(found - left) < 3, 'the reading place after a slow reopening: ' + JSON.stringify([left, found]))
+    await ev("sessionStorage.removeItem('gh-cold')")
+
+    // Sent from the tab, the reply is in its thread at once, before the PR is read again, and once after it.
+    await ev(`(() => { const api = window.__handlers, read = api['gh.reload']; api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input)) })()`)
+    const replies = () => ev(`[...document.querySelectorAll('${item('apart-3')} .gh-c .md')].map((e) => e.textContent)`)
+    const said = ['Is this label still used?', 'Half a thought more']
+    await ev(`document.querySelector('${item('apart-3')} [data-send]').scrollIntoView({ block: 'center' })`)
+    await sleep(200)
+    const sentFrom = await list()
+    await click(...await rectOf(`${item('apart-3')} [data-send]`))
+    await wait('!!window.__read')
+    await sleep(200)
+    assert.deepEqual(await replies(), said, 'the reply before the PR is read again')
+    assert.equal(await ev(`${reply}.value`), '')
+    await shot(`conversation-replied-${tag}`)
+    await ev('window.__read(); true')
+    await sleep(800)
+    assert.deepEqual(await replies(), said, 'the reply after it')
+    assert.equal(await ev(`document.querySelector('[data-anchor="tab.conversation"]').textContent`), '대화 18')
+    assert.ok(Math.abs(await list() - sentFrom) < 3, 'the reading place after a reply: ' + JSON.stringify([sentFrom, await list()]))
 
     // Comments that cannot be read: told here with a retry, and all else stays.
     await ev(`window.__gh.postsFailed = { comments: '\u2063i18n:gh.err.network{"detail":"Seeded failure"}' }`)

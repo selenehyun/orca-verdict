@@ -345,14 +345,19 @@ export function hunkTail(diffHunk: string, t: GhThread): string {
   return [`@@ -${Number(head[1]) + skipped('+')} +${Number(head[2]) + skipped('-')} @@`, ...text.slice(from)].join('\n')
 }
 
-/** Where the code a thread was written on is in the diff now: the one line of its side with the same words. Undefined when none
- *  or more than one has them: the line is not guessed. */
+/** Where the code a thread was written on is in the diff now: the one line of its side with the same words, below the same
+ *  three lines. The diff is only a part of the file, so the words alone could be another place's. Undefined: not certain. */
 export function lineNow(file: ReviewFile, t: GhThread): { side: DiffSide; line: number } | undefined {
   const hunk = t.comments[0]?.diffHunk
-  const text = hunk?.split('\n')[hunkLines(hunk, t).at(-1) ?? -1]?.slice(1)
-  if (!text || !t.diffSide || !/[\p{L}\p{N}]/u.test(text)) return undefined
+  const end = hunk && hunkLines(hunk, t).at(-1)
+  if (!end || !t.diffSide) return undefined
   const side = t.diffSide
-  const same = (file.hunks ?? []).flatMap((x) => x.lines).filter((l) => l.type !== (side === 'LEFT' ? 'add' : 'del') && l.text === text)
+  const was = hunk.split('\n').slice(1, end + 1).filter((l) => l[0] === ' ' || l[0] === (side === 'LEFT' ? '-' : '+')).slice(-4).map((l) => l.slice(1))
+  if (was.length < 4 || !/[\p{L}\p{N}]/u.test(was[3]!)) return undefined
+  const same = (file.hunks ?? []).flatMap((x) => {
+    const rows = x.lines.filter((l) => l.type !== (side === 'LEFT' ? 'add' : 'del'))
+    return rows.filter((_, i) => i > 2 && was.every((text, k) => rows[i - 3 + k]!.text === text))
+  })
   const line = side === 'LEFT' ? same[0]?.oldNo : same[0]?.newNo
   return same.length === 1 && line ? { side, line } : undefined
 }

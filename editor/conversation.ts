@@ -11,6 +11,8 @@ const RESOLVED = 'resolved'
 type Draw = { busy: boolean; retry(): void; draw(): void; /** The PR's author: a comment of theirs says so. */ by?: string }
 type Entry = { el: HTMLElement; sig: string; snippet?: HTMLElement }
 const entries = new Map<string, Entry>()
+/** The next draw makes every entry again: unsent texts and opened comments were just put back, and no entry's signature tells. */
+export const redrawEntries = () => entries.clear()
 let root: HTMLElement | undefined
 let draw = () => {}
 
