@@ -1295,7 +1295,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   from.inflight = undefined
   busy = ''
   // Not sent: back to its text, unless the person went on to something else.
-  if (failed && draftKey && from === desk && document.activeElement?.closest('.gh')?.querySelector(`[data-key="${CSS.escape(draftKey)}"]`)) focusKey = draftKey
+  const here = document.activeElement
+  if (failed && draftKey && from === desk && (here === document.body || here?.closest('.gh')?.querySelector(`[data-key="${CSS.escape(draftKey)}"]`))) focusKey = draftKey
   host.render()
 }
 
@@ -1453,7 +1454,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     // Given back already, its caret too (editor/main.ts keepTyping)? Then this does nothing.
     // Monaco draws a box in a file that just opened some frames later, and until then it takes no focus.
     const give = (tries: number) => focusSoon(() => {
-      if (!ta.isConnected) return
+      if (!ta.isConnected || document.activeElement === ta) return
       ta.focus({ preventScroll: true })
       if (document.activeElement === ta) ta.setSelectionRange(ta.value.length, ta.value.length)
       else if (tries) give(tries - 1)
@@ -2554,7 +2555,7 @@ function overlay(): HTMLElement | null {
       'div',
       { class: 'gh-row' },
       load.pr.pending
-        ? btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, disabled: !!busy || settling() }, () => {
+        ? btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, 'data-anchor': 'submit.discard', disabled: !!busy || settling() }, () => {
             const key = armKey()
             if (!key || desk.discardArmed !== key) return (desk.discardArmed = key), host.render()
             desk.discardArmed = ''

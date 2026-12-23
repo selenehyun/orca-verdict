@@ -1579,16 +1579,20 @@ export function keepPopupFocus(): () => void {
   }
 }
 /** The control the person is on, by names a redraw keeps; `at` is the box that has the focus while the control is gone.
- *  `from` is the one they were on before the dialog, note or text box (`layer`) it is in. `ring`: they came by keyboard. */
-type Held = { el: HTMLElement; own?: string; boxes: string[]; layer?: string; from?: Held; ring: boolean; at?: HTMLElement }
+ *  `from` is the one they were on before the dialog, note or text box (`layer`) it is in. `pointer`: they came to it with the mouse. */
+type Held = { el: HTMLElement; own?: string; boxes: string[]; layer?: string; from?: Held; pointer: boolean; at?: HTMLElement }
 let lastOn: Held | undefined
 let backing = false
-const LAYERS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]', '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
+let byPointer = false
+addEventListener('pointerdown', () => void (byPointer = true), true)
+addEventListener('keydown', () => void (byPointer = false), true)
+const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]']
+const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
 const labelOf = (el: Element) => el.getAttribute('aria-label') ?? el.textContent
 const keptName = (el: HTMLElement) =>
   el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
 const usable = (x: Element) => seen(x) && !x.matches(':disabled')
-const isId = (name: string) => name.startsWith('[id=')
+const isId = (name: string) => /^\[id="(card|ght)-/.test(name) // a card or a thread
 const firstSeen = (selector: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(selector)].find(seen)
 addEventListener('focusin', (e) => {
   if (backing) return e.stopImmediatePropagation() // no one went there: a thread is not chosen by it
@@ -1599,14 +1603,13 @@ addEventListener('focusin', (e) => {
   const layer = LAYERS.find((x) => el.closest(x))
   let from = layer ? lastOn : undefined
   for (let x = lastOn; x && layer; x = x.from) if (x.layer === layer) from = x.from
-  lastOn = { el, own: keptName(el), boxes, layer, from, ring: el.matches(':focus-visible') }
+  lastOn = { el, own: keptName(el), boxes, layer, from, pointer: byPointer }
 }, true)
 /** Before a redraw. Nothing has the focus though its control is there: the person left it. */
 function leftFocus() {
   if (lastOn && document.activeElement === document.body && (lastOn.at ?? lastOn.el).checkVisibility() && usable(lastOn.at ?? lastOn.el)) lastOn = undefined
 }
-function sameControl({ el, own, boxes, layer, ring }: Held) {
-  if (layer === '.walk' && !ring) return // after a click there, Space goes on to the next step
+function sameControl({ el, own, boxes }: Held) {
   if (usable(el)) return el
   // The next card has an Accept too: a control in a card or a thread is only looked for in that one.
   const id = boxes.find(isId)
@@ -1624,7 +1627,7 @@ function sameControl({ el, own, boxes, layer, ring }: Held) {
 function boxesOf({ el, own, boxes }: Held) {
   const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
   const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
-  return [...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
+  return [firstSeen('[aria-modal="true"]'), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
     .filter((x): x is HTMLElement => !!x && seen(x))
 }
 /** After a redraw: the focus is on the same control, else on what opened the box that closed, else on the nearest box. Never a
@@ -1639,18 +1642,20 @@ function backOn(tries = 30) {
   if (!was || !free()) return
   const opener = was.from && !firstSeen(was.layer!) ? was.from : undefined
   const back = sameControl(was) ? was : opener && sameControl(opener) ? opener : undefined
+  // After a click the next key is the review's: Space there would press the button again. Only typing and an open dialog go on.
+  if (opener?.pointer || (was.pointer && !(back === was && (was.el.matches(BOX) || DIALOGS.includes(was.layer!))))) return
   const give = (el: HTMLElement) => {
     layOut(el)
     if (!el.matches('[tabindex], button, a, input, textarea, summary')) el.tabIndex = -1
-    if (!(back ?? opener ?? was).ring) {
-      el.dataset.quiet = ''
-      el.addEventListener('blur', () => delete el.dataset.quiet, { once: true })
-    }
     backing = true
     keepOn(el)
     backing = false
     if (document.activeElement !== el) return false
-    if (el.matches(BOX)) typed = el as HTMLTextAreaElement
+    if (el.matches(BOX)) {
+      const from = back?.el as HTMLTextAreaElement
+      typed = el as HTMLTextAreaElement
+      typed.setSelectionRange(from.selectionStart, from.selectionEnd)
+    }
     return true
   }
   if (back) {
@@ -1661,11 +1666,11 @@ function backOn(tries = 30) {
   if (tries < 30 && (!back || !tries)) {
     const at = boxesOf(opener ?? was).slice(0, tries ? 1 : undefined).find(give)
     const layer = at && LAYERS.find((x) => at.closest(x))
-    if (at) return void (lastOn = layer && layer !== was.layer ? { el: at, own: keptName(at), boxes: [], layer, from: was, ring: was.ring } : { ...(opener ?? was), at })
+    if (at) return void (lastOn = layer && layer !== was.layer ? { el: at, own: keptName(at), boxes: [], layer, from: was, pointer: false } : { ...(opener ?? was), at })
   }
   if (tries) requestAnimationFrame(() => free() && backOn(tries - 1)) // Monaco lays a card out some frames later
 }
-addEventListener('focus', () => backOn())
+addEventListener('focus', () => (leftFocus(), backOn()))
 /** The bottom bar alone, by render()'s rules: it holds the dismiss note. */
 export function drawBar() {
   if (waitsForText(render)) return

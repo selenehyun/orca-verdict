@@ -8903,7 +8903,11 @@ if (process.argv[5] === 'gh') {
       assert.equal(await folded(w(4)), true, 'the box in the files tab')
       assert.equal(await ev(`document.activeElement === document.querySelector('${row(w(4))}')`), true, 'focus stays on the list box')
       await answer(false)
-      await press(`[data-anchor="file.${w(6)}"] .fname`)
+      // A real click: it moves the focus off the Viewed box, where V would be a letter.
+      const sixth = `[data-anchor="file.${w(6)}"] .fname`
+      await ev(`document.querySelector(${JSON.stringify(sixth)}).scrollIntoView({ block: 'nearest' })`)
+      const [x, y] = await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector(${JSON.stringify(sixth)}).getBoundingClientRect())`)
+      for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
       await sleep(900)
       await key('v', 'KeyV')
       assert.equal(await folded(w(6)), true, 'V')
@@ -9295,7 +9299,8 @@ if (process.argv[5] === 'gh') {
     if (process.env.GH === 'checkout') {
       const hit = async (k, code, n, more = {}) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: n, ...(type === 'keyDown' ? more : {}) }) }
       const enter = () => hit('Enter', 'Enter', 13, { text: '\r' })
-      const named = (name) => ev(`(() => { const b = [...document.querySelectorAll('${thread} button, .gh-submit button')].find(b => b.textContent.trim() === ${JSON.stringify(name)}); b?.focus({ preventScroll: true }); return !!b && document.activeElement === b })()`)
+      const byKeys = () => key('Shift', 'ShiftLeft') // whatever was clicked before
+      const named = async (name) => (await byKeys(), ev(`(() => { const b = [...document.querySelectorAll('${thread} button, .gh-submit button')].find(b => b.textContent.trim() === ${JSON.stringify(name)}); b?.focus({ preventScroll: true }); return !!b && document.activeElement === b })()`))
       const on = async (test, what) => {
         await sleep(1200)
         const [ok, where] = await ev(`((e) => [${test}, e === document.body ? 'body' : e.outerHTML.slice(0, 160)])(document.activeElement)`)
@@ -9326,10 +9331,26 @@ if (process.argv[5] === 'gh') {
         else await press(`${thread} [data-send^="reply:"]`)
         await on(`e.matches('${box}') && e.value === 'not sent'`, `a reply that failed (${how})`)
       }
+      for (const how of ['keyboard', 'mouse']) {
+        await press('[data-anchor="btn.ghSubmit"]')
+        await sleep(400)
+        if (how === 'keyboard') await cdp('Input.insertText', { text: 'not submitted' })
+        if (how === 'keyboard') await byKeys(), await ev(`document.querySelector('.gh-submit .btn.primary').focus()`), await enter()
+        else await press('.gh-submit .btn.primary')
+        await on(`e.matches('.gh-submit textarea') && e.value === 'not submitted'`, `a review that was not submitted (${how})`)
+        await hit('Escape', 'Escape', 27)
+        await sleep(400)
+      }
       await ev(`window.__handlers['gh.mutate'] = window.__sendsOk`)
+      await press(`${thread} [data-send^="reply:"]`) // a pending review, to discard
+      await byKeys()
       await ev(`document.querySelector('[data-anchor="btn.ghSubmit"]').focus()`)
       await enter()
       await on(`!!e.closest('.gh-submit')`, 'the submit dialog')
+      assert.ok(await ev(`!!document.querySelector('[data-anchor="submit.discard"]')`))
+      await ev(`document.querySelector('[data-anchor="submit.discard"]').focus()`)
+      await enter()
+      await on(`e.matches('.gh-submit .danger')`, 'the first press on Discard')
       await hit('Escape', 'Escape', 27)
       await on(`e.matches('[data-anchor="btn.ghSubmit"]')`, 'closing the submit dialog')
       assert.ok(await named('해결'))
@@ -10081,6 +10102,7 @@ if (process.argv[5] === 'popup') {
     const is = async (sel, what) => { await sleep(600); check(await ev(`document.activeElement.matches(${JSON.stringify(sel)})`), `${what}: the focus is on ${sel}, not lost (${await where()})`) }
     /** Focus `from`, press Enter or do `act`: the focus is then on `to`. */
     const keeps = async (what, from, to = from, act = enter) => {
+      await key('Shift', 'ShiftLeft') // by keyboard, whatever was clicked before
       check(await ev(`(() => { const e = document.querySelector(${JSON.stringify(from)}); e?.focus({ preventScroll: true }); return !!e && document.activeElement === e })()`), `${what}: ${from} takes the focus`)
       await act()
       await is(to, what)
@@ -10126,28 +10148,44 @@ if (process.argv[5] === 'popup') {
     await press(row)
     await sleep(500)
     await keeps('accepting', '[data-anchor="btn.accept"]', '.card')
-    await key('u', 'KeyU')
-    await sleep(500)
-    // With the mouse: no ring that was not there, and nothing scrolls.
+    for (let i = 0; i < 2; i++) { await key('u', 'KeyU'); await sleep(500) } // back to it, then undone
+    // One the person left stays left, also when they come back to the pane.
+    await keeps('a list row again', row)
+    await ev(`document.activeElement.blur(); window.dispatchEvent(new Event('focus'))`)
+    await sleep(200)
+    check((await where()) === 'body', `back in the pane nothing takes the focus: ${await where()}`)
+    // After a click the next key is the review's, not the button's again.
+    const space = () => hit(' ', 'Space', 32, ' ')
+    const accepted = () => ev(`(window.__doc?.review ?? window.__doc).findings.find((f) => f.id === 'post-not-idempotent').decision?.state`)
+    const current = () => ev(`document.querySelector('.row[aria-current="true"]')?.dataset.anchor`)
     await press(row)
     await sleep(800)
-    await key('Shift', 'ShiftLeft')
-    const top = await ev(`document.querySelector('main.diff').scrollTop`)
-    await press(`${card} [data-anchor="btn.ask"]`)
+    await press(`${card} [data-anchor="btn.accept"]`)
     await sleep(500)
-    await press(`${card} .compose .reasons button`)
-    await is('[data-anchor="btn.ask"]', 'a comment box closed with the mouse')
-    const quiet = () => ev(`document.activeElement !== document.body && getComputedStyle(document.activeElement).outlineStyle === 'none'`)
-    check(await quiet(), 'and it shows no focus ring')
-    await answer()
-    await sleep(600)
-    check((await quiet()) && (await ev(`document.querySelector('main.diff').scrollTop`)) === top, 'nor does an answer that arrives, and nothing scrolls')
-    await press('.row[aria-current="true"]')
-    await key('j', 'KeyJ')
-    await sleep(600)
-    await answer()
-    await sleep(600)
-    check(await quiet(), `nor does J after a click in the list (${await where()})`)
+    check((await accepted()) === 'accepted', 'a click accepts')
+    for (let i = 0; i < 2; i++) { await key('u', 'KeyU'); await sleep(500) }
+    check(!(await accepted()), `U, U take it back: ${await accepted()} ${await current()} ${await where()}`)
+    await space()
+    await sleep(500)
+    check(!(await accepted()), 'Accept with the mouse, U, U, Space: not accepted again')
+    await press(row)
+    for (let i = 0; i < 2; i++) { await key('j', 'KeyJ'); await sleep(600) }
+    const third = await current()
+    await enter()
+    await sleep(500)
+    check(third !== 'row.post-not-idempotent' && (await current()) === third, `a row clicked, J, J, Enter stays on ${third}: ${await current()}`)
+    await press(row)
+    await sleep(800)
+    await press(`${card} [data-anchor="btn.ask"]`)
+    await is('.compose textarea', 'a comment box opened with the mouse')
+    await key('Escape', 'Escape')
+    await sleep(500)
+    await space()
+    await sleep(500)
+    check(await ev(`!document.querySelector('.compose')`), 'Comment with the mouse, Esc, Space: the box stays closed')
+    const top = await ev(`document.querySelector('main.diff').scrollTop`)
+    await keeps('an answer arrives, on a card button again', '[data-anchor="btn.explain"]', '[data-anchor="btn.explain"]', answer)
+    check((await ev(`document.querySelector('main.diff').scrollTop`)) === top, 'and nothing scrolls')
     await ev(`document.activeElement.blur(); window.__replace(${JSON.stringify(text)}); window.__doc = undefined`)
     await sleep(500)
   }
