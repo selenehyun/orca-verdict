@@ -1621,11 +1621,51 @@ if (process.argv[5] === 'order') {
     assert.deepEqual((await diffOrder()).slice(-2), [routes[0], 'yarn.lock'])
     await sleep(500)
     assert.ok(Math.abs(await reading() - place) <= 2, `The file being read moved from ${place} to ${await reading()}`)
+    // The first finding on a skim file that is being read: it keeps its place and its step, also after the next review write.
+    const top = (path) => ev(`Math.round(document.querySelector('.file[aria-label="${path}"]').getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top)`)
+    const write = (file, title) => ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.findings.push({ id: '${title}', file: '${file}', line: 2, title: '${title}', severity: 'major', message: 'Seeded.' })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await size(300)
+    await ev(`document.querySelector('.diff').scrollTop += ${await top('yarn.lock')} - 35`)
+    await sleep(700)
+    const lock = await top('yarn.lock')
+    await shot('skim-before')
+    for (const [file, title] of [['yarn.lock', 'first'], [domain, 'second']]) {
+      await write(file, title)
+      await sleep(900)
+      await shot(`skim-${title}`)
+      assert.ok(Math.abs(await top('yarn.lock') - lock) <= 2, `yarn.lock, being read, moved from ${lock} to ${await top('yarn.lock')} (${title})`)
+      assert.deepEqual((await diffOrder()).slice(-2), [routes[0], 'yarn.lock'])
+    }
+    // Also when the agent writes the review without the diff's lines, as another diff. The files above get shorter then and the browser may not hold the place (keepTopFile), so only its step and that it is on screen.
+    const kept = async (what) => {
+      const [at, height] = [await top('yarn.lock'), await ev("document.querySelector('.diff').clientHeight")]
+      assert.equal((await diffOrder()).at(-1), 'yarn.lock', what)
+      assert.ok(at >= 0 && at < height, `${what}: yarn.lock at ${at} of ${height}`)
+    }
+    const lines = await ev(`(() => {
+      const review = JSON.parse(window.__text), { files } = review
+      window.__replace(JSON.stringify({ ...review, files: files.map(({ hunks, ...file }) => file) }))
+      return JSON.stringify(files)
+    })()`)
+    await sleep(900)
+    await kept('no lines')
+    await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), files: ${lines} }))`)
+    await sleep(900)
+    await kept('lines back')
+    // The other one still leaves skim when it is not read: yarn.lock is back at the top, and only the end of post.ts shows above it.
+    await ev(`document.querySelector('.diff').scrollTop += ${await top('yarn.lock')} - 35`)
+    await sleep(300)
+    await write(routes[0], 'third')
+    await settled(`document.querySelector('.review-order-step:last-child .review-order-count').textContent.endsWith('/1')`)
+    assert.ok((await diffOrder()).at(-1) === 'yarn.lock', 'Only yarn.lock is left in skim')
     await size(900)
     // Rules that come late, `at` the state a reader is in. The files to read first (`first`) go to the front unless being read, and what is read stays put.
     const url = await ev('location.href')
     const all = ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것']
-    const top = (path) => ev(`Math.round(document.querySelector('.file[aria-label="${path}"]').getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top)`)
     const group = "document.querySelector('[data-order-group=\"step:-1\"] > button')"
     const late = async (height, first, reader, rest = true) => {
       await cdp('Page.navigate', { url: `${site}/wire.mjs` }) // the page saves as it leaves: cleared after it

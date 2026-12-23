@@ -1337,8 +1337,18 @@ export function mountReviewOrder(host: {
   /** The rows that keep their place when a late answer arrives: seen, chosen, or being read. */
   const pinnedRows = (chosen = currentPath()) =>
     new Set([...host.historicallySeen(), ...host.seen(), chosen ?? '', ...readFiles().map((section) => section.getAttribute('aria-label') ?? '')])
-  /** Never in skim: files with a finding or a Changed behavior entry. */
-  const keptUp = (r: Review) => new Set([...r.findings.map(({ file }) => file), ...changedPlaces().map(({ path }) => path)])
+  /** The skim files that were pinned when their first such entry came: they keep that step until the review is next opened. */
+  const held = new Set<string>()
+  /** Never in skim: files with a finding or a Changed behavior entry, but for the held ones. */
+  function keptUp(r: Review) {
+    const keep = new Set([...r.findings.map(({ file }) => file), ...changedPlaces().map(({ path }) => path)])
+    const late = skimmed(order).filter((path) => keep.has(path) && !held.has(path))
+    // The file chosen at the last draw: the new finding may have become the current one since. None before the first draw: nobody reads yet.
+    const pinned = late.length && lastCurrent !== undefined ? pinnedRows(lastCurrent) : nobody
+    for (const path of late) if (pinned.has(path)) held.add(path)
+    for (const path of held) keep.delete(path)
+    return keep
+  }
   const nobody: ReadonlySet<string> = new Set()
   /** Takes files out of skim that got such an entry since. Whether any moved. */
   function lift(r: Review) {
@@ -1684,6 +1694,8 @@ export function mountReviewOrder(host: {
     },
     update(r: Review, head: string, cursorMode: 'loading' | 'off' | 'enabled', hasSource: boolean, cursorReady: boolean, cost?: string) {
       if (key !== head) {
+        // Another review, not a new diff of the one on screen.
+        if (JSON.parse(key || '[]')[0] !== JSON.parse(head)[0]) (held.clear(), (lastCurrent = undefined))
         key = head
         touched = false
         draftable = false
