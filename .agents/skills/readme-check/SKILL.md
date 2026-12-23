@@ -1,6 +1,8 @@
 ---
 name: readme-check
 description: Check that README.md still tells the truth after a change to this repository. Use before opening a PR that changes what people see or can do (editor UI, keys, commands, settings, MCP tools, requirements, GitHub or agent behaviour), and when asked whether the README is up to date.
+metadata:
+  internal: true
 ---
 
 `node scripts/docs.mjs` keeps the README's tables, tool list and images right. This covers what it cannot: whether the sentences are still true.

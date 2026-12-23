@@ -2,7 +2,9 @@ import { REVIEW_EXT } from '../src/build.mjs'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, assert, test } from 'orca/testing'
+import { frontmatter } from '../src/agent-session'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview } from '../src/format'
 import { diffAt } from '../src/gh-model'
@@ -334,6 +336,17 @@ test('review_guide returns the full guide, and it names every other tool', async
   for (const t of TOOLS) if (t.name !== 'review_guide') assert.match(guide, new RegExp(`\\b${t.name}\\b`), t.name)
   const terminal = guide.split('\n').find((line) => line.startsWith('- A finding question sent to your terminal')) ?? ''
   assert.match(terminal, /"trace"[^.]*review_add_explain_steps[^.]*requestId in answers/)
+  assert.deepEqual(await callTool('review_guide', { topic: null }, { cwd: '/' }), { guide })
+})
+
+test('review_guide hands out the skill file as `npx skills add` installs it, and names an unknown topic', async () => {
+  const file = await readFile(fileURLToPath(new URL('../skills/init-review-md/SKILL.md', import.meta.url)), 'utf8')
+  assert.deepEqual(await callTool('review_guide', { topic: 'init-review-md' }, { cwd: '/' }), { guide: file })
+  // `npx skills` skips a skill without a name or description, or one marked internal.
+  const { name, description, metadata } = frontmatter(file)
+  assert.deepEqual([name, metadata], ['init-review-md', undefined])
+  assert.match(description ?? '', /REVIEW\.md/)
+  await assert.rejects(callTool('review_guide', { topic: 'other' }, { cwd: '/' }), /topic: expected "init-review-md"/)
 })
 
 test('review_get_decisions shows only handed-over decisions: one made after the hand-off is not accepted yet', async () => {

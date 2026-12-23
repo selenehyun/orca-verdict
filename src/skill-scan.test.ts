@@ -23,7 +23,7 @@ test('frontmatter: one-line, quoted and block values', () => {
 
 test('review-type filter: review/audit/lint/security/verify in the name, or a code-review phrase in the description; not other skills', () => {
   for (const [n, d] of [['self-review', ''], ['ponytail-audit', 'Quality audit'], ['x', '변경을 코드 리뷰해요'], ['security-scan', ''], ['pr', 'Reviews the diff of a pull request'], ['verify-pr', '']]) assert.ok(isReviewSkill(n, d), n)
-  for (const [n, d] of [['grilling', 'Interview the user about a plan'], ['tdd', 'Test-driven development'], ['deploy', 'Ship it'], ['rex', 'inspect terminal output'], ['triage', 'categorise, verify, grill']]) assert.ok(!isReviewSkill(n, d), n)
+  for (const [n, d] of [['grilling', 'Interview the user about a plan'], ['tdd', 'Test-driven development'], ['deploy', 'Ship it'], ['rex', 'inspect terminal output'], ['triage', 'categorise, verify, grill'], ['init-review-md', 'Draft REVIEW.md for code review']]) assert.ok(!isReviewSkill(n, d), n)
 })
 
 test('scan: project, user and installed plugin skills; user-only marked; project wins; codex reads .agents', async () => {

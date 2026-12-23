@@ -102,6 +102,19 @@ The review-order bar shows where to start and what you’ve seen. Open the chang
 
 The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). Turn on **Changed behavior** in Verdict settings to see up to three AI-suggested changes in behavior in a GitHub PR’s Findings tab after the review opens. Open one to read it beside the code, or move through the entries with J/K.
 
+## Draft a REVIEW.md
+
+`REVIEW.md` in a repository's root tells reviewers what to read first, what to skim and which questions to keep in mind. The [init-review-md skill](skills/init-review-md/SKILL.md) has your agent draft one from the code, the history and past reviews, and shows you the evidence for each point.
+
+- **With Verdict:** ask an agent in an Orca terminal to “draft a REVIEW.md with Verdict”. There is nothing to install.
+- **Without Verdict:** install the skill for your agent, then ask it to draft a REVIEW.md.
+
+  ```sh
+  npx skills add selenehyun/orca-verdict --skill init-review-md
+  ```
+
+If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree.
+
 ## Commands
 
 <!-- generated:commands (scripts/docs.mjs; do not edit) -->

@@ -64,6 +64,9 @@ try {
   const { tools } = (await rpc('tools/list', {})).result
   console.log('tools:', tools.map((t) => t.name).join(', '))
 
+  // The bundle finds the skill file beside it, in the plugin and in the dev copy.
+  assert.equal((await tool('review_guide', { topic: 'init-review-md' })).guide, readFileSync(new URL('../skills/init-review-md/SKILL.md', import.meta.url), 'utf8'))
+
   const created = await tool('review_create', {
     title: 'Smoke review',
     repo: { base: 'main', head: 'feature' },

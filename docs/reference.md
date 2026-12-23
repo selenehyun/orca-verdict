@@ -66,6 +66,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `scripts/vendor-monaco.sh`, `scripts/monaco-entry.js` | Rebuild `vendor/monaco/` in a scratch npm folder: editor core, diff editor, and Monarch grammars for TS/JS/CSS/HTML/Markdown/shell/YAML/Python/Go/Rust plus a JSON tokenizer |
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
+| `skills/init-review-md/SKILL.md` | The skill that drafts a `REVIEW.md`: installed with `npx skills add`, and returned by `review_guide` |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
 | `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally before every push. Set `PR_BODY` to check a proposed PR body. |
 | `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks before merging. |
@@ -425,13 +426,13 @@ scale?: [{ id: string, label?: string, rank: number, tone: 'critical' | 'caution
 
 ## For agents: the review loop
 
-The plugin's MCP server is `verdict`. Its `instructions`, which every agent session carries, are kept short (what Verdict is, the order of the tools, and to call the guide); the full guide for agents is **`review_guide`** `{}`, which returns `{ guide }` (Markdown, `GUIDE` in `mcp/tools.ts`), so a session pays for it only when it works with Verdict. A plugin cannot contribute skills (the manifest's `skills` field is reserved), so this tool stands in for one. Every tool works only on `<workspace>/.orca/reviews/<id>.orcareview`; `workspace` defaults to the server's working directory (your workspace). Ids are letters, digits, `-` and `_`.
+The plugin's MCP server is `verdict`. Its `instructions`, which every agent session carries, are kept short (what Verdict is, the order of the tools, and to call the guide); the full guide for agents is **`review_guide`** `{}`, which returns `{ guide }` (Markdown, `GUIDE` in `mcp/tools.ts`), so a session pays for it only when it works with Verdict. A plugin cannot contribute skills (the manifest's `skills` field is reserved), so this tool stands in for one. `review_guide` `{ topic: "init-review-md" }` returns `skills/init-review-md/SKILL.md` as it is, read from the plugin's files on each call: the skill that drafts a repository's `REVIEW.md`, which people without Verdict install with `npx skills add`. That command offers every skill in this repository unless its frontmatter has `metadata.internal: true`, so the maintenance skills in `.agents/skills/` and `.claude/skills/` carry it. Every tool works only on `<workspace>/.orca/reviews/<id>.orcareview`; `workspace` defaults to the server's working directory (your workspace). Ids are letters, digits, `-` and `_`.
 
 <!-- generated:tools (scripts/docs.mjs; do not edit) -->
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `review_guide` |  | The full guide to working with Verdict: how to write findings, read the person's decisions, answer, and attach fixes. |
+| `review_guide` | `topic?` | The full guide to working with Verdict: how to write findings, read the person's decisions, answer, and attach fixes. |
 | `review_create` | `workspace?` `id?` `into?` `review?` `skill?` `previous?` `previousPath?` `title?` `summary?` `whatItDoes?` `verdict?` `notChecked?` `repo?` `usage?` `scale?` `createdBy?` `files?` `findings` | Write a code review for a human to judge in Orca: findings on a diff, saved as &lt;workspace>/.orca/reviews/&lt;id>.orcareview. |
 | `review_get_ledger` | `workspace?` `branch?` | Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). |
 | `review_import` | `workspace?` `path?` `previous?` `previousPath?` `into?` `review?` `skill?` `data?` `id?` `title?` `whatItDoes?` `verdict?` `notChecked?` `repo?` | Open a review another tool already wrote, without retyping it: a self-review 10_report.json (schema self-review-report/1: sections, background/what/consequence, fix text and edits, options, agreement) or Claude Code code-review findings ({ file, line, summary, failure_scenario, severity important\|pre_existing\|nit, verdict CONFIRMED\|PLAUSIBLE, category }). |

@@ -14,6 +14,7 @@ import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWor
 import { addAgentUsage, agentUsageOf } from '../src/cost'
 import { ASK_ID_RE as ID_RE, writeAtomic, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, skillsOf } from '../src/skills'
 
 import { coded, codeOf } from '../src/i18n'
@@ -1156,8 +1157,8 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 export const TOOLS = [
   {
     name: 'review_guide',
-    description: 'The full guide to working with Verdict: how to write findings, read the person\'s decisions, answer, and attach fixes. Call it before your first Verdict step, and again when its text is no longer in your context.',
-    inputSchema: { type: 'object', properties: {} }
+    description: 'The full guide to working with Verdict: how to write findings, read the person\'s decisions, answer, and attach fixes. Call it before your first Verdict step, and again when its text is no longer in your context. With topic "init-review-md" it returns instead how to draft or update a repository\'s REVIEW.md, for when the person asks for one.',
+    inputSchema: { type: 'object', properties: { topic: { enum: ['init-review-md'], description: 'Leave out for the guide to Verdict.' } } }
   },
   {
     name: 'review_create',
@@ -1420,7 +1421,12 @@ export const TOOLS = [
 ] as const
 
 const HANDLERS: Record<string, (args: Obj, ctx: Context) => Promise<unknown>> = {
-  review_guide: async () => ({ guide: GUIDE }),
+  review_guide: async ({ topic }) => {
+    if (topic == null) return { guide: GUIDE } // some clients send null for an argument left out
+    if (topic !== 'init-review-md') throw new ToolError(`topic: expected "init-review-md" or nothing, got ${JSON.stringify(topic)}`)
+    // Read from the plugin's own files, so it is the text `npx skills add` installs.
+    return { guide: await readFile(fileURLToPath(new URL('../skills/init-review-md/SKILL.md', import.meta.url)), 'utf8') }
+  },
   review_create: reviewCreate,
   review_get_ledger: reviewGetLedger,
   review_import: reviewImport,

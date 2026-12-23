@@ -1234,9 +1234,10 @@ export function frontmatter(text: string): Record<string, string> {
   return out
 }
 
-/** Review-type by its name or description; kept simple on purpose (the agent's own report is the main list). */
+/** Review-type by its name or description; kept simple on purpose (the agent's own report is the main list).
+ *  init-review-md (skills/) writes REVIEW.md and has no findings to import. */
 export const isReviewSkill = (name: string, description: string) =>
-  /review|audit|lint|security|verif/i.test(name) || /\b(code ?review|review(s|ing)?\b.{0,20}\b(code|change|diff|branch|PR|pull request)|audit)|코드 리뷰|리뷰|코드 검토|보안 검토/i.test(description)
+  name !== 'init-review-md' && (/review|audit|lint|security|verif/i.test(name) || /\b(code ?review|review(s|ing)?\b.{0,20}\b(code|change|diff|branch|PR|pull request)|audit)|코드 리뷰|리뷰|코드 검토|보안 검토/i.test(description))
 
 type Found = Skill & { userOnly?: true }
 async function readSkills(dir: string, prefix = ''): Promise<Found[]> {
