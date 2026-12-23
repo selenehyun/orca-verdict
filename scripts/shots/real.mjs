@@ -6502,7 +6502,9 @@ if (process.argv[5] === 'gh') {
       await until(`window.__asked?.length === ${++asked}`)
       return ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
     }
-    const ask = async (q) => { await press(`${thread} .gh-th-head button`, '질문'); await until(`!!document.querySelector('${thread} button[data-send^="ask:"]')`); await toBox(); await type(q); await press(`${thread} button[data-send^="ask:"]`); return sentId() }
+    // Its button can be under the file's sticky header.
+    const toHead = async () => { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${thread} .gh-th-head').getBoundingClientRect().top - 300)`); await sleep(500) }
+    const ask = async (q) => { await toHead(); await press(`${thread} .gh-th-head button`, '질문'); await until(`!!document.querySelector('${thread} button[data-send^="ask:"]')`); await toBox(); await type(q); await press(`${thread} button[data-send^="ask:"]`); return sentId() }
     const follow = async (q) => { await press(`${thread} .gh-asked .gh-ask textarea`); await type(q); await press(`${thread} .gh-asked .gh-ask button.primary`); return sentId() }
     const answer = async (id, text, githubReply, more = {}) => {
       await ev(`Object.assign(window.__suggest, ${JSON.stringify({ [id]: { text, at: '', agentId: 'claude', githubReply, ...more } })})`)
@@ -6578,11 +6580,18 @@ if (process.argv[5] === 'gh') {
     await answer(await follow('짧은 질문'), '가'.repeat(1600 - talk), '')
     await people('sample-author', [viewer, '나'.repeat(300)], ['sample-author', '다'.repeat(300) + '끝'])
     assert.ok((await ev(`document.querySelector('${thread} .gh-asked .gh-ask textarea').placeholder`)).includes('대화도 함께'))
-    await follow('라'.repeat(150))
+    const waiting = await follow('라'.repeat(150))
     const full = await ev('window.__asked.at(-1)')
     const commentsEnd = full.indexOf('다끝') + 2
     console.log('ROOM', JSON.stringify({ fixed: full.indexOf('라라'), place: full.indexOf('\n\nEarlier') - full.indexOf('\n\nContext:') , commentsEnd, left: 4094 - commentsEnd }))
     assert.ok(full.includes('네, 요청하는 것이 좋습니다.\n\nCurrent GitHub comments:') && commentsEnd > 602 && commentsEnd <= 4094, `${commentsEnd}`)
+    // About 3,000 characters of talk do not fit: 1,700 of comments still go whole, with the newest answer's start.
+    await answer(waiting, '마'.repeat(1300), '')
+    await people('sample-author', [viewer, '바'.repeat(830)], ['sample-author', '사'.repeat(830) + '끝'])
+    await follow('라'.repeat(150))
+    const cut = (await ev('window.__asked.at(-1)')).slice(0, 4094)
+    console.log('LONG', JSON.stringify({ comments: cut.indexOf('사끝') + 2, talk: cut.length - cut.indexOf('newest first:\n') - 14 }))
+    assert.ok(cut.includes('바'.repeat(830)) && cut.includes('사끝') && cut.includes('마마'))
     await press(`${thread} .gh-asked button[aria-label="닫기"]`)
     await until(`!document.querySelector('${thread} .gh-asked')`)
     assert.equal(await suggested(), null)

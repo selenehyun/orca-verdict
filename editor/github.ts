@@ -2548,6 +2548,8 @@ export const elapsed = (since: number) => {
 }
 // shortcut: a longer conversation can lose its oldest answers to the prompt's 4,096 characters, so the box no longer says it is sent; hand it over in the review file when that matters.
 const EARLIER_ROOM = 1600
+/** Longer comments would leave a long conversation no room. */
+const COMMENT_ROOM = 2000
 const earlier = (turns: Turn[]) => turns.map((x) => `Q: ${x.q}\nA: ${x.answer ?? '(no answer yet)'}${x.workAnswer ? `\nResult of the approved edit: ${x.workAnswer}` : ''}`).reverse().join('\n\n')
 const saidIn = (x: GhThread) => x.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`).join('\n')
 /** What to ask for the thread's reply box; nothing where no reply can be posted. */
@@ -2589,8 +2591,8 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const [place, ...code] = pinned.context.split('\n')
   const talk = before && `\n\nEarlier questions here, newest first:\n${before}`
   const said = comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''
-  // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments. Long comments would leave it no room.
-  const front = place + (before.length > EARLIER_ROOM && said.length <= EARLIER_ROOM ? said + talk : talk + said)
+  // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments.
+  const front = place + (before.length > EARLIER_ROOM && said.length <= COMMENT_ROOM ? said + talk : talk + said)
   const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
   const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length, replyAsk(live))
   if (!out) {

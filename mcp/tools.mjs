@@ -7524,7 +7524,7 @@ function suggestedReply(value) {
   if (value === void 0) return "";
   if (typeof value !== "string") return;
   const text2 = value.replace(/\r\n?/g, "\n").trim();
-  return text2.length > 1e3 || /[^\P{Cc}\n\t]|(?![\u200c\u200d\ufe0f])[\p{Cf}\p{Zl}\p{Zp}\p{DI}]/u.test(text2) ? void 0 : text2;
+  return text2.length > 1e3 || /[^\P{Cc}\n\t]|(?![\u200c\u200d\ufe0f])[\p{Cf}\p{Zl}\p{Zp}\p{DI}]|[\u200c\u200d\ufe0f]{3}/u.test(text2) ? void 0 : text2;
 }
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var changeContextFile = (home, id) => /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : void 0;
