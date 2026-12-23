@@ -1154,6 +1154,7 @@ const skills = mountSkills({
   openAgent: () => hub.openSession(),
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
+  draftable: () => readingOrder.draftable(),
   // `bound`: only as review.bind found it (cancel writes there); `home` may be the file's own repo.workspacePath, a hint for lists.
   where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}), ...(bound && home ? { bound: home } : {}) }),
   render: () => render(),
@@ -1337,6 +1338,7 @@ export function keepPopupFocus(): () => void {
       return
     }
     const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
+    if (now) now.scrollTop = top
     const controls = summary ? 'button:not(:disabled), summary' : 'button, input'
     const next = summary && was.matches('.primary')
       ? now?.querySelector<HTMLElement>('button.primary:not(:disabled)')

@@ -23,6 +23,8 @@ export type SkillsHost = {
   opening(): boolean
   /** Why the last 에이전트 열기 failed (until the next press). */
   openFailed(): string | undefined
+  /** The repository is known to have no REVIEW.md, and one can be drafted in it. */
+  draftable(): boolean
   where(): Omit<SkillsWhere, 'review'>
   /** Asks review.bind again (it failed when the review opened); `bound` is set when it finds the file. */
   rebind(): Promise<void>
@@ -222,6 +224,33 @@ function run() {
   }).then((ok) => !ok && !open && still(at) && presses.error(key) !== host.openFailed() && host.flash(textOf(presses.error(key) ?? '')))
 }
 
+const draftKey = () => `review-md ${host.cost()}`
+/** REVIEW.md 초안 만들기: an agent in a new worktree. The review stays as it is. */
+function draft() {
+  const { owner, repo } = host.review()?.github ?? {}
+  const at = shownNow()
+  const key = draftKey()
+  if (presses.busy(key)) return
+  void presses.run(key, async () => {
+    const { workspace } = await tab('skills.draftReviewMd', owner && repo ? { github: { owner, repo } } : {}, { timeoutMs: 120_000 })
+    host.flash(t('skills.draftStarted', { workspace }))
+    if (!open || !still(at)) return
+    open = false
+    focusSoon(() => document.querySelector<HTMLElement>('.skills-btn')?.focus())
+  }).then((ok) => {
+    if (ok) return
+    if (!open || !still(at)) return host.flash(textOf(presses.error(key) ?? ''))
+    document.querySelector('.skills-md [role=alert]')?.scrollIntoView({ block: 'nearest' }) // it makes the row taller
+  })
+}
+/** The menu's last row, only where the repository has no REVIEW.md and the change under review adds none. */
+const draftRow = () => host.draftable() && !host.review()?.files.some((f) => f.path === 'REVIEW.md')
+  ? h('div', { class: 'skills-md', role: 'group', 'aria-labelledby': 'skills-md' },
+      h('b', { id: 'skills-md' }, t('skills.noReviewMd')),
+      h('p', { class: 'hint', id: 'skills-md-why' }, t('skills.noReviewMdWhy')),
+      h('div', { class: 'skills-foot' }, failNote(presses, draftKey(), draft), h('span', { class: 'spacer' }), busyBtn(t('skills.draftReviewMd'), { class: 'btn sm', 'aria-describedby': 'skills-md-why' }, presses.busy(draftKey()), draft)))
+  : ''
+
 function popover(r: Review): HTMLElement {
   const s = host.session()
   const { list, refreshing } = shown(r)
@@ -246,6 +275,7 @@ function popover(r: Review): HTMLElement {
         h('p', { class: 'hint' }, t('skills.noSession')),
         h('div', { class: 'skills-foot' }, openFailed ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(openFailed)) : null, h('span', { class: 'spacer' }), busyBtn(t(openFailed ? 'action.retry' : 'agent.open'), { class: 'btn sm primary' }, host.opening(), () => void host.openAgent()))
       )
+    pop.append(draftRow())
     return pop
   }
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))
@@ -267,7 +297,7 @@ function popover(r: Review): HTMLElement {
     ul.append(h('li', {}, h('label', {}, box, h('span', { class: 'skills-name' }, sk.name, typedMark), sk.description ? h('span', { class: 'skills-desc' }, sk.description) : null)))
   }
   paint()
-  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), failNote(presses, runKey(), run), runBtn))
+  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), failNote(presses, runKey(), run), runBtn), draftRow())
   return pop
 }
 

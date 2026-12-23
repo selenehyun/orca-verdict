@@ -328,15 +328,17 @@ export async function gitFileAt(cwd: string, ref: string, path: string, resolveS
 }
 
 /** A file at the repository's top on the newest of `refs` that exist here (nothing is fetched). Null when none does, undefined
- *  where the commit has no such file. */
+ *  where the commit has nothing of that name, '' for a link or a folder. */
 export async function smallFileAtTip(cwd: string, refs: string[], path: string, max: number): Promise<string | undefined | null | 'tooLarge'> {
   const found = await Promise.all(refs.filter(isSafeRef).map((ref) => run(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((sha) => sha.trim(), () => '')))
   const tips = found.filter(Boolean)
   if (!tips.length) return null
   // The newest by date: a branch or remote-tracking ref left behind loses.
   const tip = (await run(cwd, ['rev-list', '--no-walk=sorted', '-1', ...tips])).trim()
-  const [, blob, size] = /^100\d{3} blob ([0-9a-f]+) +(\d+)\t/.exec(await run(cwd, ['ls-tree', '-l', '-z', '--full-tree', tip, '--', literal(path)])) ?? []
-  if (!blob) return
+  const entry = await run(cwd, ['ls-tree', '-l', '-z', '--full-tree', tip, '--', literal(path)])
+  if (!entry) return
+  const [, blob, size] = /^100\d{3} blob ([0-9a-f]+) +(\d+)\t/.exec(entry) ?? []
+  if (!blob) return ''
   return Number(size) > max ? 'tooLarge' : run(cwd, ['cat-file', 'blob', blob])
 }
 

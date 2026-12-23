@@ -108,6 +108,7 @@ The **agent cursor** can suggest where to start and summarize the diff. Select c
 
 `REVIEW.md` in a repository's root tells reviewers what to read first, what to skim and which questions to keep in mind. The [init-review-md skill](skills/init-review-md/SKILL.md) has your agent draft one from the code, the history and past reviews, and shows you the evidence for each point.
 
+- **From a review:** when the repository has no `REVIEW.md`, **Review skills** ends with **Draft REVIEW.md**. It starts your chosen agent in a new worktree of the repository, and your review stays open. The agent commits or opens a PR only when you ask.
 - **With Verdict:** ask an agent in an Orca terminal to “draft a REVIEW.md with Verdict”. There is nothing to install.
 - **Without Verdict:** install the skill for your agent, then ask it to draft a REVIEW.md.
 

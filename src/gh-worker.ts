@@ -7,20 +7,18 @@ import { mkdir, lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion } from './protocol'
-import type { ChangeProposal } from './ask-reply'
 import { IDLE, typable } from './skills'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
-import { checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
+import { changedFiles, checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
-import { changeContextFile, changeProposal, takeReplies, writeAtomic } from './ask-reply'
+import { changeContextFile, changeProposal, takeReplies, writeAtomic, type ChangeProposal } from './ask-reply'
 import { codeOf, coded, t } from './i18n'
-import { changedFiles } from './gh-model'
 import { remotesOf } from './agent-session'
 import { cachedSnapshot, CHANGE_SENT, changeWork, forgetSnapshots, launch, readSnapshot, rememberSnapshot, sessionIn, STARTING_MS, unpack } from './handoff'
-import { holdAutoOpen, openPrLocally, prInfo, pullSpec, type LocalCheckout, type PrInfo } from './pr-local'
+import { draftReviewMd, holdAutoOpen, openPrLocally, prInfo, pullSpec, reviewMdProject, type LocalCheckout, type PrInfo } from './pr-local'
 
 const PR_FORM = `open-pull-request${REVIEW_EXT}`
 
@@ -870,6 +868,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     } catch (e) {
       throw toError(e)
     }
+  })
+
+  orca.panels.handle('skills.draftReviewMd', async ({ github }, { panel }) => {
+    const project = await reviewMdProject(orca, await deps.tabWs(panel.id), github)
+    if (!project) throw new Error(coded('skills.draftNoProject'))
+    return draftReviewMd(orca, project, autoOpened)
   })
 
   // Avatars per URL, the 300 newest: one fetch each; a failed one is fetched again when next asked for.

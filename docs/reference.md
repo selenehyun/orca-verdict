@@ -296,6 +296,12 @@ Files the project wants read first go into a **Look first** step at the front. T
 
 Claude Code's own code review also reads `REVIEW.md`, so one file can guide both.
 
+**Draft REVIEW.md** is the last row of the **Review skills** menu while the base branch is known to have no `REVIEW.md`. It fetches the default branch of the repository's remote, makes a new worktree from it in the background and starts the agent chosen beside **Open agent** there, with the [init-review-md skill](../skills/init-review-md/SKILL.md). The review stays in view and its own worktree is not touched.
+
+- The row needs an Orca project of the repository on this computer. A PR opened without a checkout has the row when such a project exists. An SSH project, a plain folder, a repository Orca does not know, a `REVIEW.md` that could not be read, or a change that itself adds `REVIEW.md` has none.
+- The row goes by the review's base branch as your clone last saw it. If the default branch it fetches has a `REVIEW.md`, nothing is started and the row says so.
+- If the agent does not start, the row says why and names the worktree that was made. Trying again uses that worktree. While the draft's agent or its terminal is open, pressing again starts no second one. Once it is closed, pressing again starts one in the same worktree. After Orca or the plugin restarts, Verdict no longer knows the draft, and pressing again makes another worktree.
+
 ## The agent cursor
 
 A purple guide (one element, never the person's pointer) that shows where to look; it never says what is right. It moves only on discrete events: a finding focused, a decision, the pointer resting 600 ms on a control or line, the card in view with no action for 8 s or 20 s, the evidence lines off screen for 1.5 s, a walkthrough step. Typing hides it; any key or click ends a hint. On first open (per person) the tutorial highlights the gear in the header and says where to turn down the guidance. A local review with findings has eight steps (step 6 points at the comment button: a comment is left for the agent, 에이전트에게 전달 hands the finding over and the row shows the waiting badge until it answers); Esc skips it. In both guides the step before the last points at the gear, where **Focus view** is, and stays up while `F` is tried on and off. A review opened from a pull request gets its own guide instead (files tab, the gutter `+`, GitHub threads, review submit, the agent button, `⌘⌥G`), with the two finding steps only when it has a finding.

@@ -81,6 +81,7 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request wi
   })
   for (const [reply, expected] of [
     [`return [1, 'HTTP/2.0 404 Not Found\\n\\n{"message":"Not Found"}', '']`, { hash: '', rules: [] }],
+    [`return [1, 'HTTP/2.0 404 Not Found\\nX-Fake: 1\\n\\n{"message":"No commit found for the ref release/1#x"}', '']`, null],
     [`return api({ type: 'file', encoding: 'none', size: 2000000, content: '' })`, { hash: '', rules: [] }]
   ] as const) await withGh(reply, async () => {
     const worker = await mountWorker(main)

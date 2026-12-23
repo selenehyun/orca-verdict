@@ -1202,6 +1202,8 @@ export function mountReviewOrder(host: {
   /** REVIEW.md as last read for this base branch, what its rules were asked for, and when they are in. */
   let guidance: { hash: string; text?: string; rules: ReviewRule[] } | undefined
   let guidanceOf = ''
+  /** The last read found no REVIEW.md, and one can be drafted. False while unknown and after a failed read. */
+  let draftable = false
   let asked = ''
   let guidanceReady: Promise<void> = Promise.resolve()
   let touched = false
@@ -1235,6 +1237,7 @@ export function mountReviewOrder(host: {
   }
   async function readGuidance(r: Review, ask: boolean, cost?: string) {
     const at = key
+    draftable = false
     const author = r.createdBy?.agent
     const { owner, repo, baseSha, baseRef } = r.github ?? {}
     const input: PluginRequestInput<'review.rules'> = {
@@ -1244,6 +1247,7 @@ export function mountReviewOrder(host: {
     const read = await untilUp('review.rules', r.files.length, () => at === key, () => tab('review.rules', input, { timeoutMs: 28_000 }))
     // Unread, or read without an answer from the agent: the order stays, and the next open asks again.
     if (!read || at !== key || !files) return
+    if (read.draftable) (draftable = true), host.draw()
     guidance = { hash: read.rules ? read.hash : '', text: read.text, rules: read.rules ?? [] }
     if (!read.rules || (order.review ?? '') === read.hash) return
     const early = fresh && !touched && performance.now() - orderStarted < SETTLE_MS
@@ -1546,6 +1550,7 @@ export function mountReviewOrder(host: {
       if (key !== head) {
         key = head
         touched = false
+        draftable = false
         const base = JSON.stringify([r.github?.owner, r.github?.repo, r.github?.baseRef, r.repo?.base])
         if (guidanceOf !== base) guidance = undefined
         guidanceOf = base
@@ -1596,6 +1601,7 @@ export function mountReviewOrder(host: {
       const own = ++turn
       void guidanceReady.then(() => refine(r, head, own, cost))
     },
+    draftable: () => draftable,
     groups(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement) {
       const byPath = new Map(rows.map((row) => [row.path, row]))
       const current = currentPath()
