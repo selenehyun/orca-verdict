@@ -41,6 +41,7 @@ let labelsTurn = 0
 let request: AbortController | undefined
 let checking: Promise<PrResult<string>> | undefined
 let lastRead = Date.now()
+let hidAt = 0
 let orderAsked = 0
 let orderTaken = 0
 let workspace: string | null | undefined
@@ -231,6 +232,7 @@ export function setup(ctx: PanelContext) {
   viewEdits = undefined
   workspace = undefined
   orderTaken = 0
+  hidAt = 0
   // Another window can change any of them.
   ctx.subscriptions.push(storage.onDidChange(({ key }) => {
     for (const saved of [assignedOnly, inProgress, hidden]) if (key === saved.key) void saved.load()
@@ -349,6 +351,8 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
   /** Null until known: nothing is drawn in a state that was not saved. */
   const shown = atom<T | null>(null)
   let known = false
+  /** Presses made before the saved choice was read. */
+  let edits: ((saved: T) => T)[] = []
   let turn = 0
   let saving = 0
   /** Takes the saved choice, at the start and when another window changes it. Never writes, so windows cannot chase each other. */
@@ -367,22 +371,39 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
     // Nothing was read for an unknown choice: the first refresh waits for it.
     if (before !== null) changed(value, before)
   }
+  function show(value: T) {
+    const before = read(shown) ?? parse(undefined)
+    set(shown, value)
+    changed(value, before)
+  }
+  async function save() {
+    if (!known) {
+      const signal = panelSignal
+      const saved = await storage.get(key).catch(() => undefined)
+      if (signal.aborted) return
+      if (saved !== undefined && !known) {
+        known = true
+        show(edits.reduce((value, edit) => edit(value), parse(saved)))
+      }
+    }
+    await storage.set(key, read(shown)!)
+  }
   return {
     key,
     load,
     value: () => read(shown),
-    start: () => { known = false; set(shown, read(last)) },
+    start: () => { known = false; edits = []; set(shown, read(last)) },
     /** `strict`: the copy alone does not count either. */
-    settle: (strict = false) => { if (read(shown) === null || (strict && !known)) set(shown, parse(undefined)) },
-    press(value: T) {
-      const before = read(shown) ?? parse(undefined)
-      known = true
+    settle: (strict = false) => { if (read(shown) === null || (strict && !known && !edits.length)) set(shown, parse(undefined)) },
+    /** `edit` makes the same change to what is saved, for a choice that must not replace one still unread. */
+    press(value: T, edit?: (saved: T) => T) {
+      if (!edit) known = true
+      else if (!known) edits.push(edit)
       turn++
       saving++
-      set(shown, value)
-      changed(value, before)
+      show(value)
       // Read back once saved: another window's change during the save was skipped above.
-      void storage.set(key, value).then(() => true, () => false).then(saved => {
+      void save().then(() => true, () => false).then(saved => {
         saving--
         if (saved) void load()
       })
@@ -391,6 +412,16 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
 }
 
 const withoutHidden = (projects: PrProject[]) => rehide(projects, [], hidden.value() ?? [])
+
+const editHidden = (edit: (repos: HiddenRepo[]) => HiddenRepo[]) => hidden.press(edit(hidden.value() ?? []), edit)
+
+function hide({ key, name }: PrProject) {
+  // The next repository's button moves under the pointer: the second click of a double-click must not hide that one too.
+  // `abs`: a clock set back must not block the button.
+  if (Math.abs(Date.now() - hidAt) < 500) return
+  hidAt = Date.now()
+  editHidden(repos => hiddenRepos([{ key, name }, ...repos]))
+}
 
 function hiddenChanged(now: HiddenRepo[], before: HiddenRepo[]) {
   const value = read(state)
@@ -610,7 +641,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
       </Row>
       {/* Orca's Button takes no accessible name: the tooltip, read out on focus, says which repository. */}
       {visibleRows && <Button size="xs" variant="ghost" tooltip={t('prs.hideRepo', { repo: project.key })}
-        onPress={() => hidden.press(hiddenRepos([{ key: project.key, name: project.name }, ...hidden.value() ?? []]))}>{t('prs.hide')}</Button>}
+        onPress={() => hide(project)}>{t('prs.hide')}</Button>}
     </Row>
     {visibleRows && (project.loading ? <List label={t('prs.loading')}>{placeholderRow(0, true)}</List> : <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}
@@ -623,7 +654,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
         </ListItem>
       })}</List>
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
-        {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - limit)}>{t('prs.previous')}</Button>}
+        {!!offset && <Button size="sm" variant="ghost" onPress={() => move(Math.max(0, offset - limit))}>{t('prs.previous')}</Button>}
         {moreRows && <Button size="sm" variant="ghost" onPress={() => move(offset + limit)}>{t('prs.next')}</Button>}
         {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || refreshing() ? 'prs.loading' : 'prs.more')}</Button>}
       </Row>}
@@ -644,7 +675,7 @@ function hiddenList() {
         <Row justify="between">
           <Text truncate>{repos.some(repo => repo.key !== key && repo.name === name) ? key : name}</Text>
           <Button size="xs" variant="ghost" tooltip={t('prs.showRepo', { repo: key })}
-            onPress={() => hidden.press(repos.filter(repo => repo.key !== key))}>{t('prs.show')}</Button>
+            onPress={() => editHidden(repos => repos.filter(repo => repo.key !== key))}>{t('prs.show')}</Button>
         </Row>
       </ListItem>)}</List>}
     </Collapsible>

@@ -1433,6 +1433,7 @@ const waiting = (...keys: string[]) => keys.map(key => ({ ...partProject(key, 0)
 function partsHost(cached?: PrProject[]) {
   const reads: { tab: PrListKey; read: number; hidden: string[]; missing: boolean; answer(projects: PrProject[]): void; fail(error: string): void }[] = []
   const now = { account: 'dev', hold: Promise.resolve(), checks: 0, live: 0, most: 0 }
+  const told: string[][] = []
   const opened: string[] = []
   const list = (tab: PrListKey, projects: PrProject[]): PrRead => ({ account: now.account, current: null, list: { [tab]: { at: Date.now(), warning: null, more: false, projects } } })
   const host = mockHost({ requests: {
@@ -1445,12 +1446,15 @@ function partsHost(cached?: PrProject[]) {
       now.live--
       return account ? { ok: true, value: account } : { ok: false, error: '\u2063i18n:gh.err.auth' }
     },
-    'prs.cache': ({ tab }) => tab === 'review' && cached ? { account: 'dev', offset: 0, page: { at: 1_000, warning: null, more: false, stale: true, projects: cached } } : {},
+    'prs.cache': ({ tab, hidden }) => {
+      if (hidden) told.push(hidden.map(repo => repo.key))
+      return tab === 'review' && cached ? { account: 'dev', offset: 0, page: { at: 1_000, warning: null, more: false, stale: true, projects: cached } } : {}
+    },
     'prs.read': ({ tab, read, hidden, missing }) => new Promise<PrResult<PrRead>>(resolve => reads.push({ tab, read: read!, hidden: hidden!.map(repo => repo.key), missing: missing!,
       answer: projects => resolve({ ok: true, value: list(tab, projects) }), fail: error => resolve({ ok: false, error }) })),
     'prs.open': ({ key, number }) => { opened.push(`${key}#${number}`); return { ok: true, value: `${key}#${number}` } }
   } })
-  return { host, reads, now, opened }
+  return { host, reads, now, told, opened }
 }
 async function reading(reads: unknown[], count: number) {
   for (let i = 0; i < 200 && reads.length < count; i++) await turn()
@@ -1843,6 +1847,8 @@ async function pressed(button: Node | undefined) {
   ;(button!.props.onPress as () => void)()
   for (let i = 0; i < 10; i++) await turn()
 }
+/** Hide ignores a second press within half a second. */
+const halfSecond = () => new Promise(resolve => setTimeout(resolve, 520))
 /** The hidden list's title, and its rows while it is open. */
 function hiddenNow() {
   const list = nodes(now(), 'Collapsible').find(({ props }) => String(props.title).startsWith('Hidden repositories'))
@@ -1854,7 +1860,7 @@ const abc = ['a/ant', 'b/bee', 'c/cat'].map(key => partProject(key, 1))
 /** The panel with one finished read of these projects. */
 async function finished(projects = abc, options: { copies?: Record<string, unknown>; hidden?: { key: string; name: string }[] } = {}) {
   const parts = partsHost()
-  if (options.hidden) await (parts.host.respond('storage.get', ({ key }: { key: string }) => ({ value: key === 'prs.hidden' ? options.hidden : null })))
+  if (options.hidden) await (parts.host.respond('storage.get', ({ key }: { key: string }) => ({ value: parts.host.data().storage[key] ?? (key === 'prs.hidden' ? options.hidden : null) })))
   const { mounting, frames, change } = mountPending(parts.host, options.copies)
   await reading(parts.reads, 1)
   parts.reads[0]!.answer(projects)
@@ -1913,11 +1919,13 @@ test('hiding a repository takes it out of every tab, count and search at once wi
 })
 
 test('a repository hidden during a read stays away when its late rows and the whole answer arrive', async () => {
-  const { view, reads } = await finished()
+  const { view, reads, told } = await finished()
   try {
     void view.press({ type: 'IconButton', label: 'Refresh' })
     await reading(reads, 2)
     await pressed(hideButton('b/bee'))
+    // The worker stops the running read's further requests for it.
+    assert.deepEqual(told, [['b/bee']])
     const { read } = reads[1]!
     void view.post('prs.part', { read, start: { more: false }, projects: waiting('a/ant', 'b/bee', 'c/cat') })
     void view.post('prs.part', { read, projects: [partProject('b/bee', 2, 'late')] })
@@ -1933,10 +1941,95 @@ test('a repository hidden during a read stays away when its late rows and the wh
   }
 })
 
+test('"Previous" stays on the first rows after hiding a repository made the pages longer', async () => {
+  const { view } = await finished([partProject('a/ant', 40), ...['b/bee', 'c/cat', 'd/dog', 'e/eel'].map(key => partProject(key, 1))])
+  // The kit's own press would use the buttons drawn before Hide.
+  const paging = (text: string) => pressed(nodes(now(), 'Button').find(({ props }) => props.children === text))
+  const ants = () => shownRows().filter(row => row.startsWith('a/ant'))
+  try {
+    await paging('Next')
+    assert.deepEqual([ants().length, ants()[0]], [16, 'a/ant row 17'])
+    await pressed(hideButton('b/bee'))
+    await paging('Previous')
+    assert.deepEqual([ants().length, ants()[0]], [20, 'a/ant row 1'])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the second click of a double-click on Hide hides nothing more, while Show and a later Hide work', async () => {
+  const { view, reads } = await finished()
+  const press = (button: Node | undefined) => (button!.props.onPress as () => void)()
+  try {
+    press(hideButton('a/ant'))
+    press(hideButton('b/bee'))
+    assert.deepEqual(shownGroups(), ['(1) bee', '(1) cat'])
+    openHidden()
+    press(showButton('a/ant'))
+    assert.deepEqual(shownGroups(), ['(…) ant', '(1) bee', '(1) cat'])
+    await halfSecond()
+    press(hideButton('b/bee'))
+    assert.deepEqual(shownGroups(), ['(…) ant', '(1) cat'])
+  } finally {
+    for (const read of reads) read.answer(abc)
+    await reading(reads, 2)
+    reads[1]!.answer(abc)
+    await view.unmount()
+  }
+})
+
+test('hiding adds to a saved list that could not be read at the start, and replaces it only if it still cannot be read', async () => {
+  for (const readable of [true, false]) {
+    const { host, reads } = partsHost()
+    const late = gate()
+    let starting = true
+    host.respond('storage.get', async ({ key }: { key: string }) => {
+      if (key !== 'prs.hidden') return { value: null }
+      if (!starting) await late.wait
+      if (starting || !readable) throw new Error('storage unavailable')
+      return { value: host.data().storage['prs.hidden'] ?? [repo('b/bee')] }
+    })
+    const { mounting } = mountPending(host)
+    await reading(reads, 1)
+    reads[0]!.answer(abc)
+    const view = await mounting
+    try {
+      starting = false
+      await pressed(hideButton('a/ant'))
+      await halfSecond()
+      await pressed(hideButton('c/cat'))
+      assert.deepEqual(shownGroups(), ['(1) bee'])
+      late.open()
+      for (let i = 0; i < 20; i++) await turn()
+      assert.deepEqual(host.callsOf('storage.set').at(-1), { key: 'prs.hidden', value: ['c/cat', 'a/ant', ...readable ? ['b/bee'] : []].map(repo) })
+      if (readable) assert.deepEqual(shownGroups(), [])
+    } finally {
+      late.open()
+      for (const read of reads) read.answer(abc)
+      await view.unmount()
+    }
+  }
+})
+
+test('hiding the 101st repository shows the one hidden first again', async () => {
+  const others = Array.from({ length: 99 }, (_, i) => repo(`other/repo${i}`))
+  const { view, reads } = await finished(abc.slice(0, 2), { hidden: [...others, repo('c/cat')] })
+  try {
+    void pressed(hideButton('a/ant'))
+    await reading(reads, 2)
+    assert.deepEqual(shownGroups(), ['(1) bee', '(…) cat'])
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (100)'])
+  } finally {
+    for (const read of reads) read.answer(abc)
+    await view.unmount()
+  }
+})
+
 test('a repository shown again waits in its place while the others stay as they are, and only it is asked for', async () => {
   const { view, reads } = await finished()
   try {
     await pressed(hideButton('b/bee'))
+    await halfSecond()
     await pressed(hideButton('a/ant'))
     assert.deepEqual(hiddenNow(), ['Hidden repositories (2)'])
     openHidden()
@@ -1965,6 +2058,7 @@ test('a repository shown again waits in its place while the others stay as they 
     assert.deepEqual(shownGroups(), ['(…) ant', '(1) bee', '(1) cat'])
     reads[2]!.answer(abc)
     await view.settled()
+    await halfSecond()
     await pressed(hideButton('a/ant'))
     assert.deepEqual(hiddenNow(), ['Hidden repositories (1)'])
   } finally {
@@ -2126,6 +2220,7 @@ test('of two repositories with one name only the pressed one is hidden, and the 
     assert.deepEqual(shownRows(), ['beta/app row 1'])
     openHidden()
     assert.deepEqual(hiddenNow(), ['Hidden repositories (1)', 'app'])
+    await halfSecond()
     await pressed(hideButton('beta/app'))
     assert.deepEqual(hiddenNow(), ['Hidden repositories (2)', 'beta/app', 'alpha/app'])
     void pressed(showButton('beta/app'))
