@@ -861,6 +861,11 @@ var en = {
   "skills.draftStarting": "The agent may still be starting. Check its terminal, or try again in a minute.",
   "skills.draftExists": "The repository\u2019s default branch already has a REVIEW.md, so no agent was started.",
   "skills.draftNoProject": "Orca has no local project of this repository, so there is nowhere to draft it.",
+  "skills.draftWriting": "An agent is writing the draft",
+  "skills.draftReady": "The REVIEW.md draft is ready",
+  "skills.viewDraft": "View draft",
+  "skills.draftStopped": "The agent stopped without writing REVIEW.md",
+  "skills.draftGone": "The draft is no longer there.",
   "skills.cancel": "Cancel the rest",
   "skills.chipsAria": "Review skill runs",
   "skills.chipTitle": "{name} \xB7 {status} \xB7 press to show only its findings",
@@ -1782,6 +1787,11 @@ var es = {
   "skills.draftStarting": "Puede que el agente a\xFAn se est\xE9 iniciando. Revisa su terminal o int\xE9ntalo de nuevo en un minuto.",
   "skills.draftExists": "La rama predeterminada del repositorio ya tiene un REVIEW.md, as\xED que no se inici\xF3 ning\xFAn agente.",
   "skills.draftNoProject": "Orca no tiene ning\xFAn proyecto local de este repositorio, as\xED que no hay d\xF3nde redactarlo.",
+  "skills.draftWriting": "Un agente est\xE1 escribiendo el borrador",
+  "skills.draftReady": "El borrador de REVIEW.md est\xE1 listo",
+  "skills.viewDraft": "Ver borrador",
+  "skills.draftStopped": "El agente se detuvo sin escribir REVIEW.md",
+  "skills.draftGone": "El borrador ya no est\xE1.",
   "skills.cancel": "Cancelar el resto",
   "skills.chipsAria": "Ejecuciones de habilidades",
   "skills.chipTitle": "{name} \xB7 {status} \xB7 pulsa para ver solo sus hallazgos",
@@ -2703,6 +2713,11 @@ var fr = {
   "skills.draftStarting": "L\u2019agent est peut-\xEAtre encore en train de d\xE9marrer. V\xE9rifiez son terminal ou r\xE9essayez dans une minute.",
   "skills.draftExists": "La branche par d\xE9faut du d\xE9p\xF4t contient d\xE9j\xE0 un REVIEW.md : aucun agent n\u2019a \xE9t\xE9 lanc\xE9.",
   "skills.draftNoProject": "Orca n\u2019a aucun projet local de ce d\xE9p\xF4t : impossible d\u2019y r\xE9diger un brouillon.",
+  "skills.draftWriting": "Un agent r\xE9dige le brouillon",
+  "skills.draftReady": "Le brouillon de REVIEW.md est pr\xEAt",
+  "skills.viewDraft": "Voir le brouillon",
+  "skills.draftStopped": "L\u2019agent s\u2019est arr\xEAt\xE9 sans \xE9crire REVIEW.md",
+  "skills.draftGone": "Le brouillon n\u2019est plus l\xE0.",
   "skills.cancel": "Annuler le reste",
   "skills.chipsAria": "Ex\xE9cutions des comp\xE9tences",
   "skills.chipTitle": "{name} \xB7 {status} \xB7 cliquez pour n'afficher que ses constats",
@@ -3624,6 +3639,11 @@ var ja = {
   "skills.draftStarting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u307E\u3060\u8D77\u52D5\u4E2D\u306E\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u78BA\u8A8D\u3059\u308B\u304B\u30011 \u5206\u5F8C\u306B\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002",
   "skills.draftExists": "\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u30C7\u30D5\u30A9\u30EB\u30C8\u30D6\u30E9\u30F3\u30C1\u306B\u306F\u3059\u3067\u306B REVIEW.md \u304C\u3042\u308B\u305F\u3081\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u8D77\u52D5\u3057\u3066\u3044\u307E\u305B\u3093\u3002",
   "skills.draftNoProject": "\u3053\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u30ED\u30FC\u30AB\u30EB Orca \u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u304C\u306A\u3044\u305F\u3081\u3001\u4E0B\u66F8\u304D\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3002",
+  "skills.draftWriting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u4E0B\u66F8\u304D\u3092\u66F8\u3044\u3066\u3044\u307E\u3059",
+  "skills.draftReady": "REVIEW.md \u306E\u4E0B\u66F8\u304D\u304C\u3067\u304D\u307E\u3057\u305F",
+  "skills.viewDraft": "\u4E0B\u66F8\u304D\u3092\u898B\u308B",
+  "skills.draftStopped": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F REVIEW.md \u3092\u66F8\u304B\u305A\u306B\u6B62\u307E\u308A\u307E\u3057\u305F",
+  "skills.draftGone": "\u4E0B\u66F8\u304D\u306F\u3082\u3046\u3042\u308A\u307E\u305B\u3093\u3002",
   "skills.cancel": "\u6B8B\u308A\u3092\u53D6\u308A\u6D88\u3059",
   "skills.chipsAria": "\u30EC\u30D3\u30E5\u30FC\u30B9\u30AD\u30EB\u306E\u5B9F\u884C",
   "skills.chipTitle": "{name} \xB7 {status} \xB7 \u62BC\u3059\u3068\u3053\u306E\u30B9\u30AD\u30EB\u306E\u6307\u6458\u3060\u3051\u3092\u8868\u793A",
@@ -4545,6 +4565,11 @@ var ko = {
   "skills.draftStarting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uC544\uC9C1 \uC2DC\uC791\uD558\uB294 \uC911\uC77C \uC218 \uC788\uC5B4\uC694. \uD130\uBBF8\uB110\uC744 \uD655\uC778\uD558\uAC70\uB098 1\uBD84 \uB4A4\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "skills.draftExists": "\uC800\uC7A5\uC18C\uC758 \uAE30\uBCF8 \uBE0C\uB79C\uCE58\uC5D0 \uC774\uBBF8 REVIEW.md\uAC00 \uC788\uC5B4\uC11C \uC5D0\uC774\uC804\uD2B8\uB97C \uC2DC\uC791\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694.",
   "skills.draftNoProject": "\uC774 \uC800\uC7A5\uC18C\uC758 \uB85C\uCEEC Orca \uD504\uB85C\uC81D\uD2B8\uAC00 \uC5C6\uC5B4 \uCD08\uC548\uC744 \uB9CC\uB4E4 \uC218 \uC5C6\uC5B4\uC694.",
+  "skills.draftWriting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uCD08\uC548\uC744 \uC4F0\uACE0 \uC788\uC5B4\uC694",
+  "skills.draftReady": "REVIEW.md \uCD08\uC548\uC774 \uC900\uBE44\uB410\uC5B4\uC694",
+  "skills.viewDraft": "\uCD08\uC548 \uBCF4\uAE30",
+  "skills.draftStopped": "\uC5D0\uC774\uC804\uD2B8\uAC00 REVIEW.md\uB97C \uC4F0\uC9C0 \uC54A\uACE0 \uBA48\uCDC4\uC5B4\uC694",
+  "skills.draftGone": "\uCD08\uC548\uC774 \uB354 \uC774\uC0C1 \uC5C6\uC5B4\uC694.",
   "skills.cancel": "\uB0A8\uC740 \uC2A4\uD0AC \uCDE8\uC18C",
   "skills.chipsAria": "\uB9AC\uBDF0 \uC2A4\uD0AC \uC2E4\uD589",
   "skills.chipTitle": "{name} \xB7 {status} \xB7 \uB20C\uB7EC\uC11C \uC774 \uC2A4\uD0AC\uC758 \uC9C0\uC801\uB9CC \uBCF4\uAE30",
@@ -5466,6 +5491,11 @@ var pt = {
   "skills.draftStarting": "O agente ainda pode estar iniciando. Verifique o terminal dele ou tente de novo em um minuto.",
   "skills.draftExists": "O branch padr\xE3o do reposit\xF3rio j\xE1 tem um REVIEW.md, ent\xE3o nenhum agente foi iniciado.",
   "skills.draftNoProject": "O Orca n\xE3o tem um projeto local deste reposit\xF3rio, ent\xE3o n\xE3o h\xE1 onde rascunhar.",
+  "skills.draftWriting": "Um agente est\xE1 escrevendo o rascunho",
+  "skills.draftReady": "O rascunho de REVIEW.md est\xE1 pronto",
+  "skills.viewDraft": "Ver rascunho",
+  "skills.draftStopped": "O agente parou sem escrever o REVIEW.md",
+  "skills.draftGone": "O rascunho n\xE3o est\xE1 mais l\xE1.",
   "skills.cancel": "Cancelar o restante",
   "skills.chipsAria": "Execu\xE7\xF5es de habilidades",
   "skills.chipTitle": "{name} \xB7 {status} \xB7 clique para ver s\xF3 seus achados",
@@ -6387,6 +6417,11 @@ var zh = {
   "skills.draftStarting": "\u4EE3\u7406\u53EF\u80FD\u4ECD\u5728\u542F\u52A8\u3002\u8BF7\u67E5\u770B\u5176\u7EC8\u7AEF\uFF0C\u6216\u4E00\u5206\u949F\u540E\u91CD\u8BD5\u3002",
   "skills.draftExists": "\u4ED3\u5E93\u7684\u9ED8\u8BA4\u5206\u652F\u5DF2\u6709 REVIEW.md\uFF0C\u56E0\u6B64\u6CA1\u6709\u542F\u52A8\u4EE3\u7406\u3002",
   "skills.draftNoProject": "Orca \u4E2D\u6CA1\u6709\u6B64\u4ED3\u5E93\u7684\u672C\u5730\u9879\u76EE\uFF0C\u65E0\u6CD5\u8D77\u8349\u3002",
+  "skills.draftWriting": "\u4EE3\u7406\u6B63\u5728\u64B0\u5199\u8349\u7A3F",
+  "skills.draftReady": "REVIEW.md \u8349\u7A3F\u5DF2\u51C6\u5907\u597D",
+  "skills.viewDraft": "\u67E5\u770B\u8349\u7A3F",
+  "skills.draftStopped": "\u4EE3\u7406\u5DF2\u505C\u6B62\uFF0C\u4F46\u6CA1\u6709\u5199\u51FA REVIEW.md",
+  "skills.draftGone": "\u8349\u7A3F\u5DF2\u4E0D\u5B58\u5728\u3002",
   "skills.cancel": "\u53D6\u6D88\u5176\u4F59",
   "skills.chipsAria": "\u5BA1\u67E5\u6280\u80FD\u8FD0\u884C",
   "skills.chipTitle": "{name} \xB7 {status} \xB7 \u70B9\u51FB\u53EA\u663E\u793A\u5176\u53D1\u73B0",
@@ -8650,6 +8685,8 @@ async function createReview(args, ctx, opts = { strict: true }) {
   if (at2 && repo) repo = await pinnedAt(root, repo, at2.commit, warnGit);
   const branch = await (into ? onBranch(into) ? branchOf(root, into) : void 0 : at2 && branchOf(root, { repo }, at2))?.catch(warnGit);
   let files = into ? into.files : args.files;
+  if (!into && !repo && Array.isArray(files))
+    files = await Promise.all(files.map(async (f) => isObj4(f) && f.status === "untracked" && !f.hunks && !f.content && typeof f.path === "string" ? { ...f, ...pick((await gitWorkingDiff(root, f.path)).files[0] ?? fail(`files: ${f.path} is not an untracked file here`), ["hunks"]) } : f));
   const fromGit = files === void 0;
   if (files === void 0) {
     if (!repo) fail("files: give the diff, or repo { base, head } to read it from git");
@@ -9495,7 +9532,7 @@ var TOOLS = [
               path: { type: "string" },
               status: {
                 enum: FILE_STATUSES,
-                description: "Optional. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers."
+                description: "Optional. Without repo, an untracked file needs no hunks: they are read from the working tree. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers."
               },
               hunks: HUNKS,
               content: {

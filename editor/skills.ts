@@ -4,10 +4,10 @@
 import { MCP_NAME } from '../src/build.mjs'
 import type { Finding, Review } from '../src/format'
 import { mergeSkills, runActive, runningSkill, type Skill, type SkillStatus } from '../src/skills'
-import type { SkillsWhere } from '../src/protocol'
+import type { ReviewMdDraft, SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, focusSoon, h } from './github'
-import { focusTerminal, ofTab, pendingActions, sent, tab, why } from './pending'
+import { focusTerminal, ofTab, onFrame, pendingActions, sent, tab, why } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -57,7 +57,12 @@ export function mountSkills(next: SkillsHost) {
   addEventListener('pointerdown', (e) => {
     if (open && !(e.target as Element | null)?.closest?.('.skills-wrap')) (open = false), host.render()
   })
-  return { button, chips, filtered, sessionLooked }
+  onFrame('skills.draftChanged', () => void lookDraft())
+  // Orca may miss an agent's last status (its terminal was closed): asked again while the draft is being written.
+  setInterval(() => {
+    if (drafts?.draft?.kind === 'writing' && document.visibilityState === 'visible' && innerWidth > 0) void lookDraft()
+  }, 15_000)
+  return { button, chips, filtered, sessionLooked: (pressed?: boolean) => (void lookDraft(), sessionLooked(pressed)), notice }
 }
 
 const whereOf = (tags: string[]): SkillsWhere => ({ ...host.where(), review: { tags } })
@@ -225,14 +230,34 @@ function run() {
 }
 
 const draftKey = () => `review-md ${host.cost()}`
+const draftRepo = () => {
+  const { owner, repo } = host.review()?.github ?? {}
+  return owner && repo ? { github: { owner, repo } } : {}
+}
+/** How the REVIEW.md draft of the review `of` stands. Undefined: not known, so the row says nothing. */
+let drafts: { of: string; draft?: ReviewMdDraft; notice?: { project: string; name?: string } } | undefined
+let draftLooks = 0
+async function lookDraft() {
+  const of = host.cost()
+  const turn = ++draftLooks
+  if (!host.review()) return
+  const out = await tab('skills.draft', draftRepo()).catch(() => undefined)
+  if (turn !== draftLooks) return
+  const now = out && of === host.cost() ? { of, ...out } : undefined
+  if (JSON.stringify(now) === JSON.stringify(drafts)) return
+  drafts = now
+  host.render()
+}
+const draftKnown = () => (drafts?.of === host.cost() ? drafts : undefined)
 /** REVIEW.md 초안 만들기: an agent in a new worktree. The review stays as it is. */
 function draft() {
-  const { owner, repo } = host.review()?.github ?? {}
   const at = shownNow()
   const key = draftKey()
   if (presses.busy(key)) return
   void presses.run(key, async () => {
-    const { workspace } = await tab('skills.draftReviewMd', owner && repo ? { github: { owner, repo } } : {}, { timeoutMs: 120_000 })
+    const { workspace, ready } = await tab('skills.draftReviewMd', draftRepo(), { timeoutMs: 120_000 })
+    await lookDraft()
+    if (ready) return // it was there already: the row and the notice say so
     host.flash(t('skills.draftStarted', { workspace }))
     if (!open || !still(at)) return
     open = false
@@ -243,13 +268,33 @@ function draft() {
     document.querySelector('.skills-md [role=alert]')?.scrollIntoView({ block: 'nearest' }) // it makes the row taller
   })
 }
-/** The menu's last row, only where the repository has no REVIEW.md and the change under review adds none. */
-const draftRow = () => host.draftable() && !host.review()?.files.some((f) => f.path === 'REVIEW.md')
-  ? h('div', { class: 'skills-md', role: 'group', 'aria-labelledby': 'skills-md' },
-      h('b', { id: 'skills-md' }, t('skills.noReviewMd')),
-      h('p', { class: 'hint', id: 'skills-md-why' }, t('skills.noReviewMdWhy')),
-      h('div', { class: 'skills-foot' }, failNote(presses, draftKey(), draft), h('span', { class: 'spacer' }), busyBtn(t('skills.draftReviewMd'), { class: 'btn sm', 'aria-describedby': 'skills-md-why' }, presses.busy(draftKey()), draft)))
-  : ''
+/** Goes to the draft (`go`), or puts its notice away. */
+const seenDraft = (project: string, go?: true) =>
+  void presses.run(`draft ${project}`, () => tab('skills.draftSeen', { project, ...(go ? { open: go } : {}) })).then((ok) => {
+    if (!ok) return host.flash(textOf(presses.error(`draft ${project}`) ?? ''))
+    if (go) open = false
+    void lookDraft()
+  })
+const viewDraft = (project: string) => busyBtn(t('skills.viewDraft'), { class: 'btn sm' }, presses.busy(`draft ${project}`), () => seenDraft(project, true))
+/** Over the review: a finished draft the person has not been told of, until they go there or put it away. */
+function notice(): HTMLElement[] {
+  const n = draftKnown()?.notice
+  return n ? [h('div', { class: 'hintbar draft-ready', role: 'status' }, `${n.name ? `${n.name}: ` : ''}${t('skills.draftReady')}`, ' ', viewDraft(n.project), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => seenDraft(n.project)))] : []
+}
+/** The menu's last row, only where the repository has no REVIEW.md and the change under review adds none: the button, or how the draft stands. */
+function draftRow() {
+  const known = draftKnown()
+  if (!known || !host.draftable() || host.review()?.files.some((f) => f.path === 'REVIEW.md')) return ''
+  const { kind, project, terminalId, asks, starting } = known.draft ?? {}
+  const why = !kind ? t('skills.noReviewMdWhy') : starting ? t('skills.draftStarting') : ''
+  const make = (label: string) => busyBtn(label, { class: 'btn sm', 'aria-describedby': why ? 'skills-md-why' : undefined }, presses.busy(draftKey()), draft)
+  return h('div', { class: 'skills-md', role: 'group', 'aria-labelledby': 'skills-md' },
+    h('b', { id: 'skills-md' }, asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd')),
+    why ? h('p', { class: 'hint', id: 'skills-md-why' }, why) : null,
+    h('div', { class: 'skills-foot' }, failNote(presses, draftKey(), draft), h('span', { class: 'spacer' }),
+      terminalId && kind !== 'ready' ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(terminalId, host.flash)) : null,
+      kind === 'ready' ? viewDraft(project!) : kind === 'stopped' ? make(t('action.retry')) : kind ? null : make(t('skills.draftReviewMd'))))
+}
 
 function popover(r: Review): HTMLElement {
   const s = host.session()
@@ -307,7 +352,7 @@ function button(): HTMLElement | null {
   if (!r) return null
   const b = btn([t('skills.button'), ' ▾'], { class: 'btn skills-btn', 'aria-haspopup': 'dialog', 'aria-expanded': String(open), title: t('skills.title') }, () => {
     open = !open
-    if (open) sessionLooked()
+    if (open) void lookDraft(), sessionLooked()
     host.render()
     const field = open && document.querySelector<HTMLElement>('.skills-pop input, .skills-pop button')
     if (field) focusSoon(() => { if (field.isConnected && host.review() === r) field.focus() })

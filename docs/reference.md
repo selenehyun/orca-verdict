@@ -317,8 +317,13 @@ Claude Code's own code review also reads `REVIEW.md`, so one file can guide both
 **Draft REVIEW.md** is the last row of the **Review skills** menu while the base branch is known to have no `REVIEW.md`. It fetches the default branch of the repository's remote, makes a new worktree from it in the background and starts the agent chosen beside **Open agent** there, with the [init-review-md skill](../skills/init-review-md/SKILL.md). The review stays in view and its own worktree is not touched.
 
 - The row needs an Orca project of the repository on this computer. A PR opened without a checkout has the row when such a project exists. An SSH project, a plain folder, a repository Orca does not know, a `REVIEW.md` that could not be read, or a change that itself adds `REVIEW.md` has none.
-- The row goes by the review's base branch as your clone last saw it. If the default branch it fetches has a `REVIEW.md`, nothing is started and the row says so.
-- If the agent does not start, the row says why and names the worktree that was made. Trying again uses that worktree. While the draft's agent or its terminal is open, pressing again starts no second one. Once it is closed, pressing again starts one in the same worktree. After Orca or the plugin restarts, Verdict no longer knows the draft, and pressing again makes another worktree.
+- The row goes by the review's base branch as your clone last saw it, and is missing while Verdict does not know how a draft stands. If the default branch it fetches has a `REVIEW.md`, nothing is started and the row says so.
+- If the agent does not start, the row says why and names the worktree that was made. Trying again uses that worktree. Trying again starts no second agent while the first one works or its terminal is still starting.
+- **While it is written**, the row says so and shows the agent's terminal, or says that the agent waits for your input. If the agent stops without a `REVIEW.md`, the row says that and offers to try again in the same worktree.
+- **When the agent's turn ends and the file is there**, Verdict opens the draft in the background, in the draft's worktree: the review the agent handed over, or `REVIEW.md` itself if it handed over none. The review you are in shows one line with **View draft**, in any project, until you go there or close it. A review opened later or after a restart shows it too. The row offers **View draft** as well.
+- **In the draft's review** each entry is a finding with its evidence. Accept keeps the entry, dismiss has the agent take it out once you finish the review.
+- The draft is kept in the plugin's storage, so a restart does not lose it. A draft from a version that did not store it is found by the worktree's name, `review-md`. It is forgotten once its worktree is gone or your clone has seen a `REVIEW.md` on the default branch. Until then, no second worktree is made.
+- Verdict hears of the end from the agent status Orca reports. For an agent that reports none, the row says it may still be starting until the file is there.
 
 ## The agent cursor
 
