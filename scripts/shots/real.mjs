@@ -5005,7 +5005,7 @@ if (process.argv[5] === 'gh') {
     // Refused: nothing merged, the reason and a refresh in the dialog.
     await ev(`window.__mergeFail = '\u2063i18n:gh.err.mergeChanged{"detail":""}'`)
     await press(at('btn.ghMerge'))
-    await key('Enter', 'Enter', 4)
+    await key('Enter', 'Enter', MOD)
     await until(`!!document.querySelector('.gh-merge .gh-banner')`)
     assert.match(await ev(`document.querySelector('.gh-merge .gh-banner').textContent`), /병합하지 않았어요.*새로고침/)
     assert.equal(await ev(`document.querySelector('.gh-state').textContent`), '열린 PR')
@@ -5022,7 +5022,7 @@ if (process.argv[5] === 'gh') {
     })()`)
     await until(`${button}?.ariaDisabled !== 'true'`)
     await press(at('btn.ghMerge'))
-    await key('Enter', 'Enter', 4)
+    await key('Enter', 'Enter', MOD)
     await until(`document.querySelector('.gh-state').textContent === '병합됨' && !document.querySelector('.gh-merge')`)
     assert.equal(await ev(`document.querySelector('.gh-banner.err')`), null)
     await until(`document.activeElement?.dataset.anchor === 'btn.ghPr'`)
@@ -5031,7 +5031,7 @@ if (process.argv[5] === 'gh') {
     // Pressed twice: one merge, the state at once, the button gone, unsent text still there.
     await now({})
     await press(at('btn.ghMerge'))
-    await Promise.all([key('Enter', 'Enter', 4), key('Enter', 'Enter', 4)])
+    await Promise.all([key('Enter', 'Enter', MOD), key('Enter', 'Enter', MOD)])
     await until(`document.querySelector('.gh-state').textContent === '병합됨'`)
     await until(`document.activeElement?.dataset.anchor === 'btn.ghPr'`)
     assert.deepEqual(await merges(), [{ op: 'merge', method: 'MERGE', base: 'main', methods: ['MERGE', 'SQUASH', 'REBASE'] }])
