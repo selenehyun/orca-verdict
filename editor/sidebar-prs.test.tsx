@@ -1414,7 +1414,7 @@ test('coming back during a read takes away the rows of an account that is no lon
   }
 })
 
-test('"Load more" stays as it is while only the account is checked, and never turns off for a read', async () => {
+test('"Load more" stays as it is for checks and reads nobody asked for, and never turns off for a pressed refresh', async () => {
   const old = [{ ...partProject('a/one', 1), next: 'later' }]
   const { host, reads, now: state } = partsHost(old)
   const { mounting } = mountPending(host)
@@ -1435,12 +1435,18 @@ test('"Load more" stays as it is while only the account is checked, and never tu
     assert.equal(reads.length, 1)
     assert.deepEqual(button(), [['Load more', false]])
 
-    void view.press({ type: 'IconButton', label: 'Refresh' })
+    void view.post('prs.reviewed', { account: 'dev', key: 'a/one' })
     await reading(reads, 2)
     void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one') })
     for (let i = 0; i < 5; i++) await turn()
-    assert.deepEqual(button(), [['Reading pull requests…', false]])
+    assert.deepEqual(button(), [['Load more', false]])
     reads[1]!.answer(old)
+    for (let i = 0; i < 5; i++) await turn()
+
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 3)
+    assert.deepEqual(button(), [['Reading pull requests…', false]])
+    reads[2]!.answer(old)
     for (let i = 0; i < 5; i++) await turn()
     assert.deepEqual(button(), [['Load more', false]])
   } finally {

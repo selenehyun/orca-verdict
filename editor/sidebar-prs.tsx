@@ -24,8 +24,7 @@ const opening = atom('')
 const openError = atom<{ id: string; message: string } | null>(null)
 const more = atom('')
 const moreError = atom<{ id: string; message: string } | null>(null)
-/** Projects that turned out empty during this read keep their heading until it ends, so they leave the list in one move.
- *  Empty while no list is read, also during the account check before it. */
+/** Projects that turned out empty during this read keep their heading until it ends, so they leave the list in one move. */
 const held = atom<string[]>([])
 const PAGE = 20
 const FRESH_MS = 5 * 60_000
@@ -528,7 +527,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
         {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - limit)}>{t('prs.previous')}</Button>}
         {moreRows && <Button size="sm" variant="ghost" onPress={() => move(offset + limit)}>{t('prs.next')}</Button>}
-        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || read(held).length ? 'prs.loading' : 'prs.more')}</Button>}
+        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || refreshing() ? 'prs.loading' : 'prs.more')}</Button>}
       </Row>}
       {read(moreError)?.id === id && <Callout tone="danger">{text(read(moreError)?.message)}</Callout>}
     </Stack>)}
