@@ -38,24 +38,25 @@ body.list-collapsed .panel { visibility: hidden; }
 .panel .row .g { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; text-align: center; }
 .panel .row .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; }
 .panel .row .x { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; }
-.panel .row .m { grid-column: 2 / 4; display: flex; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); opacity: .85; }
+.panel .row .m { grid-column: 2 / 4; display: flex; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); }
 .panel .row .m .verify { color: var(--orca-foreground); }
 /* A handed-over finding stays in place: the badge says it waits on the agent; an answer is news. */
 .panel .row .m .badge { white-space: nowrap; }
-.panel .row .m .badge.waiting { color: #8b5cf6; }
+.panel .row .m .badge.waiting { color: #7c3aed; }
 html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .panel .row .m .badge.answered { color: var(--orca-foreground); font-weight: 600; }
 .panel .row .m .badge.unverified { color: var(--tone-caution); }
 .panel .row .m .badge.revisit { color: var(--tone-caution); font-weight: 600; }
 .panel .row .m .badge.agreed { font: 11px var(--code-font); padding: 0 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
 .panel .row.outside::before { background: var(--orca-muted-foreground); opacity: .4; }
-.panel .row.outside .m { grid-column: 3; opacity: .7; font: 11px var(--code-font); }
+.panel .row.outside .m { grid-column: 3; font: 11px var(--code-font); }
 .panel .row[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
+.panel .row[aria-current="true"] .m .badge:is(.unverified, .revisit) { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-foreground)); }
 .panel .row.dup .x { color: var(--orca-foreground); font-weight: 600; }
 .panel .row.mute .t { color: var(--orca-muted-foreground); }
 .panel .row.compact { padding: 4px 12px 4px 16px; }
 .panel .row.compact .t { -webkit-line-clamp: 1; }
-.panel .row.compact .x { font: 11px var(--code-font); opacity: .8; }
+.panel .row.compact .x { font: 11px var(--code-font); }
 .panel .row.clean::before { background: var(--orca-muted-foreground); opacity: .4; }
 .panel .sub { margin: 0 6px 4px 36px; padding-left: 10px; border-left: 1px dashed var(--ctl-line); display: grid; }
 .panel .sub .loc { text-align: left; padding: 2px 0; font: 12px var(--code-font); color: var(--orca-muted-foreground); }
@@ -76,6 +77,8 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .cov .covbar i { display: block; height: 100%; background: var(--add); }
 .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
 .resize::after { content: ''; position: absolute; left: 2px; top: 50%; height: 28px; margin-top: -14px; width: 2px; border-radius: 1px; background: var(--ctl-line); }
+/* A 24px press area: into the diff's own margin, not over the list's rows. */
+.resize::before { content: ''; position: absolute; inset: 0 -18px 0 0; }
 .resize:hover::after { background: var(--focus); }
 
 .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 12px 8px 26px; }
@@ -100,6 +103,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
 .frow .plus, .frow .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 html.dark .frow .plus { color: #3fb950; }
+html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-foreground)); } .frow.cur .minus { color: color-mix(in srgb, var(--del) 70%, var(--orca-foreground)); }
 .frow .badge { display: inline-flex; align-items: center; gap: 4px; flex: none; height: var(--chip-h); font-size: var(--chip-font); line-height: 1; color: var(--orca-muted-foreground); white-space: nowrap; }
 .frow .badge .ic { display: inline-flex; width: 12px; height: 12px; } .frow .badge .ic svg { width: 100%; height: 100%; fill: currentColor; }
 .frow .badge.warn { padding: 0 var(--chip-px); border-radius: var(--chip-radius); color: var(--tone-caution); border: 1px solid color-mix(in srgb, var(--tone-caution) 50%, transparent); }
