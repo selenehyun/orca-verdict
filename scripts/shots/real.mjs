@@ -1729,6 +1729,7 @@ if (process.argv[5] === 'order') {
     for (const width of [1400, 320]) {
       await size(900, width)
       await sleep(300)
+      if (width === 320) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
       const [shown, needed] = await ev(`(() => { const p = document.querySelector('[data-order-group="step:-1"] > p'); return [p.clientWidth, p.scrollWidth] })()`)
       assert.ok(shown > 0 && needed <= shown, `At ${width} px the reason needs ${needed} px and has ${shown}`)
       await shot(`long-reason-${width}`)
