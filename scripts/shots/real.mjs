@@ -4877,6 +4877,52 @@ if (process.argv[5] === 'gh') {
       process.exit(0)
     }
 
+    // A thread without a line has its reply box here alone: the reply an answer suggests shows in it, and is used up at the press.
+    if (process.env.AGENT) {
+      await conversation()
+      const at = item('apart-3'), box = `document.querySelector('${at} .gh-reply textarea')`
+      const suggested = () => ev(`(() => { const g = document.querySelector('${at} .gh-ghost'); return g?.checkVisibility() ? g.firstChild.textContent : null })()`)
+      const shows = (text) => wait(`document.querySelector('${at} .gh-ghost')?.checkVisibility() && document.querySelector('${at} .gh-ghost').firstChild.textContent === ${JSON.stringify(text)}`)
+      await ev(`(() => {
+        const api = window.__handlers, read = api['gh.reload']
+        window.__suggest = {}
+        api['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
+        api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input))
+      })()`)
+      let asked = 0
+      const answer = async (text, githubReply) => {
+        await wait(`window.__asked?.length === ${++asked}`)
+        assert.equal(await suggested(), null, 'none while the answer is on its way')
+        await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = ${JSON.stringify({ text, at: '', agentId: 'claude', githubReply })}`)
+        await shows(githubReply)
+      }
+      await press(`${at} .gh-th-head button`, '질문')
+      await wait("document.activeElement.dataset.key === 'ask:apart-3'")
+      await type('Is it used?')
+      await press(`${at} button[data-send^="ask:"]`)
+      await answer('It is.', 'Yes, the header uses it.')
+      await press(`${at} .gh-asked .gh-ask textarea`)
+      await type('Only there?')
+      await press(`${at} .gh-asked .gh-ask button.primary`)
+      await answer('In two places.', 'Yes, the header and the footer use it.')
+      await ev(`${box}.scrollIntoView({ block: 'center' })`)
+      await sleep(300)
+      await shot(`conversation-suggested-${tag}`)
+      assert.deepEqual(await ev(`[...document.querySelectorAll('${at} .gh-ghost, ${at} .gh-ghost *')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 1)`), [], 'nothing runs out sideways')
+      await ev(`${box}.focus()`)
+      await key('Tab', 'Tab')
+      assert.equal(await ev(`${box}.value`), 'Yes, the header and the footer use it.')
+      assert.deepEqual(await ev('window.__gh.writes'), [], 'nothing is posted by itself')
+      await press(`${at} [data-send^="reply:"]`)
+      await wait(`window.__gh.writes.length === 1 && ${box}?.value === '' && !!window.__read`)
+      assert.equal(await suggested(), null, 'gone at the press')
+      await ev('window.__read(); true')
+      await sleep(800)
+      assert.equal(await suggested(), null, 'and after the PR is read again')
+      console.log('PASS conversation suggestion')
+      process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+    }
+
     // The threads without a line take no room from the code.
     await wait("!!document.querySelector('[data-anchor=\"header.github\"]') && !!document.querySelector('.diff .view-line')")
     await sleep(500)

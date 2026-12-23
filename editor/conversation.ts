@@ -3,7 +3,7 @@
 // drawn again only when their own content changed: the reading place, focus, selection and typed text stay.
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
-import { btn, commentEl, h, keepSnippet, picked, placeEl, placementOf, threadEl, threadSig } from './github'
+import { btn, commentEl, focusKey, h, keepSnippet, picked, placeEl, placementOf, threadEl, threadSig } from './github'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -114,6 +114,7 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
 function refocus(was: HTMLElement, id: string | undefined) {
   if (was.isConnected || was.matches('textarea') || !root?.isConnected) return
   const box = root.querySelector(`[data-id="${CSS.escape(id ?? '')}"]`)
+  if (box?.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) return // a box just opened: it takes the focus itself (textBox)
   const all = [...(box?.querySelectorAll<HTMLElement>('button:not(:disabled), a, summary') ?? [])]
   const next = all.find((el) => was.dataset.anchor ? el.dataset.anchor === was.dataset.anchor : el.textContent === was.textContent) ?? all[0] ?? root.querySelector<HTMLElement>('button')
   next?.focus({ preventScroll: true })

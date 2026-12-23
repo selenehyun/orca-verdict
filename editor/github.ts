@@ -397,7 +397,7 @@ const pressContext = () => {
   const pr = review && loadedHere(review) ? load?.pr : undefined
   return JSON.stringify([review && prOf(review), pr?.url, pr?.headSha, pr?.pending?.id, pr?.viewer])
 }
-let focusKey = ''
+export let focusKey = ''
 let openedOnce = false
 
 const viewName = (review: Review) => review.id ?? review.title
