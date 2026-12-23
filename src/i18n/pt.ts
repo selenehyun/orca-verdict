@@ -798,6 +798,7 @@ export const pt: Catalog = {
   'skills.draftStarted': "Um agente está rascunhando o REVIEW.md no novo worktree {workspace}",
   'skills.draftLeft': "{error} O worktree {workspace} criado para o rascunho continua lá.",
   'skills.draftStarting': "O agente ainda pode estar iniciando. Verifique o terminal dele ou tente de novo em um minuto.",
+  'skills.draftExists': "O branch padrão do repositório já tem um REVIEW.md, então nenhum agente foi iniciado.",
   'skills.draftNoProject': "O Orca não tem um projeto local deste repositório, então não há onde rascunhar.",
   'skills.cancel': "Cancelar o restante",
   'skills.chipsAria': "Execuções de habilidades",

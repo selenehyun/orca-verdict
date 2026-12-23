@@ -798,6 +798,7 @@ export const fr: Catalog = {
   'skills.draftStarted': "Un agent rédige REVIEW.md dans le nouveau worktree {workspace}",
   'skills.draftLeft': "{error} Le worktree {workspace} créé pour le brouillon est toujours là.",
   'skills.draftStarting': "L’agent est peut-être encore en train de démarrer. Vérifiez son terminal ou réessayez dans une minute.",
+  'skills.draftExists': "La branche par défaut du dépôt contient déjà un REVIEW.md : aucun agent n’a été lancé.",
   'skills.draftNoProject': "Orca n’a aucun projet local de ce dépôt : impossible d’y rédiger un brouillon.",
   'skills.cancel': "Annuler le reste",
   'skills.chipsAria': "Exécutions des compétences",

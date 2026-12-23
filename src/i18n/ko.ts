@@ -798,6 +798,7 @@ export const ko: Catalog = {
   'skills.draftStarted': "새 워크트리 {workspace}에서 에이전트가 REVIEW.md 초안을 쓰고 있어요",
   'skills.draftLeft': "{error} 초안용으로 만든 워크트리 {workspace}는 남아 있어요.",
   'skills.draftStarting': "에이전트가 아직 시작하는 중일 수 있어요. 터미널을 확인하거나 1분 뒤에 다시 시도하세요.",
+  'skills.draftExists': "저장소의 기본 브랜치에 이미 REVIEW.md가 있어서 에이전트를 시작하지 않았어요.",
   'skills.draftNoProject': "이 저장소의 로컬 Orca 프로젝트가 없어 초안을 만들 수 없어요.",
   'skills.cancel': "남은 스킬 취소",
   'skills.chipsAria': "리뷰 스킬 실행",

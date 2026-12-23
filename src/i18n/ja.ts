@@ -798,6 +798,7 @@ export const ja: Catalog = {
   'skills.draftStarted': "新しいワークツリー {workspace} でエージェントが REVIEW.md の下書きを作成しています",
   'skills.draftLeft': "{error} 下書き用に作成したワークツリー {workspace} は残っています。",
   'skills.draftStarting': "エージェントがまだ起動中の可能性があります。ターミナルを確認するか、1 分後にもう一度お試しください。",
+  'skills.draftExists': "リポジトリのデフォルトブランチにはすでに REVIEW.md があるため、エージェントは起動していません。",
   'skills.draftNoProject': "このリポジトリのローカル Orca プロジェクトがないため、下書きを作成できません。",
   'skills.cancel': "残りを取り消す",
   'skills.chipsAria': "レビュースキルの実行",

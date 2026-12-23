@@ -239,8 +239,8 @@ function draft() {
     focusSoon(() => document.querySelector<HTMLElement>('.skills-btn')?.focus())
   }).then((ok) => !ok && (!open || !still(at)) && host.flash(textOf(presses.error(key) ?? '')))
 }
-/** The menu's last row, only where the repository has no REVIEW.md. */
-const draftRow = () => host.draftable()
+/** The menu's last row, only where the repository has no REVIEW.md and the change under review adds none. */
+const draftRow = () => host.draftable() && !host.review()?.files.some((f) => f.path === 'REVIEW.md')
   ? h('div', { class: 'skills-md', role: 'group', 'aria-labelledby': 'skills-md' },
       h('b', { id: 'skills-md' }, t('skills.noReviewMd')),
       h('p', { class: 'hint', id: 'skills-md-why' }, t('skills.noReviewMdWhy')),

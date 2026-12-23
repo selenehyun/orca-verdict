@@ -7119,6 +7119,10 @@ if (process.argv[5] === 'gh') {
     assert.match(await ev('document.body.textContent'), /새 워크트리 review-md에서/)
     assert.equal(await ev('window.__text'), file, 'the review is as it was')
     await shot('review-md-started')
+    // The change under review adds one itself: no row.
+    await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
+    await sleep(800); await press('header .skills-btn'); await sleep(300)
+    assert.deepEqual(await ev(`[!!document.querySelector('.skills-pop'), !!document.querySelector('${row}')]`), [true, false])
     console.log('PASS review-md-draft')
   }
   if (scene === 'skills') {

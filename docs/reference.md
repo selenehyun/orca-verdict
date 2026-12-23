@@ -298,8 +298,9 @@ Claude Code's own code review also reads `REVIEW.md`, so one file can guide both
 
 **Draft REVIEW.md** is the last row of the **Review skills** menu while the base branch is known to have no `REVIEW.md`. It fetches the default branch of the repository's remote, makes a new worktree from it in the background and starts the agent chosen beside **Open agent** there, with the [init-review-md skill](../skills/init-review-md/SKILL.md). The review stays in view and its own worktree is not touched.
 
-- The row needs an Orca project of the repository on this computer. A PR opened without a checkout has the row when such a project exists. An SSH project, a plain folder, a repository Orca does not know, or a `REVIEW.md` that could not be read has none.
-- If the agent does not start, the row says why and names the worktree that was made. Trying again uses that worktree. While the draft's agent is open, pressing again starts no second one.
+- The row needs an Orca project of the repository on this computer. A PR opened without a checkout has the row when such a project exists. An SSH project, a plain folder, a repository Orca does not know, a `REVIEW.md` that could not be read, or a change that itself adds `REVIEW.md` has none.
+- The row goes by the review's base branch as your clone last saw it. If the default branch it fetches has a `REVIEW.md`, nothing is started and the row says so.
+- If the agent does not start, the row says why and names the worktree that was made. Trying again uses that worktree. While the draft's agent or its terminal is open, pressing again starts no second one. Once it is closed, pressing again starts one in the same worktree. After Orca or the plugin restarts, Verdict no longer knows the draft, and pressing again makes another worktree.
 
 ## The agent cursor
 

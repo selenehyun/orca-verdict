@@ -33,7 +33,7 @@ import { reduce } from './decisions'
 import { type ReviewRule, reviewRules, RULE_TARGETS } from './panel-model'
 import { GhError, ghExec, githubCom, prOfHead, smallFileAt } from './github'
 import { isPrBranch, partsOf, repoOfRemote, samePr } from './gh-model'
-import { reviewMdProject } from './pr-local'
+import { drafts, reviewMdProject } from './pr-local'
 
 type Ws = { id: string; name: string; path: string; branch?: string | null }
 type Deps = {
@@ -132,7 +132,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     // A tab whose file is lost acts on nothing, a PR opened by URL too.
     const own = home ?? (await deps.tabWs(panel))
     if (!github) return own
-    const made = (await changeWork(orca)).filter((w) => w.created && w.workspaceId !== own.id).map((w) => w.workspaceId)
+    // Nor to the agent that drafts a REVIEW.md.
+    const made = [...(await changeWork(orca)).filter((w) => w.created).map((w) => w.workspaceId), ...[...drafts.values()].map((d) => d.id)].filter((id) => id !== own.id)
     const ws = await workspaceForPr(orca, `${github.owner}/${github.repo}`, github.headRef, github.number, new Set(made))
     if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}`, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
     return ws

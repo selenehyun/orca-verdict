@@ -7,22 +7,22 @@ import type { HiddenRepo, PrOrder, PrPart, PrProject, PrResult, PrListKey, PrSna
 import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes, liveAgent } from './agent-session'
 import { MCP_NAME } from './build.mjs'
-import { launch, STARTING_MS } from './handoff'
+import { launch, sessionIn, STARTING_MS } from './handoff'
 import { execProgram, lineOf } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { byName, IN_PROGRESS_SETTING, inProgressLabels, rehide } from './pr-labels'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 
-export type Run = (bin: 'git' | 'gh', args: string[], cwd: string) => Promise<string>
-export const run: Run = async (bin, args, cwd) => {
+export type Run = (bin: 'git' | 'gh', args: string[], cwd: string, /** For git. */ timeout?: number) => Promise<string>
+export const run: Run = async (bin, args, cwd, timeout) => {
   if (bin === 'gh') {
     const r = await ghExec(cwd)(args)
     if (r.missing) throw new GhError('noGh', 'gh')
     if (r.code !== 0) throw new Error(r.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`)
     return r.stdout
   }
-  return new Promise((ok, no) => execProgram('git', args, { cwd }, (e, out, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok(String(out)))))
+  return new Promise((ok, no) => execProgram('git', args, { cwd, timeout }, (e, out, err) => (e ? no(new Error((e as { killed?: boolean }).killed && timeout ? `git ${args[0]} did not finish in ${timeout / 1000} s` : String(err).trim() || e.message)) : ok(String(out)))))
 }
 
 type WorktreeProject = { id: string; name: string; path: string; remote: string }
@@ -43,13 +43,11 @@ export type PrInfo = {
  *  URL does not count: the PR is fetched through that remote. */
 export async function projectsFor(orca: OrcaWorkerApi, repo: string, exec: Run): Promise<WorktreeProject[]> {
   const { projects } = await orca.host.call('project.list')
-  const out: WorktreeProject[] = []
-  for (const p of projects.filter((x) => x.kind === 'git' && (x.hostId === 'local' || x.hostId === null))) {
+  return (await Promise.all(projects.filter((x) => x.kind === 'git' && (x.hostId === 'local' || x.hostId === null)).map(async (p) => {
     const lines = await exec('git', ['remote', '-v'], p.path).catch(() => '')
     const remote = fetchRemotes(lines).find(([, url]) => repoOfRemote(url!) === repo.toLowerCase())?.[0]
-    if (remote) out.push({ id: p.id, name: p.name, path: p.path, remote })
-  }
-  return out
+    return remote ? [{ id: p.id, name: p.name, path: p.path, remote }] : []
+  }))).flat()
 }
 
 export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): Promise<PrInfo> {
@@ -206,9 +204,9 @@ const REVIEW_MD_PROMPT = [
   'Show the person the draft. Commit, push or open a pull request only when the person asks for it.'
 ].join(' ')
 
-/** The worktree last made for a project's draft: when an agent was started there, and whether that is certain.
+/** The worktree last made for a project's draft: when an agent was started there, and its terminal when that is certain.
  *  shortcut: kept for the worker's life, so a press after a restart makes another worktree; store it if that is ever seen. */
-const drafts = new Map<string, { id: string; at?: number; ok?: true }>()
+export const drafts = new Map<string, { id: string; at?: number; terminalId?: string }>()
 const drafting = new Map<string, Promise<{ workspace: string }>>()
 /** Opens the chosen agent on the draft in a new worktree, in the background. A press meanwhile, from any tab, gets the same one. */
 export function draftReviewMd(orca: OrcaWorkerApi, p: DraftProject, seen: Set<string>, exec: Run = run) {
@@ -225,19 +223,22 @@ async function draftIn(orca: OrcaWorkerApi, p: DraftProject, seen: Set<string>, 
   const left = (e: Error) => new Error(coded('skills.draftLeft', { workspace: ws!.name, error: e.message }))
   if (ws && kept?.at) {
     const recent = Date.now() - kept.at < STARTING_MS
-    if (await liveAgent(orca, ws) || (kept.ok && recent)) return { workspace: ws.name }
-    // It may still be starting: never a second agent beside it.
-    if (recent) throw left(new Error(coded('skills.draftStarting')))
-    if (kept.ok) ws = undefined
+    const open = !!kept.terminalId && await sessionIn(orca, ws.id, kept.terminalId) !== 'gone'
+    if (await liveAgent(orca, ws) || (open && recent)) return { workspace: ws.name }
+    // It may still be starting, or its terminal waits for the person: never a second agent beside it.
+    if (open || (recent && !kept.terminalId)) throw left(new Error(coded('skills.draftStarting')))
   }
-  if (!ws || !kept) {
-    // The remote's default branch as it is now, in a place of Verdict's own. Without a remote Orca picks the base.
-    let base: string | undefined
-    if (p.remote) {
-      const into = `refs/verdict/default/${p.remote}`
-      await exec('git', ['fetch', '--no-tags', p.remote, `+HEAD:${into}`], p.path)
-      base = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
-    }
+  // The remote's default branch as it is now, in a place of Verdict's own. Without a remote Orca picks the base.
+  let base: string | undefined
+  if (p.remote) {
+    const into = `refs/verdict/default/${p.remote}`
+    // Under the press's own 120 s, so it says why, and a stuck fetch does not hold up the next press.
+    await exec('git', ['fetch', '--no-tags', p.remote, `+HEAD:${into}`], p.path, 100_000)
+    base = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
+    // The row went by the review's base branch as this clone last saw it.
+    if (await exec('git', ['ls-tree', '--full-tree', base, '--', 'REVIEW.md'], p.path)) throw new Error(coded('skills.draftExists'))
+  }
+  if (!ws) {
     const create = orca.host.call('workspace.create', { projectId: p.id, name: 'review-md', ...(base ? { baseBranch: base } : {}) }).then(({ workspaceId }) => (seen.add(workspaceId), workspaceId))
     holdAutoOpen.add(create)
     kept = { id: await create.finally(() => holdAutoOpen.delete(create)) }
@@ -246,13 +247,13 @@ async function draftIn(orca: OrcaWorkerApi, p: DraftProject, seen: Set<string>, 
     if (!ws) throw new Error(coded('gh.local.lost'))
   }
   try {
-    await launch(orca, ws.id, REVIEW_MD_PROMPT)
+    const { terminalId } = await launch(orca, ws.id, REVIEW_MD_PROMPT)
+    drafts.set(p.id, { id: ws.id, at: Date.now(), terminalId })
   } catch (e) {
     // Refused outright: the next press starts one here. Otherwise it may be running.
     drafts.set(p.id, { id: ws.id, ...((e as { untyped?: true }).untyped ? {} : { at: Date.now() }) })
     throw left(e as Error)
   }
-  drafts.set(p.id, { id: ws.id, at: Date.now(), ok: true })
   return { workspace: ws.name }
 }
 

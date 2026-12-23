@@ -38,14 +38,15 @@ async function rig(project: { kind?: string; hostId?: string } | null = {}) {
   cleanups.push(() => before === undefined ? delete process.env.ORCA_CLI_COMMAND : process.env.ORCA_CLI_COMMAND = before)
 
   const id = `project-${++n}`
-  const at = { launch: () => ({ terminalId: 't-draft' }) as unknown, agents: [] as object[], made: 0 }
+  const at = { launch: () => ({ terminalId: 't-draft' }) as unknown, agents: [] as object[], terminals: [] as object[], made: 0, path: '' }
   const row = (id: string, name: string, path: string, projectId: string | null) => ({ id, kind: 'worktree', name, path, branch: name, hostId: 'local', projectId })
   const host = mockHost({ settings: { fixAgent: 'codex' }, results: {
-    'workspace.list': () => ({ workspaces: [row('reviewed', 'feature', root, project && id), ...Array.from({ length: at.made }, (_, i) => row(`draft-${i + 1}`, `review-md-${i + 1}`, `/w/${i + 1}`, id))], truncated: false }),
+    'workspace.list': () => ({ workspaces: [...Array.from({ length: at.made }, (_, i) => row(`draft-${i + 1}`, `review-md-${i + 1}`, at.path || `/w/${i + 1}`, id)), row('reviewed', 'feature', root, project && id)], truncated: false }),
     'project.list': { projects: project ? [{ id, name: 'app', kind: 'git', hostId: 'local', path: root, hidden: false, ...project }] : [], truncated: false },
     'workspace.create': () => ({ workspaceId: `draft-${++at.made}` }),
     'agents.list': ({ workspaceId }: { workspaceId: string }) => ({ agents: workspaceId.startsWith('draft') ? at.agents : [] }),
-    'agent.launch': () => at.launch()
+    'agent.launch': () => at.launch(),
+    'terminal.list': () => ({ terminals: at.terminals, truncated: false })
   } })
   const worker = await mountWorker(main, { host })
   cleanups.push(() => worker.deactivate())
@@ -54,7 +55,7 @@ async function rig(project: { kind?: string; hostId?: string } | null = {}) {
   await writeFile(file, JSON.stringify({ version: 4, id: 't', title: 'T', files: [{ path: 'src/a.ts', hunks: [] }], findings: [] }))
   await worker.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: await tagsOf(file) })
   return {
-    root, git, host, at, newest,
+    worker, far, root, git, host, at, newest,
     rules: (base = 'main') => worker.request('review.rules', { base, ask: false }),
     draft: () => worker.request('skills.draftReviewMd', {}),
     launches: () => host.callsOf('agent.launch'), creates: () => host.callsOf('workspace.create')
@@ -125,4 +126,48 @@ test('a launch nobody confirmed is not sent again while the agent may be startin
   await assert.rejects(draft(), /skills\.draftLeft/)
   await assert.rejects(draft(), /skills\.draftStarting/)
   assert.deepEqual([launches().length, creates().length], [1, 1])
+})
+
+test('a REVIEW.md the remote already has, unknown to the clone, starts nothing and says so', async () => {
+  const { root, git, rules, draft, launches, creates } = await rig()
+  await git('checkout', '-q', '--detach', 'main')
+  await writeFile(join(root, 'REVIEW.md'), 'Read a.ts first.')
+  await git('add', 'REVIEW.md')
+  await git('commit', '-q', '-m', 'docs')
+  await git('push', '-q', '-f', 'origin', 'HEAD:refs/heads/main')
+  await git('update-ref', '-d', 'refs/remotes/origin/main')
+  await git('checkout', '-q', 'feature')
+  assert.equal((await rules())?.draftable, true)
+  await assert.rejects(draft(), /skills\.draftExists/)
+  assert.deepEqual([creates(), launches()], [[], []])
+})
+
+test('an open terminal whose agent has not reported gets no second worktree or agent, however long it takes', async () => {
+  const { at, draft, launches, creates } = await rig()
+  await draft()
+  at.terminals = [{ id: 't-draft' }]
+  assert.deepEqual(await draft(), { workspace: 'review-md-1' })
+  const now = Date.now
+  cleanups.push(() => { Date.now = now })
+  Date.now = () => now() + 61_000
+  await assert.rejects(draft(), /skills\.draftStarting/)
+  assert.deepEqual([launches().length, creates().length], [1, 1])
+})
+
+test('a closed terminal lets the next press start an agent at once, in the draft’s worktree', async () => {
+  const { draft, launches, creates } = await rig()
+  await draft()
+  assert.deepEqual(await draft(), { workspace: 'review-md-1' })
+  assert.deepEqual([launches().length, creates().length], [2, 1])
+})
+
+test('a question about a PR never goes to the agent that drafts a REVIEW.md', async () => {
+  const { worker, far, git, at, draft } = await rig()
+  await draft()
+  at.path = join(far, 'draft')
+  await git('clone', '-q', join(far, 'origin.git'), at.path)
+  at.agents = [{ terminalId: 't-draft', title: null, agent: 'codex', state: 'working', stateStartedAt: 1 }]
+  for (const dir of ['.', at.path]) await git('-C', dir, 'remote', 'set-url', 'origin', 'https://github.com/o/app.git')
+  const github = { owner: 'o', repo: 'app', number: 7, headRef: 'other' }
+  assert.deepEqual(await worker.request('agent.attach', { github, start: false }), { workspace: { id: 'reviewed', name: 'feature' } })
 })

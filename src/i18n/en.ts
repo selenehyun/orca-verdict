@@ -810,6 +810,7 @@ export const en = {
   'skills.draftStarted': "An agent is drafting REVIEW.md in the new worktree {workspace}",
   'skills.draftLeft': "{error} The worktree {workspace} made for the draft is still there.",
   'skills.draftStarting': "The agent may still be starting. Check its terminal, or try again in a minute.",
+  'skills.draftExists': "The repository’s default branch already has a REVIEW.md, so no agent was started.",
   'skills.draftNoProject': "Orca has no local project of this repository, so there is nowhere to draft it.",
   'skills.cancel': "Cancel the rest",
   'skills.chipsAria': "Review skill runs",

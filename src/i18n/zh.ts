@@ -798,6 +798,7 @@ export const zh: Catalog = {
   'skills.draftStarted': "代理正在新的工作树 {workspace} 中起草 REVIEW.md",
   'skills.draftLeft': "{error} 为草稿创建的工作树 {workspace} 仍然保留。",
   'skills.draftStarting': "代理可能仍在启动。请查看其终端，或一分钟后重试。",
+  'skills.draftExists': "仓库的默认分支已有 REVIEW.md，因此没有启动代理。",
   'skills.draftNoProject': "Orca 中没有此仓库的本地项目，无法起草。",
   'skills.cancel': "取消其余",
   'skills.chipsAria': "审查技能运行",
