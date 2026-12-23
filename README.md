@@ -42,11 +42,11 @@ Select a finding in the agent’s review.
 | `?` | Ask about the finding |
 | `⌘↵` (`Ctrl+Enter` on Windows and Linux) | Open the finish summary |
 
-A grey outline shows the box you are on. From a thread or a note, the first `A`, `D` or number key only goes back to the finding; press it again to decide.
+A grey outline shows the box you are on. From a thread or a note, the first `A`, `D` or number that picks an option only goes back to the finding; press it again to decide.
 
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
 
-In a GitHub PR, mark changed files Viewed to update the check immediately. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. Once the PR is approved, merge it from the header with a method the repository allows. Verdict only posts or merges when you tell it to.
+In a GitHub PR, mark changed files Viewed to fold them away. Files stay folded or open the way you left them until their code changes. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. Once the PR is approved, merge it from the header with a method the repository allows. Verdict only posts or merges when you tell it to.
 
 ## If you get stuck
 
@@ -88,7 +88,7 @@ See [review keys and drafts](docs/reference.md#using-it) and [how the agent rece
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/pr-light.png">
-  <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files and GitHub threads beside a split diff, with a pending reply in a thread">
+  <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files beside a split diff, with a pending reply in a thread">
 </picture>
 
 Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply.
