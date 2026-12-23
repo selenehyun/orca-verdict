@@ -1296,7 +1296,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   from.inflight = undefined
   busy = ''
   // Not sent: back to its text, unless the person went on to something else.
-  if (failed && draftKey && from === desk && presses === pressesThen) focusKey = draftKey
+  if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) focusKey = draftKey
   host.render()
 }
 
@@ -1319,9 +1319,9 @@ const lineLabel = (x: GhThread) => {
 }
 const stateLabel = (s: ThreadState) => t(`gh.state.${s}`)
 
-/** How many keys and pointer presses there were (a held key is one). */
+/** How many keys, pointer presses and wheel turns there were (a held key is one). */
 let presses = 0
-for (const type of ['keydown', 'pointerdown']) addEventListener(type, (e) => { if (!(e as KeyboardEvent).repeat) presses++ }, true)
+for (const type of ['keydown', 'pointerdown', 'wheel']) addEventListener(type, (e) => { if (!(e as KeyboardEvent).repeat) presses++ }, true)
 let kept: Element | undefined
 /** Focus a redraw took, given back (editor/main.ts): no move of the person, so it does not stop a focusSoon. */
 export function keepOn(el: HTMLElement) {

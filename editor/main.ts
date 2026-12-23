@@ -1620,7 +1620,8 @@ function sameControl({ el, own, boxes }: Held) {
 function boxesOf({ el, own, boxes, layer }: Held) {
   const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
   const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
-  return [firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
+  // .summary, not the dialog around it: the finish dialog's keys work only in there.
+  return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
     .filter((x): x is HTMLElement => !!x && seen(x))
 }
 /** After a redraw: the focus is on the same control, else on what opened the box that closed, else on the nearest box. Never a
@@ -1635,8 +1636,8 @@ function backOn(tries = 30) {
   if (!was || !free()) return
   const opener = was.from && !firstSeen(was.layer!) ? was.from : undefined
   const back = sameControl(was) ? was : opener && sameControl(opener) ? opener : undefined
-  // After a click the next key is the review's: Space there would press the button again. Only typing and an open dialog go on.
-  if (opener?.pointer || (was.pointer && !(back === was && was.el.matches(BOX)) && !(DIALOGS.includes(was.layer!) && firstSeen(was.layer!)))) return
+  // After a click the next key is the review's: Space there would press the button again. Only typing, a checkbox (Space takes the click back) and an open dialog go on.
+  if (opener?.pointer || (was.pointer && !(back === was && was.el.matches(`${BOX}, [type="checkbox"]`)) && !(DIALOGS.includes(was.layer!) && firstSeen(was.layer!)))) return
   const give = (el: HTMLElement) => {
     layOut(el)
     if (!el.matches('[tabindex], button, a, input, textarea, summary')) el.tabIndex = -1

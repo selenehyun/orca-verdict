@@ -9346,12 +9346,22 @@ if (process.argv[5] === 'gh') {
       assert.equal(await folded(w(4)), true, 'the box in the files tab')
       assert.equal(await ev(`document.activeElement === document.querySelector('${row(w(4))}')`), true, 'focus stays on the list box')
       await answer(false)
-      // A real click: it moves the focus off the Viewed box, where V would be a letter.
-      const sixth = `[data-anchor="file.${w(6)}"] .fname`
-      await ev(`document.querySelector(${JSON.stringify(sixth)}).scrollIntoView({ block: 'nearest' })`)
-      const [x, y] = await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector(${JSON.stringify(sixth)}).getBoundingClientRect())`)
-      for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
-      await sleep(900)
+      // Real clicks: a scripted one does not move the focus.
+      const click = async (sel) => {
+        await ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'nearest' })`)
+        const [x, y] = await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`)
+        for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+        await sleep(900)
+      }
+      for (const [sel, path] of [[row(w(2)), w(2)], [box(w(1)), w(1)]]) {
+        await click(sel)
+        assert.equal(await checked(path), true, `a click on ${sel}`)
+        await answer(false)
+        await key(' ', 'Space')
+        assert.equal(await checked(path), false, `Space after a click on ${sel} takes it back`)
+        await answer(false)
+      }
+      await click(`[data-anchor="file.${w(6)}"] .fname`) // off the Viewed box, where V would be a letter
       await key('v', 'KeyV')
       assert.equal(await folded(w(6)), true, 'V')
       await answer(false)
@@ -10895,8 +10905,14 @@ if (process.argv[5] === 'popup') {
   await sleep(800)
   check(await ev(`window.__sent.length === 1 && window.__sent[0].resend === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'a Retry with no answer: the tab offers 확인 first')
   await ev(restart('w9'))
-  await ev(`document.querySelector('.summary [data-anchor="handoff.check"]').click()`)
+  await ev(`document.querySelector('.summary [data-anchor="handoff.check"]').focus()`)
+  await ev(`document.activeElement.click()`)
   await sleep(800)
+  // The Check button is gone: the dialog's own key still presses its main button (held back here, as the scene goes on).
+  await ev(`(window.__main = '', window.addEventListener('click', (e) => { window.__main = e.target.closest('button')?.className ?? ''; e.stopImmediatePropagation(); e.preventDefault() }, { capture: true, once: true }), true)`)
+  await key('Enter', 'Enter', MOD)
+  await sleep(300)
+  check(await ev(`window.__main.includes('primary')`), `Cmd or Ctrl+Enter after Check presses the main button: ${await ev(`window.__main + ' / ' + document.activeElement.className`)}`)
   await ev(`document.querySelector('.summary .warn[role="alert"] button')?.click()`)
   await sleep(800)
   check(await ev(`window.__sent.length === 2 && window.__sent[1].resend === true`), 'after 확인 finds it unknown, Retry in the same tab sends again')
