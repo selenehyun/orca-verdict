@@ -154,9 +154,7 @@ export const REST_HINTS: Partial<Record<ElementAnchor, Key>> = {
   'btn.ask': 'hint.btn.ask',
   'btn.explain': 'hint.btn.explain',
   'btn.more': 'hint.btn.more',
-  'bar.send': 'hint.bar.send',
-  'header.level': 'hint.header.level',
-  'header.help': 'hint.header.help'
+  'bar.send': 'hint.bar.send'
 }
 
 export const atLeast = (level: Level, min: Level) => LEVELS.indexOf(level) >= LEVELS.indexOf(min)
@@ -285,8 +283,8 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
   ]
   // Ends on time only: F pressed here, once or twice, neither skips the step nor reaches the last one.
   const focus: Step = (s) => [
-    { form: 'pointer', target: el('btn.focus'), durationMs: 650 },
-    { form: 'label', target: el('btn.focus'), text: t('tut.focus', { step: s }), durationMs: 6000 }
+    { form: 'pointer', target: el('header.settings'), durationMs: 650 },
+    { form: 'label', target: el('header.settings'), text: t('tut.focus', { step: s }), durationMs: 6000 }
   ]
   const plus = ctx.pr?.line
   const steps: Step[] = ctx.pr
@@ -332,7 +330,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
           { form: 'label', target: el('bar.send'), text: t('tut.5', { step: s }), durationMs: 3600 }
         ]
       ]
-  const level = el('header.level')
+  const level = el('header.settings')
   steps.unshift((s) => [
     { form: 'spotlight', target: level, dim: level, durationMs: 650 },
     { form: 'label', target: level, dim: level, text: `${t('cue.levelGuide')} ${t('selectionMarks.guide')} ${s}`, until: 'input', durationMs: 6000 }

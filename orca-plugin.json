@@ -91,7 +91,7 @@
       {
         "key": "cursorLevel",
         "title": "Agent cursor: how often it steps in",
-        "description": "Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off from Cursor guide in the header, or press L to cycle levels.",
+        "description": "Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header), or press L to cycle levels.",
         "type": "string",
         "default": "active",
         "enum": ["off", "quiet", "normal", "active"],
@@ -107,7 +107,7 @@
       {
         "key": "cursorColor",
         "title": "Agent cursor: colour",
-        "description": "The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in the header's cursor menu.",
+        "description": "The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in View settings (the gear in the header).",
         "type": "string",
         "default": "purple",
         "enum": ["purple", "blue", "teal", "green", "amber", "orange", "pink", "accent"],

@@ -220,11 +220,7 @@ span.verdict { font-weight: 600; }
 .segmented { display: inline-flex; flex: none; height: var(--ctl-h); padding: 2px; border-radius: var(--ctl-radius); background: var(--orca-muted); }
 .seg { display: inline-flex; align-items: center; height: 100%; font-size: var(--ctl-font); padding: 0 var(--ctl-px); border-radius: calc(var(--ctl-radius) - 2px); color: var(--orca-muted-foreground); white-space: nowrap; }
 .seg:hover { color: var(--orca-foreground); }
-.seg[aria-pressed="true"] { background: var(--orca-background); color: var(--orca-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
-/* A lone toggle (집중 보기) is a button that stays pressed: the .btn box, tinted while on. */
-.seg.solo { flex: none; height: var(--ctl-h); border: 1px solid var(--ctl-line); background: var(--ctl); color: var(--orca-foreground); border-radius: var(--ctl-radius); }
-.seg.solo:hover { background: var(--ctl-hover); border-color: var(--ctl-line-hover); }
-.seg.solo[aria-pressed="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 18%, var(--orca-background)); box-shadow: none; }
+.seg[aria-checked="true"] { background: var(--orca-background); color: var(--orca-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
 .hintbar:has(.btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
@@ -397,11 +393,17 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .bar-wrap > .compose { margin: 0; padding: 8px 16px 0; }
 .compose.in-card { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); }
 .compose .label { font-size: 11px; color: var(--orca-muted-foreground); }
-.bar { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px 0 20px; min-width: 0; }
+.bar { position: relative; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px 0 20px; min-width: 0; }
 .bar .keys { color: var(--orca-muted-foreground); font-size: var(--ctl-font); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* Inline kbds sit on the 18px line box (the kbd's height), not on the text baseline. */
 .bar .keys kbd { margin-right: 2px; vertical-align: top; }
 .bar .msg-line { font-size: 12px; color: var(--focus); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The keys give way to a message. One that goes by itself lies over the bar, so it is readable at any width and moves nothing. */
+.bar .keys:has(+ .msg-line:not(:empty)) { visibility: hidden; }
+.bar .keys:has(+ .msg-line:not(.passing, :empty)) { flex-basis: 0; }
+.bar .msg-line.passing:not(:empty) { position: absolute; z-index: 1; inset: 0 auto 0 20px; max-width: calc(100% - 36px); padding-right: 8px; background: var(--orca-background); line-height: 48px; }
+.bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
+.bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
 .bar .st { font-size: var(--ctl-font); }
 

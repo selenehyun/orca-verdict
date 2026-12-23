@@ -15,7 +15,8 @@ import { isTreePath, levelOf, selectionMarkKey, textTag, type CodeRef, type Expl
 import { diffSource } from '../../src/gh-model'
 import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
-import { newId } from '../diff'
+import type { DiffMode } from '../../src/diff-model'
+import { button, h, newId } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
@@ -29,6 +30,9 @@ type LineTarget = Extract<AnchorRef, { kind: 'lines' }>
 
 export { behaviorAnchor, type PrCheck }
 
+/** How saved explanations show on the code, in the order M goes through them. */
+export const MARKS = ['off', 'dot', 'highlight'] as const
+
 export type CursorHost = AnchorHost & {
   changedBehavior(r: Review, checks: PrCheck[]): void
   hideChangedBehavior(): void
@@ -38,7 +42,11 @@ export type CursorHost = AnchorHost & {
   review(): Review | undefined
   cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
   saveExplanation(entry: SelectionExplanation, source: Review): void
-  cycleExplanationMarks(): void
+  /** The view settings the header's menu shows beside the cursor's own. */
+  view(): { layout: DiffMode; focus: boolean; marks: (typeof MARKS)[number] }
+  toggleLayout(): void
+  toggleFocus(): void
+  setMarks(next: (typeof MARKS)[number]): void
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
   current(): Finding | undefined
@@ -69,8 +77,8 @@ export type CursorHost = AnchorHost & {
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
   signal(e: CursorEvent): void
-  /** The header's cursor controls (the same element each time, so an open menu survives renders). */
   reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): boolean | void
+  /** The header's gear and its menu (the same element each time, so an open menu survives renders). */
   controls(): HTMLElement
   /** After the page re-rendered: targets may have new elements or moved. */
   refresh(): void
@@ -1547,6 +1555,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (level === 'off' && !manual) return
     const r = host.review()
     if (!r) return
+    if (!menu.hidden) openMenu(false) // it would cover the guide
     const f = host.current()
     // A pull-request review may have no findings: its guide shows the GitHub controls instead.
     const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
@@ -1586,7 +1595,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   // The theme's variables are rebuilt on a theme change: the accent follows a frame later.
   orca.on('theme', () => color === 'accent' && requestAnimationFrame(applyColor))
 
-  // ---- quietness and the header controls ----
+  // ---- quietness and the header's view settings menu ----
   function setLevel(next: Level, save = true) {
     level = next
     if (next === 'off') {
@@ -1607,111 +1616,108 @@ export function mountCursor(host: CursorHost): CursorApi {
     draw()
   }
 
-  const ctl = document.createElement('span')
-  ctl.className = 'ac-ctl'
-  const notice = document.createElement('span')
-  notice.className = 'ac-notice'
-  const levelBtn = document.createElement('button')
-  levelBtn.type = 'button'
-  levelBtn.className = 'btn'
-  levelBtn.dataset.anchor = 'header.level'
-  levelBtn.setAttribute('aria-haspopup', 'menu')
-  levelBtn.setAttribute('aria-keyshortcuts', 'L')
-  const menu = document.createElement('div')
-  menu.className = 'ac-menu'
-  menu.setAttribute('role', 'menu')
-  menu.hidden = true
-  const helpBtn = document.createElement('button')
-  helpBtn.type = 'button'
-  helpBtn.className = 'btn'
-  helpBtn.dataset.anchor = 'header.help'
-  helpBtn.setAttribute('aria-keyshortcuts', 'H')
-  helpBtn.addEventListener('click', () => startTutorial(true))
-  ctl.append(notice, levelBtn, menu, helpBtn)
+  // Its elements stay across renders (renderControls only updates them), so an open menu keeps its focus and scroll.
+  const notice = h('span', { class: 'ac-notice' })
+  const gear = h('button', { type: 'button', class: 'btn ac-gear', 'data-anchor': 'header.settings', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' })
+  // Lucide's settings icon (ISC), the one Orca shows.
+  gear.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>'
+  const menu = h('div', { class: 'ac-menu', role: 'dialog', tabindex: '-1', hidden: true })
+  const ctl = h('span', { class: 'ac-ctl' }, notice, gear, menu)
   const placeMenu = () => {
     if (menu.hidden) return
-    const { right } = ctl.getBoundingClientRect()
-    const edge = Math.max(menu.offsetWidth + 8, Math.min(right, innerWidth - 8))
-    menu.style.right = `${right - edge}px`
+    const { right, bottom } = gear.getBoundingClientRect()
+    menu.style.left = `${Math.max(8, Math.min(right, innerWidth - 8) - menu.offsetWidth)}px`
+    menu.style.top = `${Math.max(8, Math.min(bottom + 6, innerHeight - 8 - menu.offsetHeight))}px`
   }
   const openMenu = (open: boolean) => {
     menu.hidden = !open
-    levelBtn.setAttribute('aria-expanded', String(open))
+    gear.setAttribute('aria-expanded', String(open))
     placeMenu()
-    if (open) menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
+    ;(open ? menu.querySelector<HTMLElement>('[aria-checked="true"]') : gear)?.focus()
   }
   addEventListener('resize', placeMenu)
-  levelBtn.addEventListener('click', () => openMenu(menu.hidden !== false))
-  document.addEventListener('pointerdown', (e) => !menu.hidden && !ctl.contains(e.target as Node) && openMenu(false), true)
+  gear.addEventListener('click', () => openMenu(!!menu.hidden))
+  document.addEventListener('pointerdown', (e) => {
+    if (menu.hidden || ctl.contains(e.target as Node)) return
+    openMenu(false)
+    // The press itself then moves the focus: back to the gear unless it went to a control.
+    setTimeout(() => document.activeElement === document.body && gear.focus())
+  }, true)
 
-  /** The locale the controls were drawn in: `controls()` redraws them after a language switch. */
+  /** The locale the menu was built in: a language switch builds it again. */
   let drawnIn = ''
-  function renderControls() {
+  let updates: (() => void)[] = []
+  /** One choice of several: Tab reaches the chosen one, the arrows move the choice. */
+  function radios<T extends string>(attrs: Record<string, string>, values: readonly T[], item: (v: T) => HTMLElement, chosen: () => T, choose: (v: T) => void) {
+    const items = values.map((v) => {
+      const b = item(v)
+      b.setAttribute('role', 'radio')
+      b.addEventListener('click', () => v !== chosen() && choose(v))
+      return b
+    })
+    const group = h('div', { role: 'radiogroup', ...attrs }, ...items)
+    group.addEventListener('keydown', (e) => {
+      const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0
+      if (!step) return
+      e.preventDefault()
+      const next = items.at((items.indexOf(e.target as HTMLElement) + step) % items.length)!
+      next.focus()
+      next.click()
+    })
+    updates.push(() => items.forEach((b, i) => {
+      b.setAttribute('aria-checked', String(values[i] === chosen()))
+      b.tabIndex = values[i] === chosen() ? 0 : -1
+    }))
+    return group
+  }
+  function buildMenu() {
     drawnIn = locale()
-    helpBtn.title = t('help.title')
-    helpBtn.replaceChildren(t('help.button'), Object.assign(document.createElement('kbd'), { textContent: 'H' }))
-    levelBtn.replaceChildren(
-      Object.assign(document.createElement('span'), { className: `ac-mark${level === 'off' ? ' off' : ''}` }),
-      t('level.button', { level: levelLabel(level) }),
-      Object.assign(document.createElement('kbd'), { textContent: 'L' })
-    )
-    levelBtn.title = t('level.title', { level: levelLabel(level) })
-    levelBtn.setAttribute('aria-expanded', String(!menu.hidden))
-    const at = [...menu.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement)
+    updates = []
+    gear.title = gear.ariaLabel = menu.ariaLabel = t('view.settings')
+    const kbd = (key: string) => h('kbd', { 'aria-hidden': 'true' }, key)
+    const row = (label: string, key: string | undefined, control: HTMLElement) => h('div', { class: 'ac-row' }, h('span', {}, label, key && kbd(key)), control)
+    const seg = (label: string) => h('button', { type: 'button', class: 'seg' }, label)
+    const focus = button([h('span', {}, t('focus.label'), kbd('F'), h('small', { id: 'ac-focus-help' }, t('focus.title'))), h('i')], { class: 'ac-row', role: 'switch', 'aria-label': t('focus.label'), 'aria-describedby': 'ac-focus-help', 'aria-keyshortcuts': 'F' }, host.toggleFocus)
+    updates.push(() => focus.setAttribute('aria-checked', String(host.view().focus)))
+    const levels = radios({ class: 'ac-levels', id: 'ac-levels', 'aria-label': t('level.label') }, LEVELS,
+      (l) => h('button', { type: 'button' }, h('span', {}, levelLabel(l)), h('small', {}, t(`level.help.${l}`))), () => level, (l) => setLevel(l))
+    levels.hidden = true
+    const levelBtn = button('', { class: 'btn', 'aria-controls': 'ac-levels', 'aria-keyshortcuts': 'L' }, () => {
+      levels.hidden = !levels.hidden
+      renderControls()
+    })
+    updates.push(() => {
+      levelBtn.textContent = levelLabel(level)
+      levelBtn.title = levelBtn.ariaLabel = t('level.title', { level: levelLabel(level) })
+      levelBtn.setAttribute('aria-expanded', String(!levels.hidden))
+    })
     menu.replaceChildren(
-      ...LEVELS.map((l) => {
-        const b = document.createElement('button')
-        b.type = 'button'
-        b.setAttribute('role', 'menuitemradio')
-        b.setAttribute('aria-checked', String(l === level))
-        b.append(Object.assign(document.createElement('span'), { textContent: levelLabel(l) }), Object.assign(document.createElement('small'), { textContent: t(`level.help.${l}`) }))
-        b.addEventListener('click', () => {
-          openMenu(false)
-          setLevel(l)
-        })
+      row(t('aria.changes'), 'S', radios({ class: 'segmented', 'aria-label': t('aria.changes'), 'aria-keyshortcuts': 'S' }, ['unified', 'split'] as const, (m) => seg(t(`diff.${m}`)), () => host.view().layout, host.toggleLayout)),
+      focus,
+      row(t('selectionMarks.title'), 'M', radios({ class: 'segmented', 'aria-label': t('selectionMarks.title'), title: t('selectionMarks.tooltip'), 'aria-keyshortcuts': 'M' }, MARKS, (m) => seg(t(`selectionMarks.${m}`)), () => host.view().marks, host.setMarks)),
+      h('hr'),
+      row(t('level.label'), 'L', levelBtn),
+      levels,
+      row(t('color.title'), undefined, radios({ class: 'ac-swatches', 'aria-label': t('color.title') }, COLORS, (c) => {
+        const b = h('button', { type: 'button', title: t(`color.${c}`), 'aria-label': t(`color.${c}`) })
+        b.style.background = c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill
         return b
-      }),
-      document.createElement('hr'),
-      (() => {
-        const row = document.createElement('div')
-        row.className = 'ac-colors'
-        row.setAttribute('role', 'group')
-        row.setAttribute('aria-label', t('color.title'))
-        const swatches = document.createElement('div')
-        swatches.className = 'ac-swatches'
-        row.append(Object.assign(document.createElement('span'), { textContent: t('color.title') }), swatches)
-        for (const c of COLORS) {
-          const b = document.createElement('button')
-          b.type = 'button'
-          b.setAttribute('role', 'menuitemradio')
-          b.setAttribute('aria-checked', String(c === color))
-          b.title = b.ariaLabel = t(`color.${c}`)
-          b.style.background = c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill
-          b.addEventListener('click', () => setColor(c))
-          swatches.append(b)
-        }
-        return row
-      })(),
-      document.createElement('hr'),
-      (() => {
-        const b = document.createElement('button')
-        b.type = 'button'
-        b.setAttribute('role', 'menuitem')
-        b.append(t('help.again'), Object.assign(document.createElement('small'), { textContent: 'H' }))
-        b.addEventListener('click', () => {
-          openMenu(false)
-          startTutorial(true)
-        })
-        return b
-      })()
+      }, () => color, (c) => setColor(c))),
+      h('hr'),
+      button([h('span', {}, t('help.again')), kbd('H')], { class: 'ac-row', 'aria-keyshortcuts': 'H' }, () => startTutorial(true))
     )
-    menu.querySelectorAll('button')[at]?.focus() // the choice just pressed was redrawn
+  }
+  function renderControls() {
+    if (drawnIn !== locale()) buildMenu()
+    for (const update of updates) update()
     const off = director && !director.available && codeOf(director.reason) !== 'cursor.preparing'
     notice.hidden = !off
     notice.textContent = off ? t('cursor.rulesOnly') : ''
     notice.title = off ? t('cursor.rulesOnlyTitle', { reason: director!.reason ? textOf(director!.reason) : t('cursor.noCli') }) : ''
     placeMenu()
   }
+  /** With the menu closed nothing else shows what a key changed. */
+  const say = (text: string) => menu.hidden && host.flash(text)
   renderControls()
 
   // Enter while a guide leads: go there. On the window, in capture, so it wins over the list's Enter.
@@ -1758,7 +1764,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     true
   )
 
-  // H: tutorial, L: next level, Esc: skip the tutorial. Only when the review keys did not take the key.
+  // H: tutorial, L: next level, M: next marks, Esc: skip the tutorial. Only when the review keys did not take the key:
+  // with the menu open they leave S and F too.
   document.addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement
     if (el.matches?.('textarea, input') && !el.classList.contains('inputarea')) return
@@ -1777,8 +1784,17 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked() || (menu.hidden && inPopup(e))) return
     if (e.key === 'h' || e.key === 'H') e.repeat || startTutorial(true)
-    else if (e.key === 'm' || e.key === 'M') e.repeat || host.cycleExplanationMarks()
-    else if (e.key === 'l' || e.key === 'L') e.repeat || setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
+    else if (!menu.hidden && e.key === 's') e.repeat || host.toggleLayout()
+    else if (!menu.hidden && (e.key === 'f' || e.key === 'F')) e.repeat || host.toggleFocus()
+    else if (e.key === 'm' || e.key === 'M') {
+      if (e.repeat) return
+      host.setMarks(MARKS[(MARKS.indexOf(host.view().marks) + 1) % MARKS.length])
+      say(t('selectionMarks.label', { mode: t(`selectionMarks.${host.view().marks}`) }))
+    } else if (e.key === 'l' || e.key === 'L') {
+      if (e.repeat) return
+      setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
+      say(t('level.button', { level: levelLabel(level) }))
+    }
     else return
     e.preventDefault()
   })
@@ -1846,13 +1862,13 @@ export function mountCursor(host: CursorHost): CursorApi {
         changedBehavior()
         told = codeNow()
         void openDirector()
-        // First open: the tutorial, once the page has settled. Skipped before: one pointer to the level control.
+        // First open: the tutorial, once the page has settled. Skipped before: one pointer to the settings menu.
         window.setTimeout(function first() {
           if (tutorial === undefined) return void window.setTimeout(first, 100)
           if (engine.has('tutorial')) return
           if (tutorial === null && level !== 'off') startTutorial(false)
           else if (tutorial === 'skipped' && level !== 'off') {
-            engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.level' }, dim: { kind: 'element', id: 'header.level' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')
+            engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')
             saveTutorial('told')
             draw()
           }
@@ -1872,7 +1888,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       showSelection({ kind: 'select', sel: selected }, entry, fallback)
     },
     controls: () => {
-      if (drawnIn !== locale()) renderControls()
+      renderControls()
       if (!menu.hidden) requestAnimationFrame(placeMenu)
       return ctl
     },

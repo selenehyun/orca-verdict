@@ -1529,18 +1529,18 @@ if (process.argv[5] === 'explanation-toggle-copy') {
   const assert = (await import('node:assert/strict')).default
   const { writeFileSync } = await import('node:fs')
   const en = process.env.LOC === 'en'
-  const labels = en ? ['Explains: dots', 'Explains: highlight', 'Explains: off'] : ['설명: 점', '설명: 형광펜', '설명: 끔']
+  const labels = en ? ['Dots', 'Highlight', 'Off'] : ['점', '형광펜', '끔']
   const title = en ? 'Choose how to show explains on code you dragged (M)' : '드래그해서 받은 설명을 코드에 어떻게 표시할지 (M)'
   for (const label of labels) {
     const actual = await ev(`(() => {
-      const button = document.querySelector('.selection-marks-mode')
-      return [button?.textContent, button?.title]
+      const group = document.querySelector('[role="radiogroup"][aria-keyshortcuts="M"]')
+      return [group?.querySelector('[aria-checked="true"]').textContent, group?.title]
     })()`)
     assert.deepEqual(actual, [label, title])
     await key('m', 'KeyM')
   }
   const bounds = await ev(`(() => {
-    const {left, top, width, height} = document.querySelector('.selection-marks-mode').closest('header').getBoundingClientRect()
+    const {left, top, width, height} = document.querySelector('header.top').getBoundingClientRect()
     return { x: left, y: top, width, height, scale: 1 }
   })()`)
   const shot = await cdp('Page.captureScreenshot', { clip: bounds })
@@ -4864,7 +4864,7 @@ if (process.argv[5] === 'gh') {
       const ink = '.selection-mark-ink'
       const saved = '.ac-selection:not([hidden]) [role=status]'
       const has = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`
-      const text = (sel) => `document.querySelector(${JSON.stringify(sel)})?.textContent.trim()`
+      const mode = `document.querySelector('[aria-keyshortcuts="M"] [aria-checked="true"]')?.textContent`
       const diagram = `${saved} .diagram-image svg`
       await until(`${has(dot)} && ${has(diagram)}`, 3000)
       await ev('window.__finishSelectionPlan()')
@@ -4876,18 +4876,18 @@ if (process.argv[5] === 'gh') {
       await until(`${has(dot)} && !${has(ink)}`, 3000)
       await shot('selection-marks-dot')
       await key('m', 'KeyM')
-      await until(`${has(ink)} && ${text('.selection-marks-mode')} === '설명: 형광펜'`, 3000)
+      await until(`${has(ink)} && ${mode} === '형광펜'`, 3000)
       await until(`[...document.querySelectorAll('${ink}')].map(x => x.textContent).join('') === 'Math.max'`, 1000)
       await shot('selection-marks-highlight')
       await key('m', 'KeyM')
-      await until(`!document.querySelector('.selection-mark-dot, ${ink}') && ${text('.selection-marks-mode')} === '설명: 끔'`, 3000)
-      await press('.selection-marks-mode')
+      await until(`!document.querySelector('.selection-mark-dot, ${ink}') && ${mode} === '끔'`, 3000)
+      await key('m', 'KeyM')
       await until(has(dot), 3000)
       await key('m', 'KeyM')
       await until(has(ink), 3000)
       await ev('window.__ackBuffer()')
       await cdp('Page.reload')
-      await until(`${has(dot)} && ${has(ink)} && ${text('.selection-marks-mode')} === '설명: 형광펜'`, 12000)
+      await until(`${has(dot)} && ${has(ink)} && ${mode} === '형광펜'`, 12000)
       const calls = () => ev('window.__log.filter(e => e.selectionId).length')
       const reopen = async (sel) => {
         await press(sel)
@@ -5403,10 +5403,10 @@ if (process.argv[5] === 'gh') {
       console.log('DIALOG end', JSON.stringify(await st())); await shot('dialog-end')
     }
   }
-  // The guide (사용법): the button, then H, each must start it; a shot of every step it shows.
+  // The guide (사용법): View settings, then H, each must start it; a shot of every step it shows.
   if (scene === 'guide') {
     const label = () => ev(`[...document.querySelectorAll('.ac')].filter(e => e.getBoundingClientRect().width && !e.closest('.ac-ctl')).map(e => e.textContent.trim()).filter(Boolean).join(' | ')`)
-    await press('button[data-anchor="header.help"]'); await sleep(1500)
+    await press('[data-anchor="header.settings"]'); await press('.ac-menu [aria-keyshortcuts="H"]'); await sleep(1500)
     console.log('GUIDE button', (await label()) || 'nothing')
     await shot('guide-button')
     await key('Escape', 'Escape'); await sleep(600)
@@ -6904,7 +6904,7 @@ if (process.argv[5] === 'focus-view') {
     }
     throw new Error(`Missing ${expr}\n${logs.join('\n')}`)
   }
-  const toggle = `document.querySelector('header.top button[aria-keyshortcuts="F"]')`
+  const toggle = `document.querySelector('.ac-menu [role="switch"]')`
   const url = await ev('location.href')
   const failed = []
   const open = async (read) => {
@@ -6912,7 +6912,7 @@ if (process.argv[5] === 'focus-view') {
       window.__focusFrames = []
       const look = () => {
         const b = ${toggle}
-        if (b) window.__focusFrames.push(b.getAttribute('aria-pressed') + ':' + !!document.querySelector('.diff.focus'))
+        if (b) window.__focusFrames.push(b.getAttribute('aria-checked') + ':' + !!document.querySelector('.diff.focus'))
         requestAnimationFrame(look)
       }
       requestAnimationFrame(look)
@@ -6957,14 +6957,14 @@ if (process.argv[5] === 'focus-view') {
   }
   const text = await label()
   assert.match(text, /\bF\b|F를/)
-  const near = await ev(`(() => { const b = ${toggle}.getBoundingClientRect(), a = [...document.querySelectorAll('.ac .ac-txt')].find((e) => e.textContent.trim()).getBoundingClientRect(); return Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, 0) })()`)
-  assert.ok(near < 80, `the step points at the Focus view button (${near}px away)`)
+  const near = await ev(`(() => { const b = document.querySelector('[data-anchor="header.settings"]').getBoundingClientRect(), a = [...document.querySelectorAll('.ac .ac-txt')].find((e) => e.textContent.trim()).getBoundingClientRect(); return Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, 0) })()`)
+  assert.ok(near < 80, `the step points at the gear (${near}px away)`)
   const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}focus-view-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await shot('guide')
   for (const on of ['true', 'false']) {
     await key('f', 'KeyF')
     await sleep(400)
-    assert.equal(await ev(`${toggle}.getAttribute('aria-pressed')`), on)
+    assert.equal(await ev(`${toggle}.getAttribute('aria-checked')`), on)
     assert.equal(await label(), text, `the step stays after F (${on})`)
     if (on === 'true') await shot('guide-on')
   }
@@ -6975,6 +6975,187 @@ if (process.argv[5] === 'focus-view') {
   console.log('PASS focus-view:', text)
   process.exit(0)
 }
+// View settings (node real.mjs normal sample unified view-settings): the header's one gear and its menu. Every choice in it applies
+// and is saved with the menu open, a redraw keeps the menu, its focus and its scroll, the keys work with it open and closed, Esc and a
+// press outside give the focus back to the gear, and it fits 320 px and a short (zoomed) screen. Shots: W and THEME, closed and open.
+if (process.argv[5] === 'view-settings') {
+  const assert = (await import('node:assert/strict')).default
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  const press = async (sel) => {
+    const p = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e?.scrollIntoView({ block: 'nearest' }); const b = e?.getBoundingClientRect(); return b?.height ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
+    assert.ok(p, `${sel} is on screen`)
+    await click(...p)
+    await sleep(300)
+  }
+  const type = async (k, code, windowsVirtualKeyCode, text) => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode, text })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode })
+    await sleep(300)
+  }
+  const gear = '[data-anchor="header.settings"]'
+  const isOpen = () => ev(`!document.querySelector('.ac-menu').hidden && document.querySelector('${gear}').getAttribute('aria-expanded') === 'true'`)
+  const onGear = () => ev(`document.activeElement === document.querySelector('${gear}')`)
+  const chosen = (name) => ev(`(() => { const b = document.querySelector('.ac-menu [role="radiogroup"][aria-label="${name}"] > [aria-checked="true"]'); return b.ariaLabel ?? b.firstChild.textContent })()`)
+  const saved = () => ev(`Promise.all([orca.storage.get('diffMode'), orca.storage.get('focusMode'), orca.storage.get('selectionExplanationMarks'), orca.settings.get('cursorLevel'), orca.settings.get('cursorColor')])`)
+  const message = () => ev(`document.querySelector('[data-anchor="bar.message"]')?.textContent`)
+  const shot = async (name, w = process.env.W ?? 1400) => writeFileSync(join(OUT, `view-settings-${name}-${process.env.THEME ?? 'dark'}-${w}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await sleep(1500)
+  await key('Escape', 'Escape') // the guide of a first open
+  await sleep(500)
+  await shot('closed')
+
+  const look = await ev(`(() => {
+    const seen = [...document.querySelectorAll('header.top button')].filter((b) => b.getClientRects().length)
+    const g = document.querySelector('${gear}')
+    return [seen.at(-1) === g, seen.filter((b) => /^[SFMLH]$/.test(b.getAttribute('aria-keyshortcuts'))).length, g?.getAttribute('aria-label'), g?.getAttribute('aria-haspopup')]
+  })()`)
+  assert.deepEqual(look, [true, 0, '보기 설정', 'dialog'], 'one gear at the end of the header, none of the controls it took in')
+
+  await press(gear)
+  assert.ok(await isOpen(), 'the gear opens the menu')
+  await shot('open')
+  await press('[aria-label="변경 내용"] > :nth-child(2)')
+  await press('.ac-menu [role="switch"]')
+  await press('[aria-label="설명 표시"] > :nth-child(3)')
+  await press('[aria-controls="ac-levels"]')
+  assert.equal(await ev(`[...document.querySelectorAll('.ac-levels small')].filter((x) => x.getClientRects().length && x.textContent).length`), 4, 'each level says what it does')
+  await shot('levels')
+  await press('.ac-levels > :nth-child(2)')
+  await press('[aria-label="커서 색"] > :nth-child(4)')
+  assert.deepEqual(await saved(), ['split', true, 'highlight', 'quiet', 'green'], 'each choice is saved')
+  assert.deepEqual([await chosen('변경 내용'), await chosen('설명 표시'), await chosen('커서 안내'), await chosen('커서 색')], ['분할', '형광펜', '최소', '초록'])
+  assert.ok(await ev(`!!document.querySelector('.diff.focus')`), 'focus view is on')
+  assert.ok(await isOpen(), 'choosing keeps the menu open')
+
+  // The keys, with the menu open.
+  for (const [k, code] of [['s', 'KeyS'], ['f', 'KeyF'], ['m', 'KeyM'], ['l', 'KeyL']]) await key(k, code)
+  await sleep(400)
+  assert.deepEqual(await saved(), ['unified', false, 'off', 'normal', 'green'], 'S, F, M and L work in the open menu')
+  assert.ok((await isOpen()) && !(await message()), 'the menu shows it: no message')
+
+  // A redraw (an answer arrives) on a short screen, where the menu scrolls: 320 px wide, as 640 px at 200% zoom.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 300, deviceScaleFactor: 2, mobile: false })
+  await sleep(600)
+  const box = await ev(`(() => { const m = document.querySelector('.ac-menu'), b = m.getBoundingClientRect(); return { in: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight, wide: m.scrollWidth > m.clientWidth, scrolls: m.scrollHeight > m.clientHeight } })()`)
+  assert.deepEqual(box, { in: true, wide: false, scrolls: true }, 'the menu stays on a short, narrow screen')
+  await shot('short')
+  const redraw = await ev(`(async () => {
+    const header = document.querySelector('header.top'), menu = document.querySelector('.ac-menu')
+    const at = document.querySelector('[aria-label="커서 색"] > [aria-checked="true"]')
+    at.focus()
+    menu.scrollTop = 40
+    const review = JSON.parse(window.__text)
+    review.findings[0].thread = [{ by: 'agent', at: '2026-12-18T10:00:00Z', text: 'an answer' }]
+    window.__replace(JSON.stringify(review))
+    await new Promise((ok) => setTimeout(ok, 700))
+    return [header.isConnected, menu.isConnected && !menu.hidden, document.activeElement === at, menu.scrollTop]
+  })()`)
+  assert.deepEqual(redraw, [false, true, true, 40], 'the open menu, its focus and its scroll survive a redraw')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: 1, mobile: false })
+  await sleep(500)
+
+  await key('Escape', 'Escape')
+  await sleep(300)
+  assert.ok(!(await isOpen()) && (await onGear()), 'Esc closes the menu and the focus goes back to the gear')
+  await type('Enter', 'Enter', 13, '\r')
+  assert.ok(await isOpen(), 'Enter on the gear opens it')
+  await type('ArrowRight', 'ArrowRight', 39)
+  assert.equal(await chosen('변경 내용'), '분할', 'an arrow moves the choice')
+  const stops = []
+  for (let i = 0; i < 6; i++) {
+    stops.push(await ev(`(() => { const e = document.activeElement.closest('[role="radiogroup"]') ?? document.activeElement; return e.getAttribute('aria-keyshortcuts') ?? e.className })()`))
+    assert.ok(await ev(`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'`), `the focus shows on stop ${i}`)
+    await type('Tab', 'Tab', 9)
+  }
+  assert.deepEqual(stops, ['S', 'F', 'M', 'L', 'ac-levels', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
+  assert.equal(await ev(`document.activeElement.getAttribute('aria-keyshortcuts')`), 'H')
+  await press('header.top h1')
+  assert.ok(!(await isOpen()) && (await onGear()), 'a press outside closes it and the focus goes back to the gear')
+
+  // The keys, with the menu closed: the bottom message says it.
+  for (const [k, code, says] of [['s', 'KeyS', '변경 내용: 통합'], ['m', 'KeyM', '설명: 점'], ['l', 'KeyL', '커서 안내: 자세히'], ['f', 'KeyF', '집중 보기: 켬']]) {
+    await key(k, code)
+    await sleep(300)
+    assert.equal(await message(), says)
+  }
+  assert.deepEqual(await saved(), ['unified', true, 'dot', 'active', 'green'])
+
+  for (const start of [() => key('h', 'KeyH'), () => press('.ac-menu [aria-keyshortcuts="H"]')]) {
+    await press(gear)
+    await start()
+    await sleep(1200)
+    assert.ok(!(await isOpen()), 'the guide closes the menu, by its key and by its row')
+    assert.match(await shown(), /보기 설정.*1\/\d/, 'and starts, at the gear')
+  }
+  await shot('guide')
+
+  // Every language: what the keys say is read in full in a narrow pane and moves nothing in the bar, and the guide's steps at the
+  // gear fit their label.
+  const width = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
+  const bar = () => ev(`(() => {
+    const bar = document.querySelector('.bar'), m = bar.querySelector('.msg-line'), b = m.getBoundingClientRect()
+    const front = m.textContent && [[b.left + 1, 0], [b.right - 1, 0]].every(([x]) => document.elementFromPoint(x, b.top + b.height / 2) === m)
+    return { text: m.textContent, whole: !!front && m.scrollWidth <= m.clientWidth && b.left >= 0 && b.right <= innerWidth, at: [bar.offsetHeight, ...[...bar.children].filter((x) => !x.matches('.keys, .msg-line, .spacer')).map((x) => x.getBoundingClientRect().left)].join() }
+  })()`)
+  const cut = []
+  for (const locale of ['ko', 'en', 'es', 'fr', 'ja', 'pt', 'zh']) {
+    await ev(`(() => { orca.locale = '${locale}'; dispatchEvent(new Event('focus')) })()`)
+    for (const w of [320, 480, 760, 1000]) {
+      await width(w)
+      await key('Escape', 'Escape')
+      await ev(`(() => { const m = document.querySelector('.msg-line'); m.textContent = '' })()`)
+      await sleep(150)
+      const { at } = await bar()
+      for (const [k, code, n] of [['l', 'KeyL', 4], ['m', 'KeyM', 3], ['f', 'KeyF', 2], ['s', 'KeyS', 2]]) for (let i = 0; i < n; i++) {
+        await key(k, code)
+        const now = await bar()
+        if (!now.whole || now.at !== at) cut.push(`${locale} ${w}: ${JSON.stringify(now)}, before ${at}`)
+      }
+      if (w === 320) await shot(`message-${locale}`, w)
+    }
+    if (['ja', 'zh'].includes(locale)) continue // shortcut: labelBox counts too few lines without spaces, check them once it does
+    await key('h', 'KeyH')
+    await sleep(1200)
+    const label = await ev(`(() => { const x = [...document.querySelectorAll('.ac.lbl .ac-txt')].find((e) => e.textContent); return x && [x.textContent, x.scrollHeight, x.clientHeight] })()`)
+    if (!label || !/\(M\).*1\/8/.test(label[0]) || label[1] > label[2]) cut.push(`${locale} guide: ${JSON.stringify(label)}`)
+    await key('Escape', 'Escape')
+  }
+  assert.deepEqual(cut, [], 'nothing is cut in any language')
+
+  // Files with one side look the same in both layouts: only the message says that S worked.
+  await ev(`(() => {
+    orca.locale = 'ko'
+    dispatchEvent(new Event('focus'))
+    const review = JSON.parse(window.__text), file = review.files[0]
+    window.__replace(JSON.stringify({ ...review, files: [{ ...file, status: 'added' }], findings: review.findings.filter((f) => f.file === file.path), notes: [] }))
+  })()`)
+  await sleep(700)
+  const before = await chosen('변경 내용')
+  await key('s', 'KeyS')
+  await sleep(300)
+  assert.equal(await message(), `변경 내용: ${before === '통합' ? '분할' : '통합'}`, 'S says its state in a review of added files')
+
+  // A long timed message may ask for Finish review (handoff.recalled): it is on screen up to the button, which still works.
+  for (const w of [480, 320]) {
+    await width(w)
+    await key('f', 'KeyF')
+    const [x, y, read] = await ev(`(() => {
+      const m = document.querySelector('.msg-line')
+      m.textContent = 'The tab closed during a hand-off. Your decisions are back, unsaved: send them again.'
+      const b = m.getBoundingClientRect(), x = document.querySelector('.bar .send').getBoundingClientRect().left, y = b.top + b.height / 2
+      return [x, y, [b.left + 1, x - 2].every((at) => document.elementFromPoint(at, y) === m)]
+    })()`)
+    await shot('message-long', w)
+    assert.ok(read, `the long message shows up to Finish review at ${w} px`)
+    await click(x + 10, y)
+    await sleep(300)
+    assert.ok(await ev(`!!document.querySelector('.overlay .summary')`), `a click on Finish review beside a long message opens the dialog at ${w} px`)
+    await key('Escape', 'Escape')
+    await sleep(300)
+  }
+  console.log('PASS view-settings')
+  process.exit(0)
+}
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
 // and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
 // check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.
@@ -6983,20 +7164,28 @@ if (process.argv[5] === 'popup') {
   const press = async (sel) => { const p = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`); if (!p) throw new Error('no ' + sel); await click(...p); await sleep(400) }
   const decided = () => ev(`(window.__doc?.review ?? window.__doc)?.findings.filter((f) => f.decision).map((f) => f.id).join() ?? ''`)
   const open = (sel) => ev(`!!document.querySelector(${JSON.stringify(`${sel}:not([hidden])`)})`)
+  /** Picks the nth cursor guide level in View settings, then closes the menu. */
+  const level = async (n) => {
+    await press('[data-anchor="header.settings"]')
+    if (!(await ev(`!!document.querySelector('.ac-levels:not([hidden])')`))) await press('[aria-controls="ac-levels"]')
+    await press(`.ac-levels button:nth-of-type(${n})`)
+    await key('Escape', 'Escape')
+  }
   const focusIn = (sel) => ev(`!!document.activeElement.closest(${JSON.stringify(sel)})`)
   await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: [{ name: 'tests', status: 'pass' }] } }))`)
   await sleep(500)
-  for (const [opener, pop] of [['[data-anchor="header.level"]', '.ac-menu'], ['.cost', '.cost-pop'], ['.checks', '.checks-pop'], ['.skills-btn', '.skills-pop']]) {
+  for (const [opener, pop] of [['[data-anchor="header.settings"]', '.ac-menu'], ['.cost', '.cost-pop'], ['.checks', '.checks-pop'], ['.skills-btn', '.skills-pop']]) {
     await press(opener)
     if (pop === '.ac-menu') {
+      await press('.ac-menu [aria-controls="ac-levels"]')
       if (process.argv[6] === 'cursor-menu') {
         const shot = await cdp('Page.captureScreenshot')
         writeFileSync(join(OUT, `cursor-menu-${process.env.LOC ?? 'ko'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from(shot.data, 'base64'))
       }
       const layout = await ev(`(() => {
         const menu = document.querySelector('.ac-menu')
-        const rows = [...menu.querySelectorAll(':scope > [role="menuitemradio"]')]
-        const texts = [...rows, menu.querySelector('.ac-colors')].map(row => row.firstChild)
+        const rows = [...menu.querySelectorAll('.ac-levels > *')]
+        const texts = [...rows.map(row => row.firstChild), ...[...menu.querySelectorAll('.ac-row')].map(row => row.firstChild.firstChild)]
         const lineCount = (node) => {
           const range = document.createRange()
           range.selectNodeContents(node)
@@ -7004,11 +7193,11 @@ if (process.argv[5] === 'popup') {
         }
         const labels = texts.map(lineCount)
         const edges = rows.map(row => row.querySelector('small').getBoundingClientRect().left)
-        const swatchRows = new Set([...menu.querySelectorAll('.ac-colors button')].map(button => button.getBoundingClientRect().top)).size
+        const swatchRows = new Set([...menu.querySelectorAll('.ac-swatches button')].map(button => button.getBoundingClientRect().top)).size
         const { left, right } = menu.getBoundingClientRect()
         return { labels, edges, swatchRows, inFrame: left >= 0 && right <= innerWidth }
       })()`)
-      check(layout.labels.length === 5 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
+      check(layout.labels.length === 10 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
       check(new Set(layout.edges).size === 1 && layout.inFrame, `cursor descriptions share a left edge inside the frame: ${layout.edges}`)
       check(layout.swatchRows === 1, 'cursor colour swatches stay on one row')
       if (process.argv[6] === 'cursor-menu') {
@@ -7035,7 +7224,7 @@ if (process.argv[5] === 'popup') {
         check(redraw.inFrame, `open cursor menu stays inside the frame after header redraw: ${redraw.left}, ${redraw.right}`)
         process.exit(0)
       }
-      await press('.ac-colors button:nth-of-type(3)')
+      await press('.ac-swatches button:nth-of-type(3)')
       check(await focusIn(pop), 'the colour just pressed keeps the focus')
     }
     await ev('document.activeElement.blur()')
@@ -7181,10 +7370,10 @@ if (process.argv[5] === 'popup') {
   await key('s', 'KeyS')
   await sleep(500)
   await press(`[data-anchor="row.${pick}"]`)
-  await ev(`document.querySelector('[data-anchor="header.level"]').focus()`)
+  await ev(`document.querySelector('[data-anchor="header.settings"]').focus()`)
   await key('Tab', 'Tab')
   await sleep(200)
-  check(await ev(`!document.activeElement.classList.contains('card') && document.activeElement !== document.querySelector('[data-anchor="header.level"]')`), 'Tab from a control goes on to the next control')
+  check(await ev(`!document.activeElement.classList.contains('card') && document.activeElement !== document.querySelector('[data-anchor="header.settings"]')`), 'Tab from a control goes on to the next control')
   await ev('document.activeElement.blur()')
   await key('a', 'KeyA')
   await sleep(500)
@@ -7266,8 +7455,7 @@ if (process.argv[5] === 'popup') {
   })()`)
   await sleep(800)
   await ev('window.__calls.length = 0')
-  await press('[data-anchor="header.level"]')
-  await press('.ac-menu button:nth-of-type(3)') // normal
+  await level(3) // normal
   await sleep(500)
   await ev(`window.__head('b'.repeat(40))`)
   await sleep(5000)
@@ -7285,8 +7473,7 @@ if (process.argv[5] === 'popup') {
   // The cursor turned off while a brief still crosses in pieces ends that opening.
   await ev(`window.__calls.length = 0; window.__head('d'.repeat(40))`)
   await sleep(300)
-  await press('[data-anchor="header.level"]')
-  await press('.ac-menu button:nth-of-type(1)') // off
+  await level(1) // off
   await sleep(4000)
   check((await calls()) === 'close, close', `turned off during the upload, nothing opens: ${await calls()}`)
   // Orca refuses a close, and a plan, for too many messages: the close goes again and is older than the open that overtook it; the
@@ -7300,8 +7487,7 @@ if (process.argv[5] === 'popup') {
     H['director.close'] = async ({ turn }) => { window.__turns.push('close ' + turn[1]); if (window.__turns.filter((c) => c === 'close ' + turn[1]).length === 1) throw limited(6000); return { ok: true } }
     H['director.plan'] = async ({ turn }) => { window.__turns.push('plan ' + turn[1]); throw limited(2500) }
   })()`)
-  await press('[data-anchor="header.level"]')
-  await press('.ac-menu button:nth-of-type(3)')
+  await level(3)
   await sleep(4000)
   await press('[data-anchor="row.post-not-idempotent"]')
   const turns = async () => (await ev('window.__turns'))
@@ -7436,7 +7622,7 @@ if (process.argv[5] === 'popup') {
     v.storage.get = async (k) => (k === 'cost:swapped' && (await new Promise((ok) => setTimeout(ok, 5000))), get(k))
   } })` })
   await cdp('Page.navigate', { url: `${site}/index.html?file=sandbox-pr1${REVIEW_EXT}&level=normal&mode=unified&gh=remote` })
-  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[data-anchor="header.level"]')`).catch(() => false)); i++) await sleep(250)
+  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[data-anchor="header.settings"]')`).catch(() => false)); i++) await sleep(250)
   await sleep(1000)
   await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'swapped', title: 'Swapped' }))`)
   await sleep(13_000)

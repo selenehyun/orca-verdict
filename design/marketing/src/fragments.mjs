@@ -251,7 +251,7 @@ export async function capture(browser, name, theme, dir) {
     // Monaco가 문법을 읽기 전에 그린 지운 줄은 색이 없는 채로 남습니다. 문법을 읽은 뒤 보기를 바꿨다 돌아와 다시 그립니다.
     if (!f.mode) for (const to of ['Split', 'Unified']) {
       await p.ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '${to}').click()`)
-      await p.until(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '${to}' && b.getAttribute('aria-pressed') === 'true')`, to)
+      await p.until(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '${to}' && b.getAttribute('aria-checked') === 'true')`, to)
       await sleep(400)
     }
     await f.act(p)
