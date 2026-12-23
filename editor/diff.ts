@@ -1058,7 +1058,13 @@ export function addZone(
     measured?.(px)
   }
   inner.addEventListener('finding-card-resize', resize)
-  new ResizeObserver(() => requestAnimationFrame(resize)).observe(inner)
+  const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => {
+    // Hidden since that report: observe afresh, or a zone shown again at the same size is never measured. The fresh
+    // report of a zone still hidden says 0, which ends it.
+    if (entry!.contentRect.height && !inner.offsetHeight) observer.unobserve(inner), observer.observe(inner)
+    else resize()
+  }))
+  observer.observe(inner)
   return { id, zone }
 }
 

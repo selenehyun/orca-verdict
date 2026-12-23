@@ -12,11 +12,11 @@ type Grammar = {
   refreshAllVisibleLineTokens(): void
   todo_resetTokenization(): void
   _onDidChangeTokens?: { fire(change: TokenChange): void }
+  setTokens(tokens: unknown): { changes: unknown[] }
 }
 type DiffModel = editor.ITextModel & {
   onWillDispose(listener: () => void): void
   isDisposed(): boolean
-  onDidChangeTokens(listener: (change: TokenChange) => void): void
   tokenization: { tokens: { get(): Grammar }; resetTokenization(): void; hasAccurateTokensForLine?(line: number): boolean }
 }
 type Nos = (number | undefined)[]
@@ -81,17 +81,28 @@ export function diffSyntax(model: editor.ITextModel, nos: Nos, source?: Source) 
 }
 
 /** A unified view's deleted lines are copies of the old side's tokens, which Monaco draws again at most once. Draw them
- *  again when a reset's last tokens arrive: any zone change on the old side makes Monaco lay out its own zones again. */
+ *  again when the last tokens are in: any zone change on the old side makes Monaco lay out its own zones again. */
 export function repaintDeleted(ed: editor.IStandaloneDiffEditor, original: editor.ITextModel, isSplit: () => boolean) {
   const model = original as DiffModel
   try {
-    // A reset announces its blank tokens before it replaces the tokenizer, so look once it is done.
-    model.onDidChangeTokens(({ ranges }) => ranges.length && queueMicrotask(() => {
-      if (model.isDisposed() || isSplit() || !model.tokenization.hasAccurateTokensForLine?.(model.getLineCount())) return
-      ed.getOriginalEditor().changeViewZones((zones) => {
-        zones.removeZone(zones.addZone({ afterLineNumber: 0, heightInPx: 0, domNode: document.createElement('div') }))
+    const grammar = model.tokenization.tokens.get()
+    const setTokens = grammar.setTokens
+    if (typeof setTokens !== 'function') return
+    let stale = false
+    // Not onDidChangeTokens: it says nothing when the last lines already had the right tokens from Monaco's first guess.
+    grammar.setTokens = (tokens) => {
+      const result = setTokens.call(grammar, tokens)
+      stale ||= result.changes.length > 0
+      if (stale) queueMicrotask(() => {
+        if (!stale || model.isDisposed() || !model.tokenization.hasAccurateTokensForLine?.(model.getLineCount())) return
+        stale = false
+        if (isSplit()) return
+        ed.getOriginalEditor().changeViewZones((zones) => {
+          zones.removeZone(zones.addZone({ afterLineNumber: 0, heightInPx: 0, domNode: document.createElement('div') }))
+        })
       })
-    }))
+      return result
+    }
   } catch {}
 }
 
