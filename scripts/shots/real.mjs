@@ -1742,6 +1742,7 @@ if (process.argv[5] === 'order') {
     for (const width of [1400, 320]) {
       await size(900, width)
       await sleep(300)
+      if (width === 320) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
       const [shown, needed] = await ev(`(() => { const p = document.querySelector('[data-order-group="step:-1"] > p'); return [p.clientWidth, p.scrollWidth] })()`)
       assert.ok(shown > 0 && needed <= shown, `At ${width} px the reason needs ${needed} px and has ${shown}`)
       await shot(`long-reason-${width}`)
@@ -3686,6 +3687,28 @@ if (process.argv[5] === 'walk-return') {
   await sleep(650)
   const end = await ev('walkReturn()')
   await shot('closed')
+  // Another file starts at its left edge: its note is on screen, whatever the last file was scrolled to.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 820, deviceScaleFactor: 1, mobile: false })
+  await ev(`(() => {
+    const r = JSON.parse(window.__text)
+    r.findings.find(f => f.id === 'post-not-idempotent').explain.steps.push({ id: 'index', kind: 'code', ref: 'head', path: 'src/api/index.ts', line: 1, note: 'It is exported here.' })
+    window.__replace(JSON.stringify(r))
+  })()`)
+  await sleep(500)
+  await key('e', 'KeyE')
+  await sleep(400)
+  await key('ArrowRight', 'ArrowRight')
+  await sleep(600)
+  const noteAt = () => ev(`(() => { const n = document.querySelector('.walk-note').getBoundingClientRect(), h = document.querySelector('.walk-host').getBoundingClientRect(), l = document.querySelector('.walk-host .view-lines .view-line').getBoundingClientRect(); return { left: Math.round(n.left), inside: n.left >= h.left && n.right <= h.right, code: Math.round(l.left), y: Math.round(h.top + 60), x: Math.round(h.left + h.width / 2) } })()`)
+  const before = await noteAt()
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: before.x, y: before.y, deltaX: 200, deltaY: 0 })
+  await sleep(400)
+  const aside = await noteAt()
+  await key('ArrowRight', 'ArrowRight') // not opened before: one opened again gets its own scroll back
+  await sleep(600)
+  const other = await noteAt()
+  await shot('other-file')
+  if (!before.inside || aside.code > before.code - 40 || aside.left !== before.left || !other.inside) throw new Error(`the note left the pane: ${JSON.stringify({ before, aside, other })}`)
   console.log(JSON.stringify({ start, hidden, end }))
   process.exit(logs.some(l => l.startsWith('EXC')) || hidden.panes.length !== 2 || hidden.panes.some(p => p.width < 200) || end.panes.length !== 2 || end.panes.some(p => p.width < 200 || p.lines < 2) || end.host < 100 || end.track > start.track * 1.3 || Math.abs(end.scroll - start.scroll) > 120 ? 1 : 0)
 }
@@ -5306,6 +5329,7 @@ if (process.argv[5] === 'gh') {
     const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
 
     if (process.env.OPEN_ONLY) {
+      await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
       await conversation()
       await shot(`conversation-open-${tag}`)
       assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
@@ -8505,6 +8529,46 @@ if (process.argv[5] === 'gh') {
       split: !!document.querySelector('.monaco-diff-editor.side-by-side')
     })`)
     assert.ok(layout.width > 0 && layout.width < 720 && layout.editor && !layout.split, JSON.stringify(layout))
+    // Boxes between the lines, over code that runs far past the edge with word wrap off.
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      for (const line of review.files.find(f => f.path === 'src/cart.ts').hunks[0].lines) if (line.type === 'ctx') line.text += ' // ' + 'a long line '.repeat(30)
+      window.__replace(JSON.stringify(review))
+    })()`)
+    const resize = async (width, height) => (await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }), await sleep(600))
+    const boxes = () => ev(`(() => {
+      const editor = document.querySelector('.card').closest('.editor.modified')
+      const edge = editor.getBoundingClientRect().right
+      const all = [...editor.querySelectorAll('.zone-inner button')].filter(b => b.checkVisibility()).map(b => b.getBoundingClientRect())
+      const line = editor.querySelector('.lines-content > .view-lines > .view-line').getBoundingClientRect()
+      return { lefts: all.map(b => Math.round(b.left)), cut: all.filter(b => b.right > edge + 1 || b.left < 0).length, line: Math.round(line.left) }
+    })()`)
+    for (const width of [1000, 760, 700]) {
+      await resize(width, 900)
+      await ev(`document.querySelector('.card').scrollIntoView({ block: 'center' })`)
+      await sleep(300)
+      const still = await boxes()
+      assert.ok(still.lefts.length > 3 && !still.cut, `${width}: ${JSON.stringify(still)}`)
+      const [x, y] = await ev(`(() => { const b = document.querySelector('.card').getBoundingClientRect(); return [b.left + 40, b.top + 20] })()`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 250, deltaY: 0 })
+      await sleep(300)
+      const aside = await boxes()
+      assert.ok(aside.line < still.line - 200, `${width}: the code did not scroll sideways`)
+      assert.deepEqual(aside.lefts, still.lefts, `${width}: the boxes stay while the code scrolls sideways`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: -250, deltaY: 0 })
+    }
+    // A narrower window makes a card above the screen taller, not the code below it move.
+    await resize(1000, 450)
+    await ev(`document.querySelector('.diff').scrollTop += document.querySelector('.card').getBoundingClientRect().bottom - document.querySelector('.diff').getBoundingClientRect().top + 60`)
+    await sleep(300)
+    const reading = () => ev(`[...document.querySelectorAll('.editor.modified .view-line')].map(l => [l.textContent.slice(0, 40), Math.round(l.getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top)]).filter(([, y]) => y > 60 && y < 200).sort((a, b) => a[1] - b[1])[0]`)
+    const read = await reading()
+    await resize(760, 450)
+    assert.ok(read, 'code shows below the card')
+    assert.deepEqual(await reading(), read, 'the code being read stays in a narrower window')
+    await resize(650, 900)
+    await ev(`document.querySelector('.card').scrollIntoView({ block: 'center' })`)
+    await sleep(500) // drawn again, the card is measured at this width
     await press('.answer-row .answer-ref', 'src/cart.ts:13')
     const visible = `!document.querySelector('.walk').hidden && [...document.querySelectorAll('.walk-host .view-line')]
       .some(line => line.textContent.replace(/\\s+/g, ' ').includes(${JSON.stringify(deletedLine)}))`
@@ -10170,6 +10234,34 @@ if (process.argv[5] === 'view-settings') {
   }
   await shot('guide')
 
+  // The focus is on a button the bottom bar or the file's head covers: Tab shows the next one, and moves nothing for one in view.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 450, deviceScaleFactor: 1, mobile: false })
+  await key('Escape', 'Escape')
+  await sleep(700)
+  await ev(`document.querySelector('.card').scrollIntoView({ block: 'start' })`)
+  await sleep(500)
+  const start = await ev(`document.querySelector('.diff').scrollTop`)
+  const at = `(() => {
+    const e = document.activeElement, b = e.getBoundingClientRect(), diff = document.querySelector('.diff')
+    const shown = [b.top + 2, b.bottom - 2].every((y) => { const x = document.elementFromPoint((b.left + b.right) / 2, y); return x === e || e.contains(x) })
+    return { name: e.textContent, top: Math.round(b.top), shown, scroll: diff.scrollTop }
+  })()`
+  const covered = [], moved = []
+  let tabs = 0
+  for (let by = -80; by <= 60; by += 10) for (const [from, back] of [['E', 0], ['A', 8], ['C', 0]]) {
+    await ev(`(document.activeElement.blur(), document.querySelector('.diff').scrollTop = ${start + by})`)
+    await sleep(60)
+    if (!(await ev(`(() => { const b = [...document.querySelectorAll('.card button')].find((x) => x.checkVisibility() && x.querySelector('kbd')?.textContent === '${from}'); b?.focus({ preventScroll: true }); return !!b })()`))) continue
+    const was = await ev(at)
+    await key('Tab', 'Tab', back)
+    await sleep(90)
+    const now = await ev(at)
+    tabs++
+    if (!now.shown) covered.push([by, from, now])
+    if (was.shown && was.top > 200 && was.top < 300 && now.scroll !== was.scroll) moved.push([by, from, was, now])
+  }
+  assert.deepEqual({ covered, moved, enough: tabs > 10 }, { covered: [], moved: [], enough: true })
+
   // Every language: what the keys say is read in full in a narrow pane and moves nothing in the bar, and the guide's steps at the
   // gear fit their label.
   const width = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -10193,6 +10285,22 @@ if (process.argv[5] === 'view-settings') {
         if (!now.whole || now.at !== at) cut.push(`${locale} ${w}: ${JSON.stringify(now)}, before ${at}`)
       }
       if (w === 320) await shot(`message-${locale}`, w)
+      const out = await ev(`['.bar .send', '.file-head .btn'].filter((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.left < 0 || b.right > innerWidth }).concat(document.body.scrollWidth > innerWidth ? 'page' : [])`)
+      if (w === 320) out.push(...await ev(`(() => { // with the bar's other button too
+        const send = document.querySelector('.bar .send'), next = send.cloneNode(true)
+        send.before(next)
+        const past = [send, next].some((b) => { const { left, right, bottom } = b.getBoundingClientRect(); return left < 0 || right > innerWidth || bottom > innerHeight })
+        next.remove()
+        return past ? ['two buttons'] : []
+      })()`))
+      if (w === 320) { // what X picked is said here alone, and A and D act on it
+        await key('x', 'KeyX')
+        await sleep(100)
+        if (!await ev(`(() => { const s = document.querySelector('.bar .st'), b = s.getBoundingClientRect(); return /1/.test(s.innerText) && !s.innerText.includes('·') && b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && document.querySelector('.bar .send').getBoundingClientRect().right <= innerWidth })()`)) out.push('the picked count')
+        await shot(`picked-${locale}`, w)
+        await key('x', 'KeyX')
+      }
+      if (out.length) cut.push(`${locale} ${w}: ${out} past the edge`)
     }
     if (['ja', 'zh'].includes(locale)) continue // shortcut: labelBox counts too few lines without spaces, check them once it does
     await key('h', 'KeyH')
@@ -10202,6 +10310,30 @@ if (process.argv[5] === 'view-settings') {
     await key('Escape', 'Escape')
   }
   assert.deepEqual(cut, [], 'nothing is cut in any language')
+
+  // A narrow window folds the list for itself: ≡ there opens and closes it, and what the person saved stays.
+  await ev(`(() => { orca.locale = 'ko'; dispatchEvent(new Event('focus')) })()`)
+  const list = () => ev(`(async () => {
+    const key = (await orca.storage.keys()).find((k) => k.startsWith('view:'))
+    return [document.querySelector('.top .icon-btn').getAttribute('aria-expanded') === 'true', !!(key && (await orca.storage.get(key)).listCollapsed)]
+  })()`)
+  const go = async (w) => (await width(w), await sleep(600))
+  const fold = async () => (await press('.top .icon-btn'), await sleep(400))
+  await go(1000)
+  for (const kept of [false, true]) {
+    if (kept) await fold()
+    const wide = [!kept, kept]
+    assert.deepEqual(await list(), wide)
+    await go(320)
+    assert.deepEqual(await list(), [false, kept], 'folded at 320 px')
+    await fold()
+    assert.deepEqual(await list(), [true, kept], '≡ opens it at 320 px and saves nothing')
+    await fold()
+    assert.deepEqual(await list(), [false, kept], '≡ closes it at 320 px and saves nothing')
+    await go(1000)
+    assert.deepEqual(await list(), wide, 'a wide window shows what was saved')
+  }
+  await fold()
 
   // Files with one side look the same in both layouts: only the message says that S worked.
   await ev(`(() => {
