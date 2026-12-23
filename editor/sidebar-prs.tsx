@@ -1,4 +1,4 @@
-import { atom, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, Tab, Tabs, Text, type OrcaNode, type PanelContext } from 'orca'
+import { atom, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Stack, storage, Tab, Tabs, Text, type OrcaNode, type PanelContext } from 'orca'
 import { codeOf, setLocale, t, text } from '../src/i18n'
 import type { PrListKey, PrProject, PrRead, PrTab, PrView, SidebarPr } from 'orca'
 
@@ -6,7 +6,8 @@ const tabs: PrTab[] = ['review', 'mine', 'all']
 const lists: PrListKey[] = [...tabs, 'needsReview']
 const view = atom<PrView>({ tab: 'review', search: '', offsets: {}, groups: {} })
 const folded = atom<Record<string, boolean>>('prs.folded', {}, { persist: 'storage' })
-const assignedOnly = atom('prs.assignedOnly', true, { persist: 'storage' })
+// Not `persist: 'storage'`: Orca holds the panel's first draw until such an atom has loaded.
+const assignedOnly = atom(true)
 const state = atom<PrRead>({ account: '', list: {}, current: null })
 const busy = atom(true)
 const hydrated = atom(false)
@@ -20,7 +21,8 @@ const FRESH_MS = 5 * 60_000
 let visibility: PanelContext['visible']
 let panelSignal: AbortSignal
 let visible = false
-let handledAssigned = true
+let assignedTurn = 0
+let savingAssigned = 0
 let request: AbortController | undefined
 let manual = false
 let reviewRevision = 0
@@ -123,9 +125,11 @@ export function setup(ctx: PanelContext) {
   visibility = ctx.visible
   panelSignal = ctx.signal
   visible = false
-  handledAssigned = read(assignedOnly)
   const cached = (tab?: PrListKey) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
-  recovery = Promise.all([cached(), ...lists.map(cached)]).then(([saved, ...pages]) => {
+  ctx.subscriptions.push(storage.onDidChange(({ key }) => { if (key === 'prs.assignedOnly') void loadAssigned() }))
+  const choice = loadAssigned()
+  recovery = Promise.all([cached(), ...lists.map(cached)]).then(async ([saved, ...pages]) => {
+    await choice
     if (ctx.signal.aborted) return
     if (saved?.view) set(view, saved.view)
     set(hydrated, true)
@@ -177,10 +181,29 @@ function select(value: string) {
   void refresh()
 }
 
+/** Takes the saved choice, at the start and when another window changes it. Never writes, so windows cannot chase each other. */
+async function loadAssigned() {
+  const signal = panelSignal
+  const turn = ++assignedTurn
+  const saved = await storage.get('prs.assignedOnly').catch(() => undefined)
+  // A press made meanwhile wins over what was saved before it.
+  if (saved === undefined || signal.aborted || turn !== assignedTurn || savingAssigned) return
+  const value = saved !== false
+  if (value === read(assignedOnly)) return
+  set(assignedOnly, value)
+  if (visible && read(view).tab === 'review') void refresh()
+}
+
 function limitToAssigned(value: boolean) {
-  handledAssigned = value
+  assignedTurn++
+  savingAssigned++
   set(assignedOnly, value)
   void refresh()
+  // Read back once saved: another window's change during the save was skipped above.
+  void storage.set('prs.assignedOnly', value).then(() => true, () => false).then(saved => {
+    savingAssigned--
+    if (saved) void loadAssigned()
+  })
 }
 
 async function open(project: PrProject, pr: SidebarPr) {
@@ -418,17 +441,12 @@ function content(key: PrListKey, value: PrRead, query: string) {
 
 export default function Sidebar() {
   const shown = read(visibility)
-  const assigned = read(assignedOnly)
   const transitioning = shown !== visible
   if (transitioning) {
     visible = shown
     if (!shown) request?.abort()
     else queueMicrotask(() => { if (visible) void refresh() })
-  } else if (visible && assigned !== handledAssigned && read(view).tab === 'review') {
-    // Another window changed the shared checkbox, so no press here started a read.
-    queueMicrotask(() => { if (visible) void refresh() })
   }
-  handledAssigned = assigned
   setLocale(env.locale)
   const value = read(state)
   const { tab: selected, search, groups } = read(view)
@@ -451,7 +469,7 @@ export default function Sidebar() {
         const count = value.list[listOf(key)]?.projects.reduce((n, project) => n + project.count, 0)
         return <Tab key={key} value={key} label={`${t(`prs.${key}`)}${count === undefined ? '' : ` ${count.toLocaleString(env.locale)}`}`}>
           {selected === key && shown && (key === 'review' ? <Stack gap="xs">
-            <Checkbox label={t('prs.assignedOnly')} checked={assigned} onChange={limitToAssigned} />
+            <Checkbox label={t('prs.assignedOnly')} checked={read(assignedOnly)} onChange={limitToAssigned} />
             {content(list, value, query)}
           </Stack> : content(key, value, query))}
         </Tab>
