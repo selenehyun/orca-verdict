@@ -27,6 +27,8 @@ type Deps = {
   /** The verified workspace of the file a review tab is bound to (worker.ts): a tab's requests run there only. */
   tabWs: (panel: string, tell?: boolean) => Promise<Workspace>
   tabPath?: (panel: string) => Promise<string>
+  /** A PR was opened, whichever way. */
+  opened?: (ref: PrRef) => void
 }
 type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string; unpushed?: number }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][] }
@@ -189,6 +191,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   if (written.size > 200) written.delete(written.keys().next().value!)
   if (!later) await keep(orca, slot, same ? { account, file: basename(rel) } : undefined)
   await deps.openInEditor(ws, rel)
+  deps.opened?.(ref)
   orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${rel}`)
   return rel
 }

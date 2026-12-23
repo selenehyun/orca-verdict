@@ -22,9 +22,11 @@ declare module 'orca' {
   export type PrView = { tab: PrTab; search: string; offsets: Record<string, number>; groups: Partial<Record<PrListKey, number>> }
   export type PrList = Partial<Record<PrListKey, PrSnapshot>>
   export type PrRead = { account: string; list: PrList; current: string | null }
+  /** Repositories (owner/repo) in the order their groups go first: the focused workspace's, then those of PRs opened lately. */
+  export type PrOrder = { focused: string | null; recent: string[] }
   export type PrResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
-  interface PluginPanelEvents { 'prs.active': string | null; 'prs.reviewed': { account: string; key: string } }
+  interface PluginPanelEvents { 'prs.active': string | null; 'prs.opened': null; 'prs.reviewed': { account: string; key: string } }
   interface PluginRequests {
     'prs.cache': {
       input: { tab?: PrListKey; view?: PrView; clear?: true }
@@ -34,6 +36,7 @@ declare module 'orca' {
     'prs.read': { input: { tab: PrListKey; account?: string; offset?: number }; output: PrResult<PrRead> }
     'prs.more': { input: { account: string; tab: PrListKey; key: string; after: string }; output: PrResult<PrProject> }
     'prs.open': { input: { account: string; key: string; number: number }; output: PrResult<string> }
+    'prs.order': { input: {}; output: PrOrder }
     'prs.current': { input: {}; output: string | null }
   }
 }

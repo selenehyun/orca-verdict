@@ -1,4 +1,4 @@
-import { storage, type PrView } from 'orca'
+import { storage, type PrListKey, type PrOrder, type PrView } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { listRequests, seeded } from './sidebar-prs.check.ts'
@@ -964,5 +964,245 @@ test('a saved "off" with a saved "mine" tab reads only "mine", whichever answer 
       release()
       await (await mounting).unmount()
     }
+  }
+})
+
+/** The group titles in the order drawn, from the panel's own frame: the kit redraws only once every answer is in. */
+function groupsOf(node: unknown): string[] {
+  if (Array.isArray(node)) return node.flatMap(groupsOf)
+  if (!node || typeof node !== 'object') return []
+  const { type, props } = node as Drawn
+  return type === 'Collapsible' ? [props.title!] : groupsOf(props?.children)
+}
+const shownGroups = () => groupsOf(sidebar.default())
+// Two repositories share a name; only the owner tells them apart.
+const orderKeys = ['alpha/app', 'beta/app', 'example/docs', 'example/web']
+const orderPage = {
+  at: Date.now(), warning: null,
+  projects: orderKeys.map((key, i) => ({ key, name: i < 2 ? 'app' : key.split('/')[1]!, count: i + 1, next: null, error: null,
+    rows: Array.from({ length: i + 1 }, (_, j) => ({ number: 100 - j, title: `${key} row ${j}`, author: 'mina' })) }))
+}
+const natural = ['(1) app', '(2) app', '(3) docs', '(4) web']
+/** A host whose order answer and account can change, counting what is asked of GitHub. */
+function orderedHost(start: PrOrder) {
+  const now = { order: start, account: 'dev', wait: Promise.resolve(), reads: [] as string[] }
+  const host = mockHost({ requests: {
+    ...listRequests,
+    'prs.order': () => now.order,
+    'prs.account': async () => { await now.wait; return { ok: true, value: now.account } },
+    'prs.read': ({ tab }: { tab: PrListKey }) => {
+      now.reads.push(tab)
+      return { ok: true, value: { account: now.account, current: null, list: { [tab]: { ...orderPage, at: Date.now() } } } }
+    },
+    'prs.open': ({ key, number }) => ({ ok: true, value: `${key}#${number}` })
+  } })
+  return { host, now }
+}
+const lookAt = (workspaceId: string, terminals: { id: string }[] = []) => ({ context: { workspaceId, displayName: workspaceId, branch: 'main', terminals } })
+
+test('the focused project comes first, then recent ones, then the rest as before, in every tab', async () => {
+  for (const [order, expected] of [
+    [{ focused: 'beta/app', recent: ['example/web', 'beta/app'] }, ['(2) app', '(4) web', '(1) app', '(3) docs']],
+    [{ focused: 'other/app', recent: ['example/docs', 'gone/repo', 'beta/app'] }, ['(3) docs', '(2) app', '(1) app', '(4) web']],
+    [{ focused: null, recent: [] }, natural]
+  ] as const) {
+    const { host } = orderedHost({ ...order, recent: [...order.recent] })
+    const view = await mount(sidebar, { host, locale: 'en' })
+    try {
+      for (const tab of ['review', 'mine', 'all']) {
+        await view.select({ type: 'Tabs' }, tab)
+        assert.deepEqual(shownGroups(), expected)
+      }
+      await view.select({ type: 'Tabs' }, 'review')
+      assert.deepEqual(view.findAll({ type: 'ListItem', text: /web row/ }).map(row => /row \d/.exec(row.text)![0]), ['row 0', 'row 1', 'row 2', 'row 3'])
+      assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+    } finally {
+      await view.unmount()
+    }
+  }
+})
+
+test('switching workspace moves its project up before any GitHub answer and keeps folds and search', async () => {
+  const { host, now } = orderedHost({ focused: 'alpha/app', recent: [] })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  let release = () => {}
+  try {
+    await view.emit('workspace.changed', lookAt('one'))
+    await view.toggle({ type: 'Collapsible', label: /docs/ })
+    await view.type({ type: 'Input' }, 'example/')
+    assert.deepEqual(shownGroups(), ['(3) docs', '(4) web'])
+    now.wait = new Promise<void>(resolve => { release = resolve })
+    now.order = { focused: 'example/web', recent: [] }
+    const switched = view.emit('workspace.changed', lookAt('two'))
+    for (let i = 0; i < 20 && shownGroups()[0] !== '(4) web'; i++) await new Promise<void>(resolve => setImmediate(() => resolve()))
+    assert.deepEqual(shownGroups(), ['(4) web', '(3) docs'])
+    release()
+    await switched
+    assert.deepEqual(now.reads, ['review'])
+    await view.type({ type: 'Input' }, '', { replace: true })
+    assert.deepEqual(shownGroups(), ['(4) web', '(1) app', '(2) app', '(3) docs'])
+    assert.equal(view.valueOf({ type: 'Collapsible', label: /docs/ }), false)
+  } finally {
+    release()
+    await view.unmount()
+  }
+})
+
+test('a press, a refresh or a new terminal does not move the groups; reopening or a workspace switch does', async () => {
+  const { host, now } = orderedHost({ focused: null, recent: [] })
+  const { frames, mounting } = mountPending(host)
+  const view = await mounting
+  /** Every order drawn from the moment the sidebar shows again. */
+  const reopened = async () => {
+    const hidden = frames.length
+    await view.setVisible(true)
+    const drawnOrders = frames.slice(hidden).map(frame => groupsOf(JSON.parse(frame)).join())
+    return [...new Set(drawnOrders)]
+  }
+  try {
+    await view.emit('workspace.changed', lookAt('one'))
+    await view.press({ type: 'ListItem', text: /docs row 1/ })
+    now.order = { focused: null, recent: ['example/docs'] }
+    await view.post('prs.opened', null)
+    await view.press({ type: 'IconButton', label: 'Refresh' })
+    await view.post('prs.reviewed', { account: 'dev', key: 'example/docs' })
+    await view.emit('workspace.changed', lookAt('one', [{ id: 'new' }]))
+    assert.equal(now.reads.length, 3)
+    assert.deepEqual(shownGroups(), natural)
+
+    await view.setVisible(false)
+    assert.deepEqual(await reopened(), ['(3) docs,(1) app,(2) app,(4) web'])
+    await view.setVisible(false)
+    // Opened by URL while the sidebar is hidden.
+    now.order = { focused: null, recent: ['example/web', 'example/docs'] }
+    await view.post('prs.opened', null)
+    assert.deepEqual(await reopened(), ['(4) web,(3) docs,(1) app,(2) app'])
+
+    now.order = { focused: null, recent: ['beta/app', 'example/web', 'example/docs'] }
+    await view.emit('workspace.changed', lookAt('two'))
+    assert.deepEqual(shownGroups(), ['(2) app', '(4) web', '(3) docs', '(1) app'])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the first list drawn is already in order, though the order answers after the saved list', async () => {
+  const { host } = orderedHost({ focused: 'example/web', recent: ['example/docs'] })
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const slow = mockHost({ requests: {
+    ...listRequests,
+    'prs.cache': ({ tab }) => tab === 'review' ? { account: 'dev', page: orderPage, offset: 0 } : {},
+    'prs.order': async () => { await wait; return { focused: 'example/web', recent: ['example/docs'] } }
+  } })
+  for (const used of [slow, host]) {
+    const { firstFrame, frames, mounting } = mountPending(used)
+    try {
+      await firstFrame
+      for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(() => resolve()))
+      if (used === slow) assert.deepEqual(shownGroups(), [])
+      release()
+      await mounting
+      const lists = frames.map(frame => groupsOf(JSON.parse(frame))).filter(groups => groups.length)
+      assert.ok(lists.length)
+      for (const groups of lists) assert.deepEqual(groups, ['(4) web', '(3) docs', '(1) app', '(2) app'])
+    } finally {
+      release()
+      await (await mounting).unmount()
+    }
+  }
+})
+
+test('another account starts without the recent projects of the one before', async () => {
+  const { host, now } = orderedHost({ focused: null, recent: ['example/web'] })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    assert.equal(shownGroups()[0], '(4) web')
+    now.account = 'another'
+    now.order = { focused: null, recent: [] }
+    await view.press({ type: 'IconButton', label: 'Refresh' })
+    assert.deepEqual(shownGroups(), natural)
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('Refresh looks like a button and turns into a spinner in the same space only while a refresh the person started runs', async () => {
+  let release = () => {}
+  let wait = Promise.resolve()
+  let started = () => {}
+  let failure = ''
+  let reads = 0
+  let at = Date.now() - 301_000
+  const host = mockHost({ requests: {
+    ...listRequests,
+    'prs.read': async input => {
+      reads++
+      started()
+      await wait
+      if (failure) return { ok: false, error: failure }
+      return { ok: true, value: { ...seeded.value, list: { [input.tab]: { ...seeded.value.list.review, at } } } }
+    }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const button = () => drawn(sidebar.default(), 'IconButton', '')!.props as unknown as { variant?: string; disabled?: boolean; onPress(): unknown }
+  const spinner = () => drawn(sidebar.default(), 'Spinner', '')?.props as { label?: string } | undefined
+  // The button's own box, and the space both share.
+  const boxes = () => {
+    const found: { width?: number; height?: number }[] = []
+    const walk = (node: unknown, inside: { width?: number; height?: number }[]) => {
+      if (Array.isArray(node)) return node.forEach(child => walk(child, inside))
+      if (!node || typeof node !== 'object') return
+      const { type, props } = node as { type: string; props: { width?: number; height?: number; children?: unknown } }
+      if (type === 'IconButton') found.push(...inside)
+      walk(props?.children, type === 'Box' ? [...inside, { width: props.width, height: props.height }] : inside)
+    }
+    walk(sidebar.default(), [])
+    return found.slice(-2)
+  }
+  const pause = async (act: () => Promise<void>) => {
+    wait = new Promise<void>(resolve => { release = resolve })
+    const reading = new Promise<void>(resolve => { started = resolve })
+    const done = act()
+    await reading
+    return { done } // Not the promise itself: awaiting this must not wait for the refresh.
+  }
+  try {
+    assert.equal(button().variant, 'outline')
+    assert.equal(spinner(), undefined)
+    assert.deepEqual(boxes(), [{ width: 32, height: 32 }, { width: 32, height: 32 }])
+
+    // On its own: no spinner, and the button can still be pressed.
+    const background = await pause(() => view.emit('workspace.changed', lookAt('other')))
+    assert.equal(spinner(), undefined)
+    assert.ok(!button().disabled)
+    release()
+    await background.done
+
+    at = Date.now()
+    const before = reads
+    const press = await pause(() => view.press({ type: 'IconButton', label: 'Refresh' }))
+    assert.equal(spinner()?.label, 'Reading pull requests…')
+    // Still there and enabled, so it keeps the keyboard focus; only its space is given to the spinner.
+    assert.ok(!button().disabled)
+    assert.deepEqual(boxes(), [{ width: 32, height: 32 }, { width: 0, height: 0 }])
+    button().onPress()
+    release()
+    await press.done
+    assert.equal(reads, before + 1)
+    assert.equal(spinner(), undefined)
+    assert.ok(view.findAll({ type: 'RelativeTime' }).some(time => time.props.at === at))
+
+    failure = 'GitHub is unavailable'
+    const failing = await pause(() => view.press({ type: 'IconButton', label: 'Refresh' }))
+    assert.ok(spinner())
+    release()
+    await failing.done
+    assert.equal(spinner(), undefined)
+    assert.deepEqual(boxes(), [{ width: 32, height: 32 }, { width: 32, height: 32 }])
+    assert.ok(view.find({ type: 'Callout', text: /GitHub is unavailable/ }))
+  } finally {
+    release()
+    await view.unmount()
   }
 })
