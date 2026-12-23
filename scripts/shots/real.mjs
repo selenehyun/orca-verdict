@@ -6389,7 +6389,7 @@ if (process.argv[5] === 'gh') {
     // Every read answers with GitHub as it was when the read began, once it is let go.
     await ev(`(() => {
       const api = window.__handlers, reload = api['gh.reload'], mutate = api['gh.mutate']
-      window.__reads = []; window.__sends = []; window.__fail = false
+      window.__reads = []; window.__sends = []; window.__fail = ''
       api['gh.reload'] = async (input) => {
         const got = structuredClone(await reload(input))
         await new Promise(resolve => window.__reads.push(resolve))
@@ -6398,7 +6398,7 @@ if (process.argv[5] === 'gh') {
       }
       api['gh.mutate'] = async (input) => {
         await new Promise(resolve => window.__sends.push(resolve))
-        if (window.__fail) { window.__fail = false; throw new Error('\\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}') }
+        if (window.__fail) { const code = window.__fail; window.__fail = ''; throw new Error('\\u2063i18n:gh.err.' + code + '{"detail":"Seeded refusal"}') }
         return mutate(input)
       }
     })()`)
@@ -6458,7 +6458,7 @@ if (process.argv[5] === 'gh') {
     await saved(4)
     await reads(4)
     await reply('Refused text')
-    await ev('window.__fail = true')
+    await ev("window.__fail = 'graphql'")
     await saved(5)
     await wait("document.querySelector('.gh-banner.err')?.textContent.includes('Seeded refusal')")
     assert.equal(await ev(`document.querySelector('${box}').value`), 'Refused text')
@@ -6512,6 +6512,15 @@ if (process.argv[5] === 'gh') {
     await ev('window.__reads[9]()')
     await sleep(300)
     assert.equal(await ev("document.querySelector('.gh-banner.err')"), null)
+
+    // Nobody knows whether it was saved: the text stays, the person is told to look first, and GitHub is read again.
+    await answer('Unsure')
+    await ev("window.__fail = 'unknownOutcome'")
+    await saved(11)
+    await reads(11)
+    await ev('window.__reads[10]()')
+    await wait("document.querySelector('.gh-banner.err')?.textContent.includes('다시 보내기 전에 새로고침해서 확인하세요')")
+    assert.equal(await ev(`document.querySelector('${made} .gh-reply textarea').value`), 'Unsure')
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   }
   // AVATARS=fail makes the first read fail. Advance the timer without redrawing the review.

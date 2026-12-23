@@ -1223,7 +1223,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       status = 'error'
       error = from.notice
       from.notice = ''
-    } else if (['gh.err.changed', 'gh.err.account', 'gh.err.notApplied'].includes(code ?? '')) await refresh(false)
+    } else if (['gh.err.changed', 'gh.err.account', 'gh.err.unknownOutcome'].includes(code ?? '')) await refresh(false)
     if (code === 'gh.err.account' && from !== desk && from.of.split('@')[0] === desk.of.split('@')[0]) (desk.notice = from.notice), (from.notice = '') // the other account's desk is here now
   }
   from.inflight = undefined
@@ -2042,7 +2042,7 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
       noticeChanged = notice !== on.notice
       on.notice = notice
       if (on !== desk) renderKeepingAnchor(() => host.flash(notice))
-      reread = ['gh.err.unknownOutcome', 'gh.err.account', 'gh.err.stale', 'gh.err.notApplied'].includes(codeOf(message) ?? '')
+      reread = ['gh.err.unknownOutcome', 'gh.err.account', 'gh.err.stale'].includes(codeOf(message) ?? '')
     } finally {
       write.settled = started
       if (stillShown()) {

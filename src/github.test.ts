@@ -342,7 +342,7 @@ test('a refused thread still deletes the verified empty review this request open
   assert.deepEqual(calls.filter((c) => c.query?.includes('deletePullRequestReview(')).map((c) => c.vars), [{ review: 'PRR_1' }])
 })
 
-test('unknown outcome: read back once — done is done, not done says so, a failed read stays unknown; never resent', async () => {
+test('unknown outcome: read back once — found is done, not found or a failed read stays unknown; never resent', async () => {
   const review = (id: number) => ({ id: `R${id}`, author: { login: 'me' }, body: 'hello', state: 'APPROVED', commit: { oid: pr.headSha } })
   const run = async (m: Mutation, readBack: 'done' | 'not' | 'fail') => {
     // The same words were there before: an earlier reply, an earlier identical approval.
@@ -357,7 +357,7 @@ test('unknown outcome: read back once — done is done, not done says so, a fail
   }
   for (const m of [{ op: 'reply', threadId: 'T1', body: 'hello' }, { op: 'submit', event: 'APPROVE', body: 'hello' }] satisfies Mutation[]) {
     assert.deepEqual(await run(m, 'done'), { out: { reconciled: true }, sends: 1 })
-    assert.deepEqual(await run(m, 'not'), { out: 'notApplied', sends: 1 })
+    assert.deepEqual(await run(m, 'not'), { out: 'unknownOutcome', sends: 1 })
     assert.deepEqual(await run(m, 'fail'), { out: 'unknownOutcome', sends: 1 })
   }
 })
@@ -415,7 +415,7 @@ test('unknown submit: done only when that review now holds the event, not when i
     return (await write({ op: 'submit', event: 'COMMENT', body: '' }, { pr: pending }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : http(200, { data })))).out
   }
   assert.deepEqual(await submit({ repository: { pullRequest: { id: 'PR_1' } }, node: { state: 'COMMENTED' } }), { reconciled: true })
-  assert.equal(await submit({ repository: { pullRequest: { id: 'PR_1' } }, node: null }), 'notApplied', 'deleted on the web meanwhile')
+  assert.equal(await submit({ repository: { pullRequest: { id: 'PR_1' } }, node: null }), 'unknownOutcome', 'deleted on the web meanwhile')
   assert.equal(await submit({ repository: { pullRequest: null }, node: null }), 'unknownOutcome', 'neither it nor the PR is seen')
 })
 
@@ -441,7 +441,7 @@ test('a lost discard is done only when one answer shows the same account, the PR
     assert.equal(await discard(data, errors as unknown[] | undefined), 'unknownOutcome', JSON.stringify([data, errors]))
   // Published on the web: not a discard. Still a draft: not done.
   assert.equal(await discard({ ...here, node: { state: 'COMMENTED' } }), 'changed')
-  assert.equal(await discard({ ...here, node: { state: 'PENDING' } }), 'notApplied')
+  assert.equal(await discard({ ...here, node: { state: 'PENDING' } }), 'unknownOutcome')
 })
 
 test('a lost line comment is not taken for the same text on another line', async () => {
@@ -449,7 +449,7 @@ test('a lost line comment is not taken for the same text on another line', async
   const { out } = await write(m, { pr: { ...pr, pending: { id: 'PRR_1', count: 1, commit: pr.headSha } } }, {}, (c) =>
     c.query!.startsWith('mutation') ? { code: 1, stderr: 'net/http: TLS handshake timeout' } : threadList([threadNode('T1', [comment('c1', 'same')])])
   )
-  assert.equal(out, 'notApplied')
+  assert.equal(out, 'unknownOutcome')
 })
 
 test('a lost first comment is found only in a pending review, on its own line: never taken for the same words sent before', async () => {
@@ -458,11 +458,14 @@ test('a lost first comment is found only in a pending review, on its own line: n
   const sends = (calls: Call[]) => calls.filter((c) => c.query?.startsWith('mutation')).length
   const [done, old] = [await there('PENDING'), await there('SUBMITTED')]
   assert.deepEqual([done.out, sends(done.calls)], [{ reconciled: true }, 1])
-  assert.deepEqual([old.out, sends(old.calls)], ['notApplied', 1])
+  assert.deepEqual([old.out, sends(old.calls)], ['unknownOutcome', 1])
   // In a review already open, its own comments with the same words are not this one.
   const draft = { id: 'PRR_1', count: 1, commit: pr.headSha, mark: 'c1@t1=same' }
   const next = await write(m, { pr: { ...pr, pending: draft } }, {}, (c) => c.query!.startsWith('mutation') ? { code: 1, stderr: 'net/http: TLS handshake timeout' } : threadList([threadNode('T1', [{ ...comment('c1', 'same'), state: 'PENDING' }])]))
-  assert.equal(next.out, 'notApplied')
+  assert.equal(next.out, 'unknownOutcome')
+  // That review was submitted in another tab before the read back: the comment is there, and must not be called unsent.
+  const submitted = await write(m, { pr: { ...pr, pending: draft } }, {}, (c) => c.query!.startsWith('mutation') ? { code: 1, stderr: 'net/http: TLS handshake timeout' } : threadList([threadNode('T1', [comment('c2', 'same')])]))
+  assert.equal(submitted.out, 'unknownOutcome')
 })
 
 test('a reply reads only its own thread before it is sent, and answers with the comment as the next read has it', async () => {
@@ -486,7 +489,7 @@ test('a thread of over 100 comments is read to its start before a reply, and the
     return prNow(pr, undefined, { comments: { nodes: [{ id: 'c200' }], pageInfo: { hasPreviousPage: true } } })
   })
   // The person's own words are in the thread's first page: an earlier reply, not this one.
-  await assert.rejects(mutate(new GitHub(exec), ref, { viewer: 'me', expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: null }, { op: 'reply', threadId: 'T1', body: 'hello' }), /gh.err.notApplied/)
+  await assert.rejects(mutate(new GitHub(exec), ref, { viewer: 'me', expectedHead: pr.headSha, diff: { head: pr.headSha, baseSha: pr.baseSha }, pending: null }, { op: 'reply', threadId: 'T1', body: 'hello' }), /gh.err.unknownOutcome/)
   assert.deepEqual(calls, ['pr', null, 'p2', 'pr'])
 })
 
@@ -501,6 +504,7 @@ test('an answer that names nothing saved, without an error, is no proof: GitHub 
     ['thread without its comment', line, { addPullRequestReviewThread: { thread: { ...threadNode('T1', []) } } }, { pr: open }],
     ['first line comment', line, { addPullRequestReview: none }],
     ['first line comment left out of its review', line, { addPullRequestReview: empty }],
+    ['file comment of a review just opened', { op: 'thread', path: 'a.ts', body: 'mine' }, { addPullRequestReview: { pullRequestReview: { id: 'PRR_1' } }, addPullRequestReviewThread: { thread: null } }],
     ['first file comment', { op: 'thread', path: 'a.ts', body: 'mine' }, { addPullRequestReview: none }],
     ['single comment', { ...line, op: 'single' } as Mutation, { addPullRequestReview: none }],
     ['reply', { op: 'reply', threadId: 'T1', body: 'mine' }, { addPullRequestReviewThreadReply: { comment: null } }],
@@ -510,14 +514,14 @@ test('an answer that names nothing saved, without an error, is no proof: GitHub 
     ['no payload', { op: 'reply', threadId: 'T1', body: 'mine' }, { addPullRequestReviewThreadReply: null }]
   ]
   for (const [name, m, data, at] of cases) {
-    const { out, calls } = await write(m, at, {}, (c) => c.query!.startsWith('mutation') ? http(200, { data })
-      : c.query!.includes('states: PENDING') ? prNow(name.includes('left out') ? open : pr)
+    const { out, calls } = await write(m, at, {}, (c) => c.query!.startsWith('mutation') ? http(200, { data: Object.fromEntries(Object.entries(data).filter(([field]) => c.query!.includes(`${field}(`))) })
+      : c.query!.includes('states: PENDING') ? prNow(/left out|just opened/.test(name) ? open : pr)
       : c.query!.includes('states: [COMMENTED') ? reviewList([])
       : c.query!.includes('node(id: $id)') ? http(200, { data: { repository: { pullRequest: { id: 'PR_1' } }, node: { state: 'PENDING' } } })
       : threadList([threadNode('T1', [comment('C1', 'old')])]))
-    assert.equal(out, 'notApplied', name)
-    // The review made without the comment is not left behind empty.
-    assert.deepEqual(calls.filter((c) => c.query!.includes('deletePullRequestReview(')).map((c) => c.vars), name.includes('left out') ? [{ review: 'PRR_1' }] : [], name)
+    assert.equal(out, 'unknownOutcome', name)
+    // Never deleted: the read back can be behind, and the review may hold words by now.
+    assert.ok(!calls.some((c) => c.query!.includes('deletePullRequestReview(')), name)
   }
   const there = await write({ op: 'reply', threadId: 'T1', body: 'mine' }, {}, {}, (c) => c.query!.startsWith('mutation') ? http(200, { data: { addPullRequestReviewThreadReply: { comment: null } } }) : threadList([threadNode('T1', [comment('C2', 'mine')])]))
   assert.deepEqual(there.out, { reconciled: true })
@@ -525,10 +529,11 @@ test('an answer that names nothing saved, without an error, is no proof: GitHub 
 
 test('a write whose answer GitHub could not finish is read back, not called failed: sent again it would be there twice', async () => {
   const reply: Mutation = { op: 'reply', threadId: 'T1', body: 'hello' }
-  const answered = (path: unknown[]) => write(reply, {}, {}, (c) => c.query!.startsWith('mutation')
+  const answered = (path: unknown[], there = [comment('C2', 'hello')]) => write(reply, {}, {}, (c) => c.query!.startsWith('mutation')
     ? http(200, { data: { addPullRequestReviewThreadReply: null }, errors: [{ message: 'Something went wrong', path }] })
-    : threadList([threadNode('T1', [comment('C2', 'hello')])])).then((r) => r.out)
+    : threadList([threadNode('T1', there)])).then((r) => r.out)
   assert.deepEqual(await answered(['addPullRequestReviewThreadReply', 'comment', 'author']), { reconciled: true })
+  assert.equal(await answered(['addPullRequestReviewThreadReply', 'comment', 'author'], []), 'unknownOutcome', 'the read back can be behind the write')
   assert.equal(await answered(['addPullRequestReviewThreadReply']), 'graphql', 'the write itself was refused')
 })
 

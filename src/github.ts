@@ -482,8 +482,8 @@ type NewThread = Omit<GhThread, 'comments'> & { comments: { nodes: RawComment[] 
 const threadSaved = (x?: NewThread): Saved | undefined => (x ? { ...x, comments: x.comments.nodes.map(comment) } : undefined)
 
 /** Runs one write from what the person saw, once GitHub reads the same (readNow, changedSince). On an unknown outcome it reads
- *  GitHub back once: done counts as done, not done says so (the draft stays with the person), and when even
- *  that read fails the outcome stays unknown. Never sends the write a second time. */
+ *  GitHub back once: found counts as done, anything else stays unknown (the text stays with the person). Never sends the
+ *  write a second time. */
 export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): Promise<Applied> {
   const checked = async (as: Seen, op: Mutation) => {
     const now = await readNow(gh, ref, as, op)
@@ -500,7 +500,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   // The pending review this call itself opened, as the screen would show it: what the thread after it and its cleanup are checked against.
   let created: string | undefined
   const ours = (): Seen => ({ ...seen, pending: { id: created!, count: 0, commit: seen.expectedHead } })
-  // A draft this call opened for a thread that then did not go is deleted again, not left empty: only once it reads back
+  // A draft this call opened for a thread GitHub then refused is deleted again, not left empty: only once it reads back
   // as it was made (empty, on this head, this account's). Unreadable or changed, it stays: an empty draft costs nothing, lost web drafts do.
   const refused = async (e: unknown) => {
     if (!created) return e
@@ -513,16 +513,6 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   const made = async <T>(query: string, variables: Record<string, unknown>): Promise<T> => {
     const answer = Object.values(await gh.graphql<Record<string, Record<string, T | null> | null>>(query, variables, { write: true }))[0]
     return Object.values(answer ?? {})[0] ?? unnamed()
-  }
-  /** Opens a draft at the head shown. A lost answer is never taken for a draft found afterwards: that one may be the person's own from the web. */
-  const openDraft = async (): Promise<string> => {
-    try {
-      return (created = (await made<{ id: string }>(M.addReview, { pr: pr.id, commit: seen.expectedHead })).id)
-    } catch (e) {
-      if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw e
-      const again = await prMeta(as, ref).catch(() => undefined)
-      throw again && !again.pending ? new GhError('notApplied', 'pending review') : e
-    }
   }
   /** This write's comment: the person's, with its text, and not there before it was sent. */
   const sent = (c: GhComment) => c.author === pr.viewer && c.body === (m as { body?: string }).body && !before.ids.has(c.id) && (m.op !== 'thread' || c.state === 'PENDING') // a thread's ids are the draft's only
@@ -546,7 +536,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   const withThread = async (path: string, body: string, a: LineAnchor, event?: 'COMMENT') => {
     type Made = { id: string; comments: { nodes: { id: string }[] }; pullRequest: { reviewThreads: { nodes: NewThread[] } } }
     const got = await made<Made>(M.withThread, { pr: pr.id, commit: seen.expectedHead, event, threads: [{ path, body, ...lineOf(a) }] })
-    if (!event) review = created = got.id
+    if (!event) review = got.id
     const id = got.comments.nodes[0]?.id ?? unnamed()
     saved = threadSaved(got.pullRequest.reviewThreads.nodes.find((t) => t?.comments.nodes[0]?.id === id))
   }
@@ -559,7 +549,8 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
         break
       }
       if (!pr.pending) {
-        await openDraft()
+        // Lost, it is never taken for a draft found afterwards: that one may be the person's own from the web.
+        created = (await made<{ id: string }>(M.addReview, { pr: pr.id, commit: seen.expectedHead })).id
         // The second write goes through the same check, against the draft just made.
         before = (await checked(ours(), m).catch(async (e: unknown) => Promise.reject(await refused(e)))).before
       }
@@ -633,14 +624,10 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
     await run()
     return { ...(review ? { pendingId: review } : {}), ...(saved ? { saved } : {}) }
   } catch (e) {
-    if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw await refused(e)
-    let done: boolean
-    try {
-      done = await check()
-    } catch (told) {
-      throw told instanceof GhError && told.code === 'changed' ? told : e
-    }
-    if (!done) throw await refused(new GhError('notApplied', m.op))
+    if (e instanceof GhError && e.code !== 'unknownOutcome') throw await refused(e)
+    const done = await check().catch((told: unknown) => (told instanceof GhError && told.code === 'changed' ? Promise.reject(told) : false))
+    // Not found is no proof either: the read can be behind the write. So the outcome stays unknown, and a review opened for it stays too.
+    if (!done) throw e
     return { reconciled: true, ...(review ? { pendingId: review } : {}) }
   }
 }
