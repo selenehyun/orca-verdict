@@ -81,7 +81,7 @@ declare module 'orca' {
       output: SelectionTrace
     }
     'director.plan': {
-      input: { screen: ScreenState; key: string; prefetch?: boolean; selectionId?: string; context?: string; turn?: [string, number]; cost?: string }
+      input: { screen: ScreenState; key: string; prefetch?: boolean; selectionId?: string; context?: string; /** The PR loaded in the tab, whatever its head. */ pr?: PrIntent & { url: string }; turn?: [string, number]; cost?: string }
       output: { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string }
     }
     /** Starts this editor's explainer process early (the person opened the "이해 안 됨" question). */

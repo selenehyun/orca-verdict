@@ -12,7 +12,7 @@ import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, SELECTION_DIAGRAM_MAX, TEXT_MAX
 import { summarize, type ScreenState } from './cursor/screen'
 import { findPrograms, onEnd, pathOr, spawnCli, starts, usable } from './git'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
-import { codeLine, promptPath, PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrWarm } from './pr-digest'
+import { codeLine, cursorIntent, promptPath, PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrIntent, type PrWarm } from './pr-digest'
 
 export type ReviewBrief = {
   title: string
@@ -451,6 +451,9 @@ export class Director {
   /** PR mode: the structured warm-up still to answer (null when it was stored for this head). */
   prReady: Promise<void> | null = null
   private side: CliProcess | null = null
+  /** The PR loaded in the tab at the newest plan, and whether the live process has its description. */
+  private pr: PrIntent | undefined
+  private knowsPr = false
 
   constructor({ prWarm, ...opts }: DirectorOptions) {
     this.opts = { turnTimeoutMs: TURN_TIMEOUT_MS, maxTurns: MAX_TURNS, ...opts }
@@ -497,7 +500,8 @@ export class Director {
   }
 
   /** A cue plan for this screen, within the turn deadline; `onUsage` hears the turn it asks, if it asks one. */
-  async plan(screen: ScreenState, key: string, prefetch = false, onUsage?: UsageListener, selection?: { onText(text: string): void; context?: string }): Promise<PlanResult> {
+  async plan(screen: ScreenState, key: string, prefetch = false, onUsage?: UsageListener, selection?: { onText(text: string): void; context?: string }, pr?: PrIntent): Promise<PlanResult> {
+    this.pr = pr
     const t0 = performance.now()
     const sel = screen.event.kind === 'select' && (screen.event.sel.where === 'code' || selection) ? screen.event.sel : undefined
     const h = screen.hunk
@@ -584,6 +588,7 @@ export class Director {
       { checkout: this.opts.checkout }
     )
     this.proc = proc
+    this.knowsPr = !!cursorIntent({ title: this.opts.brief.title, body: this.opts.brief.pr?.body })
     return proc
   }
 
@@ -612,7 +617,10 @@ export class Director {
           const proc = this.ensure()
           if (onPiece) timer = setTimeout(expire, deadline)
           const stuck = setTimeout(() => proc.kill(), STUCK_MS)
-          sent = proc.send(user, (r) => {
+          // The PR loaded after this process started (or is not the review's own): its description goes before one turn.
+          const intent = warmUp || this.knowsPr ? '' : cursorIntent(this.pr)
+          if (intent) this.knowsPr = true
+          sent = proc.send(intent ? `${intent}\n\n${user}` : user, (r) => {
             clearTimeout(stuck)
             if (r.raw !== undefined && !warmUp) this.remember(key, r.raw)
             job.settle(r)

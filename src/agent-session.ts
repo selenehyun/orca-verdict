@@ -306,7 +306,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
           fitQuestion(prompt, 1024)
         ].join('\n\n')
         : args ? `Record your answer with the ${MCP_NAME} MCP tool review_answer using ${JSON.stringify(args)} plus text.\n\n${prompt}` : prompt)
-      const kept = pr && !request ? asked.length - typable(prompt).length + pr.keep : asked.length
+      const kept = pr && !request ? asked.length - typable(prompt).length + typable(prompt.slice(0, pr.keep)).length + 1 : asked.length // 1: the cut's '…'
       const room = Math.max(4094 - asked.length, Math.min(INTENT_ROOM, 4094 - kept))
       const intent = pr ? intentText({ title: typable(pr.title), body: typable(pr.body ?? '') }, room) : ''
       const text = intent ? `${fitQuestion(asked, 4094 - intent.length)}\n\n${intent}` : fitQuestion(asked, 4096)
@@ -625,7 +625,7 @@ const REVIEW_MD_MAX_BYTES = 32 * 1024
 const DRIVES_KEY = 'skills.drives'
 /** Raised when the worker deactivates: the drivers started before it stop. */
 let generation = 0
-type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, and whether as a PR (its own prompt). */ code: string; source: Source; /** The open it belongs to: only plans of that one run on it. */ turn?: [string, number]; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
+type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, and whether as a PR (its own prompt). */ code: string; source: Source; /** The open it belongs to: only plans of that one run on it. */ turn?: [string, number]; /** The PR its plans were asked with (its url). */ pr?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
@@ -929,17 +929,24 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
   })
 
   orca.panels.handle('director.plan', async (input, { panel }) => {
-    const { screen, key, prefetch, turn, cost, selectionId, context } = unpack(input, panel.id, 'director.plan')
+    const { screen, key, prefetch, turn, cost, selectionId, context, pr } = unpack(input, panel.id, 'director.plan')
     const s = sessions.get(panel.id)
     if (!s) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
     if (s.turn?.[0] !== turn?.[0] || s.turn?.[1] !== turn?.[1]) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'superseded' }
+    // A reloaded tab took this director over and shows another PR now: what it was told is not about that one. The editor opens a new one.
+    if (pr && s.pr && pr.url !== s.pr) {
+      s.director.close()
+      sessions.delete(panel.id)
+      return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
+    }
+    s.pr ??= pr?.url
     s.used = Date.now()
     let streamed = ''
     const r = await s.director.plan(screen, key, prefetch === true, costTo(orca, cost, s.source), selectionId ? { context: typeof context === 'string' ? context.slice(0, 4000) : undefined, onText(text) {
       if (streamed === text || sessions.get(panel.id) !== s) return
       streamed = text
       orca.panels.post('cursor.selectionAnswer', { id: selectionId, text }, { panel: panel.id })
-    } } : undefined)
+    } } : undefined, pr)
     if (r.dropped.length) orca.log(`director cues dropped (${key}): ${r.dropped.join('; ')}`)
     if (r.reason && r.source === 'fallback' && r.reason !== 'superseded') orca.log(`director fallback (${key}): ${r.reason}`)
     if (s.trace) {

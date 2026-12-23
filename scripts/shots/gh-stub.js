@@ -8,7 +8,9 @@ const rec = window.__syntaxScenario === 'thread' ? (await import('./syntax.js'))
   : await (await fetch('./' + (q.get('rec') ?? 'sandbox-pr1.rec.json'))).json()
 const pr = { ...rec.pr, ...window.__flowRefs }
 export const head = rec.pr.headSha
-if (q.get('local') === 'intent') pr.body = 'Fewer failed payments'
+// ?local=intent-late: the first load waits for window.__loadPr().
+if (q.get('local')?.startsWith('intent')) pr.body = 'Fewer failed payments'
+const firstLoad = q.get('local') === 'intent-late' ? new Promise((r) => { window.__loadPr = r }) : undefined
 if (q.get('moved')) pr.headSha = 'c0ffee' + pr.headSha.slice(6)
 let threads = structuredClone(rec.threads)
 // Avatars: the recording has none; ?avatars=1 gives each comment one, and gh.avatar answers a drawn face
@@ -26,7 +28,7 @@ const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendi
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
 const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } } })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
-window.__gh = { threads: () => threads, viewed, writes: [] }
+window.__gh = { pr, threads: () => threads, viewed, writes: [] }
 Object.assign(window.__handlers, {
   // The open dialog: ?local=none (no matching project), two (a choice), fork, fail (an error at checkout).
   'gh.prInfo': async ({ url }) => (await slow(200), { github: { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }, title: 'Verdict sync test (do not merge)', headRef: 'feat/verdict-sync', cross: q.get('local') === 'fork', canPush: q.get('local') !== 'fork', projects: q.get('local') === 'none' ? [] : q.get('local') === 'two' ? [{ id: 'a', name: 'verdict-sandbox' }, { id: 'b', name: 'verdict-sandbox (2)' }] : [{ id: 'a', name: 'verdict-sandbox' }] }),
@@ -36,7 +38,7 @@ Object.assign(window.__handlers, {
     say('open'); await slow(500); return { file: 'x', workspaceId: 'ws-new', created: true }
   },
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
-  'gh.load': async () => (await slow(q.get('pickerPr') ? 3000 : 150), answer()),
+  'gh.load': async () => (await firstLoad, await slow(q.get('pickerPr') ? 3000 : 150), answer()),
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await slow(100), answer()),
   'gh.page': async () => ({ items: [] }),

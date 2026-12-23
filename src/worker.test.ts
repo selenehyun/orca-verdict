@@ -647,6 +647,22 @@ test('a model call is booked on the review it was asked for, with its warm-ups a
   await until(() => booked('cost:e') === 'skills 1', 'the failed list')
 })
 
+test('director: another PR for the same code gets a new director, which never heard of the one before', async () => {
+  const bin = await fakeCli('ok')
+  worker = (await withTab({ directorCliPath: bin })).w
+  const plan = async (frame: string, key: string, n: number) => (await worker!.request('director.plan', { screen, key, turn: [frame, 1], pr: { url: `https://github.com/o/r/pull/${n}`, title: `PR ${n}`, body: `Description ${n}` } })).reason
+  await worker.request('director.open', { brief, turn: ['tab', 1] })
+  assert.equal(await plan('tab', 'a', 1), undefined)
+  assert.equal(await plan('tab', 'b', 1), undefined)
+  await worker.request('director.open', { brief, turn: ['reloaded', 1] })
+  assert.equal(await plan('reloaded', 'a', 2), 'director not open', 'not even an answer kept from the other PR')
+  await worker.request('director.open', { brief, turn: ['reloaded', 2] })
+  const turn: [string, number] = ['reloaded', 2]
+  assert.equal((await worker.request('director.plan', { screen, key: 'a', turn, pr: { url: 'https://github.com/o/r/pull/2', title: 'PR 2', body: 'Description 2' } })).source, 'director')
+  const log = (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { spawn?: boolean; user?: string })
+  assert.deepEqual(log.map((l) => (l.spawn ? 'new' : (l.user!.match(/Description \d/)?.[0] ?? '-'))), ['new', '-', 'Description 1', '-', 'new', '-', 'Description 2'])
+})
+
 test('director: what an ended generation still sends opens, plans and closes nothing', async () => {
   const bin = await fakeCli('ok')
   worker = (await withTab({ directorCliPath: bin })).w

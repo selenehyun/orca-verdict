@@ -2626,6 +2626,59 @@ if (process.argv[5] === 'pr-intent') {
     }
     throw new Error(`${what}: ${logs.join('\n')}`)
   }
+  // The cursor (a level other than off): each plan carries the loaded PR, however late it loads (LOCAL=intent-late) and whatever
+  // its head (MOVED=1); another PR for the same checkout gets a new director.
+  if (process.argv[2] !== 'off') {
+    const late = process.env.LOCAL === 'intent-late'
+    await until('window.__opens === 1 && !!document.querySelector(".editor.modified .view-line")', 'the director did not open')
+    await ev(`(() => {
+      const plan = window.__handlers['director.plan']
+      window.__plans = []
+      window.__handlers['director.plan'] = (input) => (window.__plans.push({ opens: window.__opens, pr: input.pr }), plan(input))
+    })()`)
+    let line = 0
+    const planned = async () => {
+      const before = await ev('window.__plans.length')
+      await key('Escape', 'Escape')
+      const box = await ev(`(() => {
+        const lines = [...document.querySelectorAll('.editor.modified .view-line')].filter((el) => !el.closest('.view-zones')).map((el) => [el.textContent.trim(), el.querySelector('span')?.getBoundingClientRect()])
+        const [, r] = lines.filter(([text, r]) => text.length > 12 && r?.width > 40 && r.top > 120 && r.bottom < innerHeight - 80)[${line++}] ?? []
+        return r && [r.left + 2, r.right - 2, r.top + r.height / 2]
+      })()`)
+      assert.ok(box, 'no code line to select')
+      await drag([box[0], box[2]], [box[1], box[2]])
+      await until(`window.__plans.length > ${before}`, 'the selection was not asked about')
+      return ev('window.__plans.at(-1)')
+    }
+    const about = { url: await ev('window.__gh.pr.url'), title: 'Verdict sync test (do not merge)', body: 'Fewer failed payments' }
+    if (late) {
+      assert.deepEqual(await planned(), { opens: 1 }, 'nothing waits for the PR')
+      await ev('window.__loadPr()')
+    }
+    await until(`!!document.querySelector('[data-anchor="header.github"]')`, 'the PR did not load')
+    assert.deepEqual(await planned(), { opens: 1, pr: about }, 'the PR goes along, without a new director')
+    if (process.env.GH === 'checkout') {
+      // The person picks another PR of this branch, as the header's button does it.
+      await ev(`(() => {
+        const load = window.__handlers['gh.load']
+        const { url, owner, repo, number, title, state } = window.__gh.pr
+        const other = { url: 'https://github.com/selenehyun/verdict-sandbox/pull/2', owner, repo, number: 2, title: 'Another PR', state }
+        window.__handlers['gh.load'] = async (input) => {
+          if (input.ask) throw new Error('\\u2063i18n:gh.err.whichPr' + JSON.stringify({ prs: JSON.stringify([{ url, owner, repo, number, title, state }, other]) }))
+          if (input.pick) Object.assign(window.__gh.pr, other, { body: 'Another reason' })
+          return load(input)
+        }
+      })()`)
+      const press = (what) => ev(`((b) => b && (b.click(), true))([...document.querySelectorAll('button')].find((b) => ${what}))`)
+      assert.ok(await press(`b.title === "이 브랜치의 다른 PR 선택"`), 'no button to change the PR')
+      await until(`document.querySelectorAll('.gh-choice').length === 2`, 'the PRs are not listed')
+      await press(`b.matches('.gh-choice') && b.textContent.includes('Another PR')`)
+      await until('window.__opens === 2', 'another PR kept the director')
+      assert.deepEqual(await planned(), { opens: 2, pr: { url: 'https://github.com/selenehyun/verdict-sandbox/pull/2', title: 'Another PR', body: 'Another reason' } })
+    }
+    console.log(`PASS: a cursor turn carries the loaded PR (${process.env.GH}${late ? ', loaded late, then another one' : ''}${process.env.MOVED ? ', moved head' : ''})`)
+    process.exit(0)
+  }
   const pr = process.env.GH ? { title: 'Verdict sync test (do not merge)', ...(process.env.LOCAL === 'intent' ? { body: 'Fewer failed payments' } : {}) } : undefined
   if (pr) await until(`!!document.querySelector('.gh-pr')`, 'the PR did not load')
   await ev(`(() => {

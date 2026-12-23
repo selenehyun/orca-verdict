@@ -124,6 +124,8 @@ if [ "$(uname)" = Darwin ]; then
   GH=remote LOCAL=intent node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
   GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
   node scripts/shots/real.mjs off sample unified pr-intent
+  GH=checkout LOCAL=intent-late node scripts/shots/real.mjs quiet sample unified pr-intent
+  GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
   GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
   GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
   node scripts/shots/real.mjs active sample unified walk-motion
