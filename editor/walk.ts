@@ -87,15 +87,10 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
   return pending
 }
 /** Reuse the same pinned source and in-flight reads as the walkthrough. */
-export function diffText(ref: CodeRef, path: string, source: Review, historicalHead?: string) {
-  const github = source.github
-  const r = historicalHead && github && historicalHead !== github.headSha
-    ? { ...source, repo: undefined, github: { ...github, headSha: historicalHead, mergeBase: undefined },
-        files: source.files.map((f) => f.path === path ? { ...f, content: undefined } : f) }
-    : source
+export function diffText(ref: CodeRef, path: string, source: Review) {
   return {
-    key: JSON.stringify([sourceKey(ref, path, r), citationRef(r, ref)]),
-    read: () => fileText(ref, path, false, r).then((file) => file.text)
+    key: JSON.stringify([sourceKey(ref, path, source), citationRef(source, ref)]),
+    read: () => fileText(ref, path, false, source).then((file) => file.text)
   }
 }
 

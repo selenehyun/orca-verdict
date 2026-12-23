@@ -21,7 +21,14 @@ const rpc = async (name, input) => {
   return result.ok
 }
 const syntax = file === `syntax${REVIEW_EXT}` ? await import('./syntax.js') : undefined
-const seeded = syntax?.review ?? (file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined)
+const scenario = window.__syntaxScenario
+if (syntax && scenario === 'missing') {
+  const { editor } = await import('/vendor/monaco/monaco.js')
+  editor.onDidCreateModel((m) => {
+    if (m.uri.scheme === 'review-original') m.tokenization.resetTokenization = undefined
+  })
+}
+const seeded = (syntax && (scenario === 'many' ? syntax.many : scenario === 'jump' ? syntax.jump : scenario === 'thread' ? syntax.threadReview : syntax.review)) ?? (file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined)
 let text = seeded ? JSON.stringify(seeded)
   : panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
@@ -210,8 +217,9 @@ const handlers = {
     if (q.get('nohunks') === 'fail' && !diffReads++) throw new Error('git diff exited with code 128')
     return { files: JSON.parse(await (await fetch('./' + file)).text()).files }
   },
-  'file.read': async ({ ref }) => {
+  'file.read': async ({ ref, path }) => {
     if (!syntax) return { text: '' }
+    ;(window.__syntaxPaths ??= []).push(path)
     await new Promise((resolve) => (window.__syntaxReads ??= []).push(resolve))
     return { text: ref.includes('...') ? syntax.source.base : syntax.source.head }
   },

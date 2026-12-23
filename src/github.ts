@@ -226,7 +226,7 @@ function errorOf(h: Http, write?: boolean): GhError {
 }
 
 // ---- reads ----
-const COMMENT = 'id body createdAt url state viewerCanUpdate viewerCanDelete diffHunk originalCommit { oid } author { login avatarUrl(size: 40) }'
+const COMMENT = 'id body createdAt url state viewerCanUpdate viewerCanDelete diffHunk author { login avatarUrl(size: 40) }'
 const THREAD = `id path subjectType line startLine diffSide startDiffSide originalLine originalStartLine isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve comments(first: 50) { nodes { ${COMMENT} } pageInfo { hasNextPage endCursor } }`
 type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
 /** Every node of a paged list: `read` gives the page after a cursor (null: the first), `first` a page read already. */
@@ -236,9 +236,9 @@ async function* nodesOf<T>(read: (after: string | null) => Promise<Page<T>>, fir
     if (!page.pageInfo.hasNextPage) return
   }
 }
-type RawComment = Omit<GhComment, 'author' | 'avatarUrl' | 'diffHunk' | 'originalCommit'> & { author: { login: string; avatarUrl?: string } | null; diffHunk?: string | null; originalCommit?: { oid: string } | null }
+type RawComment = Omit<GhComment, 'author' | 'avatarUrl' | 'diffHunk'> & { author: { login: string; avatarUrl?: string } | null; diffHunk?: string | null }
 type RawThread = Omit<GhThread, 'comments'> & { comments: Page<RawComment> }
-const comment = (c: RawComment): GhComment => ({ id: c.id, ...(c.author ? { author: c.author.login } : {}), ...(c.author?.avatarUrl ? { avatarUrl: c.author.avatarUrl } : {}), body: c.body, createdAt: c.createdAt, url: c.url, state: c.state, viewerCanUpdate: c.viewerCanUpdate, viewerCanDelete: c.viewerCanDelete, ...(c.diffHunk ? { diffHunk: c.diffHunk } : {}), ...(c.originalCommit?.oid ? { originalCommit: c.originalCommit.oid } : {}) })
+const comment = (c: RawComment): GhComment => ({ id: c.id, ...(c.author ? { author: c.author.login } : {}), ...(c.author?.avatarUrl ? { avatarUrl: c.author.avatarUrl } : {}), body: c.body, createdAt: c.createdAt, url: c.url, state: c.state, viewerCanUpdate: c.viewerCanUpdate, viewerCanDelete: c.viewerCanDelete, ...(c.diffHunk ? { diffHunk: c.diffHunk } : {}) })
 
 /** An author's avatar as a data URI for the editor frame (its CSP allows only 'self' and data: images).
  *  Only GitHub's avatar host, only images, at most 256 KiB; anything else is undefined and the editor

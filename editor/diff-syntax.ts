@@ -9,144 +9,238 @@ type Support = {
 type Grammar = {
   _tokenizer: { tokenizationSupport: Support; initialState: State; guessStartState(line: number): State } | null
   refreshAllVisibleLineTokens(): void
+  todo_resetTokenization(): void
 }
-type DiffModel = editor.ITextModel & { isDisposed(): boolean; tokenization: Tokenization }
-type Tokenization = { tokens: { get(): Grammar }; resetTokenization(): void }
-
-class DiffState implements State {
-  constructor(readonly line: number, readonly inner: State) {}
-  clone() { return new DiffState(this.line, this.inner.clone()) }
-  equals(other: State) { return other instanceof DiffState && other.line === this.line && this.inner.equals(other.inner) }
+type DiffModel = editor.ITextModel & {
+  onWillDispose(listener: () => void): void
+  tokenization: { tokens: { get(): Grammar }; resetTokenization(): void }
 }
-
-const configure = new WeakMap<editor.ITextModel, (nos: Nos, key: string, read: Read) => void>()
 type Nos = (number | undefined)[]
-type Read = () => Promise<string | undefined>
+type Source = { host: HTMLElement; key: string; read(): Promise<string | undefined> }
 
-export function diffSyntax(textModel: editor.ITextModel, nos: Nos, key: string, read: Read) {
-  const model = textModel as DiffModel
-  if (!configure.has(model)) {
-    const { tokenization } = model
-    const grammar = tokenization.tokens.get()
-    const refresh = grammar.refreshAllVisibleLineTokens
-    if (!refresh) return
-    let current: { nos: Nos; key: string } | undefined
+type Job = () => Promise<void>
+const pending = new Map<HTMLElement, Set<Job>>()
+const visible = new Set<HTMLElement>()
+let reading = 0
+const observer = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    const host = target as HTMLElement
+    if (isIntersecting && pending.has(host)) visible.add(host)
+    else visible.delete(host)
+  }
+  drain()
+})
+
+function drain() {
+  for (const host of visible) {
+    const box = host.getBoundingClientRect()
+    const clip = host.closest('.diff')?.getBoundingClientRect()
+    if (!host.isConnected || !box.height || box.bottom <= Math.max(0, clip?.top ?? 0) ||
+      box.top >= Math.min(innerHeight, clip?.bottom ?? innerHeight)) continue
+    for (const job of pending.get(host)!) {
+      if (reading === 3) return
+      reading++
+      cancelRead(host, job)
+      void job().finally(() => { reading--; drain() })
+    }
+  }
+}
+
+function cancelRead(host: HTMLElement, job: Job) {
+  const jobs = pending.get(host)
+  if (jobs?.delete(job) && !jobs.size) {
+    pending.delete(host)
+    visible.delete(host)
+    observer.unobserve(host)
+  }
+}
+
+type Guard = <T>(call: () => T, fallback: T) => T
+class DiffState implements State {
+  constructor(readonly line: number, readonly inner: State, readonly guard: Guard) {}
+  clone() { return this.guard(() => new DiffState(this.line, this.inner.clone(), this.guard), this) }
+  equals(other: State) {
+    return other instanceof DiffState && other.line === this.line && this.guard(() => this.inner.equals(other.inner), false)
+  }
+}
+
+const MAX_LINES = 20_000
+const configure = new WeakMap<editor.ITextModel, (nos: Nos, source?: Source) => void>()
+const stateOK = (state: State) => typeof state?.clone === 'function' && typeof state.equals === 'function'
+const noop = () => {}
+
+export function diffSyntax(model: editor.ITextModel, nos: Nos, source?: Source) {
+  if (!configure.has(model)) configure.set(model, install(model as DiffModel))
+  configure.get(model)!(nos, source)
+}
+
+function install(model: DiffModel): (nos: Nos, source?: Source) => void {
+  try {
+    const t = model.tokenization
+    if (typeof t?.tokens?.get !== 'function' || typeof t.resetTokenization !== 'function' ||
+      typeof model.onWillDispose !== 'function' || typeof model.getLineContent !== 'function') return noop
+    const grammar = t.tokens.get()
+    const refresh = grammar?.refreshAllVisibleLineTokens
+    const reset = grammar?.todo_resetTokenization
+    if (typeof refresh !== 'function' || typeof reset !== 'function' || !('_tokenizer' in grammar)) return noop
+
+    let current: { nos: Nos; source?: Source } | undefined
     let starts: number[] = []
-    let source: string | undefined
+    let text: string | undefined
     let seeds = new Map<number, State>()
-    let actual: Support | undefined
+    let support: Support | undefined
     let scan = 0
+    let undo = noop
+    let cancel = noop
+    let active = true
+    const disable = () => {
+      if (!active) return
+      active = false
+      cancel()
+      try { grammar.refreshAllVisibleLineTokens = refresh } catch {}
+      try { undo() } catch {}
+      // Leave an in-flight Monaco tokenization call before discarding its wrapped states.
+      queueMicrotask(() => { if (current) try { reset.call(grammar) } catch {} })
+    }
+    const guard: Guard = (call, fallback) => {
+      try { return call() } catch { disable(); return fallback }
+    }
 
-    function seed(support: Support, text: string, input: Nos) {
-      const run = ++scan
+    function* checkpoints(actual: Support, raw: string, input: Nos) {
       // shortcut: replay at most 512 Ki UTF-16 code units or 20,000 lines per side; later hunks start fresh.
-      const lines = text.slice(0, 512 * 1024).split(/\r\n|\r|\n/, 20_001)
-      if (lines.length === 20_001 || text.length > 512 * 1024) lines.pop()
-      const targets = new Map<number, number[]>()
-      let last = 0
-      for (let i = 0; i < input.length; ) {
-        const no = input[i]
-        if (no === undefined) { i++; continue }
-        const start = i
-        let matches = true
-        do {
-          matches &&= lines[input[i]! - 1] === model.getLineContent(i + 1)
-          i++
-        } while (i < input.length && starts[i] === start)
-        if (matches && no > 1) {
-          const at = targets.get(no) ?? []
-          at.push(start)
-          targets.set(no, at)
-          last = Math.max(last, no)
+      const lines = raw.slice(0, 512 * 1024).split(/\r\n|\r|\n/, MAX_LINES + 1)
+      if (lines.length > MAX_LINES || raw.length > 512 * 1024) lines.pop()
+      const targets: [number, number][] = []
+      for (let row = 0; row < input.length; ) {
+        const no = input[row]
+        const start = row++
+        if (no === undefined || no <= 1 || no > lines.length) { yield; continue }
+        let matches = lines[no - 1] === model.getLineContent(start + 1)
+        while (starts[row] === start) {
+          matches &&= lines[input[row]! - 1] === model.getLineContent(row + 1)
+          row++
+          yield
         }
+        if (matches) targets.push([no, start])
+        yield
       }
-      if (!last) return
       const found = new Map<number, State>()
-      let state = support.getInitialState()
+      let state = actual.getInitialState()
       let line = 1
-      const step = (idle: IdleDeadline) => {
-        if (scan !== run || model.isDisposed()) return
-        const stop = Math.min(line + 1000, last)
-        const until = performance.now() + 4
-        do {
-          for (const row of targets.get(line) ?? []) found.set(row, state)
-          try {
-            state = support.tokenizeEncoded(lines[line - 1]!, true, state.clone()).endState
-          } catch {
-            return // Monaco's live tokenizer handles failures on the visible lines.
-          }
-          line++
-        } while (line < stop && performance.now() < until && (idle.didTimeout || idle.timeRemaining() > 1))
-        if (line < last) {
-          requestIdleCallback(step, { timeout: 100 })
-          return
+      for (const [no, row] of targets.sort(([a], [b]) => a - b)) {
+        while (line < no) {
+          state = actual.tokenizeEncoded(lines[line++ - 1]!, true, state.clone()).endState
+          yield
         }
-        for (const row of targets.get(last) ?? []) found.set(row, state)
-        const load = support.getLoadStatus?.()
-        if (load && !load.loaded) {
-          void load.promise.then(() => { if (scan === run && !model.isDisposed()) seed(support, text, input) }, () => {})
-          return
-        }
-        seeds = found
-        tokenization.resetTokenization()
+        found.set(row, state)
       }
+      return found
+    }
+
+    function seed(actual: Support, raw: string, input: Nos) {
+      const run = ++scan
+      const work = checkpoints(actual, raw, input)
+      const step = (idle: IdleDeadline) => guard(() => {
+        if (!active || scan !== run) return
+        const until = performance.now() + 4
+        for (let i = 0; i < 1000; i++) {
+          const result = work.next()
+          if (result.done) {
+            const load = actual.getLoadStatus?.()
+            if (load && !load.loaded) {
+              void load.promise.then(() => {
+                if (active && scan === run) seed(actual, raw, input)
+              }, disable)
+            } else {
+              seeds = result.value
+              t.resetTokenization()
+            }
+            return
+          }
+          if (performance.now() >= until || (!idle.didTimeout && idle.timeRemaining() <= 1)) break
+        }
+        requestIdleCallback(step, { timeout: 100 })
+      }, undefined)
       requestIdleCallback(step, { timeout: 100 })
     }
 
-    // The bundled Monaco exposes providers per language only. Wrap the model's own grammar
-    // tokenizer after each reset (lazy language load, theme change, and model content flush).
+    const usable = (tokenizer: Grammar['_tokenizer']) => {
+      if (tokenizer === null) return true // A lazy language may not have loaded yet.
+      const actual = tokenizer?.tokenizationSupport
+      return typeof tokenizer?.guessStartState === 'function' && stateOK(tokenizer.initialState) &&
+        typeof actual?.getInitialState === 'function' && typeof actual.tokenizeEncoded === 'function' &&
+        (actual.getLoadStatus === undefined || typeof actual.getLoadStatus === 'function')
+    }
+    if (!usable(grammar._tokenizer)) return noop
+    model.onWillDispose(() => { active = false; cancel(); current = undefined })
+    // The bundled provider registry is per language. Hook the model's grammar after each reset.
     grammar.refreshAllVisibleLineTokens = () => {
-      const tokenizer = grammar._tokenizer
-      if (tokenizer && !(tokenizer.initialState instanceof DiffState)) {
-        const support = tokenizer.tokenizationSupport
-        if (actual !== support) {
-          actual = support
+      guard(() => {
+        const tokenizer = grammar._tokenizer
+        if (tokenizer === null || tokenizer?.initialState instanceof DiffState) return
+        if (!usable(tokenizer)) { disable(); return }
+        const actual = tokenizer.tokenizationSupport
+        const original = { initialState: tokenizer.initialState, tokenizationSupport: actual, guessStartState: tokenizer.guessStartState }
+        undo = () => Object.assign(tokenizer, original)
+        const initial = actual.getInitialState()
+        if (!stateOK(initial)) { disable(); return }
+        const at = (row: number) => new DiffState(row, seeds.get(row) ?? initial, guard)
+        tokenizer.initialState = at(0)
+        tokenizer.guessStartState = (line) => guard(() => at(line - 1), original.initialState)
+        tokenizer.tokenizationSupport = {
+          getInitialState: () => at(0),
+          tokenizeEncoded: (code, eol, state) => {
+            const { line, inner } = state as DiffState
+            const empty = () => ({ tokens: new Uint32Array(), endState: at(line + 1) })
+            return guard(() => {
+              if (current?.nos[line] === undefined) return empty()
+              const out = actual.tokenizeEncoded(code, eol, starts[line] === line ? at(line).inner.clone() : inner)
+              if (!stateOK(out.endState) || !(out.tokens instanceof Uint32Array)) throw new Error('Invalid Monaco tokens')
+              return { tokens: out.tokens, endState: new DiffState(line + 1, out.endState, guard) }
+            }, undefined) ?? empty()
+          }
+        }
+        if (support !== actual) {
+          support = actual
           seeds.clear()
-          if (source !== undefined && current) seed(support, source, current.nos)
+          if (text !== undefined && current) seed(actual, text, current.nos)
         }
-        const initial = () => support.getInitialState()
-        const tokenize = (text: string, eol: boolean, { line, inner }: DiffState) => {
-          if (current?.nos[line] === undefined) return { tokens: new Uint32Array(), endState: new DiffState(line + 1, inner) }
-          const state = starts[line] === line ? seeds.get(line)?.clone() ?? initial() : inner
-          const out = support.tokenizeEncoded(text, eol, state)
-          return { tokens: out.tokens, endState: new DiffState(line + 1, out.endState) }
-        }
-        tokenizer.initialState = new DiffState(0, initial())
-        tokenizer.tokenizationSupport = { getInitialState: () => new DiffState(0, initial()), tokenizeEncoded: (text, eol, state) => tokenize(text, eol, state as DiffState) }
-        // Monaco guesses when a viewport jumps ahead of background tokenization.
-        tokenizer.guessStartState = (line) => {
-          const row = line - 1
-          const first = Math.max(starts[row] ?? row, row - 128)
-          let state = new DiffState(first, initial())
-          for (let i = first; i < row; i++) state = tokenize(model.getLineContent(i + 1), true, state).endState
-          return state
-        }
-      }
-      refresh.call(grammar)
+      }, undefined)
+      guard(() => refresh.call(grammar), undefined)
     }
 
-    configure.set(model, (lineNos, sourceKey, load) => {
-      if (current?.nos === lineNos && current.key === sourceKey) return
-      const input = current = { nos: lineNos, key: sourceKey }
-      source = undefined
+    return (nos, source) => guard(() => {
+      if (!active || (current?.nos === nos && current.source?.key === source?.key)) return
+      const input = current = { nos, source }
+      cancel()
+      text = undefined
       seeds.clear()
       scan++
       let start = 0
-      starts = lineNos.map((no, i) => {
-        if (no === undefined || no - 1 !== lineNos[i - 1]) start = i
+      starts = nos.map((no, i) => {
+        if (no === undefined || no - 1 !== nos[i - 1]) start = i
         return start
       })
-      tokenization.resetTokenization()
-      if (!lineNos.some((no, i) => starts[i] === i && no !== undefined && no > 1 && no <= 20_000)) return
-      requestAnimationFrame(() => setTimeout(() => {
-        if (model.isDisposed() || current !== input) return
-        void load().then((text) => {
-          if (text === undefined || model.isDisposed() || current !== input) return
-          source = text
-          if (actual) seed(actual, text, lineNos)
-        })
-      }))
-    })
+      t.resetTokenization()
+      if (!active || !source || !nos.some((no, i) => starts[i] === i && no !== undefined && no > 1 && no <= MAX_LINES)) return
+      const job = async () => {
+        try {
+          const raw = await source.read()
+          if (active && current === input && raw !== undefined) {
+            text = raw
+            if (support) seed(support, raw, nos)
+          }
+        } catch {}
+      }
+      const jobs = pending.get(source.host) ?? new Set<Job>()
+      jobs.add(job)
+      pending.set(source.host, jobs)
+      cancel = () => cancelRead(source.host, job)
+      observer.observe(source.host)
+      // A new revision can queue work on a host that is already intersecting.
+      setTimeout(drain)
+    }, undefined)
+  } catch {
+    return noop
   }
-  configure.get(model)?.(nos, key, read)
 }

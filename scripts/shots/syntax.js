@@ -23,3 +23,32 @@ export const review = {
     hunks: [{ header: '@@ -0,0 +1,2 @@ /*', lines: [row('add', '{ "light":', 1), row('add', '  true }', 2)] }]
   }]
 }
+
+export const many = {
+  ...review, files: Array.from({ length: 60 }, (_, i) => ({ ...review.files[0], path: `lantern-${String(i).padStart(2, '0')}.ts` }))
+}
+
+const jsonLines = ['/*', ...Array(155).fill('    ' + 'lantern '.repeat(250)), '    last line', '*/']
+export const jump = {
+  ...review, files: [{
+    path: 'jump.json', status: 'added',
+    hunks: [{ header: '@@ -0,0 +1,158 @@', lines: jsonLines.map((line, i) => row('add', line, i + 1)) }]
+  }]
+}
+const thread = {
+  id: 'PRRT_syntax', path, subjectType: 'LINE', diffSide: 'RIGHT', line: null, originalLine: first,
+  isOutdated: true, isResolved: false,
+  comments: [{ id: 'PRRC_syntax', author: 'seed', state: 'SUBMITTED', createdAt: '2026-12-01T00:00:00Z',
+    body: 'Earlier rendering', originalCommit: 'a'.repeat(40),
+    diffHunk: ['@@ -19906,3 +19906,3 @@ /*', '-warm glow', '-`;', '-const watts = 3;', '+soft glow', '+*/', '+const watts = 5;'].join('\n') }]
+}
+export const threadReview = {
+  ...review,
+  files: [{ path, hunks: [review.files[0].hunks[0]] }],
+  repo: { ...review.repo, headSha: review.repo.head }
+}
+export const recording = {
+  pr: { id: 'PR_syntax', owner: 'sample', repo: 'test', number: 42, url: 'https://github.com/sample/test/pull/42',
+    title: review.title, state: 'OPEN', baseSha: review.repo.base, headSha: review.repo.head, viewer: 'seed' },
+  threads: [thread], viewed: { [path]: 'UNVIEWED' }
+}

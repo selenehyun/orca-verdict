@@ -367,6 +367,9 @@ if (process.argv[5] === 'pr-launcher') {
   console.log(`PASS pr-launcher ${theme}`)
   process.exit(0)
 }
+if (process.argv[5] === 'syntax' && process.argv[6]) {
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__syntaxScenario = ${JSON.stringify(process.argv[6])}` })
+}
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}` : ''}` })
 // Build with Monaco external. The stub releases both pinned file reads after the initial paint.
 if (process.argv[5] === 'syntax') {
@@ -386,6 +389,55 @@ if (process.argv[5] === 'syntax') {
     console.log(name)
   }
   await wait("document.querySelector('.host .view-line')?.textContent")
+  const scenario = process.argv[6]
+  if (scenario === 'many') {
+    await wait('window.__syntaxReads?.length >= 3')
+    await sleep(300)
+    assert.equal(await ev('__syntaxReads.length'), 3)
+    const next = '.file[aria-label="lantern-59.ts"]'
+    await ev(`document.querySelector('${next}').scrollIntoView(); true`)
+    await sleep(300)
+    await ev('__syntaxReads.slice(0, 3).forEach(resolve => resolve()); true')
+    await wait('__syntaxPaths.length >= 5')
+    const requested = await ev('__syntaxPaths.slice(3)')
+    assert.equal(requested.length, 3)
+    assert.ok(requested.every(path => /^lantern-5[6-9]\.ts$/.test(path)))
+    process.exit(0)
+  }
+  if (scenario === 'thread') {
+    await wait("document.querySelector('.gh-apart .fold-toggle')")
+    await ev("document.querySelector('.gh-apart .fold-toggle').click(); true")
+    await wait("document.querySelector('.gh-snip .view-line')")
+    await sleep(300)
+    assert.deepEqual(await ev('window.__syntaxPaths ?? []'), [])
+    assert.equal(await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      const model = editor.getModels().find(m => m.uri.scheme === 'snip-modified')
+      model.tokenization.forceTokenization(2)
+      return model.tokenization.getLineTokens(2).getStandardTokenType(0)
+    })()`), 0)
+    process.exit(0)
+  }
+  if (scenario === 'jump') {
+    const calls = await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      await editor.colorize('', 'json', {})
+      const probe = editor.createModel('', 'json')
+      const model = editor.getModels().find(m => m.uri.scheme === 'review-modified')
+      const support = probe.tokenization.tokens.get()._tokenizer.tokenizationSupport
+      let calls = 0
+      const old = support.tokenizeEncoded
+      support.tokenizeEncoded = function (...args) { calls++; return old.apply(this, args) }
+      try { model.tokenization.tokens.get()._tokenizer.guessStartState(157) }
+      finally { support.tokenizeEncoded = old; probe.dispose() }
+      window.__jumpModel = model
+      return calls
+    })()`)
+    assert.equal(calls, 0, 'viewport guess must not tokenize the previous long rows')
+    await wait('__jumpModel.tokenization.hasAccurateTokensForLine(157)')
+    assert.equal(await ev('__jumpModel.tokenization.getLineTokens(157).getStandardTokenType(0)'), 1)
+    process.exit(0)
+  }
   assert.equal(await ev(`(async () => {
     const { editor } = await import('/vendor/monaco/monaco.js')
     await Promise.all(['typescript', 'json'].map(language => editor.colorize('', language, {})))
@@ -403,6 +455,17 @@ if (process.argv[5] === 'syntax') {
   })()`), true)
   if (process.argv[6] === 'baseline') {
     await capture('before')
+    process.exit(0)
+  }
+  if (scenario === 'missing' || scenario === 'throw') {
+    await wait(`window.__syntaxReads?.length === ${scenario === 'missing' ? 1 : 2}`)
+    if (scenario === 'throw') {
+      assert.equal(await ev('__syntaxTokens()[0][1]'), 0)
+      await ev('__syntaxModels[0].tokenization.resetTokenization = () => { throw Error("late reset failure") }; __syntaxReads[0](); true')
+      await wait('__syntaxTokens()[0][1] === 2')
+    }
+    assert.equal(await ev('__syntaxTokens()[0][1]'), 2)
+    assert.ok(await ev("document.querySelector('.host .view-line')?.isConnected"))
     process.exit(0)
   }
   assert.deepEqual(await ev('window.__syntaxJson'), [0,0,0])

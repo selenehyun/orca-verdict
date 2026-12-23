@@ -286,13 +286,11 @@ const editorOptions = (): monaco.editor.IDiffEditorOptions => ({
   hideUnchangedRegions: { enabled: focusMode, contextLineCount: 2, minimumLineCount: 3, revealLineCount: 20 }
 })
 
-function colorDiff(models: NonNullable<Section['models']>, sides: Sides, file: ReviewFile, r?: Review, historicalHead?: string) {
-  const base = r && diffText('base', file.path, r, historicalHead)
-  const head = r && diffText('head', file.path, r, historicalHead)
-  const right = fileStatus(file) === 'deleted' ? base : head
-  const missing = async () => undefined
-  diffSyntax(models.original, sides.oldNos, base?.key ?? '', base?.read ?? missing)
-  diffSyntax(models.modified, sides.newNos, right?.key ?? '', right?.read ?? missing)
+function colorDiff(s: Section, file: ReviewFile, r: Review) {
+  const base = { host: s.host, ...diffText('base', file.path, r) }
+  const right = fileStatus(file) === 'deleted' ? base : { host: s.host, ...diffText('head', file.path, r) }
+  diffSyntax(s.models!.original, s.sides.oldNos, base)
+  diffSyntax(s.models!.modified, s.sides.newNos, right)
 }
 
 function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>) {
@@ -305,7 +303,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     s.sides = buildSides(file)
     // Models start with their text, so the first diff Monaco computes is the real one.
     s.models = { original: monaco.editor.createModel(s.sides.original, undefined, uri('original', file.previousPath)), modified: monaco.editor.createModel(s.sides.modified, undefined, uri('modified')) }
-    colorDiff(s.models, s.sides, file, r)
+    colorDiff(s, file, r)
     s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(), renderSideBySide: split, useInlineViewWhenSpaceIsLimited: false, theme: 'orca' })
     counts.editors++
     s.editor.setModel(s.models)
@@ -383,7 +381,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     s.models!.modified.setValue(s.sides.modified)
   }
   const sides = s.sides
-  colorDiff(s.models!, sides, file, r)
+  colorDiff(s, file, r)
   ed.updateOptions({ ...editorOptions(), renderSideBySide: split })
   ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? '') })
   ed.getModifiedEditor().updateOptions({ lineNumbers: (n) => String(sides.newNos[n - 1] ?? '') })
@@ -436,7 +434,8 @@ function drawSnip(id: string, sn: Snip) {
   if (!sn.editor) {
     const uri = (side: string) => monaco.Uri.parse(`snip-${side}:/${encodeURIComponent(id)}/${encodeURI(sn.view.file.path)}`)
     sn.models = { original: monaco.editor.createModel(sides.original, undefined, uri('original')), modified: monaco.editor.createModel(sides.modified, undefined, uri('modified')) }
-    colorDiff(sn.models, sides, sn.view.file, sn.view.originalCommit ? review : undefined, sn.view.originalCommit)
+    diffSyntax(sn.models.original, sides.oldNos)
+    diffSyntax(sn.models.modified, sides.newNos)
     sn.editor = monaco.editor.createDiffEditor(sn.el, { ...editorOptions(), glyphMargin: false, hideUnchangedRegions: { enabled: false }, automaticLayout: true, theme: 'orca' })
     sn.editor.setModel(sn.models)
     const ed = sn.editor
