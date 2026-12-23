@@ -60,6 +60,8 @@ Object.assign(window.__handlers, {
   },
   // Its quick copy has no view: that comes with gh.load.
   ...(q.get('local') === 'conversation' && !sessionStorage.getItem('gh-cold') ? { 'gh.peek': async () => { const { view, ...copy } = answer(); return copy } } : {}),
+  // The seed's `copy`: the saved copy is shown before the held load.
+  ...(JSON.parse(sessionStorage.getItem('seed') ?? '{}').copy ? { 'gh.peek': async () => answer() } : {}),
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await (window.__reloadHeld ?? slow(100)), answer()),
   'gh.page': async ({ kind, offset }) => (kind === 'posts' ? pageOf(offset) : { items: [] }),

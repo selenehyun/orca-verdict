@@ -942,7 +942,7 @@ export function foldKept(r: Review, path: string): boolean | undefined {
 const beforeViewed = new Map<string, Fold | undefined>()
 /** Files the person opened or went to (true), or folded (false), before GitHub's answer: it does not undo that. */
 const early = new Map<string, boolean>()
-const answered = () => hub.active() && hub.settled()
+const answered = () => hub.answered()
 export function foldFile(path: string, fold: boolean) {
   if (!review) return
   if (!answered()) early.set(path, !fold)
@@ -988,10 +988,15 @@ function noteViewed(r: Review) {
     if (!known) continue
     const viewed = hub.viewedOf(file.path) === 'VIEWED'
     if (fold ? fold.viewed === viewed && sameDiff(fold, file) : !viewed) continue
+    // Folded by hand before the answer: only while the lines are the ones it was folded on. A changed file opens.
+    if (fold?.open === false && early.get(file.path) === false && sameDiff(fold, file)) {
+      putFold(file.path, { ...fold, viewed })
+      continue
+    }
     // Marked elsewhere while something is being written in the file: it stays open.
-    const open = early.get(file.path) ?? (boxes.has(file.path) || undefined)
+    const open = early.get(file.path) || boxes.has(file.path)
     if (viewed && !fold && !open && left-- <= 0) continue
-    putFold(file.path, viewed || open === false ? { viewed, ...(open === undefined ? {} : { open }), diff: diffTag(file) } : undefined)
+    putFold(file.path, viewed ? { viewed, ...(open ? { open } : {}), diff: diffTag(file) } : undefined)
   }
   if (answered()) early.clear()
 }

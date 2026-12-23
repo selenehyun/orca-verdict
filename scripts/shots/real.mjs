@@ -8628,6 +8628,32 @@ if (process.argv[5] === 'gh') {
       await wait(`!document.querySelector('${file(w(24))}').classList.contains('collapsed')`)
       assert.deepEqual([await folded(w(0)), await checked(w(0))], [true, false])
     })
+    await test('a file folded before GitHub answers opens when its code changes, and stays open after the answer', async () => {
+      for (const copy of [false, true]) {
+        await load({ hold: true, copy }, true)
+        await press('[data-anchor="tab.files"]')
+        await press(name(w(6)))
+        assert.equal(await folded(w(6)), true)
+        await ev(`(() => { const r = JSON.parse(window.__text); r.files[6].hunks[0].lines[0].text = '// New code'; window.__replace(JSON.stringify(r)) })()`)
+        await sleep(600)
+        assert.equal(await folded(w(6)), false, `changed, saved copy: ${copy}`)
+        await ev(`window.__gh.viewed['${w(0)}'] = 'VIEWED'; window.__loadPr(); true`)
+        await wait(`document.querySelector('${box(w(0))}')?.checked`)
+        await sleep(300)
+        assert.equal(await folded(w(6)), false, `answered, saved copy: ${copy}`)
+      }
+    })
+    await test('a failed read over a saved copy does not end what the person did before the answer', async () => {
+      await load({ hold: true, copy: true }, true)
+      await press('[data-anchor="tab.files"]')
+      await ev("window.__loadPr(Promise.reject(new Error('\\u2063i18n:gh.err.network{}'))); true")
+      await wait("document.querySelector('.gh-banner')")
+      await press(`[data-anchor="file.${w(3)}"] .fname`)
+      await ev(`window.__gh.viewed['${w(3)}'] = window.__gh.viewed['${w(4)}'] = 'VIEWED'; window.__handlers['gh.load'] = window.__handlers['gh.reload']; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+      await wait(`document.querySelector('${box(w(3))}')?.checked`)
+      await sleep(500)
+      assert.deepEqual([await folded(w(3)), await folded(w(4))], [false, true])
+    })
     await test('a file with a question being typed on its finding stays open', async () => {
       await load({}, true)
       await press('[data-anchor="row.seed"]')
