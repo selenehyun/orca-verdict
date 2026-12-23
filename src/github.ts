@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { coded } from './i18n'
 import { DIFF, execProgram, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
 import { bothSides, type Review, type ReviewFile } from './format'
-import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, type PrChoice, type PrMeta, type Saved, type ViewedState } from './gh-model'
+import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, MERGE_METHODS, type MergeInfo, type MergeMethod, type PrChoice, type PrMeta, type Saved, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
 export type Exec = (args: string[], stdin?: string, write?: boolean) => Promise<ExecResult>
@@ -132,7 +132,7 @@ const MAX_WAIT_MS = 65_000
 export class GitHub {
   constructor(
     private exec: Exec,
-    private sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+    readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
     private now: () => number = Date.now
   ) {}
 
@@ -360,6 +360,83 @@ async function submittedReviews(gh: GitHub, ref: PrRef): Promise<Submitted[]> {
   return out
 }
 
+// ---- merge ----
+const CHECKS = `nodes { __typename ... on CheckRun { name status conclusion startedAt isRequired(pullRequestNumber: $number) checkSuite { workflowRun { event workflow { name } } } } ... on StatusContext { context state createdAt isRequired(pullRequestNumber: $number) } } pageInfo { hasNextPage endCursor }`
+const OPEN_THREADS = 'nodes { isResolved } pageInfo { hasNextPage endCursor }'
+/** Classic protection: `refUpdateRule` is what a viewer without admin rights reads of it. */
+const PROTECTION = '{ requiresLinearHistory requiresConversationResolution requiredStatusCheckContexts }'
+const MERGE = `query(${PR_ARGS}) { viewer { login } repository(owner: $owner, name: $repo) { viewerPermission isArchived viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed pullRequest(number: $number) { state isDraft reviewDecision mergeable mergeStateStatus isMergeQueueEnabled isInMergeQueue baseRefName headRefOid baseRef { refUpdateRule ${PROTECTION} branchProtectionRule ${PROTECTION} rules(first: 100) { totalCount nodes { type parameters { ... on PullRequestParameters { allowedMergeMethods requiredReviewThreadResolution } ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } } latestOpinionatedReviews(first: 100, writersOnly: true) { nodes { state author { login } commit { oid } } } reviewThreads(first: 100) { ${OPEN_THREADS} } statusCheckRollup { contexts(first: 100) { ${CHECKS} } } } } }`
+type RawCheck = { name?: string; context?: string; status?: string; conclusion?: string | null; state?: string; startedAt?: string | null; createdAt?: string; isRequired: boolean; checkSuite?: { workflowRun: { event: string; workflow: { name: string } } | null } | null }
+type Protection = { requiresLinearHistory: boolean; requiresConversationResolution: boolean; requiredStatusCheckContexts: (string | null)[] | null }
+type RawRule = { type: string; parameters: { allowedMergeMethods?: MergeMethod[] | null; requiredReviewThreadResolution?: boolean; requiredStatusChecks?: { context: string }[] } | null }
+type RawMerge = { repository: { viewerPermission: string | null; isArchived: boolean; viewerDefaultMergeMethod: MergeMethod; mergeCommitAllowed: boolean; squashMergeAllowed: boolean; rebaseMergeAllowed: boolean; pullRequest: { state: string; isDraft: boolean; reviewDecision: string | null; mergeable: string; mergeStateStatus: string; isMergeQueueEnabled: boolean; isInMergeQueue: boolean; baseRefName: string; headRefOid: string; baseRef: { refUpdateRule: Protection | null; branchProtectionRule: Protection | null; rules: { totalCount: number; nodes: RawRule[] } | null } | null; latestOpinionatedReviews: { nodes: { state: string; author: { login: string } | null; commit: { oid: string } | null }[] } | null; reviewThreads: Page<{ isResolved: boolean }>; statusCheckRollup: { contexts: Page<RawCheck> } | null } | null } | null }
+
+const checkState = (c: RawCheck): 'passed' | 'skipped' | 'running' | 'failed' =>
+  c.context !== undefined
+    ? c.state === 'SUCCESS' ? 'passed' : c.state === 'PENDING' || c.state === 'EXPECTED' ? 'running' : 'failed'
+    : c.status !== 'COMPLETED' ? 'running' : c.conclusion === 'SKIPPED' ? 'skipped' : c.conclusion === 'SUCCESS' || c.conclusion === 'NEUTRAL' ? 'passed' : 'failed'
+
+/** Whether and how this PR can be merged now, from GitHub alone; a policy that cannot be read whole is an error, never a guess.
+ *  A word instead says why merging is not offered: the PR is not open, the viewer cannot write, or nobody who counts approved it. */
+export async function readMerge(gh: GitHub, ref: PrRef, viewer: string): Promise<MergeInfo | 'closed' | 'forbidden' | 'unapproved'> {
+  const { repository: repo } = await pageAs<RawMerge>(gh, MERGE, { ...ref }, viewer)
+  const pr = repo?.pullRequest
+  if (!pr) throw new GhError('notFound', `${ref.owner}/${ref.repo}#${ref.number}`)
+  if (pr.state !== 'OPEN' || pr.isDraft) return 'closed'
+  if (repo.isArchived || !['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission ?? '')) return 'forbidden'
+  const approved = (pr.latestOpinionatedReviews?.nodes ?? []).filter((x) => x.state === 'APPROVED')
+  // A repository that requires no review has no decision: the viewer's own approval of this head stands for it.
+  if (pr.reviewDecision !== 'APPROVED' && !approved.some((x) => x.author?.login === viewer && x.commit?.oid === pr.headRefOid)) return 'unapproved'
+
+  const rules = pr.baseRef?.rules
+  const allowed = { MERGE: repo.mergeCommitAllowed, SQUASH: repo.squashMergeAllowed, REBASE: repo.rebaseMergeAllowed }
+  const pulls = rules?.nodes.filter((x) => x.type === 'PULL_REQUEST') ?? []
+  if (!pr.baseRef || !rules || rules.totalCount > rules.nodes.length || pulls.some((x) => !x.parameters?.allowedMergeMethods) || Object.values(allowed).some((x) => typeof x !== 'boolean'))
+    throw new GhError('mergePolicy', pr.baseRefName)
+  const classic = [pr.baseRef.refUpdateRule, pr.baseRef.branchProtectionRule].filter((x) => x !== null)
+  const linear = classic.some((x) => x.requiresLinearHistory) || rules.nodes.some((x) => x.type === 'REQUIRED_LINEAR_HISTORY')
+  const methods = MERGE_METHODS.filter((x) => allowed[x] && !(linear && x === 'MERGE') && pulls.every((p) => p.parameters!.allowedMergeMethods!.includes(x)))
+  const queue = pr.isInMergeQueue ? 'in' as const : pr.isMergeQueueEnabled || rules.nodes.some((x) => x.type === 'MERGE_QUEUE') ? 'required' as const : undefined
+
+  // A rerun leaves the earlier run in the list: the newest of one name, workflow and event counts (as in `gh pr checks`).
+  const latest = new Map<string, RawCheck>()
+  const morePages = async (after: string | null) => (await pageAs<{ repository: { pullRequest: { statusCheckRollup: { contexts: Page<RawCheck> } } } }>(gh, `query(${PR_ARGS}, $after: String) { viewer { login } ${PR_AT} statusCheckRollup { contexts(first: 100, after: $after) { ${CHECKS} } } } } }`, { ...ref, after }, viewer)).repository.pullRequest.statusCheckRollup.contexts
+  if (pr.statusCheckRollup) for await (const c of nodesOf(morePages, pr.statusCheckRollup.contexts)) {
+    const run = c.checkSuite?.workflowRun
+    const key = JSON.stringify([c.context, c.name, run?.workflow.name, run?.event])
+    const old = latest.get(key)
+    if (!old || (c.startedAt ?? c.createdAt ?? '') >= (old.startedAt ?? old.createdAt ?? '')) latest.set(key, c)
+  }
+  const checks = [...latest.values()].map((c) => ({ name: c.context ?? c.name!, required: c.isRequired, state: checkState(c) }))
+  const count = (state: string, required: boolean) => checks.filter((c) => c.state === state && c.required === required).length
+  const failed = count('failed', true)
+  // A required check that has not reported yet is in no list of runs.
+  const expected = new Set([...classic.flatMap((x) => x.requiredStatusCheckContexts ?? []), ...rules.nodes.flatMap((x) => x.parameters?.requiredStatusChecks?.map((c) => c.context) ?? [])])
+  const waiting = count('running', true) + [...expected].filter((name) => name && !checks.some((c) => c.name === name)).length
+
+  let open = 0
+  if (classic.some((x) => x.requiresConversationResolution) || rules.nodes.some((x) => x.type === 'REQUIRED_REVIEW_THREAD_RESOLUTION' || x.parameters?.requiredReviewThreadResolution))
+    for await (const x of nodesOf(async (after) => (await pageAs<{ repository: { pullRequest: { reviewThreads: Page<{ isResolved: boolean }> } } }>(gh, `query(${PR_ARGS}, $after: String) { viewer { login } ${PR_AT} reviewThreads(first: 100, after: $after) { ${OPEN_THREADS} } } } }`, { ...ref, after }, viewer)).repository.pullRequest.reviewThreads, pr.reviewThreads)) if (!x.isResolved) open++
+
+  // mergeStateStatus only says "blocked": the facts name the reason, and hold for a viewer who could bypass the rule too.
+  const block = ((): MergeInfo['block'] => {
+    if (pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY') return { why: 'conflicts' }
+    if (pr.reviewDecision === 'CHANGES_REQUESTED') return { why: 'changes' }
+    if (pr.reviewDecision === 'REVIEW_REQUIRED') return { why: 'approvals' }
+    if (failed) return { why: 'failed', n: failed }
+    if (waiting) return { why: 'running', n: waiting }
+    if (open) return { why: 'threads', n: open }
+    if (pr.mergeStateStatus === 'BEHIND') return { why: 'behind' }
+    if (pr.mergeable !== 'MERGEABLE' || pr.mergeStateStatus === 'UNKNOWN') return { why: 'checking' }
+    if (!['CLEAN', 'HAS_HOOKS', 'UNSTABLE'].includes(pr.mergeStateStatus)) return { why: 'blocked' }
+  })()
+  const method = methods.find((x) => x === repo.viewerDefaultMergeMethod) ?? methods[0]
+  return {
+    head: pr.headRefOid, base: pr.baseRefName, methods, ...(method ? { method } : {}), ...(queue ? { queue } : {}), ...(block ? { block } : {}), approvals: approved.length,
+    checks: { passed: count('passed', true) + count('passed', false), running: count('running', false), failing: checks.filter((c) => c.state === 'failed' && !c.required).map((c) => c.name.slice(0, 200)).slice(0, 50) }
+  }
+}
+
 /** The account gh uses now. */
 export const viewerNow = (gh: GitHub, options?: { noWait: true }) => gh.graphql<{ viewer: { login: string } }>('query { viewer { login } }', {}, options).then((d) => d.viewer.login)
 
@@ -376,6 +453,8 @@ export type Mutation =
   | { op: 'viewed'; path: string; viewed: boolean }
   | { op: 'submit'; event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body: string }
   | { op: 'discard' }
+  /** `base`, `methods`: the target and the allowed methods as the person saw them. */
+  | { op: 'merge'; method: MergeMethod; base: string; methods: MergeMethod[] }
 type CommentNow = { body: string; state: string }
 
 /** What the person's screen showed when they pressed: every write carries it, and GitHub's state now must still match. */
@@ -404,14 +483,15 @@ const M = {
   viewed: 'mutation($pr: ID!, $path: String!) { markFileAsViewed(input: {pullRequestId: $pr, path: $path}) { clientMutationId } }',
   unviewed: 'mutation($pr: ID!, $path: String!) { unmarkFileAsViewed(input: {pullRequestId: $pr, path: $path}) { clientMutationId } }',
   submit: 'mutation($review: ID!, $event: PullRequestReviewEvent!, $body: String) { submitPullRequestReview(input: {pullRequestReviewId: $review, event: $event, body: $body}) { pullRequestReview { id state } } }',
+  merge: 'mutation($pr: ID!, $head: GitObjectID!, $method: PullRequestMergeMethod!) { mergePullRequest(input: {pullRequestId: $pr, expectedHeadOid: $head, mergeMethod: $method}) { pullRequest { state } } }',
   discard: 'mutation($review: ID!) { deletePullRequestReview(input: {pullRequestReviewId: $review}) { pullRequestReview { id } } }'
 }
 const SUBMITTED = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' } as const
 
 /** GitHub right before the write. */
 type Now = { before: Before; pr: PrMeta }
-/** Writes that speak about the diff shown: line writes, submit, and marking a file Viewed (clearing one says nothing of it). */
-const onDiff = (m: Mutation) => m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit' || (m.op === 'viewed' && m.viewed)
+/** Writes that speak about the diff shown: line writes, submit, merge, and marking a file Viewed (clearing one says nothing of it). */
+const onDiff = (m: Mutation) => m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit' || m.op === 'merge' || (m.op === 'viewed' && m.viewed)
 /** The PR now; for edit and delete with the comment in the same query, so its text, the account and the head are one read. For a
  *  reply and a thread, with the ids of the comments where it goes: its own thread's, the draft's. */
 async function prNow(gh: GitHub, ref: PrRef, m: Mutation): Promise<{ pr: PrMeta; comment?: CommentNow | null; ids?: Set<string> }> {
@@ -603,6 +683,26 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       } else {
         run = () => made(M.submitNew, { pr: pr.id, commit: seen.expectedHead, event: m.event, body: m.body || null })
         check = async () => (await submittedReviews(as, ref)).some((r) => r.author?.login === pr.viewer && !before.ids.has(r.id) && r.body === m.body && r.state === state && r.commit?.oid === seen.expectedHead)
+      }
+      break
+    }
+    case 'merge': {
+      // Read last, and refused here: GitHub's API may let an admin or a bypass actor merge what the rules block.
+      const now = await readMerge(gh, ref, pr.viewer)
+      if (now === 'forbidden') throw new GhError('forbidden', 'merging needs write access')
+      if (typeof now === 'string' || now.queue || now.block || now.base !== m.base || now.methods.join() !== m.methods.join() || !now.methods.includes(m.method)) throw new GhError('mergeChanged', '')
+      if (now.head !== seen.expectedHead) throw new GhError('stale', now.head.slice(0, 7), { head: now.head })
+      run = async () => {
+        const d = await gh.graphql<{ mergePullRequest: { pullRequest: { state: string } | null } | null }>(M.merge, { pr: pr.id, head: seen.expectedHead, method: m.method }, { write: true })
+        if (d.mergePullRequest?.pullRequest?.state !== 'MERGED') throw new GhError('unknownOutcome', 'mergePullRequest')
+      }
+      // GitHub may still be merging when the answer is lost.
+      check = async () => {
+        for (let reads = 1; ; reads++) {
+          const { state } = await prMeta(as, ref)
+          if (state !== 'OPEN' || reads === 3) return state === 'MERGED'
+          await gh.sleep(2_000)
+        }
       }
       break
     }

@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
 import { changedFiles, checkoutBase, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhThread, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
@@ -732,6 +732,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return pageOf<unknown>(kind === 'threads' ? e.threads : e.viewed, offset)
   })
 
+  orca.panels.handle('gh.mergeInfo', async ({ key }) => {
+    const e = entry(key)
+    try {
+      // The key names the account the PR was read as.
+      const info = await readMerge(new GitHub(ghExec(e.cwd)), e.ref, (JSON.parse(key) as [string])[0])
+      return typeof info === 'string' ? {} : { info }
+    } catch (err) {
+      throw toError(err)
+    }
+  })
+
   // Each write's outcome by its id, the 200 newest: an editor whose request timed out asks again and gets this one's,
   // never a second write (editor/pending.ts answered).
   const writes = new Map<string, Promise<Applied>>()
@@ -766,7 +777,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     change(e.ref)
     try {
       const result = await write()
-      if (mutation.op === 'submit' || mutation.op === 'single') reviewed?.(e.ref, viewer)
+      if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge') reviewed?.(e.ref, viewer)
       return result
     } catch (err) {
       throw toError(err)

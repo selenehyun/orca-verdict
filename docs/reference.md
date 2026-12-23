@@ -246,6 +246,16 @@ Ask for an edit from a PR question card. When the agent answers with a proposal,
 
 **View in session** then opens the terminal of the agent at work. Its result appears in the same card. A follow-up question goes to the agent that answers your other questions, along with that result, and another edit needs another approval. Refresh the review to see commits pushed after approval. A proposal can be approved for 30 days.
 
+### Merging an approved PR
+
+The PR header offers the merge on an open PR when GitHub's review decision is approved, or when your own approving review is on its latest commit, which covers repositories that require no review. It is not offered on a draft or without write access.
+
+- **Methods:** `readMerge()` in `src/github.ts` reads them in one GraphQL query: those the repository allows and every rule of the base branch allows (rulesets, linear history, classic protection as far as your account can read it). The button starts with your GitHub default. **▾** picks another for this PR and is not stored. When the rules cannot be read whole, no method is offered. Where a merge queue is required, the button opens the PR on GitHub.
+- **Not now:** conflicts, requested changes, missing approvals, required checks that failed or are still running, conversations that must be resolved, a branch that must be up to date or any other rule disable the button, with the reason next to it. This holds for admins too: Verdict never bypasses a rule.
+- **Merging:** the confirmation names the branches, checks, approvals, failed optional checks and comments you have not submitted. `⌘↵` merges and `Esc` cancels. Verdict reads the account, head, base branch and rules again right before it merges, and merges nothing if they changed. If GitHub's answer is lost, it reads the PR's state and never sends the merge again.
+
+GitHub's defaults make the commit message. Verdict deletes no branch or worktree; GitHub's own setting to delete head branches applies.
+
 ### The PR of a branch
 
 Every lookup by branch is `prOfHead()` in `src/github.ts`: the review's GitHub panel, the checks, the status bar, opening a new workspace's review and finding a PR's workspace. It asks where git says the branch lives: what it follows (`branch.<name>.remote` and `.merge`), and where `git push` sends it (the remote git names, its push URLs, and each destination its push refspecs give). A branch renamed locally is found by the name it follows. When more than one open PR fits, the branch may only have been started on the PR's branch, or one of the places could not be read, nothing is guessed: the PRs are named with their title and state and the person picks. That is in the review's banner, and in the open-PR form when the status bar or a new workspace's automatic open asked. The pick holds until the worker restarts. Verdict checks it again before GitHub writes and asks again if it no longer fits. A branch choice made in another tab stops an older write before it posts, and an older refresh before it changes the review. **PR 변경** beside the PR's number stays available after refresh. Once the checkout review shows a PR diff, choosing a different PR opens a separate review and preserves the current review. `gh` lists the 30 newest PRs of a branch name; past that the open ones are read too, up to 100, and more than that is said.

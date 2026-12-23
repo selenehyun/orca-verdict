@@ -138,6 +138,25 @@ export const diffDiffers = (at: DiffAt, pr: Pick<PrMeta, 'headSha' | 'baseSha' |
   if (at.head !== pr.headSha) return 'head'
   return moved(at.baseRef, pr.baseRef) || moved(at.mergeBase, pr.mergeBase) || (!at.mergeBase && at.baseSha !== pr.baseSha) ? 'base' : undefined
 }
+/** In GitHub's order. */
+export const MERGE_METHODS = ['MERGE', 'SQUASH', 'REBASE'] as const
+export type MergeMethod = (typeof MERGE_METHODS)[number]
+/** What GitHub says of merging an approved PR now (src/github.ts readMerge). */
+export type MergeInfo = {
+  head: string
+  base: string
+  /** Allowed by the repository and by every rule of the base branch, in GitHub's order. */
+  methods: MergeMethod[]
+  /** The viewer's default when allowed, else the first allowed one. */
+  method?: MergeMethod
+  /** The base branch takes merges only through its merge queue; `in`: this PR waits there. */
+  queue?: 'required' | 'in'
+  /** Why it cannot be merged now. */
+  block?: { why: 'conflicts' | 'changes' | 'approvals' | 'failed' | 'running' | 'threads' | 'behind' | 'checking' | 'blocked'; n?: number }
+  approvals: number
+  /** `failing`: failed checks the branch does not require, by name. */
+  checks: { passed: number; running: number; failing: string[] }
+}
 /** What `gh.load` answers: the PR now, plus (checkout mode) what GitHub does not have yet. */
 export type GhLoad = {
   key: string
@@ -152,7 +171,7 @@ export type GhLoad = {
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number } }
 }
-export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'whichPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge'
+export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'whichPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge' | 'mergeChanged' | 'mergePolicy'
 
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {
