@@ -831,4 +831,5 @@ export const fr: Catalog = {
   'prs.previous': "Précédent",
   'prs.next': "Suivant",
   'prs.truncated': "Orca n’a renvoyé qu’une partie des projets.",
+  'prs.searchLimit': "Ici, GitHub ne renvoie que les 1 000 pull requests mises à jour le plus récemment par projet.",
 }

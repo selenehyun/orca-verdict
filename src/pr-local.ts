@@ -196,6 +196,7 @@ const tabs = ['review', 'needsReview', 'mine', 'all'] as const
 const PAGE = 20
 const GROUPS = 50
 const LABELS = 10
+const SEARCH_LIMIT = 1_000
 const local = (host: string | null) => host === null || host === 'local'
 const blank = (key: string, name: string, error: string | null): PrProject =>
   ({ key, name, error, count: 0, rows: [], next: null })
@@ -282,7 +283,7 @@ async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab
     if (tab === 'all') return `${repository} { pullRequests(first: ${first}, after: $after${i}, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount ${PAGE_INFO} nodes { ${FIELDS} } } }`
     definitions.push(`$q${i}: String!`)
     // review:required misses repositories without a branch rule, so ask for what is not approved instead.
-    // shortcut: GitHub Search stops at 1,000 results, use the repository cursor if a project needs more.
+    // shortcut: GitHub Search stops at SEARCH_LIMIT results and the list says so, use the repository cursor if a project needs more.
     const filter = tab === 'mine' ? `author:${account}` : tab === 'review' ? `review-requested:${account}` :
       `(review-requested:${account} OR (-author:${account} draft:false -review:approved))`
     variables[`q${i}`] = `repo:${group.key} is:pr is:open ${filter} sort:updated-desc`
@@ -331,6 +332,8 @@ export function sidebarRequests(
   }
 ) {
   let nextRead = 0
+  // The newest read of each open panel: windows share this worker and must not cancel each other.
+  const reads = new Map<string, number>()
   const opened = new Map<string, string>()
   let lastOpen: { workspace: string; key: string } | undefined
   let opening = false
@@ -380,12 +383,13 @@ export function sidebarRequests(
     }
     return checked
   })
-  orca.panels.handle('prs.read', ({ tab, account: expected, offset = 0 }, { signal }) => result(async () => {
+  orca.panels.handle('prs.read', ({ tab, account: expected, offset = 0 }, { signal, panel }) => result(async () => {
     if (!tabs.includes(tab) || !Number.isSafeInteger(offset) || offset < 0) throw new Error(coded('prs.unreadable'))
     const turn = ++nextRead
+    reads.set(panel.id, turn)
     const account = await accountNow()
     const guard = () => {
-      if (signal.aborted || turn !== nextRead || (expected && expected !== account)) throw new Error(coded('prs.account'))
+      if (signal.aborted || turn !== reads.get(panel.id) || (expected && expected !== account)) throw new Error(coded('prs.account'))
     }
     guard()
     const revision = reviewRevision
@@ -418,7 +422,8 @@ export function sidebarRequests(
     const page: PrSnapshot = {
       at: Date.now(), projects: [...out, ...failed.slice(Math.max(0, offset - groups.length), Math.max(0, offset + GROUPS - groups.length))],
       more: offset + GROUPS < groups.length + failed.length,
-      warning: truncated ? coded('prs.truncated') : null
+      warning: truncated ? coded('prs.truncated') :
+        tab !== 'all' && out.some(p => p.count > SEARCH_LIMIT) ? coded('prs.searchLimit') : null
     }
     const read = { account, list: { [tab]: page }, current: selected }
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))

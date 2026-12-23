@@ -831,4 +831,5 @@ export const ko: Catalog = {
   'prs.previous': "이전",
   'prs.next': "다음",
   'prs.truncated': "Orca가 프로젝트 목록의 일부만 반환했어요.",
+  'prs.searchLimit': "GitHub가 프로젝트마다 최근에 업데이트된 PR 1,000개까지만 보여줘요.",
 }

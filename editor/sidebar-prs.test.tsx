@@ -1,3 +1,4 @@
+import { storage } from 'orca'
 import { assert, mockHost, mount, test, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { listRequests, seeded } from './sidebar-prs.check.ts'
@@ -627,6 +628,34 @@ test('an empty review tab keeps the checkbox and offers all PRs only once it is 
     await view.toggle(assigned)
     assert.ok(view.find({ type: 'EmptyState', text: /No pull requests need a review/ }))
     assert.ok(view.find(showAll))
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a checkbox change in another window loads that list once here, reuses a fresh one and writes nothing back', async () => {
+  const reads: string[] = []
+  const host = mockHost({ requests: {
+    ...listRequests,
+    'prs.read': input => { reads.push(input.tab); return listRequests['prs.read'](input) }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const outside = async (value: boolean) => {
+    await storage.set('prs.assignedOnly', value)
+    await view.settled()
+    assert.equal(view.valueOf(assigned), value)
+  }
+  try {
+    await outside(false)
+    assert.equal(view.find({ type: 'Skeleton' }), null)
+    assert.ok(view.find(unrequested))
+    await outside(true)
+    assert.equal(view.find(unrequested), null)
+    await outside(false)
+    assert.ok(view.find(unrequested))
+    assert.deepEqual(reads, ['review', 'needsReview'])
+    // Only the three writes above: an answer to them would make two windows chase each other.
+    assert.equal(host.callsOf('storage.set').length, 3)
   } finally {
     await view.unmount()
   }

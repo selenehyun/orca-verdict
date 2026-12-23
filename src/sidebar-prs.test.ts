@@ -20,7 +20,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void> } = {}) {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void> } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -66,7 +66,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     assert.equal(variables.repo1 === undefined || variables.repo1 === 'denied', true)
     const all = query.includes('pullRequests(')
     data.r0 = all ? { pullRequests: connection(n, variables.after0 === null) } : { id: 'seed' }
-    if (!all) data.p0 = { ...connection(n), totalCount: undefined }
+    if (!all) data.p0 = { ...connection(n), totalCount: undefined, issueCount: options.count ?? 1 }
     if (options.metadata) {
       assert.match(query, /createdAt updatedAt/)
       assert.match(query, /totalCommentsCount/)
@@ -106,7 +106,9 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     } }
     const panels: typeof orca.panels = { ...orca.panels, handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
       return orca.panels.handle(name, (input, ctx) =>
-        handler(input, name === 'prs.more' && options.moreSignal ? { ...ctx, signal: options.moreSignal } : ctx))
+        // The kit gives every caller one id; Orca gives each open panel its own.
+        handler(input, { panel: { ...ctx.panel, id: ctx.panel.contributionId },
+          signal: name === 'prs.more' && options.moreSignal || ctx.signal }))
     } } as typeof orca.panels
     const sidebar = sidebarRequests({ ...orca, panels }, async (ref, path) => {
       opens.push(`${path}#${ref.number}`)
@@ -644,5 +646,38 @@ test('the review tab searches requested PRs, or those plus every PR still to be 
       assert.equal((await worker.request('prs.cache', { tab })).page?.stale, true)
   } finally {
     await worker.deactivate()
+  }
+})
+
+test('two windows reading at once both get their list', async () => {
+  let release!: () => void
+  let started!: () => void
+  const paused = new Promise<void>(resolve => { release = resolve })
+  const reading = new Promise<void>(resolve => { started = resolve })
+  const { worker } = await seed({ pause: () => { started(); return paused } })
+  try {
+    const first = worker.request('prs.read', { tab: 'needsReview' }, { panel: 'window-1' })
+    await reading
+    assert.ok((await worker.request('prs.read', { tab: 'needsReview' }, { panel: 'window-2' })).ok)
+    release()
+    assert.ok((await first).ok)
+  } finally {
+    release()
+    await worker.deactivate()
+  }
+})
+
+test('a searched list says when a project has more PRs than GitHub Search returns', async () => {
+  for (const [count, warning] of [[1000, null], [1001, /prs.searchLimit/]] as const) {
+    const { worker } = await seed({ count })
+    try {
+      const result = await worker.request('prs.read', { tab: 'needsReview' })
+      assert.ok(result.ok)
+      const shown = result.value.list.needsReview?.warning
+      if (warning) assert.match(shown ?? '', warning)
+      else assert.equal(shown, null)
+    } finally {
+      await worker.deactivate()
+    }
   }
 })

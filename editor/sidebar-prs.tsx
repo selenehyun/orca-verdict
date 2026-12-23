@@ -20,6 +20,7 @@ const FRESH_MS = 5 * 60_000
 let visibility: PanelContext['visible']
 let panelSignal: AbortSignal
 let visible = false
+let handledAssigned = true
 let request: AbortController | undefined
 let manual = false
 let reviewRevision = 0
@@ -122,6 +123,7 @@ export function setup(ctx: PanelContext) {
   visibility = ctx.visible
   panelSignal = ctx.signal
   visible = false
+  handledAssigned = read(assignedOnly)
   const cached = (tab?: PrListKey) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
   recovery = Promise.all([cached(), ...lists.map(cached)]).then(([saved, ...pages]) => {
     if (ctx.signal.aborted) return
@@ -176,6 +178,7 @@ function select(value: string) {
 }
 
 function limitToAssigned(value: boolean) {
+  handledAssigned = value
   set(assignedOnly, value)
   void refresh()
 }
@@ -415,12 +418,17 @@ function content(key: PrListKey, value: PrRead, query: string) {
 
 export default function Sidebar() {
   const shown = read(visibility)
+  const assigned = read(assignedOnly)
   const transitioning = shown !== visible
   if (transitioning) {
     visible = shown
     if (!shown) request?.abort()
     else queueMicrotask(() => { if (visible) void refresh() })
+  } else if (visible && assigned !== handledAssigned && read(view).tab === 'review') {
+    // Another window changed the shared checkbox, so no press here started a read.
+    queueMicrotask(() => { if (visible) void refresh() })
   }
+  handledAssigned = assigned
   setLocale(env.locale)
   const value = read(state)
   const { tab: selected, search, groups } = read(view)
@@ -443,7 +451,7 @@ export default function Sidebar() {
         const count = value.list[listOf(key)]?.projects.reduce((n, project) => n + project.count, 0)
         return <Tab key={key} value={key} label={`${t(`prs.${key}`)}${count === undefined ? '' : ` ${count.toLocaleString(env.locale)}`}`}>
           {selected === key && shown && (key === 'review' ? <Stack gap="xs">
-            <Checkbox label={t('prs.assignedOnly')} checked={read(assignedOnly)} onChange={limitToAssigned} />
+            <Checkbox label={t('prs.assignedOnly')} checked={assigned} onChange={limitToAssigned} />
             {content(list, value, query)}
           </Stack> : content(key, value, query))}
         </Tab>
