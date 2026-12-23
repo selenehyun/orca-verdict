@@ -69,7 +69,7 @@ test('decodes quoted and spaced paths, and keeps files without text hunks', () =
     '@@ -1 +1 @@',
     '+y'
   ].join('\n')
-  assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.path, f.previousPath, f.hunks!.length]), [['b.bin', undefined, 0], ['new.ts', 'old.ts', 0], ['my file.ts', undefined, 1], ['한.ts', undefined, 1]])
+  assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.path, f.previousPath, f.hunks!.length, f.note]), [['b.bin', undefined, 0, 'binary'], ['new.ts', 'old.ts', 0, undefined], ['my file.ts', undefined, 1, undefined], ['한.ts', undefined, 1, undefined]])
 })
 
 test('a blank context line printed without its space (diff.suppressBlankEmpty) keeps the numbering', () => {

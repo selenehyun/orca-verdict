@@ -6,7 +6,7 @@ import type { FileRow } from './panel/panel'
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
-import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmedByRule, turnOf, waitingForAgent } from '../src/panel-model'
+import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { diffSyntax, repaintDeleted } from './diff-syntax'
 import { behaviorId, failNote, focusAnchor, type HubHost } from './github'
@@ -1130,6 +1130,15 @@ const SETTLE_MS = 1500
 const short = (path: string) => path.split('/').at(-1)!
 const svg = <K extends keyof SVGElementTagNameMap>(tag: K) => document.createElementNS('http://www.w3.org/2000/svg', tag)
 
+/** The file's section while any of it is on screen. */
+export function inView(path: string | undefined) {
+  const section = sections.get(path ?? '')?.section
+  if (!section) return
+  const view = diffEl.getBoundingClientRect()
+  const at = section.getBoundingClientRect()
+  return at.bottom > view.top && at.top < view.bottom ? section : undefined
+}
+
 export function mountReviewOrder(host: {
   show(path: string, header?: boolean): void
   showFiles(): void
@@ -1210,29 +1219,31 @@ export function mountReviewOrder(host: {
   /** The order shown was not kept from an earlier visit. */
   let fresh = true
   for (const event of ['pointerdown', 'keydown', 'wheel']) addEventListener(event, () => { touched = true }, { capture: true, passive: true })
+  /** The file at the top of the diff. */
   const readingFile = () => {
     const view = diffEl.getBoundingClientRect()
     return document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')
   }
+  const seenRows = () => new Set([...host.historicallySeen(), ...host.seen()])
   /** The rows that keep their place when a late answer arrives: seen, or being read. */
   const pinnedRows = () => {
-    const pinned = new Set([...host.historicallySeen(), ...host.seen()])
+    const pinned = seenRows()
     const current = currentPath()
     if (current) pinned.add(current)
     const reading = readingFile()?.getAttribute('aria-label')
     if (reading) pinned.add(reading)
     return pinned
   }
-  /** No rule puts these in skim: files with a finding or a Changed behavior entry. */
+  /** Never in skim: files with a finding or a Changed behavior entry. */
   const keptUp = (r: Review) => new Set([...r.findings.map(({ file }) => file), ...changedPlaces().map(({ path }) => path)])
   const nobody: ReadonlySet<string> = new Set()
   /** Takes files out of skim that got such an entry since. Whether any moved. */
   function lift(r: Review) {
     if (files !== r.files) return false
-    const skimmed = skimmedByRule(order)
-    if (!skimmed.length) return false
+    const skims = skimmed(order)
+    if (!skims.length) return false
     const keep = keptUp(r)
-    const only = new Set(skimmed.filter((path) => keep.has(path)))
+    const only = new Set(skims.filter((path) => keep.has(path)))
     if (!only.size) return false
     order = guideOrder(order, r.files, locale(), { rules: guidance?.rules ?? [], keep, pinned: nobody, only })
     host.store(key, order)
@@ -1254,14 +1265,24 @@ export function mountReviewOrder(host: {
     guidance = { hash: read.rules ? read.hash : '', text: read.text, rules: read.rules ?? [] }
     if (!read.rules || (order.review ?? '') === read.hash) return
     const early = fresh && !touched && performance.now() - orderStarted < SETTLE_MS
-    order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinnedRows() }), review: read.hash, unrefined: true }
+    // A jump under way would end off its file when others land above it: late rules wait until the diff is at rest.
+    for (let from; !early && from !== diffEl.scrollTop;) {
+      from = diffEl.scrollTop
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    if (at !== key || !files || (order.review ?? '') === read.hash) return
+    // Only the chosen file is being read, or the one at the top when none is: a click leaves the end of the file above in view.
+    const chosen = host.current()
+    const pinned = seenRows().add(chosen ?? readingFile()?.getAttribute('aria-label') ?? '')
+    order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinned }), review: read.hash, unrefined: true }
     requested = ''
     host.store(at, order)
     // Files to read first may land above the one being read, which stays under the eye. The browser does not hold it at the very top.
-    const reading = early ? undefined : readingFile()
-    const y = reading?.getBoundingClientRect().top
+    const reading = early ? undefined : inView(chosen) ?? readingFile()
+    const y = reading?.getBoundingClientRect().top ?? 0
     host.draw()
-    if (reading && y !== undefined) diffEl.scrollTop += reading.getBoundingClientRect().top - y
+    const moved = reading ? reading.getBoundingClientRect().top - y : 0
+    if (Math.abs(moved) > 1) diffEl.scrollTop += moved
   }
   /** The per-change refinement, on top of the rules. */
   function refine(r: Review, head: string, own: number, cost?: string) {
@@ -1549,7 +1570,7 @@ export function mountReviewOrder(host: {
     },
     point: () => guidePoint,
     orderedFiles(r: Review) {
-      const ordered = files === r.files ? order : ruleOrder(r.files, locale())
+      const ordered = files === r.files ? order : ruleOrder(r.files, locale(), keptUp(r))
       const byPath = new Map(r.files.map((file) => [file.path, file]))
       return ordered.steps.flatMap(({ paths }) => paths.flatMap((path) => byPath.get(path) ?? []))
     },
@@ -1577,8 +1598,8 @@ export function mountReviewOrder(host: {
         }
         files = r.files
         language = locale()
-        basis = ruleOrder(files, locale())
-        if (guidance) basis = { ...guideOrder(basis, files, locale(), { rules: guidance.rules, keep: keptUp(r), pinned: nobody }), review: guidance.hash, unrefined: true }
+        basis = ruleOrder(files, locale(), keptUp(r))
+        if (guidance) basis = { ...guideOrder(basis, files, locale(), { rules: guidance.rules, keep: keptUp(r), pinned: nobody }), review: guidance.hash }
         if (requested !== key) {
           const saved = restoreReviewOrder(basis, host.restored(key), locale())
           order = saved ?? basis
@@ -1616,7 +1637,8 @@ export function mountReviewOrder(host: {
       const expanded = host.expanded()
       const renderPaths = (paths: string[], directories = true) => tree(paths.flatMap((path) => byPath.get(path) ?? []), directories)
       const disclosure = (id: string, name: string, paths: string[], children: () => HTMLElement[], reason?: string) => {
-        const isOpen = expanded[id] ?? (!!current && paths.includes(current))
+        // What the project wants read first is open until it is seen, also when it came late.
+        const isOpen = expanded[id] ?? ((!!current && paths.includes(current)) || (id === 'step:-1' && paths.some((path) => !looked.has(path))))
         const node = h('div', { class: 'review-order-group', 'data-order-group': id },
           button([h('span', { 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'), h('span', {}, name), h('small', {}, `${count(paths, looked)}/${paths.length}`)], {
             class: 'review-order-disclosure', 'aria-expanded': String(isOpen), title: reason ?? name

@@ -22,7 +22,7 @@ import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, sp
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import type { ReviewOrder } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -420,7 +420,10 @@ export function stepFinding(by: 1 | -1) {
 export function stepFile(delta: number) {
   if (!review) return
   const files = filesShown(review).map((f) => f.path)
-  const cur = currentLine?.file ?? current()?.file ?? files[0]
+  const chosen = currentLine?.file ?? current()?.file
+  // Files to read first can land above the screen while nothing is chosen: they come next.
+  if (delta > 0 && !chosen && !diffEl.hidden && !inView(files[0])) return showFile(files[0])
+  const cur = chosen ?? files[0]
   showFile(files[(files.indexOf(cur) + delta + files.length) % files.length])
 }
 /** A file's first finding, or the file itself (opened) when it has none. */

@@ -1405,13 +1405,13 @@ if (process.argv[5] === 'order') {
     }
     // Stored rules: there from the start, the cursor off and no agent asked.
     assert.deepEqual(await steps(), ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것'])
-    assert.deepEqual(await ev('({ ask: __rulesAsked.ask, base: __rulesAsked.base })'), { ask: false, base: 'main' })
+    assert.deepEqual(await ev('({ ask: __rulesAsked.ask, base: __rulesAsked.base ?? null, pr: !!__rulesAsked.github })'), { ask: false, base: process.env.GH ? null : 'main', pr: !!process.env.GH })
     assert.deepEqual([(await diffOrder())[0], (await diffOrder()).slice(-3)], [domain, [...routes, 'yarn.lock']])
     await open(-1)
     await open(4)
     const skim = await reasons(4)
     assert.deepEqual((await reasons(-1)).map(([reason]) => reason), ['REVIEW.md: 업무 규칙이 여기에 있음'])
-    assert.deepEqual(skim.map(([reason]) => reason), ['REVIEW.md: 테스트와 validation이 자동으로 적용됨', '생성 파일, 잠금 파일, 이름 변경과 import 변경을 훑어보세요.'])
+    assert.deepEqual(skim.map(([reason]) => reason), ['REVIEW.md: 테스트와 validation이 자동으로 적용됨', '생성 파일, 잠금 파일, 이미지, 이름 변경과 import 변경을 훑어보세요.'])
     assert.ok(!skim[0][1].includes('yarn.lock') && skim[1][1].includes('yarn.lock'), 'No reason stands over a file it is not about: ' + JSON.stringify(skim))
     assert.equal(await ev("document.querySelector('.review-order-step:last-child').title"), '훑어봐도 되는 것')
     await shot('steps')
@@ -1435,54 +1435,69 @@ if (process.argv[5] === 'order') {
     await sleep(500)
     assert.ok(Math.abs(await reading() - place) <= 2, `The file being read moved from ${place} to ${await reading()}`)
     await size(900)
-    // Rules that come late: the unseen file to read first still goes to the front, and the file being read stays in its step and under the eye.
+    // Rules that come late, `at` the state a reader is in. The files to read first (`first`) go to the front unless being read, and what is read stays put.
     const url = await ev('location.href')
+    const all = ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것']
     const top = (path) => ev(`Math.round(document.querySelector('.file[aria-label="${path}"]').getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top)`)
-    const late = async (read, pattern) => {
+    const group = "document.querySelector('[data-order-group=\"step:-1\"] > button')"
+    const late = async (height, first, reader, rest = true) => {
       await cdp('Page.navigate', { url: `${site}/wire.mjs` }) // the page saves as it leaves: cleared after it
       await sleep(200)
-      await ev(`(sessionStorage.clear(), sessionStorage.setItem('hold-rules', '1')${pattern ? `, sessionStorage.setItem('first-pattern', '${pattern}')` : ''})`)
+      await ev(`(sessionStorage.clear(), sessionStorage.setItem('hold-rules', '1'), sessionStorage.setItem('first-pattern', '${first}'))`)
+      await size(height)
       await cdp('Page.navigate', { url })
       await settled("typeof window.__releaseRules === 'function' && document.querySelectorAll('.diff .file').length === 8")
-      assert.deepEqual(await steps(), ['핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것'])
+      assert.deepEqual(await steps(), all.slice(1))
       assert.deepEqual((await diffOrder()).slice(0, 2), [domain, service])
-      await size(360) // low enough to scroll any file to the top
-      await read()
-      await sleep(600)
-      const [at, before] = [await top(service), await top(domain)]
+      await sleep(1600) // past the time in which rules still order the diff as if they had been there first
+      await reader?.()
+      if (rest) await sleep(700)
+      const before = [await top(domain), await top(service)]
       await ev("(sessionStorage.removeItem('hold-rules'), window.__releaseRules())")
       await settled("document.querySelector('.review-order-step:last-child .review-order-count').textContent.endsWith('/3')")
-      await sleep(500)
-      return { service: [at, await top(service)], domain: [before, await top(domain)] }
+      await sleep(900)
+      return { before, after: [await top(domain), await top(service)] }
     }
-    const still = ([from, to]) => assert.ok(Math.abs(to - from) <= 2, `The file being read moved from ${from} to ${to}`)
-    const all = ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것']
-    still((await late(async () => {
-      await open(1)
-      const row = `.frow[data-anchor="file.${service}"] .fname`
-      await ev(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`)
-      await press(row)
-      await sleep(600)
-      // A click leaves the end of the file above in view: scroll past it.
-      await ev(`document.querySelector('.diff').scrollTop += ${await top(service)} - 10`)
-    })).service)
-    await size(900)
-    await shot('late')
-    for (const visit of ['late', 'next']) {
-      assert.deepEqual(await steps(), all, visit)
-      assert.deepEqual((await diffOrder()).slice(0, 2), [domain, service], visit)
-      if (visit === 'late') {
-        await cdp('Page.reload')
-        await settled("document.querySelectorAll('.review-order-step').length === 5")
+    const near = (got, want, what) => assert.ok(Math.abs(got - want) <= 2, `${what}: ${got}, not ${want}`)
+    const list = 'apps/shop-admin/src/views/OrderDetail.tsx'
+    for (const height of [900, 360]) {
+      // Nothing touched: the first file stays where it is, and the next-file key goes to what came in above it.
+      let was = await late(height, service)
+      near(was.after[0], was.before[0], `untouched at ${height}`)
+      assert.deepEqual([await steps(), (await diffOrder()).slice(0, 2)], [all, [service, domain]])
+      await key('J', 'KeyJ', 8)
+      await sleep(900)
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /먼저 볼 것.*order-service\.ts/, `next file at ${height}`)
+      await key('J', 'KeyJ', 8)
+      await sleep(300)
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /핵심 로직.*order\.ts/, `the file after it at ${height}`)
+      // The second file clicked, the end of the unseen first one still above it.
+      was = await late(height, domain, async () => {
+        await open(1)
+        const row = `.frow[data-anchor="file.${service}"] .fname`
+        await ev(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`)
+        await press(row)
+      })
+      near(was.after[1], was.before[1], `clicked at ${height}`)
+      assert.deepEqual([await steps(), (await diffOrder()).slice(0, 2)], [all, [domain, service]], `clicked at ${height}`)
+      assert.equal(await ev(`${group}.getAttribute('aria-expanded')`), 'true', 'Look first is open while unseen')
+      if (height === 900) await shot('late')
+      await ev(`${group}.click()`)
+      await cdp('Page.reload')
+      await settled("document.querySelectorAll('.review-order-step').length === 5")
+      assert.deepEqual((await diffOrder()).slice(0, 2), [domain, service], 'and on the next visit')
+      assert.equal(await ev(`${group}.getAttribute('aria-expanded')`), 'false', 'A fold by hand stays')
+      // A jump under way ends where it was going, also with a file landing above it.
+      for (const first of [domain, list]) {
+        was = await late(height, first, () => key('J', 'KeyJ', 8), false)
+        assert.deepEqual(await steps(), all, `jump at ${height}`)
+        near(was.after[1], 64, `jump at ${height}, first ${first}`)
       }
+      // The file to read first is itself being read: it stays in its step.
+      was = await late(height, domain, () => press('.review-order-step:nth-child(1)'))
+      near(was.after[0], was.before[0], `chosen first at ${height}`)
+      assert.deepEqual(await steps(), all.slice(1))
     }
-    // The file to read first is itself being read: it stays in its step.
-    still((await late(() => press('.review-order-step:nth-child(1)'))).domain)
-    assert.deepEqual(await steps(), all.slice(1))
-    // The first file is being read, at the very top: what lands above it does not push it down.
-    still((await late(() => press('.review-order-step:nth-child(1)'), 'apps/*/src/services/**/application/**')).domain)
-    assert.deepEqual(await steps(), all)
-    assert.deepEqual((await diffOrder()).slice(0, 2), [service, domain])
     await size(900)
     // A long path as the reason wraps: the list never scrolls sideways.
     await cdp('Page.navigate', { url: `${site}/wire.mjs` })

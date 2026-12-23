@@ -89,6 +89,16 @@ test('images, fonts and other binary files are for skimming, whatever word is in
   ])
 })
 
+test('a file with a finding is never for skimming, also when the finding comes later', () => {
+  const skims = [{ path: 'src/card-type.svg' }, { path: 'yarn.lock' }, { path: 'src/generated/api.ts' }, { path: 'src/logo.png' }]
+  const keep = new Set(['src/card-type.svg', 'yarn.lock', 'src/generated/api.ts'])
+  const expected = [[0, 'src/generated/api.ts'], [1, 'yarn.lock'], [2, 'src/card-type.svg'], [4, 'src/logo.png']]
+  const steps = (order: ReviewOrder) => order.steps.map(({ id, paths }) => [id, ...paths])
+  assert.deepEqual(steps(ruleOrder(skims, 'en', keep)), expected)
+  const late = guideOrder(ruleOrder(skims, 'en'), skims, 'en', { rules: [], keep, pinned: new Set(), only: keep })
+  assert.deepEqual([steps(late), late.unrefined], [expected, true], 'and a model may still refine it')
+})
+
 // ---- REVIEW.md ----
 const none: ReadonlySet<string> = new Set()
 const domain = 'apps/core-api/src/domain/order.ts'
