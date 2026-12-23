@@ -13,7 +13,7 @@
 
 ## Testing
 
-<!-- How you proved it works: list the related checks that ran on this head (tsc, unit tests, check-ci.sh, each scene from scripts/check.sh) and any seeded shots. The full check and the live Codex flow are release checks. -->
+<!-- How you proved it works: list the related checks that ran on this head (tsc, unit tests, check-ci.sh, each step of scripts/check.sh) and any seeded shots. The full check and the live Codex flow are release checks. -->
 
 ## Risk
 
@@ -24,7 +24,7 @@
 ## Checklist
 
 - [ ] Small and focused; no conflict with `main`
-- [ ] Related checks pass on this head and are listed under Testing: tsc, unit tests, `scripts/check-ci.sh`, and every `scripts/check.sh` scene covering this diff
+- [ ] Related checks pass on this head and are listed under Testing: tsc, unit tests, `scripts/check-ci.sh`, and every `scripts/check.sh` step covering this diff
 - [ ] Before/after shots for UI changes, or `N/A` with reason
 - [ ] README checked against this change (`node scripts/docs.mjs`, then the `readme-check` skill)
 - [ ] Shots use seeded data only

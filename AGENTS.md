@@ -1,10 +1,10 @@
 # Checks
 
 - Run `sh scripts/check-ci.sh` after committing and before every push, including drafts. Before opening a PR, check its proposed body with `PR_BODY="$(cat path/to/pr-body.md)" sh scripts/check-ci.sh`.
-- **Related checks:** before merging a PR, pass these on its own final head: tsc, the unit tests, `scripts/check-ci.sh`, and every scene in `scripts/check.sh` that covers what the diff touches. When in doubt, include the scene. If the PR's own diff changes afterwards, rerun the ones the change touches. List what ran in the PR body. Commands are in [Develop](docs/reference.md#develop).
+- **Related checks:** before merging a PR, pass these on the exact head that merges: tsc, the unit tests, `scripts/check-ci.sh`, and every step of `scripts/check.sh` that covers what the diff touches: scenes and the others alike (plugin check, validate, frame-entries, release-entry). When in doubt, include the step. After any new commit or rebase, run them all again on the new head. List what ran in the PR body. Commands are in [Develop](docs/reference.md#develop).
 - **Full check:** `sh scripts/check.sh` runs once before a release, as [Releasing](docs/reference.md#releasing) says. A failure blocks the release until it is fixed. Keep every check in it at full strength.
 - While iterating, run only what you touched ([Develop](docs/reference.md#develop)).
-- Run the live Codex flow only as required by [Releasing](docs/reference.md#releasing). The full check runs `scripts/flow.mjs` with `--question-progress` in dark and light themes and both MCP smoke tests; for a PR, they count as scenes.
+- Run the live Codex flow only as required by [Releasing](docs/reference.md#releasing). The full check runs `scripts/flow.mjs` with `--question-progress` in dark and light themes and both MCP smoke tests; for a PR, they are steps like any other.
 - If a check fails, fix the cause before re-running. If it fails twice, stop and report.
 
 # Repo rules

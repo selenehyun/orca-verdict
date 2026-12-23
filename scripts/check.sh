@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the shared CI checks, then the Orca and browser checks. Run in full before a release; a PR runs the scenes that cover its diff (AGENTS.md).
+# Run the shared CI checks, then the Orca and browser checks. Run in full before a release; a PR runs the steps that cover its diff (AGENTS.md).
 set -e
 export VERDICT_SKIP_MCP_POINTER=1
 cd "$(dirname "$0")/.."
