@@ -283,6 +283,11 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
     { form: 'pointer', target: el(id), durationMs: 650 },
     { form: 'label', target: el(id), text: t(key, { step: s }), until: 'input', durationMs: ms }
   ]
+  // Ends on time only: F pressed here, once or twice, neither skips the step nor reaches the last one.
+  const focus: Step = (s) => [
+    { form: 'pointer', target: el('btn.focus'), durationMs: 650 },
+    { form: 'label', target: el('btn.focus'), text: t('tut.focus', { step: s }), durationMs: 6000 }
+  ]
   const plus = ctx.pr?.line
   const steps: Step[] = ctx.pr
     ? [
@@ -302,6 +307,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
         say('section.github', 'tut.pr.threads', 4500),
         say('btn.ghSubmit', 'tut.pr.submit', 4500),
         say('header.agent', 'tut.pr.agent', 4500),
+        focus,
         say('header.github', 'tut.pr.open', 4000)
       ]
     : [
@@ -320,6 +326,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
               ]) satisfies Step
             ]
           : []),
+        focus,
         (s) => [
           { form: 'pointer', target: el('bar.send'), durationMs: 650 },
           { form: 'label', target: el('bar.send'), text: t('tut.5', { step: s }), durationMs: 3600 }

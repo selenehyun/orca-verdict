@@ -406,6 +406,7 @@ export const pt: Catalog = {
   'tut.3': 'A para aceitar se se sustenta, D para descartar se não. Experimente agora {step}',
   'tut.4': 'Você foi para o próximo apontamento. Errou? U desfaz {step}',
   'tut.comment': "Na dúvida? C abre um comentário. 'Publicar e entregar' envia ao agente, e o apontamento mostra 'Aguardando o agente' até ele responder {step}",
+  'tut.focus': 'Pressione F para destacar só onde olhar agora. Pressione de novo para desativar {step}',
   'tut.5': 'Quando tudo estiver decidido, conclua a revisão aqui. H mostra o guia de novo {step}',
   'tut.pr.files': "Arquivos alterados. ⇧J/⇧K para navegar; V ou a caixa Visto marca como visto no GitHub {step} · Esc para pular",
   'tut.pr.plus': "Passe sobre um número de linha para ver +, ou arraste por várias linhas, para escrever um comentário {step}",

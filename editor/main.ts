@@ -66,7 +66,7 @@ function cycleExplanationMarks() {
   document.querySelector<HTMLElement>('.selection-marks-mode')?.focus()
 }
 const FOCUS_KEY = 'focusMode'
-export let focusMode = true // F: dim what is not under review and fold quiet context
+export let focusMode = false // F: dim what is not under review and fold quiet context
 let prefsKey = ''
 export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
 let diffMode: DiffMode = 'unified'
@@ -103,7 +103,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
     ...(typeof orderMap?.open === 'boolean' && Number.isFinite(orderMap.scroll) && orderMap.scroll >= 0 ? { orderMap } : {})
   }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
-  focusMode = focus !== false
+  focusMode = focus === true
   diffMode = split
   explanationMarks = markModes.find((m) => m === marks) ?? 'dot'
 }
@@ -1373,7 +1373,7 @@ export function render() {
         : h('span', { class: 'progress', role: 'status', 'aria-live': 'polite', 'data-anchor': 'header.status' }, p.text)),
       checksPill(r),
       statusPill(r),
-      button(t('focus.label'), { class: 'seg solo', 'aria-pressed': String(focusMode), title: t('focus.title'), 'aria-keyshortcuts': 'F' }, toggleFocus),
+      button(t('focus.label'), { class: 'seg solo', 'aria-pressed': String(focusMode), title: t('focus.title'), 'aria-keyshortcuts': 'F', 'data-anchor': 'btn.focus' }, toggleFocus),
       h('div', { class: 'segmented', role: 'group', 'aria-label': t('diff.modeAria'), 'aria-keyshortcuts': 'S' }, seg('unified', t('diff.unified')), seg('split', t('diff.split'))),
       button(t('selectionMarks.label', { mode: t(`selectionMarks.${explanationMarks}`) }), {
         class: 'seg solo selection-marks-mode', title: t('selectionMarks.tooltip'), 'aria-keyshortcuts': 'M'

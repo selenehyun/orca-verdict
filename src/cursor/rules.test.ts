@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { isBox, uncaptioned, validateCue, type Cue } from './cue'
+import { CueEngine } from './engine'
 import { lookAt, rulesFor, shorten, tutorialCues, tutorialStep, type RuleContext, screenKey, summarize, type ScreenState } from './screen'
 import { setLocale } from '../i18n'
 
@@ -145,22 +146,39 @@ test('the local guide highlights the cursor control before the review steps', ()
   assert.equal(cues.find((c) => c.id === 'tutorial:6:1')?.target.kind, 'element')
   for (const c of cues) {
     assert.equal(typeof validateCue(c), 'object', c.id)
-    if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/7`), c.id)
+    if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/8`), c.id)
   }
 })
 
 test('the pull-request guide: files, the gutter +, threads, submit, agent, open PR; finding steps only with a finding', () => {
   const steps = (cues: Cue[]) => cues.filter((c) => c.form === 'label').map((c) => (c.target.kind === 'element' ? c.target.id : c.target.kind))
   const bare = tutorialCues({ todo: 0, pr: { line: { file: 'src/cart.ts', line: 3 } } })
-  assert.deepEqual(steps(bare), ['header.level', 'tab.files', 'lines', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'])
-  for (const c of bare) if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/7`), c.id)
+  assert.deepEqual(steps(bare), ['header.level', 'tab.files', 'lines', 'section.github', 'btn.ghSubmit', 'header.agent', 'btn.focus', 'header.github'])
+  for (const c of bare) if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/8`), c.id)
   assert.match(bare.at(-1)!.text!, /⌘⌥G/)
-  assert.deepEqual(steps(tutorialCues({ todo: 0, pr: {} })), ['header.level', 'tab.files', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'], 'no changed line: no + step')
+  assert.deepEqual(steps(tutorialCues({ todo: 0, pr: {} })), ['header.level', 'tab.files', 'section.github', 'btn.ghSubmit', 'header.agent', 'btn.focus', 'header.github'], 'no changed line: no + step')
   const withFinding = tutorialCues({ todo: 1, finding: { file: 'src/cart.ts', line: 9 }, pr: {} })
-  assert.deepEqual(steps(withFinding), ['header.level', 'tab.files', 'lines', 'card.actions', 'section.github', 'btn.ghSubmit', 'header.agent', 'header.github'])
+  assert.deepEqual(steps(withFinding), ['header.level', 'tab.files', 'lines', 'card.actions', 'section.github', 'btn.ghSubmit', 'header.agent', 'btn.focus', 'header.github'])
   assert.equal(withFinding.find((c) => c.until === 'decision')?.id, 'tutorial:4:1')
   for (const c of [...bare, ...withFinding]) assert.equal(typeof validateCue(c), 'object', c.id)
-  assert.deepEqual(steps(tutorialCues({ todo: 0 })), ['header.level', 'header.status', 'bar.send'], 'a local review with no findings skips the finding steps')
+  assert.deepEqual(steps(tutorialCues({ todo: 0 })), ['header.level', 'header.status', 'btn.focus', 'bar.send'], 'a local review with no findings skips the finding steps')
+})
+
+test('both guides show Focus view just before the last step, and pressing F there does not move them on', () => {
+  for (const ctx of [{ todo: 4, finding: { file: 'a.ts', line: 3 } }, { todo: 0, pr: {} }]) {
+    const cues = tutorialCues(ctx)
+    const at = cues.findIndex((c) => c.form === 'label' && c.target.kind === 'element' && c.target.id === 'btn.focus')
+    assert.equal(tutorialStep(cues[at]!.id), tutorialStep(cues.at(-1)!.id) - 1)
+    let now = 0
+    const engine = new CueEngine(() => now, 'normal')
+    engine.offer(cues.slice(at), 'tutorial')
+    engine.update()
+    for (let i = 0; i < 2; i++) {
+      now += 1000
+      engine.user('key')
+      assert.equal(engine.update().cue?.id, cues[at]!.id)
+    }
+  }
 })
 
 const screen = (extra: Partial<ScreenState> = {}): ScreenState => ({
