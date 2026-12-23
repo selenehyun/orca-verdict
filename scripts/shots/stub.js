@@ -84,6 +84,8 @@ if (q.has('order')) {
       ] }]
     }))
   })
+  // Scene review-md return: the file as it is on disk when the tab comes back.
+  text = sessionStorage.getItem('away') ?? text
 }
 let diffReads = 0
 let selectionTimedOut = false

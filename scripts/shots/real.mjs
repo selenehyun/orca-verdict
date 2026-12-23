@@ -1589,6 +1589,145 @@ if (process.argv[5] === 'order') {
     const open = async (id) => {
       if (await ev(`document.querySelector('[data-order-group="step:${id}"] > button').getAttribute('aria-expanded')`) !== 'true') await press(`[data-order-group="step:${id}"] > button`)
     }
+    const size = (height, width = Number(process.env.W ?? 1400)) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    // To another tab and back (a fresh load with the saved view): what was being read is where it was on screen, also when a finding moved its file.
+    if (process.argv[7] === 'return') {
+      const [lock, order] = ['yarn.lock', domain].map((path) => `document.querySelector('.file[aria-label="${path}"]')`)
+      const edge = "document.querySelector('.diff').getBoundingClientRect().top"
+      const fileTop = `Math.round(${lock}.getBoundingClientRect().top - ${edge})`
+      const lineTop = (n) => `(() => { const line = [...${lock}.querySelectorAll('.editor.modified .view-line')].find((el) => el.textContent.replace(/\\u00a0/g, ' ').includes('seeded-${n}@')); return line ? Math.round(line.getBoundingClientRect().top - ${edge}) : null })()`
+      const px = "Math.round(document.querySelector('.diff').scrollTop)"
+      // Each frame in which the diff shows, from the page's start: where yarn.lock is.
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seen = []; const look = () => {
+        const diff = document.querySelector('.diff')
+        if (diff && diff.style.opacity !== '0' && ${lock}) window.__seen.push(${fileTop})
+        requestAnimationFrame(look)
+      }; requestAnimationFrame(look)` })
+      const back = async (change = '') => {
+        await ev(`(() => { const review = JSON.parse(window.__text); ${change}; sessionStorage.setItem('away', JSON.stringify(review)) })()`)
+        await cdp('Page.reload')
+        await settled("document.querySelectorAll('.diff .file').length === 8 && document.querySelector('.diff').style.opacity !== '0'")
+        await sleep(700)
+      }
+      const finding = (id, file, line) => `review.findings.push({ id: '${id}', file: '${file}', line: ${line}, title: '${id}', severity: 'major', message: 'Seeded.' })`
+      const start = async (lines = 0) => {
+        await cdp('Page.navigate', { url: `${site}/wire.mjs` }) // the page saves as it leaves: cleared after it
+        await sleep(200)
+        await ev('sessionStorage.clear()')
+        await cdp('Page.navigate', { url: `${site}/index.html?${here}` })
+        await settled("document.querySelectorAll('.diff .file').length === 8")
+        await sleep(1000)
+        if (lines) {
+          await back(`review.files.find((f) => f.path === 'yarn.lock').hunks = [{ header: '@@ -0,0 +1,${lines} @@', lines: Array.from({ length: ${lines} }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'seeded-' + (i + 1) + '@' })) }]`)
+          await sleep(500)
+        }
+      }
+      const scrollTo = async (measure, y) => {
+        for (let i = 0; i < 2; i++) await ev(`document.querySelector('.diff').scrollTop += ${await ev(measure)} - ${y}`), await sleep(500)
+        await sleep(400) // saved 300 ms after the scroll
+      }
+      const results = []
+      const check = async (what, measure, was, jump = true) => {
+        const now = await ev(measure)
+        const seen = jump ? await ev('[...new Set(window.__seen)]') : []
+        await shot(`return-${what.replaceAll(' ', '-')}`)
+        results.push({ what, was, now, seen, ok: Math.abs(now - was) <= 2 && now !== null && (!jump || Math.max(...seen) - Math.min(...seen) <= 2) })
+      }
+      const here = (await ev('location.search')).slice(1)
+      await size(300)
+      await start()
+      await scrollTo(fileTop, 55)
+      let was = await ev(fileTop)
+      await shot('return-before')
+      await back()
+      await check('no finding', fileTop, was)
+      await ev(`(() => { const review = JSON.parse(window.__text); ${finding('present', 'yarn.lock', 2)}; window.__replace(JSON.stringify(review)) })()`)
+      await sleep(900)
+      assert.equal((await diffOrder()).at(-1), 'yarn.lock', 'It stays while it is read')
+      was = await ev(fileTop)
+      await back()
+      assert.notEqual((await diffOrder()).at(-1), 'yarn.lock', 'It moves to its step on the return')
+      await check('finding while present', fileTop, was)
+      await back()
+      await check('and back again', fileTop, was)
+
+      await start()
+      await scrollTo(fileTop, 55)
+      was = await ev(fileTop)
+      await back(finding('away', 'yarn.lock', 2))
+      assert.notEqual((await diffOrder()).at(-1), 'yarn.lock')
+      await check('finding while away', fileTop, was)
+
+      // The diff's lines come after the page is shown, for the files above too.
+      await start()
+      await scrollTo(fileTop, 55)
+      was = await ev(fileTop)
+      const files = await ev(`JSON.stringify(JSON.parse(window.__text).files.map((file) => ({ ...file, hunks: [{ header: '@@ -0,0 +1,20 @@', lines: Array.from({ length: 20 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'late' })) }] })))`)
+      const heights = "[...document.querySelectorAll('.diff .file')].slice(0, -1).reduce((sum, el) => sum + el.offsetHeight, 0)"
+      await back(`${finding('late', 'yarn.lock', 2)}; review.files = review.files.map(({ hunks, ...file }) => file)`)
+      const short = await ev(heights)
+      await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), files: ${files} }))`)
+      await sleep(900)
+      assert.ok(await ev(heights) > short + 100, 'The files got their lines after the page was shown')
+      await check('lines drawn late', fileTop, was)
+
+      // Deep in a long file: the line stays, with the new card above it.
+      await start(80)
+      await scrollTo(fileTop, -900) // near line 50, which is drawn then
+      await scrollTo(lineTop(50), 100)
+      was = await ev(lineTop(50))
+      await back(finding('above', 'yarn.lock', 3))
+      await check('finding above the line', lineTop(50), was)
+
+      // The file is gone: the pixels, as before.
+      const pixels = await ev(px)
+      await back("review.files = review.files.map((f) => f.path === 'yarn.lock' ? { ...f, path: 'other.lock' } : f); review.findings = []")
+      await check('file gone', px, pixels, false)
+
+      // An older build's saved state, and the top of the page: the pixels.
+      await start()
+      await scrollTo(fileTop, 55)
+      was = await ev(px)
+      await cdp('Page.navigate', { url: `${site}/wire.mjs` })
+      await sleep(200)
+      await ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')), view = mem['view:seed-review-order']; view.scroll = { diff: view.scroll.diff, list: view.scroll.list, at: view.scroll.at }; sessionStorage.setItem('mem', JSON.stringify(mem)) })()`)
+      await cdp('Page.navigate', { url: `${site}/index.html?${here}` })
+      await sleep(2500)
+      await check('older saved state', px, was, false)
+      await ev("document.querySelector('.diff').scrollTop = 0")
+      await sleep(700)
+      await back(finding('top', 'yarn.lock', 2))
+      await check('top of the page', px, 0, false)
+
+      // A card partly above the screen, with nothing moved.
+      await start()
+      await ev(`(() => { const review = JSON.parse(window.__text); ${finding('card', domain, 2)}; window.__replace(JSON.stringify(review)) })()`)
+      await sleep(900)
+      const card = `Math.round((${order}.querySelector('article.card')?.getBoundingClientRect().top ?? NaN) - ${edge})`
+      await scrollTo(card, -20)
+      was = await ev(card)
+      assert.equal(was, -20)
+      await back()
+      await check('a card', card, was)
+
+      // The person scrolls while the place is put back: theirs wins.
+      await start()
+      await scrollTo(fileTop, 55)
+      await cdp('Page.reload')
+      await settled("document.querySelector('.diff')?.style.opacity === '0' && document.querySelectorAll('.diff .file').length === 8")
+      const box = await ev("(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()")
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box[0], y: box[1], deltaX: 0, deltaY: -100 })
+      await sleep(400)
+      const theirs = await ev(px)
+      await sleep(1500)
+      await check('their own scroll', px, theirs, false)
+      results.at(-1).ok &&= Math.abs(await ev(fileTop) - 55) > 20
+
+      for (const { ok, ...result } of results) console.log(ok ? 'ok  ' : 'FAIL', JSON.stringify(result))
+      assert.ok(results.every(({ ok }) => ok), 'What was being read moved')
+      console.log(`PASS return to the tab ${tag}`)
+      process.exit(0)
+    }
     // Stored rules: there from the start, the cursor off and no agent asked.
     assert.deepEqual(await steps(), ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것'])
     assert.deepEqual(await ev('({ ask: __rulesAsked.ask, base: __rulesAsked.base ?? null, pr: !!__rulesAsked.github })'), { ask: false, base: process.env.GH ? null : 'main', pr: !!process.env.GH })
@@ -1602,7 +1741,6 @@ if (process.argv[5] === 'order') {
     assert.equal(await ev("document.querySelector('.review-order-step:last-child').title"), '훑어봐도 되는 것')
     await shot('steps')
     // A finding on a route takes it out of skim, whatever REVIEW.md says. The file being read, below it, stays under the eye.
-    const size = (height, width = Number(process.env.W ?? 1400)) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     await size(360)
     await press('.review-order-step:nth-child(4)')
     await sleep(600)

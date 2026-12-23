@@ -117,6 +117,7 @@ export declare namespace editor {
     getContentHeight(): number
     getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number; contentWidth: number }
     getTopForLineNumber(line: number): number
+    getVisibleRanges(): { startLineNumber: number }[]
     getTopForPosition(line: number, column: number): number
     getPosition(): { lineNumber: number; column: number } | null
     focus(): void
