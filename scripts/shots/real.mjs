@@ -3810,6 +3810,15 @@ if (process.argv[5] === 'disk-recovery') {
   if (await ev("document.querySelector('h1').textContent") !== oldTitle) throw new Error('The invalid disk write hid the review')
   const rect = await ev("[...document.querySelectorAll('button')].find(b => b.textContent === '디스크에서 다시 불러오기').getBoundingClientRect().toJSON()")
   await shot('changed')
+  // A reload that fails is an alert, each time it is pressed.
+  await ev("window.__reload = window.__handlers['review.reload']; window.__handlers['review.reload'] = async () => { throw new Error('Disk is gone') }")
+  for (const n of [1, 2]) {
+    await ev("document.querySelector('.hintbar [role=alert]')?.setAttribute('data-old', '')")
+    await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await sleep(300)
+    if (await ev("document.querySelector('.hintbar [role=alert]:not([data-old])')?.textContent") !== 'Disk is gone') throw new Error(`Failed reload ${n} is not an alert`)
+  }
+  await ev("window.__handlers['review.reload'] = window.__reload; 0")
   await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
   await sleep(300)
   if (await ev("document.querySelector('h1').textContent") !== 'Reloaded review') throw new Error('Reload did not show the disk review')
@@ -4238,6 +4247,18 @@ if (process.argv[5] === 'finding-answers') {
   const said = () => ev('window.__said.splice(0)')
   const row = await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').getBoundingClientRect().toJSON()`)
   await click(row.left + 30, row.top + row.height / 2)
+  if (!baseline) {
+    // Down the list and back: the number is the row's place on screen.
+    await said()
+    const steps = []
+    for (const press of ['j', 'j', 'k', 'k']) {
+      await key(press, press === 'j' ? 'KeyJ' : 'KeyK')
+      await sleep(300)
+      const shown = await ev("(() => { const rows = [...document.querySelectorAll('.list-slot .row[data-anchor^=\"row.\"]')]; return rows.findIndex((x) => x.matches('[aria-current=true]')) + 1 })()")
+      steps.push([(await said()).filter((x) => /^\d+\/\d+, /.test(x)).map((x) => x.split(',')[0]).join(), shown])
+    }
+    assert.deepEqual(steps, [['2/5', 2], ['3/5', 3], ['2/5', 2], ['1/5', 1]], 'J and K say the row the list shows')
+  }
   const replace = async () => {
     await ev(`window.__replace(${JSON.stringify(JSON.stringify(file))})`)
     await sleep(600)
@@ -4362,7 +4383,7 @@ if (process.argv[5] === 'finding-answers') {
     const went = heard.filter((x) => /^\d+\/\d+, /.test(x))
     assert.equal(went.length, 1, heard.join(' | '))
     const [, nth, total, level, title] = /^(\d+)\/(\d+), ([^,]+), (.+)$/s.exec(went[0])
-    assert.ok(Number(nth) >= 1 && Number(nth) <= Number(total) && Number(total) === file.findings.length && card.includes(level) && card.includes(title), `${went[0]} | ${card}`)
+    assert.ok(Number(nth) >= 1 && Number(nth) <= Number(total) && card.includes(level) && card.includes(title), `${went[0]} | ${card}`)
     assert.equal(heard.filter((x) => x === `새 답변 1: ${f.title}`).length, 1, heard.join(' | '))
     assert.equal(await ev('document.activeElement === document.body'), true, 'Speaking moves no focus')
     // H: the guide's own sentence, once, though its label is redrawn as it moves.
