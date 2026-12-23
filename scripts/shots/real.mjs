@@ -5782,7 +5782,7 @@ if (process.argv[5] === 'gh') {
     if (!(await ev(`window.__asked.at(-1).includes('@@ -1,16 +1,14 @@')`))) throw new Error('A placed thread uses the current patch, including its current line numbers')
     console.log('THREAD loading', JSON.stringify(await card())); await shot('threadask-loading')
     const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
-    await ev(`window.__replies = { ${JSON.stringify(id)}: 'TEN 분기는 \`cart.ts:10\` 으로 옮겨졌고, 이제 \`Math.max(0, total - 10)\` 로 0 아래로 내려가지 않아요.' }`)
+    await ev(`window.__replies = { ${JSON.stringify(id)}: 'TEN 분기는 \`cart.ts:10\` 으로 옮겨졌고, 이제 \`Math.max(0, total - 10)\` 로 0 아래로 내려가지 않아요. ${'근거를 덧붙여요. '.repeat(180)}' }`)
     await sleep(1600); await show(); console.log('THREAD answered', JSON.stringify(await card())); await shot('threadask-answered')
     await ev(`(() => {
       const thread = window.__gh.threads().find(x => x.comments.some(c => c.body.startsWith('kept range')))
@@ -5793,6 +5793,9 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('.gh-thread .gh-asked textarea').focus()`); await type('HALF 분기도 같은가요?')
     await press('.gh-thread .gh-asked button.primary'); await sleep(300)
     if (!(await ev(`window.__asked.at(-1).includes('A teammate added this after the first answer')`))) throw new Error('A thread follow-up includes the new GitHub comment')
+    // What the PR's description, however long, must leave whole (handoff.test.ts): the talk and the comments, not the code.
+    const kept = await ev('window.__asked.at(-1).slice(0, window.__askKeep)')
+    if (kept.length > 4094 || !kept.includes('근거를 덧붙여요') || !kept.includes('A teammate added this after the first answer') || kept.includes('@@ -1,16 +1,14 @@')) throw new Error(`Only the code gives way to the PR description: ${kept.length} ${kept.slice(-300)}`)
     await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(2000); await show()
     console.log('THREAD late', JSON.stringify(await card())); await shot('threadask-late')
   }

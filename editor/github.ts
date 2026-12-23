@@ -2279,8 +2279,8 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const comments = live?.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`).join('\n')
   // A context's first line is its place (and a note's sentence), the rest is code. A long prompt loses its end: the code.
   const [place, ...code] = pinned.context.split('\n')
-  const front = `${place}${before ? `\n\nEarlier questions here, newest first:\n${before}` : ''}`
-  const end = `${comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''}${code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''}`
+  const front = `${place}${before ? `\n\nEarlier questions here, newest first:\n${before}` : ''}${comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''}`
+  const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
   const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length)
   if (!out) {
     if (card.selection) host.selectionCancelled(turn.id)
