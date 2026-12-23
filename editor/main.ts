@@ -879,52 +879,35 @@ function listState() {
   const auto = narrow && !prefs.listCollapsed && !listForced
   return { collapsed: prefs.listCollapsed || auto, auto, cramped: narrow && listForced && !prefs.listCollapsed }
 }
-/** Holds the top line of the diff where it is on screen while a new width wraps the lines and cards again. */
+/** Holds the line at the top of the diff where it is on screen while a new width wraps the lines and cards again. */
 function holdDiff() {
-  if (diffEl.hidden) return
+  const edge = diffEl.getBoundingClientRect().top
   const top = (x: Element) => x.getBoundingClientRect().top
-  const { top: edge, bottom } = diffEl.getBoundingClientRect()
-  const [path, shown] = [...sections].filter(([, s]) => s.section.getBoundingClientRect().bottom > edge + s.head.offsetHeight)
-    .sort(([, a], [, b]) => top(a.section) - top(b.section))[0] ?? []
-  if (!path || !shown) return
-  let line = 0 // 0: no code shows, the file's head
-  const y = () => {
-    const s = sections.get(path)
-    if (!s?.section.isConnected || diffEl.hidden) return
-    return line && s.editor && !s.host.hidden ? top(s.track) + s.editor.getModifiedEditor().getTopForLineNumber(line) : top(s.section)
-  }
-  const lines = shown.editor && !shown.host.hidden ? shown.editor.getModifiedEditor().getModel()?.getLineCount() ?? 0 : 0
-  while (line < lines && (!line || y()! < edge + shown.head.offsetHeight)) line++
-  if (line > 1 && y()! > bottom) line-- // a card fills the screen: the line it is under
-  const was = y()!
-  return () => {
-    endRestore()
-    cancelAnswerJump()
-    restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(), anchor: () => {
-      const now = y()
-      return now === undefined ? undefined : { scroller: diffEl, top: diffEl.scrollTop + now - was }
-    } })
-  }
+  const s = [...sections.values()].filter((x) => x.section.getBoundingClientRect().bottom > edge + 24).sort((x, y) => top(x.section) - top(y.section))[0]
+  if (!s || diffEl.hidden) return
+  const ed = s.host.hidden ? undefined : s.editor?.getModifiedEditor()
+  // 24: past a line the file's sticky head cuts.
+  const line = ed?.getTargetAtClientPoint(s.host.getBoundingClientRect().right - 24, edge + s.head.offsetHeight + 24)?.position?.lineNumber
+  const y = () => (ed && line ? top(s.track) + ed.getTopForLineNumber(line) : top(s.section))
+  const was = y()
+  restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
+    anchor: () => (s.section.isConnected && !diffEl.hidden ? { scroller: diffEl, top: diffEl.scrollTop + y() - was } : undefined) })
 }
 /** The header's ≡ and B. */
 export function toggleList() {
-  const hold = holdDiff()
-  // render() draws these slots' buttons anew: the same one gets the focus back.
   const was = document.activeElement
-  const slot = [slots.top, slots.hint, slots.bar].find((x) => x.contains(was))
+  const box = was?.closest<HTMLElement>('.slot, .file')
   const buttons = (x: HTMLElement) => [...x.querySelectorAll<HTMLElement>('button, a, summary')]
-  const at = slot ? buttons(slot).indexOf(was as HTMLElement) : -1
-  const inList = slots.list.contains(was)
-  if (listState().auto) listForced = true
-  else {
-    prefs.listCollapsed = !prefs.listCollapsed
-    listForced = false
-    savePrefs()
-  }
+  const at = box ? buttons(box).indexOf(was as HTMLElement) : -1
+  const open = listState().collapsed
+  prefs.listCollapsed = !open
+  listForced = open // opened by hand: a narrow window does not fold it again
+  savePrefs()
+  holdDiff()
   render()
-  hold?.()
-  const next = inList && listState().collapsed ? buttons(slots.top)[0] : slot && buttons(slot)[at]
-  next?.focus({ preventScroll: true })
+  if (box === slots.list) buttons(slots.top)[0].focus({ preventScroll: true })
+  // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
+  else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
 }
 export function openFileSection(path: string) {
   expanded.add(path)
@@ -995,8 +978,8 @@ export let restore: ScrollRestore | undefined
 let shownAt: Scroll | undefined
 const plist = () => slots.list.querySelector<HTMLElement>('.plist')
 function keepScroll() {
-  // Not while restoring (those are our own scrolls), and not while Orca hides the tab (0 wide: all reflowed).
-  if (restore || !prefsKey || !innerWidth) return
+  // Not while an earlier visit's place is put back (those are our own scrolls; a held line's move is the new place), and not while Orca hides the tab (0 wide: all reflowed).
+  if ((restore && !restore.anchor) || !prefsKey || !innerWidth) return
   prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list: Math.round(plist()?.scrollTop ?? 0), at: Date.now() }
   savePrefs()
 }

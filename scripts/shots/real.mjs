@@ -8039,7 +8039,7 @@ if (process.argv[5] === 'list-toggle') {
   const state = () => ev(`(() => {
     const b = ${button}, saved = Object.entries(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).find(([k]) => k.startsWith('view:'))?.[1]
     return { open: b.getAttribute('aria-expanded') === 'true', drawn: getComputedStyle(document.querySelector('.panel')).visibility === 'visible',
-      saved: !!saved?.listCollapsed, onButton: document.activeElement === b, hint: [...document.querySelectorAll('.hintbar')].map((e) => e.textContent).join(' ') }
+      saved: !!saved?.listCollapsed, scroll: [saved?.scroll?.diff, Math.round(document.querySelector('main.diff').scrollTop)], onButton: document.activeElement === b, hint: [...document.querySelectorAll('.hintbar')].map((e) => e.textContent).join(' ') }
   })()`)
   const b = async (mods = 0) => { await key('b', 'KeyB', mods); await sleep(600) }
   const is = async (open, what) => { const s = await state(); assert.deepEqual([s.open, s.drawn], [open, open], what); return s }
@@ -8051,6 +8051,8 @@ if (process.argv[5] === 'list-toggle') {
     assert.equal((await is(true, 'B opens the list a narrow window folded')).saved, false)
     await b()
     assert.equal((await is(false, 'B folds it again')).saved, true)
+    await b()
+    await is(true, 'one press opens the list folded by hand')
     console.log('PASS list-toggle split')
     process.exit(0)
   }
@@ -8066,6 +8068,8 @@ if (process.argv[5] === 'list-toggle') {
   const held = async (what) => {
     const now = (await ev(rows)).find(([t]) => t === text)?.[1]
     assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
+    const [saved, shown] = (await state()).scroll
+    assert.equal(saved, shown, `${what}: the place to come back to is the one on screen`)
   }
   await b()
   assert.equal((await is(false, 'B folds the list')).saved, true)
@@ -8096,6 +8100,11 @@ if (process.argv[5] === 'list-toggle') {
   await b()
   assert.ok(await ev(`document.activeElement === ${gear}`), 'the focus stays on another header button')
   await b()
+  for (const sel of ['.file-head .name', '.file-head [aria-keyshortcuts="O"]']) for (const to of ['folds', 'opens']) {
+    if (to === 'folds') await ev(`document.querySelector('${sel}').focus({ preventScroll: true })`)
+    await b()
+    assert.ok(await ev(`document.activeElement === document.querySelector('${sel}')`), `the focus stays on ${sel} when B ${to} the list`)
+  }
   await ev(`document.querySelector('.panel button').focus()`)
   await b()
   assert.equal((await is(false, 'B folds the list from inside it')).onButton, true, 'the focus goes from the list to ≡')
