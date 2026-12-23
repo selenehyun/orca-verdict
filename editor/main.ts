@@ -352,7 +352,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
   cancelAnswerJump()
   if (walk?.answer) leaveWalk()
   // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
-  if (mode.kind === 'dismiss' && !mode.ids.includes(id)) putAside()
+  if (mode.kind === 'dismiss' && id !== currentId && !mode.ids.includes(id)) putAside()
   if (id !== currentId) justDecided = undefined
   onFile = false
   currentId = id
@@ -402,14 +402,14 @@ const chooseAround = (e: Event) => {
 document.addEventListener('click', chooseAround, true)
 document.addEventListener('focusin', (e) => (e.target as Element).matches('textarea:not(.inputarea), input') && chooseAround(e))
 /** The keys that decide, and E, act on a finding the person looks at: from another box the first press only goes back to it. False: it is
- *  there already, also in its own walkthrough, which names it. `again`: whether the key then does something there. */
-export function backToFinding(again: () => boolean): boolean {
+ *  there already, also in its own walkthrough, which names it. `again`: whether the key then does something there; with `only`, no going back where it does not. */
+export function backToFinding(again: (f: Finding) => boolean, only = false): boolean {
   const f = review?.findings.find((x) => x.id === lastId())
-  if (!f || walk?.id === f.id || nowBox() === cardBox(f.id)) return false
+  if (!f || walk?.id === f.id || nowBox() === cardBox(f.id) || (only && !again(f))) return false
   leaveWalk()
   folded.delete(f.file)
   focusFinding(f.id)
-  flash(t('toast.backToFinding', { again: String(again()) }), 4000)
+  flash(t('toast.backToFinding', { again: String(again(f)) }), 4000)
   return true
 }
 /** A file is shown that has nothing undecided (showFile): no finding is current, so no key decides or undoes one out of sight. */

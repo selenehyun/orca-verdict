@@ -716,7 +716,8 @@ async function currentBox(assert) {
   const heights = () => ev(`['.card', '.gh-thread'].map((s) => document.querySelector(s)?.offsetHeight)`)
   const press = async (selector) => { await ev(`document.querySelector('${selector}').click()`); await sleep(400) }
   /** The bar's word after going back: to press again only where that does something. */
-  const said = async (again, why) => assert.equal(/(?:Back to the finding\.|지적으로 돌아왔어요\.)( Press again\.| 한 번 더 누르세요\.)?/.exec(await ev('document.body.innerText'))?.[1] !== undefined, again, why)
+  const words = {}
+  const said = async (again, why) => { const now = await ev(`document.querySelector('[data-anchor="bar.message"]').textContent`); assert.ok(now && now === (words[again] ??= now) && now !== words[!again], why) }
   await is(...note, 'J went to the note')
   await capture('note')
   const before = await heights()
@@ -815,6 +816,25 @@ async function currentBox(assert) {
   await twice('r', ['accepted', null, null], ['accepted', null, 'reopened'])
   await start({})
   await twice('a', none, ['accepted', null, null])
+  // Two others picked for a dismiss: going back to the current one keeps the note box and its text.
+  await ev(`(() => { const r = JSON.parse(${JSON.stringify(seeded)}); r.findings.push(...['two', 'three'].map((x) => ({ ...r.findings[0], id: x, title: x, file: 'src/checkout.ts', line: 2, endLine: 2 }))); window.__replace(JSON.stringify(r)) })()`)
+  await sleep(500)
+  for (const x of ['two', 'three']) { await press(`[data-anchor="row.${x}"]`); await tap('x') }
+  await press(`[data-anchor="row.${id}"]`)
+  await tap('d')
+  const input = `document.querySelector('.bar-wrap .compose input')`
+  await ev(`${input}.focus()`)
+  await cdp('Input.insertText', { text: 'my note' })
+  await toThread()
+  await ev(`${input}.focus()`)
+  const decided = () => ev(`JSON.parse(window.__ackBuffer()).findings.map((f) => [f.decision?.state ?? null, f.decision?.text ?? null])`)
+  await key('Enter', 'Enter')
+  await sleep(400)
+  await box('card', 'Enter in the note goes back')
+  assert.deepEqual([await ev(`${input}?.value`), await decided()], ['my note', [[null, null], [null, null], [null, null]]], 'the note box and its text stay')
+  await key('Enter', 'Enter')
+  await sleep(400)
+  assert.deepEqual(await decided(), [[null, null], ['dismissed', 'my note'], ['dismissed', 'my note']], 'Enter again dismisses the picked ones')
   console.log('PASS one box has the outline, and the keys that decide go back to the finding first')
   process.exit(0)
 }
@@ -4240,7 +4260,7 @@ if (process.argv[5] === 'finding-answers') {
     f.options = ['Keep current behavior', 'Change retry behavior']
     f.explain.answers[0].answer = 'See `src/api/client.ts:8` then `src/api/retry.ts:10`.'
     await replace()
-    for (const [pressed, code] of [['1', 'Digit1'], ['r', 'KeyR'], ['a', 'KeyA']]) {
+    for (const [pressed, code] of [['1', 'Digit1'], ['a', 'KeyA']]) {
       const answerOpened = await ev(`(() => {
         const button = [...document.querySelectorAll('.answer-row button')].find((b) => b.textContent === '따라가기')
         button?.click()
@@ -9399,12 +9419,12 @@ if (process.argv[5] === 'popup') {
   await key('1', 'Digit1')
   await sleep(300)
   check((await ids()) === before, 'D, J to a file without findings, then 1: nothing is dismissed')
-  check((await outlined()).boxes.join() === 'card', 'it only goes back to the finding')
   const doc = JSON.parse(await ev('window.__text'))
   const fix = doc.findings.find((f) => f.fix).fix
   const pick = doc.findings.find((f) => !f.fix && !f.decision).id // made a decide finding whose fix waits for its verdict
   await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...doc, findings: doc.findings.map((f) => (f.id === pick ? { ...f, options: ['one', 'two'], decision: { state: 'accepted', at: '2026-12-17T09:12:00Z', submitted: true, choice: 'one' }, fix } : f)) }))})`)
   await sleep(500)
+  await press('[data-anchor="fold.decided"] .fold-toggle') // no finding is current on that file, so the fold is closed
   await press(`[data-anchor="row.${pick}"]`)
   await ev('document.activeElement.blur()')
   const waiting = await ids()

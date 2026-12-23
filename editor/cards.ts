@@ -1166,9 +1166,8 @@ export function renderSummary(r: Review) {
 
 // ---- keys ----
 const reasonsOpen = () => mode.kind === 'dismiss'
-/** Whether one of the keys that first go back (backToFinding) does something on the current finding. */
-function acts(key: string): boolean {
-  const f = current()
+/** Whether one of the keys that first go back (backToFinding) does something on the finding. */
+function acts(key: string, f = current()): boolean {
   if (!f) return false
   if (key === 'e') return walkStops(f).length > 0
   // A fix waiting for its verdict shows only the fix buttons: a number would change the choice behind it.
@@ -1225,7 +1224,7 @@ export function bindKeys() {
       if (kind === 'finish' && !t.closest('.summary')) return
       once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))
     } else if (typing) {
-      if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => backToFinding(reasonsOpen) || (mode.kind === 'dismiss' && dismiss(mode.reason, draft)))
+      if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => backToFinding(reasonsOpen) ? document.querySelector<HTMLElement>('.bar-wrap .compose input')?.focus({ preventScroll: true }) : mode.kind === 'dismiss' && dismiss(mode.reason, draft))
       else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
       else if (mode.kind === 'more' && inBox(t) && /^[123]$/.test(e.key) && !draft) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
       else return
@@ -1239,7 +1238,7 @@ export function bindKeys() {
     else {
       const key = e.key
       const files = listTab() === 'files'
-      if ((walk ? /^[adr1-9]$/i : /^[ader1-9]$/i).test(key) && !e.repeat && backToFinding(() => acts(key.toLowerCase()))) { /* the next press acts */ }
+      if ((walk ? /^[adr1-9]$/i : /^[ader1-9]$/i).test(key) && !e.repeat && backToFinding((f) => acts(key.toLowerCase(), f), /[r\d]/i.test(key))) { /* the next press acts */ }
       else if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
       else if (key === 'j') stepFinding(1)
       else if (key === 'k') stepFinding(-1)
