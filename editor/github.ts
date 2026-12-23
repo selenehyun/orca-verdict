@@ -1185,7 +1185,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const choice = choiceVersion
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const typed = draftKey && from.drafts.get(draftKey)
-  const used = m.op === 'reply' ? threadTurns(m.threadId, from.asked).map((turn) => ({ turn, text: turn.githubReply })) : []
+  // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
+  if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) delete turn.githubReply
   const verdictRevision = from.submitRevision
   const resolved = review.github && !review.repo && threads.some((x) => x.isResolved && (
     (m.op === 'reply' || m.op === 'unresolve') ? m.threadId === x.id :
@@ -1208,7 +1209,6 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   try {
     if (!writable) throw new Error(checkoutFailure?.message ?? coded('gh.resolvedReadOnly'))
     const out = await answered((again) => sent('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
-    for (const { turn, text } of used) if (turn.githubReply === text) delete turn.githubReply
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? from.inflight : undefined
     const now = at ? from.drafts.get(at.key) : undefined

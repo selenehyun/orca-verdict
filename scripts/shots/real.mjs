@@ -6719,13 +6719,33 @@ if (process.argv[5] === 'gh') {
     await sleep(500)
 
     // Posted by the person's own press, once; the used suggestion does not come back.
+    // Not with the saved reply, drawn before the read behind it, nor once that read lands.
+    await ev(`(() => { const read = window.__handlers['gh.reload']; window.__handlers['gh.reload'] = async (x) => { await new Promise((go) => { window.__read = go }); return read(x) } })()`)
     await focus()
     await key('Tab', 'Tab')
     await press(`${thread} .gh-reply .gh-row button`)
-    await until(`window.__gh.writes.length === 1 && ${box}?.value === ''`)
-    await sleep(500)
+    await until(`window.__gh.writes.length === 1 && ${box}?.value === '' && !!window.__read`)
+    assert.equal(await ev(`[...document.querySelectorAll('${thread} .gh-c')].at(-1).innerText.includes('테스트를 추가한 뒤')`), true)
+    assert.equal(await suggested(), null)
+    await ev(`(() => { const go = window.__read; window.__handlers['gh.reload'] = window.__handlers['gh.load']; go() })()`)
+    await sleep(700)
     assert.deepEqual(await ev('window.__gh.writes.map(({ op, body }) => [op, body])'), [['reply', RESULT]])
     assert.equal(await suggested(), null)
+
+    // Nor when nobody knows whether it was saved: the text stays in the box, and cleared, the box is empty.
+    await answer(await ask('하나 더 확인해줘'), '확인했습니다.', '결과를 모르는 제안')
+    await shows('결과를 모르는 제안')
+    await ev(`(() => { window.__mutate = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async () => { window.__unknown = true; throw new Error('\\u2063i18n:gh.err.unknownOutcome{"detail":"sample"}') } })()`)
+    await focus()
+    await key('Tab', 'Tab')
+    await press(`${thread} .gh-reply .gh-row button`)
+    await until('window.__unknown')
+    await sleep(700)
+    assert.equal(await value(), '결과를 모르는 제안')
+    await clear()
+    await sleep(300)
+    assert.equal(await suggested(), null)
+    await ev(`window.__handlers['gh.mutate'] = window.__mutate`)
 
     // A reply posted while a newer question waits uses up the older suggestions: closing that question brings none back.
     const closeLast = async () => { await toBox(); await ev(`[...document.querySelectorAll('${thread} .gh-asked')].at(-1).id = 'last-card'`); await press('#last-card button[aria-label="닫기"]') }
