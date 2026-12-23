@@ -13,7 +13,7 @@ import { failNote, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { codeOf, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -651,6 +651,7 @@ export function fitHeight(s: Section) {
   // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the
   // place the person left) in view meanwhile.
   if (restore) putBack()
+  else if (holdZone) holdZone()
   else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (performance.now() < settleUntil) scrollToCurrent('auto') })
 }
 
@@ -664,38 +665,52 @@ export function syncScroll(s: Section) {
   if (ed.getScrollTop() !== want) ed.setScrollTop(want)
 }
 
-export function scrollDiffTo(s: Section, target: number, behavior: ScrollBehavior, cardHeight?: number) {
+/** The part of the diff that code can show in: under the file's sticky head when `head`. */
+function roomIn(s: Section, head: boolean) {
   const viewport = diffEl.getBoundingClientRect()
-  const top = viewport.top + (cardHeight !== undefined ? s.head.offsetHeight : 0)
-  const height = Math.max(0, Math.min(viewport.top + diffEl.clientHeight, innerHeight) - top)
+  const top = viewport.top + (head ? s.head.offsetHeight : 0)
+  return { top, height: Math.max(0, Math.min(viewport.top + diffEl.clientHeight, innerHeight) - top) }
+}
+
+export function scrollDiffTo(s: Section, target: number, behavior: ScrollBehavior, cardHeight?: number) {
+  const { top, height } = roomIn(s, cardHeight !== undefined)
   const margin = Math.max(0, Math.min(height / 3, height - (cardHeight ?? 0)))
   diffEl.scrollTo({ top: Math.max(0, diffEl.scrollTop + target - top - margin), behavior })
 }
 
 const zoneOf = new WeakMap<Element, { editor: monaco.editor.ICodeEditor; line: number; node: HTMLElement; preceding?: () => number }>()
 
+/** Draws the zone where the page is scrolled to now. Call before measuring it: the page's scroll reaches the editor only by the
+ *  next scroll event and Monaco draws after that, so the rectangle is the last position's, and aiming by it never settles. */
 export function zoneIsDrawn(element: Element) {
   const zone = zoneOf.get(element)
-  return !zone || zone.node.hasAttribute('monaco-visible-view-zone')
+  if (!zone) return true
+  for (const s of sections.values()) syncScroll(s)
+  zone.editor.render()
+  return zone.node.hasAttribute('monaco-visible-view-zone')
 }
 
-/** A virtual zone has no useful rectangle until Monaco draws it. Use its model line first. */
-export function scrollToZone(s: Section, element: HTMLElement, height: (top: number) => number): boolean {
+/** Puts a thread at `y` on screen (first where it is) if it fits there whole, else at the usual place. Returns its `y`, or
+ *  undefined while it has none. */
+export function scrollToZone(s: Section, element: HTMLElement, height: (top: number) => number, y?: number): number | undefined {
   const zone = zoneOf.get(element)
-  if (zone && s.split && !s.diffed) return false
+  if (zone && s.split && !s.diffed) return
   if (zone && !zoneIsDrawn(element)) {
+    // A virtual zone has no useful rectangle until Monaco draws it. Use its model line first.
     // Several model lines can share one folded row in Focus view.
     if (focusMode) zone.editor.setPosition({ lineNumber: zone.line, column: 1 })
     const offset = zone.editor.getBottomForLineNumber(zone.line) + (zone.preceding?.() ?? 0)
     scrollDiffTo(s, s.track.getBoundingClientRect().top + offset, 'instant', 0)
-    syncScroll(s)
-    zone.editor.render(true)
-    return false
+    if (!zoneIsDrawn(element)) return
   }
   const { top, height: full } = element.getBoundingClientRect()
-  if (!full) return false
-  scrollDiffTo(s, top, 'instant', height(top))
-  return true
+  if (!full) return
+  const room = roomIn(s, true)
+  y ??= top
+  if (y >= room.top && y + full <= room.top + room.height) diffEl.scrollTo({ top: diffEl.scrollTop + top - y, behavior: 'instant' })
+  else scrollDiffTo(s, top, 'instant', height(top))
+  zoneIsDrawn(element) // drawn there in this frame
+  return element.getBoundingClientRect().top
 }
 
 const wholeLines = (model: monaco.editor.ITextModel, from: number, to: number) => new monaco.Range(from, 1, to, model.getLineMaxColumn(to))

@@ -154,6 +154,9 @@ if [ "$(uname)" = Darwin ]; then
       GH=checkout HOME_WS=1 LOCAL="$scenario" node scripts/shots/real.mjs off thread-scroll "$layout" gh thread-scroll
     done
   done
+  for layout in unified split; do
+    GH=remote LOCAL=steady node scripts/shots/real.mjs off thread-scroll "$layout" gh thread-steady
+  done
   for scenario in stacked apart-fold left-zone refresh focus slow-diff; do
     GH=remote LOCAL="$scenario" node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
   done

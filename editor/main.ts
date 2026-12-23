@@ -332,7 +332,12 @@ const canDismiss = (f: Finding) => !f.options?.length && needsDecision(f)
 
 // ---- actions ----
 let answerJump = 0
-export const cancelAnswerJump = () => { answerJump++ }
+/** Keeps the thread the person went to in place when the layout changes, until their next input or another jump. */
+export let holdZone: (() => void) | undefined
+export const cancelAnswerJump = () => {
+  answerJump++
+  holdZone = undefined
+}
 export function focusFinding(id: string | undefined, scroll = true) {
   if (!id || !review) return
   cancelAnswerJump()
@@ -951,6 +956,7 @@ export function endRestore() {
 let mapArrival: (() => void) | undefined
 diffEl.addEventListener('scrollend', () => mapArrival?.())
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
+  cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
   if (restore) endRestore()
 }, { capture: true, passive: true })
@@ -1086,7 +1092,7 @@ export const hub = mountGithub({
     render()
   },
   revealZone: revealDiffZone,
-  keepZonePosition: (target, y) => restoreScroll({
+  keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({
     diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
     anchor: () => {
       const thread = target()
@@ -1096,7 +1102,7 @@ export const hub = mountGithub({
         return { scroller, top: scroller.scrollTop + title.getBoundingClientRect().top - y }
       }
     }
-  }),
+  })),
   // The inline box's 질문: about the finding in view, at the current stop when walking.
   finding: () => current()?.id,
   shows,
@@ -2013,9 +2019,6 @@ function ensureTarget(ref: AnchorRef): HTMLElement | null {
   }
   return s.section
 }
-for (const event of ['pointerdown', 'keydown', 'wheel'] as const) {
-  addEventListener(event, cancelAnswerJump, { capture: true, passive: true })
-}
 async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   if (!review || !shows(source)) return
   const jump = ++answerJump
@@ -2058,7 +2061,8 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   revealTarget({ kind: 'lines', path: file.path, side: side === 'LEFT' ? 'old' : 'new', line: place.line, endLine: place.line })
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number) {
-  const jump = ++answerJump
+  cancelAnswerJump()
+  const jump = answerJump
   const source = review
   if (!source) return
   const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
@@ -2066,14 +2070,32 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   const deadline = performance.now() + 6000
   const still = stillness(80, 1000)
   endRestore()
-  const reveal = () => {
-    if (jump !== answerJump || !shows(source) || head(review) !== head(source) || walk) return
+  let y: number | undefined
+  let top = 0
+  let placing = false
+  const here = () => jump === answerJump && shows(source) && head(review) === head(source) && !walk
+  const place = () => {
+    if (placing || !here()) return
     const section = sections.get(path)
     const element = target()
+    if (!section || !element) return
+    placing = true // drawing it can change a height, which asks for this again
+    const at = scrollToZone(section, element, (top) => height(element, top), y)
+    placing = false
+    if (at === undefined) return
+    y ??= at
+    top = diffEl.scrollTop
+    const box = element.getBoundingClientRect()
+    return `${box.top}:${box.height}:${diffEl.scrollHeight}`
+  }
+  const reveal = () => {
+    if (!here()) return
     const now = performance.now()
-    if (section && element && scrollToZone(section, element, (top) => height(element, top))) {
-      const box = element.getBoundingClientRect()
-      if (still(`${box.top}:${box.height}:${diffEl.scrollHeight}`, now) || now >= deadline) return
+    const at = place()
+    if (at !== undefined) {
+      // Scrolled since by something that sends no input here (a screen reader): the thread is not held any more.
+      holdZone = () => { if (diffEl.scrollTop === top) place() }
+      if (still(at, now)) return
     }
     if (now < deadline) requestAnimationFrame(reveal)
   }

@@ -3912,6 +3912,99 @@ if (process.argv[5] === 'gh') {
     await sleep(300)
     await shot(`markdown-open-${process.env.THEME ?? 'dark'}`)
   }
+  if (scene === 'thread-steady') {
+    const assert = (await import('node:assert/strict')).default
+    const row = (id) => `[data-anchor="ghrow.${id}"]`
+    const topOf = (id) => ev(`document.getElementById('ght-${id}').getBoundingClientRect().top`)
+    const scrollTop = () => ev("document.querySelector('.diff').scrollTop")
+    const frames = (n) => ev(`new Promise((done) => { let n = ${n}; const next = () => n-- ? requestAnimationFrame(next) : done(); next() })`)
+    const wheel = async (deltaY) => {
+      const before = await scrollTop()
+      const [x, y] = await ev("(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()")
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaY, deltaX: 0 })
+      for (let i = 0; i < 100 && Math.abs(await scrollTop() - before) < Math.abs(deltaY) - 1; i++) await sleep(20)
+      await frames(5)
+    }
+    const press = async (id) => {
+      await ev(`document.querySelector('${row(id)}').scrollIntoView({ block: 'nearest' })`)
+      await click(...await rectOf(row(id)))
+    }
+    /** Every scroll position from the press on, past the second the old shaking took. */
+    const go = async (id) => {
+      await ev(`(() => {
+        const diff = document.querySelector('.diff'), seen = window.__positions = [diff.scrollTop]
+        const each = () => { if (window.__positions !== seen) return; if (seen.at(-1) !== diff.scrollTop) seen.push(diff.scrollTop); requestAnimationFrame(each) }
+        each()
+      })()`)
+      await press(id)
+      await sleep(1200)
+      const seen = await ev('(() => { const seen = window.__positions; window.__positions = undefined; return seen })()')
+      console.log('THREAD STEADY', mode, id, JSON.stringify(seen))
+      return seen
+    }
+    const grow = (id, px) => ev(`document.getElementById('ght-${id}').style.minHeight = document.getElementById('ght-${id}').offsetHeight + ${px} + 'px'`)
+
+    const away = await go('seed-thread')
+    const again = await go('seed-thread')
+    assert.ok(away.length > 1, 'it goes to a thread far away')
+    assert.ok(away.every((y, i) => !i || y > away[i - 1]), 'in one direction')
+    assert.ok(await topOf('seed-thread') < 450, 'and the thread is on screen')
+    assert.equal(again.length, 1, 'a thread taller than the screen, already there, does not move')
+
+    await go('below-thread')
+    await wheel(150)
+    assert.equal((await go('below-thread')).length, 1, 'a thread fully in view does not move, wherever it is')
+
+    // A thread above it gets taller once the page has settled.
+    const held = await topOf('below-thread')
+    for (const change of ['first', 'second']) {
+      await grow('above-thread', 200)
+      await frames(20)
+      assert.ok(Math.abs(await topOf('below-thread') - held) <= 1, `the ${change} late change above does not push it away`)
+    }
+
+    // Threads with no line on the diff have a list of their own, which scrolls by itself.
+    const list = () => ev("document.querySelector('.gh-apart-list').scrollTop")
+    await press('apart-3')
+    await frames(10)
+    const centred = await list()
+    assert.ok(centred > 0, 'the list goes to its thread')
+    // The whole thread in view, just under the list's top edge.
+    const moved = await ev(`(() => {
+      const list = document.querySelector('.gh-apart-list'), thread = document.getElementById('ght-apart-3')
+      list.scrollTop += thread.getBoundingClientRect().top - list.getBoundingClientRect().top - 5
+      return thread.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom && list.scrollTop
+    })()`)
+    assert.ok(moved && moved !== centred, `the thread fits in its list, off centre: ${JSON.stringify({ centred, moved })}`)
+    await press('apart-3')
+    await frames(10)
+    assert.equal(await list(), moved, 'a thread fully in view does not move its list')
+
+    // The page keeps changing below, so the move is still going on when the person scrolls or presses a key.
+    for (const input of ['wheel', 'Escape']) {
+      await ev(`(() => {
+        document.querySelector('.diff').scrollTop = 0
+        const box = document.getElementById('ght-below-thread')
+        window.__growing = setInterval(() => { box.style.minHeight = box.offsetHeight + 1 + 'px' }, 20)
+      })()`)
+      await frames(5)
+      await press('seed-thread')
+      for (let i = 0; i < 100 && await scrollTop() === 0; i++) await sleep(10)
+      const before = await scrollTop()
+      assert.ok(before > 1000, 'the move began')
+      if (input === 'wheel') await wheel(-300)
+      else {
+        await key('Escape', 'Escape')
+        await ev("document.querySelector('.diff').scrollTop -= 300")
+      }
+      await frames(30)
+      const after = await scrollTop()
+      await ev('clearInterval(window.__growing)')
+      assert.ok(Math.abs(before - 300 - after) <= 2, `${input} stops our scrolling: ${JSON.stringify({ before, after })}`)
+    }
+    console.log('PASS thread-steady', mode)
+    process.exit(0)
+  }
   if (scene === 'thread-scroll') {
     const assert = (await import('node:assert/strict')).default
     const scenario = process.env.LOCAL ?? 'line'

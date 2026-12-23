@@ -2075,10 +2075,22 @@ function reveal(id: string) {
   picked = id
   hover(hovered)
   if (p.kind !== 'apart') host.openFiles([x.path], true)
-  else host.render()
+  else {
+    const scroll = document.querySelector('.gh-apart-list')?.scrollTop
+    host.render()
+    const list = document.querySelector('.gh-apart-list')
+    if (list && scroll !== undefined) list.scrollTop = scroll // drawn anew
+  }
   if (focused) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(row.dataset.anchor!)}"]`)?.focus({ preventScroll: true })
   if (collapse) return
-  if (p.kind === 'apart') requestAnimationFrame(() => header()?.scrollIntoView({ block: 'center' }))
+  if (p.kind === 'apart') requestAnimationFrame(() => {
+    const thread = document.getElementById(`ght-${id}`)
+    const list = thread?.closest('.gh-apart-list')
+    if (!thread || !list) return
+    const at = thread.getBoundingClientRect()
+    const room = list.getBoundingClientRect()
+    if (at.top < room.top || at.bottom > room.bottom) header()?.scrollIntoView({ block: 'center' })
+  })
   else host.revealZone(x.path, () => document.getElementById(`ght-${id}`), (thread, top) =>
     (thread.querySelector('.gh-c') ?? header() ?? thread).getBoundingClientRect().bottom - top)
 }
