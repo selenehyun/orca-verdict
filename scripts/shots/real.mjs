@@ -2680,16 +2680,22 @@ if (process.argv[5] === 'pr-intent') {
       window.__plans = []
       window.__handlers['director.plan'] = (input) => (window.__plans.push({ opens: window.__opens, pr: input.pr }), plan(input))
     })()`)
-    let line = 0
+    const taken = []
     const planned = async () => {
       const before = await ev('window.__plans.length')
       await key('Escape', 'Escape')
+      // A line the pointer reaches: the file's sticky head covers some, and how many depends on the font. A new one each time:
+      // a selection explained before shows its saved answer.
       const box = await ev(`(() => {
-        const lines = [...document.querySelectorAll('.editor.modified .view-line')].filter((el) => !el.closest('.view-zones')).map((el) => [el.textContent.trim(), el.querySelector('span')?.getBoundingClientRect()])
-        const [, r] = lines.filter(([text, r]) => text.length > 12 && r?.width > 40 && r.top > 120 && r.bottom < innerHeight - 80)[${line++}] ?? []
-        return r && [r.left + 2, r.right - 2, r.top + r.height / 2]
+        for (const el of document.querySelectorAll('.editor.modified .view-line')) {
+          const text = el.textContent.trim(), r = el.querySelector('span')?.getBoundingClientRect()
+          if (el.closest('.view-zones') || text.length <= 12 || !(r?.width > 40) || ${JSON.stringify(taken)}.includes(text)) continue
+          const at = [r.left + 2, r.right - 2, r.top + r.height / 2]
+          if ([at[0], at[1]].every((x) => el.contains(document.elementFromPoint(x, at[2])))) return [...at, text]
+        }
       })()`)
       assert.ok(box, 'no code line to select')
+      taken.push(box[3])
       await drag([box[0], box[2]], [box[1], box[2]])
       await until(`window.__plans.length > ${before}`, 'the selection was not asked about')
       return ev('window.__plans.at(-1)')
@@ -3935,9 +3941,14 @@ if (process.argv[5] === 'gh') {
   const shot = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(OUT, `${process.env.PREFIX ?? 'gh-'}${name}.png`), Buffer.from(s.data, 'base64')); console.log('shot', `${process.env.PREFIX ?? 'gh-'}${name}.png`) }
   const rectOf = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; const b = e.getBoundingClientRect(); if (!b.width || b.top < 0 || b.bottom > innerHeight - 50) continue; return [b.left + b.width / 2, b.top + b.height / 2] } return null })()`)
   const press = async (sel, text) => {
-    await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60) e.scrollIntoView({ block: 'center' }); return } })()`)
-    await sleep(400)
-    const p = await rectOf(sel, text); if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
+    let p
+    // A redrawn card has no size for one frame: a look in that frame finds nothing, or nothing to scroll to.
+    for (let i = 0; i < 10 && !p; i++) {
+      await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60) e.scrollIntoView({ block: 'center' }); return } })()`)
+      await sleep(400)
+      p = await rectOf(sel, text)
+    }
+    if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
   if (scene === 'optimistic') {
@@ -4533,6 +4544,15 @@ if (process.argv[5] === 'gh') {
   if (scene === 'refresh') {
     const state = () => ev(`(() => { const r = window.__doc?.review; return { banner: [...document.querySelectorAll('.gh-banner')].map(e => e.textContent.trim()), draft: [...document.querySelectorAll('.gh-reply textarea')].map(e => e.value).filter(Boolean), review: r && { head: r.github?.headSha?.slice(0, 7), findings: r.findings.map(f => [f.id, f.file, f.line, f.decision?.state]), notes: r.notes.length } } })()`)
     await sleep(Number(process.env.LOADWAIT ?? 6000))
+    if (process.env.VERIFY_REFRESH) await ev(`(() => {
+      const old = JSON.parse(window.__text)
+      old.findings[0].decision = { state: 'accepted', at: '2026-12-22T02:00:00Z' }
+      window.__replace(JSON.stringify(old))
+      window.__gh.viewed['src/checkout.ts'] = 'VIEWED'
+      window.__handlers['gh.fresh'] = async () => ({
+        review: { ...old, findings: [], github: { ...old.github, headSha: (await window.__handlers['gh.load']()).pr.headSha } }
+      })
+    })()`)
     await shot('refresh-before')
     console.log('BEFORE', JSON.stringify(await state()))
     if (process.env.DRAFT) {
@@ -4547,6 +4567,14 @@ if (process.argv[5] === 'gh') {
     await shot('refresh-after')
     console.log('BAR', await ev(`document.querySelector('.bar, footer')?.textContent.trim().slice(0, 200)`))
     console.log('AFTER', JSON.stringify(await state()), logs.filter((l) => /EXC|error/i.test(l)).join('\n'))
+    if (process.env.VERIFY_REFRESH) {
+      const assert = (await import('node:assert/strict')).default
+      const after = await state()
+      assert.equal(after.review?.head, 'c0ffee9')
+      assert.equal(after.review?.findings[0]?.[3], 'accepted')
+      assert.deepEqual(after.draft, [process.env.DRAFT])
+      assert.equal(await ev("document.querySelector('.file[aria-label=\"src/checkout.ts\"] .gh-viewed input')?.checked"), true)
+    }
   }
   const scrollTo = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) if (!${JSON.stringify(text ?? '')} || e.textContent.includes(${JSON.stringify(text ?? '')})) { e.scrollIntoView({ block: 'center' }); return true } return false })()`)
   const comment = async () => {
@@ -5076,7 +5104,7 @@ if (process.argv[5] === 'gh') {
   }
 
   // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
-  if (scene === 'asked' || scene === 'line-answers') {
+  if (['asked', 'line-answers', 'change-approval'].includes(scene)) {
     const test = process.env.ANSWER_TEST
     const self = scene === 'line-answers' && process.env.ANSWER_SELF
     const card = self ? '.ac-question:not([hidden])' : '.gh-asked'
@@ -5102,12 +5130,198 @@ if (process.argv[5] === 'gh') {
       if (!a || !b) throw new Error('lines not on screen ' + JSON.stringify([a, b]))
       await drag(a, b); await sleep(600)
       await key('?', 'Slash', 8); await sleep(600)
+      for (let i = 0; i < 100 && !(await ev("!!document.querySelector('.gh-compose textarea')")); i++) await sleep(100) // a busy machine
       await press('.gh-compose textarea')
       await type(q); await press('.gh-compose button', '질문'); await sleep(100)
     }
     const show = async (t) => { await ev(`(() => { const c = [...document.querySelectorAll('.gh-asked')].find(e => e.textContent.includes(${JSON.stringify(t)})); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 260) })()`); await sleep(700) }
     const cards = () => ev(`[...document.querySelectorAll('.gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 160))`)
-    await ask('export function discount', "'VIP'", '이 세 줄은 왜 이렇게 바뀌었나요?')
+    await ask('export function discount', "'VIP'", scene === 'change-approval' ? '할인 계산을 정리하고 푸시해줘' : '이 세 줄은 왜 이렇게 바뀌었나요?')
+    if (scene === 'change-approval') {
+      const assert = (await import('node:assert/strict')).default
+      const until = async (expression) => {
+        for (let i = 0; i < 100; i++) {
+          if (await ev(expression)) return
+          await sleep(100)
+        }
+        throw new Error(expression + ' · ' + JSON.stringify(await ev("({ card: document.querySelector('.gh-asked')?.textContent, approvals: window.__approvals?.length, log: window.__log.slice(-5) })")))
+      }
+      const prepare = async (shown = "!!document.querySelector('.gh-change button.primary')") => {
+        await until('!!window.__asked?.length')
+        const prompt = await ev('window.__asked.at(-1)')
+        assert.match(prompt, /include proposal/)
+        const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)[1]
+        await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes(${JSON.stringify(id)}) ? {
+          [${JSON.stringify(id)}]: { text: '할인 계산을 정리할게요.', agentId: 'claude',
+            proposal: { changes: ['할인 계산을 하나로 합치기', '<b>테스트</b> 업데이트'], commit: true, push: true } }
+        } : {} })`)
+        await until(shown)
+      }
+      const plan = { projects: [{ id: 'sample', name: 'Verdict sample' }], branch: 'sample/discount', push: 'o/sample' }
+      const existing = { id: 'sample', name: 'sample/discount' }
+      const setPlan = (next) => ev(`window.__plan = ${JSON.stringify(next)}`)
+      const card = () => ev("document.querySelector('.gh-asked').innerText")
+      const box = "[...document.querySelectorAll('.gh-change')].at(-1)"
+      const present = () => ev(`${box}.innerText`)
+      const enabled = (text) => `!!${box}?.querySelector('button.primary:not(:disabled)')?.textContent.includes(${JSON.stringify(text)})`
+      const inBox = `document.activeElement?.closest('[data-change]') === [...document.querySelectorAll('[data-change]')].at(-1)`
+      const sessions = () => ev("[...document.querySelectorAll('.gh-asked button')].filter((x) => x.textContent === '세션에서 보기').length")
+      const enter = async () => {
+        for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+      }
+      const follow = async (q, count) => {
+        await press('.gh-asked .gh-ask textarea')
+        await type(q)
+        await press('.gh-asked .gh-ask button', '질문')
+        await until(`window.__asked.length === ${count}`)
+      }
+      // The page also refuses to keep a view this large: the approval does not depend on it.
+      await ev(`(() => {
+        const step = (id, step) => { for (const cb of window.__pon['gh.changeStep'] ?? []) cb({ id, step }) }
+        const ask = window.__handlers['agent.ask']
+        Object.assign(window.__handlers, {
+          'gh.view': () => { throw new Error('too large') },
+          'agent.ask': (input) => ((window.__asks ??= []).push(input), ask(input)),
+          'gh.changePrepare': ({ id }) => { if (window.__plan.refuse) throw new Error('\\u2063i18n:' + window.__plan.refuse); return { token: id, ...window.__plan } },
+          'gh.changeCancel': () => { if (window.__cancelFails) throw new Error('\\u2063i18n:ask.changeNotSaved'); return { state: 'cancelled', since: Date.now() } },
+          'review.focusTerminal': ({ terminalId }) => (window.__shown = terminalId, { focused: true }),
+          'gh.changeApply': ({ token }) => {
+            (window.__approvals ??= []).push(token)
+            if (!window.__plan.existing) step(token, 'checkout')
+            return new Promise((resolve, reject) => { window.__completeChange = resolve; window.__failChange = reject })
+          }
+        })
+        // Each text the hidden status is given, once per proposal.
+        window.__said = []
+        new MutationObserver((all) => { for (const { target } of all) if (target.matches?.('body > .question-status') && target.textContent) window.__said.push(target.textContent) }).observe(document.body, { childList: true, subtree: true })
+      })()`)
+      const awaited = () => ev("window.__said.filter((x) => x === '승인을 기다리고 있어요').length")
+
+      // No worktree yet: the plan as text, where the push goes, and a press only a person can make.
+      await setPlan(plan)
+      await prepare()
+      await show('할인 계산을 정리하고')
+      assert.match(await present(), /<b>테스트<\/b>/)
+      assert.equal(await ev("!!document.querySelector('.gh-change b')"), false)
+      assert.match(await present(), /o\/sample의 sample\/discount에 푸시/)
+      assert.doesNotMatch(await present(), /https:|refs\/heads/)
+      assert.deepEqual(await ev("(({ role, ariaLabel }) => [role, ariaLabel])(document.querySelector('.gh-change'))"), ['group', '이 PR에 바로 적용할까요?'])
+      await until("window.__said.includes('승인을 기다리고 있어요')")
+      await shot('change-approval')
+      // Reached and read without a mouse: into the box, through its buttons and out again.
+      assert.equal(await unread('.gh-change'), '')
+      await ev("document.querySelector('.gh-change').focus()")
+      const stops = []
+      for (let i = 0; i < 3; i++) {
+        await key('Tab', 'Tab')
+        await sleep(100)
+        stops.push(await ev("document.activeElement.closest('.gh-change') ? document.activeElement.textContent : 'out'"))
+      }
+      assert.deepEqual(stops, ['승인하고 푸시까지 진행', '취소', 'out'])
+      await show('할인 계산을 정리하고')
+      await ev("document.querySelector('.gh-change button.primary').click()")
+      assert.equal(await ev('window.__approvals?.length ?? 0'), 0, 'Scripted click does not approve')
+      // A cancel that failed leaves only a second look; approving stays a press on its own button.
+      await ev('window.__cancelFails = true')
+      await press('.gh-change button', '취소')
+      await until("document.querySelector('.gh-change').innerText.includes('저장하지 못했어요. 에이전트에게 보낸 것은 없어요.')")
+      assert.equal(await ev(enabled('')), false)
+      await shot('change-cancel-failed')
+      await press('.gh-change button', '다시 시도')
+      await until(enabled('승인하고 푸시'))
+      assert.equal(await ev('window.__approvals?.length ?? 0'), 0, 'Retry after a failed cancel approves nothing')
+      await ev('window.__cancelFails = false')
+      await press('.gh-change button', '취소')
+      await until("document.querySelector('.gh-asked').textContent.includes('수정 요청을 취소했어요')")
+      await until(inBox)
+      assert.equal(await ev('window.__approvals?.length ?? 0'), 0)
+
+      // An agent at work in the PR's workspace holds approval until its status event says it is done.
+      await setPlan({ ...plan, projects: [], existing, busy: 'codex' })
+      await follow('그럼 그렇게 처리하고 푸시해줘', 2)
+      await prepare("document.querySelector('.gh-change')?.innerText.includes('작업 중이에요')")
+      await show('그럼 그렇게')
+      assert.equal(await ev(enabled('승인')), false)
+      await shot('change-busy')
+      await setPlan({ ...plan, projects: [], existing: { ...existing, ahead: 2, commits: ['1a2b3c4 할인 이름 정리', '5d6e7f8 테스트 보강'], dirty: true } })
+      await ev("for (const cb of window.__on['agent.status.changed']) cb({ terminalId: 't-other', workspaceId: 'sample', state: 'done' })")
+      await until(enabled('승인하고 푸시'))
+      for (const text of [/로컬 커밋 2개도 함께 푸시/, /할인 이름 정리/, /커밋하지 않은 변경/]) assert.match(await present(), text)
+      await until("window.__said.filter((x) => x === '승인을 기다리고 있어요').length === 2")
+      await shot('change-worktree')
+
+      // The steps stay a list, the keyboard stays in the card, and a failure can be tried again.
+      await setPlan(plan)
+      await press('.gh-change button', '취소')
+      await until("document.querySelectorAll('[data-change].gh-hint').length === 2")
+      await follow('새 워크트리에서 해줘', 3)
+      await prepare()
+      await show('새 워크트리에서')
+      await ev("document.querySelector('.gh-change button.primary').focus()")
+      await enter()
+      await until("document.querySelector('.gh-change ol')?.innerText.includes('PR 최신 커밋 가져옴')")
+      assert.equal(await ev("document.querySelector('.gh-change ol').hasAttribute('role')"), false)
+      await until(inBox)
+      await shot('change-steps')
+      assert.equal(await ev('window.__approvals.length'), 1)
+      await ev("window.__failChange(new Error('\\u2063i18n:ask.changeAgain'))")
+      await until(enabled('승인하고 푸시'))
+      assert.match(await present(), /승인하는 사이 내용이 바뀌어/)
+      await show('새 워크트리에서')
+      await press('.gh-change button.primary')
+      await until('window.__approvals.length === 2')
+      await ev("window.__failChange(new Error('워크트리를 준비하지 못했어요.'))")
+      await until("document.querySelector('.gh-change')?.textContent.includes('워크트리를 준비하지 못했어요')")
+      await until(inBox)
+      assert.doesNotMatch(await present(), /다시 시도/)
+      await show('새 워크트리에서')
+      await shot('change-failure')
+      await press('.gh-change button', '승인하고 푸시')
+      await until('window.__approvals.length === 3')
+      assert.equal(await awaited(), 3, 'Said once for each proposal')
+
+      // At work, then the result, in the review as it was; the one session button goes to the agent at work.
+      await ev(`window.__completeChange({ state: 'sent', workId: 'sample-work', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/discount', agent: 'claude', since: Date.now(), push: 'o/sample', branch: 'sample/discount' })`)
+      await until("document.querySelector('.gh-change [data-since]') !== null")
+      for (const text of [/할인 계산을 하나로 합치기/, /o\/sample의 sample\/discount에 푸시/]) assert.match(await present(), text)
+      assert.notEqual(await ev("getComputedStyle(document.querySelector('.diff')).display"), 'none')
+      assert.equal(await ev('window.__shown'), undefined, 'Approval moves no focus')
+      assert.equal(await ev("!!document.querySelector('.gh-change [role=status] [data-since], .gh-change [role=status][data-since]')"), false, 'The clock is not read out every second')
+      assert.equal(await unread('.gh-change'), '')
+      await shot('change-working')
+      assert.equal(await sessions(), 1)
+      await press('.gh-asked button', '세션에서 보기')
+      await until("window.__shown === 't-work'")
+      await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes('sample-work') ? { 'sample-work': { text: '할인 계산을 정리했고 검사를 통과했어요.' } } : {} })`)
+      await until("document.querySelector('.gh-change').textContent.includes('검사를 통과했어요')")
+      assert.equal(await sessions(), 1)
+      await shot('change-result')
+
+      // A follow-up is an ordinary question that knows the result; a PR that moved leaves the box to ask in.
+      await setPlan({ refuse: 'ask.changeHead' })
+      await follow('이름도 바꿔줘', 4)
+      assert.notEqual(await ev('window.__asks.at(-1).terminalId'), 't-work')
+      assert.match(await ev('window.__asked.at(-1)'), /Result of the approved edit: 할인 계산을 정리했고/)
+      await prepare(`${box}?.innerText.includes('PR이 바뀌었어요')`)
+      await show('이름도 바꿔줘')
+      assert.equal(await ev(enabled('')), false)
+      assert.equal(await ev("!!document.querySelector('.gh-asked .gh-ask textarea')"), true)
+      assert.equal(await sessions(), 1)
+      await shot('change-head')
+
+      // No project of the PR here: looked up again on a press.
+      await setPlan({ ...plan, projects: [] })
+      await follow('다시 해줘', 5)
+      await prepare(`!!${box}?.querySelector('button')?.textContent.includes('다시 시도')`)
+      await setPlan(plan)
+      await show('다시 해줘')
+      await ev(`${box}.querySelector('button').focus()`)
+      await enter()
+      await until(enabled('승인하고 푸시'))
+      await until(inBox)
+      console.log('PASS change approval: text plan, trusted press, held by a working agent, local commits, steps, retry, result, follow-up and a moved PR')
+      process.exit(0)
+    }
     if (scene === 'line-answers') {
       const assert = (await import('node:assert/strict')).default
       const openAnswer = async () => {

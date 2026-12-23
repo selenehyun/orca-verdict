@@ -7,8 +7,19 @@ import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'no
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T }
+export type ChangeProposal = { changes: string[]; commit: boolean; push: boolean }
+export function changeProposal(value: unknown): ChangeProposal | undefined {
+  if (!value || typeof value !== 'object') return
+  const { changes, commit, push } = value as Partial<ChangeProposal>
+  if (!Array.isArray(changes) || !changes.length || changes.length > 6 ||
+      !changes.every((line) => typeof line === 'string' && line.trim() && line.length <= 300 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{DI}]/u.test(line)) ||
+      typeof commit !== 'boolean' || typeof push !== 'boolean' || (push && !commit)) return
+  return { changes, commit, push }
+}
+export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T; proposal?: ChangeProposal }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
+export const changeContextFile = (home: string, id: string) =>
+  /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : undefined
 export const repliesDir = (home: string) => join(home, DATA_DIR, 'replies')
 
 // Here, not in ledger-io: the MCP server's entry imports this file and stays free of the rest.
@@ -47,7 +58,8 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
       if (size > budget) continue // the next look, once the frame has the ones before
       budget -= size
       const agentId = r.agentId === 'claude' || r.agentId === 'codex' ? r.agentId : undefined
-      out[id] = { text: r.text, ...(agentId ? { agentId } : {}), at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
+      const proposal = changeProposal(r.proposal)
+      out[id] = { ...(proposal ? { proposal } : {}), text: r.text, ...(agentId ? { agentId } : {}), at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
     } catch {
       continue // half-written by hand: left for the next look
     }
@@ -59,17 +71,18 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
 export const tracesDir = (home: string) => join(home, DATA_DIR, 'traces')
 /** A trace as directorTrace names it, or one writeAtomic never finished. */
 const TRACE = /^\.?director-.+-[0-9a-f]{8}-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.json(\.[0-9a-f-]{36}\.tmp)?$/
-/** Replies (taken or not: takeReplies leaves them) older than `maxAgeMs` go, session records and traces after 30 times that.
+/** Replies (taken or not: takeReplies leaves them), session records and traces older than `maxAgeMs` go. A proposal and an
+ *  approved edit's result are replies: they last as long as the proposal can be approved (gh-worker.ts CHANGE_KEPT_MS).
  *  In the traces folder only Verdict's own files, and none when the folder is a link. */
-export async function sweep(home: string, now = Date.now(), maxAgeMs = 24 * 3600_000): Promise<number> {
+export async function sweep(home: string, now = Date.now(), maxAgeMs = 30 * 24 * 3600_000): Promise<number> {
   let n = 0
   const own = await lstat(tracesDir(home)).then((s) => s.isDirectory(), () => false)
-  for (const [dir, age, names] of [[repliesDir(home), maxAgeMs], [sessionsDir(home), 30 * maxAgeMs], ...(own ? [[tracesDir(home), 30 * maxAgeMs, TRACE] as const] : [])] as const)
+  for (const [dir, names] of [[repliesDir(home)], [sessionsDir(home)], ...(own ? [[tracesDir(home), TRACE] as const] : [])] as const)
     for (const name of await readdir(dir).catch(() => [] as string[])) {
       if (names && !names.test(name)) continue
       const file = join(dir, name)
       const st = await stat(file).catch(() => undefined)
-      if (st?.isFile() && now - st.mtimeMs > age) await rm(file, { force: true }).then(() => n++)
+      if (st?.isFile() && now - st.mtimeMs > maxAgeMs) await rm(file, { force: true }).then(() => n++)
     }
   return n
 }

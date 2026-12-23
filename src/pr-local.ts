@@ -27,6 +27,7 @@ type WorktreeProject = { id: string; name: string; path: string; remote: string 
 export type PrInfo = {
   title: string
   headRef: string
+  headRepo?: string
   /** From a fork; `canPush`: pushes reach the PR (same repo, or the author lets maintainers push). */
   cross: boolean
   /** Merged or closed: its branch may be gone, or another one made under its name. */
@@ -53,7 +54,7 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   const repo = `${ref.owner}/${ref.repo}`
   // Goes into git and gh arguments below: only a well-formed owner/repo#n.
   if (!parsePrUrl(`${repo}#${ref.number}`)) throw new Error(coded('gh.badUrl'))
-  const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify,state'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean; state: string }
+  const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify,state,headRepository,headRepositoryOwner'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean; state: string; headRepository?: { name: string }; headRepositoryOwner?: { login: string } }
   const projects = await projectsFor(orca, repo, exec)
   const { workspaces } = await orca.host.call('workspace.list')
   const branchOf = (w: (typeof workspaces)[number]) => (projects.some((p) => p.id === w.projectId) ? w.branch?.replace(/^refs\/heads\//, '') : undefined)
@@ -72,6 +73,7 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   return {
     title: meta.title,
     headRef: meta.headRefName,
+    ...(meta.headRepository?.name && meta.headRepositoryOwner?.login ? { headRepo: `${meta.headRepositoryOwner.login}/${meta.headRepository.name}` } : {}),
     cross: meta.isCrossRepository,
     closed: meta.state !== 'OPEN',
     canPush: !meta.isCrossRepository || meta.maintainerCanModify,
@@ -84,6 +86,7 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
  *  own branch `pr/<n>` stays what it is (refs/remotes/<remote>/pr/<n> held it before). */
 export const pullSpec = (remote: string, number: number) => `+refs/pull/${number}/head:refs/verdict/pull/${remote}/${number}/head`
 
+export type LocalCheckout = { expectedHead?: string; workspaceId?: string; branch?: string; createdBranch?: string }
 export type Step = 'fetch' | 'create' | 'checkout' | 'open'
 /** Creates of ours in flight: the workspace.create.after auto-open waits for them, then skips the workspace
  *  each one made (it is in `seen` by then; we open it ourselves). Other workspaces still auto-open. */
@@ -96,7 +99,8 @@ export async function openPrLocally(
   step: (s: Step) => void,
   open: (path: string) => Promise<string>,
   seen: Set<string>,
-  exec: Run = run
+  exec: Run = run,
+  retry?: LocalCheckout
 ): Promise<{ file: string; workspaceId: string; created: boolean }> {
   const info = await prInfo(orca, ref, exec)
   if (info.existing) {
@@ -118,6 +122,7 @@ export async function openPrLocally(
       if (r && (r.startsWith(`${tracking}/`) || tracking.startsWith(`${r}/`))) await exec('git', ['update-ref', '-d', r], p.path)
   const into = pulled ? await fetch(pullSpec(p.remote, ref.number)) : await fetch(`+refs/heads/${info.headRef}:${tracking}`)
   const head = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
+  if (retry?.expectedHead && retry.expectedHead !== head) throw new Error(coded('ask.changeHead'))
   // The PR's branch here, chosen before anything is made. git refuses a branch another worktree has checked out, and gh pr
   // checkout takes over a local branch of that name (fast-forwards it, points its upstream at the PR): only a name nobody
   // has, or one that tracks this PR and is checked out nowhere; pr-<n>, pr-<n>-2, … when the head's own is neither.
@@ -138,16 +143,25 @@ export async function openPrLocally(
       () => true
     ))
   let local = info.headRef
-  for (let n = 1; !(await free(local)); n++) local = `pr-${ref.number}${n > 1 ? `-${n}` : ''}`
+  if (retry?.branch) local = retry.branch
+  else for (let n = 1; !(await free(local)); n++) local = `pr-${ref.number}${n > 1 ? `-${n}` : ''}`
   step('create')
   // At the PR head, so setup runs on the PR's code.
-  const create = orca.host.call('workspace.create', { projectId: p.id, name: info.headRef, baseBranch: head, open: true }).then(({ workspaceId }) => (seen.add(workspaceId), workspaceId))
-  holdAutoOpen.add(create)
-  const workspaceId = await create.finally(() => holdAutoOpen.delete(create))
+  const create = () => {
+    const pending = orca.host.call('workspace.create', { projectId: p.id, name: info.headRef, baseBranch: head, open: !retry }).then(({ workspaceId }) => {
+      seen.add(workspaceId)
+      if (retry) Object.assign(retry, { workspaceId, branch: local })
+      return workspaceId
+    })
+    holdAutoOpen.add(pending)
+    return pending.finally(() => holdAutoOpen.delete(pending))
+  }
+  const workspaceId = retry?.workspaceId ?? await create()
   const ws = (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === workspaceId)
   if (!ws) throw new Error(coded('gh.local.lost'))
   step('checkout')
-  const made = ws.branch?.replace(/^refs\/heads\//, '')
+  const made = retry?.createdBranch ?? ws.branch?.replace(/^refs\/heads\//, '')
+  if (retry) retry.createdBranch = made
   if (info.closed && made) {
     // Ours, at the same head: the worktree goes onto it as it is (its config and reflog kept). The branch Orca made stays:
     // nothing here deletes a branch.
