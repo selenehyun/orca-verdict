@@ -2281,8 +2281,8 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const [place, ...code] = pinned.context.split('\n')
   const talk = before && `\n\nEarlier questions here, newest first:\n${before}`
   const said = comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''
-  // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments.
-  const front = place + (before.length > EARLIER_ROOM ? said + talk : talk + said)
+  // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments. Long comments would leave it no room.
+  const front = place + (before.length > EARLIER_ROOM && said.length <= EARLIER_ROOM ? said + talk : talk + said)
   const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
   const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length)
   if (!out) {

@@ -5896,6 +5896,23 @@ if (process.argv[5] === 'gh') {
     for (const part of ['마지막 댓글은 무슨 뜻이에요?', 'A teammate added this after the first answer', '네, 같아요.']) if (!typed.includes(part)) throw new Error(`A long talk leaves ${part}`)
     await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(2000); await show()
     console.log('THREAD late', JSON.stringify(await card())); await shot('threadask-late')
+    // Comments too long to leave room stay behind a talk of 2,001 characters.
+    await ev(`(() => {
+      window.__gh.threads().find(x => x.comments.some(c => c.body.startsWith('kept range'))).comments[0].body += ' ' + 'x'.repeat(3000)
+      document.querySelector('.gh-thread .gh-asked header .icon-btn').click()
+    })()`)
+    await press('.gh-pr button[aria-label="GitHub에서 새로고침"]')
+    await ev(`[...[...document.querySelectorAll('.gh-thread')].find(x => x.textContent.includes('kept range')).querySelectorAll('button')].find(b => b.textContent.trim() === '질문').click()`)
+    await sleep(400); await type('짧은 질문'); await key('Enter', 'Enter', MOD); await sleep(600)
+    const again = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
+    await ev(`window.__replies = { ${JSON.stringify(again)}: '${'가'.repeat(2001 - 'Q: 짧은 질문\nA: 답 끝'.length)}답 끝' }`)
+    await sleep(1600)
+    await ev(`document.querySelector('.gh-thread .gh-asked textarea').focus()`); await type('마지막 댓글은요?')
+    await key('Enter', 'Enter', MOD); await sleep(600)
+    const long = await ev('window.__asked.at(-1)')
+    const talk = /newest first:\n(Q: 짧은 질문\nA: 가+답 끝)/.exec(long)?.[1]
+    if (talk?.length !== 2001 || !long.includes('x'.repeat(3000)) || !long.includes('마지막 댓글은요?')) throw new Error(`The long comment follow-up is not the case meant: ${talk?.length}`)
+    if (!long.slice(0, 4096).includes(talk)) throw new Error('Long comments push the talk out')
   }
   // Open-PR form: each input shape shows what Enter would open (or why not) as it is typed.
   if (scene === 'openform') {
