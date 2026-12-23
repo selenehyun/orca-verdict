@@ -149,3 +149,50 @@ if (mode === 'steady') {
     ...thread, id: `apart-${i}`, isOutdated: true, comments: [{ ...thread.comments[1], id: `apart-comment-${i}` }]
   })
 }
+// One file per place a box can have in split view. `rows` is how many rows the two sides need side by side, header included.
+export const boxCases = mode !== 'boxes' ? [] : [
+  { name: 'added', lines: [' a', ' b', '+n1', '+n2', '+n3', '+n4', '+n5', '+n6', ' c'], rows: 10, ask: ['RIGHT', 5] },
+  { name: 'two-in-added', lines: [' a', ' b', '+n1', '+n2', '+n3', '+n4', ' c'], rows: 8, ask: ['RIGHT', 4], thread: ['RIGHT', 6] },
+  { name: 'deleted', lines: [' a', ' b', '-o1', '-o2', '-o3', '-o4', ' c'], rows: 8, ask: ['LEFT', 4], thread: ['LEFT', 6] },
+  { name: 'above-deleted', lines: [' a', ' b', '-o1', '-o2', '-o3', ' c'], rows: 7, ask: ['RIGHT', 2], thread: ['RIGHT', 2] },
+  { name: 'more-added', lines: [' a', '-o1', '-o2', '+n1', '+n2', '+n3', '+n4', '+n5', ' c'], rows: 8, ask: ['RIGHT', 2], thread: ['RIGHT', 6] },
+  { name: 'more-deleted', lines: [' a', '-o1', '-o2', '-o3', '-o4', '-o5', '+n1', '+n2', ' c'], rows: 8, ask: ['LEFT', 5], thread: ['RIGHT', 3] },
+  // Monaco lines up the last two rows by the words they share, not by their place in the change.
+  { name: 'words-match', lines: [' a', '-const total = sum(items)', '+first()', '+second()', '+third()', '+const total = sum(items, tax)', ' c'], rows: 7, ask: ['RIGHT', 3] },
+  // Monaco takes an indented line for the same line; the hunk has it as deleted and added.
+  { name: 'indented', lines: [' a', '-call(item)', '+if (item) {', '+  call(item)', '+}', ' c'], rows: 6, ask: ['RIGHT', 2] },
+  { name: 'unchanged', lines: [' a', ' b', ' c', ' d'], rows: 5, ask: ['RIGHT', 2], thread: ['LEFT', 3] },
+  { name: 'first-line', lines: ['+n1', '+n2', ' a', ' b'], rows: 5, ask: ['RIGHT', 1] },
+  { name: 'last-line', lines: [' a', ' b', '+n1', '+n2'], rows: 5, ask: ['RIGHT', 4] },
+  { name: 'last-deleted', lines: [' a', ' b', '-o1', '-o2'], rows: 5, ask: ['LEFT', 4] },
+  { name: 'finding', lines: [' a', ' b', '+n1', '+n2', '+n3', ' c'], rows: 7, finding: 5 },
+  { name: 'note', lines: [' a', ' b', '+n1', '+n2', '+n3', ' c'], rows: 7, note: 5 },
+  { name: 'comment', lines: [' a', ' b', '+n1', '+n2', '+n3', ' c'], rows: 7, comment: ['RIGHT', 4] },
+  { name: 'folds', lines: [...Array.from({ length: 12 }, (_, i) => ` before ${i}`), '+n1', '+n2', '+n3', ...Array.from({ length: 12 }, (_, i) => ` after ${i}`)], rows: 28, ask: ['RIGHT', 14] }
+]
+if (mode === 'boxes') {
+  const thread = recording.threads[0]
+  files.length = findings.length = recording.threads.length = 0
+  recording.view = { resolved: [], apart: false, picker: false, drafts: [], questions: [] }
+  recording.plan = { pr: github.url, viewer: 'reviewer', projects: [{ id: 'widgets', name: 'Widgets' }], branch: 'topic/widgets', push: 'fixture/widgets' }
+  for (const { name, lines, ask, thread: at, comment, finding, note } of boxCases) {
+    const file = `${name}.yaml`
+    let oldNo = 0, newNo = 0
+    files.push({ path: file, hunks: [{
+      header: `@@ -1,${lines.filter((l) => l[0] !== '+').length} +1,${lines.filter((l) => l[0] !== '-').length} @@`,
+      lines: lines.map((l) => ({ type: { ' ': 'ctx', '+': 'add', '-': 'del' }[l[0]], ...(l[0] !== '+' ? { oldNo: ++oldNo } : {}), ...(l[0] !== '-' ? { newNo: ++newNo } : {}), text: l.slice(1) }))
+    }] })
+    if (ask) recording.view.questions.push({
+      review: { title: review.title, github: { owner: github.owner, repo: github.repo, number: github.number }, findings: [] },
+      path: file, anchor: { side: ask[0], line: ask[1] }, title: file, context: '',
+      turns: [{ id: `ask-${name}`, q: 'Can this be shorter?', since: 1, sent: true, answer: 'Yes, two lines are enough.', agentId: 'claude',
+        ...(name === 'added' ? { prHead: github.headSha, choice: { id: 'claude' }, proposal: { changes: ['Shorten the block'], commit: true, push: true } } : {}) }]
+    })
+    if (at) recording.threads.push({ ...thread, id: `thread-${name}`, path: file, isResolved: false, diffSide: at[0], startDiffSide: at[0],
+      startLine: at[1], line: at[1], originalStartLine: at[1], originalLine: at[1], comments: [{ ...thread.comments[0], id: `comment-${name}` }] })
+    if (comment) recording.view.composer = `new:${file}:${comment[0]}-${comment[1]}`
+    if (finding) findings.push({ id: 'box-finding', file, line: finding, severity: 'minor', title: 'Check this line', message: 'Review it.', thread: [] })
+    if (note) review.notes.push({ id: 'box-note', file, line: note, text: 'A note on this line.', at: '2026-01-01T00:00:00Z' })
+  }
+  recording.viewed = Object.fromEntries(files.map((f) => [f.path, 'UNVIEWED']))
+}
