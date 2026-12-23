@@ -229,20 +229,26 @@ test('bounds the reply from 50 repositories and preserves their counts', async (
 })
 
 test('stops after a GitHub rate-limit response and returns the retry time', async () => {
-  // Three more batches are on their way when GitHub refuses the first.
-  const others = gate()
-  let batches = 0
-  const { worker } = await seed({ many: 50, limited: true, onBatch: async () => { batches++; await others.wait } })
-  try {
-    const result = await worker.request('prs.read', { tab: 'all' })
-    assert.ok(!result.ok)
-    assert.match(result.error, /gh.err.rateLimited/)
-    assert.match(result.error, /"at":"[^"]+"/)
-    others.open()
-    for (let i = 0; i < 20; i++) await turn()
-    assert.equal(batches, 3)
-  } finally {
-    worker.deactivate()
+  // Three more batches are on their way when GitHub refuses the first. Failed ones are not asked again.
+  for (const fail of [false, true]) {
+    const others = gate()
+    let batches = 0
+    const { worker } = await seed({ many: 50, limited: true, onBatch: async () => {
+      batches++
+      await others.wait
+      if (fail) throw new Error('HTTP 502')
+    } })
+    try {
+      const result = await worker.request('prs.read', { tab: 'all' })
+      assert.ok(!result.ok)
+      assert.match(result.error, /gh.err.rateLimited/)
+      assert.match(result.error, /"at":"[^"]+"/)
+      others.open()
+      for (let i = 0; i < 20; i++) await turn()
+      assert.equal(batches, 3)
+    } finally {
+      worker.deactivate()
+    }
   }
 })
 
@@ -791,7 +797,9 @@ test('names every project at once, then hands over each batch as it arrives, the
     assert.equal(start!.projects.length, 40)
     assert.ok(start!.projects.every(p => p.loading && !p.rows.length))
     assert.deepEqual(start!.start, { more: false })
-    assert.deepEqual(batches[0]!.slice(0, 3), ['p39', 'p30', 'p20'])
+    // Alone, so no other project can hold it back.
+    assert.deepEqual(batches[0], ['p39'])
+    assert.deepEqual(batches[1]!.slice(0, 2), ['p30', 'p20'])
     assert.deepEqual(first!.projects.map(p => repo(p.key)), batches[0])
     assert.ok(first!.projects.every(p => p.rows.length === 2 && !p.loading))
     // The free place took one more batch: never more than four at a time.
@@ -803,7 +811,7 @@ test('names every project at once, then hands over each batch as it arrives, the
     assert.ok(result.ok)
     assert.deepEqual(result.value.list.all!.projects.map(p => p.key), start!.projects.map(p => p.key))
     assert.ok(result.value.list.all!.projects.every(p => p.rows.length === 2 && !p.loading))
-    assert.equal(partsOf(worker, 7).length, 11)
+    assert.equal(partsOf(worker, 7).length, 12)
   } finally {
     rest.open()
     await worker.deactivate()

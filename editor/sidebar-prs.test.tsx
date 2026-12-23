@@ -1219,7 +1219,7 @@ function partsHost(cached?: PrProject[]) {
   const list = (tab: PrListKey, projects: PrProject[]): PrRead => ({ account: now.account, current: null, list: { [tab]: { at: Date.now(), warning: null, more: false, projects } } })
   const host = mockHost({ requests: {
     ...listRequests,
-    'prs.account': () => ({ ok: true, value: now.account }),
+    'prs.account': () => now.account ? { ok: true, value: now.account } : { ok: false, error: '\u2063i18n:gh.err.auth' },
     'prs.cache': ({ tab }) => tab === 'review' && cached ? { account: 'dev', offset: 0, page: { at: 1_000, warning: null, more: false, stale: true, projects: cached } } : {},
     'prs.read': ({ tab, read }) => new Promise<PrResult<PrRead>>(resolve => reads.push({ tab, read: read!,
       answer: projects => resolve({ ok: true, value: list(tab, projects) }), fail: error => resolve({ ok: false, error }) })),
@@ -1373,6 +1373,32 @@ test('late parts are dropped after a tab, checkbox or account change and after a
         for (let i = 0; i < 5; i++) await turn()
         assert.deepEqual(shownRows(), ['a/one row 1'], change)
       }
+    } finally {
+      for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
+      await view.unmount()
+    }
+  }
+})
+
+test('coming back during a read takes away the rows of an account that is no longer signed in', async () => {
+  for (const gone of ['another', ''] as const) {
+    const old = [{ ...partProject('a/one', 1), next: 'later' }]
+    const { host, reads, now: state } = partsHost(old)
+    const { mounting } = mountPending(host)
+    await reading(reads, 1)
+    reads[0]!.answer(old)
+    const view = await mounting
+    const loadMore = () => nodes(now(), 'Button').find(button => button.props.children === 'Load more')!.props.disabled
+    try {
+      assert.equal(loadMore(), false)
+      void view.press({ type: 'IconButton', label: 'Refresh' })
+      await reading(reads, 2)
+      assert.equal(loadMore(), true)
+      state.account = gone
+      void view.emit('workspace.changed', lookAt('elsewhere'))
+      for (let i = 0; i < 20; i++) await turn()
+      assert.deepEqual(shownRows(), [])
+      assert.equal(reads.length, gone ? 3 : 2)
     } finally {
       for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
       await view.unmount()

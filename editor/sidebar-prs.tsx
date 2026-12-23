@@ -253,8 +253,16 @@ export function setup(ctx: PanelContext) {
     set(view, { ...read(view), groups })
     set(state, { account, list, current: read(state).current })
   })
-  // A running read checks the account itself. Starting over would only make the person wait again.
-  const focus = () => { if (visible && !read(busy)) void refresh() }
+  // Starting a running read over would only make the person wait again, unless the account is another one by now.
+  const focus = async () => {
+    if (!visible) return
+    if (read(busy)) {
+      const now = await plugin.request('prs.account', {}, { signal: ctx.signal }).catch(() => null)
+      const { account } = read(state)
+      if (!now || !account || (now.ok ? now.value === account : !accountFailure(now.error))) return
+    }
+    void refresh()
+  }
   globalThis.addEventListener?.('focus', focus)
   ctx.subscriptions.push(on('workspace.changed', ({ context }) => {
     // Also sent when a terminal opens, closes or is renamed.
@@ -512,7 +520,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
         {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - limit)}>{t('prs.previous')}</Button>}
         {moreRows && <Button size="sm" variant="ghost" onPress={() => move(offset + limit)}>{t('prs.next')}</Button>}
-        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key ? 'prs.loading' : 'prs.more')}</Button>}
+        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more) || read(busy)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key ? 'prs.loading' : 'prs.more')}</Button>}
       </Row>}
       {read(moreError)?.id === id && <Callout tone="danger">{text(read(moreError)?.message)}</Callout>}
     </Stack>)}

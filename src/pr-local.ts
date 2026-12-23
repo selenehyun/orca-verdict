@@ -501,8 +501,9 @@ export function sidebarRequests(
     reads.set(panel.id, turn)
     // A panel that names the account has just checked it, and GitHub names it again with every batch.
     const account = expected ? safeLogin(expected) : await accountNow()
+    let stopped = false
     const guard = () => {
-      if (signal.aborted || turn !== reads.get(panel.id)) throw new Error(coded('prs.account'))
+      if (stopped || signal.aborted || turn !== reads.get(panel.id)) throw new Error(coded('prs.account'))
     }
     guard()
     const revision = reviewRevision
@@ -569,9 +570,12 @@ export function sidebarRequests(
     if (unreadable.length) take(unreadable, [])
     try {
       await Promise.all(Array.from({ length: AT_ONCE }, async () => {
-        while (queue.length) await load(queue.splice(0, BATCH))
+        // The focused project goes alone: nothing it shares a batch with can hold it back.
+        while (queue.length) await load(queue.splice(0, queue[0]!.group.key === focused ? 1 : BATCH))
       }))
     } catch (e) {
+      // GitHub asked to stop, or nobody is signed in: batches still under way must not ask again either.
+      stopped = true
       queue.length = 0
       throw e
     }
