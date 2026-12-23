@@ -1211,6 +1211,18 @@ export function bindKeys() {
         return
       }
     }
+    // A comment open over the code: moves close it on their way, the keys that decide first go back to the finding (backToFinding), and any
+    // other review key only closes it, as what it acts on is hidden. Over a walkthrough they all only close it: that is still open behind.
+    const plain = !mod && !e.altKey
+    const goesBack = !walk && mode.kind !== 'more' && (typing || (plain && /^[ader1-9]$/i.test(e.key)))
+    if (!hub.wideEl.hidden && !goesBack && !document.querySelector('[aria-modal="true"]')) {
+      if (typing ? mode.kind === 'dismiss' && e.key === 'Enter' : plain ? /^([adrcxuevsfo?1-9]|Escape)$/i.test(e.key) : modKey(e) && e.key === 'Enter' && (mode.kind === 'comment' || mode.kind === 'more')) {
+        once(() => (hub.closeWide(e.key === 'Escape'), render()))
+        e.preventDefault()
+        return e.stopPropagation()
+      }
+      if (plain && !typing && !/^[jknb]$/i.test(e.key)) return
+    }
     // Space on a button presses it, as everywhere.
     if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()

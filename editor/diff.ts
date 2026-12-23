@@ -425,7 +425,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   fitHeight(s)
 }
 
-// ---- The code a thread without a line was written on (the conversation tab): one small read-only diff editor each ----
+// ---- The code a thread without a line was written on (the conversation tab, at full width): one small read-only diff editor each ----
 type Snip = { el: HTMLElement; view: Parameters<HubHost['snippet']>[1]; editor?: monaco.editor.IStandaloneDiffEditor; models?: { original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel }; opts?: string }
 /** By thread id: the element (and its editor) is the same node across renders, so it is not rebuilt each time. */
 const snips = new Map<string, Snip>()
@@ -494,8 +494,8 @@ function drawSnip(id: string, sn: Snip) {
   const opts = JSON.stringify([typography, locale()])
   if (sn.opts !== opts) {
     sn.opts = opts
-    // The list is too narrow for two sides.
-    sn.editor.updateOptions({ ...editorOptions(sn.view.file), glyphMargin: false, hideUnchangedRegions: { enabled: false }, renderSideBySide: false })
+    // A few lines, unwrapped: one column.
+    sn.editor.updateOptions({ ...editorOptions(sn.view.file), wordWrap: 'off', glyphMargin: false, hideUnchangedRegions: { enabled: false }, renderSideBySide: false })
   }
 }
 
