@@ -232,6 +232,7 @@ span.verdict { font-weight: 600; }
 .seg[aria-checked="true"] { background: var(--orca-background); color: var(--orca-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
 .hintbar:has(.btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hintbar.draft-ready { color: var(--orca-foreground); }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
 .checks-wrap { position: relative; }
 .checks { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); white-space: nowrap; border: 1px solid var(--ctl-line); }

@@ -241,6 +241,9 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   if (at && repo) repo = await pinnedAt(root, repo, at.commit, warnGit)
   const branch = await (into ? (onBranch(into) ? branchOf(root, into) : undefined) : at && branchOf(root, { repo }, at))?.catch(warnGit)
   let files = into ? into.files : args.files
+  // A new file named without its lines or a repo is read from the working tree, so the agent need not type it out.
+  if (!into && !repo && Array.isArray(files))
+    files = await Promise.all(files.map(async (f: unknown) => (isObj(f) && f.status === 'untracked' && !f.hunks && !f.content && typeof f.path === 'string' ? { ...f, ...pick((await gitWorkingDiff(root, f.path)).files[0] ?? fail(`files: ${f.path} is not an untracked file here`), ['hunks']) } : f)))
   const fromGit = files === undefined
   if (files === undefined) {
     if (!repo) fail('files: give the diff, or repo { base, head } to read it from git')
@@ -1228,7 +1231,7 @@ export const TOOLS = [
               status: {
                 enum: FILE_STATUSES,
                 description:
-                  'Optional. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers.'
+                  'Optional. Without repo, an untracked file needs no hunks: they are read from the working tree. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers.'
               },
               hunks: HUNKS,
               content: {
