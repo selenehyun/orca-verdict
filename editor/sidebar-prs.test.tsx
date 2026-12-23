@@ -12,7 +12,7 @@ function drawn(node: unknown, type: string, title: string): Drawn | undefined {
 }
 
 /** Mounts the panel while a host answer is still pending. The first frame must come without it. */
-function mountPending(host: MockHost, copies?: Record<string, unknown>) {
+function mountPending(host: MockHost, copies?: Record<string, unknown>, visible = true) {
   const frames: string[] = []
   let node: unknown
   let painted!: (frame: string) => void
@@ -30,7 +30,7 @@ function mountPending(host: MockHost, copies?: Record<string, unknown>) {
       painted(frames[0]!)
       return frame
     }
-  }, { host, locale: 'en', persisted: { plugin: copies } })
+  }, { host, locale: 'en', visible, persisted: { plugin: copies } })
   // The kit's acts and `mount` resolve only once every answer is in, so reach the drawn controls directly.
   const change = (type: string, value: string | boolean, title = '') => drawn(node, type, title)!.props.onChange(value)
   return { firstFrame, frames, mounting, change }
@@ -1255,5 +1255,35 @@ test('an order that answers after two seconds does not move the drawn list; the 
       release()
       await (await mounting).unmount()
     }
+  }
+})
+
+test('a switch made while the sidebar opens is not lost, though the first event tells of it after the list is drawn', async () => {
+  const { host, now } = orderedHost({ focused: 'alpha/app', recent: [] })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    assert.equal(shownGroups()[0], '(1) app')
+    now.order = { focused: 'example/web', recent: [] }
+    await view.emit('workspace.changed', lookAt('two'))
+    assert.deepEqual(shownGroups(), ['(4) web', '(1) app', '(2) app', '(3) docs'])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('an order that answers after two seconds still counts while the sidebar is hidden', async () => {
+  const { frames, mounting } = mountPending(mockHost({ requests: {
+    ...listRequests,
+    'prs.cache': ({ tab }) => tab === 'review' ? { account: 'dev', page: orderPage, offset: 0 } : {},
+    'prs.order': async () => { await new Promise(resolve => setTimeout(resolve, 2300)); return { focused: 'example/web', recent: [] } }
+  } }), undefined, false)
+  const view = await mounting
+  try {
+    await view.setVisible(true)
+    const lists = frames.map(frame => groupsOf(JSON.parse(frame))).filter(groups => groups.length)
+    assert.ok(lists.length)
+    for (const groups of lists) assert.equal(groups[0], '(4) web')
+  } finally {
+    await view.unmount()
   }
 })

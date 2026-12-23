@@ -91,8 +91,9 @@ async function loadOrder(wanted = () => true) {
 }
 
 const loadHiddenOrder = () => void loadOrder(() => !visible)
-/** For a list not drawn yet: an answer later than that waits for the next switch or showing, so the list does not jump. */
-const loadFirstOrder = () => loadOrder(() => !Object.keys(read(state).list).length)
+/** A list drawn without any order keeps its place: a late first answer waits for the next switch or showing.
+ *  Once an order was taken, a newer answer only differs when the person has moved meanwhile. */
+const loadFirstOrder = () => loadOrder(() => !visible || !!orderTaken || !Object.keys(read(state).list).length)
 
 function clear() {
   accountRevision++
@@ -189,6 +190,7 @@ export function setup(ctx: PanelContext) {
   const cached = (tab?: PrListKey) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
   viewEdits = undefined
   workspace = undefined
+  orderTaken = 0
   // Another window can change either one.
   ctx.subscriptions.push(storage.onDidChange(({ key }) => {
     if (key === 'prs.assignedOnly') void loadAssigned()
@@ -229,7 +231,7 @@ export function setup(ctx: PanelContext) {
     // Also sent when a terminal opens, closes or is renamed.
     const id = context && (context.workspaceId ?? `${context.displayName}\n${context.branch}`)
     if (id !== workspace) {
-      // The first one only tells where the person already is.
+      // The first one tells where the person is now: mostly the workspace already asked for.
       void (workspace === undefined ? loadFirstOrder() : loadOrder())
       workspace = id
     }
