@@ -1410,8 +1410,7 @@ if (process.argv[5] === 'order') {
         if (i % 2 && mode === 'bundles') await enter(selector)
         else await press(selector)
         if (mode === 'bundles') {
-          await wait(fileTop(path))
-          assert.equal(await ev(`document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-current')`), 'true')
+          await wait(`${fileTop(path)} && document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-current') === 'true'`) // drawn on the scroll event, a frame after the place
           if (path === 'quote.ts') {
             assert.ok((await edges()).includes('외 1개 → ./'), 'A hidden prerequisite connects to its overflow box')
             assert.equal(await ev("!!document.querySelector('.file.current')"), false, 'Jumping to the header does not select a finding off screen')
@@ -5441,8 +5440,22 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual([await open(), await ev(`document.querySelector('.diff').inert`), await ev(`document.activeElement.closest('.list-slot') === null`)], [false, false, true], 'the focus is not in the folded list')
     await ev(`document.querySelector('.top .icon-btn').click()`)
     await sleep(300)
+
+    // An answer whose first step arrives meanwhile opens no walkthrough over it.
+    await ev(`window.__handlers['explain.ask'] = () => new Promise((ok) => { window.__answer = () => ok({ answer: 'It is short.', steps: [{ id: 'late', kind: 'code', ref: 'head', path: 'src/widget-0.tsx', line: 2, note: 'Read this.' }] }) }); document.activeElement.blur()`)
+    await key('j', 'KeyJ')
+    await sleep(800)
+    await key('?', 'Slash', 8)
+    await sleep(400)
+    await cdp('Input.insertText', { text: 'Why?' })
+    await key('Enter', 'Enter', MOD)
+    await wait('!!window.__answer')
     await ev(`document.querySelector(${JSON.stringify(row('code'))}).click()`)
     await sleep(300)
+    await ev('window.__answer()')
+    await wait(`JSON.stringify(window.__doc?.review ?? window.__doc).includes('It is short.')`)
+    await sleep(400)
+    assert.deepEqual([await open(), await boxes()], [true, ['wide']], 'an answer that arrives leaves it open')
 
     // A key that decides first goes back to the finding, which is as it was. The next one decides.
     const before = await decided()
@@ -5472,10 +5485,27 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('.frow .fname').click()`)
     await sleep(300)
     assert.equal(await open(), false, 'a file')
+    // Signed out: what it showed cannot be read, so the code is in front again.
+    await reopen()
+    await ev(`window.__load = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }`)
+    await refresh()
+    assert.deepEqual([await open(), await ev(`document.querySelector('.diff').inert`)], [false, false], 'signed out')
+    await ev(`window.__handlers['gh.load'] = window.__load; document.querySelector('.gh-banner.err .btn').click()`)
+    await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
+    await sleep(600)
+    // Its row went under Resolved meanwhile: Esc goes to the tab instead.
+    await conversation()
+    await ev(`document.querySelector(${JSON.stringify(row('seed-thread'))}).click()`)
+    await sleep(300)
+    await ev(`window.__gh.threads().find((x) => x.id === 'seed-thread').isResolved = true`)
+    await refresh()
+    await key('Escape', 'Escape')
+    await sleep(300)
+    assert.deepEqual([await open(), await focused()], [false, 'tab.conversation'], 'its row is gone')
     await reopen()
     await ev(`(() => { const all = window.__gh.posts; all.splice(all.findIndex((c) => c.id === 'code'), 1) })()`)
     await refresh()
-    assert.deepEqual([await open(), await ev(`document.querySelector('.diff').inert`)], [false, false], 'its comment is gone')
+    assert.deepEqual([await open(), await ev(`document.querySelector('.diff').inert`), await focused()], [false, false, 'tab.conversation'], 'its comment is gone')
     console.log('PASS wide-code')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }

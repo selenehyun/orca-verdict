@@ -697,7 +697,7 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     // Content is arriving: it is the answer now, so the cursor's busy label goes.
     if (shown && first) cursor?.thinking(false)
     // Only when the person is still on that card and not already walking: never move them.
-    if (shown && firstStep && currentId === f.id && mode.kind === 'none' && !walk) openWalk(f.id, 0, l.answerId)
+    if (shown && firstStep && currentId === f.id && mode.kind === 'none' && !walk && hub.wideEl.hidden) openWalk(f.id, 0, l.answerId)
   })
 }
 

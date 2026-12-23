@@ -4,7 +4,7 @@
 // changed: the reading place, focus, selection and typed text stay.
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
-import { btn, commentEl, focusKey, h, picked, placeEl, placementOf, threadEl, threadSig, writtenOn } from './github'
+import { btn, commentEl, focusAnchor, focusKey, h, picked, placeEl, placementOf, threadEl, threadSig, writtenOn } from './github'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -198,10 +198,10 @@ let wideAt: { id: string; at: string; go?: boolean } | undefined
 /** What is shown, each part drawn again only when it changed: the places in long lines stay. */
 const parts = new Map<string, Entry>()
 
-/** The code is in front again. The focus goes back to the row if it was in here, or with `back`: the person closed it. */
+/** The code is in front again. The focus goes back to the row (gone: to the tab) if it was in here, or with `back`: the person closed it. */
 export function closeWide(back = false) {
   if (!wideAt) return
-  const row = [`convcode.${wideAt.id}.${wideAt.at}`, 'tab.conversation'].map((x) => `[data-anchor="${CSS.escape(x)}"]`)
+  const row = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`convcode.${wideAt.id}.${wideAt.at}`)}"]`)
   const inside = back || wideEl.contains(document.activeElement)
   wideAt = undefined
   wideEl.hidden = true
@@ -209,7 +209,9 @@ export function closeWide(back = false) {
   wideEl.replaceChildren()
   parts.clear()
   markEntry(picked)
-  if (inside) row.map((x) => document.querySelector<HTMLElement>(x)).find((x) => x?.checkVisibility())?.focus({ preventScroll: true })
+  if (!inside) return
+  if (row?.checkVisibility()) row.focus({ preventScroll: true })
+  else focusAnchor('tab.conversation') // after the draw, which makes the tab again
 }
 
 export function drawWide(rows: ReturnType<typeof conversationOf>, by?: string) {
