@@ -847,3 +847,38 @@ test('the first draw does not wait for the saved checkbox, and a press made mean
     }
   }
 })
+
+test('a saved "off" with a saved "mine" tab reads only "mine", whichever answer is late', async () => {
+  for (const slow of ['storage', 'worker'] as const) {
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    const reads: string[] = []
+    const { firstFrame, mounting } = mountPending(mockHost({ requests: {
+      ...listRequests,
+      'prs.cache': async ({ tab, view }) => {
+        if (slow === 'worker') await wait
+        return tab || view ? {} : { view: { tab: 'mine', search: '', offsets: {}, groups: {} } }
+      },
+      'prs.read': input => { reads.push(input.tab); return listRequests['prs.read'](input) }
+    }, results: {
+      'storage.get': async ({ key }: { key: string }) => {
+        if (slow === 'storage') await wait
+        return { value: key === 'prs.assignedOnly' ? false : null }
+      }
+    } }))
+    try {
+      await firstFrame
+      release()
+      const view = await mounting
+      await view.settled()
+      assert.equal(view.valueOf({ type: 'Tabs' }), 'mine')
+      assert.deepEqual(reads, ['mine'])
+      await view.select({ type: 'Tabs' }, 'review')
+      assert.equal(view.valueOf(assigned), false)
+      assert.deepEqual(reads, ['mine', 'needsReview'])
+    } finally {
+      release()
+      await (await mounting).unmount()
+    }
+  }
+})
