@@ -99,8 +99,8 @@
       },
       {
         "key": "changedBehavior",
-        "title": "Changed behavior / 달라진 동작",
-        "description": "AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. On by default; turn it off here to stop it. AI가 PR의 diff를 읽고 놓치기 쉬운 동작 변화 최대 3개를 보여줘요. 중요한 변경을 놓칠 수 있고 도움이 되지 않는 문장도 나올 수 있어요. PR마다 본인의 Claude 로그인과 토큰을 사용해요. 기본으로 켜져 있고, 여기서 끄면 실행하지 않아요.",
+        "title": "Changed behavior",
+        "description": "AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. On by default; turn it off here to stop it.",
         "type": "boolean",
         "default": true
       },

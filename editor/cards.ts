@@ -10,7 +10,7 @@ import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
-import { answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
+import { announce, answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, backToFinding, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, undo } from './main'
 import { button, codeSel, fileFolded, filesShown, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -249,7 +249,7 @@ export function sentChip(r: Review) {
   if (!last || handoffBusy() || unsure) return null
   const { changed } = resend(r, last.key)
   if (changed) return button([t('handoff.resend', { n: changed }), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
-  return h('span', { class: 'progress', role: 'status', 'data-anchor': 'header.status' }, sentText(last))
+  return h('span', { class: 'progress', 'data-say': true, 'data-anchor': 'header.status' }, sentText(last))
 }
 export function listenHandoff() {
   onFrame('handoff.progress', ({ text, terminalId }) => {
@@ -288,13 +288,13 @@ function renderHandoff(r: Review) {
   if (done)
     return h(
       'div',
-      { class: 'handoff', role: 'status' },
-      h('span', {}, t('handoff.where', { path: t(done.queued ? 'handoff.queued' : `handoff.path.${done.path}`), workspace: done.workspace })),
+      { class: 'handoff' },
+      h('span', { 'data-say': true }, t('handoff.where', { path: t(done.queued ? 'handoff.queued' : `handoff.path.${done.path}`), workspace: done.workspace })),
       h('span', { class: 'who' }, `${done.agent}${done.sessionId ? ` · ${t('handoff.session', { id: done.sessionId.slice(0, 8) })}` : ''} · ${new Date(done.at).toLocaleTimeString(locale())}`),
       button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(done.terminalId, flash)),
       // The worker wrote the file and the tab reloaded it: nothing to save.
       h('span', { class: 'who' }, t('handoff.noSave')),
-      last?.unrecorded ? h('span', { class: 'warn' }, t('handoff.unrecorded')) : null
+      last?.unrecorded ? h('span', { class: 'warn', 'data-say': true }, t('handoff.unrecorded')) : null
     )
   const code = codeOf(last?.error)
   // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.
@@ -306,8 +306,8 @@ function renderHandoff(r: Review) {
   if (code === 'handoff.unsure' || code === 'handoff.restarted')
     return h(
       'div',
-      { class: 'warn', role: 'status' },
-      h('span', {}, textOf(last!.error)),
+      { class: 'warn' },
+      h('span', { 'data-say': true }, textOf(last!.error)),
       ' ',
       busyBtn(t('handoff.check'), { class: 'btn sm', 'data-anchor': 'handoff.check' }, presses.busy('check'), () => void checkHandoff()),
       failNote(presses, 'check', () => void checkHandoff())
@@ -317,7 +317,7 @@ function renderHandoff(r: Review) {
     const term = last.terminalId
     // The agent waits for an answer in its terminal: the way there sits next to the wait.
     const go = term && button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(term, flash))
-    return h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(last.text), go || null)
+    return h('p', { class: 'hint', 'data-say': textOf(last.text) }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(last.text), go || null)
   }
   return null
 }
@@ -683,7 +683,7 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, m.from === 'human' ? h('span', { class: 'who' }, t(m.handoff === false ? 'who.me' : 'who.meHanded')) : agentWho(m.agentId), m.from === 'agent' ? answerMarkdown(m.text, [], m.citationsStale ? null : review, undefined, `finding-message:${f.id}:${m.id}`) : m.text)
-  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
+  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log', 'aria-live': 'off' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
     ...[
       ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
       ...questions.map((q) => {
@@ -723,28 +723,31 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
 
 const announcedQuestions = new Set<string>()
 let questionClock: number | undefined
-let waitingStatus: HTMLElement | undefined
+/** How many answers each finding had when it was last drawn. */
+let answersBefore: { of: Review; count: Map<string, number> } | undefined
+function announceAnswers(r: Review) {
+  const count = new Map(r.findings.map((f) => [f.id, f.thread.filter((e) => e.from === 'agent').length +
+    (f.explain?.requests ?? []).filter((q) => q.answeredLive || (q.answeredAt && !f.thread.some((e) => e.requestId === q.id))).length]))
+  if (answersBefore && sameReview(answersBefore.of, r))
+    for (const f of r.findings) {
+      const n = count.get(f.id)! - (answersBefore.count.get(f.id) ?? Infinity)
+      if (n > 0) announce(`${t('delta.answered', { n })}: ${f.title}`, 'answer')
+    }
+  answersBefore = { of: r, count }
+}
 export function updateQuestionFeedback() {
   window.clearTimeout(questionClock)
+  if (review) announceAnswers(review)
   const waiting = review?.findings.flatMap((f) => [
     ...(f.explain?.requests.filter((q) => (q.agent || q.kind === 'question') && waitingForAgent(q)) ?? []),
     ...pendingAgentRequests(f).flatMap(({ request, sending }) => sending || waitingForAgent(request) ? [request] : [])
   ]) ?? []
-  if (!waiting.length) {
-    if (waitingStatus) waitingStatus.textContent = ''
-    return
-  }
+  if (!waiting.length) return
   const next = [...document.querySelectorAll<HTMLElement>('.question-response:has([data-since])')].reverse()
     .find((row) => !announcedQuestions.has(row.dataset.question!))?.dataset.question
   if (next) {
-    if (!waitingStatus) {
-      waitingStatus = h('div', { class: 'question-status', role: 'status', 'aria-live': 'polite' })
-      document.body.append(waitingStatus)
-    }
     announcedQuestions.add(next)
-    waitingStatus.textContent = ''
-    const status = waitingStatus
-    requestAnimationFrame(() => { status.textContent = `${answerAgentName(waiting.find((q) => q.id === next)?.recipientId)} · ${t('ask.waitingReply')}` })
+    announce(`${answerAgentName(waiting.find((q) => q.id === next)?.recipientId)} · ${t('ask.waitingReply')}`, 'waiting')
   }
   questionClock = window.setTimeout(() => {
     if (waiting.some((q) => !waitingForAgent(q))) return render()
@@ -861,7 +864,7 @@ function liveRow(l: Live) {
     'div',
     { class: 'answer-row live', 'data-question': l.request.id, 'data-retry-of': l.request.retryOf },
     h('div', { class: 'answer-head' }, questionOf(l) ? `“${questionOf(l)}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)),
-    h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', doing, button(t('action.cancel'), { class: 'link' }, cancelLive))
+    h('div', { class: 'progress', 'data-say': doing }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', doing, button(t('action.cancel'), { class: 'link' }, cancelLive))
   )
 }
 
@@ -884,9 +887,9 @@ function answerRow(f: Finding, a: Answer) {
     { class: 'answer-row' },
     h(
       'div',
-      { class: 'answer-head', role: 'status' },
+      { class: 'answer-head' },
       `${stepLabel(f, a.stepId)}${head}${stops.length ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`,
-      l?.state === 'thinking' ? h('span', { class: 'more-coming' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` ${t('answer.coming')}`) : null
+      l?.state === 'thinking' ? h('span', { class: 'more-coming', 'data-say': t('answer.coming') }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` ${t('answer.coming')}`) : null
     ),
     a.answer || a.verdict ? h('div', { class: 'answer-text' }, a.verdict ? h('span', { class: `verdict v-${a.verdict}` }, verdictLabel(a.verdict)) : null, a.verdict ? ' ' : null, a.answer ? answerMarkdown(a.answer, a.steps, source, origin, `finding-answer:${f.id}:${a.id}`) : null) : null,
     a.evidence?.length
@@ -1048,7 +1051,7 @@ export function renderBar() {
       h('span', { class: 'keys', 'data-anchor': 'bar.keys' }, ...(
         [['J/K', 'keys.finding'], ['⇧J/⇧K', 'keys.file'], ['X', 'keys.select'], ['Enter', 'keys.expand'], ['E', 'keys.explain'], ['C', 'keys.comment'], ['U', 'keys.undo']] as const
       ).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
-      h('span', { class: `msg-line${briefMessage ? ' passing' : ''}`, role: 'status', 'aria-live': 'polite', 'data-anchor': 'bar.message' }, message),
+      h('span', { class: `msg-line${briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message' }, message),
       h('span', { class: 'spacer' }),
       costButton(),
       nextUnchecked ? button(t('summary.nextUnchecked'), { class: 'btn sm', 'data-anchor': 'bar.nextUnchecked' }, () => {

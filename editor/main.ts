@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { behaviorId, focusAnchor, focusSoon, mountGithub, tickCommentTimes } from './github'
+import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, mountGithub, tickCommentTimes } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -214,6 +214,7 @@ export function setCurrentLine(next: { file: string; line: number }) {
 export function flash(text: string, ms = 0, draw = true) {
   message = text
   briefMessage = ms > 0
+  announce(text)
   clearTimeout(messageTimer)
   if (ms) messageTimer = window.setTimeout(() => ((message = ''), render()), ms)
   if (draw) render()
@@ -364,6 +365,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
   if (f) {
     unfold(f.file)
     currentLine = { file: f.file, line: f.endLine ?? f.line }
+    announce(`${panel.place(id)}${lvl(f).label}, ${f.title}`, 'finding')
   }
   prefs.lastFocused = id
   savePrefs()
@@ -449,6 +451,7 @@ export function focusBehavior(place: Behavior, toggle = true) {
     return
   }
   showFile(place.path, true, place)
+  announce(place.text, 'finding')
   revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line })
 }
 export function stepFinding(by: 1 | -1) {
@@ -1631,7 +1634,7 @@ export function render() {
       sentChip(r) ??
       (p.total && p.decided === p.total
         ? button([t('finish'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
-        : h('span', { class: 'progress', role: 'status', 'aria-live': 'polite', 'data-anchor': 'header.status' }, p.text)),
+        : h('span', { class: 'progress', 'data-say': true, 'data-anchor': 'header.status' }, p.text)),
       checksPill(r),
       statusPill(r),
       cursor?.controls(),
@@ -1646,12 +1649,12 @@ export function render() {
   snipsShown.clear()
   const banners = hub.banners()
   // A refused bind says what to do, and its 다시 시도 binds again (the kept file only) once the person did it.
-  const refused = refusal ? [h('div', { class: 'hintbar', role: 'status' }, textOf(refusal), ' ', ...choices.map((c) => button(`${c.ws}: ${c.rel}`, { class: 'btn sm', title: c.file, disabled: !!binding }, () => ((chosen = c.file), void rebind()))), button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind()))] : []
+  const refused = refusal ? [h('div', { class: 'hintbar', 'data-say': textOf(refusal) }, textOf(refusal), ' ', ...choices.map((c) => button(`${c.ws}: ${c.rel}`, { class: 'btn sm', title: c.file, disabled: !!binding }, () => ((chosen = c.file), void rebind()))), button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind()))] : []
   const changed = diskChanged || codeOf(refusal) === 'handoff.notThisFile'
-  const recovery = changed ? [h('div', { class: 'hintbar', role: 'status' }, t('sync.changed'), ' ', boundFile ? h('code', { title: boundFile }, boundFile.split(/[/\\]/).at(-1)) : null, ' ',
+  const recovery = changed ? [h('div', { class: 'hintbar', 'data-say': t('sync.changed') }, t('sync.changed'), ' ', boundFile ? h('code', { title: boundFile }, boundFile.split(/[/\\]/).at(-1)) : null, ' ',
     button(t('sync.reload'), { class: 'btn sm', disabled: reload.busy('disk') || submitting() }, reloadDisk),
-    reload.error('disk'))] : []
-  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...unsentBoxes(), ...(hint ? [h('div', { class: 'hintbar', role: 'status' }, hint)] : []), ...renderDelta())
+    reload.error('disk') ? h('span', { 'data-say': true }, textOf(reload.error('disk')!)) : null)] : []
+  slots.hint.replaceChildren(...renderBrief(r), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...unsentBoxes(), ...(hint ? [h('div', { class: 'hintbar', 'data-say': true }, hint)] : []), ...renderDelta())
   const head = r.github?.headSha ?? readHead(r.repo)
   const base = r.github?.mergeBase ?? r.repo?.mergeBase ?? r.github?.baseSha ?? r.repo?.base
   if (orderDiff?.files !== r.files) orderDiff = { files: r.files, fingerprint: textTag(JSON.stringify(r.files)) }
@@ -1679,10 +1682,11 @@ export function render() {
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
-  for (const el of document.body.children) if (el !== slots.overlay) (el as HTMLElement).inert = modal
+  for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = modal
   showNow()
   refocus()
   hub.keepView()
+  announceDrawn()
   if (openingFinish) slots.overlay.querySelector<HTMLElement>('.summary [data-autofocus]')?.focus()
   keepTyping()
   pushStatus(r)
