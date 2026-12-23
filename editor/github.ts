@@ -338,8 +338,10 @@ type Desk = {
   submitOpen: boolean
   submitEvent: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'
   submitRevision: number
-  /** The merge confirmation is open: only a press opens it, and it is never kept or restored (GhView). */
-  mergeOpen?: boolean
+  /** The merge confirmation, open: what it says and what is sent. Only a press opens it, and it is never kept or restored (GhView). */
+  merging?: Pick<MergeInfo, 'base' | 'head' | 'methods'> & { method: MergeMethod }
+  /** The head of a merge sent without an outcome yet. */
+  mergeLost?: string
   /** Picked in the menu, for this PR while the tab is open. */
   mergeMethod?: MergeMethod
   /** The pending review (armKey) 폐기 was armed for: another one by the second press arms again, not discards. */
@@ -1220,14 +1222,27 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     if (out.reconciled) host.flash(t('gh.reconciled'))
     if (!put(out, saw)) await refresh(false)
   } catch (e) {
-    // Nothing is said of a merge before GitHub is read again: it may have gone through after all.
-    if (m.op === 'merge' && from === desk) {
-      await refresh(false)
-      await mergeReading
-      if (codeOf(why(e)) === 'gh.err.unknownOutcome' && from === desk && loadHere()?.pr.state === 'MERGED') {
-        from.mergeOpen = from.inflight = undefined
+    const merged = () => from === desk && loadHere()?.pr.state === 'MERGED'
+    if (m.op === 'merge') {
+      const lost = codeOf(why(e)) === 'gh.err.unknownOutcome'
+      if (lost) {
+        // Not sending any more, and not known: the header says so until GitHub shows how it ended.
+        from.mergeLost = saw.expectedHead
+        from.merging = from.inflight = undefined
         busy = ''
-        host.flash(t('gh.reconciled'))
+        host.render()
+        if (from !== desk) return
+        focusMerge()
+        await readMergeInfo() // tells the sidebar too, once it is merged
+      }
+      // Nothing else is said of it before GitHub is read again: it may have gone through after all.
+      if (from === desk) await refresh(false)
+      await mergeReading
+      if (merged()) host.flash(t('gh.reconciled'))
+      if (lost) return
+      if (merged()) {
+        from.merging = from.inflight = undefined
+        busy = ''
         host.render()
         return focusMerge()
       }
@@ -2102,24 +2117,31 @@ const mergeKey = () => {
   const pr = loadHere()?.pr
   return active() && !provisional && pr?.state === 'OPEN' && !pr.isDraft ? JSON.stringify([load!.key, pr.headSha, pr.baseRef]) : undefined
 }
-/** Reads it again while GitHub works the answer out: every 2 s, five times at most; every 30 s while a required check runs, as the checks do. */
+/** Reads it again while GitHub works the answer out: every 2 s, five times at most; every 30 s while a required check runs, as the
+ *  checks do; every 5 s while a merge that was sent has no outcome. */
 async function readMergeInfo(tries = 1): Promise<void> {
   clearTimeout(mergeTimer)
   const no = ++mergeReads
   const key = mergeKey()
-  if (!key) return
-  const next: NonNullable<typeof merge> = await frameRequest('gh.mergeInfo', { key: load!.key }, LONG).then(({ info }) => ({ key, ...(info ? { info } : {}) }), (e: unknown) => ({ key, error: why(e) }))
+  const on = desk
+  if (!key) return void (loadHere() && load!.pr.state !== 'OPEN' && (on.mergeLost = undefined))
+  const next: NonNullable<typeof merge> = await frameRequest('gh.mergeInfo', { key: load!.key, ...(on.mergeLost ? { lost: on.mergeLost } : {}) }, LONG).then(({ info }) => ({ key, ...(info ? { info } : {}) }), (e: unknown) => ({ key, error: why(e) }))
   if (no !== mergeReads || key !== mergeKey()) return
   const changed = JSON.stringify(merge) !== JSON.stringify(next)
+  const lost = on.mergeLost || (merge?.key === key && merge.info?.block?.why === 'unknown')
   merge = next
-  const waits = next.info?.queue ? undefined : next.info?.block?.why
-  if (waits === 'running' || (waits === 'checking' && tries < 5)) mergeTimer = window.setTimeout(() => void readMergeInfo(tries + 1), waits === 'running' ? 30_000 : 2_000)
-  if (!changed) return
+  const waits = next.error && on.mergeLost ? 'unknown' : next.info?.queue ? undefined : next.info?.block?.why
+  if (waits === 'running' || waits === 'unknown' || (waits === 'checking' && tries < 5))
+    mergeTimer = window.setTimeout(() => void readMergeInfo(waits === 'checking' ? tries + 1 : 1), { running: 30_000, unknown: 5_000, checking: 2_000 }[waits])
+  const known = lost && waits !== 'unknown'
+  if (known) on.mergeLost = undefined
+  if (!changed && !known) return
   mergeMenu?.hidePopover()
   host.render()
+  if (known) void refresh(false) // the PR says how it ended
 }
 /** The read for the PR on screen; none while merging it is not offered. */
-const mergeHere = () => (merge && merge.key === mergeKey() && (merge.info || (merge.error && load!.pr.reviewDecision === 'APPROVED')) ? merge : undefined)
+const mergeHere = () => (merge && merge.key === mergeKey() && (merge.info || (merge.error && ['APPROVED', undefined].includes(load!.pr.reviewDecision ?? undefined))) ? merge : undefined)
 const mergeMethod = (info: MergeInfo) => info.methods.find((x) => x === desk.mergeMethod) ?? info.method
 /** Why it cannot be merged now, in words. */
 const mergeBlock = (info: MergeInfo) =>
@@ -2131,9 +2153,10 @@ const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElement>('[
 /** The header's merge action; `main`: it is the PR's main action now, and submitting a review an ordinary one. */
 function mergeAction(): { main: boolean; el: HTMLElement } | undefined {
   const { info, error } = mergeHere() ?? {}
-  const note = (text: string) => h('span', { class: 'gh-merge-why', id: 'gh-merge-why' }, text)
+  const note = (text: string, role?: string) => h('span', { class: 'gh-merge-why', id: 'gh-merge-why', role }, text)
   const openBtn = () => btn([t('gh.merge.open'), extIcon()], { class: 'btn', 'data-anchor': 'btn.ghMerge', 'aria-describedby': 'gh-merge-why' }, openPrPage)
   const line = (...parts: Child[]) => h('span', { class: 'gh-merge-line' }, ...parts)
+  if (mergeKey() && (desk.mergeLost || info?.block?.why === 'unknown')) return { main: false, el: line(openBtn(), note(t('gh.merge.why.unknown'), 'status')) }
   if (error) return { main: false, el: line(openBtn(), note(textOf(error))) }
   if (!info) return undefined
   if (info.queue) return { main: true, el: info.queue === 'in' ? line(openBtn(), note(t('gh.merge.queued'))) : btn([t('gh.merge.queue'), extIcon()], { class: 'btn primary cta', 'data-anchor': 'btn.ghMerge' }, openPrPage) }
@@ -2144,7 +2167,7 @@ function mergeAction(): { main: boolean; el: HTMLElement } | undefined {
   // aria-disabled, not disabled: the focus can reach it, and the reason is read with it.
   const main = btn(t(`gh.merge.${method}`), { class: 'btn primary cta', 'data-anchor': 'btn.ghMerge', 'aria-haspopup': 'dialog', 'aria-disabled': off ? 'true' : undefined, 'aria-describedby': why ? 'gh-merge-why' : undefined }, () => {
     if (off) return
-    desk.mergeOpen = true
+    desk.merging = { method, base: info.base, head: info.head, methods: info.methods }
     desk.notice = ''
     host.render()
     void (mergeReading = readMergeInfo())
@@ -2167,7 +2190,6 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': t('gh.merge.choose'), popover: 'auto' }, ...rows)
   const at = button.getBoundingClientRect()
   menu.style.top = `${at.bottom + 6}px`
-  menu.style.right = `${Math.max(8, innerWidth - at.right)}px`
   menu.addEventListener('toggle', () => {
     if (menu.matches(':popover-open')) return
     menu.remove()
@@ -2188,56 +2210,62 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   mergeMenu = menu
   document.body.append(menu)
   menu.showPopover()
+  menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`
   button.setAttribute('aria-expanded', 'true')
   rows[Math.max(0, info.methods.indexOf(now!))]!.focus()
 }
 /** One question before a merge, which cannot be taken back. */
 function mergeDialog(): HTMLElement | null {
-  const info = mergeHere()?.info
-  const method = info && !info.queue && mergeMethod(info)
-  if (!info || !method) return (desk.mergeOpen = false), null
   const on = desk
+  const { method, base, head, methods } = on.merging!
   const pr = load!.pr
   const { url } = pr
-  const why = mergeBlock(info)
+  const sending = busy === 'merge'
+  if (pr.state === 'MERGED' && !sending) return (on.merging = undefined), null
+  const { info, error } = mergeHere() ?? {}
+  // What it says is what is sent: whatever GitHub says otherwise since turns it off, and never takes its place.
+  const why = sending ? '' : error ? textOf(error)
+    : info && !info.methods.includes(method) ? t('gh.merge.why.method')
+      : !info || info.queue || info.head !== head || info.base !== base || info.methods.join() !== methods.join() ? t('gh.merge.why.changed') : mergeBlock(info)
   const off = !!why || !!busy
   const close = () => {
-    on.mergeOpen = false
+    if (sending) return // it is on its way: closing would look like stopping it
+    on.merging = undefined
     host.render()
     focusMerge()
   }
   const go = () => {
     if (off) return
-    void write(on, 'merge', { op: 'merge', method, base: info.base, methods: info.methods }, undefined, () => {
-      on.mergeOpen = false
+    void write(on, 'merge', { op: 'merge', method, base, methods }, undefined, () => {
+      on.merging = undefined
       // Shown at once: the read after it may take seconds, or fail.
       if (load?.pr.url === url) load = { ...load, pr: { ...load.pr, state: 'MERGED' } }
       host.render()
       if (on === desk) focusMerge()
     })
   }
-  const { passed, running, failing } = info.checks
-  const facts = [t('gh.merge.checks', { n: passed }), running ? t('gh.merge.running', { n: running }) : '', t('gh.merge.approvals', { n: info.approvals }), info.block?.why === 'conflicts' || info.block?.why === 'checking' ? '' : t('gh.merge.noConflicts')].filter(Boolean).join(' · ')
+  const failing = info?.checks.failing ?? []
+  const facts = !info ? '' : [t('gh.merge.checks', { n: info.checks.passed }), info.checks.running ? t('gh.merge.running', { n: info.checks.running }) : '', t('gh.merge.approvals', { n: info.approvals }), info.block?.why === 'conflicts' || info.block?.why === 'checking' ? '' : t('gh.merge.noConflicts')].filter(Boolean).join(' · ')
   const title = t(`gh.merge.title.${method}`, { n: pr.number })
   const dialog = h(
     'div',
     { class: 'gh gh-submit gh-merge', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, 'aria-describedby': 'gh-merge-facts' },
     h('h2', {}, title),
     h('div', { id: 'gh-merge-facts' },
-      h('p', { class: 'gh-merge-refs' }, h('code', {}, pr.headRef ?? shortSha(pr.headSha)), ' → ', h('code', {}, info.base)),
-      h('p', { class: 'gh-hint' }, facts),
+      h('p', { class: 'gh-merge-refs' }, h('code', {}, pr.headRef ?? shortSha(pr.headSha)), ' → ', h('code', {}, base)),
+      facts ? h('p', { class: 'gh-hint' }, facts) : null,
       failing.length ? h('p', { class: 'gh-merge-warn' }, t('gh.merge.optional', { names: failing.join(', ') })) : null,
       pr.pending?.count ? h('p', { class: 'gh-merge-warn' }, t('gh.merge.pending', { n: pr.pending.count })) : null,
-      why ? h('p', { class: 'gh-merge-warn' }, why) : null),
+      why && !desk.notice ? h('p', { class: 'gh-merge-warn' }, why) : null),
     desk.notice ? h('p', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(desk.notice)), btn(t('gh.refresh'), { class: 'btn sm', 'data-anchor': 'merge.refresh' }, () => {
-      on.mergeOpen = false
+      on.merging = undefined
       on.notice = ''
       void freshen()
       focusMerge()
     })) : null,
     h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }),
-      btn(t('action.cancel'), { class: 'btn', 'data-anchor': 'merge.cancel' }, close),
-      btn([busy === 'merge' ? t('gh.sending') : t(`gh.merge.${method}`), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', 'data-anchor': 'merge.go', 'aria-keyshortcuts': modEnter(), disabled: off }, go))
+      btn(t('action.cancel'), { class: 'btn', 'data-anchor': 'merge.cancel', 'aria-disabled': sending ? 'true' : undefined }, close),
+      btn([sending ? t('gh.sending') : t(`gh.merge.${method}`), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', 'data-anchor': 'merge.go', 'aria-keyshortcuts': modEnter(), 'aria-disabled': off ? 'true' : undefined }, go))
   )
   dialog.addEventListener('keydown', (e) => {
     e.stopPropagation()
@@ -2250,7 +2278,7 @@ function mergeDialog(): HTMLElement | null {
   // Cancel has the focus first: the Enter that opened this, still held down, must not merge.
   const was = document.activeElement?.closest('.gh-merge') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
   queueMicrotask(() => {
-    const at = was && dialog.querySelector<HTMLButtonElement>(`[data-anchor="${was}"]:not(:disabled)`)
+    const at = was && dialog.querySelector<HTMLButtonElement>(`[data-anchor="${was}"]`)
     ;(at || dialog.querySelector<HTMLElement>('[data-anchor="merge.cancel"]'))?.focus()
   })
   return h('div', { class: 'overlay' }, dialog)
@@ -2264,9 +2292,9 @@ function header(): HTMLElement | null {
   const refreshing = pending.busy(freshKey())
   const count = pr.pending?.count ?? 0
   const merging = mergeAction()
-  // GitHub is read again under the person's hands: the button that has the focus keeps it.
+  // GitHub is read again under the person's hands: the button that has the focus keeps it, or the PR's number once it is gone.
   const was = document.activeElement?.closest('.gh-pr') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
-  if (was) queueMicrotask(() => document.activeElement === document.body && document.querySelector<HTMLElement>(`.gh-pr [data-anchor="${was}"]`)?.focus({ preventScroll: true }))
+  if (was) queueMicrotask(() => document.activeElement === document.body && (document.querySelector<HTMLElement>(`.gh-pr [data-anchor="${was}"]`) ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus({ preventScroll: true }))
   return h(
     'div',
     { class: 'gh-pr', 'data-anchor': 'header.github' },
@@ -2306,7 +2334,7 @@ function banners(): HTMLElement[] {
       )
     )
   else if (active() && pending.error(freshKey())) out.push(h('div', { class: 'gh-banner err' }, failNote(pending, freshKey(), () => void freshen())))
-  if (desk.notice && !desk.mergeOpen) { // the open question says it itself
+  if (desk.notice && !desk.merging) { // the open question says it itself
     const stale = ['gh.err.stale', 'gh.err.mergeChanged'].includes(codeOf(desk.notice) ?? '')
     out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(desk.notice)), stale ? btn(t('gh.refresh'), { class: 'btn sm' }, () => void freshen()) : null, btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((desk.notice = ''), host.render()))))
   }
@@ -2391,7 +2419,7 @@ function reveal(id: string) {
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
 function overlay(): HTMLElement | null {
-  if (desk.mergeOpen) return mergeDialog()
+  if (desk.merging) return mergeDialog()
   if (!desk.submitOpen || !load || desk.of !== deskOf()) return null
   const on = desk
   const pending = load.pr.pending?.count ?? 0

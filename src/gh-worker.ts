@@ -732,12 +732,22 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return pageOf<unknown>(kind === 'threads' ? e.threads : e.viewed, offset)
   })
 
-  orca.panels.handle('gh.mergeInfo', async ({ key }) => {
+  /** The head of each merge whose outcome nobody knows, by PR: until GitHub shows it merged, or another head, no other one is sent. */
+  const lostMerges = new Map<string, string>()
+  orca.panels.handle('gh.mergeInfo', async ({ key, lost }) => {
     const e = entry(key)
+    const lock = lockOf(e.ref)
+    const viewer = (JSON.parse(key) as [string])[0] // the account the PR was read as
+    if (lost) lostMerges.set(lock, lost)
     try {
-      // The key names the account the PR was read as.
-      const info = await readMerge(new GitHub(ghExec(e.cwd)), e.ref, (JSON.parse(key) as [string])[0])
-      return typeof info === 'string' ? {} : { info }
+      const info = await readMerge(new GitHub(ghExec(e.cwd)), e.ref, viewer)
+      if (typeof info === 'string') {
+        if (info === 'closed' && lostMerges.delete(lock)) reviewed?.(e.ref, viewer)
+        return {}
+      }
+      if (lostMerges.get(lock) === info.head) info.block = { why: 'unknown' }
+      else lostMerges.delete(lock)
+      return { info }
     } catch (err) {
       throw toError(err)
     }
@@ -772,6 +782,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     // One write per PR, whichever tab sends it.
     const lock = lockOf(e.ref)
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
+    if (mutation.op === 'merge' && lostMerges.get(lock) === expectedHead) throw toError(new GhError('unknownOutcome', 'mergePullRequest'))
     let finished!: () => void
     writing.set(lock, new Promise((done) => { finished = done }))
     change(e.ref)
@@ -780,6 +791,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge') reviewed?.(e.ref, viewer)
       return result
     } catch (err) {
+      if (mutation.op === 'merge' && err instanceof GhError && err.code === 'unknownOutcome') lostMerges.set(lock, expectedHead)
       throw toError(err)
     } finally {
       change(e.ref)

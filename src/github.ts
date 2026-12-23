@@ -16,7 +16,7 @@ export type Exec = (args: string[], stdin?: string, write?: boolean) => Promise<
 export type Http = { status: number; headers: Record<string, string>; body: string }
 
 export class GhError extends Error {
-  constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; url?: string; head?: string; /** whichPr: those that fit. */ prs?: PrChoice[]; /** whichPr: why a place could not be read. */ failed?: unknown; /** whichPr: the one picked before, which does not fit any more. */ gone?: string; /** whichPr: a repo with more open PRs of this branch name than were read. */ full?: string } = {}) {
+  constructor(public code: GhErrorCode, public detail: string, public extra: { retryAt?: number; /** A GraphQL answer whose only errors say its `node` does not exist. */ data?: unknown; /** A GraphQL error without a type: GitHub's own failure (a timeout), not a refusal. */ untyped?: true; url?: string; head?: string; /** whichPr: those that fit. */ prs?: PrChoice[]; /** whichPr: why a place could not be read. */ failed?: unknown; /** whichPr: the one picked before, which does not fit any more. */ gone?: string; /** whichPr: a repo with more open PRs of this branch name than were read. */ full?: string } = {}) {
     const choices = extra.prs?.slice(0, LIST)
     super(coded(`gh.err.${code}`, { ...(choices ? { detail: choices.map((p) => `${p.owner}/${p.repo}#${p.number}`).join(', ') + (detail && ` (${detail.slice(0, 200)})`), gone: extra.gone ?? 'none', ...(extra.failed ? { unread: 1 } : {}), full: extra.full ?? 'none', shown: extra.prs!.length > choices.length ? choices.length : 0, prs: JSON.stringify(choices) } : { detail: detail.slice(0, 300) }), ...(extra.url ? { url: extra.url } : {}), ...(extra.retryAt ? { at: new Date(extra.retryAt).toLocaleTimeString() } : {}) }))
   }
@@ -201,7 +201,7 @@ export class GitHub {
       if (/SAML|single sign-on/i.test(msg)) throw new GhError('sso', msg)
       if (e.type === 'NOT_FOUND') throw new GhError('notFound', msg, json.errors.every((x) => x.type === 'NOT_FOUND' && x.path?.length === 1 && x.path[0] === 'node') ? { data: json.data } : {})
       if (e.type === 'FORBIDDEN') throw new GhError('forbidden', msg)
-      throw new GhError('graphql', msg)
+      throw new GhError('graphql', msg, e.type ? {} : { untyped: true })
     }
     if (!json.data) throw new GhError(o.write ? 'unknownOutcome' : 'graphql', 'GraphQL answer had no data')
     return json.data
@@ -365,11 +365,14 @@ const CHECKS = `nodes { __typename ... on CheckRun { name status conclusion star
 const OPEN_THREADS = 'nodes { isResolved } pageInfo { hasNextPage endCursor }'
 /** Classic protection: `refUpdateRule` is what a viewer without admin rights reads of it. */
 const PROTECTION = '{ requiresLinearHistory requiresConversationResolution requiredStatusCheckContexts }'
-const MERGE = `query(${PR_ARGS}) { viewer { login } repository(owner: $owner, name: $repo) { viewerPermission isArchived viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed pullRequest(number: $number) { state isDraft reviewDecision mergeable mergeStateStatus isMergeQueueEnabled isInMergeQueue baseRefName headRefOid baseRef { refUpdateRule ${PROTECTION} branchProtectionRule ${PROTECTION} rules(first: 100) { totalCount nodes { type parameters { ... on PullRequestParameters { allowedMergeMethods requiredReviewThreadResolution } ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } } latestOpinionatedReviews(first: 100, writersOnly: true) { nodes { state author { login } commit { oid } } } reviewThreads(first: 100) { ${OPEN_THREADS} } statusCheckRollup { contexts(first: 100) { ${CHECKS} } } } } }`
+/** Whether merging is offered at all, and with `more` how. */
+const offer = (repo = '', pr = '') => `query(${PR_ARGS}) { viewer { login } repository(owner: $owner, name: $repo) { viewerPermission isArchived ${repo} pullRequest(number: $number) { state isDraft reviewDecision headRefOid latestOpinionatedReviews(first: 100, writersOnly: true) { nodes { state author { login } commit { oid } } } ${pr} } } }`
+const MERGE = offer('viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed', `mergeable mergeStateStatus viewerCanMergeAsAdmin isMergeQueueEnabled isInMergeQueue baseRefName baseRef { refUpdateRule ${PROTECTION} branchProtectionRule ${PROTECTION} rules(first: 100) { totalCount nodes { type repositoryRuleset { databaseId } parameters { ... on PullRequestParameters { allowedMergeMethods requiredReviewThreadResolution } ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } } reviewThreads(first: 100) { ${OPEN_THREADS} } statusCheckRollup { contexts(first: 100) { ${CHECKS} } }`)
 type RawCheck = { name?: string; context?: string; status?: string; conclusion?: string | null; state?: string; startedAt?: string | null; createdAt?: string; isRequired: boolean; checkSuite?: { workflowRun: { event: string; workflow: { name: string } } | null } | null }
 type Protection = { requiresLinearHistory: boolean; requiresConversationResolution: boolean; requiredStatusCheckContexts: (string | null)[] | null }
-type RawRule = { type: string; parameters: { allowedMergeMethods?: MergeMethod[] | null; requiredReviewThreadResolution?: boolean; requiredStatusChecks?: { context: string }[] } | null }
-type RawMerge = { repository: { viewerPermission: string | null; isArchived: boolean; viewerDefaultMergeMethod: MergeMethod; mergeCommitAllowed: boolean; squashMergeAllowed: boolean; rebaseMergeAllowed: boolean; pullRequest: { state: string; isDraft: boolean; reviewDecision: string | null; mergeable: string; mergeStateStatus: string; isMergeQueueEnabled: boolean; isInMergeQueue: boolean; baseRefName: string; headRefOid: string; baseRef: { refUpdateRule: Protection | null; branchProtectionRule: Protection | null; rules: { totalCount: number; nodes: RawRule[] } | null } | null; latestOpinionatedReviews: { nodes: { state: string; author: { login: string } | null; commit: { oid: string } | null }[] } | null; reviewThreads: Page<{ isResolved: boolean }>; statusCheckRollup: { contexts: Page<RawCheck> } | null } | null } | null }
+type RawRule = { type: string; repositoryRuleset: { databaseId: number } | null; parameters: { allowedMergeMethods?: MergeMethod[] | null; requiredReviewThreadResolution?: boolean; requiredStatusChecks?: { context: string }[] } | null }
+type RawPr = { state: string; isDraft: boolean; reviewDecision: string | null; mergeable: string; mergeStateStatus: string; viewerCanMergeAsAdmin: boolean; isMergeQueueEnabled: boolean; isInMergeQueue: boolean; baseRefName: string; headRefOid: string; baseRef: { refUpdateRule: Protection | null; branchProtectionRule: Protection | null; rules: { totalCount: number; nodes: RawRule[] } | null } | null; latestOpinionatedReviews: { nodes: { state: string; author: { login: string } | null; commit: { oid: string } | null }[] } | null; reviewThreads: Page<{ isResolved: boolean }>; statusCheckRollup: { contexts: Page<RawCheck> } | null }
+type RawMerge = { repository: { viewerPermission: string | null; isArchived: boolean; viewerDefaultMergeMethod: MergeMethod; mergeCommitAllowed: boolean; squashMergeAllowed: boolean; rebaseMergeAllowed: boolean; pullRequest: RawPr | null } | null }
 
 const checkState = (c: RawCheck): 'passed' | 'skipped' | 'running' | 'failed' =>
   c.context !== undefined
@@ -379,14 +382,29 @@ const checkState = (c: RawCheck): 'passed' | 'skipped' | 'running' | 'failed' =>
 /** Whether and how this PR can be merged now, from GitHub alone; a policy that cannot be read whole is an error, never a guess.
  *  A word instead says why merging is not offered: the PR is not open, the viewer cannot write, or nobody who counts approved it. */
 export async function readMerge(gh: GitHub, ref: PrRef, viewer: string): Promise<MergeInfo | 'closed' | 'forbidden' | 'unapproved'> {
-  const { repository: repo } = await pageAs<RawMerge>(gh, MERGE, { ...ref }, viewer)
-  const pr = repo?.pullRequest
-  if (!pr) throw new GhError('notFound', `${ref.owner}/${ref.repo}#${ref.number}`)
-  if (pr.state !== 'OPEN' || pr.isDraft) return 'closed'
-  if (repo.isArchived || !['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission ?? '')) return 'forbidden'
-  const approved = (pr.latestOpinionatedReviews?.nodes ?? []).filter((x) => x.state === 'APPROVED')
-  // A repository that requires no review has no decision: the viewer's own approval of this head stands for it.
-  if (pr.reviewDecision !== 'APPROVED' && !approved.some((x) => x.author?.login === viewer && x.commit?.oid === pr.headRefOid)) return 'unapproved'
+  const approvals = (pr: RawPr) => (pr.latestOpinionatedReviews?.nodes ?? []).filter((x) => x.state === 'APPROVED')
+  const notOffered = ({ repository: repo }: RawMerge) => {
+    const pr = repo?.pullRequest
+    if (!pr) throw new GhError('notFound', `${ref.owner}/${ref.repo}#${ref.number}`)
+    if (pr.state !== 'OPEN' || pr.isDraft) return 'closed'
+    if (repo.isArchived || !['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission ?? '')) return 'forbidden'
+    // A repository that requires no review has no decision: the viewer's own approval of this head stands for it.
+    if (pr.reviewDecision !== 'APPROVED' && !approvals(pr).some((x) => x.author?.login === viewer && x.commit?.oid === pr.headRefOid)) return 'unapproved'
+    return undefined
+  }
+  let got: RawMerge
+  try {
+    got = await pageAs<RawMerge>(gh, MERGE, { ...ref }, viewer)
+  } catch (e) {
+    // The rules may be what cannot be read: that is said only where merging would be offered.
+    const no = await pageAs<RawMerge>(gh, offer(), { ...ref }, viewer).then(notOffered).catch(() => undefined)
+    if (no) return no
+    throw e
+  }
+  const no = notOffered(got)
+  if (no) return no
+  const repo = got.repository!
+  const pr = repo.pullRequest!
 
   const rules = pr.baseRef?.rules
   const allowed = { MERGE: repo.mergeCommitAllowed, SQUASH: repo.squashMergeAllowed, REBASE: repo.rebaseMergeAllowed }
@@ -430,9 +448,15 @@ export async function readMerge(gh: GitHub, ref: PrRef, viewer: string): Promise
     if (pr.mergeable !== 'MERGEABLE' || pr.mergeStateStatus === 'UNKNOWN') return { why: 'checking' }
     if (!['CLEAN', 'HAS_HOOKS', 'UNSTABLE'].includes(pr.mergeStateStatus)) return { why: 'blocked' }
   })()
+  // GitHub's API merges past a rule without a word for whoever may bypass it, and does not say that its status counts such a rule: not from here.
+  if (!block && !queue) {
+    if (pr.viewerCanMergeAsAdmin !== false) throw new GhError('mergeBypass', pr.baseRefName)
+    const rulesets = new Set(rules.nodes.filter((x) => !['CREATION', 'DELETION', 'NON_FAST_FORWARD'].includes(x.type)).map((x) => x.repositoryRuleset?.databaseId))
+    for (const id of rulesets) if ((await gh.rest<{ current_user_can_bypass?: string }>(`repos/${ref.owner}/${ref.repo}/rulesets/${id}`)).current_user_can_bypass !== 'never') throw new GhError('mergeBypass', pr.baseRefName)
+  }
   const method = methods.find((x) => x === repo.viewerDefaultMergeMethod) ?? methods[0]
   return {
-    head: pr.headRefOid, base: pr.baseRefName, methods, ...(method ? { method } : {}), ...(queue ? { queue } : {}), ...(block ? { block } : {}), approvals: approved.length,
+    head: pr.headRefOid, base: pr.baseRefName, methods, ...(method ? { method } : {}), ...(queue ? { queue } : {}), ...(block ? { block } : {}), approvals: approvals(pr).length,
     checks: { passed: count('passed', true) + count('passed', false), running: count('running', false), failing: checks.filter((c) => c.state === 'failed' && !c.required).map((c) => c.name.slice(0, 200)).slice(0, 50) }
   }
 }
@@ -694,13 +718,16 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       if (now.head !== seen.expectedHead) throw new GhError('stale', now.head.slice(0, 7), { head: now.head })
       run = async () => {
         const d = await gh.graphql<{ mergePullRequest: { pullRequest: { state: string } | null } | null }>(M.merge, { pr: pr.id, head: seen.expectedHead, method: m.method }, { write: true })
+          .catch((e: unknown) => Promise.reject(e instanceof GhError && e.extra.untyped ? new GhError('unknownOutcome', e.detail) : e))
         if (d.mergePullRequest?.pullRequest?.state !== 'MERGED') throw new GhError('unknownOutcome', 'mergePullRequest')
       }
-      // GitHub may still be merging when the answer is lost.
+      // GitHub may still be merging when the answer is lost: a PR that stays open proves nothing.
       check = async () => {
         for (let reads = 1; ; reads++) {
           const { state } = await prMeta(as, ref)
-          if (state !== 'OPEN' || reads === 3) return state === 'MERGED'
+          if (state === 'MERGED') return true
+          if (state !== 'OPEN') throw new GhError('mergeChanged', '')
+          if (reads === 3) return false
           await gh.sleep(2_000)
         }
       }
@@ -725,7 +752,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
     return { ...(review ? { pendingId: review } : {}), ...(saved ? { saved } : {}) }
   } catch (e) {
     if (e instanceof GhError && e.code !== 'unknownOutcome') throw await refused(e)
-    const done = await check().catch((told: unknown) => (told instanceof GhError && told.code === 'changed' ? Promise.reject(told) : false))
+    const done = await check().catch((told: unknown) => (told instanceof GhError && (told.code === 'changed' || told.code === 'mergeChanged') ? Promise.reject(told) : false))
     // Not found is no proof either: the read can be behind the write. So the outcome stays unknown, and a review opened for it stays too.
     if (!done) throw e
     return { reconciled: true, ...(review ? { pendingId: review } : {}) }

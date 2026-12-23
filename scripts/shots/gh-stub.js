@@ -50,11 +50,11 @@ Object.assign(window.__handlers, {
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await slow(100), answer()),
   'gh.page': async () => ({ items: [] }),
-  'gh.mergeInfo': async () => {
+  'gh.mergeInfo': async ({ lost }) => {
     window.__mergeReads = (window.__mergeReads ?? 0) + 1
     const now = window.__merge
     if (typeof now === 'string') throw new Error(now)
-    return now && pr.state === 'OPEN' ? { info: { head: pr.headSha, base: 'main', ...now } } : {}
+    return now && pr.state === 'OPEN' ? { info: { head: pr.headSha, base: 'main', ...now, ...(lost === pr.headSha ? { block: { why: 'unknown' } } : {}) } } : {}
   },
   'gh.mutate': async ({ expectedHead, mutation: m }) => {
     window.__gh.writes.push(m)

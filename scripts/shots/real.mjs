@@ -4916,8 +4916,8 @@ if (process.argv[5] === 'gh') {
   // LOCAL=merge: an approved PR merged from the header, and every state in which it is not.
   if (scene === 'merge') {
     const assert = (await import('node:assert/strict')).default
-    const until = async (expr) => {
-      for (let i = 0; i < 100; i++) {
+    const until = async (expr, tries = 100) => {
+      for (let i = 0; i < tries; i++) {
         if (await ev(expr)) return
         await sleep(50)
       }
@@ -5014,18 +5014,84 @@ if (process.argv[5] === 'gh') {
     await press(at('merge.refresh'))
     await until(`!document.querySelector('.gh-merge')`)
 
-    // The answer was lost, but GitHub had merged it: said once GitHub was read again, and not as a failure.
-    await ev(`(() => {
-      window.__mergeFail = undefined
-      const send = window.__sendMerge = window.__handlers['gh.mutate']
-      window.__handlers['gh.mutate'] = async (input) => { await send(input); throw new Error('\u2063i18n:gh.err.unknownOutcome{"detail":"timeout"}') }
-    })()`)
+    // What the question said is what is sent: rules that change under it turn it off, and nothing takes the place of the method.
+    await ev('window.__mergeFail = undefined')
+    await now({})
+    await press(at('btn.ghMergeMenu'))
+    await press('.gh-merge-menu button', '리베이스 후 병합')
+    await press(at('btn.ghMerge'))
+    const asked = () => ev(`document.querySelector('.gh-merge h2').textContent`)
+    assert.equal(await asked(), '#1 PR을 리베이스 후 병합할까요?')
+    const under = async (merge, why) => {
+      await ev(`window.__merge = ${JSON.stringify({ ...base, ...merge })}; window.__mergeReads = 0; document.querySelector('${at('btn.ghRefresh')}').click()`)
+      await until(`window.__mergeReads > 0 && document.querySelector('.gh-merge')?.textContent.includes(${JSON.stringify(why)})`)
+      assert.equal(await asked(), '#1 PR을 리베이스 후 병합할까요?')
+      await key('Enter', 'Enter', MOD)
+      await sleep(400)
+      assert.deepEqual(await merges(), [])
+    }
+    await ev('window.__gh.writes.length = 0')
+    await under({ methods: ['MERGE', 'SQUASH'] }, '이 방식으로는 이제 병합할 수 없어요')
+    await under({ base: 'release' }, '병합 조건이 바뀌었어요')
+    await under({ methods: ['REBASE'], method: 'REBASE' }, '병합 조건이 바뀌었어요')
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.gh-merge')`)
+
+    // Rules that cannot be read are said where no review is required too.
+    await now('\u2063i18n:gh.err.mergePolicy{"detail":"main"}', { reviewDecision: null })
+    assert.match(await line(), /^GitHub에서 열기main 브랜치의 병합 규칙을 읽지 못해/)
+    await now({}, { reviewDecision: 'APPROVED' })
+
+    // Checks that run for long, then GitHub working the answer out: still read again.
+    await ev(`{ const wait = window.setTimeout; window.__wait = wait; window.setTimeout = (f, ms, ...a) => wait(f, ms === 30_000 ? 20 : ms, ...a) }`)
+    await now({ block: { why: 'running', n: 1 } })
+    await until('window.__mergeReads > 8')
+    await ev(`window.__merge.block = { why: 'checking' }`)
+    await until(`document.querySelector('.gh-merge-line').textContent.includes('확인 중')`)
+    await ev(`window.setTimeout = window.__wait; delete window.__merge.block`)
     await until(`${button}?.ariaDisabled !== 'true'`)
+
+    // A narrow panel: every method can be read.
+    const size = (width) => cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+    await size(320)
+    await sleep(300)
+    await press(at('btn.ghMergeMenu'))
+    assert.equal(await ev(`(() => { const b = document.querySelector('.gh-merge-menu').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth })()`), true, 'the menu fits 320 px')
+    await shot(`narrow-${tag}`)
+    await key('Escape', 'Escape')
+    await size(Number(process.env.W ?? 1400))
+    await sleep(300)
+
+    // The answer was lost, but GitHub had merged it: said once GitHub was read again, and not as a failure, whatever the error.
+    await ev(`window.__sendMerge = window.__handlers['gh.mutate']`)
+    for (const code of ['unknownOutcome', 'graphql']) {
+      await now({})
+      await ev(`window.__handlers['gh.mutate'] = async (input) => { await window.__sendMerge(input); throw new Error('\u2063i18n:gh.err.${code}{"detail":"timeout"}') }`)
+      await press(at('btn.ghMerge'))
+      await key('Enter', 'Enter', MOD)
+      await until(`document.querySelector('.gh-state').textContent === '병합됨' && !document.querySelector('.gh-merge')`)
+      assert.equal(await ev(`document.querySelector('.gh-banner.err')`), null)
+      await until(`document.activeElement?.dataset.anchor === 'btn.ghPr'`)
+    }
+
+    // Nobody knows yet: said so, with no way to send it again, until GitHub shows it. Once sent, Esc and Cancel stop nothing.
+    await now({})
+    await ev(`window.__gh.writes.length = 0; window.__handlers['gh.mutate'] = async ({ mutation }) => { window.__gh.writes.push(mutation); await new Promise(r => (window.__answer = r)); throw new Error('\u2063i18n:gh.err.unknownOutcome{"detail":"timeout"}') }`)
     await press(at('btn.ghMerge'))
     await key('Enter', 'Enter', MOD)
-    await until(`document.querySelector('.gh-state').textContent === '병합됨' && !document.querySelector('.gh-merge')`)
-    assert.equal(await ev(`document.querySelector('.gh-banner.err')`), null)
-    await until(`document.activeElement?.dataset.anchor === 'btn.ghPr'`)
+    await until('!!window.__answer')
+    await key('Escape', 'Escape')
+    await press(at('merge.cancel'))
+    assert.deepEqual(await ev(`[!!document.querySelector('.gh-merge'), document.activeElement?.closest('.gh-merge') !== null, document.querySelector('${at('merge.cancel')}').ariaDisabled]`), [true, true, 'true'], 'the question stays, with the focus')
+    await ev('window.__answer()')
+    await until(`!document.querySelector('.gh-merge') && document.querySelector('.gh-merge-line')?.textContent.includes('결과를 아직 몰라요')`)
+    assert.deepEqual(await ev(`[document.querySelector('.gh-merge-line button').textContent, document.querySelector('.gh-banner.err'), document.querySelector('.gh-state').textContent]`), ['GitHub에서 열기', null, '열린 PR'])
+    assert.equal(await focus(), 'btn.ghMerge')
+    await until(`!document.querySelector('.gh-banner')`)
+    await shot(`unknown-${tag}`)
+    await ev(`Object.assign(window.__gh.pr, { state: 'MERGED' })`)
+    await until(`document.querySelector('.gh-state').textContent === '병합됨' && !document.querySelector('.gh-merge-line')`, 200)
+    assert.equal((await merges()).length, 1)
     await ev(`window.__handlers['gh.mutate'] = window.__sendMerge; window.__gh.writes.length = 0`)
 
     // Pressed twice: one merge, the state at once, the button gone, unsent text still there.
@@ -5034,7 +5100,7 @@ if (process.argv[5] === 'gh') {
     await Promise.all([key('Enter', 'Enter', MOD), key('Enter', 'Enter', MOD)])
     await until(`document.querySelector('.gh-state').textContent === '병합됨'`)
     await until(`document.activeElement?.dataset.anchor === 'btn.ghPr'`)
-    assert.deepEqual(await merges(), [{ op: 'merge', method: 'MERGE', base: 'main', methods: ['MERGE', 'SQUASH', 'REBASE'] }])
+    assert.deepEqual(await merges(), [{ op: 'merge', method: 'REBASE', base: 'main', methods: ['MERGE', 'SQUASH', 'REBASE'] }])
     assert.equal(await line(), null)
     assert.equal(await ev(`document.querySelector('${reply}').value`), 'Unsent reply')
     await sleep(3000)

@@ -149,7 +149,7 @@ declare module 'orca' {
     /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
     /** Whether and how the loaded PR can be merged; none while merging is not offered (not open, no approval, no write access). */
-    'gh.mergeInfo': { input: { key: string }; output: { info?: MergeInfo } }
+    'gh.mergeInfo': { input: { key: string; /** The head of a merge this tab sent and got no outcome for. */ lost?: string }; output: { info?: MergeInfo } }
     /** One write; refused when GitHub no longer matches what the person saw (src/github.ts changedSince), or while
      *  another write to the PR runs. `id` names the write: `again` asks for its outcome after a lost answer, never sends it. */
     'gh.mutate': { input: Seen & { key: string; id: string; again?: true; mutation: Mutation }; output: Applied }

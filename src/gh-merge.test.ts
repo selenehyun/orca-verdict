@@ -26,17 +26,20 @@ const policy = (s: State = {}) => ({
   repository: {
     viewerPermission: 'WRITE', isArchived: false, viewerDefaultMergeMethod: 'SQUASH', mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true, ...s.repo,
     pullRequest: {
-      state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', isMergeQueueEnabled: false, isInMergeQueue: false, baseRefName: 'main', headRefOid: HEAD,
-      baseRef: { refUpdateRule: null, branchProtectionRule: null, rules: { totalCount: s.rules?.length ?? 0, nodes: s.rules ?? [] }, ...s.base },
+      state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', viewerCanMergeAsAdmin: false, isMergeQueueEnabled: false, isInMergeQueue: false, baseRefName: 'main', headRefOid: HEAD,
+      baseRef: { refUpdateRule: null, branchProtectionRule: null, rules: { totalCount: s.rules?.length ?? 0, nodes: (s.rules ?? []).map((x) => ({ repositoryRuleset: { databaseId: 5 }, ...(x as object) })) }, ...s.base },
       ...approvedBy('you'), reviewThreads: list([]), statusCheckRollup: null, ...s.pr
     }
   }
 })
 const meta = (pr: object = {}, viewer = 'me') => ({ viewer: { login: viewer }, repository: { pullRequest: { id: 'PR_1', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', author: null, baseRefOid: BASE, baseRefName: 'main', headRefOid: HEAD, headRefName: 'f', reviews: { nodes: [] }, ...pr } } })
 const ok = (data: unknown) => ({ code: 0, stdout: `HTTP/2.0 200 OK\nX: 1\n\n${JSON.stringify({ data })}`, stderr: '' })
-function github(answer: (query: string, vars: Record<string, unknown>) => Awaited<ReturnType<Exec>>) {
+const rest = (data: unknown) => ({ code: 0, stdout: `HTTP/2.0 200 OK\nX: 1\n\n${JSON.stringify(data)}`, stderr: '' })
+/** `ruleset`: what GitHub's REST API says of ruleset 5, the only one here. */
+function github(answer: (query: string, vars: Record<string, unknown>) => Awaited<ReturnType<Exec>>, ruleset = rest({ current_user_can_bypass: 'never' })) {
   const sent: { query: string; vars: Record<string, unknown> }[] = []
-  const gh = new GitHub(async (_, stdin) => {
+  const gh = new GitHub(async (args, stdin) => {
+    if (args.at(-1) === 'repos/o/r/rulesets/5') return ruleset
     const { query, variables: vars } = JSON.parse(stdin!)
     sent.push({ query, vars })
     return answer(query, vars)
@@ -79,6 +82,23 @@ test('a policy that cannot be read whole offers no method', async () => {
   await unread({ pr: { baseRef: null } })
   const refused = github(() => ({ code: 1, stdout: `HTTP/2.0 200 OK\nX: 1\n\n${JSON.stringify({ data: policy(), errors: [{ type: 'FORBIDDEN', message: 'no' }] })}`, stderr: '' }))
   await assert.rejects(readMerge(refused.gh, ref, 'me'), /gh\.err\.forbidden/)
+})
+
+test('a viewer who can bypass a rule is offered no merge here', async () => {
+  const bypass = (got: Promise<unknown>) => assert.rejects(got, (e: unknown) => e instanceof GhError && e.code === 'mergeBypass' && e.detail === 'main')
+  const ruled = (type: string, answer: Parameters<typeof github>[1]) => readMerge(github(() => ok(policy({ rules: [{ type, parameters: null }] })), answer).gh, ref, 'me')
+  await bypass(read({ repo: { viewerPermission: 'ADMIN' }, pr: { viewerCanMergeAsAdmin: true } }))
+  for (const may of ['always', 'pull_requests_only', 'exempt', undefined]) await bypass(ruled('CODE_SCANNING', rest({ current_user_can_bypass: may })))
+  assert.equal(((await ruled('CODE_SCANNING', rest({ current_user_can_bypass: 'never' }))) as MergeInfo).method, 'SQUASH')
+  assert.equal(((await ruled('DELETION', rest({ current_user_can_bypass: 'always' }))) as MergeInfo).method, 'SQUASH', 'a merge breaks no such rule')
+  await assert.rejects(ruled('CODE_SCANNING', { code: 1, stdout: 'HTTP/2.0 500 Oops\nX: 1\n\n{}', stderr: '' }), (e: unknown) => e instanceof GhError)
+  assert.deepEqual((await info({ pr: { viewerCanMergeAsAdmin: true, mergeStateStatus: 'BLOCKED' } })).block, { why: 'blocked' }, 'what blocks it is said first')
+})
+
+test('a policy read that fails is told only where the viewer could merge', async () => {
+  const half = (pr: object) => readMerge(github((query) => (query.includes('viewerDefaultMergeMethod') ? { code: 1, stdout: `HTTP/2.0 200 OK\nX: 1\n\n${JSON.stringify({ errors: [{ type: 'FORBIDDEN', message: 'no' }] })}`, stderr: '' } : ok(policy({ pr })))).gh, ref, 'me')
+  assert.equal(await half({ reviewDecision: null }), 'unapproved')
+  await assert.rejects(half({ reviewDecision: null, ...approvedBy('me') }), /gh\.err\.forbidden/)
 })
 
 test('a merge queue is named instead of a direct merge', async () => {
@@ -171,14 +191,20 @@ test('a lost answer reads the PR again and never merges twice', async () => {
   }
   assert.deepEqual(await lost(['MERGED']), { reconciled: true })
   assert.deepEqual(await lost(['OPEN', 'MERGED']), { reconciled: true }, 'GitHub was still merging')
-  assert.equal(await lost(['OPEN']), 'notApplied')
-  assert.equal(await lost(['CLOSED']), 'notApplied')
+  assert.equal(await lost(['OPEN']), 'unknownOutcome', 'it may still go through')
+  assert.equal(await lost(['CLOSED']), 'mergeChanged')
+  // GitHub's own timeout comes as an error without a type; a refusal has one.
+  const said = (error: object) => ({ code: 1, stdout: `HTTP/2.0 200 OK\nX: 1\n\n${JSON.stringify({ data: { mergePullRequest: null }, errors: [error] })}`, stderr: '' })
+  assert.deepEqual((await press({ answer: said({ message: 'Something went wrong while executing your query. This may be the result of a timeout.' }), states: ['MERGED'] })).out, { reconciled: true })
+  assert.equal((await press({ answer: said({ type: 'UNPROCESSABLE', message: 'Pull Request is not mergeable' }), states: ['OPEN'] })).out, 'graphql')
 })
 
-test('two tabs and a repeated request merge once, and the sidebar is told', async () => {
+type Tabs = { send: (tab: number, id: string) => Promise<string | undefined>; info: (tab: number, lost?: string) => Promise<MergeInfo | undefined>; merges: () => Promise<string>; land: () => Promise<void>; told: () => unknown[] }
+/** Two tabs of one PR on the real worker, with a `gh` whose merge says so (or, `lost`, times out and lands only with `land`). */
+async function twoTabs(lost: boolean, go: (tabs: Tabs) => Promise<void>) {
   const { root } = await makeRepo()
   const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
-  const log = join(bin, 'merges')
+  const log = join(bin, 'merges'), merged = join(bin, 'merged')
   await writeFile(log, '')
   await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const fs = require('fs')
@@ -186,8 +212,13 @@ if (process.argv[2] === 'config') { process.stdout.write('me'); process.exit() }
 const { query } = JSON.parse(fs.readFileSync(0, 'utf8'))
 const say = (data) => process.stdout.write('HTTP/2.0 200 OK\\nX: 1\\n\\n' + JSON.stringify({ data }))
 const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
-const log = ${JSON.stringify(log)}, state = fs.readFileSync(log, 'utf8') ? 'MERGED' : 'OPEN'
-if (query.startsWith('mutation')) { fs.appendFileSync(log, 'x'); setTimeout(() => say({ mergePullRequest: { pullRequest: { state: 'MERGED' } } }), 200) }
+const merged = ${JSON.stringify(merged)}, state = fs.existsSync(merged) ? 'MERGED' : 'OPEN'
+if (query.startsWith('mutation')) {
+  fs.appendFileSync(${JSON.stringify(log)}, 'x')
+  if (${lost}) process.exit(1)
+  fs.writeFileSync(merged, '')
+  setTimeout(() => say({ mergePullRequest: { pullRequest: { state: 'MERGED' } } }), 200)
+}
 else if (query.includes('viewerDefaultMergeMethod')) { const p = ${JSON.stringify(policy())}; p.repository.pullRequest.state = state; say(p) }
 else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullRequest, { state, reviewThreads: empty, files: empty }); say(m) }
 `)
@@ -216,13 +247,13 @@ else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullReque
         await worker.request('review.bind', { ...tab, id: review.id, title: review.title, findingIds: [], tags: await tagsOf(file) }, editor)
         keys.push((await worker.request('gh.load', { ...tab, github }, editor)).key)
       }
-      assert.equal((await worker.request('gh.mergeInfo', { ...tabs[0]!, key: keys[0]! }, editor)).info?.method, 'SQUASH')
-      const send = (i: number, id: string) => worker.request('gh.mutate', { ...tabs[i]!, key: keys[i]!, id, ...seen, mutation: squash }, editor).then(() => 'merged', (e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0])
-      assert.deepEqual(await Promise.all([send(0, 'press'), send(0, 'press'), send(1, 'other tab')]), ['merged', 'merged', 'gh.err.busy'])
-      assert.deepEqual(worker.posts.filter((x) => x.event === 'prs.reviewed').map((x) => x.payload), [{ account: 'me', key: 'o/r' }], 'the sidebar reads that project again')
-      assert.equal(await send(1, 'other tab later'), 'gh.err.mergeChanged')
-      assert.equal(await readFile(log, 'utf8'), 'x', 'one merge')
-      assert.deepEqual((await worker.request('gh.mergeInfo', { ...tabs[1]!, key: keys[1]! }, editor)), {}, 'not offered any more')
+      await go({
+        send: (i, id) => worker.request('gh.mutate', { ...tabs[i]!, key: keys[i]!, id, ...seen, mutation: squash }, editor).then(() => 'merged', (e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0]),
+        info: async (i, lost) => (await worker.request('gh.mergeInfo', { ...tabs[i]!, key: keys[i]!, ...(lost ? { lost } : {}) }, editor)).info,
+        merges: () => readFile(log, 'utf8'),
+        land: () => writeFile(merged, ''),
+        told: () => worker.posts.filter((x) => x.event === 'prs.reviewed').map((x) => x.payload)
+      })
     } finally {
       await worker.deactivate()
     }
@@ -230,4 +261,30 @@ else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullReque
     process.env.PATH = path
     await Promise.all([root, bin].map((x) => rm(x, { recursive: true, force: true })))
   }
-})
+}
+
+test('two tabs and a repeated request merge once, and the sidebar is told', () => twoTabs(false, async ({ send, info, merges, told }) => {
+  assert.equal((await info(0))?.method, 'SQUASH')
+  const [press, again, other] = await Promise.all([send(0, 'press'), send(0, 'press'), send(1, 'other tab')])
+  assert.equal(press, again)
+  assert.deepEqual([press, other].sort(), ['gh.err.busy', 'merged'], 'whichever comes first')
+  assert.deepEqual(told(), [{ account: 'me', key: 'o/r' }], 'the sidebar reads that project again')
+  assert.equal(await send(1, 'other tab later'), 'gh.err.mergeChanged')
+  assert.equal(await merges(), 'x', 'one merge')
+  assert.equal(await info(1), undefined, 'not offered any more')
+}))
+
+test('while nobody knows whether a merge went through, no tab can send another', () => twoTabs(true, async ({ send, info, merges, land, told }) => {
+  assert.equal(await send(0, 'press'), 'gh.err.unknownOutcome')
+  assert.deepEqual([(await info(0))?.block, (await info(1))?.block], [{ why: 'unknown' }, { why: 'unknown' }])
+  assert.equal(await send(1, 'other tab'), 'gh.err.unknownOutcome')
+  assert.equal(await merges(), 'x', 'one merge')
+  await land()
+  assert.equal(await info(1), undefined)
+  assert.deepEqual(told(), [{ account: 'me', key: 'o/r' }], 'the sidebar is told once it is known')
+}))
+
+test('the editor names a lost merge to a worker that restarted, for that head only', () => twoTabs(false, async ({ info }) => {
+  assert.deepEqual((await info(0, HEAD))?.block, { why: 'unknown' })
+  assert.equal((await info(0, 'c'.repeat(40)))?.block, undefined)
+}))
