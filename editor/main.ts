@@ -1561,29 +1561,13 @@ function keepTyping() {
   layOut(now) // or the letters typed until the next frame are lost
   give(30)
 }
-/** Return focus to the same control after a redraw, or to its container if the control disappeared. */
-export function keepPopupFocus(): () => void {
-  const was = document.activeElement as HTMLElement | null
-  const pop = was?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
-  if (!was || !pop) return () => {}
-  const top = pop.scrollTop
-  const summary = pop.matches('.summary')
-  const name = (el: HTMLElement) => summary && el.dataset.anchor
-    ? `anchor:${el.dataset.anchor}`
-    : el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
+/** A popup drawn again, or taken off the page and put back, is scrolled to where it was. */
+function keepPopupScroll() {
+  const pop = document.activeElement?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
+  const top = pop?.scrollTop
   return () => {
-    if (was.isConnected) {
-      was.focus({ preventScroll: true })
-      pop.scrollTop = top // taken off the page and put back, it lost this
-      return
-    }
-    const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
-    if (now) now.scrollTop = top
-    const controls = summary ? 'button:not(:disabled), summary' : 'button, input'
-    const next = summary && was.matches('.primary')
-      ? now?.querySelector<HTMLElement>('button.primary:not(:disabled)')
-      : [...(now?.querySelectorAll<HTMLElement>(controls) ?? [])].find((x) => name(x) === name(was))
-    ;(next ?? now)?.focus()
+    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${pop.classList[0]}`))
+    if (now) now.scrollTop = top!
   }
 }
 /** The control the person is on, by names a redraw keeps; `at` is the box that has the focus while the control is gone.
@@ -1596,7 +1580,7 @@ addEventListener('pointerdown', () => void (byPointer = true), true)
 addEventListener('keydown', () => void (byPointer = false), true)
 const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]']
 const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
-const labelOf = (el: Element) => el.getAttribute('aria-label') ?? el.textContent
+const labelOf = (el: Element) => el.getAttribute('aria-label') ?? (el.textContent || el.closest('label')?.textContent)
 const keptName = (el: HTMLElement) =>
   el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
 const usable = (x: Element) => seen(x) && !x.matches(':disabled')
@@ -1626,16 +1610,17 @@ function sameControl({ el, own, boxes }: Held) {
   const at = boxes.findIndex((x) => x === id || firstSeen(x, root))
   if (at < 0 && boxes.length && !own) return
   const all = [...(at < 0 || boxes[at] === id ? root : firstSeen(boxes[at], root)!).querySelectorAll<HTMLElement>(el.localName)].filter(usable)
-  if (own) return all.find((x) => x.matches(own))
+  const step = '.summary .primary' // the finish dialog's main button, also when the next step is another one
+  if (own) return all.find((x) => x.matches(el.matches(step) ? step : own))
   if (at > 0) return
   const toggles = all.filter((x) => el.ariaExpanded && x.ariaExpanded && x.className === el.className)
   return all.find((x) => labelOf(x) === labelOf(el)) ?? (toggles.length === 1 ? toggles[0] : undefined) // its label may say the other state
 }
 /** Where the person goes on when the control is gone, nearest first. */
-function boxesOf({ el, own, boxes }: Held) {
+function boxesOf({ el, own, boxes, layer }: Held) {
   const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
   const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
-  return [firstSeen('[aria-modal="true"]'), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
+  return [firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
     .filter((x): x is HTMLElement => !!x && seen(x))
 }
 /** After a redraw: the focus is on the same control, else on what opened the box that closed, else on the nearest box. Never a
@@ -1651,7 +1636,7 @@ function backOn(tries = 30) {
   const opener = was.from && !firstSeen(was.layer!) ? was.from : undefined
   const back = sameControl(was) ? was : opener && sameControl(opener) ? opener : undefined
   // After a click the next key is the review's: Space there would press the button again. Only typing and an open dialog go on.
-  if (opener?.pointer || (was.pointer && !(back === was && (was.el.matches(BOX) || DIALOGS.includes(was.layer!))))) return
+  if (opener?.pointer || (was.pointer && !(back === was && was.el.matches(BOX)) && !(DIALOGS.includes(was.layer!) && firstSeen(was.layer!)))) return
   const give = (el: HTMLElement) => {
     layOut(el)
     if (!el.matches('[tabindex], button, a, input, textarea, summary')) el.tabIndex = -1
@@ -1683,9 +1668,9 @@ addEventListener('focus', () => (leftFocus(), backOn()))
 export function drawBar() {
   if (waitsForText(render)) return
   leftFocus()
-  const refocus = keepPopupFocus()
+  const rescroll = keepPopupScroll()
   slots.bar.replaceChildren(renderBar())
-  refocus()
+  rescroll()
   keepTyping()
   backOn()
 }
@@ -1698,7 +1683,7 @@ export function render() {
   settleBox()
   counts.renders++
   leftFocus()
-  const refocus = keepPopupFocus()
+  const rescroll = keepPopupScroll()
   const r = review
   const resizeHandle = document.activeElement?.closest('.card-resize')
   const resizeCard = resizeHandle && shownReview && sameReview(shownReview, r)
@@ -1783,7 +1768,7 @@ export function render() {
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = modal
   showNow()
-  refocus()
+  rescroll()
   hub.keepView()
   announceDrawn()
   if (openingFinish) slots.overlay.querySelector<HTMLElement>('.summary [data-autofocus]')?.focus()
