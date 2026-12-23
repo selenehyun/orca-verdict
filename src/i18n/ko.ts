@@ -823,7 +823,7 @@ export const ko: Catalog = {
   'prs.assignedOnly': "할당된 PR만",
   'prs.inProgress': "진행 중인 PR",
   'prs.noInProgress': "진행 중인 PR이 없어요",
-  'prs.noInProgressLabels': "다음 라벨이 붙은 PR이 없어요: {labels}",
+  'prs.inProgressLabels': "진행 중으로 보는 라벨: {labels}",
   'prs.noReview': "나에게 할당된 리뷰가 없어요",
   'prs.noNeedsReview': "리뷰가 필요한 PR이 없어요",
   'prs.noMine': "내가 연 PR이 없어요",

@@ -823,7 +823,7 @@ export const pt: Catalog = {
   'prs.assignedOnly': "Somente PRs atribuídos a mim",
   'prs.inProgress': "PRs em andamento",
   'prs.noInProgress': "Nenhum PR em andamento",
-  'prs.noInProgressLabels': "Nenhum PR tem uma destas etiquetas: {labels}",
+  'prs.inProgressLabels': "Etiquetas que contam como em andamento: {labels}",
   'prs.noReview': "Nenhuma revisão aguarda você",
   'prs.noNeedsReview': "Nenhum pull request precisa de revisão",
   'prs.noMine': "Você não tem pull requests abertos",

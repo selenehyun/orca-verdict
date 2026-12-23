@@ -915,7 +915,7 @@ test('reopening the sidebar draws the last tab, search and checkbox at once', as
   await before.select({ type: 'Tabs' }, 'all')
   await before.unmount()
   const copies = before.persisted.plugin
-  assert.deepEqual(copies, { 'prs.lastAssigned': false, 'prs.lastInProgress': false, 'prs.lastView': { tab: 'all', search: 'billing' } })
+  assert.deepEqual(copies, { 'prs.lastAssigned': false, 'prs.lastInProgress': false, 'prs.lastLabels': ['WIP', 'DMG'], 'prs.lastView': { tab: 'all', search: 'billing' } })
 
   let release!: () => void
   wait = new Promise<void>(resolve => { release = resolve })
@@ -1095,10 +1095,17 @@ test('the list in progress pages by itself, and when empty names its labels', as
     assert.deepEqual(more, ['reviewInProgress next'])
     empty = true
     await view.press({ type: 'IconButton', label: 'Refresh' })
-    assert.ok(view.find({ type: 'EmptyState', text: /No PRs in progress.*any of these labels: On hold, wip/s }), view.summary().join('\n'))
+    assert.ok(view.find({ type: 'EmptyState', text: /No PRs in progress.*Labels that count as in progress: On hold, wip/s }), view.summary().join('\n'))
     await view.toggle(progressing)
-    assert.ok(view.find({ type: 'EmptyState', text: /No reviews waiting for you/ }))
-    assert.equal(view.find({ type: 'EmptyState', text: /labels/ }), null)
+    assert.ok(view.find({ type: 'EmptyState', text: /No reviews waiting for you.*Labels that count as in progress: On hold, wip/s }))
+    await view.toggle(assigned)
+    assert.ok(view.find({ type: 'EmptyState', text: /No pull requests need a review.*Labels that count as in progress: On hold, wip/s }))
+    await view.type({ type: 'Input' }, 'x')
+    assert.equal(view.find({ type: 'EmptyState', text: /labels/i }), null)
+    await view.type({ type: 'Input' }, '', { replace: true })
+    await view.select({ type: 'Tabs' }, 'mine')
+    assert.ok(view.find({ type: 'EmptyState' }))
+    assert.equal(view.find({ type: 'EmptyState', text: /labels/i }), null)
   } finally {
     await view.unmount()
   }

@@ -835,7 +835,7 @@ export const en = {
   'prs.assignedOnly': "Only PRs assigned to me",
   'prs.inProgress': "PRs in progress",
   'prs.noInProgress': "No PRs in progress",
-  'prs.noInProgressLabels': "No PR has any of these labels: {labels}",
+  'prs.inProgressLabels': "Labels that count as in progress: {labels}",
   'prs.noReview': "No reviews waiting for you",
   'prs.noNeedsReview': "No pull requests need a review",
   'prs.noMine': "You have no open pull requests",

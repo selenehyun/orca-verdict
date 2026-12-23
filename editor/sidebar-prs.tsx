@@ -13,8 +13,7 @@ const folded = atom<Record<string, boolean>>({})
 const assignedOnly = savedCheckbox('prs.assignedOnly', atom<boolean | null>('prs.lastAssigned', null, { persist: 'plugin' }), true)
 const inProgress = savedCheckbox('prs.inProgress', atom<boolean | null>('prs.lastInProgress', null, { persist: 'plugin' }), false)
 /** The labels of PRs in progress. Null until known; without any, the checkbox is not offered. */
-const labels = atom<string[] | null>(null)
-const lastLabels = atom<string[] | null>('prs.lastLabels', null, { persist: 'plugin' })
+const labels = atom<string[] | null>('prs.lastLabels', null, { persist: 'plugin' })
 const lastView = atom<Pick<PrView, 'tab' | 'search'> | null>('prs.lastView', null, { persist: 'plugin' })
 const state = atom<PrRead>({ account: '', list: {}, current: null })
 // Taken while the panel is hidden or when the workspace changes, never on a press or a refresh: rows must not move under the pointer.
@@ -238,7 +237,6 @@ export function setup(ctx: PanelContext) {
   }))
   assignedOnly.start()
   inProgress.start()
-  set(labels, read(lastLabels))
   set(view, { ...read(view), ...read(lastView) })
   const stored = new Promise<void>(resolve => {
     const late = setTimeout(resolve, SAVED_WAIT_MS)
@@ -378,11 +376,7 @@ async function loadLabels(changed = false) {
   const setting = await settings.get(IN_PROGRESS_SETTING).catch(() => undefined)
   if (signal.aborted || turn !== labelsTurn) return
   const before = read(labels)
-  if (setting !== undefined) {
-    const next = inProgressLabels(setting)
-    set(lastLabels, next)
-    set(labels, next)
-  }
+  if (setting !== undefined) set(labels, inProgressLabels(setting))
   if (!changed && (!before || String(before) === String(read(labels)))) return
   const { mine, all } = read(state).list
   set(state, { ...read(state), list: { ...(mine && { mine }), ...(all && { all }) } })
@@ -625,12 +619,13 @@ function content(key: PrListKey, value: PrRead, query: string) {
   const failed = page.projects.filter(project => project.error)
   const labelled = key === 'reviewInProgress' || key === 'needsReviewInProgress'
   const unread = loading(page)
+  const names = key !== 'mine' && key !== 'all' && !query && read(labels)?.join(', ')
   return <Stack gap="xs">
     {(groupOffset > 0 || page.more) && <Row gap="xs">
       {groupOffset > 0 && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset - 50)}>{t('prs.previous')}</Button>}
       {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
-    {groups.length ? rendered : !!page.at && !unread && <EmptyState description={labelled && !query ? t('prs.noInProgressLabels', { labels: read(labels)?.join(', ') ?? '' }) : undefined}
+    {groups.length ? rendered : !!page.at && !unread && <EmptyState description={names ? t('prs.inProgressLabels', { labels: names }) : undefined}
       title={t(query ? 'prs.noMatch' : labelled ? 'prs.noInProgress' : key === 'review' ? 'prs.noReview' : key === 'needsReview' ? 'prs.noNeedsReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
       {(key === 'mine' || key === 'needsReview') && !query && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
     </EmptyState>}

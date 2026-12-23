@@ -823,7 +823,7 @@ export const ja: Catalog = {
   'prs.assignedOnly': "自分に割り当てられた PR のみ",
   'prs.inProgress': "進行中の PR",
   'prs.noInProgress': "進行中の PR はありません",
-  'prs.noInProgressLabels': "次のラベルが付いた PR はありません: {labels}",
+  'prs.inProgressLabels': "進行中とみなすラベル: {labels}",
   'prs.noReview': "あなたのレビューを待つ PR はありません",
   'prs.noNeedsReview': "レビューが必要な PR はありません",
   'prs.noMine': "自分が開いた PR はありません",

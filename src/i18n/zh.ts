@@ -823,7 +823,7 @@ export const zh: Catalog = {
   'prs.assignedOnly': "仅显示分配给我的 PR",
   'prs.inProgress': "进行中的 PR",
   'prs.noInProgress': "没有进行中的 PR",
-  'prs.noInProgressLabels': "没有带以下任一标签的 PR：{labels}",
+  'prs.inProgressLabels': "视为进行中的标签：{labels}",
   'prs.noReview': "没有等待你审查的 PR",
   'prs.noNeedsReview': "没有需要审查的 PR",
   'prs.noMine': "你没有打开的拉取请求",
