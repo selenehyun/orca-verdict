@@ -264,6 +264,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 
 /* Diff */
 .diff { overflow: auto; padding: 16px 24px 48px; min-width: 0; scroll-padding: 64px; }
+.diff.unread { opacity: 0; }
 .file { margin-bottom: 24px; }
 .file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .file.current .file-head { color: var(--orca-foreground); }

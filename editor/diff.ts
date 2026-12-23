@@ -13,7 +13,7 @@ import { behaviorId, failNote, focusAnchor, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { codeOf, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -131,12 +131,10 @@ export function filesShown(r: Review): ReviewFile[] {
   if (explanationMarks !== 'off') rest.push(...(r.selectionExplanations ?? []).map((x) => x.path))
   return [...readingOrder.orderedFiles(r), ...[...new Set(rest)].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))]
 }
-/** Open until the person folds it: every file in the files tab, and one outside the diff. Else a file with findings is open
- *  and one without opens on a click. */
-const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f) => f.path === path)
-/** Whether a file shows its head only. */
-export const fileFolded = (r: Review, path: string) =>
-  autoOpen(r) ? folded.has(path) : !r.findings.some((f) => f.file === path) && (opensItself(r, path) ? folded.has(path) : !expanded.has(path))
+/** Open by itself: every file in the files tab, one outside the diff and one with findings. The others open on a click. */
+const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f) => f.path === path) || r.findings.some((f) => f.file === path)
+/** Whether a file shows its head only: the person's choice, else its Viewed state, else whether it opens by itself. */
+export const fileFolded = (r: Review, path: string) => foldKept(r, path) ?? !(opensItself(r, path) || expanded.has(path))
 
 const splitOnScreen = (path: string) => splitRoom() && isSplit(path)
 
@@ -259,10 +257,10 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
     'header',
     { class: 'file-head', 'data-anchor': `code-file.${file.path}` },
     button(file.path, { class: 'name', 'aria-expanded': String(!collapsed), 'aria-label': collapsed ? t('file.expand', { path: file.path }) : t('file.collapse', { path: file.path }) }, () => {
-      if (review && opensItself(review, file.path)) collapsed ? folded.delete(file.path) : folded.add(file.path)
+      foldFile(file.path, !collapsed)
       if (collapsed) openFileSection(file.path)
-      else expanded.delete(file.path)
       render()
+      sections.get(file.path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
     }),
     file.previousPath ? h('span', { class: 'file-status renamed', title: file.previousPath }, t('file.renamedFrom', { path: file.previousPath })) : null,
     status === 'modified' || file.note === 'emptied' ? null : h('span', { class: `file-status ${status}` }, statusLabel(status)),

@@ -25,6 +25,10 @@ export type HubHost = {
   review(): Review | undefined
   where(): { workspacePath?: string }
   render(): void
+  /** Viewed was pressed on a file; `queued`: while an earlier press is still on its way. */
+  foldViewed(path: string, viewed: boolean, queued: boolean): void
+  /** GitHub did not take it: the file is `viewed` again. */
+  viewedRefused(path: string, viewed: boolean): void
   afterText(draw: () => void): void
   flash(text: string): void
   /** 새로고침 swapped the review onto the PR head's diff in place; `changed`: files whose diff changed. */
@@ -34,8 +38,9 @@ export type HubHost = {
   linesIn(still: () => boolean): Promise<void>
   /** The person picked another PR for the review's branch. */
   picked(): void
-  /** Opens a file's section (once threads load, files with threads open). */
-  openFiles(paths: string[], unfold?: boolean): void
+  /** Opens a file's section (once threads load, files with threads open). `go`: the person goes there, so a folded one opens too
+   *  and a walkthrough closes (not `inPlace`). */
+  openFiles(paths: string[], go?: true | 'inPlace'): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
@@ -445,7 +450,7 @@ addEventListener('input', () => keepView())
 
 export function mountGithub(next: HubHost) {
   host = next
-  return { settled: () => !!error || (active() && !provisional), sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, loading: () => status === 'loading', pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, composing: () => !!desk.composer || !!desk.editing, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -1431,13 +1436,17 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     if (modKey(e) && e.key === 'Enter' && !e.repeat) onSubmit()
     if (e.key === 'Escape' && !e.repeat) onEscape ? onEscape() : ta.blur()
   })
-  if (focusKey === key)
+  if (focusKey === key) {
     // Given back already, its caret too (editor/main.ts keepTyping)? Then this does nothing.
-    focusSoon(() => {
+    // Monaco draws a box in a file that just opened some frames later, and until then it takes no focus.
+    const give = (tries: number) => focusSoon(() => {
       if (!ta.isConnected) return
       ta.focus({ preventScroll: true })
-      ta.setSelectionRange(ta.value.length, ta.value.length)
+      if (document.activeElement === ta) ta.setSelectionRange(ta.value.length, ta.value.length)
+      else if (tries) give(tries - 1)
     })
+    give(30)
+  }
   return ta
 }
 /** The reply box with the suggestion written out in grey, however long, and its Tab key to press. Accepted by `ta` alone (textBox). */
@@ -1930,7 +1939,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
     if (was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
   }
   focusKey = key
-  host.openFiles([path])
+  host.openFiles([path], 'inPlace')
   host.render()
   // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
   setTimeout(() => document.querySelector('.gh-compose')?.scrollIntoView({ block: 'nearest' }), 150)
@@ -2145,6 +2154,7 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
   write.desired = desired
   viewedWrites.set(path, write)
   viewed[path] = desired
+  host.foldViewed(path, checked, queued)
   renderKeepingAnchor()
   if (checked) host.viewed?.()
   if (queued) return
@@ -2189,6 +2199,7 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
       if (stillShown()) {
         const changed = viewed[path] !== write.confirmed
         viewed[path] = write.confirmed
+        if (changed) host.viewedRefused(path, write.confirmed === 'VIEWED')
         if (changed || noticeChanged) renderKeepingAnchor()
         if (reread) void refresh(false)
       }
