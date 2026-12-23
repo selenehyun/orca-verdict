@@ -568,10 +568,12 @@ document.addEventListener(
     // Only from nowhere (the page) or read-only code before the card: Tab on any other control goes on to the next one, and
     // from code after the card (a later file, the walkthrough) it would go round for ever.
     else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.inputarea, .native-edit-context'))) {
+      const start = t === document.body && document.querySelector<HTMLElement>('.ac-start:not([hidden]) button')
       const card = document.getElementById(`card-${host.currentId()}`)
       if (t.closest('.editor.original [data-caret]')) return // by keyboard: the new side is next
       if (t !== document.body && !(card && t.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)) return
-      if (!host.focusCurrent()) return
+      if (start) start.focus()
+      else if (!host.focusCurrent()) return
     } else return
     e.preventDefault()
     e.stopPropagation()

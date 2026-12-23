@@ -210,8 +210,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
     }
   refreshBehaviorWidgets()
   if (keyed && keyed.at !== currentId) setKeyed()
-  if (backToLine && !hub.composing()) {
-    if (document.activeElement === document.body) focusSoon(backToLine)
+  if (backToLine && hub.box() !== backToLine.box) { // closed, or another one took its place
+    if (!hub.box() && document.activeElement === document.body) focusSoon(backToLine.go)
     backToLine = undefined
   }
   if (resizeCard && document.activeElement === document.body) {
@@ -519,15 +519,15 @@ export function sweepSnips() {
 /** The code the person went to by keyboard (Tab or arrows, no click since), until they leave it or move to another finding.
  *  Only there the caret shows (`data-caret`) and C comments on its line. */
 let keyed: { ed: monaco.editor.ICodeEditor; at: string | undefined; comment: () => void } | undefined
-let tabbed = false // the last press was Tab: the focus that follows came by keyboard
-let backToLine: (() => void) | undefined // to the line C was pressed on, once its box is closed
+let pressed = '' // the last key, '' after a click: Tab brings the focus, a movement key the caret; Escape and select all are no such move
+let backToLine: { box: unknown; go: () => void } | undefined // to the line C was pressed on, once the box it opened is closed
 function setKeyed(next?: typeof keyed) {
   keyed?.ed.getDomNode()?.removeAttribute('data-caret')
   keyed = next
   next?.ed.getDomNode()?.setAttribute('data-caret', '')
 }
-addEventListener('keydown', (e) => void (tabbed = e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey), true)
-addEventListener('pointerdown', () => ((tabbed = false), setKeyed()), true)
+addEventListener('keydown', (e) => void (pressed = e.key === 'Tab' && (e.metaKey || e.ctrlKey || e.altKey) ? '' : e.key), true)
+addEventListener('pointerdown', () => ((pressed = ''), setKeyed()), true)
 /** What C does in that code; undefined anywhere else. */
 export const lineComment = () => (keyed && !walk && keyed.at === currentId && keyed.ed.hasTextFocus() ? keyed.comment : undefined)
 const lastLine = (sel: monaco.editor.ISelection) => (sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber)
@@ -644,8 +644,9 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     if (!sel || !usable()) return
     const [from, to] = [sel.startLineNumber, lastLine(sel)]
     if (from === to && nos()[from - 1] === undefined) return // a hunk header has no "+" either
+    const before = hub.box()
     finish(from, to, from, false)
-    if (hub.composing()) backToLine = () => void (ed.getModel() && (ed.focus(), byKey()))
+    if (hub.box() !== before) backToLine = { box: hub.box(), go: () => void (ed.getModel() && (ed.focus(), byKey())) }
   }
   const byKey = () => {
     setKeyed({ ed, at: currentId, comment })
@@ -659,9 +660,12 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
       syncScroll(s)
     })
   }
-  ed.onDidFocusEditorText(() => tabbed && byKey())
+  ed.onDidFocusEditorText(() => pressed === 'Tab' && byKey())
   ed.onDidBlurEditorText(() => document.hasFocus() && keyed?.ed === ed && setKeyed())
-  ed.onDidChangeCursorSelection((e) => e.source === 'keyboard' && byKey())
+  ed.onDidChangeCursorSelection((e) => {
+    if (e.source === 'keyboard') /^(Arrow|Home|End|Page)/.test(pressed) && byKey()
+    else if (keyed?.ed === ed) setKeyed() // moved by code (revealAnchors, new text): not a line the person chose
+  })
   const press = (e: PointerEvent | MouseEvent) => {
     if (e.button !== 0 || !(e.target as Element | null)?.closest?.('.gh-plus')) return
     e.preventDefault()
@@ -669,7 +673,6 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     if (e.type !== 'pointerdown' || beforePress(e)) return
     const at = lineAt(e) ?? hovered
     if (!at) return
-    backToLine = undefined
     const pr = hub.active()
     const previous = e.shiftKey && pr ? hub.commentRange(path, side()) : undefined
     const from = previous ? nos().indexOf(previous.startLine ?? previous.line) + 1 : 0

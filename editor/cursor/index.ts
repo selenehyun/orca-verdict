@@ -595,6 +595,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const stops = [...card.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], summary, [tabindex="0"]')].filter((x) => x.checkVisibility({ visibilityProperty: true }))
     const at = document.activeElement
     const into = at === dot && !e.shiftKey && !answer.passed
+    if (at === dot) answer.passed = false
     if (!dot || !stops.length || !(into || at === stops.at(e.shiftKey ? 0 : -1))) return
     if (!into) answer.passed = !e.shiftKey
     ;(into ? stops[0]! : dot).focus({ preventScroll: true })
