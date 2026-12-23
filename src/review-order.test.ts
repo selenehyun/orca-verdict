@@ -80,6 +80,15 @@ test('an app or package folder named after a step does not decide it; a folder t
   assert.deepEqual(placed(['packages/ui/color.ts', 'src/views/order.ts', 'src/order.controller.ts', 'src/order-view.ts']), [2, 2, 2, 2])
 })
 
+test('images, fonts and other binary files are for skimming, whatever word is in their name', () => {
+  const order = ruleOrder([
+    { path: 'src/assets/card-type-preview.png' }, { path: 'src/api/Logo.SVG' }, { path: 'assets/fonts/plain.woff2' }, { path: 'data/schema.bin', note: 'binary' }, { path: 'src/card-type.ts' }
+  ], 'en')
+  assert.deepEqual(order.steps.map(({ id, paths }) => [id, ...paths]), [
+    [0, 'src/card-type.ts'], [4, 'src/assets/card-type-preview.png', 'src/api/Logo.SVG', 'assets/fonts/plain.woff2', 'data/schema.bin']
+  ])
+})
+
 // ---- REVIEW.md ----
 const none: ReadonlySet<string> = new Set()
 const domain = 'apps/core-api/src/domain/order.ts'
@@ -136,11 +145,16 @@ test('paths and globs as people write them match; unusable patterns and answers 
   assert.equal(reviewRules({ rules: [{ pattern: 'a.ts', target: 'core', reason: `a\u202e\n b${'x'.repeat(900)}` }] })![0]!.reason.slice(0, 4), 'a bx')
 })
 
-test('late rules leave the seen rows and everything before them in place', () => {
+test('late rules leave the seen rows in place, and still put the files to read first at the front', () => {
   const base = ruleOrder(change, 'en')
   assert.deepEqual(shown(base), [[1, service, domain], [2, post, patch], [4, 'yarn.lock']])
-  assert.deepEqual(shown(guide(base, { pinned: new Set([service]) })), [[1, service, domain], [4, post, patch, 'yarn.lock']])
-  assert.deepEqual(shown(guide(base, { pinned: new Set([post]) })), [[1, service, domain], [2, post], [4, patch, 'yarn.lock']])
+  assert.deepEqual(shown(guide(base, { pinned: new Set([service]) })), [[-1, domain], [1, service], [4, post, patch, 'yarn.lock']])
+  assert.deepEqual(shown(guide(base, { pinned: new Set([post]) })), [[-1, domain], [1, service], [2, post], [4, patch, 'yarn.lock']])
+  // The first row is the one being read as long as nothing is chosen. A file to read first that was seen stays.
+  const open = ruleOrder([{ path: 'src/types.ts' }, ...change], 'en')
+  const late = (pinned: string[]) => shown(guideOrder(open, [{ path: 'src/types.ts' }, ...change], 'en', { rules, keep: none, pinned: new Set(pinned) }))
+  assert.deepEqual(late(['src/types.ts']), [[-1, domain], [0, 'src/types.ts'], [1, service], [4, post, patch, 'yarn.lock']])
+  assert.deepEqual(late([domain]), [[0, 'src/types.ts'], [1, service, domain], [4, post, patch, 'yarn.lock']])
 })
 
 test('a rule never puts a file with a finding in skim, also when the finding comes later', () => {
@@ -164,6 +178,6 @@ test('an order kept from an earlier visit comes back as it was, without what no 
   const base = ruleOrder(change, 'en')
   const saved = { ...guide(base, { pinned: new Set([post]) }), review: 'h', unrefined: true as const }
   const back = restoreReviewOrder(base, JSON.parse(JSON.stringify(saved)), 'en')!
-  assert.deepEqual([shown(back), back.review, back.unrefined], [[[1, service, domain], [2, post], [4, patch, 'yarn.lock']], 'h', true])
+  assert.deepEqual([shown(back), back.review, back.unrefined], [[[-1, domain], [1, service], [2, post], [4, patch, 'yarn.lock']], 'h', true])
   assert.deepEqual(shown(restoreReviewOrder(base, { steps: [{ id: -1, paths: [service] }, { id: 4, paths: [domain] }, { id: 2, paths: ['yarn.lock', 'gone.ts', post, post] }] }, 'en')!), shown(base))
 })

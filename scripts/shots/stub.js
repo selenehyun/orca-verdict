@@ -236,7 +236,7 @@ const handlers = {
     await new Promise((resolve) => (window.__syntaxReads ??= []).push(resolve))
     return { text: ref.includes('...') ? syntax.source.base : syntax.source.head }
   },
-  // ?order=review-md: a project whose REVIEW.md speaks of the order; held back while `hold-rules` is set, as a first read is; `long-reason`: a path stands in for a reason.
+  // ?order=review-md: a project whose REVIEW.md speaks of the order; held back while `hold-rules` is set, as a first read is; `long-reason`: a path stands in for a reason; `first-pattern`: other files to read first.
   'review.rules': async (input) => {
     // Scene review-md-draft: the answer it wants (null: a read that failed).
     const wanted = sessionStorage.getItem('rules-answer')
@@ -245,7 +245,7 @@ const handlers = {
     window.__rulesAsked = input
     if (sessionStorage.getItem('hold-rules')) await new Promise((resolve) => { window.__releaseRules = resolve })
     return { hash: 'seeded', text: 'seeded', rules: [
-      { pattern: 'apps/*/src/services/**/domain/**', target: 'first', reason: sessionStorage.getItem('long-reason') ? 'apps/shop-api/src/services/order/domain/aggregates/orderLineCalculationAndRoundingRulesForEveryCurrencyWeSell.ts' : '업무 규칙이 여기에 있음' },
+      { pattern: sessionStorage.getItem('first-pattern') ?? 'apps/*/src/services/**/domain/**', target: 'first', reason: sessionStorage.getItem('long-reason') ? 'apps/shop-api/src/services/order/domain/aggregates/orderLineCalculationAndRoundingRulesForEveryCurrencyWeSell.ts' : '업무 규칙이 여기에 있음' },
       { pattern: 'apps/*/src/routes/**', target: 'skim', reason: '테스트와 validation이 자동으로 적용됨' }
     ] }
   },

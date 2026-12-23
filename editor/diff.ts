@@ -1210,13 +1210,16 @@ export function mountReviewOrder(host: {
   /** The order shown was not kept from an earlier visit. */
   let fresh = true
   for (const event of ['pointerdown', 'keydown', 'wheel']) addEventListener(event, () => { touched = true }, { capture: true, passive: true })
+  const readingFile = () => {
+    const view = diffEl.getBoundingClientRect()
+    return document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')
+  }
   /** The rows that keep their place when a late answer arrives: seen, or being read. */
   const pinnedRows = () => {
     const pinned = new Set([...host.historicallySeen(), ...host.seen()])
     const current = currentPath()
     if (current) pinned.add(current)
-    const view = diffEl.getBoundingClientRect()
-    const reading = document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')?.getAttribute('aria-label')
+    const reading = readingFile()?.getAttribute('aria-label')
     if (reading) pinned.add(reading)
     return pinned
   }
@@ -1254,7 +1257,11 @@ export function mountReviewOrder(host: {
     order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinnedRows() }), review: read.hash, unrefined: true }
     requested = ''
     host.store(at, order)
+    // Files to read first may land above the one being read, which stays under the eye. The browser does not hold it at the very top.
+    const reading = early ? undefined : readingFile()
+    const y = reading?.getBoundingClientRect().top
     host.draw()
+    if (reading && y !== undefined) diffEl.scrollTop += reading.getBoundingClientRect().top - y
   }
   /** The per-change refinement, on top of the rules. */
   function refine(r: Review, head: string, own: number, cost?: string) {

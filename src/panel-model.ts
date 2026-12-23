@@ -192,6 +192,8 @@ const FIRST = -1
 const basename = (path: string) => path.split('/').at(-1)!
 const folder = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
 const patch = (file: ReviewFile) => file.hunks?.flatMap((hunk) => hunk.lines) ?? []
+/** Nothing to read as code, whatever word is in the name. A binary file without one of these endings has the note 'binary' on a PR. */
+const media = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|heic|svg|woff2?|ttf|otf|eot|mp[34]|mov|webm|wav|ogg|pdf|zip|t?gz|jar|wasm)$/
 const imports = /^\s*(?:import\s|from\s+\S+\s+import\s|#include\s|using\s|use\s+\S+::)/
 
 function category(file: ReviewFile) {
@@ -200,7 +202,7 @@ function category(file: ReviewFile) {
   const changes = patch(file).filter((line) => line.type !== 'ctx')
   const lines = changes.filter((line) => line.text.trim())
   if (
-    file.note === 'renamed' || (file.previousPath && file.hunks && !changes.length) ||
+    file.note === 'renamed' || file.note === 'binary' || media.test(name) || (file.previousPath && file.hunks && !changes.length) ||
     /(?:^|\/)(?:__generated__|generated|dist|vendor)\//.test(path) ||
     /(?:^|[.-])(?:generated|gen)\.|_pb2\.py$|\.lock(?:\.json)?$|^pnpm-lock\.yaml$|^bun\.lockb$|^package-lock\.json$|^go\.sum$|^npm-shrinkwrap\.json$/.test(name) ||
     (lines.length && lines.every((line) => imports.test(line.text)))
@@ -319,7 +321,8 @@ const matches = (pattern: string[], path: string[]) =>
   wild(pattern, path, '**', (part, name) => part === name || wild(part, name, '*', (a, b) => a === '?' || a === b))
 
 /** `order` with the files REVIEW.md speaks of in the steps it names. As with a late model answer, every row up to the last pinned
- *  one stays where it is. No rule puts a file of `keep` in skim. With `only`, just these files move. */
+ *  one stays where it is, except that a file to read first goes there unless it is pinned itself. No rule puts a file of `keep`
+ *  in skim. With `only`, just these files move. */
 export function guideOrder(order: ReviewOrder, files: ReviewFile[], language: Locale, { rules, keep, pinned, only }: {
   rules: ReviewRule[]; keep: ReadonlySet<string>; pinned: ReadonlySet<string>; only?: ReadonlySet<string>
 }): ReviewOrder {
@@ -336,12 +339,12 @@ export function guideOrder(order: ReviewOrder, files: ReviewFile[], language: Lo
   const compiled = rules.map(({ pattern, target, reason }) => ({ parts: pattern.split('/'), id: RULE_TARGETS.indexOf(target) + FIRST, reason }))
   const moves = files.flatMap((file) => {
     const { path } = file
-    if (fixed.has(path) || !owners.has(path) || (only && !only.has(path))) return []
+    if (pinned.has(path) || !owners.has(path) || (only && !only.has(path))) return []
     const names = path.split('/')
     const at = compiled.findIndex(({ parts, id }) => !(id === skim && keep.has(path)) && matches(parts, names))
     if (at < 0 && guided[path] === undefined) return []
     return [{ path, at: at < 0 ? compiled.length : at, id: compiled[at]?.id ?? category(file), reason: compiled[at]?.reason }]
-  }).filter(({ id }) => id >= floor).sort((a, b) => a.at - b.at)
+  }).filter(({ path, id }) => id === FIRST || (!fixed.has(path) && id >= floor)).sort((a, b) => a.at - b.at)
   for (const { path, id, reason } of moves) {
     const from = steps[owners.get(path)! - FIRST]!.paths
     from.splice(from.indexOf(path), 1)
