@@ -1635,7 +1635,7 @@ export function render() {
     h(
       'header',
       { class: 'top', 'data-anchor': 'header' },
-      button('≡', { class: 'icon-btn', 'aria-label': listLabel, title: `${listLabel} (B)`, 'aria-keyshortcuts': 'B', 'aria-expanded': String(!list.collapsed) }, toggleList),
+      button('≡', { class: 'icon-btn', 'data-anchor': 'header.list', 'aria-label': listLabel, title: `${listLabel} (B)`, 'aria-keyshortcuts': 'B', 'aria-expanded': String(!list.collapsed) }, toggleList),
       h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
       hub.header(),
       hub.sessionChip(),
