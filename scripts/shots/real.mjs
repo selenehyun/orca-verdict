@@ -3935,9 +3935,14 @@ if (process.argv[5] === 'gh') {
   const shot = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(OUT, `${process.env.PREFIX ?? 'gh-'}${name}.png`), Buffer.from(s.data, 'base64')); console.log('shot', `${process.env.PREFIX ?? 'gh-'}${name}.png`) }
   const rectOf = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; const b = e.getBoundingClientRect(); if (!b.width || b.top < 0 || b.bottom > innerHeight - 50) continue; return [b.left + b.width / 2, b.top + b.height / 2] } return null })()`)
   const press = async (sel, text) => {
-    await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60) e.scrollIntoView({ block: 'center' }); return } })()`)
-    await sleep(400)
-    const p = await rectOf(sel, text); if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
+    let p
+    // A redrawn card has no size for one frame: a look in that frame finds nothing, or nothing to scroll to.
+    for (let i = 0; i < 10 && !p; i++) {
+      await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60) e.scrollIntoView({ block: 'center' }); return } })()`)
+      await sleep(400)
+      p = await rectOf(sel, text)
+    }
+    if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
   if (scene === 'optimistic') {
