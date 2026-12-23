@@ -1092,12 +1092,14 @@ function roomBelow(top: number) {
 function keepTopFile(r: Review) {
   const jumps = leaving
   leaving = false
-  const turns = [...sections].filter(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path)).map(([path]) => path)
+  const files = new Set(filesShown(r).map((f) => f.path)) // the others go with this redraw
+  const stay = [...sections].filter(([path]) => files.has(path))
+  const turns = stay.filter(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path)).map(([path]) => path)
   // An opening still settles on the current finding, until that one's file folds.
   if (jumps || restore || !turns.length || (performance.now() < settleUntil && current() && !turns.includes(current()!.file))) return
   const edge = () => diffEl.getBoundingClientRect().top
   const from = edge()
-  const s = [...sections.values()].map((x) => ({ x, box: x.section.getBoundingClientRect() }))
+  const s = stay.map(([, x]) => ({ x, box: x.section.getBoundingClientRect() }))
     .filter(({ box }) => box.bottom > from).sort((a, b) => a.box.top - b.box.top)[0]
   if (!s) return
   const { x, box } = s
