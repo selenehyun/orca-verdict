@@ -806,8 +806,9 @@ if (process.argv[5] === 'changed-behavior') {
     })()`), [true, true, 'true', true, '질문', 'false'])
     const closed = await fits(note)
     assert.ok(closed.inside && closed.width <= 380, JSON.stringify(closed))
-    const clear = (selector) => ev(`(() => { const a = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(), b = document.querySelector('.host .gh-thread').getBoundingClientRect(); return a.bottom <= b.top || b.bottom <= a.top })()`)
-    assert.ok(await clear(note), 'the note covers no thread')
+    // A card that just grew moves the thread under it a frame or two later.
+    const clear = (selector) => wait(`(() => { const a = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(), b = document.querySelector('.host .gh-thread').getBoundingClientRect(); return a.bottom <= b.top || b.bottom <= a.top })()`)
+    await clear(note)
     await shot('closed')
 
     await press(button)
@@ -859,7 +860,7 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await unread(card), '')
     const answered = await fits(card)
     assert.ok(answered.inside && Math.abs(answered.width - open.width) <= 1, JSON.stringify({ open, answered }))
-    assert.ok(await clear(card), 'the card covers no thread')
+    await clear(card)
     await shot('answered')
 
     await ev('window.__behaviorSetting(false)')
