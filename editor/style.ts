@@ -439,7 +439,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 @media (max-width: 520px) {
   .summary { padding: 16px; }
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
-  .bar :is(.keys, .st) { display: none; } /* no room for the keys, and the header has the counts */
+  .bar :is(.keys, .st:not(.picked)) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
 .summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }

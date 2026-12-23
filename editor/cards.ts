@@ -1055,7 +1055,7 @@ export function renderBar() {
         showFile(nextUnchecked)
         document.querySelector<HTMLElement>('[data-anchor="bar.nextUnchecked"], [data-anchor="bar.send"]')?.focus({ preventScroll: true })
       }) : null,
-      h('span', { class: 'st' }, t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })),
+      h('span', { class: `st${selected.size ? ' picked' : ''}` }, t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })),
       sendButton(done)
     )
   )

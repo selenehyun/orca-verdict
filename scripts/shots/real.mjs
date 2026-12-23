@@ -3509,6 +3509,23 @@ if (process.argv[5] === 'walk-return') {
   await sleep(650)
   const end = await ev('walkReturn()')
   await shot('closed')
+  // Another file starts at its left edge: its note is on screen, whatever the last file was scrolled to.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 820, deviceScaleFactor: 1, mobile: false })
+  await sleep(500)
+  await key('e', 'KeyE')
+  await sleep(400)
+  await key('ArrowRight', 'ArrowRight')
+  await sleep(600)
+  const noteAt = () => ev(`(() => { const n = document.querySelector('.walk-note').getBoundingClientRect(), h = document.querySelector('.walk-host').getBoundingClientRect(), l = document.querySelector('.walk-host .view-lines .view-line').getBoundingClientRect(); return { left: Math.round(n.left), inside: n.left >= h.left && n.right <= h.right, code: Math.round(l.left), y: Math.round(h.top + 60), x: Math.round(h.left + h.width / 2) } })()`)
+  const before = await noteAt()
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: before.x, y: before.y, deltaX: 200, deltaY: 0 })
+  await sleep(400)
+  const aside = await noteAt()
+  await key('ArrowLeft', 'ArrowLeft')
+  await sleep(600)
+  const other = await noteAt()
+  await shot('other-file')
+  if (!before.inside || aside.code > before.code - 50 || aside.left !== before.left || !other.inside) throw new Error(`the note left the pane: ${JSON.stringify({ before, aside, other })}`)
   console.log(JSON.stringify({ start, hidden, end }))
   process.exit(logs.some(l => l.startsWith('EXC')) || hidden.panes.length !== 2 || hidden.panes.some(p => p.width < 200) || end.panes.length !== 2 || end.panes.some(p => p.width < 200 || p.lines < 2) || end.host < 100 || end.track > start.track * 1.3 || Math.abs(end.scroll - start.scroll) > 120 ? 1 : 0)
 }
@@ -9706,7 +9723,7 @@ if (process.argv[5] === 'view-settings') {
   })()`
   const covered = [], moved = []
   let tabs = 0
-  for (let by = -80; by <= 60; by += 10) for (const [from, back] of [['E', 0], ['A', 8]]) {
+  for (let by = -80; by <= 60; by += 10) for (const [from, back] of [['E', 0], ['A', 8], ['C', 0]]) {
     await ev(`(document.activeElement.blur(), document.querySelector('.diff').scrollTop = ${start + by})`)
     await sleep(60)
     if (!(await ev(`(() => { const b = [...document.querySelectorAll('.card button')].find((x) => x.checkVisibility() && x.querySelector('kbd')?.textContent === '${from}'); b?.focus({ preventScroll: true }); return !!b })()`))) continue
@@ -9751,6 +9768,13 @@ if (process.argv[5] === 'view-settings') {
         next.remove()
         return past ? ['two buttons'] : []
       })()`))
+      if (w === 320) { // what X picked is said here alone, and A and D act on it
+        await key('x', 'KeyX')
+        await sleep(100)
+        if (!await ev(`(() => { const s = document.querySelector('.bar .st'), b = s.getBoundingClientRect(); return /1/.test(s.textContent) && b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && document.querySelector('.bar .send').getBoundingClientRect().right <= innerWidth })()`)) out.push('the picked count')
+        await shot(`picked-${locale}`, w)
+        await key('x', 'KeyX')
+      }
       if (out.length) cut.push(`${locale} ${w}: ${out} past the edge`)
     }
     if (['ja', 'zh'].includes(locale)) continue // shortcut: labelBox counts too few lines without spaces, check them once it does

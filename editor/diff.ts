@@ -291,6 +291,7 @@ export function exposeZones(ed: monaco.editor.ICodeEditor) {
     style.setProperty('--zone-x', `${ed.getScrollLeft()}px`)
   }
   ed.onDidLayoutChange(fit)
+  ed.onDidChangeModel(fit) // another file starts at its left edge, with no scroll event
   ed.onDidScrollChange((e) => e.scrollLeftChanged && fit())
   fit()
 }
@@ -1111,7 +1112,7 @@ export function wireDiff() {
   addEventListener('keydown', (e) => {
     if (e.key === 'Tab') requestAnimationFrame(() => {
       const el = document.activeElement!
-      const s = !e.defaultPrevented && !el.matches('[tabindex]') && el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
+      const s = !e.defaultPrevented && !el.matches('[tabindex="-1"]') && el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
       if (!s) return
       for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
       const box = el.getBoundingClientRect()
