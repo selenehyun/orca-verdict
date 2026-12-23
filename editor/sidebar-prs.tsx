@@ -25,6 +25,7 @@ const busy = atom(true)
 /** The running refresh was asked for by the person. */
 const manual = atom(false)
 const error = atom('')
+/** The row that opens last: the one being opened, or the one pressed meanwhile. */
 const opening = atom('')
 const openError = atom<{ id: string; message: string } | null>(null)
 const more = atom('')
@@ -48,6 +49,9 @@ let workspace: string | null | undefined
 let reviewRevision = 0
 let currentRevision = 0
 let accountRevision = 0
+/** The row whose request runs, and the last other one pressed meanwhile: it opens once that request ends. */
+let running = ''
+let pressed: [PrProject, SidebarPr] | undefined
 let recovery: Promise<void>
 let viewEdits: Partial<PrView> | undefined
 let foldEdits = 0
@@ -113,6 +117,8 @@ const loadFirstOrder = () => loadOrder(() => !visible || !!orderTaken || !Object
 
 function clear() {
   accountRevision++
+  pressed = undefined
+  set(opening, running)
   set(state, { account: '', list: {}, current: null })
   saveView({ ...read(view), offsets: {}, groups: {} })
   set(openError, null)
@@ -230,6 +236,9 @@ export function setup(ctx: PanelContext) {
   visible = false
   const cached = (tab?: PrListKey) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
   viewEdits = undefined
+  running = ''
+  pressed = undefined
+  set(opening, '')
   workspace = undefined
   orderTaken = 0
   hidAt = 0
@@ -453,12 +462,17 @@ async function loadLabels(changed = false) {
 }
 
 async function open(project: PrProject, pr: SidebarPr) {
-  if (read(opening)) return
   const id = `${project.key}#${pr.number}`
+  if (running) {
+    pressed = id === running ? undefined : [project, pr]
+    set(opening, id)
+    return
+  }
   const { account } = read(state)
   const revision = accountRevision
   const selectionRevision = currentRevision
   const signal = panelSignal
+  running = id
   set(opening, id)
   set(openError, null)
   try {
@@ -473,7 +487,13 @@ async function open(project: PrProject, pr: SidebarPr) {
   } catch (e) {
     if (!signal.aborted && revision === accountRevision) set(openError, { id, message: String(e) })
   } finally {
-    if (!signal.aborted) set(opening, '')
+    if (!signal.aborted) {
+      const next = pressed
+      running = ''
+      pressed = undefined
+      set(opening, '')
+      if (next) void open(...next)
+    }
   }
 }
 
@@ -648,14 +668,15 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
         const id = `${project.key}#${pr.number}`
         const isOpening = read(opening) === id
         const reason = failure?.id === id ? text(failure.message) : ''
-        return <ListItem key={id} current={id === current} disabled={!!read(opening)} onPress={() => open(project, pr)}>
+        // Not disabled while one opens: that would drop the keyboard focus. open() keeps the last press for later.
+        return <ListItem key={id} current={id === current} onPress={() => open(project, pr)}>
           {rowDetails(pr, reason || (isOpening ? t('prs.opening') : ''), !!reason, labelCounts[i]!)}
         </ListItem>
       })}</List>
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
         {!!offset && <Button size="sm" variant="ghost" onPress={() => move(Math.max(0, offset - limit))}>{t('prs.previous')}</Button>}
         {moreRows && <Button size="sm" variant="ghost" onPress={() => move(offset + limit)}>{t('prs.next')}</Button>}
-        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || refreshing() ? 'prs.loading' : 'prs.more')}</Button>}
+        {!moreRows && project.next && <Button size="sm" variant="ghost" onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || refreshing() ? 'prs.loading' : 'prs.more')}</Button>}
       </Row>}
       {read(moreError)?.id === id && <Callout tone="danger">{text(read(moreError)?.message)}</Callout>}
     </Stack>)}

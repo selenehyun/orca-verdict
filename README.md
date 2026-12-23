@@ -166,7 +166,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | --- | --- | --- |
 | Default diff layout | `unified` | `unified`, `split` |
 | Agent cursor: how often it steps in | `active` | `off`, `quiet`, `normal`, `active` |
-| Changed behavior / 달라진 동작 | on | on, off |
+| Changed behavior | on | on, off |
 | Agent cursor: colour | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
 | Agent for the plugin's own calls | `auto` | `auto`, `claude`, `codex` |
 | Agent cursor: director model | `recommended` | text |

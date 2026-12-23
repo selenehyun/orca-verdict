@@ -93,6 +93,8 @@ if (mode === 'markdown') {
       '![](https://example.com/preview.png)',
       'https://example.com/report',
       '',
+      '<img width="1512" height="982" alt="Pasted" src="https://example.com/pasted.png" />',
+      '',
       '```suggestion',
       'return sample',
       '```',
@@ -158,14 +160,14 @@ if (mode === 'conversation') {
   recording.threads.push(
     ...Array.from({ length: 9 }, (_, i) => apart(`apart-${i}`, at(13, i + 1), {}, ['Is this label still used?', 'This one repeats the label above.', 'Could the two share a name?'][i % 3])),
     apart('gone-file', at(14, 1), { path: 'src/old-widget.tsx' }, 'This file can go.'),
-    apart('done', at(12), { isResolved: true }, 'Typo in the label.')
+    apart('done', at(12), { isResolved: true }, '<img width="600" alt="Typo in the label" src="https://example.com/typo.png" />')
   )
   // The same words as a line there now, below other ones: not certainly that line.
   const elsewhere = recording.threads.find((x) => x.id === 'apart-1').comments[0]
   elsewhere.diffHunk = elsewhere.diffHunk.replace('Example 89', 'Another 89')
   recording.posts = [
     post('general', 'contributor', at(10), ['The labels read well now. What changed since the last round:', '', ...Array.from({ length: 9 }, (_, i) => `- Widget ${i + 1} takes its label from the shared list`), '', '```ts', `export const labels = { ${Array.from({ length: 12 }, (_, i) => `widget${i}: 'Example ${i}'`).join(', ')} }`, '```'].join('\n')),
-    post('ghost', undefined, at(15), 'I tried this on a small screen and the labels fit.'),
+    post('ghost', undefined, at(15), ['I tried this on a small screen and the labels fit.', '', '<a href="https://example.com/small.png"><img width="390" height="844" alt="Small screen" src="https://example.com/small.png" /></a>'].join('\n')),
     post('hidden', 'visitor', at(14), 'First!', { hidden: 'OFF_TOPIC' }),
     post('bot', 'widget-checks', at(11, 1), ['### Bundle report', '', '| File | Before | After | Change | Compressed | Notes |', '| --- | ---: | ---: | ---: | ---: | --- |', ...Array.from({ length: 8 }, (_, i) => `| src/widget-0${i}.tsx | 12.4 kB | 12.1 kB | -0.3 kB | 4.2 kB | no change in its exports |`)].join('\n'), { bot: true }),
     post('links', 'reviewer', at(17), ['Places to look at:', `- [The label here](https://github.com/fixture/widgets/blob/${github.headSha}/src/widget-05.tsx#L60)`, `- [and in the diff](${github.url}/files#diff-${hash}R130)`, `- [as it was before](https://github.com/fixture/widgets/blob/${'c'.repeat(40)}/src/widget-05.tsx#L60)`, '- [the report](https://example.com/report)', `- [the line it replaces](${github.url}/files#diff-${deleted}L161)`].join('\n')),
