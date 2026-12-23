@@ -6,6 +6,7 @@ export const fr: Catalog = {
   'toast.accepted': '{n, plural, one {Acceptée} other {# acceptées}} · U pour annuler',
   'toast.dismissed': '{n, plural, one {Rejetée} other {# rejetées}} ({reason}) · U pour annuler',
   'toast.pressAgain': 'La revue a changé. Appuyez à nouveau.',
+  'toast.backToFinding': 'Retour au constat. Appuyez à nouveau.',
   'toast.otherReview': "Une autre revue a pris ce fichier. Vos modifications non enregistrées de la revue précédente n'ont pas été reprises.",
   'toast.undone': 'Annulé',
   'toast.undoStale': "Rien d'annulé : une nouvelle décision ou une réponse de l'agent est arrivée depuis",

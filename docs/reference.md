@@ -145,15 +145,15 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | Key | Action |
 | --- | --- |
 | `J` / `K` | Next / previous finding (list order: the review's scale by rank, e.g. blocking > warning > nit > info, then file order) |
-| `⇧J` / `⇧K` | Next / previous file. On one with nothing undecided no finding is current, so `A`, `D`, `X` and `C` do nothing there; `J` / `K` go on from the finding before it |
-| `A` | Accept, then jump to the next undecided finding. On a `×N` row it takes the whole group, in a walkthrough only its finding (`D` too) |
+| `⇧J` / `⇧K` | Next / previous file. On one with nothing undecided no finding is current: `X` and `C` do nothing there, `A`, `D` and `E` first go back to the finding before it, and `J` / `K` go on from it |
+| `A` | Accept, then jump to the next undecided finding. On a `×N` row it takes the whole group. `A`, `D` and `E` act only when the finding has the grey outline: from another box (a thread, a changed-behavior note, a walkthrough step for `A` and `D`) the first press only goes back to the finding |
 | `↑` / `↓` on the card resize handle | Change this finding's remembered height by 24 px. Enter or a double-click restores automatic sizing for the card. |
 | `D` then `1` / `2` / `3` | Dismiss: the card's footer turns into the reasons (false positive / intended behaviour / out of scope). Optional text goes in the field in the bottom bar |
 | `C` | 댓글: one box in the card for a question or a note (the agent tells which). `⌘↵` 남기기: left for the agent, the finding stays yours. `⇧⌘↵` 에이전트에게 전달: the finding stays in its place with a `⋯ 에이전트 답변 대기` badge (still counted as not decided); when the agent answers it gets `새 답변` and moves to the top of its section. `Esc` cancels. Written at once |
 | `U` | Undo the last decision or fix verdict. If its card is hidden, the first press opens the card. For a group, each press undoes the findings shown. |
 | `N` | Next thing new since you last looked (the bar below the header) |
 | `A` / `R` on a new fix | 수정 확인 (the fix is right) / 다시 수정 요청 (the finding goes back to the agent with the next hand-off) |
-| `X` | Add the current finding to a selection; `A` / `D` then apply to all of it, or in a walkthrough to its finding only |
+| `X` | Add the current finding to a selection; `A` / `D` then apply to all of it |
 | `S` | Unified / split for the whole review (also in View settings) |
 | `⇧S` | Override just the current file (key only) |
 | `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note stay shown (off by default; also in View settings) |
@@ -551,6 +551,8 @@ The worker keeps up to 64 recent snapshots and 8 MiB of their payloads. PR detai
 
 
 The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as tall as its content, so the page has one scroll area (J/K scroll it to the card); the editor inside is at most one screen tall, sticks to the top while its track passes and is scrolled in step with the page, so Monaco draws only the lines on screen. `render()` redoes a file's editor only when what it shows changed. Cards and notes are view zones under their line in the new side (Monaco hides its zones from screen readers, so `exposeZones` shows them again); the current finding's lines, gutter markers and focus dimming are decorations. The editors are read-only and bind none of the review keys; the review keys are a capturing listener on the frame, and all typing (questions, notes, dismiss text) happens in the bottom bar, outside Monaco. The theme is built from the `--orca-*` variables and rebuilt on `orca.on('theme')`; font, size, line height, ligatures and word wrap come from `editor.readTypography` and `editor.typography.changed`. Diffs are computed in Monaco's web worker, loaded from `vendor/monaco/editor.worker.js` inside the isolated frame (no main-thread fallback).
+
+One grey outline marks the box to look at now, and its list row has `aria-current`. `editor/main.ts` (`nowBox`) alone decides which box: a walkthrough's step, else the box the person last went to that is still open, else the current finding, and none behind a dialog. New answers, approvals and failures never move it. A new box joins by giving its element a unique `data-now` name (and its list row the same name in `data-now-row`), and calls `chooseBox` with that name only where the person's own action opens it.
 
 ### Screenshots without Orca
 

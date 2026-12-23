@@ -296,6 +296,20 @@ const conversation = async (resolved = false) => {
   await sleep(300)
 }
 /** Visible boxes a screen reader cannot reach, '' when it reaches them all. Waits for one to be drawn, so an empty page never passes. */
+/** Boxes on the page with the grey outline (main.ts showNow), the list rows marked current, and the outline's least contrast. */
+const outlined = () => ev(`(() => {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  const rgb = (color) => { pen.clearRect(0, 0, 1, 1); pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data] }
+  const light = (color) => { const [r, g, b] = rgb(color).map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+  const ratio = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05)
+  const grey = (color) => { const [r, g, b, a] = rgb(color); return a === 255 && Math.max(r, g, b) - Math.min(r, g, b) < 12 }
+  const on = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); return s.outlineStyle === 'solid' && s.outlineWidth === '2px' && grey(s.outlineColor) && e.checkVisibility() && e.offsetHeight })
+  return {
+    boxes: on.map((e) => e.classList.contains('gh') ? e.classList[1] : e.classList[0]),
+    rows: [...document.querySelectorAll('.plist :is(.row, .conv-item)[aria-current="true"]')].map((e) => e.classList.contains('changed-behavior-row') ? e.classList[1] : e.dataset.anchor ?? 'entry.' + e.dataset.id),
+    contrast: Math.min(...on.flatMap((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--orca-background')].map((c) => ratio(getComputedStyle(e).outlineColor, c))))
+  }
+})()`)
 const unread = async (selector) => {
   for (let i = 0; i < 60; i++) {
     const hidden = await ev(`(() => {
@@ -687,6 +701,72 @@ if (process.argv[5] === 'syntax') {
   await capture('after')
   process.exit(0)
 }
+/** One outline, on the box the person went to: the note, a thread, the finding; and A, D and E first go back to the finding. */
+async function currentBox(assert) {
+  const capture = async (name) => writeFileSync(join(OUT, `now-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const is = async (box, row, why) => {
+    const { contrast, ...on } = await outlined()
+    assert.deepEqual(on, { boxes: [box], rows: [row] }, why)
+    assert.ok(contrast >= 3, `${box}: contrast ${contrast}`)
+  }
+  const id = await ev('JSON.parse(window.__text).findings[0].id')
+  const decision = () => ev('JSON.parse(window.__ackBuffer()).findings[0].decision?.state')
+  const finding = ['card', `row.${id}`]
+  const note = ['changed-behavior-box', 'changed-behavior-row']
+  const heights = () => ev(`['.card', '.gh-thread'].map((s) => document.querySelector(s)?.offsetHeight)`)
+  const press = async (selector) => { await ev(`document.querySelector('${selector}').click()`); await sleep(400) }
+  await is(...note, 'J went to the note')
+  await capture('note')
+  const before = await heights()
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.findings[0].explain = { requests: [{ id: 'why', kind: 'question', text: 'Why?', at: '2026-12-23T00:00:00Z', answeredAt: '2026-12-23T01:00:00Z' }], answers: [] }; r.findings[0].thread.push({ id: 'late', requestId: 'why', from: 'agent', at: '2026-12-23T01:00:00Z', text: 'A late answer' }); r.selectionExplanations = [{ id: 'dot', path: 'src/cart.ts', side: 'new', line: 5, endLine: 5, col: 3, endCol: 9, head: r.github.headSha, code: 'return', summary: 'Adds up the cart', text: 'Adds up the price of every item in the cart.' }]; window.__replace(JSON.stringify(r), true) })()`)
+  await sleep(400)
+  assert.ok(await ev(`!!document.querySelector('.plist .badge.answered')`), 'the new answer is on screen')
+  await is(...note, 'a new answer does not take it')
+  for (const [pressed, code] of [['a', 'KeyA'], ['d', 'KeyD'], ['e', 'KeyE']]) {
+    if (pressed !== 'a') await press('.changed-behavior-row')
+    await is(...note, 'the row went to the note')
+    await ev('document.activeElement.blur()')
+    await key(pressed, code)
+    await sleep(400)
+    await is(...finding, `${pressed} only goes back to the finding`)
+    assert.deepEqual([await decision(), await ev(`!!document.querySelector('.card .reasons, .walk:not([hidden]) .walk-note')`)], [undefined, false], `${pressed} does nothing else`)
+    assert.match(await ev('document.body.innerText'), /Back to the finding\. Press again\.|지적으로 돌아왔어요/)
+  }
+  await capture('finding')
+  // Its card with the keyboard on it: blue inside the grey.
+  await ev('document.activeElement.blur()')
+  await key('Tab', 'Tab')
+  await sleep(200)
+  await is(...finding, 'the keyboard on the card leaves its outline')
+  assert.equal(await ev(`document.activeElement.classList.contains('card') && getComputedStyle(document.activeElement).boxShadow.includes('0px 0px 0px 4px inset')`), true, 'and shows its own ring')
+  await capture('focus')
+  const explained = () => ev(`document.body.innerText.includes('Adds up the price of every item')`)
+  // The cursor may still be saying what the finding is about.
+  for (let i = 0; i < 4 && !(await explained()); i++) {
+    await click(...await ev(`(() => { const r = document.querySelector('.selection-mark-dot[data-line="5"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`))
+    await sleep(1500)
+  }
+  assert.ok(await explained(), 'the explanation is open')
+  await is(...finding, 'an opened explanation does not take it')
+  await capture('explanation')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  await press('[data-anchor="tab.conversation"]')
+  const thread = await ev(`[...document.querySelectorAll('.gh-thread:not(.folded)')].find((e) => document.querySelector('[data-anchor="ghrow.' + e.id.slice(4) + '"]')).id.slice(4)`)
+  await press(`[data-anchor="ghrow.${thread}"]`)
+  await is('gh-thread', `entry.${thread}`, 'the thread pressed in the list')
+  await capture('thread')
+  assert.equal((await heights())[1], before[1], 'the outline takes no room')
+  await ev('document.activeElement.blur()')
+  await key('a', 'KeyA')
+  await sleep(400)
+  assert.equal(await decision(), undefined)
+  await key('a', 'KeyA')
+  await sleep(400)
+  assert.equal(await decision(), 'accepted')
+  console.log('PASS one box has the outline, and A, D and E go back to the finding first')
+  process.exit(0)
+}
 if (process.argv[5] === 'changed-behavior') {
   const assert = (await import('node:assert/strict')).default
   const wait = async (expr) => {
@@ -804,6 +884,7 @@ if (process.argv[5] === 'changed-behavior') {
     expandedInline: document.querySelector('.changed-behavior-inline[aria-expanded=true]').textContent
   })`), { overflowX: 'hidden', expandedInline: '…' })
   for (const box of ['.changed-behavior-box', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
+  if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') await currentBox(assert)
   if (scenario === 'delete') {
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
@@ -950,6 +1031,7 @@ if (process.argv[5] === 'changed-behavior') {
     const card = '.gh-asked'
     const one = async (when) => assert.deepEqual(await ev(`[document.querySelectorAll('${card}').length, document.querySelectorAll('${note}').length]`), [1, 0], when)
     await one('the card takes the place of the note')
+    assert.deepEqual((await outlined()).boxes, ['gh-asked'], 'and its outline')
     const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)[1]
     await ev(`window.__replies = { ${JSON.stringify(id)}: '네. \`refund()\`가 이 값을 그대로 써요.' }`)
     await wait(`document.querySelector('${card}').innerText.includes('refund()')`)
@@ -3357,6 +3439,20 @@ if (process.argv[5] === 'decision-autosave') {
   await press('[data-anchor="header.agent"]')
   await sleep(200)
   await press('[data-anchor="row.post-not-idempotent"]')
+  const now = async (box) => {
+    const { boxes, rows } = await outlined()
+    if (boxes.join() !== box || rows.join() !== 'row.post-not-idempotent') throw new Error(`The outline is on ${boxes.join() || 'nothing'}, not ${box}; current rows: ${rows}`)
+  }
+  await sleep(300)
+  await now('card')
+  await key('e', 'KeyE')
+  await sleep(2000)
+  await now('walk-note')
+  writeFileSync(join(OUT, `now-walk-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await key('a', 'KeyA')
+  await sleep(500)
+  await now('card')
+  if (await ev(`!!window.__doc?.review?.findings.find((f) => f.id === 'post-not-idempotent').decision`)) throw new Error('The first A in a walkthrough decided')
   await key('a', 'KeyA')
   const autoSavedTag = textTag(await ev('window.__ackBuffer()'))
   await press('[data-anchor="row.abort-listener-leak"]')

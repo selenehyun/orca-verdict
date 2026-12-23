@@ -36,6 +36,8 @@ export type HubHost = {
   picked(): void
   /** Opens a file's section (once threads load, files with threads open). */
   openFiles(paths: string[], unfold?: boolean): void
+  /** The person went to this box (`data-now`): the outline is its. */
+  chooseBox(box: string): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
@@ -1599,7 +1601,7 @@ export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; to
   }) : null
   const el = h(
     'section',
-    { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
+    { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'data-now': folded ? undefined : `thread:${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
     h(
       'header',
       { class: 'gh-th-head' },
@@ -1749,7 +1751,7 @@ function behaviorNote(p: BehaviorPlace): HTMLElement {
   }
   return h(
     'section',
-    { class: `gh changed-behavior-box${asking ? ' asking' : ''}`, role: 'note', 'aria-label': title, 'data-side': p.side, 'data-line': String(p.line) },
+    { class: `gh changed-behavior-box${asking ? ' asking' : ''}`, role: 'note', 'data-now': id, 'aria-label': title, 'data-side': p.side, 'data-line': String(p.line) },
     h('header', { class: 'gh-th-head' }, h('strong', {}, title), h('span', { class: 'spacer' }),
       btn(t('agent.ask'), { class: 'btn sm', title: t('behavior.ask'), 'aria-expanded': String(asking), 'data-anchor': `ask:${id}` }, toggle)),
     h('div', {}, p.text),
@@ -1855,7 +1857,7 @@ function composerEl(c: Composer): HTMLElement {
   const off = !!busy || !!blocked
   return h(
     'section',
-    { class: 'gh gh-compose', 'aria-label': t('gh.composeAria', { where }) },
+    { class: 'gh gh-compose', 'data-now': 'compose', 'aria-label': t('gh.composeAria', { where }) },
     h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', role: 'status' }, blocked) : null,
     textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
@@ -2495,6 +2497,7 @@ function reveal(id: string) {
     openResolved.add(id)
     void checkCheckout()
   }
+  host.chooseBox(`thread:${id}`)
   host.openFiles([x.path], true)
   let marked = false
   host.revealZone(x.path, () => {
@@ -2609,6 +2612,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const pinned = (first?.review && (first.review.github?.headSha ?? readHead(first.review.repo)) !== head ? undefined : first) ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
   turnSources.set(turn, card.selection ? { ...pinned, selectionReview: pinned.review ?? source } : pinned)
   card.turns.push(turn)
+  if (!first && !card.thread && !card.behavior) host.chooseBox(`ask:${turn.id}`) // it takes the place of the box it was written in
   if (card.selection && !card.inlineSelection) host.selectionWaiting(turn.id, card.selection)
   host.render()
   const before = earlier(card.turns.slice(0, -1))
@@ -2967,7 +2971,7 @@ function askedEl(a: Asked): HTMLElement {
   }
   return h(
     'section',
-    { class: `gh gh-asked${a.behavior ? ' about-behavior' : ''}`, 'aria-label': a.thread || a.behavior ? a.title : t('ask.cardAria') },
+    { class: `gh gh-asked${a.behavior ? ' about-behavior' : ''}`, 'data-now': a.thread ? undefined : a.behavior ? noteId({ ...a, text: a.behavior }) : `ask:${a.turns[0]?.id}`, 'aria-label': a.thread || a.behavior ? a.title : t('ask.cardAria') },
     h(
       'header',
       { class: 'gh-th-head' },
