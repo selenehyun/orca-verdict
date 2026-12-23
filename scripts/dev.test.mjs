@@ -5,6 +5,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
+test('the shot launcher disables macOS Chrome code-sign clones', () => {
+  const args = execFileSync('sh', ['scripts/shots/chrome.sh'], {
+    encoding: 'utf8', env: { ...process.env, CHROME: '/bin/echo' }
+  }).trim().split(' ')
+  assert.ok(args.includes('--disable-features=MacAppCodeSignClone'))
+})
+
 test('the installed and dev PR menus open empty files in their own custom editor', (t) => {
   const installed = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
   const temp = mkdtempSync(join(tmpdir(), 'verdict-dev-test-'))
