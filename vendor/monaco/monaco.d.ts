@@ -50,6 +50,7 @@ export declare namespace editor {
   type IMouseTarget = { type: number; position: { lineNumber: number; column: number } | null }
   type IEditorMouseEvent = { target: IMouseTarget; event: { browserEvent: MouseEvent } }
   type IEditorOptions = {
+    tabIndex?: number
     ariaLabel?: string
     smoothScrolling?: boolean
     readOnly?: boolean

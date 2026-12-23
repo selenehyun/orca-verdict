@@ -2138,7 +2138,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
   await ev(`(() => {
     const review = JSON.parse(window.__text)
     review.selectionExplanations.length = 1
-    review.findings = [{ id: 'keys', file: 'src/cart.ts', line: 5, severity: 'warning', title: 'Seeded', body: 'Seeded', thread: [] }]
+    review.findings = [{ id: 'keys', file: 'src/cart.ts', line: 5, severity: 'warning', title: 'Seeded', message: 'Seeded', thread: [] }]
     window.__replace(JSON.stringify(review))
   })()`)
   await until(`document.querySelectorAll('${mark}').length === 1 && !document.querySelector('${mark}').matches('.selection-mark-stack') && document.querySelector('.card')`)
@@ -2148,16 +2148,16 @@ if (process.argv[5] === 'explanation-dot-stack') {
     await sleep(150)
   }
   const [TAB, UP, DOWN, C, ESC] = [['Tab', 9], ['ArrowUp', 38], ['ArrowDown', 40], ['c', 67], ['Escape', 27]]
-  const inCard = () => ev(`!!document.activeElement.closest('.ac-selection')`)
+  const inCard = () => ev(`!!document.activeElement.closest('.ac-selection:not(.ac-question)')`)
   const onDot = () => ev(`document.activeElement === document.querySelector('${mark}')`)
-  const cardOpen = () => ev(`!!document.querySelector('.ac-selection')?.checkVisibility({ visibilityProperty: true })`)
+  const cardOpen = () => ev(`!!document.querySelector('.ac-selection:not(.ac-question)')?.checkVisibility({ visibilityProperty: true })`)
   const openCard = async () => {
     await ev(`(() => { const b = document.querySelector('${mark}'); b.focus(); b.click() })()`)
-    await until(`document.querySelector('.ac-selection')?.checkVisibility({ visibilityProperty: true })`)
+    await until(`document.querySelector('.ac-selection:not(.ac-question)')?.checkVisibility({ visibilityProperty: true })`)
   }
   await openCard()
   await stroke(...TAB)
-  assert.ok(await ev(`document.activeElement === document.querySelector('.ac-selection :is(button, a[href], summary)')`), 'Tab on the dot goes to the first control of its card')
+  assert.ok(await ev(`document.activeElement === document.querySelector('.ac-selection:not(.ac-question) :is(button, a[href], summary)')`), 'Tab on the dot goes to the first control of its card')
   for (let i = 0; i < 6 && await inCard(); i++) await stroke(...TAB)
   assert.ok(await onDot(), 'Tab past the end of the card goes back to the dot')
   await stroke(...TAB)
@@ -2216,7 +2216,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
     }
   }
   // A click in the code: no caret, and C is the finding's again.
-  await click(...await ev(`(() => { const r = [...document.querySelectorAll('${editor} .view-line')].find(e => e.getBoundingClientRect().height && e.textContent.includes('return')).getBoundingClientRect(); return [r.x + 40, r.y + r.height / 2] })()`))
+  await click(...await ev(`(() => { const r = [...document.querySelectorAll('${editor} .view-line')].find(e => e.getBoundingClientRect().height && e.textContent.includes('VIP')).getBoundingClientRect(); return [r.x + 40, r.y + r.height / 2] })()`))
   await sleep(300)
   assert.deepEqual([await inCode('modified'), await caret('modified')], [true, false], 'a click shows no caret')
   await stroke(...C)

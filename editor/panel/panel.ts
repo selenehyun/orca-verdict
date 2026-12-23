@@ -569,6 +569,7 @@ document.addEventListener(
     // from code after the card (a later file, the walkthrough) it would go round for ever.
     else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.inputarea, .native-edit-context'))) {
       const card = document.getElementById(`card-${host.currentId()}`)
+      if (t.closest('.editor.original [data-caret]')) return // by keyboard: the new side is next
       if (t !== document.body && !(card && t.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)) return
       if (!host.focusCurrent()) return
     } else return
