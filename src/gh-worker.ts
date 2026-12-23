@@ -378,6 +378,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const prKey = (ref: PrRef) => `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase()
   const journalKey = (a: { source: string; question: string }) => CHANGE_SENT + JSON.stringify([a.source, a.question])
   const journalOf = async (a: { source: string; question: string }) => (await orca.storage.get(journalKey(a))) as ChangeDelivery | null
+  /** Written before anything goes out, so a refused write means nothing was sent. */
+  const record = (a: { source: string; question: string }, delivery: ChangeDelivery) => orca.storage.set(journalKey(a), delivery).catch((e: unknown) => {
+    orca.log(`change record: ${String(e)}`)
+    throw new Error(coded('ask.changeNotSaved'))
+  })
   const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   const answerOf = async (id: string) => {
     const answer = (await takeReplies(homedir(), [id]))[id]
@@ -459,7 +464,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const sent = await journalOf(a)
       if (sent) return sent
       const cancelled = { state: 'cancelled' as const, since: Date.now() }
-      await orca.storage.set(journalKey(a), cancelled)
+      await record(a, cancelled)
       return cancelled
     } finally {
       cancelling.delete(a.question)
@@ -504,15 +509,15 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         await mkdir(dirname(file), { recursive: true, mode: 0o700 })
         await writeAtomic(file, text.context, 0o600)
       }
-      const delivery: ChangeDelivery = { state: 'sending', workId, workspaceId: to.id, workspace: to.name, ...(a.made ? { created: true as const } : {}), agent: choice.id, since: Date.now() }
+      const delivery: ChangeDelivery = { state: 'sending', workId, workspaceId: to.id, workspace: to.name, ...(a.made ? { created: true as const } : {}), agent: choice.id, since: Date.now(), ...(a.plan.push ? { push: a.plan.push } : {}), branch: a.plan.branch }
       const launched = await launch(orca, to.id, text.prompt, choice, async () => {
         await holds()
         const busy = await busyIn(to.id)
         if (busy) throw new Error(coded('ask.changeBusy', { agent: busy }))
-        await orca.storage.set(journalKey(a), delivery)
+        await record(a, delivery)
       }).catch(async (e: Error & { untyped?: true }) => {
         if (!e.untyped) return // it may have started: never sent again
-        await orca.storage.delete(journalKey(a))
+        await orca.storage.delete(journalKey(a)).catch((error: unknown) => orca.log(`change record: ${String(error)}`))
         throw e
       })
       if (!launched) return delivery

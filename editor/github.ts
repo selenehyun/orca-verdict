@@ -2404,8 +2404,12 @@ function changeBox(card: Asked, turn: Turn) {
   const state = changeState(turn)
   const { delivery, target } = state
   if (delivery?.state === 'cancelled') return changeGroup(turn, 'gh-hint', t('ask.changeTitle'), t('ask.changeCancelled'))
+  const changes = turn.proposal.changes.map((line) => h('li', {}, line))
+  const going = ({ push, branch }: { push?: string; branch: string }) =>
+    push ? h('li', {}, t('ask.changePush', { repo: push, branch })) : turn.proposal!.commit ? h('li', {}, t('ask.changeCommit')) : null
   if (delivery) return changeGroup(turn, 'gh-change', delivery.workspace,
     h('div', {}, delivery.workspace),
+    turn.workAnswer === undefined ? h('ul', {}, ...changes, going(delivery)) : null,
     h('div', { role: 'status' }, turn.workAnswer !== undefined
       ? answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review)
       : delivery.state === 'sending' ? t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }) :
@@ -2460,10 +2464,10 @@ function changeBox(card: Asked, turn: Turn) {
   return changeGroup(turn, 'gh-change', t('ask.changeTitle'),
     h('strong', {}, t('ask.changeTitle')),
     h('ul', {},
-      ...turn.proposal.changes.map((line) => h('li', {}, line)),
+      ...changes,
       ...(!target || noProject ? [] : [
         h('li', {}, existing ? t('ask.changeExisting', { name: existing.name, agent }) : t('ask.changeNew', { agent })),
-        target.push ? h('li', {}, t('ask.changePush', { repo: target.push, branch: target.branch })) : turn.proposal.commit ? h('li', {}, t('ask.changeCommit')) : null,
+        going(target),
         target.push && existing?.ahead ? h('li', {}, t('ask.changeAhead', { n: existing.ahead }),
           h('ul', {}, ...existing.commits!.map((commit) => h('li', {}, commit)), existing.ahead > existing.commits!.length ? h('li', {}, '…') : null)) : null,
         existing?.dirty ? h('li', {}, t('ask.changeDirty')) : null,
@@ -2472,11 +2476,14 @@ function changeBox(card: Asked, turn: Turn) {
     pick,
     h('div', { role: 'status', class: 'gh-hint' }, status),
     h('div', { class: 'gh-row' },
-      state.error || target?.busy || noProject
+      target?.busy || noProject || !target && state.error
         ? ['ask.changeHead', 'ask.changeExpired'].includes(codeOf(state.error ?? '') ?? '') ? null
-          : btn(t('action.retry'), { class: 'btn sm', disabled: !!state.working || !!state.loading }, (e) => target && !target.busy && !noProject ? void approve(e) : (prepareChange(turn), host.render()))
+          : btn(t('action.retry'), { class: 'btn sm', disabled: !!state.working || !!state.loading }, () => (prepareChange(turn), host.render()))
         : target ? btn(t(target.push ? 'ask.changeApprovePush' : 'ask.changeApprove'), { class: 'btn sm primary', disabled: !!state.working || !!state.loading }, (e) => void approve(e)) : null,
-      target ? btn(t('action.cancel'), { class: 'btn sm', disabled: !!state.working }, (e) => void press(e, () => tab('gh.changeCancel', { token: target.token }))) : null))
+      target ? btn(t('action.cancel'), { class: 'btn sm', disabled: !!state.working }, (e) => void press(e, () => tab('gh.changeCancel', { token: target.token }).catch((error: unknown) => {
+        state.target = undefined // a failed cancel leaves nothing to approve until the card has read the state again
+        throw error
+      }))) : null))
 }
 function askedEl(a: Asked): HTMLElement {
   const key = `ask-more:${a.turns[0]?.id}`

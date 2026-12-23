@@ -1,12 +1,12 @@
 // Edits approved from a PR question card (gh.changePrepare, gh.changeApply), against a real git repo, a fake gh and a host
 // that types only into the focused workspace, as Orca does.
 import { REVIEW_EXT } from './build.mjs'
-import { assert, mountWorker, test } from 'orca/testing'
-import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { assert, hostError, mountWorker, test } from 'orca/testing'
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { writeReply } from './ask-reply'
+import { recordSession, repliesDir, sessionsDir, writeReply } from './ask-reply'
 import { callTool } from '../mcp/tools'
 import { parseReview, serializeReview } from './format'
 import { forgetSnapshots } from './handoff'
@@ -40,7 +40,7 @@ const path = args.find((a) => a.startsWith('repos/'))
 const none = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
 if (args[0] === 'config') out('reviewer')
 else if (args[1] === 'checkout') out('')
-else if (args[0] === 'pr') out(last.startsWith('title,') ? { title: 'T', state: 'OPEN', headRefName: 'feature', isCrossRepository: ${!!opt.cross}, maintainerCanModify: true, headRepository: { name: '${opt.cross ? 'fork' : 'app'}' }, headRepositoryOwner: { login: '${opt.cross ? 'author' : 'o'}' } } : [{ url: '${url}', state: 'OPEN' }])
+else if (args[0] === 'pr') out(last.startsWith('title,') ? { title: 'T', state: 'OPEN', headRefName: 'feature', isCrossRepository: ${!!opt.cross}, maintainerCanModify: !st.noEdits, headRepository: { name: '${opt.cross ? 'fork' : 'app'}' }, headRepositoryOwner: { login: '${opt.cross ? 'author' : 'o'}' } } : [{ url: '${url}', state: 'OPEN' }])
 else if (path?.includes('/branches/')) api({ protected: !!st.protected, commit: { sha: st.branchSha } })
 else if (path) st.permFail ? api({ message: 'x' }, 500) : api({ permissions: { push: !!st.perms[path.slice(6)] } })
 else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { id: 'PR', number: 3, title: 'T', url: '${url}', state: 'OPEN', headRefName: 'feature', baseRefOid: '${baseSha}', headRefOid: st.pr, reviews: none, reviewThreads: none, files: none } } } })
@@ -126,6 +126,7 @@ else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { i
   x.ask = () => x.request('agent.ask', { github: { owner: 'o', repo: 'app', headRef: 'feature', number: 3 }, prompt: 'Why this name?' })
   x.view = (at: number, questions: Any[], drafts: string[][] = []) =>
     x.request('gh.view', { key: x.key, review: review.id, at: Date.now() + at, view: { resolved: [], apart: false, picker: false, drafts, questions } })
+  x.logs = () => worker.logs
   x.records = async (prefix: string) => Object.keys(host.data().storage).filter((key) => key.startsWith(prefix)).sort()
   try {
     x.key = await x.load()
@@ -235,6 +236,27 @@ test('records go after 30 days, a sent one only once its proposal is refused', (
     await refused(x.prepare('q-old'), 'ask.changeExpired')
   })
 })
+test('a proposal and a result 29 days old outlive a restart', () => rig({ existing: true }, async (x) => {
+  const at = new Date(Date.now() - 29 * DAY), old = new Date(Date.now() - 31 * DAY)
+  await writeReply(homedir(), 'q-month', { text: 'ok', at: at.toISOString(), proposal: PLAN })
+  await writeReply(homedir(), 'work-month', { text: 'Done', at: at.toISOString() })
+  for (const id of ['q-month', 'work-month']) await utimes(join(repliesDir(homedir()), `${id}.json`), at, at)
+  await recordSession(homedir(), 'swept-last', [])
+  const last = join(sessionsDir(homedir()), 'swept-last.json')
+  await utimes(last, old, old)
+  await x.restart()
+  await until(() => stat(last).then(() => false, () => true), 'the sweep is past the replies')
+  assert.ok((await x.prepare('q-month')).token)
+  assert.equal((await x.request('ask.replies', { ids: ['work-month'] })).replies['work-month'].text, 'Done')
+}))
+test('a store that refuses the record sends nothing and says so', () => rig({ existing: true }, async (x) => {
+  const { token } = await x.prepare(await x.answer())
+  x.host.respond('storage.set', () => { throw hostError('storage_full', 'the store is full') })
+  await refused(x.apply(token), 'ask.changeNotSaved')
+  await refused(x.request('gh.changeCancel', { token }), 'ask.changeNotSaved')
+  assert.deepEqual([x.launches.length, await x.records('change-send:')], [0, []])
+  assert.match(x.logs().join('\n'), /the store is full/, 'the log keeps the raw error')
+}))
 
 test('a PR whose branch name is taken here is pushed from pr-<n>', () => rig({ cross: true, made: 'pr-3' }, async (x) => {
   const target = await x.prepare(await x.answer())
@@ -243,13 +265,15 @@ test('a PR whose branch name is taken here is pushed from pr-<n>', () => rig({ c
   assert.match(x.launches[0].prompt, /"https:\/\/github.com\/author\/fork.git" "HEAD:refs\/heads\/feature"/)
 }))
 for (const [name, gh, cross, repo] of [
-  ['own repository', {}, false, 'o/app'], ['fork with maintainer edits', { perms: { 'o/app': true } }, true, 'author/fork'], ['no rights', { perms: {} }, true, undefined],
+  ['own repository', {}, false, 'o/app'], ['fork with maintainer edits', { perms: { 'o/app': true } }, true, 'author/fork'], ['fork without maintainer edits', { perms: { 'o/app': true }, noEdits: true }, true, undefined],
+  ['no rights', { perms: {} }, true, undefined],
   ['rights unreadable', { permFail: true }, false, undefined], ['protected branch', { protected: true }, false, undefined], ['branch elsewhere', { branchSha: 'a'.repeat(40) }, false, undefined]
 ] as [string, Any, boolean, string | undefined][])
   test(`push target: ${name}`, () => rig({ existing: true, cross, gh }, async (x) => {
     const target = await x.prepare(await x.answer())
     assert.deepEqual([target.push, target.branch], [repo, 'feature'])
-    await x.apply(target.token)
+    const sent = await x.apply(target.token)
+    assert.deepEqual([sent.push, sent.branch], [repo, 'feature'], 'the card at work says where it goes')
     const { prompt } = x.launches[0]
     if (repo) return assert.ok(prompt.includes(`git push "https://github.com/${repo}.git" "HEAD:refs/heads/feature"`), prompt)
     assert.match(prompt, /Commit locally only/)

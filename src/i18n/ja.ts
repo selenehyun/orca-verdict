@@ -691,6 +691,7 @@ export const ja: Catalog = {
   'ask.changeDirty': "このワークスペースには未コミットの変更があります。エージェントにはコミットしないよう伝えます。",
   'ask.changeExpired': "この提案はもう承認できません。もう一度質問してください。",
   'ask.changeAgain': "承認するまでに内容が変わったため、送信していません。下の内容を確認して、もう一度承認してください。",
+  'ask.changeNotSaved': "保存できませんでした。エージェントには何も送信していません。もう一度お試しください。",
   'gh.local.step.fetch': "PR の head を取得中…",
   'gh.local.step.create': "ワークスペースを作成中（setup 実行中）…",
   'gh.local.step.checkout': "PR のブランチをチェックアウト中…",

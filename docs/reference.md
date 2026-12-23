@@ -224,6 +224,7 @@ Ask for an edit from a PR question card. When the agent answers with a proposal,
 - If the workspace has commits the PR does not, the card lists them before you approve, since a push includes them. If it is behind the PR, update it first: Verdict does not pull or reset it. The agent is told to leave uncommitted changes that were already there out of its commit.
 - If you may not push to the PR's branch, or Verdict cannot confirm that you may, the work stays local.
 - If the PR, the workspace or the proposal changes before you approve, nothing is sent and the card shows the current state.
+- If Verdict cannot save the approval or the cancel, it sends nothing and the card says so.
 
 **View in session** then opens the terminal of the agent at work. Its result appears in the same card. A follow-up question goes to the agent that answers your other questions, along with that result, and another edit needs another approval. Refresh the review to see commits pushed after approval. A proposal can be approved for 30 days.
 

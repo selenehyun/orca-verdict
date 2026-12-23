@@ -691,6 +691,7 @@ export const pt: Catalog = {
   'ask.changeDirty': "Este espaço de trabalho tem alterações sem commit. O agente é instruído a não incluí-las.",
   'ask.changeExpired': "Esta proposta não pode mais ser aprovada. Pergunte novamente.",
   'ask.changeAgain': "Algo mudou antes da aprovação e nada foi enviado. Confira a solicitação abaixo e aprove novamente.",
+  'ask.changeNotSaved': "Não foi possível salvar. Nada foi enviado ao agente. Tente novamente.",
   'gh.local.step.fetch': "Buscando o head do PR…",
   'gh.local.step.create': "Criando o workspace (o setup roda)…",
   'gh.local.step.checkout': "Fazendo checkout da branch do PR…",

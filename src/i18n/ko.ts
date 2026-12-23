@@ -691,6 +691,7 @@ export const ko: Catalog = {
   'ask.changeDirty': "이 워크스페이스에 커밋하지 않은 변경이 있어요. 에이전트에게 커밋하지 말라고 전해요.",
   'ask.changeExpired': "이 제안은 더 이상 승인할 수 없어요. 다시 질문해 주세요.",
   'ask.changeAgain': "승인하는 사이 내용이 바뀌어 보내지 않았어요. 아래 내용을 확인하고 다시 승인해 주세요.",
+  'ask.changeNotSaved': "저장하지 못했어요. 에이전트에게 보낸 것은 없어요. 다시 시도해 주세요.",
   'gh.local.step.fetch': "PR 최신 커밋을 가져오는 중…",
   'gh.local.step.create': "워크스페이스 생성 및 설정 중…",
   'gh.local.step.checkout': "PR 브랜치로 체크아웃하는 중…",

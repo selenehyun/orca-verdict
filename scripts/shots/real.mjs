@@ -5172,7 +5172,7 @@ if (process.argv[5] === 'gh') {
           'gh.view': () => { throw new Error('too large') },
           'agent.ask': (input) => ((window.__asks ??= []).push(input), ask(input)),
           'gh.changePrepare': ({ id }) => { if (window.__plan.refuse) throw new Error('\\u2063i18n:' + window.__plan.refuse); return { token: id, ...window.__plan } },
-          'gh.changeCancel': () => ({ state: 'cancelled', since: Date.now() }),
+          'gh.changeCancel': () => { if (window.__cancelFails) throw new Error('\\u2063i18n:ask.changeNotSaved'); return { state: 'cancelled', since: Date.now() } },
           'review.focusTerminal': ({ terminalId }) => (window.__shown = terminalId, { focused: true }),
           'gh.changeApply': ({ token }) => {
             (window.__approvals ??= []).push(token)
@@ -5199,6 +5199,16 @@ if (process.argv[5] === 'gh') {
       await shot('change-approval')
       await ev("document.querySelector('.gh-change button.primary').click()")
       assert.equal(await ev('window.__approvals?.length ?? 0'), 0, 'Scripted click does not approve')
+      // A cancel that failed leaves only a second look; approving stays a press on its own button.
+      await ev('window.__cancelFails = true')
+      await press('.gh-change button', '취소')
+      await until("document.querySelector('.gh-change').innerText.includes('저장하지 못했어요. 에이전트에게 보낸 것은 없어요.')")
+      assert.equal(await ev(enabled('')), false)
+      await shot('change-cancel-failed')
+      await press('.gh-change button', '다시 시도')
+      await until(enabled('승인하고 푸시'))
+      assert.equal(await ev('window.__approvals?.length ?? 0'), 0, 'Retry after a failed cancel approves nothing')
+      await ev('window.__cancelFails = false')
       await press('.gh-change button', '취소')
       await until("document.querySelector('.gh-asked').textContent.includes('수정 요청을 취소했어요')")
       await until(inBox)
@@ -5238,16 +5248,18 @@ if (process.argv[5] === 'gh') {
       await press('.gh-change button.primary')
       await until('window.__approvals.length === 2')
       await ev("window.__failChange(new Error('워크트리를 준비하지 못했어요.'))")
-      await until("document.querySelector('.gh-change')?.textContent.includes('다시 시도')")
+      await until("document.querySelector('.gh-change')?.textContent.includes('워크트리를 준비하지 못했어요')")
       await until(inBox)
+      assert.doesNotMatch(await present(), /다시 시도/)
       await shot('change-failure')
-      await press('.gh-change button', '다시 시도')
+      await press('.gh-change button', '승인하고 푸시')
       await until('window.__approvals.length === 3')
       assert.equal(await awaited(), 3, 'Said once for each proposal')
 
       // At work, then the result, in the review as it was; the one session button goes to the agent at work.
-      await ev(`window.__completeChange({ state: 'sent', workId: 'sample-work', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/discount', agent: 'claude', since: Date.now() })`)
+      await ev(`window.__completeChange({ state: 'sent', workId: 'sample-work', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/discount', agent: 'claude', since: Date.now(), push: 'o/sample', branch: 'sample/discount' })`)
       await until("document.querySelector('.gh-change [data-since]') !== null")
+      for (const text of [/할인 계산을 하나로 합치기/, /o\/sample의 sample\/discount에 푸시/]) assert.match(await present(), text)
       assert.notEqual(await ev("getComputedStyle(document.querySelector('.diff')).display"), 'none')
       assert.equal(await ev('window.__shown'), undefined, 'Approval moves no focus')
       await shot('change-working')

@@ -71,17 +71,18 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
 export const tracesDir = (home: string) => join(home, DATA_DIR, 'traces')
 /** A trace as directorTrace names it, or one writeAtomic never finished. */
 const TRACE = /^\.?director-.+-[0-9a-f]{8}-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.json(\.[0-9a-f-]{36}\.tmp)?$/
-/** Replies (taken or not: takeReplies leaves them) older than `maxAgeMs` go, session records and traces after 30 times that.
+/** Replies (taken or not: takeReplies leaves them), session records and traces older than `maxAgeMs` go. A proposal and an
+ *  approved edit's result are replies: they last as long as the proposal can be approved (gh-worker.ts CHANGE_KEPT_MS).
  *  In the traces folder only Verdict's own files, and none when the folder is a link. */
-export async function sweep(home: string, now = Date.now(), maxAgeMs = 24 * 3600_000): Promise<number> {
+export async function sweep(home: string, now = Date.now(), maxAgeMs = 30 * 24 * 3600_000): Promise<number> {
   let n = 0
   const own = await lstat(tracesDir(home)).then((s) => s.isDirectory(), () => false)
-  for (const [dir, age, names] of [[repliesDir(home), maxAgeMs], [sessionsDir(home), 30 * maxAgeMs], ...(own ? [[tracesDir(home), 30 * maxAgeMs, TRACE] as const] : [])] as const)
+  for (const [dir, names] of [[repliesDir(home)], [sessionsDir(home)], ...(own ? [[tracesDir(home), TRACE] as const] : [])] as const)
     for (const name of await readdir(dir).catch(() => [] as string[])) {
       if (names && !names.test(name)) continue
       const file = join(dir, name)
       const st = await stat(file).catch(() => undefined)
-      if (st?.isFile() && now - st.mtimeMs > age) await rm(file, { force: true }).then(() => n++)
+      if (st?.isFile() && now - st.mtimeMs > maxAgeMs) await rm(file, { force: true }).then(() => n++)
     }
   return n
 }

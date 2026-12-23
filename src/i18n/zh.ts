@@ -691,6 +691,7 @@ export const zh: Catalog = {
   'ask.changeDirty': "此工作区有未提交的更改。已要求代理不要提交这些更改。",
   'ask.changeExpired': "此提议已无法批准。请重新提问。",
   'ask.changeAgain': "批准前内容发生了变化，因此未发送。请查看下方内容并重新批准。",
+  'ask.changeNotSaved': "无法保存。没有向代理发送任何内容。请重试。",
   'gh.local.step.fetch': "正在获取 PR head…",
   'gh.local.step.create': "正在创建工作区（运行 setup）…",
   'gh.local.step.checkout': "正在检出 PR 分支…",

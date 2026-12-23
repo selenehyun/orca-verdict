@@ -42,7 +42,7 @@ export type ChangePlan = {
 }
 /** `busy`: the agent at work in that workspace; approval waits for it. */
 export type ChangeTarget = ChangePlan & { token: string; busy?: string }
-export type ChangeDelivery = { state: 'cancelled'; since: number } | { state: 'sending' | 'sent'; workId: string; workspaceId: string; workspace: string; /** The approval made this worktree. */ created?: true; agent: string; since: number; terminalId?: string }
+export type ChangeDelivery = { state: 'cancelled'; since: number } | { state: 'sending' | 'sent'; workId: string; workspaceId: string; workspace: string; /** The approval made this worktree. */ created?: true; agent: string; since: number; terminalId?: string; /** Where the approved push goes; without one the work stays local. */ push?: string; branch: string }
 export type ChangeStep = 'fetch' | 'create' | 'checkout' | 'send'
 type GhLoaded = GhLoad & { view?: GhView }
 

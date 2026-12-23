@@ -703,6 +703,7 @@ export const en = {
   'ask.changeDirty': "This workspace has uncommitted changes. The agent is told to leave them out.",
   'ask.changeExpired': "This proposal can no longer be approved. Ask again.",
   'ask.changeAgain': "Something changed before the approval, so nothing was sent. Check the request below and approve it again.",
+  'ask.changeNotSaved': "This could not be saved. Nothing was sent to the agent. Try again.",
   'gh.local.step.fetch': "Fetching the PR head…",
   'gh.local.step.create': "Creating the workspace (setup runs)…",
   'gh.local.step.checkout': "Checking out the PR branch…",
