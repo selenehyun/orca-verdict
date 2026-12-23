@@ -427,8 +427,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   fitHeight(s)
 }
 
-// ---- Outdated threads' own hunks ("no current line" panel): one small read-only diff editor each ----
-type Snip = { el: HTMLElement; view: Parameters<HubHost['snippet']>[1]; editor?: monaco.editor.IStandaloneDiffEditor; models?: { original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel }; opts?: string; split?: boolean }
+// ---- The code a thread without a line was written on (the conversation tab): one small read-only diff editor each ----
+type Snip = { el: HTMLElement; view: Parameters<HubHost['snippet']>[1]; editor?: monaco.editor.IStandaloneDiffEditor; models?: { original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel }; opts?: string }
 /** By thread id: the element (and its editor) is the same node across renders, so it is not rebuilt each time. */
 const snips = new Map<string, Snip>()
 export const snipsShown = new Set<string>()
@@ -464,7 +464,6 @@ export function snippet(id: string, view: Snip['view']): HTMLElement {
 }
 
 function drawSnip(id: string, sn: Snip) {
-  const split = splitIn(viewState(), sn.view.file.path) && !isOneSided({ hunks: sn.view.file.hunks }) // by its lines: the file is marked modified (hunkView)
   const sides = buildSides(sn.view.file)
   if (!sn.editor) {
     const uri = (side: string) => monaco.Uri.parse(`snip-${side}:/${encodeURIComponent(id)}/${encodeURI(sn.view.file.path)}`)
@@ -473,7 +472,7 @@ function drawSnip(id: string, sn: Snip) {
     diffSyntax(sn.models.modified, sides.newNos)
     sn.editor = monaco.editor.createDiffEditor(sn.el, { ...editorOptions(sn.view.file), glyphMargin: false, hideUnchangedRegions: { enabled: false }, automaticLayout: true, theme: 'orca' })
     sn.editor.setModel(sn.models)
-    repaintDeleted(sn.editor, sn.models.original, () => !!sn.split)
+    repaintDeleted(sn.editor, sn.models.original, () => false)
     const ed = sn.editor
     // The panel scrolls, not the editor; a sideways wheel scrolls its long lines (as the file diffs do).
     sn.el.addEventListener('wheel', (e) => {
@@ -481,8 +480,7 @@ function drawSnip(id: string, sn: Snip) {
       e.preventDefault()
       for (const side of [ed.getModifiedEditor(), ed.getOriginalEditor()]) side.setScrollLeft(side.getScrollLeft() + e.deltaX)
     }, { passive: false })
-    const fit = () => (sn.el.style.height = `${Math.max(ed.getModifiedEditor().getContentHeight(), sn.split ? ed.getOriginalEditor().getContentHeight() : 0)}px`)
-    ed.getOriginalEditor().onDidContentSizeChange(fit)
+    const fit = () => (sn.el.style.height = `${ed.getModifiedEditor().getContentHeight()}px`)
     ed.getModifiedEditor().onDidContentSizeChange(fit)
     ed.onDidUpdateDiff(fit)
     ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? '') })
@@ -494,11 +492,11 @@ function drawSnip(id: string, sn: Snip) {
     ed.getOriginalEditor().createDecorationsCollection(mark(sn.view.original))
     ed.getModifiedEditor().createDecorationsCollection(mark(sn.view.modified))
   }
-  const opts = JSON.stringify([typography, split, locale()])
+  const opts = JSON.stringify([typography, locale()])
   if (sn.opts !== opts) {
     sn.opts = opts
-    sn.split = split
-    sn.editor.updateOptions({ ...editorOptions(sn.view.file), glyphMargin: false, hideUnchangedRegions: { enabled: false }, renderSideBySide: split })
+    // The list is too narrow for two sides.
+    sn.editor.updateOptions({ ...editorOptions(sn.view.file), glyphMargin: false, hideUnchangedRegions: { enabled: false }, renderSideBySide: false })
   }
 }
 

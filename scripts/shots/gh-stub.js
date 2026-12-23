@@ -34,9 +34,11 @@ const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt:
 // The worker's memory of an open tab, for the scene that reopens a question card.
 const keepsView = q.get('behavior')?.startsWith('ask')
 // A copy, as from the worker: a later write never changes what the editor holds.
-const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
+const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, ...(window.__gh.postsFailed ? { postsFailed: window.__gh.postsFailed } : {}), first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) }, posts: window.__gh.postsFailed ? { items: window.__gh.posts.filter((c) => c.review) } : pageOf(0) }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
+// Two a page, so the editor asks for the rest.
+const pageOf = (from) => ({ items: window.__gh.posts.slice(from, from + 2), ...(from + 2 < window.__gh.posts.length ? { next: from + 2 } : {}) })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
-window.__gh = { pr, threads: () => threads, viewed, writes: [] }
+window.__gh = { pr, threads: () => threads, viewed, writes: [], posts: rec.posts ?? [] }
 Object.assign(window.__handlers, {
   // The open dialog: ?local=none (no matching project), two (a choice), fork, fail (an error at checkout).
   'gh.prInfo': async ({ url }) => (await slow(200), { github: { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }, title: 'Verdict sync test (do not merge)', headRef: 'feat/verdict-sync', cross: q.get('local') === 'fork', canPush: q.get('local') !== 'fork', projects: q.get('local') === 'none' ? [] : q.get('local') === 'two' ? [{ id: 'a', name: 'verdict-sandbox' }, { id: 'b', name: 'verdict-sandbox (2)' }] : [{ id: 'a', name: 'verdict-sandbox' }] }),
@@ -58,7 +60,7 @@ Object.assign(window.__handlers, {
   },
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await (window.__reloadHeld ?? slow(100)), answer()),
-  'gh.page': async () => ({ items: [] }),
+  'gh.page': async ({ kind, offset }) => (kind === 'posts' ? pageOf(offset) : { items: [] }),
   'gh.mergeInfo': async ({ lost }) => {
     window.__mergeReads = (window.__mergeReads ?? 0) + 1
     const now = window.__merge

@@ -288,6 +288,13 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
 }
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
+/** Opens the conversation tab, and with `resolved` its folded threads. */
+const conversation = async (resolved = false) => {
+  await ev(`document.querySelector('[data-anchor="tab.conversation"]').click()`)
+  await sleep(200)
+  if (resolved) await ev(`document.querySelector('[data-anchor="conversation.resolved"][aria-expanded="false"]')?.click()`)
+  await sleep(300)
+}
 /** Visible boxes a screen reader cannot reach, '' when it reaches them all. Waits for one to be drawn, so an empty page never passes. */
 const unread = async (selector) => {
   for (let i = 0; i < 60; i++) {
@@ -490,8 +497,8 @@ if (process.argv[5] === 'syntax') {
     process.exit(0)
   }
   if (scenario === 'thread') {
-    await wait("document.querySelector('.gh-apart .fold-toggle')")
-    await ev("document.querySelector('.gh-apart .fold-toggle').click(); true")
+    await wait("document.querySelector('[data-anchor=\"tab.conversation\"]')")
+    await conversation()
     await wait("document.querySelector('.gh-snip .view-line')")
     await sleep(300)
     assert.deepEqual(await ev('window.__syntaxPaths ?? []'), [])
@@ -4829,6 +4836,138 @@ if (process.argv[5] === 'gh') {
     console.log('PASS box-space')
     process.exit(0)
   }
+  if (scene === 'conversation') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const diffHeight = () => ev("document.querySelector('.diff').getBoundingClientRect().height")
+    const item = (id) => `.conv [data-id="${id}"]`
+    const place = (id) => `[data-anchor="ghrow.${id}"]`
+    const list = () => ev("document.querySelector('.plist').scrollTop")
+    /** The words are on a line of the code, in view. */
+    const codeInView = (text) => `[...document.querySelectorAll('.diff .editor.modified .view-line')].some((l) => { const b = l.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return l.textContent.replace(/\\u00a0/g, ' ').includes(${JSON.stringify(text)}) && b.top >= d.top && b.bottom <= d.bottom })`
+    const refresh = async () => { await ev(`document.querySelector('.gh-pr button:last-child').click()`); await sleep(600) }
+    /** The code has stopped scrolling: a file far away takes a second or two. */
+    const settled = async () => {
+      let still = 0
+      for (let i = 0, last; i < 60 && still < 5; i++) { await sleep(100); const top = await ev("document.querySelector('.diff').scrollTop"); still = top === last ? still + 1 : 0; last = top }
+    }
+    /** Pressed where it is: the list must not scroll to be pressed. */
+    const pressHere = async (sel) => {
+      await ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`)
+      await sleep(200)
+      const before = await list()
+      await click(...await rectOf(sel))
+      await settled()
+      assert.equal(await list(), before, 'the reading place stays: ' + sel)
+      assert.ok(await ev(`document.activeElement.matches(${JSON.stringify(sel)})`), 'the focus stays: ' + sel)
+    }
+    const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
+
+    if (process.env.OPEN_ONLY) {
+      await conversation()
+      await shot(`conversation-open-${tag}`)
+      assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
+      process.exit(0)
+    }
+
+    // The threads without a line take no room from the code.
+    await wait("!!document.querySelector('[data-anchor=\"header.github\"]') && !!document.querySelector('.diff .view-line')")
+    await sleep(500)
+    const withThreads = await diffHeight()
+    await ev('window.__gh.threads().splice(0); true')
+    await refresh()
+    assert.equal(withThreads, await diffHeight(), 'eleven threads without a line leave the diff its height')
+    await cdp('Page.reload'); await sleep(2500)
+    await wait("!!document.querySelector('[data-anchor=\"tab.conversation\"]')")
+
+    // One list, oldest first; the resolved thread folded at its end.
+    await conversation()
+    assert.equal(await ev(`document.querySelector('[data-anchor="tab.conversation"]').textContent`), '대화 18')
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv-item')].map((e) => e.dataset.id)`),
+      ['general', 'bot', 'review', 'seed-thread', 'apart-0', 'apart-1', 'apart-2', 'apart-3', 'apart-4', 'apart-5', 'apart-6', 'apart-7', 'apart-8', 'gone-file', 'hidden', 'ghost', 'approved', 'links'])
+    assert.ok(await ev(`document.querySelector('${item('general')}').textContent.includes('The labels read well now')`), 'a general comment')
+    assert.ok(await ev(`document.querySelector('${item('review')}').textContent.includes('Two things before this can go in')`), "a review's text")
+    assert.ok(!await ev(`document.querySelector('.conv details').open`), 'a comment hidden on GitHub is folded')
+    const { nodes } = await cdp('Accessibility.getFullAXTree')
+    const names = nodes.filter((n) => n.role?.value === 'listitem').map((n) => n.name?.value)
+    assert.ok(names.some((n) => /^reviewer 변경 요청함 /.test(n)), 'who, what and when name an entry: ' + names.join(' | '))
+    await shot(`conversation-${tag}`)
+
+    // Long comments are cut, a bot's shorter, and open in place.
+    const height = (id) => ev(`document.querySelector('${item(id)} .conv-cut').clientHeight`)
+    const [bot, long] = [await height('bot'), await height('general')]
+    assert.ok(bot < long / 2 && long < 200, JSON.stringify({ bot, long }))
+    await pressHere(`${item('general')} .conv-more`)
+    assert.ok(await height('general') > long, 'more shows the rest')
+    assert.equal(await ev(`getComputedStyle(document.querySelector('${item('approved')} .conv-more')).display`), 'none', 'a short one has no button')
+
+    // A thread on the diff: its own card comes into view.
+    await pressHere(place('seed-thread'))
+    assert.ok(await ev(`(() => { const b = document.querySelector('#ght-seed-thread .gh-th-head').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return b.top >= d.top && b.bottom <= d.bottom })()`), 'the thread is in view')
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv [aria-current]')].map((e) => e.dataset.id)`), ['seed-thread'])
+    await shot(`conversation-jump-${tag}`)
+
+    // One on earlier code: its file, at the one line that still says the same. One whose file left the PR: nothing to press.
+    await pressHere(place('apart-0'))
+    await shot(`conversation-old-${tag}`)
+    assert.ok(await ev(codeInView('const widget90 = "Example 90"')), 'its line now')
+    assert.ok(!await ev(`!!document.querySelector('${place('gone-file')}')`))
+
+    // Links: a line this diff shows opens here, by commit or by the PR's diff; any other in the browser.
+    await ev(`window.__opened = []; orca.shell = { openExternal: async (u) => (window.__opened.push(u), { opened: true }) }`)
+    for (const [nth, code] of [[1, 'const widget60 = "Example 60"'], [2, 'const widget130 = "Example 130"']]) {
+      await pressHere(`${item('links')} li:nth-child(${nth}) a`)
+      assert.ok(await ev(codeInView(code)), code)
+    }
+    assert.deepEqual(await ev('window.__opened'), [])
+    const place3 = await ev("document.querySelector('.diff').scrollTop")
+    for (const nth of [3, 4]) await pressHere(`${item('links')} li:nth-child(${nth}) a`)
+    assert.deepEqual(await ev('window.__opened'), [`https://github.com/fixture/widgets/blob/${'c'.repeat(40)}/src/widget-05.tsx#L60`, 'https://example.com/report'])
+    assert.equal(await ev("document.querySelector('.diff').scrollTop"), place3)
+
+    // Chosen in the code: its entry is marked and comes into view.
+    await pressHere(place('seed-thread'))
+    await ev(`document.querySelector('.plist').scrollTop = 1e6`)
+    await pressHere(`${item('links')} li:nth-child(4) a`)
+    await click(...await rectOf('#ght-seed-thread .gh-th-head'))
+    await sleep(300)
+    assert.ok(await ev(`(() => { const e = document.querySelector('${item('seed-thread')}'), b = e.getBoundingClientRect(), l = document.querySelector('.plist').getBoundingClientRect(); return e.getAttribute('aria-current') === 'true' && b.top >= l.top - 1 && b.top < l.bottom })()`), 'the entry of the thread chosen in the code')
+    await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+    await click(...await rectOf('#ght-seed-thread .gh-th-head'))
+    await sleep(300)
+    assert.equal(await ev(`document.querySelector('.tab[aria-selected="true"]').dataset.anchor`), 'tab.files', 'another tab stays')
+
+    // A refresh draws again only what changed: place, focus, typed words and what was opened stay.
+    await conversation()
+    await press(`${item('apart-3')} .gh-reply textarea`)
+    await type('Half a thought')
+    await ev(`window.__same = Object.fromEntries([...document.querySelectorAll('.conv-item')].map((e) => [e.dataset.id, e]))`)
+    const at = await list()
+    await ev(`window.__gh.posts.find((c) => c.id === 'review').body = 'One thing left'; window.__gh.posts.push({ ...window.__gh.posts[0], id: 'new', body: 'One more thing', createdAt: '2026-12-20T09:00:00Z' })`)
+    await refresh()
+    assert.equal(await ev(`document.querySelector('${item('review')} .md').textContent`), 'One thing left')
+    assert.equal(await ev(`document.querySelector('${item('new')} .md').textContent`), 'One more thing')
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv-item')].filter((e) => window.__same[e.dataset.id] !== e).map((e) => e.dataset.id)`), ['review', 'new'])
+    assert.deepEqual(await ev(`[document.activeElement.value, !!document.activeElement.closest('[data-id="apart-3"]'), !!document.querySelector('${item('general')} .conv-cut.open')]`), ['Half a thought', true, true])
+    const lift = await ev(`document.querySelector('${item('review')}').offsetHeight - window.__same.review.offsetHeight`)
+    assert.ok(Math.abs(await list() - at) < 80, 'the reading place moves by no more than the entry above it shrank: ' + JSON.stringify([at, await list(), lift]))
+
+    // Comments that cannot be read: told here with a retry, and all else stays.
+    await ev(`window.__gh.postsFailed = { comments: '\u2063i18n:gh.err.network{"detail":"Seeded failure"}' }`)
+    await refresh()
+    assert.match(await ev(`document.querySelector('.conv [role="alert"]').textContent`), /일반 댓글을 읽지 못했어요/)
+    assert.ok(await ev(`!!document.querySelector('${item('general')}') && !!document.querySelector('${item('apart-0')}') && !!document.querySelector('.diff .view-line')`))
+    await ev(`document.querySelector('.plist').scrollTop = 0`)
+    await shot(`conversation-failed-${tag}`)
+    await ev('window.__gh.postsFailed = undefined')
+    await press('[data-anchor="conversation.retry"]')
+    await wait(`!document.querySelector('.conv [role="alert"]')`)
+
+    await conversation(true)
+    assert.equal(await ev(`[...document.querySelectorAll('.conv-item')].at(-1).dataset.id`), 'done')
+    console.log('PASS conversation')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
   if (scene === 'thread-steady') {
     const assert = (await import('node:assert/strict')).default
     const row = (id) => `[data-anchor="ghrow.${id}"]`
@@ -4864,6 +5003,7 @@ if (process.argv[5] === 'gh') {
     }
     const grow = (id, px) => ev(`document.getElementById('ght-${id}').style.minHeight = document.getElementById('ght-${id}').offsetHeight + ${px} + 'px'`)
 
+    await conversation()
     const oneWay = (seen) => seen.length > 1 && seen.every((y, i) => !i || Math.sign(y - seen[i - 1]) === Math.sign(seen.at(-1) - seen[0]))
 
     // First of all, while its file is not drawn: the long thread above it gets its height during the move.
@@ -4894,23 +5034,6 @@ if (process.argv[5] === 'gh') {
       assert.ok(Math.abs(now - held) <= 1, `the ${change} late change above does not push it away: ${JSON.stringify({ held, now })}`)
       assert.equal(await anchoring(), 'auto')
     }
-
-    // Threads with no line on the diff have a list of their own, which scrolls by itself.
-    const list = () => ev("document.querySelector('.gh-apart-list').scrollTop")
-    await press('apart-3')
-    await frames(10)
-    const centred = await list()
-    assert.ok(centred > 0, 'the list goes to its thread')
-    // The whole thread in view, just under the list's top edge.
-    const moved = await ev(`(() => {
-      const list = document.querySelector('.gh-apart-list'), thread = document.getElementById('ght-apart-3')
-      list.scrollTop += thread.getBoundingClientRect().top - list.getBoundingClientRect().top - 5
-      return thread.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom && list.scrollTop
-    })()`)
-    assert.ok(moved && moved !== centred, `the thread fits in its list, off centre: ${JSON.stringify({ centred, moved })}`)
-    await press('apart-3')
-    await frames(10)
-    assert.equal(await list(), moved, 'a thread fully in view does not move its list')
 
     // The page keeps changing below, so the move is still going on when the person scrolls or presses a key.
     for (const input of ['wheel', 'Escape']) {
@@ -5003,6 +5126,7 @@ if (process.argv[5] === 'gh') {
       await sleep(500)
       assert.equal(await ev("document.querySelector('.diff').hidden"), true)
     }
+    await conversation(true)
     await ev(`document.querySelector('${row}').scrollIntoView({ block: 'nearest' })`)
     await ev(`(() => {
       const diff = document.querySelector('.diff')
@@ -5024,14 +5148,11 @@ if (process.argv[5] === 'gh') {
         window.__replace(JSON.stringify(review))
       })
     }, { capture: true, once: true })`)
-    if (scenario === 'apart-fold') await ev(`window.__handlers['gh.checkout'] = () => new Promise((resolve) => {
-      window.__finishCheckout = () => resolve({ ok: true })
-    })`)
     await click(...point)
     function visible(selector) { return ev(`(() => {
       const el = document.querySelector('${selector}')
       if (!el) return false
-      const clip = el.closest('.gh-apart-list, .host') ?? document.querySelector('.diff')
+      const clip = el.closest('.plist, .host') ?? document.querySelector('.diff')
       const {left, right, top, bottom} = el.getBoundingClientRect()
       const box = clip.getBoundingClientRect()
       return top >= Math.max(0, box.top) && bottom <= Math.min(innerHeight, box.bottom)
@@ -5042,7 +5163,7 @@ if (process.argv[5] === 'gh') {
       const deadline = still + 2000
       const sample = () => {
         const title = document.querySelector('${header}')
-        const diff = title?.closest('.gh-apart-list') ?? document.querySelector('.diff')
+        const diff = title?.closest('.plist') ?? document.querySelector('.diff')
         const result = { y: title?.getBoundingClientRect().top, top: diff.scrollTop, max: diff.scrollHeight - diff.clientHeight }
         const state = JSON.stringify(result), now = performance.now()
         if (previous !== state) { previous = state; still = now }
@@ -5057,22 +5178,8 @@ if (process.argv[5] === 'gh') {
     if (scenario === 'line' || scenario === 'bottom' || !(await visible(header) && await visible(comment))) await shot(`thread-scroll-${scenario}`)
     assert.ok(await visible(header), 'thread header is on screen')
     assert.ok(await visible(comment), 'first comment is on screen')
-    if (!['outdated', 'apart-fold'].includes(scenario)) {
+    if (scenario !== 'outdated') {
       assert.ok(await ev(`!!document.querySelector('${section} ${comment}')`), 'the line thread is in the diff')
-    }
-    if (scenario === 'apart-fold') {
-      assert.ok(await ev(`new Promise((resolve) => {
-        const list = document.querySelector('#gh-apart .gh-apart-list')
-        const observer = new MutationObserver(() => {
-          if (list.isConnected) return
-          observer.disconnect()
-          resolve(true)
-        })
-        observer.observe(list.parentElement.parentElement, { childList: true })
-        window.__finishCheckout()
-        setTimeout(() => { observer.disconnect(); resolve(false) }, 1000)
-      })`), 'checkout response redraws the separate thread list')
-      assert.ok(await visible(comment), 'first comment stays on screen after checkout lookup')
     }
     assert.ok(await ev(`document.querySelector('${comment}').textContent.includes('Can the widget label be shorter?')`))
     if (!['walk', 'outdated'].includes(scenario)) assert.ok(trace.every((y) => y > 0), 'scroll must not jump to the top')
@@ -5497,10 +5604,10 @@ if (process.argv[5] === 'gh') {
     const p = await rectOf('.gh-thread', ''); if (p) { await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p[0], y: p[1] }); await sleep(400) }
     console.log('RANGE hover', await count()); await shot('range-hover')
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }); await sleep(200)
-    await press('.gh-list .row', '●selenehyun: kept range'); await sleep(800); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }); await sleep(300)
+    await conversation(true); await press('[data-anchor="ghrow.PRRT_kwDOWX9GK87F8EU-"]'); await sleep(800); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }); await sleep(300)
     console.log('RANGE picked', await count()); await shot('range-picked')
     if (process.env.LEFT) { await scrollTo('.gh-c', 'left range'); await ev(`document.querySelector('.diff').scrollBy(0, -160)`); await sleep(600); await shot('range-left') }
-    await press('.gh-list .row', '✓selenehyun: kept 03'); await sleep(900)
+    await press('#ght-PRRT_kwDOWX9GK87F8ETg .gh-disclosure'); await sleep(900)
     await scrollTo('.gh-snip', ''); await sleep(800)
     console.log('RANGE snippet', await ev(`[...document.querySelectorAll('.gh-snip .view-overlays .gh-range')].length + ' marked lines'`)); await shot('range-apart')
   }
@@ -6975,19 +7082,7 @@ if (process.argv[5] === 'gh') {
     await key('v', 'KeyV'); await sleep(1200)
     await shot('files-viewed')
   }
-  if (scene === 'apart') { await press('.gh-apart summary, .gh-apart .fold-toggle, .gh-apart button'); await sleep(500); await press('.gh-apart button', '펼치기').catch(() => null); await sleep(500); await shot('apart-outdated')
-    // Many threads: the list scrolls on its own (wheel and keyboard), the diff stays below.
-    const m = () => ev(`(() => { const l = document.querySelector('.gh-apart-list'), d = document.querySelector('.diff'); const b = (e) => e && Math.round(e.getBoundingClientRect().height); const sn = document.querySelectorAll('.gh-apart-list .gh-snip'); return { list: b(l), scrollH: l?.scrollHeight, top: l?.scrollTop, focusable: l?.tabIndex, label: l?.getAttribute('aria-label'), diffH: b(d), vh: innerHeight, snips: sn.length, drawn: document.querySelectorAll('.gh-apart-list .gh-snip .monaco-diff-editor').length } })()`)
-    console.log('APART open', JSON.stringify(await m()))
-    if (process.env.MANY) {
-      await ev(`document.querySelector('[data-snip="PRRT_many0"]')?.scrollIntoView({ block: 'center' })`); await sleep(1200); await shot('apart-long')
-      await ev(`document.querySelector('.gh-apart-list').scrollTop = 0`); await sleep(300)
-      const r = await rectOf('.gh-apart-list', ''); if (r) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r[0], y: r[1], deltaX: 0, deltaY: 400 }); await sleep(400) }
-      console.log('APART wheel', JSON.stringify(await m())); await shot('apart-wheel')
-      await ev(`document.querySelector('.gh-apart-list').focus()`); for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'End', code: 'End', windowsVirtualKeyCode: 35 }); await sleep(600)
-      console.log('APART end key', JSON.stringify(await m())); await shot('apart-end')
-    }
-  }
+  if (scene === 'apart') { await conversation(true); await press('.conv .gh-disclosure'); await sleep(500); await shot('apart-outdated') }
   // The first comment starts the pending review (리뷰 시작); later ones join it (리뷰에 추가).
   const addToReview = async () => press('button', (await ev(`[...document.querySelectorAll('button')].some((e) => e.getBoundingClientRect().width && e.textContent.trim().startsWith('리뷰 시작'))`)) ? '리뷰 시작' : '리뷰 댓글 추가')
   if (scene === 'draft-remount') {
@@ -8182,6 +8277,7 @@ if (process.argv[5] === 'gh') {
       ['src/cart.ts', 'PRRT_kwDOWX9GK87F8EU-', 'kept range 03:58:02'],
       ['src/checkout.ts', 'PRRT_kwDOWX9GK87F8EWF', 'kept file 03:58:02']
     ]) {
+      await conversation()
       await press(`.file[aria-label="${path}"] .file-head .name`)
       assert.ok(await ev(`document.querySelector('.file[aria-label="${path}"].collapsed') !== null`))
       await press(`[data-anchor="ghrow.${id}"]`)
@@ -8192,10 +8288,10 @@ if (process.argv[5] === 'gh') {
     await press(`#ght-${id} button`, '해결')
     await press(`${file} .file-head .name`)
     assert.ok(await ev(`!!document.querySelector('${file}.collapsed')`))
+    await conversation(true)
     await press(`[data-anchor="ghrow.${id}"]`)
     assert.equal(await ev(`document.querySelector('${file}:not(.collapsed) #ght-${id} .gh-c p')?.textContent`), 'kept file 03:58:02')
-    assert.ok(await ev("!!document.querySelector('.review-order-groups')"))
-    console.log('PASS resolved thread opens the folded file from the grouped list')
+    console.log('PASS resolved thread opens the folded file from the conversation')
   }
   if (scene === 'comment-times') {
     const assert = (await import('node:assert/strict')).default
@@ -8218,8 +8314,8 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await times(open), before)
     assert.deepEqual(await ev(`(({ title, dateTime }) => [title.replace(/\\s/g, ' '), dateTime])(document.querySelectorAll('${open} time')[1])`),
       [en ? 'Dec 18, 2026, 12:58 PM' : '2026. 12. 18. 오후 12:58', '2026-12-18T03:58:20Z'])
-    await press('#gh-apart > button')
-    await press(`${resolved} .gh-where`)
+    await conversation(true)
+    await press(`${resolved} .gh-disclosure`)
     assert.deepEqual(await times(resolved), Array(3).fill(en ? '3 days ago' : '3일 전'), 'a resolved thread and its replies')
     // Three hours later: nothing while hidden, then the words change in the same comments.
     await ev(`(() => {
@@ -8245,9 +8341,9 @@ if (process.argv[5] === 'gh') {
     const thread = '#ght-PRRT_kwDOWX9GK87F8ETg'
     const comments = () => ev(`[...document.querySelectorAll('${thread} .gh-c')].map(c => c.querySelector('p')?.textContent)`)
     const expected = ['kept 03:58:02', 'pending reply 03:58:02', 'standalone reply 03:58:02']
-    await press('#gh-apart > button')
+    await conversation(true)
     assert.deepEqual(await comments(), [])
-    await press(`${thread} .gh-where`)
+    await press(`${thread} .gh-disclosure`)
     await shot('resolved-thread')
     assert.deepEqual(await comments(), expected)
     assert.ok(await ev(`!!document.querySelector('${thread} .gh-badge.ok')`))
@@ -8265,11 +8361,11 @@ if (process.argv[5] === 'gh') {
       await ev('window.__olderCheckout({ ok: false })')
       assert.equal(await canReply(), true, 'a slower check cannot replace the current branch result')
     }
-    await press(`${thread} .gh-where`)
+    await press(`${thread} .gh-disclosure`)
     assert.deepEqual(await comments(), [])
-    await press('.gh-row-resolved')
+    await press(`${thread} .gh-disclosure`)
     assert.deepEqual(await comments(), expected)
-    assert.ok(await ev("document.activeElement.matches('.gh-row-resolved')"))
+    assert.ok(await ev(`document.activeElement.matches('${thread} .gh-disclosure')`))
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
     assert.deepEqual(await comments(), [])
   }
@@ -9490,10 +9586,10 @@ if (process.argv[5] === 'reopened') {
   await ev(press(1))
   await wait(`(${banner}).includes('c0ffee')`)
   assert.equal(await ev('window.__loads'), 3)
-  // As on any read that finds new commits, a line's thread moves to the list under the header, with its text.
+  // As on any read that finds new commits, a line's thread moves to the conversation tab, with its text.
   assert.deepEqual(await ev(kept), [90, 'Unsent on the file'])
-  await ev(`document.querySelector('#gh-apart .fold-toggle').click()`)
-  await wait(`[...document.querySelectorAll('#gh-apart textarea')].some((box) => box.value === 'Unsent on the line')`)
+  await conversation()
+  await wait(`[...document.querySelectorAll('.conv textarea')].some((box) => box.value === 'Unsent on the line')`)
   await ev('window.__offline = true')
   await ev(press(1))
   await wait(`!!document.querySelector('.gh-banner.err[role=alert] button')`)
@@ -9522,7 +9618,7 @@ if (process.argv[5] === 'tabswitch-cache') {
   const fixture = await ev(`window.__handlers['gh.load']({}).then(structuredClone)`)
   const primary = fixture.first.threads.items.find(t => !t.isResolved)
   const closed = fixture.first.threads.items.find(t => t.isResolved)
-  fixture.view = { apart: true, resolved: [closed.id], picker: false, drafts: [[`reply:${primary.id}`, 'Unsent seeded reply']] }
+  fixture.view = { more: ['resolved'], resolved: [closed.id], picker: false, drafts: [[`reply:${primary.id}`, 'Unsent seeded reply']] }
   const agent = { picker: { choice: { id: 'claude', model: 'opus' }, agents: [{ id: 'claude', name: 'Claude', default: true }] }, models: [{ id: 'opus', label: 'Opus 5.6', efforts: [] }] }
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     window.__tabFrames = []
@@ -9576,6 +9672,8 @@ if (process.argv[5] === 'tabswitch-cache') {
     await cdp('Page.navigate', { url: initial })
     await wait('window.__tabFrames?.length > 0')
   }
+  await conversation()
+  await sleep(400) // its choice of tab is saved 300 ms later
   await remount()
   await shot(baseline ? 'before' : 'after')
   const first = await ev('window.__tabFrames[0]')

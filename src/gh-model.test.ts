@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, commentTime, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, withSaved, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, codeLink, commentTime, conversationOf, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkTail, hunkView, joinThreads, jsonSize, lineNow, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, withSaved, type GhComment, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 import { locale, setLocale } from './i18n'
@@ -405,4 +405,48 @@ test('a suggested reply is asked for with who posts it, their role and who opene
   for (const over of [{ isOutdated: true }, { diffSide: 'LEFT' }, { startDiffSide: 'LEFT' }, { subjectType: 'FILE', line: null }] as Partial<GhThread>[])
     assert.deepEqual(facts(thread(over), { viewer: '' }), { role: 'unknown' })
   assert.match(replyRequest(by('park'), { viewer: 'kim', author: 'lee' }), /Markdown.*HTML/)
+})
+
+const said = (id: string, createdAt: string, more: Partial<GhComment> = {}): GhComment => ({ id, body: id, createdAt, url: '', state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false, ...more })
+test('the conversation: oldest first, a review\'s text before its threads, resolved threads apart, hidden comments not counted', () => {
+  const { open, resolved, count } = conversationOf(
+    [
+      // Written while the review was pending: seen by others only from its submission on.
+      thread({ id: 'T1', comments: [said('a', '2026-12-10T00:00:00Z', { publishedAt: '2026-12-14T00:00:00Z' }), said('a2', '2026-12-20T00:00:00Z')] }),
+      thread({ id: 'T2', isResolved: true, comments: [said('b', '2026-12-11T00:00:00Z')] })
+    ],
+    [said('late', '2026-12-15T00:00:00Z'), said('first', '2026-12-12T00:00:00Z', { hidden: 'SPAM' }), said('review', '2026-12-14T00:00:00Z', { review: 'COMMENTED' })]
+  )
+  assert.deepEqual(open.map((x) => x.id), ['first', 'review', 'T1', 'late'])
+  assert.deepEqual(resolved.map((x) => x.id), ['T2'])
+  assert.equal(count, 4)
+})
+
+const oldCode = (...lines: string[]) => [said('c', '2026-12-10T00:00:00Z', { diffHunk: ['@@ -1,3 +1,20 @@', ...lines].join('\n') })]
+test("a thread's code is cut to its last lines, numbered as before", () => {
+  const added = Array.from({ length: 20 }, (_, i) => `+line ${i + 1}`)
+  const t = thread({ line: null, originalLine: 20, comments: oldCode(...added) })
+  const tail = hunkTail(t.comments[0].diffHunk!, t).split('\n')
+  assert.equal(tail.at(-1), '+line 20')
+  assert.ok(tail.length < 13, String(tail.length))
+  assert.equal(tail[0], `@@ -1 +${/\d+/.exec(tail[1])![0]} @@`)
+  const short = thread({ line: null, originalLine: 2, comments: oldCode('+a', '+b') })
+  assert.equal(hunkTail(short.comments[0].diffHunk!, short), '@@ -1,3 +1,20 @@\n+a\n+b')
+})
+
+test('a thread on earlier code goes to its line only when one line, and one alone, still says the same', () => {
+  const at = (text: string, over: Partial<GhThread> = {}) => lineNow(file, thread({ line: null, originalLine: 1, comments: oldCode(text), ...over }))
+  assert.deepEqual(at('+two-b'), { side: 'RIGHT', line: 3 })
+  assert.equal(at('+no longer here'), undefined)
+  assert.equal(at('+gone'), undefined, 'deleted: not on the new side')
+  const twice = parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,2 @@', ' same', '+same'].join('\n'))[0]
+  assert.equal(lineNow(twice, thread({ line: null, originalLine: 1, comments: oldCode('+same') })), undefined)
+})
+
+test('links to a line on github.com: a file at a full commit and a PR\'s own diff; nothing else is one', () => {
+  const sha = 'a'.repeat(40)
+  const hash = 'b'.repeat(64)
+  assert.deepEqual(codeLink(`https://github.com/o/r/blob/${sha}/src/a%20b.ts#L4-L9`), { sha, path: 'src/a b.ts', side: 'RIGHT', line: 4 })
+  assert.deepEqual(codeLink(`https://github.com/O/r/pull/7/files#diff-${hash}L12`), { pr: 'o/r#7', hash, side: 'LEFT', line: 12 })
+  for (const href of [`https://github.com/o/r/blob/main/a.ts#L4`, `https://github.com/o/r/blob/${sha}/a.ts`, `https://evil.example/o/r/blob/${sha}/a.ts#L4`, 'https://github.com/o/r/pull/7#issuecomment-1', 'nonsense', `https://github.com/o/r/blob/${sha}/%E0#L1`]) assert.equal(codeLink(href), undefined, href)
 })

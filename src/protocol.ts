@@ -30,7 +30,7 @@ export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's fi
 
 export type GhTurn = { id: string; q: string; since: number; /** Its place among the questions, asked or approved: a clock can go back. */ order?: number; /** Its place before an approval that is still being sent. */ askedOrder?: number; sent?: boolean; answer?: string; /** The GitHub reply its last answer suggests. */ githubReply?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
 export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; /** The changed-behavior sentence it was asked from. */ behavior?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
-export type GhView = { resolved: string[]; apart: boolean; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
+export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
 /** What approving a proposal would do now. The card shows it, and the worker sends only while it still holds. */
 export type ChangePlan = {
   pr: string; viewer: string; branch: string; projects: { id: string; name: string }[]
@@ -146,8 +146,8 @@ declare module 'orca' {
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
     'gh.checkChoice': { input: { key: string; hold?: { id: string; deadline: number }; release?: string }; output: { ok: true } }
     'gh.reload': { input: { key: string; /** The review's base tip and merge base: a moved tip reads the merge base again (PrMeta.mergeBase). */ since?: { baseSha: string; mergeBase?: string } }; output: GhLoad }
-    /** The loaded threads or Viewed states, in pages under Orca's 1 MiB answer limit. */
-    'gh.page': { input: { snap: string; kind: 'threads' | 'viewed'; offset: number }; output: { items: unknown[]; next?: number } }
+    /** The loaded threads, Viewed states or general comments and review texts, in pages under Orca's 1 MiB answer limit. */
+    'gh.page': { input: { snap: string; kind: 'threads' | 'viewed' | 'posts'; offset: number }; output: { items: unknown[]; next?: number } }
     /** Whether and how the loaded PR can be merged; none while merging is not offered (not open, no approval, no write access). `unapproved`: only an approval is missing. */
     'gh.mergeInfo': { input: { key: string; /** A merge this tab knows to have no outcome. */ lost?: LostMerge }; output: { info?: MergeInfo; unapproved?: true } }
     /** One write; refused when GitHub no longer matches what the person saw (src/github.ts changedSince), or while

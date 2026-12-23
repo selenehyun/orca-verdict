@@ -54,7 +54,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
@@ -910,6 +910,7 @@ export const readingOrder = mountReviewOrder({
   show: showFile,
   showFiles: () => {
     tabPicked = prefs.tab = 'files'
+    delete prefs.conversation
     prefs.listCollapsed = false
     listForced = true
     savePrefs()
@@ -1043,10 +1044,15 @@ const panel = mountPanel({
   dismiss: () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }),
   mode: keyMode,
   render,
-  github: () => hub.listSection(),
+  conversation: () => hub.conversation(),
   viewed: () => (hub.active() ? hub.viewedPaths() : undefined),
-  tab: listTab,
-  setTab: (tab) => ((tabPicked = prefs.tab = tab), savePrefs(), render()),
+  tab: () => (prefs.conversation && hub.conversation() ? 'conversation' : listTab()),
+  setTab: (tab) => {
+    if (tab === 'conversation') prefs.conversation = true
+    else (delete prefs.conversation, (tabPicked = prefs.tab = tab))
+    savePrefs()
+    render()
+  },
   files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: (walk ? walkStop?.path : currentLine?.file) === f.path })) : []),
   fileGroups: readingOrder.groups,
   toggleViewed: (path) => hub.toggleViewed(path)
@@ -1115,8 +1121,7 @@ export const hub = mountGithub({
       const thread = target()
       const title = thread?.querySelector('.gh-th-head')
       if (thread && title && zoneIsDrawn(thread) && title.getClientRects().length) {
-        const scroller = thread.closest<HTMLElement>('.gh-apart-list') ?? diffEl
-        return { scroller, top: scroller.scrollTop + title.getBoundingClientRect().top - y }
+        return { scroller: diffEl, top: diffEl.scrollTop + title.getBoundingClientRect().top - y }
       }
     }
   })),
@@ -1125,6 +1130,11 @@ export const hub = mountGithub({
   shows,
   follow: openAnswerWalk,
   jump: jumpToAnswerRef,
+  showCode: (path, at) => {
+    if (!at) return showFile(path, true)
+    cancelAnswerJump()
+    showLine(path, at.side === 'LEFT' ? 'old' : 'new', at.line, true)
+  },
   ask: (id, quote, text) => {
     const f = review?.findings.find((finding) => finding.id === id)
     if (!f) return false
@@ -1417,7 +1427,6 @@ export function render() {
       : ''
   snipsShown.clear()
   const banners = hub.banners()
-  sweepSnips()
   // A refused bind says what to do, and its 다시 시도 binds again (the kept file only) once the person did it.
   const refused = refusal ? [h('div', { class: 'hintbar', role: 'status' }, textOf(refusal), ' ', ...choices.map((c) => button(`${c.ws}: ${c.rel}`, { class: 'btn sm', title: c.file, disabled: !!binding }, () => ((chosen = c.file), void rebind()))), button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind()))] : []
   const changed = diskChanged || codeOf(refusal) === 'handoff.notThisFile'
@@ -1431,6 +1440,7 @@ export function render() {
   const orderMode = cursor?.orderMode() ?? 'loading'
   readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), orderMode, bound || !!r.github, orderMode === 'enabled' && keyMode() === 'none', costKey)
   const side = panel.render(r)
+  sweepSnips()
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   const returningFromWalk = !!diffEl.hidden
   // Step checks may redraw between pointerdown and click. A changed review or step still draws at once.
@@ -2076,12 +2086,16 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   // Unified diff anchors a removed block before the deletion, not at its requested row.
   if (side === 'LEFT' && !isOneSided(file) && !(splitRoom() && isSplit(file.path)) &&
       file.hunks?.some((hunk) => hunk.lines.some((line) => line.type === 'del' && line.oldNo === place.line))) return read()
+  showLine(file.path, side === 'LEFT' ? 'old' : 'new', place.line)
+}
+/** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment. */
+function showLine(path: string, side: 'old' | 'new', line: number, mark = false) {
   leaveWalk()
-  folded.delete(file.path)
-  openFileSection(file.path)
-  currentLine = { file: file.path, line: place.line }
+  folded.delete(path)
+  openFileSection(path)
+  currentLine = { file: path, line }
   render()
-  revealTarget({ kind: 'lines', path: file.path, side: side === 'LEFT' ? 'old' : 'new', line: place.line, endLine: place.line })
+  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark)
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number) {
   cancelAnswerJump()
@@ -2136,7 +2150,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   }
   requestAnimationFrame(reveal)
 }
-function revealTarget(ref: AnchorRef) {
+function revealTarget(ref: AnchorRef, mark = false) {
   const behavior = scrollBehavior()
   if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
   if (ref.kind !== 'lines') return
@@ -2152,6 +2166,9 @@ function revealTarget(ref: AnchorRef) {
     if (!m) return
     const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
     scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), behavior)
+    if (!mark) return
+    const line = ed.createDecorationsCollection([{ range: { startLineNumber: m, startColumn: 1, endLineNumber: m, endColumn: 1 }, options: { isWholeLine: true, className: 'shown-line' } }])
+    setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
   }))
 }
 cursor = mountCursor({

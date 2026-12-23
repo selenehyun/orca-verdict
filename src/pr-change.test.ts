@@ -125,7 +125,7 @@ else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { i
   x.apply = (token: string, more: Any = {}) => x.request('gh.changeApply', { token, projectId: 'project', choice: { id: 'codex' }, context: 'Thread', ...more })
   x.ask = () => x.request('agent.ask', { github: { owner: 'o', repo: 'app', headRef: 'feature', number: 3 }, prompt: 'Why this name?' })
   x.view = (at: number, questions: Any[], drafts: string[][] = []) =>
-    x.request('gh.view', { key: x.key, review: review.id, at: Date.now() + at, view: { resolved: [], apart: false, picker: false, drafts, questions } })
+    x.request('gh.view', { key: x.key, review: review.id, at: Date.now() + at, view: { resolved: [], picker: false, drafts, questions } })
   x.logs = () => worker.logs
   x.records = async (prefix: string) => Object.keys(host.data().storage).filter((key) => key.startsWith(prefix)).sort()
   try {

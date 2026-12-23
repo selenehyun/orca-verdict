@@ -1,6 +1,6 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
+import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, listPosts, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -120,6 +120,35 @@ test('threads: every thread page and every nested comment page (by the thread no
   assert.equal(threads[1].comments[0].author, undefined, 'a deleted account (author null) is kept')
   assert.equal(threads[1].comments[0].avatarUrl, undefined)
   assert.equal(calls.length, 4)
+})
+
+test('general comments and review texts: every page, deleted authors, bots and hidden ones; a review without words is left out', async () => {
+  const post = (id: string, more: Record<string, unknown> = {}) => ({ id, body: `text ${id}`, url: `https://github.com/o/r/pull/7#${id}`, createdAt: '2026-12-18T00:00:00Z', isMinimized: false, minimizedReason: null, author: { __typename: 'User', login: 'ann', avatarUrl: '' }, ...more })
+  const list = (name: string, nodes: unknown[], next?: string) => http(200, { data: { repository: { pullRequest: { [name]: { nodes, pageInfo: { hasNextPage: !!next, endCursor: next ?? null } } } } } })
+  const { exec } = fake((c) => {
+    if (c.query!.includes('reviews(')) return list('reviews', [post('r1', { submittedAt: '2026-12-19T00:00:00Z', state: 'CHANGES_REQUESTED' }), post('r2', { submittedAt: '2026-12-19T00:00:00Z', state: 'APPROVED', body: ' \n' })])
+    return c.vars!.after ? list('comments', [post('c2', { author: null }), post('c3', { author: { __typename: 'Bot', login: 'ci', avatarUrl: '' }, isMinimized: true, minimizedReason: 'OUTDATED' })]) : list('comments', [post('c1')], 'p1')
+  })
+  const { posts, failed } = await listPosts(new GitHub(exec), ref)
+  assert.deepEqual(posts.map((p) => [p.id, p.author, p.createdAt, p.review, !!p.bot, p.hidden]), [
+    ['c1', 'ann', '2026-12-18T00:00:00Z', undefined, false, undefined],
+    ['c2', undefined, '2026-12-18T00:00:00Z', undefined, false, undefined],
+    ['c3', 'ci', '2026-12-18T00:00:00Z', undefined, true, 'OUTDATED'],
+    ['r1', 'ann', '2026-12-19T00:00:00Z', 'CHANGES_REQUESTED', false, undefined]
+  ])
+  assert.equal(failed, undefined)
+})
+
+test('general comments that cannot be read are told, and the review texts still come', async () => {
+  const { exec, calls } = fake((c) =>
+    c.query!.includes('reviews(')
+      ? http(200, { data: { repository: { pullRequest: { reviews: { nodes: [{ id: 'r1', body: 'looks fine', url: '', submittedAt: '2026-12-19T00:00:00Z', state: 'APPROVED', isMinimized: false, author: null }], pageInfo: { hasNextPage: false } } } } } })
+      : http(200, { errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }] }))
+  const { posts, failed } = await listPosts(new GitHub(exec, async () => assert.fail('the threads would wait too')), ref)
+  assert.deepEqual(posts.map((p) => p.id), ['r1'])
+  assert.deepEqual(Object.keys(failed!), ['comments'])
+  assert.equal(codeOf(failed!.comments!), 'gh.err.rateLimited')
+  assert.equal(calls.length, 2)
 })
 
 test('comments carry the author avatar URL; the worker reads only GitHub avatar images as data URIs', async () => {

@@ -921,14 +921,16 @@ test("a PR read straddling an account change is discarded, during the pages or a
   const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: 'a', baseSha: 'b' }
   const read = `const body = JSON.parse(fs.readFileSync(0, 'utf8')), q = body.query
 const last = q === 'query { viewer { login } }'
+if (q.includes('headRefOid')) fs.appendFileSync(log + '.reads', '.') // each read of the PR starts with this
+const read = fs.readFileSync(log + '.reads', 'utf8').length
 const viewer = { login: SWITCHED ? 'bob' : 'alice' }
 if (last) return api({ data: { viewer } })
 const pr = (x) => api({ data: { viewer, repository: { pullRequest: x } } }), none = { hasNextPage: false, endCursor: null }
 if (q.includes('reviewThreads')) return pr({ reviewThreads: { nodes: [], pageInfo: none } })
-if (q.includes('viewerViewedState')) return pr({ files: { nodes: [{ path: 'a.ts', viewerViewedState: n <= 3 ? 'VIEWED' : 'UNVIEWED' }], pageInfo: none } })
+if (q.includes('viewerViewedState')) return pr({ files: { nodes: [{ path: 'a.ts', viewerViewedState: read === 1 ? 'VIEWED' : 'UNVIEWED' }], pageInfo: none } })
 return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: 'b', baseRefName: 'main', headRefOid: 'a', headRefName: 'f', reviews: { nodes: [] } })`
   // The pages can disagree with the final account even when they agreed with the first one.
-  for (const changed of ["q.includes('viewerViewedState') && n <= 3", 'last && n === 4']) await withGh(read.replace('SWITCHED', changed), async () => {
+  for (const changed of ["q.includes('viewerViewedState') && read === 1", 'last && read === 1']) await withGh(read.replace('SWITCHED', changed), async () => {
     const got = await handlers['gh.load']!({ github }, { panel: { id: 'tab' } })
     assert.deepEqual([got.pr.viewer, got.first.viewed.items], ['alice', [['a.ts', 'UNVIEWED']]])
   })
@@ -971,7 +973,7 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
     assert.equal(await peek('next-frame', { ...github, number: 32 }), null)
     const bound = { panel: { id: 'original' } }
     const saved = await handlers['gh.load']!(early, bound)
-    const view = { resolved: [], apart: false, picker: false, drafts: [['reply:T', 'Local draft']] }
+    const view = { resolved: [], more: ['c1'], picker: false, drafts: [['reply:T', 'Local draft']] }
     await handlers['gh.view']!({ key: saved!.key, review: early.review, view, at: 1 }, bound)
     const warm = await handlers['gh.peek']!(early, unbound)
     assert.equal(warm?.pr.title, 'Seeded review')
