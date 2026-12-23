@@ -8030,6 +8030,96 @@ if (process.argv[5] === 'legacy-submission') {
   await noteSubmission(check, 'watch')
   process.exit(0)
 }
+// The list's key (PERSIST=1 WRAP=on W=900 node real.mjs off sample unified list-toggle; W=1200 ... split for the narrow-window rule): B folds
+// and opens the list as ≡ does, the diff's top line stays where it is, and the focus is never lost.
+if (process.argv[5] === 'list-toggle') {
+  const assert = (await import('node:assert/strict')).default
+  const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}list-toggle-${name}-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const button = `document.querySelector('header.top button')`
+  const state = () => ev(`(() => {
+    const b = ${button}, saved = Object.entries(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).find(([k]) => k.startsWith('view:'))?.[1]
+    return { open: b.getAttribute('aria-expanded') === 'true', drawn: getComputedStyle(document.querySelector('.panel')).visibility === 'visible',
+      saved: !!saved?.listCollapsed, onButton: document.activeElement === b, hint: [...document.querySelectorAll('.hintbar')].map((e) => e.textContent).join(' ') }
+  })()`)
+  const b = async (mods = 0) => { await key('b', 'KeyB', mods); await sleep(600) }
+  const is = async (open, what) => { const s = await state(); assert.deepEqual([s.open, s.drawn], [open, open], what); return s }
+  await sleep(500)
+  if (mode === 'split') {
+    assert.match((await is(false, 'a narrow window folds the list by itself')).hint, /\bB|B를/)
+    await shot('narrow')
+    await b()
+    assert.equal((await is(true, 'B opens the list a narrow window folded')).saved, false)
+    await b()
+    assert.equal((await is(false, 'B folds it again')).saved, true)
+    console.log('PASS list-toggle split')
+    process.exit(0)
+  }
+  await is(true, 'the list starts open')
+  assert.deepEqual(await ev(`(() => { const b = ${button}; return [b.title === b.getAttribute('aria-label') + ' (B)', b.getAttribute('aria-keyshortcuts')] })()`), [true, 'B'])
+  // The top line that shows, far enough down that the lines and cards above it wrap again.
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop = (d.scrollHeight - d.clientHeight) * .7 })()`)
+  await sleep(300)
+  const rows = `(() => { const d = document.querySelector('main.diff').getBoundingClientRect()
+    return [...document.querySelectorAll('main.diff .editor.modified .view-line')].map((e) => [e.textContent, e.getBoundingClientRect().top])
+      .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
+  const [text, was] = (await ev(rows))[0]
+  const held = async (what) => {
+    const now = (await ev(rows)).find(([t]) => t === text)?.[1]
+    assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
+  }
+  await b()
+  assert.equal((await is(false, 'B folds the list')).saved, true)
+  await held('B folds')
+  await shot('folded')
+  await b()
+  assert.equal((await is(true, 'B opens the list')).saved, false)
+  await held('B opens')
+  const at = await ev(`(() => { const r = ${button}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+  await click(...at)
+  await sleep(600)
+  assert.equal((await is(false, '≡ folds the list')).onButton, true, '≡ keeps the focus')
+  await held('≡ folds')
+  await b()
+  assert.equal((await is(true, 'B on ≡ opens the list')).onButton, true)
+  // Once a press, and Mod+B is Orca's.
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'b', code: 'KeyB', autoRepeat: true })
+  await b(MOD)
+  await is(true, 'a held B and Mod+B do nothing')
+  // From read-only code too; the focus stays there.
+  await ev(`document.querySelector('.editor.modified .inputarea, .editor.modified .native-edit-context').focus()`)
+  await b()
+  await is(false, 'B folds the list from the code')
+  assert.ok(await ev(`!!document.activeElement.closest('.editor.modified')`), 'the focus stays in the code')
+  await b()
+  const gear = `document.querySelector('.ac-gear')`
+  await ev(`${gear}.focus()`)
+  await b()
+  assert.ok(await ev(`document.activeElement === ${gear}`), 'the focus stays on another header button')
+  await b()
+  await ev(`document.querySelector('.panel button').focus()`)
+  await b()
+  assert.equal((await is(false, 'B folds the list from inside it')).onButton, true, 'the focus goes from the list to ≡')
+  await b()
+  await is(true, 'and opens it again')
+  // A letter in a comment box, and nothing behind a dialog.
+  await key('c', 'KeyC')
+  await sleep(500)
+  assert.ok(await ev(`document.activeElement.matches('textarea:not(.inputarea)')`), 'the comment box has the focus')
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'b', code: 'KeyB', text: 'b' })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'b', code: 'KeyB' })
+  await sleep(300)
+  assert.equal(await ev('document.activeElement.value'), 'b')
+  await is(true, 'B is a letter in the comment box')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  await key('Enter', 'Enter', MOD)
+  await sleep(500)
+  assert.ok(await ev(`!!document.querySelector('.summary')`), 'the finish dialog is open')
+  await b()
+  await is(true, 'B does nothing behind a dialog')
+  console.log('PASS list-toggle')
+  process.exit(0)
+}
 // Focus view (node real.mjs normal sample unified focus-view; GH=remote ... sandbox-pr1 for the PR guide): off unless it was
 // saved on, in every frame since the first one, and the guide's step for it stays up while F is tried on and off.
 if (process.argv[5] === 'focus-view') {
