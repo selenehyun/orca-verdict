@@ -10,6 +10,7 @@ import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
 import type { CheckHunk, PrCheck, PrIntent, PrWarm } from './pr-digest'
 import type { GhLoad, LineAnchor, Maps, Parts, Versions } from './gh-model'
+import type { ChangeProposal } from './ask-reply'
 import type { Applied, Mutation, Seen } from './github'
 
 // Orca may assign one panel id to every editor of this contribution in a window.
@@ -21,15 +22,28 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
+export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.changeApply' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
 export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
 
-export type GhTurn = { id: string; q: string; since: number; sent?: boolean; answer?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean }
+export type GhTurn = { id: string; q: string; since: number; sent?: boolean; answer?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
 export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
 export type GhView = { resolved: string[]; apart: boolean; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
+/** What approving a proposal would do now. The card shows it, and the worker sends only while it still holds. */
+export type ChangePlan = {
+  pr: string; viewer: string; branch: string; projects: { id: string; name: string }[]
+  /** The repository the push goes to; without one the work stays local. */
+  push?: string
+  forkNoPush?: true
+  /** The PR's workspace: its commit, the local commits a push would include (the newest 20 of `ahead`), uncommitted changes. */
+  existing?: { id: string; name: string; head: string; ahead?: number; commits?: string[]; dirty?: true }
+}
+/** `busy`: the agent at work in that workspace; approval waits for it. */
+export type ChangeTarget = ChangePlan & { token: string; busy?: string }
+export type ChangeDelivery = { state: 'cancelled'; since: number } | { state: 'sending' | 'sent'; workId: string; workspaceId: string; workspace: string; /** The approval made this worktree. */ created?: true; agent: string; since: number; terminalId?: string; /** Where the approved push goes; without one the work stays local. */ push?: string; branch: string }
+export type ChangeStep = 'fetch' | 'create' | 'checkout' | 'send'
 type GhLoaded = GhLoad & { view?: GhView }
 
 export type AgentChoice = { id: string; model?: string; effort?: string }
@@ -121,6 +135,9 @@ declare module 'orca' {
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
      *  whether the review's diff is the PR's. */
+    'gh.changePrepare': { input: { key: string; id: string; head: string; proposal: ChangeProposal }; output: ChangeTarget | { delivery: ChangeDelivery } | { step: ChangeStep } | { replacement: { proposal?: ChangeProposal; text: string } } }
+    'gh.changeCancel': { input: { token: string }; output: ChangeDelivery }
+    'gh.changeApply': { input: { token: string; projectId?: string; choice: AgentChoice; context: string } | Uploaded; output: ChangeDelivery }
     'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
     'gh.view': { input: { key: string; review: string; view: GhView; at: number }; output: { ok: true } }
     'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
@@ -162,7 +179,7 @@ declare module 'orca' {
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
-    'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown }> } | Parts }
+    'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal }> } | Parts }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
     'skills.ask': { input: SkillsWhere & { session: string; force?: boolean; /** The person just opened this session. Without it or `force`, Orca's focus stays put and a session in an unfocused workspace is not asked. */ pressed?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }
@@ -203,6 +220,8 @@ declare module 'orca' {
     'handoff.progress': { text: string; terminalId?: string }
     /** A re-review (review.again) ended: its new round opened, or why it stopped. To every review editor. */
     'review.againEnded': { error?: string }
+    /** How far an approved edit is, by question, to every editor; `end`: ask gh.changePrepare how it went. */
+    'gh.changeStep': { id: string; step: ChangeStep | 'end' }
     /** "로컬 워크트리로 열기" in progress: fetching the PR head, creating the workspace, checking out, opening. */
     'gh.localStep': { step: 'fetch' | 'create' | 'checkout' | 'open' }
     /** The worker (re)started, to every editor: a wait for one of its events (explain.done, handoff.done, review.againEnded)

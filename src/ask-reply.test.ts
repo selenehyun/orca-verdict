@@ -28,6 +28,30 @@ test('review_reply routes each answer to its question id; taking one leaves the 
   }
 })
 
+test('an inline answer can carry a proposal but no authorization', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'verdict-proposal-'))
+  const previous = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+  process.env.HOME = process.env.USERPROFILE = home
+  const worker = await mountWorker(main, { host: mockHost({}) })
+  try {
+    const proposal = { changes: ['Regenerate the lockfile'], commit: true, push: true }
+    await callTool('review_reply', { id: 'q-change', text: 'I can update the lockfile.', proposal: { ...proposal, approved: true }, token: 'q-change' }, { cwd: home })
+    const response = await worker.request('ask.replies', { ids: ['q-change'] })
+    assert.ok('replies' in response)
+    assert.deepEqual(response.replies['q-change'].proposal, proposal)
+    assert.equal('token' in response.replies['q-change'], false)
+    await assert.rejects(worker.request('gh.changeApply', { token: 'q-change', choice: { id: 'codex' }, context: '' }), /ask.changeAgain/)
+    await assert.rejects(callTool('review_reply', { id: 'q-invalid', text: 'Invalid', proposal: { ...proposal, commit: false } }, { cwd: home }), /push requires commit/)
+    // What the reviewer cannot see on the card never reaches the working agent.
+    for (const hidden of ['\u202e', '\u200b', '\u{e0041}', '\u2028', '\u3164', '\ufe0f'])
+      await assert.rejects(callTool('review_reply', { id: 'q-hidden', text: 'Hidden', proposal: { ...proposal, changes: [`Tidy${hidden}up`] } }, { cwd: home }), /invisible characters/)
+  } finally {
+    await worker.deactivate()
+    for (const [key, value] of Object.entries(previous)) value === undefined ? delete process.env[key] : (process.env[key] = value)
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
 test('review_reply carries ordered trace hops to the line question', async () => {
   const homedir = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'
   const previous = process.env[homedir]
@@ -82,9 +106,10 @@ test('a session knows review_reply only if its server listed it; old replies are
     assert.equal(await sessionHasReply(home, 'never-recorded'), undefined, 'unknown: an older server, or a session id that changed')
     await mkdir(repliesDir(home), { recursive: true })
     for (const n of ['old.json', 'fresh.json']) await writeFile(join(repliesDir(home), n), '{}')
-    const day = new Date(Date.now() - 25 * 3600_000)
-    await utimes(join(repliesDir(home), 'old.json'), day, day)
-    await utimes(join(sessionsDir(home), 'older.json'), day, day)
+    const ago = (days: number) => new Date(Date.now() - days * 24 * 3600_000)
+    await utimes(join(repliesDir(home), 'old.json'), ago(31), ago(31))
+    await utimes(join(repliesDir(home), 'fresh.json'), ago(29), ago(29))
+    await utimes(join(sessionsDir(home), 'older.json'), ago(29), ago(29))
     assert.equal(await sweep(home), 1)
     assert.deepEqual(await readdir(repliesDir(home)), ['fresh.json'])
     assert.deepEqual((await readdir(sessionsDir(home))).sort(), ['new.json', 'older.json'], 'session records last 30 days')

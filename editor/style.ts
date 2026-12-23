@@ -488,6 +488,10 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-compose, .gh-asked { border-left-color: var(--focus); }
 .gh-asked .gh-where { font-family: var(--orca-font-sans); }
 .gh-turn + .gh-turn { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--orca-border); }
+.gh-change { margin-top: 8px; padding: 8px 10px; background: var(--surface-raised, var(--orca-background)); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; }
+.gh-change ul, .gh-change ol { padding-inline-start: 1.25em; margin-block: 6px; }
+.gh-change ol { list-style: none; padding-inline-start: 0; color: var(--orca-muted-foreground); }
+.gh-change .gh-row { flex-wrap: wrap; }
 .gh-q { margin: 4px 0; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-waiting, .gh-late { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--orca-muted-foreground); font-size: 12px; }
 .gh-elapsed { font-variant-numeric: tabular-nums; }

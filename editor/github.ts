@@ -3,7 +3,7 @@
 // threads in the file header, the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
-import type { AgentChoice, AgentModel, AgentPicker, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
+import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
 import { anchorLine, commentTime, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
@@ -81,11 +81,11 @@ function extIcon() {
   el.innerHTML = '<svg viewBox="0 0 16 16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z"/></svg>'
   return el
 }
-export function btn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, onClick: () => void) {
+export function btn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, onClick: (event: MouseEvent) => void) {
   const b = h('button', { type: 'button', ...attrs }, ...(Array.isArray(label) ? label : [label]))
   b.addEventListener('click', (e) => {
     e.stopPropagation()
-    onClick()
+    onClick(e)
   })
   return b
 }
@@ -2154,12 +2154,13 @@ function overlay(): HTMLElement | null {
 function sig(path: string): string {
   // Without GitHub the box (질문 about selected lines) is still a card.
   const mine = cards().filter((x) => x.path === path)
+  const proposals = mine.flatMap((card) => card.turns.filter((turn) => turn.proposal).map((turn) => changeCards.get(turn)))
   // The file-level box's 질문 on its way (its button spins); other boxes' asks show as cards, already in `mine`.
   const sending = desk.composer?.path === path && !desk.composer.anchor && isAsking(composerKey(desk.composer))
   const cut = cuts.get(path)
-  if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, sending, cut]) : ''
+  if (!active()) return desk.composer?.path === path || mine.length ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposals, sending, cut]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
+  return JSON.stringify([desk.scope, mine, proposals, sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
 }
 
 // ---- questions about selected lines, answered in place ----
@@ -2178,7 +2179,10 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const source = r()
   if (!source || !stays()) return false
   const first = card.turns[0] && turnSources.get(card.turns[0])
-  const turn: Turn = { id: `q-${crypto.randomUUID()}`, q, since: Date.now() }
+  const head = loadHere()?.pr.headSha
+  const turn: Turn = { id: `q-${crypto.randomUUID()}`, q, since: Date.now(),
+    ...(head && head === (source.github?.headSha ?? readHead(source.repo)) ? { prHead: head } : {}) }
+  const choice = shownChoice()
   // Thread questions use the thread's place at the time of asking, including its diff side.
   const live = card.thread ? threads.find((x) => x.id === card.thread) : undefined
   const anchor = card.anchor
@@ -2189,16 +2193,16 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const origin = lineOrigin(live?.path ?? card.path, side && endLine ? { side, startSide: startSide ?? side, startLine: start ?? undefined, line: endLine } : undefined)
   // The reply can quote a historical patch that has no verified position in the current review.
   const detached = live ? placementOf(live).kind === 'apart' : !anchor || desk.held.has(card.path)
-  const pinned = first ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
+  const pinned = (first?.review && (first.review.github?.headSha ?? readHead(first.review.repo)) !== head ? undefined : first) ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
   turnSources.set(turn, card.selection ? { ...pinned, selectionReview: pinned.review ?? source } : pinned)
   card.turns.push(turn)
   if (card.selection && !card.inlineSelection) host.selectionWaiting(turn.id, card.selection)
   host.render()
-  const before = card.turns.slice(0, -1).map((x) => `Q: ${x.q}\nA: ${x.answer ?? '(no answer yet)'}`).join('\n\n')
+  const before = card.turns.slice(0, -1).map((x) => `Q: ${x.q}\nA: ${x.answer ?? '(no answer yet)'}${x.workAnswer ? `\nResult of the approved edit: ${x.workAnswer}` : ''}`).join('\n\n')
   const revision = pinned.review && citationRevision(pinned.review, pinned.origin?.ref ?? 'head')
   const comments = live?.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`).join('\n')
   const context = `${pinned.context}${comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''}${before ? `\n\nEarlier questions here:\n${before}` : ''}`
-  const out = await askAgent(q, context, undefined, turn.id, stays, revision || undefined)
+  const out = await askAgent(q, context, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined)
   if (!out) {
     if (card.selection) host.selectionCancelled(turn.id)
     card.turns.splice(card.turns.indexOf(turn), 1)
@@ -2209,6 +2213,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   card.terminalId = out.terminalId
   turn.since = Date.now()
   turn.recipientId = answerAgentId(out.agent)
+  turn.choice = out.agent === choice.id ? choice : { id: out.agent }
   turn.sent = true
   poll()
   host.render()
@@ -2222,7 +2227,8 @@ let ticks = 0
 // The ids still to look at, newest first: the worker looks at 50 at most, so each look takes the next 50 of them, and a
 // round over all starts again once they are taken (a page number would skip some when answers shrink the list).
 let toLook: string[] = []
-const waiting = () => allAsked().flatMap((a) => a.turns).filter((x) => x.sent && x.answer === undefined).reverse()
+const replyKey = (turn: Turn) => turn.workId ?? turn.id
+const waiting = () => allAsked().flatMap((a) => a.turns).filter((x) => x.sent && (x.workId ? x.workAnswer === undefined : x.answer === undefined)).reverse()
 /** While any question waits: takes its answer (by id), ticks the elapsed time, and turns late ones into the hint. */
 function poll() {
   if (polling) return
@@ -2234,7 +2240,7 @@ function poll() {
     let changed = false
     for (const a of allAsked())
       for (const x of a.turns)
-        if (x.sent && x.answer === undefined && !x.late && Date.now() - x.since > REPLY_WAIT_MS) {
+        if (x.sent && (x.workId ? x.workAnswer === undefined : x.answer === undefined) && !x.late && Date.now() - x.since > REPLY_WAIT_MS) {
           x.late = changed = true
           if (a.selection) host.selectionCancelled(x.id)
           if (a.terminalId && a.stale === undefined) void lookStale(a)
@@ -2243,15 +2249,25 @@ function poll() {
     // Once every wait is past the hint, look every 10 s instead of every second.
     if (looking || (open.every((x) => x.late) && ticks++ % 10)) return
     looking = true
-    const ids = new Set(open.map((x) => x.id))
+    const ids = new Set(open.map(replyKey))
     toLook = toLook.filter((id) => ids.has(id))
     if (!toLook.length) toLook = [...ids]
     void whole('ask.replies', { ids: toLook.splice(0, 50) })
       .then(({ replies }) => {
         let got = false
         for (const x of open) {
-          const reply = replies[x.id]
+          const reply = replies[replyKey(x)]
           if (!reply) continue
+          if (x.workId) {
+            x.workAnswer = reply.text
+            const selection = allAsked().find((a) => a.selection && a.turns.includes(x))?.selection
+            const source = turnSources.get(x)?.selectionReview
+            if (selection && source) host.selectionReplied({ ...selection, id: x.workId, summary: x.q, question: x.q,
+              text: reply.text, agentId: reply.agentId, unread: true, diffTag: textTag(diffSource(source)) }, source, () => {})
+            got = true
+            continue
+          }
+          if (x.prHead) x.proposal = reply.proposal
           x.answer = reply.text
           x.agentId = reply.agentId
           x.steps = reply.steps === undefined ? undefined
@@ -2260,7 +2276,7 @@ function poll() {
           const source = turnSources.get(x)?.selectionReview
           if (selection?.selection && source) {
             host.selectionReplied({ ...selection.selection, id: x.id, summary: x.q, question: x.q, text: reply.text, agentId: x.agentId, unread: true, steps: x.steps, diffTag: textTag(diffSource(source)) }, source, (saved) => {
-              if (selection.inlineSelection) return
+              if (selection.inlineSelection || x.proposal) { selection.inlineSelection = true; return }
               if (saved) drop(selection)
               else {
                 selection.fallback = true
@@ -2270,7 +2286,7 @@ function poll() {
           }
           got = true
         }
-        if (got) host.render()
+        if (got) { keepView(true); host.render() }
       })
       .catch(() => null)
       .finally(() => (looking = false))
@@ -2283,11 +2299,200 @@ async function lookStale(a: Asked) {
   a.stale = out.stale
   host.render()
 }
+/** An edit the agent proposed on a question: `target` is what approving it does now, `step` an approval on its way (also one this tab lost sight of). */
+type ChangeCard = { loading?: boolean; target?: ChangeTarget; project?: string; working?: true; note?: string; error?: string; step?: ChangeStep; delivery?: ChangeDelivery; announced?: true }
+const changeCards = new WeakMap<Turn, ChangeCard>()
+function changeState(turn: Turn) {
+  let state = changeCards.get(turn)
+  if (!state) { state = {}; changeCards.set(turn, state) }
+  return state
+}
+const blockedChanges = (is: (target: ChangeTarget) => boolean) => {
+  for (const { turns } of asksHere()) for (const turn of turns) {
+    const target = changeCards.get(turn)?.target
+    if (target?.busy && is(target)) prepareChange(turn)
+  }
+}
+onFrame('gh.changeStep', ({ id, step }) => {
+  const turn = allAsked().flatMap((card) => card.turns).find((x) => x.id === id)
+  const state = turn && changeCards.get(turn)
+  if (state && !state.delivery) {
+    if (step !== 'end') state.step = step
+    else if (state.step && !state.working) prepareChange(turn)
+    host.render()
+  }
+  if (step === 'end') blockedChanges(() => true)
+})
+// An approval the last worker was preparing has no end to tell.
+onFrame('worker.started', () => {
+  for (const turn of allAsked().flatMap((card) => card.turns)) {
+    const state = changeCards.get(turn)
+    if (state?.step && !state.working) prepareChange(turn)
+  }
+})
+function showDelivery(turn: Turn, delivery: ChangeDelivery) {
+  const state = changeState(turn)
+  state.delivery = delivery
+  state.step = undefined
+  if (delivery.state === 'cancelled') return
+  turn.workId = delivery.workId
+  turn.since = delivery.since
+  delete turn.late
+  poll()
+}
+/** Stays on the page: a live region redrawn with its text is not read aloud. */
+let changeStatus: HTMLElement | undefined
+function announceChange(state: ChangeCard) {
+  if (state.announced) return
+  state.announced = true
+  if (!changeStatus) document.body.append(changeStatus = h('div', { class: 'question-status', role: 'status' }))
+  const el = changeStatus
+  el.textContent = ''
+  requestAnimationFrame(() => { el.textContent = t('ask.changeAwaiting') })
+}
+/** The proposal the keyboard is in, by its question, and the button's text there: a redraw takes both off the page. */
+let changeFocus: { id: string; label: string } | undefined
+addEventListener('pointerdown', () => { changeFocus = undefined }, true)
+addEventListener('focusin', ({ target }) => {
+  const el = target as HTMLElement, box = el.closest<HTMLElement>('[data-change]')
+  changeFocus = box ? { id: box.dataset.change!, label: el === box ? '' : el.textContent! } : undefined
+})
+function changeGroup(turn: Turn, cls: string, label: string, ...content: Parameters<typeof h>[2][]) {
+  const box = h('div', { class: cls, role: 'group', 'aria-label': label, 'data-change': turn.id, tabindex: '-1' }, ...content)
+  // Monaco lays a card out some frames later.
+  const give = (tries: number) => requestAnimationFrame(() => {
+    if (changeFocus?.id !== turn.id || !document.hasFocus() || box.contains(document.activeElement)) return
+    const { label } = changeFocus
+    if (box.isConnected) ([...box.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].find((x) => x.textContent === label) ?? box).focus({ preventScroll: true })
+    if (tries) give(tries - 1)
+  })
+  if (changeFocus?.id === turn.id) give(30)
+  return box
+}
+/** Asks the worker what approving would do now, and shows that; `note`: why the person has to look again. */
+function prepareChange(turn: Turn, note?: string) {
+  const key = loadHere()?.key
+  const state = changeState(turn)
+  if (!key || !turn.prHead || !turn.proposal || state.loading) return
+  Object.assign(state, { loading: true, note, error: undefined })
+  void tab('gh.changePrepare', { key, id: turn.id, head: turn.prHead, proposal: turn.proposal }, LONG).then((target) => {
+    state.target = state.step = undefined
+    if ('delivery' in target) return showDelivery(turn, target.delivery)
+    if ('step' in target) return void (state.step = target.step)
+    if ('replacement' in target) {
+      turn.proposal = target.replacement.proposal
+      turn.answer = target.replacement.text
+      turn.steps = undefined
+      return
+    }
+    state.target = target
+    if (!target.projects.some((p) => p.id === state.project)) state.project = target.projects[0]?.id
+    if (!target.busy && (target.existing || target.projects.length)) announceChange(state)
+  }, (e: unknown) => {
+    state.target = state.step = undefined
+    state.error = why(e)
+  }).finally(() => { state.loading = false; host.render() })
+}
+/** Whether the thread takes another question: not while its last proposal can be approved or is being worked on. */
+function changeSettled(turn: Turn) {
+  if (!turn.proposal) return true
+  const { delivery, error, target } = changeCards.get(turn) ?? {}
+  return delivery?.state === 'cancelled' || delivery?.state === 'sending' || !!turn.late && !!turn.workId || turn.workAnswer !== undefined || !!error && !target
+}
+function changeBox(card: Asked, turn: Turn) {
+  if (!turn.proposal || !turn.prHead || !turn.choice) return null
+  const state = changeState(turn)
+  const { delivery, target } = state
+  if (delivery?.state === 'cancelled') return changeGroup(turn, 'gh-hint', t('ask.changeTitle'), t('ask.changeCancelled'))
+  const changes = turn.proposal.changes.map((line) => h('li', {}, line))
+  const going = ({ push, branch }: { push?: string; branch: string }) =>
+    push ? h('li', {}, t('ask.changePush', { repo: push, branch })) : turn.proposal!.commit ? h('li', {}, t('ask.changeCommit')) : null
+  if (delivery) return changeGroup(turn, 'gh-change', delivery.workspace,
+    h('div', {}, delivery.workspace),
+    turn.workAnswer === undefined ? h('ul', {}, ...changes, going(delivery)) : null,
+    turn.workAnswer !== undefined ? h('div', { role: 'status' }, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review))
+      : delivery.state === 'sending' ? h('div', { role: 'status' }, t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }))
+        // The clock is outside the status: inside, a screen reader would read it out every second.
+        : h('div', {}, h('span', { role: 'status' }, t('ask.changeDone.send'), ' · ', displayAgent(delivery.agent), ' ', t(turn.late ? 'ask.late' : 'ask.changeWorking')), ' ',
+          h('span', { 'data-since': String(delivery.since) }, elapsed(delivery.since))))
+  if (!target && !state.error && !state.step && !state.loading) prepareChange(turn)
+  const agent = displayAgent(turn.choice.id)
+  /** A person's press on the card on screen; `act` rejects with why nothing went out. */
+  const press = async (event: MouseEvent, act: () => Promise<ChangeDelivery>) => {
+    if (!event.isTrusted || state.working || !asksHere().includes(card)) return
+    state.working = true
+    state.error = state.note = undefined
+    try {
+      const done = act()
+      host.render()
+      showDelivery(turn, await done)
+    } catch (e) {
+      const error = why(e), code = codeOf(error) ?? ''
+      state.step = undefined
+      if (['ask.changeAgain', 'ask.changeBusy', 'error.host.timeout'].includes(code)) prepareChange(turn, code === 'ask.changeAgain' ? error : undefined)
+      else {
+        state.error = error
+        if (['ask.changeHead', 'ask.changeBehind', 'ask.changeExpired'].includes(code)) state.target = undefined
+      }
+    } finally {
+      state.working = undefined
+      keepView(true)
+      host.render()
+    }
+  }
+  const approve = (event: MouseEvent) => press(event, () => {
+    state.step = target!.existing ? 'send' : 'fetch'
+    keepView(true)
+    const context = JSON.stringify({ location: card.path, lines: card.anchor, code: card.code, context: turnSources.get(turn)?.context ?? card.context,
+      conversation: card.turns.slice(0, card.turns.indexOf(turn) + 1).map(({ q, answer, workAnswer }) => ({ q, answer, ...(workAnswer ? { result: workAnswer } : {}) })) })
+    return sent('gh.changeApply', { token: target!.token, ...(state.project ? { projectId: state.project } : {}), choice: turn.choice!, context }, LONG)
+  })
+  const steps: ChangeStep[] = state.step === 'send' && (!target || target.existing) ? ['send'] : ['fetch', 'create', 'checkout', 'send']
+  if (state.step) return changeGroup(turn, 'gh-change', t('ask.changeTitle'), h('div', { role: 'status' }, h('ol', {}, ...steps.slice(0, steps.indexOf(state.step) + 1).map((step) => h('li', {},
+    h('span', { 'aria-hidden': 'true' }, step === state.step ? '◌ ' : '✓ '),
+    step !== state.step ? t(`ask.changeDone.${step}`) : step === 'send' ? t('ask.changeSending', { agent }) : t(`gh.local.step.${step}`))))))
+  const existing = target?.existing
+  const noProject = target && !existing && !target.projects.length
+  const pick = target && !existing && target.projects.length > 1
+    ? h('select', { class: 'gh-pick', 'aria-label': t('gh.local.project') }, ...target.projects.map((p) => h('option', { value: p.id, selected: p.id === state.project }, p.name)))
+    : null
+  pick?.addEventListener('change', () => { state.project = pick.value })
+  const status = state.error ? textOf(state.error)
+    : noProject ? t('gh.local.noProject', { repo: `${loadHere()?.pr.owner}/${loadHere()?.pr.repo}` })
+    : target?.busy ? t('ask.changeBusy', { agent: displayAgent(target.busy) })
+    : state.note ? textOf(state.note) : target ? '' : t('gh.local.looking')
+  return changeGroup(turn, 'gh-change', t('ask.changeTitle'),
+    h('strong', {}, t('ask.changeTitle')),
+    h('ul', {},
+      ...changes,
+      ...(!target || noProject ? [] : [
+        h('li', {}, existing ? t('ask.changeExisting', { name: existing.name, agent }) : t('ask.changeNew', { agent })),
+        going(target),
+        target.push && existing?.ahead ? h('li', {}, t('ask.changeAhead', { n: existing.ahead }),
+          h('ul', {}, ...existing.commits!.map((commit) => h('li', {}, commit)), existing.ahead > existing.commits!.length ? h('li', {}, '…') : null)) : null,
+        existing?.dirty ? h('li', {}, t('ask.changeDirty')) : null,
+        turn.proposal.push && !target.push ? h('li', {}, t(target.forkNoPush ? 'gh.local.forkNoPush' : 'ask.changeLocalOnly')) : null
+      ])),
+    pick,
+    h('div', { role: 'status', class: 'gh-hint' }, status),
+    h('div', { class: 'gh-row' },
+      target?.busy || noProject || !target && state.error
+        ? ['ask.changeHead', 'ask.changeExpired'].includes(codeOf(state.error ?? '') ?? '') ? null
+          : btn(t('action.retry'), { class: 'btn sm', disabled: !!state.working || !!state.loading }, () => (prepareChange(turn), host.render()))
+        : target ? btn(t(target.push ? 'ask.changeApprovePush' : 'ask.changeApprove'), { class: 'btn sm primary', disabled: !!state.working || !!state.loading }, (e) => void approve(e)) : null,
+      target ? btn(t('action.cancel'), { class: 'btn sm', disabled: !!state.working }, (e) => void press(e, () => tab('gh.changeCancel', { token: target.token }).catch((error: unknown) => {
+        state.target = undefined // a failed cancel leaves nothing to approve until the card has read the state again
+        throw error
+      }))) : null))
+}
 function askedEl(a: Asked): HTMLElement {
   const key = `ask-more:${a.turns[0]?.id}`
   const on = desk
   const last = a.turns[a.turns.length - 1]
-  const focus = () => a.terminalId && focusTerminal(a.terminalId, host.flash)
+  // One way to a session on the card: the approved work's once it went out, else the one that answered.
+  const work = a.turns.flatMap((turn) => { const d = changeCards.get(turn)?.delivery; return d && d.state !== 'cancelled' ? [d] : [] }).at(-1)
+  const terminalId = work ? work.terminalId : a.terminalId
+  const focus = () => terminalId && focusTerminal(terminalId, host.flash)
   const more = async () => {
     const text = draftOf(key)
     if (!text || isAsking(key, on.drafts)) return
@@ -2314,8 +2519,9 @@ function askedEl(a: Asked): HTMLElement {
               ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source))
               : null)
         : x.late
-          ? h('div', { class: 'gh-late', role: 'status' }, agentWho(x.recipientId), h('span', {}, t(a.stale ? 'ask.lateRestart' : 'ask.late')), a.terminalId ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
-          : h('div', { class: 'gh-waiting', role: 'status' }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))
+          ? h('div', { class: 'gh-late', role: 'status' }, agentWho(x.recipientId), h('span', {}, t(a.stale ? 'ask.lateRestart' : 'ask.late')), terminalId && !work ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
+          : h('div', { class: 'gh-waiting', role: 'status' }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since))),
+      changeBox(a, x)
     )
   }
   return h(
@@ -2326,11 +2532,11 @@ function askedEl(a: Asked): HTMLElement {
       { class: 'gh-th-head' },
       h('span', { class: 'gh-where' }, a.title),
       h('span', { class: 'spacer' }),
-      a.terminalId && !(last?.late && last.answer === undefined) ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null,
+      terminalId && (work || !(last?.late && last.answer === undefined)) ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null,
       btn('×', { class: 'btn sm icon-btn', 'aria-label': t('action.close'), title: t('action.close') }, () => (drop(a), host.render()))
     ),
     ...a.turns.map(turnEl),
-    last?.answer !== undefined
+    last?.answer !== undefined && changeSettled(last)
       ? h('div', { class: 'gh-ask' }, textBox(key, t('ask.more'), () => void more()), h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), btn([t('agent.ask'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void more())))
       : null
   )
@@ -2710,8 +2916,9 @@ async function lookSession(start: boolean) {
   host.render()
 }
 // Status changes of that agent arrive as events (no polling).
-orca.on?.('agent.status.changed', (e: { terminalId?: string; state: string }) => {
+orca.on?.('agent.status.changed', (e: { terminalId?: string; workspaceId?: string | null; workspaceListId?: string; state: string }) => {
   if (session.agent && e.terminalId === session.agent.terminalId && e.state !== session.agent.state) (session = { ...session, agent: { ...session.agent, state: e.state } }), host.render()
+  if (e.state === 'done') blockedChanges(({ existing }) => !!existing && [e.workspaceListId, e.workspaceId].includes(existing.id))
 })
 /** The header's session chip: which agent is attached and whether it is busy; a press focuses it (or starts one). */
 function sessionChip(): HTMLElement | null {
@@ -2778,7 +2985,7 @@ function agentToggle() {
   return toggle
 }
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string): Promise<{ terminalId: string; agent: string } | undefined> {
+async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string, canPropose = false): Promise<{ terminalId: string; agent: string } | undefined> {
   const review = r()
   const on = desk
   const owner = on.drafts
@@ -2792,7 +2999,8 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     : replyId
       ? `Answer with the ${MCP_NAME} MCP tool review_reply { id: "${replyId}", text, steps? } (brief Markdown with repository-relative file:line citations and optional code or trace steps when supported): the reviewer reads it in the review, under the code. Only if you do not have that tool, answer here in the terminal.`
       : 'Answer here in the terminal.'
-  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, how, 'Do not change code, commit, push or post to GitHub.', revision ? `Use ${revision} for this question, the earlier answers, and any code citations.` : '', question, context ? `Context:\n${context}` : ''].filter(Boolean).join('\n\n')
+  const propose = canPropose && replyId ? 'If the reviewer explicitly asks for an edit to this PR, answer with review_reply and include proposal: {changes: [short plain-text descriptions], commit: boolean, push: boolean}. Set commit or push only when the reviewer asked for it. Wait for the reviewer to approve in Verdict. Requests for a force push, other branches, merging, or posting on GitHub must be handled in the terminal; do not propose them.' : ''
+  const prompt = [`[Verdict] The reviewer asks about ${pr}:`, how, 'Do not change code, commit, push or post to GitHub while answering.', propose, revision ? `Use ${revision} for this question, the earlier answers, and any code citations.` : '', question, context ? `Context:\n${context}` : ''].filter(Boolean).join('\n\n')
   const here = () => {
     const now = r()
     const prNow = now?.github?.url ?? (now && loadedHere(now) ? load?.pr.url : undefined)

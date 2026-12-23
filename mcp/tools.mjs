@@ -676,6 +676,30 @@ var en = {
   "gh.local.existing": "Workspace {name} is already on this PR's branch; it opens there.",
   "gh.local.forkPush": "A fork's PR: pushes go to the author's fork branch (they allow maintainer edits).",
   "gh.local.forkNoPush": "A fork's PR and the author does not allow maintainer edits: your pushes will not reach the PR.",
+  "ask.changeTitle": "Apply this to the PR?",
+  "ask.changeAwaiting": "Waiting for your approval",
+  "ask.changeNew": "Create a worktree for {agent}",
+  "ask.changePush": "Commit and push to {branch} in {repo}",
+  "ask.changeCommit": "Commit locally",
+  "ask.changeApprovePush": "Approve and push",
+  "ask.changeApprove": "Approve and start edits",
+  "ask.changeSending": "Sending the request to {agent}\u2026",
+  "ask.changeWorking": "Working on the request",
+  "ask.changeCancelled": "Change request cancelled",
+  "ask.changeHead": "The PR changed. Refresh the review and ask again.",
+  "ask.changeDone.fetch": "PR head fetched",
+  "ask.changeDone.create": "Workspace created",
+  "ask.changeDone.checkout": "PR branch checked out",
+  "ask.changeDone.send": "Request sent",
+  "ask.changeLocalOnly": "Push access could not be confirmed. Changes will stay local.",
+  "ask.changeExisting": "A new {agent} session works in workspace {name}",
+  "ask.changeBusy": "{agent} is working in this workspace. You can approve once it finishes.",
+  "ask.changeBehind": "Workspace {workspace} is behind the PR. Bring it up to the PR's latest commit, then try again.",
+  "ask.changeAhead": "The push also includes the local commits in this workspace ({n}):",
+  "ask.changeDirty": "This workspace has uncommitted changes. The agent is told to leave them out.",
+  "ask.changeExpired": "This proposal can no longer be approved. Ask again.",
+  "ask.changeAgain": "Something changed before the approval, so nothing was sent. Check the request below and approve it again.",
+  "ask.changeNotSaved": "This could not be saved. Nothing was sent to the agent. Try again.",
   "gh.local.step.fetch": "Fetching the PR head\u2026",
   "gh.local.step.create": "Creating the workspace (setup runs)\u2026",
   "gh.local.step.checkout": "Checking out the PR branch\u2026",
@@ -1511,6 +1535,30 @@ var es = {
   "gh.local.existing": "El espacio de trabajo {name} ya est\xE1 en la rama de este PR; se abre all\xED.",
   "gh.local.forkPush": "PR de un fork: los push van a la rama del fork del autor (permite ediciones de mantenedores).",
   "gh.local.forkNoPush": "PR de un fork y el autor no permite ediciones de mantenedores: tus push no llegar\xE1n al PR.",
+  "ask.changeTitle": "\xBFAplicar estos cambios al PR?",
+  "ask.changeAwaiting": "Esperando tu aprobaci\xF3n",
+  "ask.changeNew": "Crear un \xE1rbol de trabajo para {agent}",
+  "ask.changePush": "Crear un commit y enviarlo a {branch} en {repo}",
+  "ask.changeCommit": "Crear un commit local",
+  "ask.changeApprovePush": "Aprobar y enviar",
+  "ask.changeApprove": "Aprobar e iniciar los cambios",
+  "ask.changeSending": "Enviando la solicitud a {agent}\u2026",
+  "ask.changeWorking": "Trabajando en la solicitud",
+  "ask.changeCancelled": "Solicitud de cambios cancelada",
+  "ask.changeHead": "El PR cambi\xF3. Actualiza la revisi\xF3n y vuelve a preguntar.",
+  "ask.changeDone.fetch": "\xDAltimo commit del PR obtenido",
+  "ask.changeDone.create": "Espacio de trabajo creado",
+  "ask.changeDone.checkout": "Rama del PR activa",
+  "ask.changeDone.send": "Solicitud enviada",
+  "ask.changeLocalOnly": "No se pudo confirmar el permiso de env\xEDo. Los cambios se quedan en local.",
+  "ask.changeExisting": "Una sesi\xF3n nueva de {agent} trabaja en el espacio de trabajo {name}",
+  "ask.changeBusy": "{agent} est\xE1 trabajando en este espacio de trabajo. Podr\xE1s aprobar cuando termine.",
+  "ask.changeBehind": "El espacio de trabajo {workspace} est\xE1 por detr\xE1s del PR. Ponlo al d\xEDa con el \xFAltimo commit del PR y vuelve a intentarlo.",
+  "ask.changeAhead": "El push tambi\xE9n incluye los commits locales de este espacio de trabajo ({n}):",
+  "ask.changeDirty": "Este espacio de trabajo tiene cambios sin commit. Se indica al agente que no los incluya.",
+  "ask.changeExpired": "Esta propuesta ya no se puede aprobar. Vuelve a preguntar.",
+  "ask.changeAgain": "Algo cambi\xF3 antes de la aprobaci\xF3n y no se envi\xF3 nada. Revisa la solicitud de abajo y apru\xE9bala de nuevo.",
+  "ask.changeNotSaved": "No se pudo guardar. No se envi\xF3 nada al agente. Vuelve a intentarlo.",
   "gh.local.step.fetch": "Obteniendo el head del PR\u2026",
   "gh.local.step.create": "Creando el espacio de trabajo (se ejecuta el setup)\u2026",
   "gh.local.step.checkout": "Haciendo checkout de la rama del PR\u2026",
@@ -2346,6 +2394,30 @@ var fr = {
   "gh.local.existing": "L'espace de travail {name} est d\xE9j\xE0 sur la branche de cette PR ; elle s'ouvre l\xE0.",
   "gh.local.forkPush": "PR d'un fork : les push vont sur la branche du fork de l'auteur (il autorise les modifications des mainteneurs).",
   "gh.local.forkNoPush": "PR d'un fork dont l'auteur n'autorise pas les modifications des mainteneurs : vos push n'atteindront pas la PR.",
+  "ask.changeTitle": "Appliquer ces changements \xE0 la PR ?",
+  "ask.changeAwaiting": "En attente de votre approbation",
+  "ask.changeNew": "Cr\xE9er un arbre de travail pour {agent}",
+  "ask.changePush": "Cr\xE9er un commit et le pousser sur {branch} dans {repo}",
+  "ask.changeCommit": "Cr\xE9er un commit local",
+  "ask.changeApprovePush": "Approuver et pousser",
+  "ask.changeApprove": "Approuver et lancer les modifications",
+  "ask.changeSending": "Envoi de la demande \xE0 {agent}\u2026",
+  "ask.changeWorking": "Traitement de la demande en cours",
+  "ask.changeCancelled": "Demande de modification annul\xE9e",
+  "ask.changeHead": "La PR a chang\xE9. Actualisez la revue et posez \xE0 nouveau la question.",
+  "ask.changeDone.fetch": "Dernier commit de la PR r\xE9cup\xE9r\xE9",
+  "ask.changeDone.create": "Espace de travail cr\xE9\xE9",
+  "ask.changeDone.checkout": "Branche de la PR active",
+  "ask.changeDone.send": "Demande envoy\xE9e",
+  "ask.changeLocalOnly": "L\u2019autorisation de pousser reste \xE0 confirmer. Les changements restent locaux.",
+  "ask.changeExisting": "Une nouvelle session {agent} travaille dans l\u2019espace de travail {name}",
+  "ask.changeBusy": "{agent} travaille dans cet espace de travail. Vous pourrez approuver quand il aura termin\xE9.",
+  "ask.changeBehind": "L\u2019espace de travail {workspace} est en retard sur la PR. R\xE9cup\xE9rez le dernier commit de la PR, puis r\xE9essayez.",
+  "ask.changeAhead": "Le push inclut aussi les commits locaux de cet espace de travail ({n}) :",
+  "ask.changeDirty": "Cet espace de travail contient des changements sans commit. L\u2019agent a pour consigne de ne pas les inclure.",
+  "ask.changeExpired": "Cette proposition ne peut plus \xEAtre approuv\xE9e. Posez \xE0 nouveau la question.",
+  "ask.changeAgain": "Quelque chose a chang\xE9 avant l\u2019approbation, rien n\u2019a \xE9t\xE9 envoy\xE9. V\xE9rifiez la demande ci-dessous et approuvez-la \xE0 nouveau.",
+  "ask.changeNotSaved": "Impossible d\u2019enregistrer. Rien n\u2019a \xE9t\xE9 envoy\xE9 \xE0 l\u2019agent. R\xE9essayez.",
   "gh.local.step.fetch": "R\xE9cup\xE9ration du head de la PR\u2026",
   "gh.local.step.create": "Cr\xE9ation de l'espace de travail (le setup s'ex\xE9cute)\u2026",
   "gh.local.step.checkout": "Checkout de la branche de la PR\u2026",
@@ -3181,6 +3253,30 @@ var ja = {
   "gh.local.existing": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9 {name} \u304C\u3059\u3067\u306B\u3053\u306E PR \u306E\u30D6\u30E9\u30F3\u30C1\u306B\u3042\u308A\u307E\u3059\u3002\u305D\u3053\u3067\u958B\u304D\u307E\u3059\u3002",
   "gh.local.forkPush": "fork \u306E PR \u3067\u3059\u3002push \u306F\u4F5C\u6210\u8005\u306E fork \u30D6\u30E9\u30F3\u30C1\u306B\u5C4A\u304D\u307E\u3059\uFF08\u30E1\u30F3\u30C6\u30CA\u30FC\u306E\u7DE8\u96C6\u304C\u8A31\u53EF\u3055\u308C\u3066\u3044\u307E\u3059\uFF09\u3002",
   "gh.local.forkNoPush": "fork \u306E PR \u3067\u3001\u4F5C\u6210\u8005\u304C\u30E1\u30F3\u30C6\u30CA\u30FC\u306E\u7DE8\u96C6\u3092\u8A31\u53EF\u3057\u3066\u3044\u307E\u305B\u3093\u3002push \u3057\u3066\u3082 PR \u306B\u306F\u53CD\u6620\u3055\u308C\u307E\u305B\u3093\u3002",
+  "ask.changeTitle": "\u3053\u306E PR \u306B\u5909\u66F4\u3092\u9069\u7528\u3057\u307E\u3059\u304B\uFF1F",
+  "ask.changeAwaiting": "\u627F\u8A8D\u3092\u5F85\u3063\u3066\u3044\u307E\u3059",
+  "ask.changeNew": "\u65B0\u3057\u3044\u30EF\u30FC\u30AF\u30C4\u30EA\u30FC\u3092\u4F5C\u6210\u3057\u3066 {agent} \u304C\u4F5C\u696D",
+  "ask.changePush": "\u30B3\u30DF\u30C3\u30C8\u3057\u3066 {repo} \u306E {branch} \u306B\u30D7\u30C3\u30B7\u30E5",
+  "ask.changeCommit": "\u30ED\u30FC\u30AB\u30EB\u306B\u30B3\u30DF\u30C3\u30C8",
+  "ask.changeApprovePush": "\u627F\u8A8D\u3057\u3066\u30D7\u30C3\u30B7\u30E5\u307E\u3067\u9032\u3081\u308B",
+  "ask.changeApprove": "\u627F\u8A8D\u3057\u3066\u4FEE\u6B63\u3092\u958B\u59CB",
+  "ask.changeSending": "{agent} \u306B\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u9001\u4FE1\u4E2D\u2026",
+  "ask.changeWorking": "\u4F5C\u696D\u4E2D",
+  "ask.changeCancelled": "\u5909\u66F4\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u30AD\u30E3\u30F3\u30BB\u30EB\u3057\u307E\u3057\u305F",
+  "ask.changeHead": "PR \u304C\u66F4\u65B0\u3055\u308C\u307E\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u3092\u66F4\u65B0\u3057\u3066\u3001\u3082\u3046\u4E00\u5EA6\u8CEA\u554F\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "ask.changeDone.fetch": "PR \u306E\u6700\u65B0\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u5F97\u6E08\u307F",
+  "ask.changeDone.create": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u4F5C\u6210\u6E08\u307F",
+  "ask.changeDone.checkout": "PR \u30D6\u30E9\u30F3\u30C1\u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u6E08\u307F",
+  "ask.changeDone.send": "\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u9001\u4FE1\u6E08\u307F",
+  "ask.changeLocalOnly": "\u30D7\u30C3\u30B7\u30E5\u6A29\u9650\u3092\u78BA\u8A8D\u3067\u304D\u306A\u3044\u305F\u3081\u3001\u5909\u66F4\u306F\u30ED\u30FC\u30AB\u30EB\u306B\u7559\u307E\u308A\u307E\u3059\u3002",
+  "ask.changeExisting": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9 {name} \u3067\u65B0\u3057\u3044 {agent} \u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u4F5C\u696D",
+  "ask.changeBusy": "{agent} \u304C\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067\u4F5C\u696D\u4E2D\u3067\u3059\u3002\u7D42\u308F\u308B\u3068\u627F\u8A8D\u3067\u304D\u307E\u3059\u3002",
+  "ask.changeBehind": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9 {workspace} \u304C PR \u3088\u308A\u9045\u308C\u3066\u3044\u307E\u3059\u3002PR \u306E\u6700\u65B0\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u308A\u8FBC\u3093\u3067\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002",
+  "ask.changeAhead": "\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u30ED\u30FC\u30AB\u30EB\u30B3\u30DF\u30C3\u30C8 {n} \u4EF6\u3082\u4E00\u7DD2\u306B\u30D7\u30C3\u30B7\u30E5\u3055\u308C\u307E\u3059\u3002",
+  "ask.changeDirty": "\u3053\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306B\u306F\u672A\u30B3\u30DF\u30C3\u30C8\u306E\u5909\u66F4\u304C\u3042\u308A\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u306F\u30B3\u30DF\u30C3\u30C8\u3057\u306A\u3044\u3088\u3046\u4F1D\u3048\u307E\u3059\u3002",
+  "ask.changeExpired": "\u3053\u306E\u63D0\u6848\u306F\u3082\u3046\u627F\u8A8D\u3067\u304D\u307E\u305B\u3093\u3002\u3082\u3046\u4E00\u5EA6\u8CEA\u554F\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "ask.changeAgain": "\u627F\u8A8D\u3059\u308B\u307E\u3067\u306B\u5185\u5BB9\u304C\u5909\u308F\u3063\u305F\u305F\u3081\u3001\u9001\u4FE1\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u4E0B\u306E\u5185\u5BB9\u3092\u78BA\u8A8D\u3057\u3066\u3001\u3082\u3046\u4E00\u5EA6\u627F\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "ask.changeNotSaved": "\u4FDD\u5B58\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u306F\u4F55\u3082\u9001\u4FE1\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002",
   "gh.local.step.fetch": "PR \u306E head \u3092\u53D6\u5F97\u4E2D\u2026",
   "gh.local.step.create": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u4F5C\u6210\u4E2D\uFF08setup \u5B9F\u884C\u4E2D\uFF09\u2026",
   "gh.local.step.checkout": "PR \u306E\u30D6\u30E9\u30F3\u30C1\u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u4E2D\u2026",
@@ -4016,6 +4112,30 @@ var ko = {
   "gh.local.existing": "{name} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uAC00 \uC774\uBBF8 \uC774 PR \uBE0C\uB79C\uCE58\uC5D0 \uC788\uC5B4 \uADF8\uACF3\uC5D0\uC11C \uC5F4\uC5B4\uC694.",
   "gh.local.forkPush": "\uD3EC\uD06C\uC5D0\uC11C \uB9CC\uB4E0 PR\uC774\uC5D0\uC694. \uAD00\uB9AC\uC790\uAC00 \uC218\uC815\uD560 \uC218 \uC788\uC5B4 \uD478\uC2DC\uD558\uBA74 \uC791\uC131\uC790\uC758 \uD3EC\uD06C \uBE0C\uB79C\uCE58\uC5D0 \uBC18\uC601\uB3FC\uC694.",
   "gh.local.forkNoPush": "\uD3EC\uD06C\uC5D0\uC11C \uB9CC\uB4E0 PR\uC774\uC5D0\uC694. \uC791\uC131\uC790\uAC00 \uAD00\uB9AC\uC790 \uC218\uC815\uC744 \uD5C8\uC6A9\uD558\uC9C0 \uC54A\uC544 \uD478\uC2DC\uD574\uB3C4 PR\uC5D0 \uBC18\uC601\uB418\uC9C0 \uC54A\uC544\uC694.",
+  "ask.changeTitle": "\uC774 PR\uC5D0 \uBC14\uB85C \uC801\uC6A9\uD560\uAE4C\uC694?",
+  "ask.changeAwaiting": "\uC2B9\uC778\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4\uC694",
+  "ask.changeNew": "\uC0C8 \uC6CC\uD06C\uD2B8\uB9AC\uB97C \uB9CC\uB4E4\uC5B4 {agent}\uAC00 \uC791\uC5C5",
+  "ask.changePush": "\uCEE4\uBC0B\uD558\uACE0 {repo}\uC758 {branch}\uC5D0 \uD478\uC2DC",
+  "ask.changeCommit": "\uB85C\uCEEC\uC5D0 \uCEE4\uBC0B",
+  "ask.changeApprovePush": "\uC2B9\uC778\uD558\uACE0 \uD478\uC2DC\uAE4C\uC9C0 \uC9C4\uD589",
+  "ask.changeApprove": "\uC2B9\uC778\uD558\uACE0 \uC218\uC815 \uC2DC\uC791",
+  "ask.changeSending": "{agent}\uC5D0\uAC8C \uC694\uCCAD \uBCF4\uB0B4\uB294 \uC911\u2026",
+  "ask.changeWorking": "\uC791\uC5C5 \uC911",
+  "ask.changeCancelled": "\uC218\uC815 \uC694\uCCAD\uC744 \uCDE8\uC18C\uD588\uC5B4\uC694",
+  "ask.changeHead": "PR\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uB9AC\uBDF0\uB97C \uC0C8\uB85C\uACE0\uCE68\uD558\uACE0 \uB2E4\uC2DC \uC9C8\uBB38\uD574 \uC8FC\uC138\uC694.",
+  "ask.changeDone.fetch": "PR \uCD5C\uC2E0 \uCEE4\uBC0B \uAC00\uC838\uC634",
+  "ask.changeDone.create": "\uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uC900\uBE44 \uC644\uB8CC",
+  "ask.changeDone.checkout": "PR \uBE0C\uB79C\uCE58 \uCCB4\uD06C\uC544\uC6C3 \uC644\uB8CC",
+  "ask.changeDone.send": "\uC694\uCCAD \uBCF4\uB0C4",
+  "ask.changeLocalOnly": "\uD478\uC2DC \uAD8C\uD55C\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 \uB85C\uCEEC\uC5D0\uC11C\uB9CC \uC218\uC815\uD574\uC694.",
+  "ask.changeExisting": "{name} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC0C8 {agent} \uC138\uC158\uC774 \uC791\uC5C5",
+  "ask.changeBusy": "{agent} \uC5D0\uC774\uC804\uD2B8\uAC00 \uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC791\uC5C5 \uC911\uC774\uC5D0\uC694. \uB05D\uB098\uBA74 \uC2B9\uC778\uD560 \uC218 \uC788\uC5B4\uC694.",
+  "ask.changeBehind": "{workspace} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uAC00 PR\uBCF4\uB2E4 \uB4A4\uCC98\uC838 \uC788\uC5B4\uC694. PR\uC758 \uCD5C\uC2E0 \uCEE4\uBC0B\uC744 \uBC1B\uC740 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.",
+  "ask.changeAhead": "\uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC758 \uB85C\uCEEC \uCEE4\uBC0B {n}\uAC1C\uB3C4 \uD568\uAED8 \uD478\uC2DC\uB3FC\uC694.",
+  "ask.changeDirty": "\uC774 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0 \uCEE4\uBC0B\uD558\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uCEE4\uBC0B\uD558\uC9C0 \uB9D0\uB77C\uACE0 \uC804\uD574\uC694.",
+  "ask.changeExpired": "\uC774 \uC81C\uC548\uC740 \uB354 \uC774\uC0C1 \uC2B9\uC778\uD560 \uC218 \uC5C6\uC5B4\uC694. \uB2E4\uC2DC \uC9C8\uBB38\uD574 \uC8FC\uC138\uC694.",
+  "ask.changeAgain": "\uC2B9\uC778\uD558\uB294 \uC0AC\uC774 \uB0B4\uC6A9\uC774 \uBC14\uB00C\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC544\uB798 \uB0B4\uC6A9\uC744 \uD655\uC778\uD558\uACE0 \uB2E4\uC2DC \uC2B9\uC778\uD574 \uC8FC\uC138\uC694.",
+  "ask.changeNotSaved": "\uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uBCF4\uB0B8 \uAC83\uC740 \uC5C6\uC5B4\uC694. \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.",
   "gh.local.step.fetch": "PR \uCD5C\uC2E0 \uCEE4\uBC0B\uC744 \uAC00\uC838\uC624\uB294 \uC911\u2026",
   "gh.local.step.create": "\uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uC0DD\uC131 \uBC0F \uC124\uC815 \uC911\u2026",
   "gh.local.step.checkout": "PR \uBE0C\uB79C\uCE58\uB85C \uCCB4\uD06C\uC544\uC6C3\uD558\uB294 \uC911\u2026",
@@ -4851,6 +4971,30 @@ var pt = {
   "gh.local.existing": "O workspace {name} j\xE1 est\xE1 na branch deste PR; ele abre l\xE1.",
   "gh.local.forkPush": "PR de um fork: os pushes v\xE3o para a branch do fork do autor (ele permite edi\xE7\xF5es de mantenedores).",
   "gh.local.forkNoPush": "PR de um fork e o autor n\xE3o permite edi\xE7\xF5es de mantenedores: seus pushes n\xE3o chegar\xE3o ao PR.",
+  "ask.changeTitle": "Aplicar estas altera\xE7\xF5es ao PR?",
+  "ask.changeAwaiting": "Aguardando sua aprova\xE7\xE3o",
+  "ask.changeNew": "Criar uma \xE1rvore de trabalho para {agent}",
+  "ask.changePush": "Criar um commit e envi\xE1-lo para {branch} em {repo}",
+  "ask.changeCommit": "Criar um commit local",
+  "ask.changeApprovePush": "Aprovar e enviar",
+  "ask.changeApprove": "Aprovar e iniciar as altera\xE7\xF5es",
+  "ask.changeSending": "Enviando a solicita\xE7\xE3o para {agent}\u2026",
+  "ask.changeWorking": "Trabalhando na solicita\xE7\xE3o",
+  "ask.changeCancelled": "Solicita\xE7\xE3o de altera\xE7\xE3o cancelada",
+  "ask.changeHead": "O PR mudou. Atualize a revis\xE3o e pergunte novamente.",
+  "ask.changeDone.fetch": "Commit mais recente do PR obtido",
+  "ask.changeDone.create": "Espa\xE7o de trabalho criado",
+  "ask.changeDone.checkout": "Branch do PR ativa",
+  "ask.changeDone.send": "Solicita\xE7\xE3o enviada",
+  "ask.changeLocalOnly": "A permiss\xE3o de envio est\xE1 pendente. As altera\xE7\xF5es ficam no ambiente local.",
+  "ask.changeExisting": "Uma nova sess\xE3o do {agent} trabalha no espa\xE7o de trabalho {name}",
+  "ask.changeBusy": "{agent} est\xE1 trabalhando neste espa\xE7o de trabalho. Voc\xEA poder\xE1 aprovar quando terminar.",
+  "ask.changeBehind": "O espa\xE7o de trabalho {workspace} est\xE1 atr\xE1s do PR. Atualize-o com o commit mais recente do PR e tente novamente.",
+  "ask.changeAhead": "O push tamb\xE9m inclui os commits locais deste espa\xE7o de trabalho ({n}):",
+  "ask.changeDirty": "Este espa\xE7o de trabalho tem altera\xE7\xF5es sem commit. O agente \xE9 instru\xEDdo a n\xE3o inclu\xED-las.",
+  "ask.changeExpired": "Esta proposta n\xE3o pode mais ser aprovada. Pergunte novamente.",
+  "ask.changeAgain": "Algo mudou antes da aprova\xE7\xE3o e nada foi enviado. Confira a solicita\xE7\xE3o abaixo e aprove novamente.",
+  "ask.changeNotSaved": "N\xE3o foi poss\xEDvel salvar. Nada foi enviado ao agente. Tente novamente.",
   "gh.local.step.fetch": "Buscando o head do PR\u2026",
   "gh.local.step.create": "Criando o workspace (o setup roda)\u2026",
   "gh.local.step.checkout": "Fazendo checkout da branch do PR\u2026",
@@ -5686,6 +5830,30 @@ var zh = {
   "gh.local.existing": "\u5DE5\u4F5C\u533A {name} \u5DF2\u5728\u6B64 PR \u7684\u5206\u652F\u4E0A\uFF0C\u5C06\u5728\u90A3\u91CC\u6253\u5F00\u3002",
   "gh.local.forkPush": "\u6765\u81EA fork \u7684 PR\uFF1A\u63A8\u9001\u4F1A\u5230\u4F5C\u8005\u7684 fork \u5206\u652F\uFF08\u4F5C\u8005\u5141\u8BB8\u7EF4\u62A4\u8005\u4FEE\u6539\uFF09\u3002",
   "gh.local.forkNoPush": "\u6765\u81EA fork \u7684 PR\uFF0C\u4E14\u4F5C\u8005\u4E0D\u5141\u8BB8\u7EF4\u62A4\u8005\u4FEE\u6539\uFF1A\u4F60\u7684\u63A8\u9001\u4E0D\u4F1A\u8FDB\u5165\u8BE5 PR\u3002",
+  "ask.changeTitle": "\u8981\u5C06\u8FD9\u4E9B\u66F4\u6539\u5E94\u7528\u5230\u6B64 PR \u5417\uFF1F",
+  "ask.changeAwaiting": "\u6B63\u5728\u7B49\u5F85\u4F60\u7684\u6279\u51C6",
+  "ask.changeNew": "\u521B\u5EFA\u65B0\u5DE5\u4F5C\u6811\uFF0C\u7531 {agent} \u5904\u7406",
+  "ask.changePush": "\u63D0\u4EA4\u5E76\u63A8\u9001\u5230 {repo} \u7684 {branch}",
+  "ask.changeCommit": "\u5728\u672C\u5730\u63D0\u4EA4",
+  "ask.changeApprovePush": "\u6279\u51C6\u5E76\u63A8\u9001",
+  "ask.changeApprove": "\u6279\u51C6\u5E76\u5F00\u59CB\u4FEE\u6539",
+  "ask.changeSending": "\u6B63\u5728\u5411 {agent} \u53D1\u9001\u8BF7\u6C42\u2026",
+  "ask.changeWorking": "\u6B63\u5728\u5904\u7406\u8BF7\u6C42",
+  "ask.changeCancelled": "\u5DF2\u53D6\u6D88\u66F4\u6539\u8BF7\u6C42",
+  "ask.changeHead": "PR \u5DF2\u66F4\u6539\u3002\u8BF7\u5237\u65B0\u5BA1\u67E5\u5E76\u91CD\u65B0\u63D0\u95EE\u3002",
+  "ask.changeDone.fetch": "\u5DF2\u83B7\u53D6 PR \u6700\u65B0\u63D0\u4EA4",
+  "ask.changeDone.create": "\u5DF2\u521B\u5EFA\u5DE5\u4F5C\u533A",
+  "ask.changeDone.checkout": "\u5DF2\u68C0\u51FA PR \u5206\u652F",
+  "ask.changeDone.send": "\u5DF2\u53D1\u9001\u8BF7\u6C42",
+  "ask.changeLocalOnly": "\u65E0\u6CD5\u786E\u8BA4\u63A8\u9001\u6743\u9650\uFF0C\u66F4\u6539\u5C06\u4FDD\u7559\u5728\u672C\u5730\u3002",
+  "ask.changeExisting": "\u7531\u65B0\u7684 {agent} \u4F1A\u8BDD\u5728\u5DE5\u4F5C\u533A {name} \u4E2D\u5904\u7406",
+  "ask.changeBusy": "{agent} \u6B63\u5728\u6B64\u5DE5\u4F5C\u533A\u4E2D\u5DE5\u4F5C\u3002\u5B8C\u6210\u540E\u5373\u53EF\u6279\u51C6\u3002",
+  "ask.changeBehind": "\u5DE5\u4F5C\u533A {workspace} \u843D\u540E\u4E8E\u6B64 PR\u3002\u8BF7\u5148\u83B7\u53D6 PR \u7684\u6700\u65B0\u63D0\u4EA4\uFF0C\u7136\u540E\u91CD\u8BD5\u3002",
+  "ask.changeAhead": "\u6B64\u5DE5\u4F5C\u533A\u7684 {n} \u4E2A\u672C\u5730\u63D0\u4EA4\u4E5F\u4F1A\u4E00\u5E76\u63A8\u9001\uFF1A",
+  "ask.changeDirty": "\u6B64\u5DE5\u4F5C\u533A\u6709\u672A\u63D0\u4EA4\u7684\u66F4\u6539\u3002\u5DF2\u8981\u6C42\u4EE3\u7406\u4E0D\u8981\u63D0\u4EA4\u8FD9\u4E9B\u66F4\u6539\u3002",
+  "ask.changeExpired": "\u6B64\u63D0\u8BAE\u5DF2\u65E0\u6CD5\u6279\u51C6\u3002\u8BF7\u91CD\u65B0\u63D0\u95EE\u3002",
+  "ask.changeAgain": "\u6279\u51C6\u524D\u5185\u5BB9\u53D1\u751F\u4E86\u53D8\u5316\uFF0C\u56E0\u6B64\u672A\u53D1\u9001\u3002\u8BF7\u67E5\u770B\u4E0B\u65B9\u5185\u5BB9\u5E76\u91CD\u65B0\u6279\u51C6\u3002",
+  "ask.changeNotSaved": "\u65E0\u6CD5\u4FDD\u5B58\u3002\u6CA1\u6709\u5411\u4EE3\u7406\u53D1\u9001\u4EFB\u4F55\u5185\u5BB9\u3002\u8BF7\u91CD\u8BD5\u3002",
   "gh.local.step.fetch": "\u6B63\u5728\u83B7\u53D6 PR head\u2026",
   "gh.local.step.create": "\u6B63\u5728\u521B\u5EFA\u5DE5\u4F5C\u533A\uFF08\u8FD0\u884C setup\uFF09\u2026",
   "gh.local.step.checkout": "\u6B63\u5728\u68C0\u51FA PR \u5206\u652F\u2026",
@@ -7017,7 +7185,14 @@ import { DATA_DIR } from "../src/build.mjs";
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
+function changeProposal(value) {
+  if (!value || typeof value !== "object") return;
+  const { changes, commit, push } = value;
+  if (!Array.isArray(changes) || !changes.length || changes.length > 6 || !changes.every((line) => typeof line === "string" && line.trim() && line.length <= 300 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{DI}]/u.test(line)) || typeof commit !== "boolean" || typeof push !== "boolean" || push && !commit) return;
+  return { changes, commit, push };
+}
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+var changeContextFile = (home, id) => /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : void 0;
 var repliesDir = (home) => join(home, DATA_DIR, "replies");
 async function writeAtomic(file, text2, mode) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
@@ -8453,6 +8628,12 @@ async function reviewGetLedger(args, ctx) {
   }
 }
 async function reviewGetDecisions(args, ctx) {
+  const changeId = text(args, "changeId", { optional: true, max: 80 });
+  if (changeId !== void 0) {
+    const path = changeContextFile(homedir2(), changeId);
+    if (!path) return fail("changeId: expected the ID Verdict provided");
+    return { changeRequest: await readFile3(path, "utf8").catch(() => fail("Change request context is unavailable")) };
+  }
   const { file, id, root, review: r } = await locate(args, ctx);
   const read = newestSent(r) ?? "0";
   const unrecorded = r.status === "open" ? void 0 : await recordDecisions(root, { ...r, id: r.id ?? id }).then(() => void 0, (e) => e.message);
@@ -8524,7 +8705,9 @@ async function reviewReply(args, ctx) {
     steps = parseExplain({ steps: args.steps }, "reply", fail)?.steps;
     if (steps?.some((step) => step.kind === "claim")) fail("steps: use code or trace steps");
   }
-  await writeReply(homedir2(), id, { text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString(), ...ctx.agentId ? { agentId: ctx.agentId } : {}, ...steps?.length ? { steps } : {} });
+  const proposal = changeProposal(args.proposal);
+  if (args.proposal !== void 0 && !proposal) fail("proposal: expected 1\u20136 short one-line change descriptions without invisible characters, and boolean commit and push flags (push requires commit)");
+  await writeReply(homedir2(), id, { ...proposal ? { proposal } : {}, text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString(), ...ctx.agentId ? { agentId: ctx.agentId } : {}, ...steps?.length ? { steps } : {} });
   return { id, delivered: true };
 }
 async function commitFiles(root, commit) {
@@ -8809,6 +8992,7 @@ Poll review_get_decisions and review_get_explain_requests.
 Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks and the read value review_get_decisions returned, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. For a finding with decision.choice, pass choice (that option, verbatim) with the fix or the noChange. One that already has "fixed" is answered, unless its fixVerdict is "reopened": the person sent the fix back or changed the decision since, so answer it again. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
+- An inline PR question is answered with review_reply. When the person requests an edit, send a proposal and wait for a separate approved prompt. Only include commit or push if the person requested them.
 - A finding question sent to your terminal names a review file, review selector, findingId and requestId. Use review_get_explain_requests with those arguments. For kind "trace", call review_add_explain_steps with the same path, review, findingId and workspace (if present), the walkthrough steps, and the exact requestId in answers. For other attached questions, use review_answer with the same arguments and your answer as text.
 - A question from Verdict's inline box names an id: answer it with review_reply.
 - Asked for your review skills: report them with review_skills_report.
@@ -8962,7 +9146,7 @@ var TOOLS = [
   {
     name: "review_get_decisions",
     description: "Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding\u2019s state and decision, and the human\u2019s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists the newest question of each finding that still waits for an answer, also when a note follows it. notes are older line notes outside any finding.",
-    inputSchema: { type: "object", properties: LOCATE }
+    inputSchema: { type: "object", properties: { ...LOCATE, changeId: { type: "string", description: "Read the context for this question-card handoff when the prompt names its reply ID." } } }
   },
   {
     name: "review_answer",
@@ -8975,8 +9159,8 @@ var TOOLS = [
   },
   {
     name: "review_reply",
-    description: "Answer a question the reviewer asked from Verdict's inline box (the prompt gives its id). Markdown, brief, in the reviewer's language, citing file:line. It shows at once under the code they selected in Orca.",
-    inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, steps: { type: "array", items: STEP, description: "Optional ordered code or trace steps for the walkthrough. Use repository-relative paths." } }, required: ["id", "text"] }
+    description: "Answer a question the reviewer asked from Verdict's inline box (the prompt gives its id). Markdown, brief, in the reviewer's language, citing file:line. It shows at once under the code they selected in Orca. If the question explicitly asks to change this PR, provide a proposal. Wait for approval. Force pushes, other branches, merging, and GitHub posts must be handled in the terminal.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, proposal: { type: "object", additionalProperties: false, required: ["changes", "commit", "push"], properties: { changes: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", maxLength: 300 } }, commit: { type: "boolean", description: "True only when the person asked to commit or push." }, push: { type: "boolean", description: "True only when the person asked to push to this PR branch." } } }, steps: { type: "array", items: STEP, description: "Optional ordered code or trace steps for the walkthrough. Use repository-relative paths." } }, required: ["id", "text"] }
   },
   {
     name: "review_attach_fix",

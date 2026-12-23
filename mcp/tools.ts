@@ -12,7 +12,7 @@ import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
-import { ASK_ID_RE as ID_RE, writeAtomic, writeReply } from '../src/ask-reply'
+import { ASK_ID_RE as ID_RE, writeAtomic, changeContextFile, changeProposal, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, skillsOf } from '../src/skills'
@@ -726,6 +726,12 @@ async function reviewGetLedger(args: Obj, ctx: Context) {
 }
 
 async function reviewGetDecisions(args: Obj, ctx: Context) {
+  const changeId = text(args, 'changeId', { optional: true, max: 80 })
+  if (changeId !== undefined) {
+    const path = changeContextFile(homedir(), changeId)
+    if (!path) return fail('changeId: expected the ID Verdict provided')
+    return { changeRequest: await readFile(path, 'utf8').catch(() => fail('Change request context is unavailable')) }
+  }
   const { file, id, root, review: r } = await locate(args, ctx)
   // The newest send this file holds, not a clock: a send written after this read is newer than it (review_attach_fix's read, fixAnswers).
   const read = newestSent(r) ?? '0'
@@ -810,7 +816,9 @@ async function reviewReply(args: Obj, ctx: Context) {
     if (steps?.some((step) => step.kind === 'claim')) fail('steps: use code or trace steps')
   }
   // The same ~ the MCP launcher (orca-plugin.json) and the worker read (homedir() follows HOME, USERPROFILE on Windows).
-  await writeReply(homedir(), id, { text: text(args, 'text')!, at: new Date().toISOString(), ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(steps?.length ? { steps } : {}) })
+  const proposal = changeProposal(args.proposal)
+  if (args.proposal !== undefined && !proposal) fail('proposal: expected 1–6 short one-line change descriptions without invisible characters, and boolean commit and push flags (push requires commit)')
+  await writeReply(homedir(), id, { ...(proposal ? { proposal } : {}), text: text(args, 'text')!, at: new Date().toISOString(), ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(steps?.length ? { steps } : {}) })
   return { id, delivered: true }
 }
 
@@ -1148,6 +1156,7 @@ Poll review_get_decisions and review_get_explain_requests.
 Once status is "submitted": fix the accepted findings (a decide finding: the option in its decision.choice), leave dismissed ones (an edit with unconfirmed: true may no longer fit at its line: find its before text in the file first), run the project's checks, and call review_attach_fix with the checks and the read value review_get_decisions returned, explaining every changed hunk (the finding it serves, or a one-line reason). An accepted finding that needs no change gets { findingId, noChange: one line why } instead; the person reads it on the card. For a finding with decision.choice, pass choice (that option, verbatim) with the fix or the noChange. One that already has "fixed" is answered, unless its fixVerdict is "reopened": the person sent the fix back or changed the decision since, so answer it again. Pass status "fixing" while some are left and "done" with the last; "done" is refused while an accepted finding has neither. Nothing accepted (all dismissed): call review_attach_fix with status "done" and fixes []. Do not commit unless asked.
 
 ## When Verdict asks
+- An inline PR question is answered with review_reply. When the person requests an edit, send a proposal and wait for a separate approved prompt. Only include commit or push if the person requested them.
 - A finding question sent to your terminal names a review file, review selector, findingId and requestId. Use review_get_explain_requests with those arguments. For kind "trace", call review_add_explain_steps with the same path, review, findingId and workspace (if present), the walkthrough steps, and the exact requestId in answers. For other attached questions, use review_answer with the same arguments and your answer as text.
 - A question from Verdict's inline box names an id: answer it with review_reply.
 - Asked for your review skills: report them with review_skills_report.
@@ -1316,7 +1325,7 @@ export const TOOLS = [
     name: 'review_get_decisions',
     description:
       'Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding’s state and decision, and the human’s comments. The human has one comment box per finding, so you must classify each entry of comments[]: a question (asks something, wants an explanation) gets an answer with review_answer; an instruction or note (says what to change or remember) is applied when you fix that finding, no reply needed. handedOver: true means the human handed the finding to you and is waiting: reply with review_answer soon, even for an instruction (say what you will do). pendingQuestions lists the newest question of each finding that still waits for an answer, also when a note follows it. notes are older line notes outside any finding.',
-    inputSchema: { type: 'object', properties: LOCATE }
+    inputSchema: { type: 'object', properties: { ...LOCATE, changeId: { type: 'string', description: 'Read the context for this question-card handoff when the prompt names its reply ID.' } } }
   },
   {
     name: 'review_answer',
@@ -1329,8 +1338,8 @@ export const TOOLS = [
   },
   {
     name: 'review_reply',
-    description: 'Answer a question the reviewer asked from Verdict\'s inline box (the prompt gives its id). Markdown, brief, in the reviewer\'s language, citing file:line. It shows at once under the code they selected in Orca.',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, steps: { type: 'array', items: STEP, description: 'Optional ordered code or trace steps for the walkthrough. Use repository-relative paths.' } }, required: ['id', 'text'] }
+    description: 'Answer a question the reviewer asked from Verdict\'s inline box (the prompt gives its id). Markdown, brief, in the reviewer\'s language, citing file:line. It shows at once under the code they selected in Orca. If the question explicitly asks to change this PR, provide a proposal. Wait for approval. Force pushes, other branches, merging, and GitHub posts must be handled in the terminal.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, proposal: { type: 'object', additionalProperties: false, required: ['changes', 'commit', 'push'], properties: { changes: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string', maxLength: 300 } }, commit: { type: 'boolean', description: 'True only when the person asked to commit or push.' }, push: { type: 'boolean', description: 'True only when the person asked to push to this PR branch.' } } }, steps: { type: 'array', items: STEP, description: 'Optional ordered code or trace steps for the walkthrough. Use repository-relative paths.' } }, required: ['id', 'text'] }
   },
   {
     name: 'review_attach_fix',

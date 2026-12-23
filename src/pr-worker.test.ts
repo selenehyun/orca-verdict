@@ -936,7 +936,7 @@ test('a remounted PR reads the worker snapshot, scoped to its head, review and a
   const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; pr: { title: string }; view?: unknown } | null>> = {}
   const reads: string[] = []
   const ws = { path: tmpdir(), id: 'snapshot-test', name: 'snapshot-test' }
-  githubRequests({ log: (line: string) => { if (line.startsWith('gh.load ')) reads.push(line) }, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+  githubRequests({ storage: { get: async () => null }, log: (line: string) => { if (line.startsWith('gh.load ')) reads.push(line) }, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
     tabWs: async (panel: string) => {
       if (panel === 'unbound') throw new Error('no file')
       return { ...ws, id: panel === 'other-workspace' ? 'other' : ws.id }
@@ -1207,7 +1207,7 @@ test("a write drops only its own PR's kept data, its reread is kept, and a read 
   const { root, git } = await makeRepo()
   for (const [k, v] of [['remote.origin.url', 'https://github.com/o/app.git'], ['branch.feature.remote', 'origin'], ['branch.feature.merge', 'refs/pull/43/head']]) await git('config', k!, v!)
   const ws = { path: root, id: 'kept-data', name: 'kept-data' }
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+  githubRequests({ storage: { get: async () => null }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
     tabWs: async () => ws, tabPath: async () => '/review'
   } as never)
   const dir = await mkdtemp(join(tmpdir(), 'kept-data-'))

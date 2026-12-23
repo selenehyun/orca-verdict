@@ -21,7 +21,7 @@ import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { entriesOf, excludeReviews, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
 import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, type PrRef, viewerNow } from './github'
-import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput } from './gh-worker'
+import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput, sweepChanges } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
@@ -231,6 +231,7 @@ export default function activate(host: OrcaWorkerApi): void {
   directorRequests(orca, sessionDeps)
   const noteSidebarReview = sidebarRequests(orca, (ref, path, as) => openPullRequest(orca, ghDeps, ref, path, as))
   githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
+  void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`))
   const { adopt } = sessionRequests(orca, sessionDeps, life.signal)
 
   orca.panels.handle('review.openFile', async ({ path }, { panel }) => {
