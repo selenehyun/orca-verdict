@@ -103,7 +103,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
 .frow .plus, .frow .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 html.dark .frow .plus { color: #3fb950; }
-.frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-foreground)); } .frow.cur .minus { color: color-mix(in srgb, var(--del) 70%, var(--orca-foreground)); }
+html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-foreground)); } .frow.cur .minus { color: color-mix(in srgb, var(--del) 70%, var(--orca-foreground)); }
 .frow .badge { display: inline-flex; align-items: center; gap: 4px; flex: none; height: var(--chip-h); font-size: var(--chip-font); line-height: 1; color: var(--orca-muted-foreground); white-space: nowrap; }
 .frow .badge .ic { display: inline-flex; width: 12px; height: 12px; } .frow .badge .ic svg { width: 100%; height: 100%; fill: currentColor; }
 .frow .badge.warn { padding: 0 var(--chip-px); border-radius: var(--chip-radius); color: var(--tone-caution); border: 1px solid color-mix(in srgb, var(--tone-caution) 50%, transparent); }

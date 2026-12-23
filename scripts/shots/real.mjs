@@ -3306,7 +3306,9 @@ if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
     return {
       first: document.querySelector('.walk .step[aria-current="true"]')?.textContent.includes('①'),
       visible: !!rows?.getBoundingClientRect().height,
-      code: !!rows?.textContent.includes("method: 'POST'")
+      code: !!rows?.textContent.includes("method: 'POST'"),
+      // The list's handle reaches past its edge: not over the first letters of a line.
+      free: ((r) => !!rows && rows.contains(document.elementFromPoint(r.left + 2, r.top + r.height / 2)))(rows?.firstElementChild?.getBoundingClientRect() ?? {})
     }
   })()`)
   await shot('pending')
@@ -3326,7 +3328,7 @@ if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   await shot('loaded')
   const reads = await ev('window.walkReads')
   console.log(JSON.stringify({ patch, ...(retry ? { failed } : {}), full, reads }))
-  process.exit(!patch?.first || !patch.visible || !patch.code || (retry && !failed) || !full || reads !== (retry ? 2 : 1) || logs.some(l => l.startsWith('EXC')) ? 1 : 0)
+  process.exit(!patch?.first || !patch.visible || !patch.code || !patch.free || (retry && !failed) || !full || reads !== (retry ? 2 : 1) || logs.some(l => l.startsWith('EXC')) ? 1 : 0)
 }
 // sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
 // node scripts/shots/real.mjs active sample unified walk-motion
@@ -5321,6 +5323,18 @@ if (process.argv[5] === 'gh') {
 
     await conversation(true)
     assert.equal(await ev(`[...document.querySelectorAll('.conv-item')].at(-1).dataset.id`), 'done')
+
+    // What is current, in Orca's own colours: a link written in the comment, and the file's counts.
+    await ev(`${seeded}.comments[0].body = 'See [the report](https://example.com/report).'; true`)
+    await refresh()
+    await pressHere(place('seed-thread'))
+    const weak = await orcaColors((ok, what) => assert.ok(ok, what))
+    await weak('a link in the current comment', '.conv-item[aria-current="true"] .md a')
+    await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+    await press('.frow .fname')
+    await wait("!!document.querySelector('.frow.cur')")
+    await weak("the current file's + count", '.frow.cur .plus')
+    await weak("the current file's - count", '.frow.cur .minus')
     console.log('PASS conversation')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
@@ -9722,12 +9736,9 @@ if (process.argv[5] === 'view-settings') {
   console.log('PASS view-settings')
   process.exit(0)
 }
-/** With the cursor's menu open, in Orca's own default colours (the harness has others): text is 4.5:1, a text box's border 3:1,
- *  small controls take presses 24px wide, and high contrast shows what is current. */
-async function looks(check) {
+/** Orca's own default colours on the page (the harness has others). The answer checks the contrast of what a selector finds. */
+async function orcaColors(check) {
   const light = process.env.THEME === 'light'
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
-  await sleep(500)
   await ev(`(() => {
     const colors = ${light}
       ? { background: '#fff', foreground: '#0a0a0a', card: '#fff', popover: '#fff', primary: '#171717', muted: '#f5f5f5', 'muted-foreground': '#696969', accent: '#f5f5f5', destructive: '#e40014', border: '#e5e5e5', input: '#e5e5e5', ring: '#a1a1a1' }
@@ -9759,11 +9770,17 @@ async function looks(check) {
     }
   })()`)
   await sleep(500)
-  const weak = (what, selector, least = 4.5, property = 'color') => ev(`(() => {
+  return (what, selector, least = 4.5, property = 'color') => ev(`(() => {
     const found = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(e => e.checkVisibility() && e.textContent.trim() + (e.placeholder ?? ''))
     return found.length ? found.map(e => [e.textContent.trim().slice(0, 20), +__contrast(e, '${property}').toFixed(2)]).filter(([, ratio]) => !(ratio >= ${least})) : 'none on screen'
   })()`).then(bad => check(Array.isArray(bad) && !bad.length, `${what} is at least ${least}:1: ${JSON.stringify(bad)}`))
-
+}
+/** With the cursor's menu open, in those colours: text is 4.5:1, a text box's border 3:1, small controls take presses 24px
+ *  wide, and high contrast shows what is current. */
+async function looks(check) {
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
+  await sleep(500)
+  const weak = await orcaColors(check)
   const swatches = await ev(`[...document.querySelectorAll('.ac-swatches button')].map(b => { const r = b.getBoundingClientRect(), x = r.x + 8, y = r.y + 8; return [[-11, 0], [11, 0], [0, -11], [0, 11]].every(([dx, dy]) => __at(b, x + dx, y + dy)) })`)
   check(swatches.length > 3 && swatches.every(Boolean), `each cursor colour takes presses 24px wide: ${swatches}`)
   await key('Escape', 'Escape')
