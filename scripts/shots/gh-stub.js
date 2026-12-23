@@ -26,7 +26,9 @@ for (let i = 0; i < Number(q.get('many') ?? 0); i++) { const k = structuredClone
 const pending = () => threads.flatMap((t) => t.comments).filter((c) => c.state === 'PENDING').length
 const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendingId, count: pending() } } : {}) })
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
-const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } } })
+// The worker's memory of an open tab, for the scene that reopens a question card.
+const keepsView = q.get('behavior')?.startsWith('ask')
+const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
 window.__gh = { pr, threads: () => threads, viewed, writes: [] }
 Object.assign(window.__handlers, {
@@ -63,9 +65,10 @@ Object.assign(window.__handlers, {
     if (m.op === 'discard') { threads = threads.map((t) => ({ ...t, comments: t.comments.filter((c) => c.state !== 'PENDING') })).filter((t) => t.comments.length); pendingId = undefined }
     return m.op === 'thread' || m.op === 'reply' ? { pendingId } : {}
   },
+  'gh.view': async ({ view }) => (keepsView && sessionStorage.setItem('gh-view', JSON.stringify(view)), { ok: true }),
   'gh.openPr': async () => ({ file: `sandbox-pr1${REVIEW_EXT}` }),
   'agent.attach': async ({ start }) => (await slow(200), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : {}) }),
-  'agent.ask': async ({ prompt }) => (await slow(200), window.__asked = [...(window.__asked ?? []), prompt], { path: `sandbox-pr1${REVIEW_EXT}`, agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'verdict-sandbox' } }),
+  'agent.ask': async ({ prompt, pr }) => (await slow(200), window.__askKeep = pr?.keep, window.__asked = [...(window.__asked ?? []), prompt], { path: `sandbox-pr1${REVIEW_EXT}`, agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'verdict-sandbox' } }),
   // ?stale=1: the session's Verdict tools predate review_reply (the late hint asks for a restart).
   'ask.session': async () => (q.get('stale') ? { stale: true } : { stale: false }),
   // review_reply's answers: the harness puts { [id]: text } in window.__replies; each is handed over once.

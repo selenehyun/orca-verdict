@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { focusSoon, mountGithub, tickCommentTimes } from './github'
+import { behaviorId, focusAnchor, focusSoon, mountGithub, tickCommentTimes } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -386,10 +386,13 @@ export function changedPlaces(): Behavior[] {
   })
 }
 const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line && a.side === b.side
+const behaviors = () => changedPlaces().map((p) => ({ ...p, open: sameBehavior(pickedBehavior, p), id: behaviorId(p) }))
 export function closeBehavior() {
   if (!pickedBehavior) return false
+  const inNote = document.activeElement?.closest('.changed-behavior-box') && behaviorId(pickedBehavior)
   pickedBehavior = undefined
   render()
+  if (inNote) focusAnchor(inNote, `row:${inNote}`) // a line that fills its side has no sentence button
   return true
 }
 export function focusBehavior(place: Behavior, toggle = true) {
@@ -1027,7 +1030,7 @@ const panel = mountPanel({
   setSelected: (ids) => (leaveWalk(), (selected = ids), render()), // a batch button: on all it names
   focus: (id) => focusFinding(id),
   focusCurrent,
-  behavior: changedPlaces,
+  behavior: behaviors,
   focusBehavior,
   newAnswer: (id) => delta().answered.includes(id),
   showFile,
@@ -1066,6 +1069,7 @@ export function lineCounts(file: ReviewFile) {
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 export const hub = mountGithub({
   sessionLooked: (pressed) => skills.sessionLooked(pressed),
+  behaviors,
   viewed: () => cursor?.viewed(),
   sent: (key, scope) => void (typed?.dataset.key === key && typed.dataset.boxScope === scope && (typed.dataset.sent = '')),
   review: () => review,
@@ -2148,22 +2152,17 @@ cursor = mountCursor({
     if (!review || !r.github?.headSha || !sameReview(r, review) || r.github.headSha !== review.github?.headSha) return
     pickedBehavior = undefined
     behavior = { review: r, checks }
-    if (readingOrder.lift(review)) render()
-    panel.render(review)
-    refreshBehaviorWidgets()
+    readingOrder.lift(review)
+    render() // also an unsent question to one of them
+    refreshBehaviorWidgets() // render leaves the diff alone under a walkthrough
   },
   hideChangedBehavior: () => {
     if (!review || !behavior) return
-    const opened = pickedBehavior
     const scroll = diffEl.scrollTop
     behavior = pickedBehavior = undefined
-    if (opened) {
-      render()
-      diffEl.scrollTop = scroll
-    } else {
-      panel.render(review)
-      refreshBehaviorWidgets()
-    }
+    render()
+    refreshBehaviorWidgets()
+    diffEl.scrollTop = scroll
   },
   orderPoint: readingOrder.point,
   orderModeChanged: render,

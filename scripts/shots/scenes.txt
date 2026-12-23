@@ -21,6 +21,13 @@
 3 GH=remote HOME_WS=1 PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior malformed
 3 GH=remote HOME_WS=1 PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior stale
 3 GH=remote HOME_WS=1 PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior stale-review
+9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior ask
+9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior ask
+9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior ask
+9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=light node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior ask
+9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior ask-delete
+9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=light W=760 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior ask-delete
+9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior ask-twins
 7 THEME=dark W=1400 node scripts/shots/real.mjs off get-started unified welcome
 6 THEME=light W=1400 node scripts/shots/real.mjs off get-started unified welcome
 7 THEME=dark W=600 node scripts/shots/real.mjs off get-started unified welcome

@@ -8,10 +8,14 @@ export const css = String.raw`
 .plist .row.changed-behavior-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 12px; text-align: left; }
 .changed-behavior-row .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changed-behavior-row small { max-width: 42%; min-width: 0; margin-left: auto; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.changed-behavior-inline { margin-left: 8px; border: 0; background: var(--orca-card); color: var(--orca-muted-foreground); padding: 0 4px; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.changed-behavior-inline { box-sizing: border-box; height: 24px; min-width: 24px; line-height: 24px; margin-left: 8px; border: 0; background: none; color: var(--orca-muted-foreground); padding: 0; font-size: 11px; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.changed-behavior-inline span { display: inline-block; vertical-align: middle; box-sizing: border-box; min-width: 17px; padding: 0 4px; line-height: 17px; background: var(--orca-card); text-overflow: ellipsis; overflow: hidden; }
 .changed-behavior-inline:hover, .changed-behavior-inline[aria-expanded="true"] { color: var(--orca-foreground); }
-.changed-behavior-box { width: 380px; box-sizing: border-box; padding: 8px 12px; background: var(--orca-card); color: var(--orca-foreground); border: 1px solid var(--orca-border); border-radius: 6px; white-space: normal; overflow-wrap: anywhere; }
-.changed-behavior-box strong { display: block; color: var(--orca-muted-foreground); margin-bottom: 4px; font-size: 11px; }
+.changed-behavior-box { width: 380px; box-sizing: border-box; padding: 8px 12px; background: var(--orca-card); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; }
+.changed-behavior-box.asking { width: auto; margin: 4px 0 8px; }
+.changed-behavior-box strong { color: var(--orca-muted-foreground); font-size: 11px; }
+.gh-asked.about-behavior { box-sizing: border-box; }
+.gh-behavior { margin: 4px 0; overflow-wrap: anywhere; }
 
 .selection-mark-gutter { display: flex; align-items: center; justify-content: center; }
 .selection-mark-dot { position: relative; border: 0; border-radius: 3px; background: transparent; color: var(--orca-primary); cursor: pointer; }

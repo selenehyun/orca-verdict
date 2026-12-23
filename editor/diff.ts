@@ -9,7 +9,7 @@ import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, model
 import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmedByRule, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { diffSyntax, repaintDeleted } from './diff-syntax'
-import { failNote, type HubHost } from './github'
+import { behaviorId, failNote, focusAnchor, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { codeOf, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
@@ -73,7 +73,10 @@ export type Section = {
 }
 export const sections = new Map<string, Section>()
 
+const lineHeight = () => (typography.lineHeight ?? 0) >= 8 ? typography.lineHeight! : Math.round((typography.fontSize ?? 13) * 1.5)
+
 export function refreshBehaviorWidgets() {
+  const focused = document.activeElement?.closest<HTMLElement>('.changed-behavior-inline')?.dataset.anchor
   const places = changedPlaces()
   for (const [path, s] of sections) {
     const selected = pickedBehavior?.path === path ? pickedBehavior : undefined
@@ -96,8 +99,11 @@ export function refreshBehaviorWidgets() {
       const open = selected?.line === place.line && selected.side === place.side
       // Unified deletions sit in Monaco's own zone. Use the same adjacent anchor as GitHub left-side threads.
       const prefix = side === 'LEFT' && !original ? `−L${place.line} · ` : ''
-      const note = button(open ? '…' : prefix + place.text, { class: 'changed-behavior-inline', title: t('behavior.title'),
-        'aria-expanded': String(open), 'data-side': place.side, 'data-line': String(place.line) }, () => focusBehavior(place))
+      const label = h('span', {}, open ? '…' : prefix + place.text)
+      const note = button(label, { class: 'changed-behavior-inline', title: t('behavior.title'),
+        // 24px to press, centred on a line that is often lower.
+        style: `margin-top: ${(lineHeight() - 24) / 2}px`,
+        'aria-label': prefix + place.text, 'data-anchor': behaviorId(place), 'aria-expanded': String(open), 'data-side': place.side, 'data-line': String(place.line) }, () => focusBehavior(place))
       note.addEventListener('mousedown', (event) => event.stopPropagation())
       const widget = {
         getId: () => `behavior-${place.side}-${place.line}`, getDomNode: () => note,
@@ -105,14 +111,15 @@ export function refreshBehaviorWidgets() {
           const position = { lineNumber, column }
           const at = editor.getScrolledVisiblePosition(position)
           const available = (editor.getDomNode()?.clientWidth ?? 0) - (at?.left ?? 0) - 15
-          note.style.maxWidth = `${Math.max(0, available)}px`
-          return at && available >= 18 ? { position, preference: [0] } : null
+          label.style.maxWidth = `${Math.max(0, available)}px` // Monaco sets its own on the button
+          return at && available >= 24 ? { position, preference: [0] } : null
         }
       }
       widgets.push({ editor, widget })
       editor.addContentWidget(widget)
     }
   }
+  if (focused && document.activeElement === document.body) focusAnchor(focused)
 }
 
 /** The files the review shows, the diff's and then the rest: a finding seen outside the change, or a note whose file left the
@@ -350,7 +357,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     mod.onDidContentSizeChange(fit)
     const positionBehavior = () => {
       for (const { editor, widget } of s.behaviorWidgets?.widgets ?? []) editor.layoutContentWidget(widget)
-      if (pickedBehavior?.path === file.path) fitBehaviorBox(s)
+      fitBehaviorBox(s)
     }
     mod.onDidLayoutChange(positionBehavior)
     mod.onDidScrollChange(positionBehavior)
@@ -438,8 +445,7 @@ export function snippet(id: string, view: Snip['view']): HTMLElement {
   if (!sn) {
     const rows = view.file.hunks![0].lines.length + 1
     sn = { el: h('div', { class: 'host gh-snip', 'data-snip': id, role: 'group', 'aria-label': t('gh.originalHunk') }), view }
-    const lh = (typography.lineHeight ?? 0) >= 8 ? typography.lineHeight! : Math.round((typography.fontSize ?? 13) * 1.5)
-    sn.el.style.height = `${rows * lh}px` // a placeholder until it is drawn
+    sn.el.style.height = `${rows * lineHeight()}px` // a placeholder until it is drawn
     snips.set(id, sn)
     snipSeen.observe(sn.el)
   }
@@ -896,10 +902,10 @@ function revealAnchors(s: Section, path: string) {
 /** Last measured zone heights, so a re-render starts at the right height and nothing jumps. */
 const zoneHeights = new Map<string, number>()
 function fitBehaviorBox(s: Section) {
-  const box = s.host.querySelector<HTMLElement>('.changed-behavior-box')
-  if (!box) return
-  const right = Math.min(s.track.getBoundingClientRect().right, diffEl.getBoundingClientRect().right)
-  box.style.maxWidth = `${Math.max(0, right - box.getBoundingClientRect().left - 8)}px`
+  for (const box of s.host.querySelectorAll<HTMLElement>('.changed-behavior-box, .about-behavior')) {
+    const right = Math.min(s.track.getBoundingClientRect().right, diffEl.getBoundingClientRect().right)
+    box.style.maxWidth = `${Math.max(0, right - box.getBoundingClientRect().left - (box.matches('.asking, .about-behavior') ? 0 : 8))}px`
+  }
 }
 
 /** Cards and notes as view zones under their line, in the modified editor. */
@@ -928,17 +934,7 @@ function placeZones(s: Section, path: string, r: Review) {
   const ghFile = r.files.find((f) => f.path === path)
   const underOld = new Map<number, HTMLElement[]>()
   const own = new Map<number, HTMLElement[]>()
-  const pick = pickedBehavior
-  if (ghFile && pick?.path === path && changedPlaces().some((p) => p.path === path && p.line === pick.line && p.side === pick.side)) {
-    requestAnimationFrame(() => fitBehaviorBox(s))
-    const side = pick.side === 'old' ? 'LEFT' : 'RIGHT'
-    const at = anchorLine(ghFile, side, pick.line)
-    const original = s.split ? oldAnchor(ghFile, side, pick.line) : undefined
-    const box = h('div', { class: 'changed-behavior-box', role: 'note', 'data-side': pick.side, 'data-line': String(pick.line) },
-      h('strong', {}, side === 'LEFT' ? `${t('behavior.title')} · −L${pick.line}` : t('behavior.title')), h('div', {}, pick.text))
-    if (original) underOld.set(original, [box])
-    else if (at) put(at, box)
-  }
+  requestAnimationFrame(() => fitBehaviorBox(s))
   if (ghFile)
     for (const z of hub.zones(ghFile))
       if (z.oldLine && s.split) underOld.set(z.oldLine, [...(underOld.get(z.oldLine) ?? []), z.el])
@@ -955,8 +951,8 @@ function placeZones(s: Section, path: string, r: Review) {
   s.layer.style.setProperty('--code-left', `${s.editor!.getOriginalEditor().getLayoutInfo().contentLeft}px`)
   const orig = s.editor!.getOriginalEditor()
   // Split: a card goes where both sides have the same lines above it, with an empty twin on the left.
-  const twins: { afterLine: number; zone: monaco.editor.IViewZone }[] = []
-  const leftCards: { oldLine: number; els: HTMLElement[]; key: string; twin: () => void }[] = []
+  const twins: { afterLine: number; row: number; zone: monaco.editor.IViewZone }[] = []
+  const leftCards: { oldLine: number; row: number; els: HTMLElement[]; key: string; twin: () => void }[] = []
   mod.changeViewZones((acc) => {
     for (const id of s.zones) acc.removeZone(id)
     s.zones = []
@@ -990,30 +986,35 @@ function placeZones(s: Section, path: string, r: Review) {
       s.zones.push(placedZone.id)
       if (twin) {
         twin.heightInPx = placedZone.zone.heightInPx ?? 0
-        twins.push({ afterLine: origLine, zone: twin })
+        twins.push({ afterLine: origLine, row: afterLine, zone: twin })
       }
     }
     for (const [oldLine, els] of underOld) {
       const key = `${path}:${s.split}:old${oldLine}:${els.map((e) => e.className).join()}`
-      const twin: monaco.editor.IViewZone = { domNode: h('div', { class: 'zone' }), afterLineNumber: splitRow(s.sides, oldLine), heightInPx: zoneHeights.get(key) ?? els.length * 40, ordinal: 1, showInHiddenAreas: true }
+      const row = splitRow(s.sides, oldLine)
+      const twin: monaco.editor.IViewZone = { domNode: h('div', { class: 'zone' }), afterLineNumber: row, heightInPx: zoneHeights.get(key) ?? els.length * 40, ordinal: 1, showInHiddenAreas: true }
       const id = acc.addZone(twin)
       s.zones.push(id)
-      leftCards.push({ oldLine, els, key, twin: () => ((twin.heightInPx = zoneHeights.get(key) ?? twin.heightInPx), mod.changeViewZones((a) => a.layoutZone(id))) })
+      leftCards.push({ oldLine, row, els, key, twin: () => ((twin.heightInPx = zoneHeights.get(key) ?? twin.heightInPx), mod.changeViewZones((a) => a.layoutZone(id))) })
     }
   })
   const twinIds = new Map<monaco.editor.IViewZone, string>()
   orig.changeViewZones((acc) => {
     for (const id of s.twins) acc.removeZone(id)
+    // Zones under one old line go in the order of their rows on the right. Monaco keeps whole ordinals only.
+    const rows = [...new Set([...twins, ...leftCards].map((x) => x.row))].sort((a, b) => a - b)
+    const ordinal = (row: number) => 1 + rows.indexOf(row)
     s.twins = twins.map((t) => {
+      t.zone.ordinal = ordinal(t.row)
       const id = acc.addZone(t.zone)
       twinIds.set(t.zone, id)
       return id
     })
     for (const c of leftCards) {
-      const preceding = twins.filter((t) => t.afterLine === c.oldLine).map((t) => t.zone)
+      const preceding = twins.filter((t) => t.afterLine === c.oldLine && t.row <= c.row).map((t) => t.zone)
       const { id } = addZone(orig, acc, c.oldLine, c.els, zoneHeights.get(c.key) ?? c.els.length * 40,
         (px) => (zoneHeights.set(c.key, px), c.twin()),
-        { layer: s.layer, ordinal: 1, preceding: () => preceding.reduce((height, z) => height + (z.heightInPx ?? 0), 0) })
+        { layer: s.layer, ordinal: ordinal(c.row), preceding: () => preceding.reduce((height, z) => height + (z.heightInPx ?? 0), 0) })
       s.twins.push(id)
     }
   })

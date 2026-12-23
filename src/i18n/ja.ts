@@ -704,6 +704,7 @@ export const ja: Catalog = {
   'gh.opened': "新しいタブで開きました。",
   'tabs.aria': "リスト",
   'behavior.title': '変わった動作',
+  'behavior.ask': "この変化についてエージェントに質問",
   'tabs.findings': "指摘 {n}",
   'tabs.files': "ファイル {n}",
   'order.title': "レビュー順",

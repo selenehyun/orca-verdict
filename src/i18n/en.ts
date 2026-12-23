@@ -716,6 +716,7 @@ export const en = {
   'gh.opened': "Opened in a new tab.",
   'tabs.aria': "List",
   'behavior.title': 'Changed behavior',
+  'behavior.ask': "Ask the agent about this change",
   'tabs.findings': "Findings {n}",
   'tabs.files': "Files {n}",
   'order.title': "Review order",
