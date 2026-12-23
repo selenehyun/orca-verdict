@@ -4,4 +4,5 @@ case $(uname -s) in
   Darwin) default='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ;;
   *) default=google-chrome ;;
 esac
-exec "${CHROME:-$default}" --use-mock-keychain "$@"
+# On macOS, SIGTERM can leave Chrome's code-sign clone behind.
+exec "${CHROME:-$default}" --use-mock-keychain --disable-features=MacAppCodeSignClone "$@"
