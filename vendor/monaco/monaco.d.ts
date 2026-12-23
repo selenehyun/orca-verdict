@@ -139,6 +139,7 @@ export declare namespace editor {
     createDecorationsCollection(decorations?: IModelDeltaDecoration[]): IEditorDecorationsCollection
     changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void
     updateOptions(options: IEditorOptions): void
+    setSelection(selection: ISelection): void
     setSelections(selections: Selection[]): void
     getModel(): ITextModel | null
     setModel(model: ITextModel | null): void

@@ -646,7 +646,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     if (from === to && nos()[from - 1] === undefined) return // a hunk header has no "+" either
     const before = hub.box()
     finish(from, to, from, false)
-    if (hub.box() !== before) backToLine = { box: hub.box(), go: () => void (ed.getModel() && (ed.focus(), byKey())) }
+    if (hub.box() !== before) backToLine = { box: hub.box(), go: () => void (ed.getModel() && (ed.setSelection(sel), ed.focus(), byKey())) } // new text meanwhile put the caret on row 1
   }
   const byKey = () => {
     setKeyed({ ed, at: currentId, comment })
