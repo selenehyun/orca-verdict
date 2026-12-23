@@ -3648,7 +3648,10 @@ if (process.argv[5] === 'gh') {
     const hold = (...keys) => ev(`window.__hold = ${JSON.stringify(keys)}; window.__release = {}; true`)
     const release = (...keys) => ev(`for (const key of ${JSON.stringify(keys)}) window.__release[key](); true`)
     const flags = (path) => ev(`window.__wire.filter(m => m.path === '${path}').map(m => m.viewed)`)
+    const submitButton = '[data-anchor="btn.ghSubmit"]'
+    const submitLabel = () => ev(`(() => { const b = document.querySelector('${submitButton}'); return [b.textContent, b.ariaLabel, b.title] })()`)
     await wait(`!!document.querySelector('${head(paths[0])}')`)
+    assert.deepEqual(await submitLabel(), ['Submit review', null, ''], 'nothing pending: no count')
     await clickIt('[data-anchor="tab.files"]')
     await ev(`(() => {
       const api = window.__handlers, mutate = api['gh.mutate']
@@ -3783,6 +3786,11 @@ if (process.argv[5] === 'gh') {
     await release('src/text.ts')
     await wait(`document.querySelector('${thread}').textContent.includes('Reply while Viewed waits')`)
     await fresh()
+    assert.deepEqual(await submitLabel(), ['1 pending · Submit review', null, ''])
+    await clickIt(submitButton)
+    await clickIt('.gh-submit button.primary')
+    await wait(`!document.querySelector('.gh-submit') && !document.querySelector('${submitButton}').disabled`)
+    assert.deepEqual(await submitLabel(), ['Submit review', null, ''], 'the count goes once the review is sent')
 
     const afterDiffChange = async (path, other, fails) => {
       await hold(path)
