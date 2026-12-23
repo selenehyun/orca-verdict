@@ -566,7 +566,7 @@ if (process.argv[5] === 'syntax') {
   }
   if (scenario === 'deleted') {
     // Read what is on screen: asking a model for its tokens would tokenize it.
-    const [keyword, string] = process.env.THEME === 'light' ? ['rgb(0, 0, 255)', 'rgb(163, 21, 21)'] : ['rgb(86, 156, 214)', 'rgb(206, 145, 120)']
+    const [keyword, string] = process.env.THEME === 'light' ? ['rgb(0, 0, 255)', 'rgb(163, 21, 21)'] : ['rgb(103, 166, 218)', 'rgb(206, 145, 120)']
     const split = mode === 'split'
     await ev(`(() => {
       window.__line = (text) => [...document.querySelectorAll('.file[aria-label="lantern.ts"] .line-delete .view-line')].find(e => e.textContent.replaceAll('\\u00a0', ' ') === text)
@@ -1945,6 +1945,13 @@ if (process.argv[5] === 'explanation-dot-stack') {
     })()`)
     assert.equal(actual.count, Math.min(count, 3))
     assert.equal(await unread('.selection-mark-dot'), '', 'a screen reader reads the dots')
+    assert.ok(await ev(`(() => {
+      const b = document.querySelector('${mark}'), probe = document.body.appendChild(document.createElement('i'))
+      b.focus({ focusVisible: true })
+      probe.style.color = 'var(--focus)'
+      const same = getComputedStyle(b).outlineColor === getComputedStyle(probe).color
+      return probe.remove(), b.blur(), same
+    })()`), 'a dot shows the keyboard in the focus colour')
     assert.ok(await ev(`[...document.querySelectorAll('.line-numbers')].every(e => e.closest('[aria-hidden="true"]'))`), 'and not the line numbers')
     if (count === 1) assert.ok(actual.label.startsWith(label + ' · '), actual.label)
     else assert.equal(actual.label, label)
@@ -9499,6 +9506,92 @@ if (process.argv[5] === 'view-settings') {
   console.log('PASS view-settings')
   process.exit(0)
 }
+/** With the cursor's menu open, in Orca's own default colours (the harness has others): text is 4.5:1, a text box's border 3:1,
+ *  small controls take presses 24px wide, and high contrast shows what is current. */
+async function looks(check) {
+  const light = process.env.THEME === 'light'
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
+  await sleep(500)
+  await ev(`(() => {
+    const colors = ${light}
+      ? { background: '#fff', foreground: '#0a0a0a', card: '#fff', popover: '#fff', primary: '#171717', muted: '#f5f5f5', 'muted-foreground': '#696969', accent: '#f5f5f5', destructive: '#e40014', border: '#e5e5e5', input: '#e5e5e5', ring: '#a1a1a1' }
+      : { background: '#0a0a0a', foreground: '#f0f0f0', card: '#171717', popover: '#171717', primary: '#e5e5e5', muted: '#262626', 'muted-foreground': '#acacac', accent: '#404040', destructive: '#ff6568', border: '#ffffff12', input: '#ffffff26', ring: '#737373' }
+    for (const [name, value] of Object.entries(colors)) document.documentElement.style.setProperty('--orca-' + name, value)
+    window.__on.theme.forEach(apply => apply())
+    // What takes a press at a point this far from the control's middle or edge.
+    window.__at = (e, x, y) => e.contains(document.elementFromPoint(x, y))
+    const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+    const light = () => { const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b }
+    const paint = (color, alpha = 1) => { ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1) }
+    // Everything painted under the text: its parents, and in an editor the line's own layers.
+    window.__contrast = (e, property = 'color') => {
+      const b = e.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2
+      const editor = e.closest('.monaco-editor')
+      const under = [...document.querySelectorAll('*')].filter(u => {
+        if (u !== e && !u.contains(e) && !(editor?.contains(u) && !u.closest('.zone'))) return false
+        const r = u.getBoundingClientRect()
+        return u.contains(e) || (r.left <= x && r.right >= x && r.top <= y && r.bottom >= y)
+      })
+      paint('#fff')
+      for (const u of under) if (u !== e || property === 'color') paint(getComputedStyle(u).backgroundColor)
+      const back = light()
+      let alpha = 1
+      for (let u = e; u; u = u.parentElement) alpha *= Number(getComputedStyle(u).opacity)
+      paint(getComputedStyle(e)[property], alpha)
+      const front = light()
+      return (Math.max(back, front) + .05) / (Math.min(back, front) + .05)
+    }
+  })()`)
+  await sleep(500)
+  const weak = (what, selector, least = 4.5, property = 'color') => ev(`(() => {
+    const found = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(e => e.checkVisibility() && e.textContent.trim() + (e.placeholder ?? ''))
+    return found.length ? found.map(e => [e.textContent.trim().slice(0, 20), +__contrast(e, '${property}').toFixed(2)]).filter(([, ratio]) => !(ratio >= ${least})) : 'none on screen'
+  })()`).then(bad => check(Array.isArray(bad) && !bad.length, `${what} is at least ${least}:1: ${JSON.stringify(bad)}`))
+
+  const swatches = await ev(`[...document.querySelectorAll('.ac-swatches button')].map(b => { const r = b.getBoundingClientRect(), x = r.x + 8, y = r.y + 8; return [[-11, 0], [11, 0], [0, -11], [0, 11]].every(([dx, dy]) => __at(b, x + dx, y + dy)) })`)
+  check(swatches.length > 3 && swatches.every(Boolean), `each cursor colour takes presses 24px wide: ${swatches}`)
+  await key('Escape', 'Escape')
+  await sleep(300)
+  const handles = await ev(`(() => {
+    const list = document.querySelector('.panel .resize'), l = list.getBoundingClientRect()
+    const card = document.querySelector('.card-resize'), c = card.getBoundingClientRect()
+    const row = document.querySelector('.panel .row').getBoundingClientRect()
+    return {
+      list: [l.left + 1, l.left + 23].every(x => __at(list, x, l.top + 200)), row: !__at(list, row.right - 1, row.top + 5),
+      card: [c.bottom - 23, c.bottom - 1].every(y => __at(card, c.left + c.width / 2, y)),
+      buttons: [...document.querySelectorAll('.card-foot button')].every(b => { const r = b.getBoundingClientRect(); return __at(b, r.left + r.width / 2, r.bottom - 1) })
+    }
+  })()`)
+  check(Object.values(handles).every(Boolean), `the two resize handles take presses 24px wide and leave the rows and buttons alone: ${JSON.stringify(handles)}`)
+  const more = await ev(`(() => { const e = document.querySelector('.card .more, .more-row .link'), r = e.getBoundingClientRect(); return [r.top - 2, r.bottom + 2].every(y => __at(e, r.left + r.width / 2, y)) })()`)
+  check(more, 'a small text button takes presses 24px high')
+
+  await weak('the place in a list row', '.panel .row .m > span')
+  await weak('a line number', '.host .line-numbers')
+  await weak('a folded file’s name', '.file.collapsed .name')
+  await weak('code', '.host .view-line span[class*=mtk]')
+  await key('c', 'KeyC')
+  await sleep(500)
+  await ev('document.activeElement.blur()')
+  await sleep(300)
+  await weak('an empty text box’s border', '.compose textarea', 3, 'borderTopColor')
+  await ev(`document.querySelector('.compose textarea').focus()`)
+  await sleep(300)
+  await weak('a focused text box’s border', '.compose textarea', 3, 'borderTopColor')
+  await key('Escape', 'Escape')
+  await sleep(300)
+
+  const forced = async () => ev(`(() => {
+    const outlined = (selector) => { const e = document.querySelector(selector); return !!e && getComputedStyle(e).outlineStyle === 'solid' && parseFloat(getComputedStyle(e).outlineWidth) >= 2 }
+    const colored = (selector, pseudo) => { const e = document.querySelector(selector); return !!e && getComputedStyle(e, pseudo).backgroundColor !== getComputedStyle(document.body).backgroundColor }
+    return { row: outlined('.panel .row[aria-current="true"]'), tab: outlined('.tab[aria-selected="true"]'), pressed: outlined('.ac-menu .seg[aria-checked="true"]'), dot: colored('.card .dot'), bar: colored('.panel .row[aria-current="true"]', '::before'), edge: colored('.host .hot-edge') }
+  })()`)
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  await sleep(300)
+  const kept = await forced()
+  writeFileSync(join(OUT, `high-contrast-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  check(Object.values(kept).every(Boolean), `high contrast shows the current row, the chosen tab and option, and the severity marks: ${JSON.stringify(kept)}`)
+}
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
 // and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
 // check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.
@@ -9565,6 +9658,7 @@ if (process.argv[5] === 'popup') {
         })()`)
         check(redraw.redrawn && redraw.moved, 'header redraw moves the open cursor controls')
         check(redraw.inFrame, `open cursor menu stays inside the frame after header redraw: ${redraw.left}, ${redraw.right}`)
+        await looks(check)
         process.exit(0)
       }
       await press('.ac-swatches button:nth-of-type(3)')
