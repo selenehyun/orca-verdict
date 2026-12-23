@@ -3810,13 +3810,20 @@ if (process.argv[5] === 'disk-recovery') {
   if (await ev("document.querySelector('h1').textContent") !== oldTitle) throw new Error('The invalid disk write hid the review')
   const rect = await ev("[...document.querySelectorAll('button')].find(b => b.textContent === '디스크에서 다시 불러오기').getBoundingClientRect().toJSON()")
   await shot('changed')
-  // A reload that fails is an alert, each time it is pressed.
-  await ev("window.__reload = window.__handlers['review.reload']; window.__handlers['review.reload'] = async () => { throw new Error('Disk is gone') }")
+  // A reload that fails is said once each time it is pressed, not again on a redraw.
+  await ev(`(() => {
+    window.__reload = window.__handlers['review.reload']
+    window.__handlers['review.reload'] = async () => { throw new Error('Disk is gone') }
+    window.__said = []
+    new MutationObserver((all) => { for (const { addedNodes } of all) for (const n of addedNodes) if (n.matches?.('[role=alert]') || n.querySelector?.('[role=alert]') || n.parentElement?.matches('body > .question-status')) window.__said.push(n.textContent) }).observe(document.body, { childList: true, subtree: true })
+  })()`)
   for (const n of [1, 2]) {
-    await ev("document.querySelector('.hintbar [role=alert]')?.setAttribute('data-old', '')")
     await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
     await sleep(300)
-    if (await ev("document.querySelector('.hintbar [role=alert]:not([data-old])')?.textContent") !== 'Disk is gone') throw new Error(`Failed reload ${n} is not an alert`)
+    for (let i = 0; i < 2; i++) { await key('j', 'KeyJ'); await sleep(300) }
+    const said = await ev('window.__said.splice(0)')
+    if (said.filter((x) => /^\d+\/\d+, /.test(x)).length !== 2) throw new Error(`J did not redraw: ${said.join(' | ')}`)
+    if (said.filter((x) => x.includes('Disk is gone')).length !== 1) throw new Error(`Failed reload ${n} is not said once: ${said.join(' | ')}`)
   }
   await ev("window.__handlers['review.reload'] = window.__reload; 0")
   await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
