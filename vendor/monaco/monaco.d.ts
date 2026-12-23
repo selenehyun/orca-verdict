@@ -50,6 +50,7 @@ export declare namespace editor {
   type IMouseTarget = { type: number; position: { lineNumber: number; column: number } | null }
   type IEditorMouseEvent = { target: IMouseTarget; event: { browserEvent: MouseEvent } }
   type IEditorOptions = {
+    ariaLabel?: string
     smoothScrolling?: boolean
     readOnly?: boolean
     domReadOnly?: boolean
@@ -77,6 +78,8 @@ export declare namespace editor {
     padding?: { top?: number; bottom?: number }
   }
   type IDiffEditorOptions = IEditorOptions & {
+    originalAriaLabel?: string
+    modifiedAriaLabel?: string
     renderSideBySide?: boolean
     useInlineViewWhenSpaceIsLimited?: boolean
     renderSideBySideInlineBreakpoint?: number
@@ -105,6 +108,7 @@ export declare namespace editor {
     getTargetAtClientPoint(clientX: number, clientY: number): IMouseTarget | null
     onDidScrollChange(listener: () => void): IDisposable
     onDidLayoutChange(listener: () => void): IDisposable
+    onDidChangeModel(listener: () => void): IDisposable
     onDidChangeViewZones(listener: () => void): IDisposable
     onDidChangeHiddenAreas(listener: () => void): IDisposable
     setHiddenAreas(ranges: Range[]): void

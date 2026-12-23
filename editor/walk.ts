@@ -12,8 +12,8 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
-import { addZone, button, fitHeight, h, newId, now, scrollDiffTo, sections, syncScroll } from './diff'
+import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
+import { addZone, button, exposeZones, fitHeight, h, newId, now, scrollDiffTo, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
@@ -758,8 +758,9 @@ export function renderWalk() {
   // The code and an open ask box stay where they are: taken out of the page, even to be put back, they lose the focus and
   // what is being composed.
   let head = walkEl.querySelector<HTMLElement>('.narration')
-  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration' })), walkWait, walkPatch, walkHost)
+  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration', role: 'group', tabindex: '-1' })), walkWait, walkPatch, walkHost)
   head.setAttribute('style', sevVar(f))
+  head.setAttribute('aria-label', f.title)
   const previousThread = head.querySelector<HTMLElement>('[data-walk-thread]')
   const thread = parts.find((p) => p.dataset.walkThread)
   const threadScroll = thread?.dataset.walkThread === previousThread?.dataset.walkThread ? previousThread?.scrollTop : undefined
@@ -880,6 +881,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   showCode(true)
   if (!walkEditor) {
     walkEditor = monaco.editor.create(walkHost, { ...typography, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })
+    exposeZones(walkEditor)
     walkDeco = walkEditor.createDecorationsCollection()
     walkMotion = walkEditor.createDecorationsCollection()
   }
@@ -918,6 +920,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const from = Math.min(stop.line, count)
   const to = Math.min(stop.endLine ?? stop.line, count)
   const c = checkOf(f, stop)
+  ed.updateOptions({ ariaLabel: `${path}, ${t(ref === 'base' ? 'side.base' : 'side.head')}` })
   walkDeco!.set([{ range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: c && c !== 'pending' && !c.ok ? 'walk-line unverified' : 'walk-line', linesDecorationsClassName: 'hot-edge' } }])
   const kind = t(stop.kind === 'claim' ? 'step.claim' : stop.kind === 'code' ? 'step.code' : 'step.path')
   const isLive = [...(f.explain?.steps ?? []), ...answersOf(f).flatMap((a) => a.steps)].find((x) => x.id === stop.stepId)?.live
@@ -1002,6 +1005,27 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   }
   shownAt = at
   cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept })
+}
+
+/** Tab from the page goes to the walkthrough while it is open, else to the current card, brought whole into view. */
+export function focusCurrent(): boolean {
+  if (walk) {
+    const narration = walkEl.querySelector<HTMLElement>('.narration')
+    narration?.focus()
+    return !!narration
+  }
+  const f = current()
+  const s = f && sections.get(f.file)
+  const card = () => document.getElementById(`card-${f!.id}`)
+  if (!s || !card()) return false
+  const inView = () => {
+    const box = card()!.getBoundingClientRect()
+    return !!box.height && box.top >= s.head.getBoundingClientRect().bottom && box.bottom <= Math.min(diffEl.getBoundingClientRect().bottom, innerHeight)
+  }
+  // Monaco draws a card only near the window, and one not drawn takes no focus.
+  if (!inView()) (endRestore(), scrollToCurrent('auto', true))
+  card()?.focus({ preventScroll: true })
+  return document.activeElement === card()
 }
 
 export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), card = false) {

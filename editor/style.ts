@@ -131,6 +131,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 span.unverified-why { margin-left: 8px; }
 .unverified-why::before { content: '●'; color: var(--tone-caution); margin-right: 6px; font-size: 8px; vertical-align: 1px; }
 .narration kbd { margin-left: 2px; }
+.narration:focus-visible { outline-offset: -2px; }
 .more-row { display: inline-flex; align-items: center; gap: 10px; }
 .more-row .asked { font-size: 11px; color: var(--orca-muted-foreground); }
 .live-error { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
