@@ -3,12 +3,12 @@
 // through Orca's own create (hooks, setup), started at the fetched PR head. Orca's create always makes a
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
-import type { PrOrder, PrPart, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
+import type { HiddenRepo, PrOrder, PrPart, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes } from './agent-session'
 import { execProgram, lineOf } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
-import { IN_PROGRESS_SETTING, inProgressLabels } from './pr-labels'
+import { byName, IN_PROGRESS_SETTING, inProgressLabels, rehide } from './pr-labels'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 
@@ -254,7 +254,8 @@ async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promis
     if (!unreadable) group.unreadable = false
     groups.set(key, group)
   }
-  return { groups: [...groups.values()], failed, truncated, known }
+  const named = (group: Group) => ({ key: group.key, name: nameOf(group) })
+  return { groups: [...groups.values()].sort((a, b) => byName(named(a), named(b))), failed, truncated, known }
 }
 
 function row(p: Node, tab: PrListKey, account: string): SidebarPr[] {
@@ -422,6 +423,20 @@ export function sidebarRequests(
       restored = true
     }
   }
+  let hidden: HiddenRepo[] = []
+  const isHidden = (key: string) => hidden.some(repo => repo.key === key)
+  /** As the panel last said. A running read asks for no more of them, and the kept lists drop their rows. */
+  const setHidden = (now: HiddenRepo[]) => {
+    const before = hidden
+    hidden = now
+    if (before.map(repo => repo.key).join() === now.map(repo => repo.key).join()) return
+    for (const tab of tabs) {
+      const kept = cachedPages[tab]
+      if (!kept) continue
+      cachedPages[tab] = { ...kept, page: { ...kept.page, projects: rehide(kept.page.projects, before, now) } }
+      saveList(tab)
+    }
+  }
   /** The kept lists came from storage: GitHub has not confirmed their account in this worker. */
   let restored = false
   let listLoad: Promise<unknown> | undefined
@@ -496,11 +511,12 @@ export function sidebarRequests(
     }
     if (cachedView) cachedView = { ...cachedView, groups: {}, offsets: {} }
   }
-  orca.panels.handle('prs.cache', async ({ tab, view, clear }) => {
-    if (tab || clear) await listsLoaded()
+  orca.panels.handle('prs.cache', async ({ tab, view, clear, hidden: hide }) => {
+    if (tab || clear || hide) await listsLoaded()
+    if (hide) setHidden(hide)
     if (clear) cacheAccount('')
     if (view) cachedView = view
-    if (view || clear) return {}
+    if (view || clear || hide) return {}
     if (!tab) return cachedView ? { view: cachedView } : {}
     const [known] = await Promise.all([checkLocalAccount(), labelsNow()])
     const kept = known && cachedPages[tab]
@@ -515,8 +531,10 @@ export function sidebarRequests(
     }
     return checked
   })
-  orca.panels.handle('prs.read', ({ tab, account: expected, offset = 0, read: id }, { signal, panel }) => result(async () => {
+  orca.panels.handle('prs.read', ({ tab, account: expected, offset = 0, read: id, hidden: hide, missing }, { signal, panel }) => result(async () => {
     if (!tabs.includes(tab) || !Number.isSafeInteger(offset) || offset < 0) throw new Error(coded('prs.unreadable'))
+    if (hide) setHidden(hide)
+    const hiddenAtStart = hidden
     const turn = ++nextRead
     reads.set(panel.id, turn)
     // A panel that names the account has just checked it, and GitHub names it again with every batch.
@@ -527,15 +545,16 @@ export function sidebarRequests(
     }
     guard()
     const revision = reviewRevision
-    const { groups, failed, truncated, known } = await projectsOf(orca, io.remotes, knownRemotes)
+    const { groups: all, failed, truncated, known } = await projectsOf(orca, io.remotes, knownRemotes)
     guard()
     knownRemotes = known
+    const groups = all.filter(group => !isHidden(group.key))
     const batch = groups.slice(offset, offset + GROUPS)
     const [focused, labels] = await Promise.all([focusedRepo(), labelsNow()])
     guard()
     // The panel can only put on top what was read: the focused project joins the first page, whatever its name.
-    const missing = !offset && focused && groups.slice(GROUPS).find(group => group.key === focused)
-    if (missing) batch.push(missing)
+    const late = !offset && focused && groups.slice(GROUPS).find(group => group.key === focused)
+    if (late) batch.push(late)
     const rest = failed.slice(Math.max(0, offset - groups.length), Math.max(0, offset + GROUPS - groups.length))
     const more = offset + GROUPS < groups.length + failed.length
     // The answer below holds every project again, so a part Orca drops only arrives later.
@@ -549,7 +568,8 @@ export function sidebarRequests(
 
     const out: PrProject[] = []
     const kept = cachedAccount === account ? cachedPages[tab] : undefined
-    const previous = new Map(kept?.offset === offset ? kept.page.projects.map(p => [p.key, p]) : [])
+    const previous = new Map(kept?.offset === offset ? kept.page.projects.filter(p => !p.loading).map(p => [p.key, p]) : [])
+    const reuse = missing && kept?.offset === offset && !kept.page.stale
     const first = Math.min(PAGE, Math.max(1, Math.floor(80 / Math.max(1, batch.length))))
     const take = (items: Item[], projects: PrProject[]) => {
       guard()
@@ -562,8 +582,10 @@ export function sidebarRequests(
           ? appendPrPage(next, { ...old, count: next.count, rows: old.rows.slice(next.rows.length) }) : next
       }))
     }
-    const load = async (items: Item[]): Promise<void> => {
+    const load = async (wanted: Item[]): Promise<void> => {
       guard()
+      const items = wanted.filter(({ group }) => !isHidden(group.key))
+      if (!items.length) return
       let slow: ReturnType<typeof setTimeout> | undefined
       try {
         const answer = fetchBatch(io.gh, account, tab, labels, items.map(({ group }) => ({ group, after: null })), first)
@@ -585,7 +607,11 @@ export function sidebarRequests(
     const lately = [focused, ...recent.projects.map(p => p.key)]
     const rank = ({ group }: Item) => (lately.indexOf(group.key) + 1) || lately.length + 1
     const items = batch.map((group, i) => ({ group, i }))
-    const queue = items.filter(({ group }) => !group.unreadable).sort((a, b) => rank(a) - rank(b))
+    if (reuse) for (const { group, i } of items) {
+      const old = previous.get(group.key)
+      if (old && !old.error) out[i] = old
+    }
+    const queue = items.filter(({ group, i }) => !group.unreadable && !out[i]).sort((a, b) => rank(a) - rank(b))
     const unreadable = items.filter(({ group }) => group.unreadable)
     if (unreadable.length) take(unreadable, [])
     try {
@@ -601,7 +627,7 @@ export function sidebarRequests(
     }
     const selected = await current()
     const page: PrSnapshot = {
-      at: Date.now(), projects: [...out, ...rest], more,
+      at: Date.now(), projects: [...out.filter(p => !isHidden(p.key)), ...rest], more,
       warning: truncated ? coded('prs.truncated') :
         tab !== 'all' && out.some(p => p.count > SEARCH_LIMIT) ? coded('prs.searchLimit') : null
     }
@@ -609,11 +635,13 @@ export function sidebarRequests(
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
 
     // Budget the first page of every group before restoring any extra pages.
-    for (const [i, group] of batch.entries()) {
+    for (const [i, first] of page.projects.entries()) {
+      const group = batch.find(({ key }) => key === first.key)
+      if (!group) continue
       const target = previous.get(group.key)?.rows.length ?? 0
-      let loaded = page.projects[i]!
+      let loaded = first
       const cursors = new Set<string>()
-      while (!loaded.error && loaded.next && loaded.rows.length < target && !cursors.has(loaded.next)) {
+      while (!loaded.error && loaded.next && loaded.rows.length < target && !cursors.has(loaded.next) && !isHidden(group.key)) {
         guard()
         cursors.add(loaded.next)
         const [next] = await fetchBatch(io.gh, account, tab, labels, [{ group, after: loaded.next }])
@@ -629,7 +657,9 @@ export function sidebarRequests(
     }
     if (batch.length && await accountNow() !== account) throw new Error(coded('prs.account'))
     guard()
-    page.at = kept?.offset === offset && !out.some(p => !p.error) ? kept.page.at : Date.now()
+    page.at = kept?.offset === offset && (reuse || (batch.length && !out.some(p => !p.error))) ? kept.page.at : Date.now()
+    // Hidden or shown again, here or in another window, while this ran.
+    page.projects = rehide(page.projects, hiddenAtStart, hidden)
     if (revision !== reviewRevision || out.some(project => project.error && project.rows.length)) page.stale = true
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
     if (cachedAccount === account) {

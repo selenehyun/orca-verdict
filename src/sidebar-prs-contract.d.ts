@@ -18,6 +18,8 @@ declare module 'orca' {
     moreLabels?: number
   }
   export type PrProject = { key: string; name: string; count: number; rows: SidebarPr[]; next: string | null; error: string | null; /** Named, but not read yet. */ loading?: true }
+  /** A repository the person hid from the sidebar: owner/repo, and the name it was listed by. */
+  export type HiddenRepo = { key: string; name: string }
   /** `at` is 0 until every project of a first read is in. */
   export type PrSnapshot = { at: number; projects: PrProject[]; warning: string | null; more?: boolean; stale?: true }
   export type PrView = { tab: PrTab; search: string; offsets: Record<string, number>; groups: Partial<Record<PrListKey, number>> }
@@ -32,11 +34,12 @@ declare module 'orca' {
   interface PluginPanelEvents { 'prs.active': string | null; 'prs.opened': null; 'prs.part': PrPart; 'prs.reviewed': { account: string; key: string } }
   interface PluginRequests {
     'prs.cache': {
-      input: { tab?: PrListKey; view?: PrView; clear?: true }
+      input: { tab?: PrListKey; view?: PrView; clear?: true; hidden?: HiddenRepo[] }
       output: { view?: PrView; account?: string; page?: PrSnapshot; offset?: number }
     }
     'prs.account': { input: {}; output: PrResult<string> }
-    'prs.read': { input: { tab: PrListKey; account?: string; offset?: number; read?: number }; output: PrResult<PrRead> }
+    /** `hidden` projects are not read. `missing`: the kept list is fresh, so read only the projects it lacks. */
+    'prs.read': { input: { tab: PrListKey; account?: string; offset?: number; read?: number; hidden?: HiddenRepo[]; missing?: boolean }; output: PrResult<PrRead> }
     'prs.more': { input: { account: string; tab: PrListKey; key: string; after: string }; output: PrResult<PrProject> }
     'prs.open': { input: { account: string; key: string; number: number }; output: PrResult<string> }
     'prs.order': { input: {}; output: PrOrder }

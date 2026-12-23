@@ -1,7 +1,7 @@
-import { atom, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, settings, Skeleton, Spinner, Stack, storage, Tab, Tabs, Text, type Atom, type OrcaNode, type PanelContext } from 'orca'
-import { IN_PROGRESS_SETTING, inProgressLabels } from '../src/pr-labels'
+import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Tab, Tabs, Text, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
+import { hiddenRepos, IN_PROGRESS_SETTING, inProgressLabels, rehide } from '../src/pr-labels'
 import { codeOf, setLocale, t, text } from '../src/i18n'
-import type { PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSnapshot, PrTab, PrView, SidebarPr } from 'orca'
+import type { HiddenRepo, PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSnapshot, PrTab, PrView, SidebarPr } from 'orca'
 
 const tabs: PrTab[] = ['review', 'mine', 'all']
 const lists: PrListKey[] = [...tabs, 'needsReview', 'reviewInProgress', 'needsReviewInProgress']
@@ -12,6 +12,9 @@ const folded = atom<Record<string, boolean>>({})
 // what was last saved cost no wait. Other windows' changes do not reach them: read them in setup() only.
 const assignedOnly = savedCheckbox('prs.assignedOnly', atom<boolean | null>('prs.lastAssigned', null, { persist: 'plugin' }), true)
 const inProgress = savedCheckbox('prs.inProgress', atom<boolean | null>('prs.lastInProgress', null, { persist: 'plugin' }), false)
+const lastHidden = atom<HiddenRepo[] | null>('prs.lastHidden', null, { persist: 'plugin' })
+const hidden = savedChoice('prs.hidden', lastHidden, hiddenRepos, hiddenChanged)
+const hiddenOpen = atom(false)
 /** The labels of PRs in progress. Null until known; without any, the checkbox is not offered. */
 const labels = atom<string[] | null>('prs.lastLabels', null, { persist: 'plugin' })
 const lastView = atom<Pick<PrView, 'tab' | 'search'> | null>('prs.lastView', null, { persist: 'plugin' })
@@ -38,6 +41,7 @@ let labelsTurn = 0
 let request: AbortController | undefined
 let checking: Promise<PrResult<string>> | undefined
 let lastRead = Date.now()
+let hidAt = 0
 let orderAsked = 0
 let orderTaken = 0
 let workspace: string | null | undefined
@@ -161,7 +165,8 @@ async function refresh(force = false, groupPage?: number) {
       void loadFirstOrder()
     }
     const page = read(state).list[selected]
-    if (!force && page && !page.stale && !loading(page) && Date.now() - page.at < FRESH_MS) {
+    const fresh = !force && !!page && !page.stale && Date.now() - page.at < FRESH_MS
+    if (fresh && !loading(page)) {
       const current = await plugin.request('prs.current', {}, { signal }).catch(() => null)
       if (!signal.aborted && currentRevision === revision) set(state, { ...read(state), current })
       return
@@ -182,7 +187,7 @@ async function refresh(force = false, groupPage?: number) {
       if (part.start) {
         if (!samePage()) page = undefined
         const known = new Map(page?.projects.map(p => [p.key, p]))
-        const projects = part.projects.map(p => known.get(p.key) ?? p)
+        const projects = withoutHidden(part.projects).map(p => known.get(p.key) ?? p)
         set(held, projects.filter(p => p.loading || p.count).map(p => p.key))
         page = { at: 0, warning: null, ...page, ...part.start, projects }
       } else if (page) {
@@ -191,7 +196,7 @@ async function refresh(force = false, groupPage?: number) {
       }
       if (page) set(state, { ...value, list: { ...value.list, [selected]: page } })
     })
-    const result = await plugin.request('prs.read', { tab: selected, account, offset, read: id }, { signal, timeoutMs: 120000 })
+    const result = await plugin.request('prs.read', { tab: selected, account, offset, read: id, hidden: hidden.value() ?? [], missing: fresh }, { signal, timeoutMs: 120000 })
       .finally(() => parts.dispose())
     if (signal.aborted) return
     if (!result.ok) {
@@ -200,8 +205,9 @@ async function refresh(force = false, groupPage?: number) {
       return
     }
     if (result.value.account !== account) return fail(t('prs.account'))
-    const next = result.value.list[selected]
-    if (!next) return
+    const answer = result.value.list[selected]
+    if (!answer) return
+    const next = { ...answer, projects: withoutHidden(answer.projects) }
     const previous = read(state)
     set(state, { account, list: { ...previous.list, [selected]:
       revisionAtStart !== reviewRevision ? { ...next, stale: true } : next },
@@ -226,9 +232,10 @@ export function setup(ctx: PanelContext) {
   viewEdits = undefined
   workspace = undefined
   orderTaken = 0
+  hidAt = 0
   // Another window can change any of them.
   ctx.subscriptions.push(storage.onDidChange(({ key }) => {
-    for (const box of [assignedOnly, inProgress]) if (key === box.key) void box.load()
+    for (const saved of [assignedOnly, inProgress, hidden]) if (key === saved.key) void saved.load()
     if (key === 'prs.folded') void loadFolds()
   }))
   // After the saved lists: one read before the change must not come back.
@@ -237,15 +244,19 @@ export function setup(ctx: PanelContext) {
   }))
   assignedOnly.start()
   inProgress.start()
+  hidden.start()
+  const hiddenBefore = read(lastHidden) ?? []
   set(view, { ...read(view), ...read(lastView) })
   const stored = new Promise<void>(resolve => {
     const late = setTimeout(resolve, SAVED_WAIT_MS)
-    void Promise.all([assignedOnly.load(), inProgress.load(), loadLabels(), loadFolds(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
+    void Promise.all([assignedOnly.load(), inProgress.load(), hidden.load(), loadLabels(), loadFolds(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
   }).then(() => {
     if (ctx.signal.aborted) return
     // Unreadable or stuck storage or settings.
     assignedOnly.settle()
     inProgress.settle()
+    // The copy may be old: without the saved list nothing stays hidden, so no review request is missed.
+    hidden.settle(true)
     if (read(labels) === null) set(labels, inProgressLabels(undefined))
   })
   recovery = Promise.all([cached(), ...lists.map(cached)]).then(async ([saved, ...pages]) => {
@@ -261,8 +272,8 @@ export function setup(ctx: PanelContext) {
     const groups = { ...read(view).groups }
     lists.forEach((key, i) => {
       const cached = pages[i]
-      if (cached?.account !== account) return
-      list[key] = cached.page
+      if (cached?.account !== account || !cached.page) return
+      list[key] = { ...cached.page, projects: rehide(cached.page.projects, hiddenBefore, hidden.value() ?? []) }
       if (cached.offset !== undefined) groups[key] = cached.offset
     })
     set(view, { ...read(view), groups })
@@ -330,8 +341,18 @@ function select(value: string) {
 
 /** A checkbox that narrows the review tab. Its last state is kept, and every window follows it. */
 function savedCheckbox(key: string, last: Atom<boolean | null>, byDefault: boolean) {
-  /** Null until known: the box is never drawn in a state that was not saved. */
-  const shown = atom<boolean | null>(null)
+  return savedChoice(key, last, saved => typeof saved === 'boolean' ? saved : byDefault, () => {
+    if (visible && read(view).tab === 'review') void refresh()
+  })
+}
+
+/** A choice kept in storage, with a copy in `last` for the first draw. `parse` gives the default for anything not saved. */
+function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, parse: (saved: unknown) => T, changed: (now: T, before: T) => void) {
+  /** Null until known: nothing is drawn in a state that was not saved. */
+  const shown = atom<T | null>(null)
+  let known = false
+  /** Presses made before the saved choice was read. */
+  let edits: ((saved: T) => T)[] = []
   let turn = 0
   let saving = 0
   /** Takes the saved choice, at the start and when another window changes it. Never writes, so windows cannot chase each other. */
@@ -342,31 +363,78 @@ function savedCheckbox(key: string, last: Atom<boolean | null>, byDefault: boole
     const before = read(shown)
     // A press made meanwhile wins over what was saved before it.
     if (saved === undefined || signal.aborted || (before !== null && (mine !== turn || saving))) return
-    const value = typeof saved === 'boolean' ? saved : byDefault
+    const value = parse(saved)
+    known = true
     set(last, value)
-    if (value === before) return
+    if (JSON.stringify(value) === JSON.stringify(before)) return
     set(shown, value)
     // Nothing was read for an unknown choice: the first refresh waits for it.
-    if (before !== null && visible && read(view).tab === 'review') void refresh()
+    if (before !== null) changed(value, before)
+  }
+  function show(value: T) {
+    const before = read(shown) ?? parse(undefined)
+    set(shown, value)
+    changed(value, before)
+  }
+  async function save() {
+    if (!known) {
+      const signal = panelSignal
+      const saved = await storage.get(key).catch(() => undefined)
+      if (signal.aborted) return
+      if (saved !== undefined && !known) {
+        known = true
+        show(edits.reduce((value, edit) => edit(value), parse(saved)))
+      }
+    }
+    await storage.set(key, read(shown)!)
   }
   return {
     key,
     load,
     value: () => read(shown),
-    start: () => set(shown, read(last)),
-    settle: () => { if (read(shown) === null) set(shown, byDefault) },
-    press(value: boolean) {
+    start: () => { known = false; edits = []; set(shown, read(last)) },
+    /** `strict`: the copy alone does not count either. */
+    settle: (strict = false) => { if (read(shown) === null || (strict && !known && !edits.length)) set(shown, parse(undefined)) },
+    /** `edit` makes the same change to what is saved, for a choice that must not replace one still unread. */
+    press(value: T, edit?: (saved: T) => T) {
+      if (!edit) known = true
+      else if (!known) edits.push(edit)
       turn++
       saving++
-      set(shown, value)
-      void refresh()
+      show(value)
       // Read back once saved: another window's change during the save was skipped above.
-      void storage.set(key, value).then(() => true, () => false).then(saved => {
+      void save().then(() => true, () => false).then(saved => {
         saving--
         if (saved) void load()
       })
     }
   }
+}
+
+const withoutHidden = (projects: PrProject[]) => rehide(projects, [], hidden.value() ?? [])
+
+const editHidden = (edit: (repos: HiddenRepo[]) => HiddenRepo[]) => hidden.press(edit(hidden.value() ?? []), edit)
+
+function hide({ key, name }: PrProject) {
+  // The next repository's button moves under the pointer: the second click of a double-click must not hide that one too.
+  // `abs`: a clock set back must not block the button.
+  if (Math.abs(Date.now() - hidAt) < 500) return
+  hidAt = Date.now()
+  editHidden(repos => hiddenRepos([{ key, name }, ...repos]))
+}
+
+function hiddenChanged(now: HiddenRepo[], before: HiddenRepo[]) {
+  const value = read(state)
+  const list: PrRead['list'] = {}
+  for (const key of lists) {
+    const page = value.list[key]
+    if (page) list[key] = { ...page, projects: rehide(page.projects, before, now) }
+  }
+  set(state, { ...value, list })
+  if (!now.length) set(hiddenOpen, false)
+  // A read under way must stop asking for them.
+  void plugin.request('prs.cache', { hidden: now }, { signal: panelSignal }).catch(() => {})
+  if (visible && before.some(repo => !now.some(({ key }) => key === repo.key))) void refresh(refreshing())
 }
 
 /** Takes the labels from Orca's settings. Lists filtered by other ones are dropped, here and in the worker. */
@@ -561,8 +629,20 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
   const moreRows = offset + limit < rows.length
   const failure = read(openError)
   const failedPr = rows.find(pr => failure?.id === `${project.key}#${pr.number}`)
-  return <Collapsible key={project.key} title={`(${project.loading ? '…' : project.count.toLocaleString(env.locale)}) ${project.name}`} open={visibleRows !== null}
-    onChange={next => saveFolds({ ...read(folded), [project.key]: !next })}>
+  return <Stack key={project.key} gap="sm">
+    <Row justify="between">
+      <Row>
+        {/* The rows are beside it to keep the full width. The Box lets a long name shrink, and its height leaves out the
+            8px that Orca adds below an open title. */}
+        <Box height={36}>
+          <Collapsible title={project.name} open={visibleRows !== null} onChange={next => saveFolds({ ...read(folded), [project.key]: !next })} />
+        </Box>
+        <Badge>{project.loading ? '…' : project.count.toLocaleString(env.locale)}</Badge>
+      </Row>
+      {/* Orca's Button takes no accessible name: the tooltip, read out on focus, says which repository. */}
+      {visibleRows && <Button size="xs" variant="ghost" tooltip={t('prs.hideRepo', { repo: project.key })}
+        onPress={() => hide(project)}>{t('prs.hide')}</Button>}
+    </Row>
     {visibleRows && (project.loading ? <List label={t('prs.loading')}>{placeholderRow(0, true)}</List> : <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}
       <List label={project.name}>{visibleRows.map((pr, i) => {
@@ -574,13 +654,32 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
         </ListItem>
       })}</List>
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
-        {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - limit)}>{t('prs.previous')}</Button>}
+        {!!offset && <Button size="sm" variant="ghost" onPress={() => move(Math.max(0, offset - limit))}>{t('prs.previous')}</Button>}
         {moreRows && <Button size="sm" variant="ghost" onPress={() => move(offset + limit)}>{t('prs.next')}</Button>}
         {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || refreshing() ? 'prs.loading' : 'prs.more')}</Button>}
       </Row>}
       {read(moreError)?.id === id && <Callout tone="danger">{text(read(moreError)?.message)}</Callout>}
     </Stack>)}
-  </Collapsible>
+  </Stack>
+}
+
+function hiddenList() {
+  const repos = hidden.value()
+  if (!repos?.length) return null
+  const open = read(hiddenOpen)
+  const title = t('prs.hiddenRepos', { count: repos.length.toLocaleString(env.locale) })
+  return <Stack gap="xs">
+    <Separator />
+    <Collapsible title={title} open={open} onChange={next => set(hiddenOpen, next)}>
+      {open && <List label={title}>{repos.map(({ key, name }) => <ListItem key={key}>
+        <Row justify="between">
+          <Text truncate>{repos.some(repo => repo.key !== key && repo.name === name) ? key : name}</Text>
+          <Button size="xs" variant="ghost" tooltip={t('prs.showRepo', { repo: key })}
+            onPress={() => editHidden(repos => repos.filter(repo => repo.key !== key))}>{t('prs.show')}</Button>
+        </Row>
+      </ListItem>)}</List>}
+    </Collapsible>
+  </Stack>
 }
 
 function content(key: PrListKey, value: PrRead, query: string) {
@@ -596,20 +695,22 @@ function content(key: PrListKey, value: PrRead, query: string) {
   const rank = ({ key }: PrProject) => top.indexOf(key) + 1 || top.length + 1
   const projects = [...page.projects].sort((a, b) => rank(a) - rank(b))
   // Reserve up to four labels for each visible row before allocating extras in display order.
-  let remainingLabels = 320
+  // Orca refuses a panel over 5,000 nodes: a label takes five, a row of the open hidden list six.
+  let remainingLabels = 320 - (read(hiddenOpen) ? Math.ceil((hidden.value()?.length ?? 0) * 6 / 5) : 0)
+  const reserve = Math.floor(remainingLabels / 80)
   const groups = projects.flatMap((project): GroupPage[] => {
     const rows = project.rows.filter(pr => `${project.name} ${project.key} ${pr.title} #${pr.number} ${pr.author}`.toLowerCase().includes(query))
     if (!rows.length && (query || !(project.count || (project.loading && read(busy)) || read(held).includes(project.key)))) return []
     const expanded = query || !(fold[project.key] ?? (key === 'all'))
     const offset = Math.min(offsetsByGroup[`${key}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
     const visibleRows = expanded ? rows.slice(offset, offset + limit) : null
-    for (const row of visibleRows ?? []) remainingLabels -= Math.min(4, row.labels?.length ?? 0)
+    for (const row of visibleRows ?? []) remainingLabels -= Math.min(reserve, row.labels?.length ?? 0)
     return [{ project, rows, visibleRows, offset }]
   })
   const rendered = groups.map(page => {
     const labelCounts = (page.visibleRows ?? []).map(row => {
       const count = row.labels?.length ?? 0
-      const reserved = Math.min(4, count)
+      const reserved = Math.min(reserve, count)
       const extra = Math.min(count - reserved, remainingLabels)
       remainingLabels -= extra
       return reserved + extra
@@ -619,15 +720,16 @@ function content(key: PrListKey, value: PrRead, query: string) {
   const failed = page.projects.filter(project => project.error)
   const labelled = key === 'reviewInProgress' || key === 'needsReviewInProgress'
   const unread = loading(page)
+  const allHidden = !page.projects.length && !groupOffset && !!hidden.value()?.length
   const names = key !== 'mine' && key !== 'all' && !query && read(labels)?.join(', ')
   return <Stack gap="xs">
     {(groupOffset > 0 || page.more) && <Row gap="xs">
       {groupOffset > 0 && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset - 50)}>{t('prs.previous')}</Button>}
       {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
-    {groups.length ? rendered : !!page.at && !unread && <EmptyState description={names ? t('prs.inProgressLabels', { labels: names }) : undefined}
-      title={t(query ? 'prs.noMatch' : labelled ? 'prs.noInProgress' : key === 'review' ? 'prs.noReview' : key === 'needsReview' ? 'prs.noNeedsReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
-      {(key === 'mine' || key === 'needsReview') && !query && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
+    {groups.length ? rendered : !!page.at && !unread && <EmptyState description={allHidden ? t('prs.allHiddenHint') : names ? t('prs.inProgressLabels', { labels: names }) : undefined}
+      title={t(allHidden ? 'prs.allHidden' : query ? 'prs.noMatch' : labelled ? 'prs.noInProgress' : key === 'review' ? 'prs.noReview' : key === 'needsReview' ? 'prs.noNeedsReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
+      {(key === 'mine' || key === 'needsReview') && !query && !allHidden && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
     </EmptyState>}
     {query && unread && read(busy) && <Skeleton lines={1} label={t('prs.loading')} />}
     {page.warning && <Callout tone="warning">{text(page.warning)}</Callout>}
@@ -644,7 +746,7 @@ export default function Sidebar() {
     visible = shown
     if (!shown) {
       request?.abort()
-      queueMicrotask(() => { set(manual, false); loadHiddenOrder() })
+      queueMicrotask(() => { set(manual, false); set(hiddenOpen, false); loadHiddenOrder() })
     }
     else queueMicrotask(() => { if (visible) void refresh() })
   }
@@ -688,5 +790,6 @@ export default function Sidebar() {
       })}
     </Tabs>
     {failure && <Callout tone="warning" title={when ? t('prs.refreshFailed') : undefined}>{text(failure)}</Callout>}
+    {hiddenList()}
   </Box>
 }
