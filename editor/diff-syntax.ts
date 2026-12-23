@@ -21,7 +21,7 @@ type Source = { host: HTMLElement; key: string; read(): Promise<string | undefin
 type Job = () => Promise<void>
 const pending = new Map<HTMLElement, Set<Job>>()
 const visible = new Set<HTMLElement>()
-let reading = 0
+const reading = new Set<Job>()
 const observer = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) {
     const host = target as HTMLElement
@@ -38,21 +38,23 @@ function drain() {
     if (!host.isConnected || !box.height || box.bottom <= Math.max(0, clip?.top ?? 0) ||
       box.top >= Math.min(innerHeight, clip?.bottom ?? innerHeight)) continue
     for (const job of pending.get(host)!) {
-      if (reading === 3) return
-      reading++
-      cancelRead(host, job)
-      void job().finally(() => { reading--; drain() })
+      if (reading.size === 3) return
+      release(host, job)
+      reading.add(job)
+      void job().finally(() => release(host, job))
     }
   }
 }
 
-function cancelRead(host: HTMLElement, job: Job) {
+// An abandoned read keeps running for the shared cache, so it may finish beside three new ones.
+function release(host: HTMLElement, job: Job) {
   const jobs = pending.get(host)
   if (jobs?.delete(job) && !jobs.size) {
     pending.delete(host)
     visible.delete(host)
     observer.unobserve(host)
   }
+  if (reading.delete(job)) setTimeout(drain)
 }
 
 type Guard = <T>(call: () => T, fallback: T) => T
@@ -78,7 +80,7 @@ function install(model: DiffModel): (nos: Nos, source?: Source) => void {
   try {
     const t = model.tokenization
     if (typeof t?.tokens?.get !== 'function' || typeof t.resetTokenization !== 'function' ||
-      typeof model.onWillDispose !== 'function' || typeof model.getLineContent !== 'function') return noop
+      typeof model.onWillDispose !== 'function') return noop
     const grammar = t.tokens.get()
     const refresh = grammar?.refreshAllVisibleLineTokens
     const reset = grammar?.todo_resetTokenization
@@ -97,7 +99,7 @@ function install(model: DiffModel): (nos: Nos, source?: Source) => void {
       if (!active) return
       active = false
       cancel()
-      try { grammar.refreshAllVisibleLineTokens = refresh } catch {}
+      grammar.refreshAllVisibleLineTokens = refresh
       try { undo() } catch {}
       // Leave an in-flight Monaco tokenization call before discarding its wrapped states.
       queueMicrotask(() => { if (current) try { reset.call(grammar) } catch {} })
@@ -150,7 +152,9 @@ function install(model: DiffModel): (nos: Nos, source?: Source) => void {
             if (load && !load.loaded) {
               void load.promise.then(() => {
                 if (active && scan === run) seed(actual, raw, input)
-              }, disable)
+              }, () => {
+                if (active && scan === run) disable()
+              })
             } else {
               seeds = result.value
               t.resetTokenization()
@@ -186,7 +190,7 @@ function install(model: DiffModel): (nos: Nos, source?: Source) => void {
         if (!stateOK(initial)) { disable(); return }
         const at = (row: number) => new DiffState(row, seeds.get(row) ?? initial, guard)
         tokenizer.initialState = at(0)
-        tokenizer.guessStartState = (line) => guard(() => at(line - 1), original.initialState)
+        tokenizer.guessStartState = (line) => at(line - 1)
         tokenizer.tokenizationSupport = {
           getInitialState: () => at(0),
           tokenizeEncoded: (code, eol, state) => {
@@ -235,7 +239,7 @@ function install(model: DiffModel): (nos: Nos, source?: Source) => void {
       const jobs = pending.get(source.host) ?? new Set<Job>()
       jobs.add(job)
       pending.set(source.host, jobs)
-      cancel = () => cancelRead(source.host, job)
+      cancel = () => release(source.host, job)
       observer.observe(source.host)
       // A new revision can queue work on a host that is already intersecting.
       setTimeout(drain)

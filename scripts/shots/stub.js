@@ -28,7 +28,7 @@ if (syntax && scenario === 'missing') {
     if (m.uri.scheme === 'review-original') m.tokenization.resetTokenization = undefined
   })
 }
-const seeded = (syntax && (scenario === 'many' ? syntax.many : scenario === 'jump' ? syntax.jump : scenario === 'thread' ? syntax.threadReview : syntax.review)) ?? (file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined)
+const seeded = (syntax && (['many', 'closed'].includes(scenario) ? syntax.many : scenario === 'jump' ? syntax.jump : scenario === 'thread' ? syntax.threadReview : syntax.review)) ?? (file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined)
 let text = seeded ? JSON.stringify(seeded)
   : panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote

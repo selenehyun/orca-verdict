@@ -404,6 +404,28 @@ if (process.argv[5] === 'syntax') {
     assert.ok(requested.every(path => /^lantern-5[6-9]\.ts$/.test(path)))
     process.exit(0)
   }
+  if (scenario === 'closed') {
+    await wait('window.__syntaxReads?.length === 3')
+    const closed = await ev('[...new Set(__syntaxPaths)]')
+    await ev(`(() => {
+      const next = JSON.parse(__text)
+      next.files = next.files.filter(f => !${JSON.stringify(closed)}.includes(f.path))
+      __replace(JSON.stringify(next))
+    })()`)
+    await wait('__syntaxReads.length > 3')
+    await sleep(300)
+    assert.equal(await ev('__syntaxReads.length'), 6)
+    await ev('__syntaxReads.slice(0, 3).forEach(resolve => resolve()); true')
+    await sleep(300)
+    assert.equal(await ev('__syntaxReads.length'), 6, 'late abandoned reads must not free a second slot')
+    await ev("document.querySelector('.file[aria-label=\"lantern-59.ts\"]').scrollIntoView(); true")
+    await sleep(300)
+    await ev('__syntaxReads.slice(3, 6).forEach(resolve => resolve()); true')
+    await wait('__syntaxReads.length > 6')
+    await sleep(300)
+    assert.equal(await ev('__syntaxReads.length'), 9)
+    process.exit(0)
+  }
   if (scenario === 'thread') {
     await wait("document.querySelector('.gh-apart .fold-toggle')")
     await ev("document.querySelector('.gh-apart .fold-toggle').click(); true")
@@ -466,6 +488,36 @@ if (process.argv[5] === 'syntax') {
     }
     assert.equal(await ev('__syntaxTokens()[0][1]'), 2)
     assert.ok(await ev("document.querySelector('.host .view-line')?.isConnected"))
+    process.exit(0)
+  }
+  if (scenario === 'reject') {
+    await wait('window.__syntaxReads?.length === 2')
+    // The first source finds an embedded language still loading; that load fails after the source has changed.
+    await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      const probe = editor.createModel('', 'typescript')
+      const support = probe.tokenization.tokens.get()._tokenizer.tokenizationSupport
+      probe.dispose()
+      const old = support.getLoadStatus
+      const rejects = window.__syntaxRejects = []
+      support.getLoadStatus = () => ({ loaded: false, promise: new Promise((_, reject) => rejects.push(reject)) })
+      window.__syntaxLoaded = () => { support.getLoadStatus = old }
+      __syntaxReads.forEach(resolve => resolve())
+    })()`)
+    await wait('__syntaxRejects.length === 2')
+    await ev(`(() => {
+      __syntaxLoaded()
+      const next = JSON.parse(__text)
+      next.repo = { base: 'd'.repeat(40), head: 'c'.repeat(40) }
+      __replace(JSON.stringify(next))
+    })()`)
+    await wait('__syntaxReads.length === 4')
+    await ev('__syntaxReads.slice(2).forEach(resolve => resolve()); true')
+    const restored = [[0,0,0,2,2,0,0,0], [0,0,0,1,1,0,0,0]]
+    await wait(`JSON.stringify(__syntaxTokens()) === '${JSON.stringify(restored)}'`)
+    await ev("__syntaxRejects.forEach(reject => reject(Error('late load failure'))); true")
+    await sleep(300)
+    assert.deepEqual(await ev('__syntaxTokens()'), restored)
     process.exit(0)
   }
   assert.deepEqual(await ev('window.__syntaxJson'), [0,0,0])
