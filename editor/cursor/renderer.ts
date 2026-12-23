@@ -83,7 +83,7 @@ export class CursorRenderer {
     addEventListener(
       'keydown',
       (e) => {
-        if (!this.detAt || (e.key !== 'Enter' && e.key !== ' ') || !(e.target as HTMLElement).closest?.('.ac-basis')) return
+        if (!this.detAt || (e.key !== 'Enter' && e.key !== ' ') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || !(e.target as HTMLElement).closest?.('.ac-basis')) return
         e.preventDefault()
         e.stopPropagation()
         if (!e.repeat) this.reveal?.()
@@ -245,9 +245,9 @@ export class CursorRenderer {
     this.fadeIn(this.detEl)
     if (focused) basis.focus({ preventScroll: true })
   }
-  /** Moves the keyboard to the open detail's quote; false when it is already there. */
+  /** Moves the keyboard to the open detail's quote; false when it is already there, or a remark drawn without words has no detail. */
   focusBasis() {
-    if (this.detEl.contains(document.activeElement)) return false
+    if (!this.detAt || this.detEl.contains(document.activeElement)) return false
     this.detEl.querySelector('button')?.focus({ preventScroll: true })
     return true
   }

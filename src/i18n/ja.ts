@@ -316,7 +316,7 @@ export const ja: Catalog = {
 
   'cursor.tag': 'エージェント',
   'cursor.basisHead': "根拠（diff からの引用、生成ではありません）",
-  'cursor.detailKeys': "Esc 閉じる · 引用をクリック = その行",
+  'cursor.detailKeys': "Esc 閉じる · Tab のあと Enter、または引用をクリック = その行",
   'cursor.quieter': "この PR では静かにしますね",
   'cursor.preparing': '準備中',
   'cursor.noCli': 'claude CLI を使えません',

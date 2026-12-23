@@ -316,7 +316,7 @@ export const zh: Catalog = {
 
   'cursor.tag': '智能体',
   'cursor.basisHead': "依据（引自 diff，非生成）",
-  'cursor.detailKeys': "Esc 关闭 · 点击引文 = 跳到该行",
+  'cursor.detailKeys': "Esc 关闭 · 按 Tab 再按 Enter，或点击引文 = 跳到该行",
   'cursor.quieter': "这个 PR 我会安静一些",
   'cursor.preparing': '准备中',
   'cursor.noCli': '无法使用 claude CLI',

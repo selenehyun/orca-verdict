@@ -1592,6 +1592,10 @@ export function drawBar() {
   refocus()
   keepTyping()
 }
+/** Makes the page behind the overlay inert, or gives it back; the status a screen reader hears stays. */
+function coverPage(on: boolean) {
+  for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = on
+}
 export function render() {
   if (!review || !drawn || waitsForText(render)) return
   // Keys act on the current finding, so a walkthrough is always that one's: whatever moved on (a decision, J/K, N, a row) leaves it. So does one whose
@@ -1683,7 +1687,7 @@ export function render() {
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
-  for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = modal
+  coverPage(modal)
   showNow()
   refocus()
   hub.keepView()
@@ -2045,7 +2049,7 @@ function show(result: ParseResult, same = false) {
       slots.top.replaceChildren()
       slots.bar.replaceChildren()
       // The form covers the page, whose own <main> is still there: render() gives it back.
-      for (const el of document.body.children) if (el !== slots.overlay) (el as HTMLElement).inert = true
+      coverPage(true)
       return slots.overlay.replaceChildren(hub.openForm(emptyLauncher ? '{}' : text))
     }
     return void (waitsForText(error) || error())

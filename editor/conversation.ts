@@ -192,7 +192,7 @@ export function markEntry(id: string | undefined, show = false) {
 }
 
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
-export const wideEl = h('section', { class: 'wide', hidden: true, tabindex: '-1' })
+export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
 /** The entry shown there and the row that opened it; `go`: pressed just now, so the next draw goes there. */
 let wideAt: { id: string; at: string; go?: boolean } | undefined
 /** What is shown, each part drawn again only when it changed: the places in long lines stay. */

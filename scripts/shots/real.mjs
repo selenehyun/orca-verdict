@@ -1914,6 +1914,13 @@ if (process.argv[5] === 'welcome') {
   await wait(`document.querySelector('${agent} .primary').textContent === '리뷰 열기'`)
   await press(`${agent} .primary`)
   await wait('window.__welcomeOpened === true')
+  // A review in the same tab: what a screen reader hears is not left behind the form.
+  await ev(`fetch('/examples/sample${REVIEW_EXT}').then((r) => r.text()).then((text) => window.__replace(text))`)
+  await wait("!!document.querySelector('[role=tabpanel] .row')")
+  await key('j', 'KeyJ')
+  await wait("!!document.querySelector('body > .question-status')?.textContent")
+  assert.equal(await ev("!!document.querySelector('.question-status').closest('[inert]')"), false, 'the spoken status is heard')
+  assert.equal(await oneMain(), 1)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [])
   console.log('PASS welcome')
   process.exit(0)
@@ -3350,27 +3357,46 @@ if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
 }
 // sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
 // The quote in a remark's detail: Tab reaches it, and a click, Enter and Space each light up its line and leave the detail open.
-// node scripts/shots/real.mjs active sample unified remark-keys
+// node scripts/shots/real.mjs active sample unified remark-keys [finish|bare]
 if (process.argv[5] === 'remark-keys') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expr, what) => {
     for (let i = 0; i < 500; i++) { if (await ev(expr)) return; await sleep(30) } // the cursor waits 8 s on a finding before it asks
     assert.fail(`${what}: ${await ev(`document.querySelector('.ac')?.textContent + JSON.stringify(window.__log.slice(-12))`)}\n${logs.slice(-8).join('\n')}`)
   }
+  const mode = process.argv[6]
+  const onCard = () => ev("!!document.activeElement.closest('#card-post-not-idempotent')")
   const target = await ev(`(() => {
     const f = JSON.parse(window.__text).findings.find((f) => f.id === 'post-not-idempotent')
     const target = { kind: 'lines', path: f.file, side: 'new', line: f.line, endLine: f.line }
     window.__handlers['director.plan'] = async ({ screen }) => ({ dropped: [], source: 'director', ms: 5, cues: [
-      { id: 'remark', form: 'label', target, text: 'Seeded remark', durationMs: 6000, priority: 90, kind: 'compat', hunk: screen.hunk?.key, detail: { basis: 'the quoted line', reason: 'Seeded reason' } }] })
+      { id: 'remark', form: 'label', target, text: ${mode === 'bare' ? 'f.title' : "'Seeded remark'"}, durationMs: 6000, priority: 90, kind: 'compat', hunk: screen.hunk?.key, detail: { basis: 'the quoted line', reason: 'Seeded reason' } }] })
     return target
   })()`)
   await until("window.__opens && !!document.querySelector('.editor.modified .view-line')", 'no code or director')
   await key('Escape', 'Escape')
   await ev('document.activeElement.blur()')
   await key('j', 'KeyJ'); await key('k', 'KeyK')
+  if (mode === 'bare') {
+    // The open card already says it: only the pointer is drawn. The first Tab keeps it, the next goes on.
+    await until("window.__log.some((e) => e.ev === 'start' && e.id.includes('remark'))", 'no remark')
+    await key('Tab', 'Tab')
+    assert.deepEqual([await ev('document.activeElement === document.body'), await ev("!!document.querySelector('.ac-det.in')")], [true, false], 'a remark without words has no detail')
+    await key('Tab', 'Tab'); await sleep(200)
+    assert.ok(await onCard(), 'the next Tab goes to the card')
+    console.log('PASS remark-keys bare')
+    process.exit(0)
+  }
   await until("document.querySelector('.ac').textContent.includes('Seeded remark')", 'no remark')
   await key('Tab', 'Tab')
   await until("!!document.querySelector('.ac-det.in')", 'no detail')
+  if (mode === 'finish') {
+    await key('Tab', 'Tab')
+    await key('Enter', 'Enter', MOD)
+    await until("!!document.querySelector('.summary')", 'Mod+Enter on the quote opens the finish dialog')
+    console.log('PASS remark-keys finish')
+    process.exit(0)
+  }
   const lit = "!!document.querySelector('.editor.modified .ac-hl, .editor.modified .ac-sweep')"
   const opens = async (how, act) => {
     await until(`!(${lit})`, 'a line still lit')
@@ -3384,8 +3410,10 @@ if (process.argv[5] === 'remark-keys') {
   assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the quote')
   await opens('Enter', () => key('Enter', 'Enter'))
   await opens('Space', () => key(' ', 'Space'))
-  await key('Escape', 'Escape')
-  await until("!document.querySelector('.ac-det.in')", 'Esc closes the detail')
+  await key('Tab', 'Tab')
+  await until("!document.querySelector('.ac-det.in')", 'Tab from the quote ends the remark')
+  await sleep(200)
+  assert.ok(await onCard(), 'and goes to the card')
   console.log('PASS remark-keys')
   process.exit(0)
 }
@@ -5538,6 +5566,7 @@ if (process.argv[5] === 'gh') {
     assert.ok(await open(), 'opened')
     assert.deepEqual(await marked(), ['code'])
     assert.equal(await focused(), 'wide')
+    assert.equal(await oneMain(), 1)
     assert.equal(await ev(`document.querySelector('.wide').ariaLabel`), 'reviewer, 댓글')
     assert.match(await text('.wide-head'), /reviewer.*Esc 코드로 돌아가기/)
     assert.equal(await ev(`document.querySelector('.wide pre code').textContent.trimEnd()`), code)
@@ -5597,6 +5626,7 @@ if (process.argv[5] === 'gh') {
     assert.ok(await open())
     await key('Escape', 'Escape')
     await sleep(300)
+    assert.equal(await oneMain(), 1)
     assert.deepEqual([await open(), await ev(`document.querySelector('.diff').inert`), await ev(`document.activeElement.closest('.list-slot') === null`)], [false, false, true], 'the focus is not in the folded list')
     await ev(`document.querySelector('.top .icon-btn').click()`)
     await sleep(300)

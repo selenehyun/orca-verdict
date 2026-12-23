@@ -326,7 +326,7 @@ export const en = {
   // The agent cursor
   'cursor.tag': 'Agent',
   'cursor.basisHead': "Basis (quoted from the diff, not generated)",
-  'cursor.detailKeys': "Esc close · click the quote = its line",
+  'cursor.detailKeys': "Esc close · Tab then Enter, or click the quote = its line",
   'cursor.quieter': "I'll keep quiet on this PR",
   'cursor.preparing': 'Getting ready',
   'cursor.noCli': "claude CLI isn't available",

@@ -316,7 +316,7 @@ export const es: Catalog = {
 
   'cursor.tag': 'Agente',
   'cursor.basisHead': "Base (citada del diff, no generada)",
-  'cursor.detailKeys': "Esc cerrar · clic en la cita = su línea",
+  'cursor.detailKeys': "Esc cerrar · Tab y luego Intro, o clic en la cita = su línea",
   'cursor.quieter': "Me quedo en silencio en este PR",
   'cursor.preparing': 'Preparando',
   'cursor.noCli': 'claude CLI no está disponible',

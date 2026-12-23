@@ -316,7 +316,7 @@ export const ko: Catalog = {
 
   'cursor.tag': '에이전트',
   'cursor.basisHead': "근거 (변경 내용 인용)",
-  'cursor.detailKeys': "Esc 닫기 · 인용을 누르면 해당 줄로 이동",
+  'cursor.detailKeys': "Esc 닫기 · Tab 뒤 Enter를 누르거나 인용을 누르면 해당 줄로 이동",
   'cursor.quieter': "이 PR에서는 커서 안내를 줄일게요",
   'cursor.preparing': '준비 중',
   'cursor.noCli': 'claude CLI를 사용할 수 없어요.',
