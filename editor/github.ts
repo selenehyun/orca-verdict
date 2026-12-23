@@ -570,6 +570,15 @@ function sync(review: Review, again?: 'failed' | 'all') {
   void refresh(true, 'restore')
 }
 
+/** The PR was pressed in the sidebar while this tab may be on screen, where nothing else reads it again. A tab still loading reads it
+ *  by itself, a hidden one as it shows (resume), and a write or 새로고침 on its way ends with a read. */
+onFrame('gh.reopened', (pr) => {
+  const review = host.review()
+  if (!review || !samePr(review.github, pr) || source !== loadSource(review) || provisional || status === 'loading') return
+  if (!innerWidth || busy || pending.busy(freshKey())) return
+  void refresh(true, 'force')
+})
+
 function resume() {
   if (active() && !busy) void refresh(true, 'restore')
   if (pickerKey && !pickerLoading) void readPicker(pickerKey, true)

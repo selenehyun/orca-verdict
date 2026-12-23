@@ -69,6 +69,7 @@ if [ "$(uname)" = Darwin ]; then
   node scripts/shots/real.mjs normal sample unified focus-view
   GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
   GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
+  GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
   node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
   for pr in remote checkout; do
     for size in small large; do

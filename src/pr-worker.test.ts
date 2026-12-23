@@ -988,3 +988,228 @@ return api(path.includes('/files') ? [{ filename: 'small.ts', status: 'added', a
     assert.deepEqual([await left(), await left(['new.ts']), await left(['old.ts'])], [['new.ts'], ['small.ts'], ['small.ts']])
   })
 })
+
+/** A sidebar over a fake gh that reads its answers from `state` at each call and, while `held` exists, answers no GitHub request. */
+async function keptSidebar(body: (at: {
+  worker: Awaited<ReturnType<typeof mountWorker>>; host: ReturnType<typeof mockHost>; root: string
+  set: (now: object) => Promise<void>; hold: () => Promise<void>; release: () => Promise<void>
+  press: (account?: string) => Promise<unknown>; opened: () => string[]; asked: (path: string) => Promise<number>; files: () => Promise<string[]>
+}) => Promise<void>) {
+  const { root, git } = await makeRepo()
+  const dir = await mkdtemp(join(tmpdir(), 'kept-'))
+  const [state, held, log] = ['state', 'held', 'log'].map((x) => join(dir, x)) as [string, string, string]
+  const workspace = { id: 'w', projectId: 'app', kind: 'worktree', name: 'App', path: root, branch: 'main', hostId: 'local' }
+  const host = mockHost({ results: {
+    'workspace.open': { opened: true }, 'editor.open': { opened: true }, 'notifications.show': { delivered: true },
+    'project.list': { projects: [{ ...workspace, id: 'app', kind: 'git' }], truncated: false },
+    'workspace.list': { workspaces: [workspace], truncated: false },
+    'workspace.readContext': { workspaceId: 'w', displayName: 'App', branch: 'main', terminals: [] }
+  } })
+  const now = { login: 'dev', title: 'First', head: '1'.repeat(40), fail: false }
+  const set = (over: object) => writeFile(state, JSON.stringify(Object.assign(now, over)))
+  await set({})
+  await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+  try {
+    await withGh(`const s = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, 'utf8')), path = args.at(-1)
+if (args[0] === 'config') return [0, s.login]
+fs.appendFileSync(${JSON.stringify(log)}, path + '\\n')
+for (let i = 0; i < 60 && fs.existsSync(${JSON.stringify(held)}); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+if (path === 'graphql') return api({ data: { viewer: { login: s.login } } })
+if (s.fail) return [1, '', 'no route to GitHub']
+return api(path.includes('/files') ? [{ filename: 'src/a.ts', status: 'modified', additions: 1, deletions: 0, changes: 1, patch: '@@ -1 +1,2 @@\\n one\\n+two' }]
+  : path.includes('/compare/') ? { merge_base_commit: { sha: '${'2'.repeat(40)}' } }
+  : { title: s.title, body: null, html_url: 'https://github.com/o/app/pull/3', changed_files: 1, head: { sha: s.head }, base: { sha: '${'2'.repeat(40)}', ref: 'main' } })`, async () => {
+      const worker = await mountWorker(main, { host })
+      try {
+        await body({
+          worker, host, root, set, hold: () => writeFile(held, ''), release: () => rm(held, { force: true }),
+          press: (account = 'dev') => worker.request('prs.open', { account, key: 'o/app', number: 3 }),
+          opened: () => host.callsOf('editor.open').map((x) => (x as { path: string }).path),
+          asked: async (path) => (await readFile(log, 'utf8')).split('\n').filter((x) => x.endsWith(path)).length,
+          files: async () => (await readdir(join(root, '.orca/reviews'))).filter((x) => x.endsWith(REVIEW_EXT))
+        })
+      } finally {
+        await rm(held, { force: true })
+        await worker.deactivate()
+      }
+    })
+  } finally {
+    await Promise.all([root, dir].map((x) => rm(x, { recursive: true, force: true })))
+  }
+}
+const KEPT = `.orca/reviews/gh-o-app-3${REVIEW_EXT}`
+const ok = { ok: true, value: 'o/app#3' }
+
+test('a PR opened before opens from its kept file before GitHub answers, and is read again once behind it', async () => {
+  await keptSidebar(async ({ root, set, hold, release, press, opened, asked, files }) => {
+    assert.deepEqual(await press(), ok)
+    await set({ title: 'Renamed' })
+    const before = await asked('/files?per_page=100')
+    await hold()
+    assert.deepEqual([await press(), await press()], [ok, ok])
+    assert.deepEqual(opened(), [KEPT, KEPT, KEPT])
+    assert.match(await readFile(join(root, KEPT), 'utf8'), /#3 First/)
+    await release()
+    await until(() => readFile(join(root, KEPT), 'utf8').then((x) => x.includes('#3 Renamed')), 'the kept file is refreshed')
+    assert.equal(await asked('/files?per_page=100') - before, 1)
+    assert.deepEqual([opened().length, await files()], [3, [`gh-o-app-3${REVIEW_EXT}`]])
+  })
+})
+
+test('a review kept for another account waits for GitHub, and is not opened when the sidebar still has the earlier account', async () => {
+  await keptSidebar(async ({ host, set, hold, release, press, opened, asked }) => {
+    assert.deepEqual(await press(), ok)
+    await set({ login: 'bob' })
+    assert.match(JSON.stringify(await press('dev')), /prs\.account/)
+    assert.equal(opened().length, 1)
+    const before = await asked('graphql')
+    await hold()
+    const second = press('bob')
+    await until(async () => await asked('graphql') > before, 'the account is asked')
+    assert.equal(opened().length, 1)
+    await set({ login: 'dev' }) // switched while bob's build is on its way: the file is noted for neither
+    await release()
+    assert.deepEqual(await second, ok)
+    assert.equal(opened().length, 2)
+    assert.deepEqual(host.data().storage['prs.kept'], {})
+  })
+})
+
+test('a newer commit found behind a kept review leaves the file and its tab as they are', async () => {
+  await keptSidebar(async ({ host, root, set, press, opened, asked, files }) => {
+    assert.deepEqual(await press(), ok)
+    const text = await readFile(join(root, KEPT), 'utf8')
+    await set({ head: '3'.repeat(40), title: 'Pushed' })
+    const before = await asked('/pulls/3')
+    assert.deepEqual(await press(), ok)
+    await until(async () => await asked('/pulls/3') - before === 2, 'the PR is read behind it')
+    await new Promise((r) => setTimeout(r, 500)) // before a "nothing" check: load can only make it pass wrongly
+    assert.equal(await readFile(join(root, KEPT), 'utf8'), text)
+    assert.deepEqual([opened(), await files()], [[KEPT, KEPT], [`gh-o-app-3${REVIEW_EXT}`]])
+    assert.deepEqual(host.callsOf('notifications.show'), [])
+  })
+})
+
+test('behind a kept review, GitHub failing is left to its tab and a file that cannot be written is told; one that does not parse is built from GitHub first', async () => {
+  await keptSidebar(async ({ worker, host, root, set, press, opened }) => {
+    const failed = (n: number) => until(async () => worker.logs.filter((x) => x.includes('o/app#3 not refreshed')).length === n, `failure ${n}`)
+    assert.deepEqual(await press(), ok)
+    assert.deepEqual(worker.posts.filter((x) => x.event === 'gh.reopened'), [], 'a first open has no tab to tell')
+    await set({ fail: true })
+    assert.deepEqual(await press(), ok)
+    assert.deepEqual(worker.posts.filter((x) => x.event === 'gh.reopened').map((x) => x.payload), [{ owner: 'o', repo: 'app', number: 3 }])
+    await failed(1)
+    assert.deepEqual(host.callsOf('notifications.show'), [])
+    await set({ fail: false, title: 'Renamed' })
+    await chmod(join(root, '.orca/reviews'), 0o500)
+    try {
+      assert.deepEqual(await press(), ok)
+      await until(async () => host.callsOf('notifications.show').length > 0, 'the failure is told')
+    } finally {
+      await chmod(join(root, '.orca/reviews'), 0o700)
+    }
+    assert.match(JSON.stringify(host.callsOf('notifications.show')), /^\[\{"title":"Could not refresh this pull request\. The information shown may be out of date\.","body":"o\/app#3 · EACCES/)
+    await writeFile(join(root, KEPT), '{')
+    assert.deepEqual(await press(), ok)
+    assert.equal(opened().at(-1), `.orca/reviews/gh-o-app-3-1111111${REVIEW_EXT}`)
+  })
+})
+
+test('a first open reads the account with the PR, and the merge base with the file list', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'together-'))
+  const { root } = await makeRepo()
+  try {
+    // Each of a pair answers only once the other one has been asked.
+    await withGh(`if (args[0] === 'config') return [0, 'dev']
+const path = args.at(-1), kind = path === 'graphql' ? 'account' : path.includes('/files') ? 'files' : path.includes('/compare/') ? 'base' : 'pr'
+fs.writeFileSync(${JSON.stringify(dir)} + '/' + kind, '')
+const other = ${JSON.stringify(dir)} + '/' + { account: 'pr', pr: 'account', files: 'base', base: 'files' }[kind]
+for (let i = 0; i < 100 && !fs.existsSync(other); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+if (!fs.existsSync(other)) return [1, '', kind + ' was asked alone']
+if (kind === 'account') return api({ data: { viewer: { login: 'dev' } } })
+return (() => { ${prApi('o', '1'.repeat(40), '2'.repeat(40))} })()`, async () => {
+      const host = mockHost({ results: {
+        'workspace.open': { opened: true }, 'editor.open': { opened: true },
+        'project.list': { projects: [{ id: 'app', name: 'App', kind: 'git', path: root, hostId: 'local' }], truncated: false },
+        'workspace.list': { workspaces: [{ id: 'w', projectId: 'app', kind: 'worktree', name: 'App', path: root, branch: 'main', hostId: 'local' }], truncated: false },
+        'workspace.readContext': { workspaceId: 'w', displayName: 'App', branch: 'main', terminals: [] }
+      } })
+      await run(root, ['remote', 'add', 'origin', 'https://github.com/o/app.git'])
+      const worker = await mountWorker(main, { host })
+      try {
+        assert.deepEqual(await worker.request('prs.open', { account: 'dev', key: 'o/app', number: 3 }), ok)
+      } finally {
+        await worker.deactivate()
+      }
+    })
+  } finally {
+    await Promise.all([root, dir].map((x) => rm(x, { recursive: true, force: true })))
+  }
+})
+
+test("a write drops only its own PR's kept data, its reread is kept, and a read from before a write never is", async () => {
+  type Loaded = { key: string; pr: { title: string } } | null
+  const handlers: Record<string, (input: object, ctx: object) => Promise<Loaded>> = {}
+  const { root, git } = await makeRepo()
+  for (const [k, v] of [['remote.origin.url', 'https://github.com/o/app.git'], ['branch.feature.remote', 'origin'], ['branch.feature.merge', 'refs/pull/43/head']]) await git('config', k!, v!)
+  const ws = { path: root, id: 'kept-data', name: 'kept-data' }
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+    tabWs: async () => ws, tabPath: async () => '/review'
+  } as never)
+  const dir = await mkdtemp(join(tmpdir(), 'kept-data-'))
+  const [held, reached, title] = ['held', 'reached', 'title'].map((x) => join(dir, x)) as [string, string, string]
+  const tab = { panel: { id: 'tab' } }
+  const of = (number: number) => ({ github: { owner: 'o', repo: 'app', number, url: `https://github.com/o/app/pull/${number}`, headSha: 'a', baseSha: 'b' }, review: `r${number}`, tag: `t${number}` })
+  const load = async (n: number) => (await handlers['gh.load']!({ ...of(n), mode: 'force' }, tab))!
+  const peek = async (n: number) => (await handlers['gh.peek']!(of(n), tab))?.pr.title
+  let id = 0
+  const write = (key: string, mutation: object) => handlers['gh.mutate']!({ key, id: `kept-${++id}`, viewer: 'dev', expectedHead: 'a', diff: { head: 'a', baseSha: 'b' }, pending: null, mutation }, tab)
+  const viewed = { op: 'viewed', path: 'a.ts', viewed: true }, resolve = { op: 'resolve', threadId: 'T' }
+  try {
+    await writeFile(title, 'One')
+    await withGh(`if (args[0] === 'config') return [0, 'dev']
+if (args[0] === 'pr') return [0, JSON.stringify(args[1] === 'view' ? { url: 'https://github.com/o/app/pull/43', state: 'OPEN' } : [])]
+if (args.at(-1) !== 'graphql' && !args.includes('--input')) return api({ full_name: 'o/app' })
+const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
+if (query.startsWith('mutation')) return api({ data: {} })
+const none = { nodes: [], pageInfo: { hasNextPage: false } }, title = fs.readFileSync(${JSON.stringify(title)}, 'utf8')
+if (query.includes('reviewThreads') && fs.existsSync(${JSON.stringify(held)})) {
+  fs.writeFileSync(${JSON.stringify(reached)}, '')
+  for (let i = 0; i < 60 && fs.existsSync(${JSON.stringify(held)}); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+}
+return api({ data: { viewer: { login: 'dev' }, repository: { pullRequest: { id: 'P' + variables?.number, number: variables?.number, title, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none } } } })`, async () => {
+      const { key } = await load(41)
+      await load(42)
+      for (const mutation of [viewed, resolve]) {
+        await write(key, mutation)
+        assert.deepEqual([await peek(41), await peek(42)], [undefined, 'One'])
+        await writeFile(title, mutation.op)
+        await handlers['gh.reload']!({ key }, tab)
+        assert.deepEqual([await peek(41), await peek(42)], [mutation.op, 'One'])
+      }
+      for (const read of [() => load(41), () => handlers['gh.reload']!({ key }, tab)]) for (const mutation of [viewed, resolve]) {
+        await writeFile(held, '')
+        const old = read().catch((e: Error) => e)
+        await until(() => readFile(reached, 'utf8').then(() => true, () => false), 'the read is on its way')
+        await write(key, mutation)
+        await Promise.all([rm(held), rm(reached)])
+        await old
+        assert.deepEqual([await peek(41), await peek(42)], [undefined, 'One'])
+      }
+      // A branch's read does not say yet whose it is: this one is of the PR marked Viewed meanwhile.
+      const branch = { repo: { head: 'feature', base: 'main', workspacePath: root }, review: 'branch', tag: 'branch' }
+      const { key: own } = await load(43)
+      await writeFile(held, '')
+      const read = handlers['gh.load']!({ ...branch, mode: 'force' }, tab)
+      await until(() => readFile(reached, 'utf8').then(() => true, () => false), 'the branch read is on its way')
+      await write(own, viewed)
+      await Promise.all([rm(held), rm(reached)])
+      assert.equal((await read)?.pr.title, 'resolve')
+      assert.equal(await handlers['gh.peek']!(branch, tab), null)
+      await handlers['gh.load']!({ ...branch, mode: 'force' }, tab)
+      assert.equal((await handlers['gh.peek']!(branch, tab))?.pr.title, 'resolve')
+    })
+  } finally {
+    await Promise.all([dir, root].map((x) => rm(x, { recursive: true, force: true })))
+  }
+})

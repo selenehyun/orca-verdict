@@ -395,9 +395,10 @@ function forgetSnapshot(key: string) {
   snapshotBytes -= snapshots.get(key)?.bytes ?? 0
   snapshots.delete(key)
 }
-export function forgetSnapshots(prefix: string) {
-  for (const key of snapshots.keys()) if (key.startsWith(prefix)) forgetSnapshot(key)
-  for (const key of reading.keys()) if (key.startsWith(prefix)) reading.delete(key)
+/** `match` gets a kept value; a read still on its way has none. */
+export function forgetSnapshots(match: (key: string, value?: unknown) => boolean) {
+  for (const [key, { value }] of snapshots) if (match(key, value)) forgetSnapshot(key)
+  for (const key of reading.keys()) if (match(key)) reading.delete(key)
 }
 
 export function cachedSnapshot<T>(key: string, allowStale = false): { value: T; stale?: true } | undefined {

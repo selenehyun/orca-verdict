@@ -178,6 +178,8 @@ declare module 'orca' {
   interface PluginPanelEvents {
     'welcome.done': { workspacePath: string }
     'gh.choiceHeld': { id: string }
+    /** The sidebar opened this PR's kept review file: a tab already showing it reads GitHub again. */
+    'gh.reopened': { owner: string; repo: string; number: number }
     /** The "Review: finish" palette command: open review editors show their finish screen. */
     'review.finish': Record<string, never>
     /** The status bar item was clicked while this editor's review is open: show the next finding to decide. */
