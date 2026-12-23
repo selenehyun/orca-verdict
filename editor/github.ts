@@ -2307,7 +2307,10 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const comments = live?.comments.map((c) => `- ${c.author ?? 'ghost'}: ${c.body}`).join('\n')
   // A context's first line is its place (and a note's sentence), the rest is code. A long prompt loses its end: the code.
   const [place, ...code] = pinned.context.split('\n')
-  const front = `${place}${before ? `\n\nEarlier questions here, newest first:\n${before}` : ''}${comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''}`
+  const talk = before && `\n\nEarlier questions here, newest first:\n${before}`
+  const said = comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''
+  // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments. Long comments would leave it no room.
+  const front = place + (before.length > EARLIER_ROOM && said.length <= EARLIER_ROOM ? said + talk : talk + said)
   const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
   const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length)
   if (!out) {
