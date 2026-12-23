@@ -2627,7 +2627,8 @@ if (process.argv[5] === 'pr-intent') {
     throw new Error(`${what}: ${logs.join('\n')}`)
   }
   // The cursor (a level other than off): each plan carries the loaded PR, however late it loads (LOCAL=intent-late) and whatever
-  // its head (MOVED=1); another PR for the same checkout gets a new director.
+  // its head (MOVED=1); another PR for the same checkout gets a new director. A sign-in error does not:
+  // the explanation being written stays.
   if (process.argv[2] !== 'off') {
     const late = process.env.LOCAL === 'intent-late'
     await until('window.__opens === 1 && !!document.querySelector(".editor.modified .view-line")', 'the director did not open')
@@ -2657,6 +2658,17 @@ if (process.argv[5] === 'pr-intent') {
     }
     await until(`!!document.querySelector('[data-anchor="header.github"]')`, 'the PR did not load')
     assert.deepEqual(await planned(), { opens: 1, pr: about }, 'the PR goes along, without a new director')
+    const press = (what) => ev(`((b) => b && (b.click(), true))([...document.querySelectorAll('button')].find((b) => ${what}))`)
+    const card = (rest) => `!!document.querySelector('.ac-selection:not([hidden]) ${rest}')`
+    assert.ok(await ev(card('[aria-busy=true]')), 'the explanation is being written')
+    await ev(`window.__load = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }`)
+    assert.ok(await press(`b.title === "GitHub에서 새로고침"`), 'no refresh button')
+    await until(`!!document.querySelector('.gh-banner.err') && !document.querySelector('[data-anchor="header.github"]')`, 'the sign-in error did not show')
+    await until(card('[aria-busy=false]'), 'a sign-in error threw the explanation away')
+    assert.equal(await ev('window.__opens'), 1, 'a sign-in error opened another director')
+    await ev(`window.__handlers['gh.load'] = window.__load`)
+    assert.ok(await press(`b.matches('.gh-banner.err .btn')`), 'no retry button')
+    await until(`!!document.querySelector('[data-anchor="header.github"]')`, 'the PR did not load again')
     if (process.env.GH === 'checkout') {
       // The person picks another PR of this branch, as the header's button does it.
       await ev(`(() => {
@@ -2669,7 +2681,6 @@ if (process.argv[5] === 'pr-intent') {
           return load(input)
         }
       })()`)
-      const press = (what) => ev(`((b) => b && (b.click(), true))([...document.querySelectorAll('button')].find((b) => ${what}))`)
       assert.ok(await press(`b.title === "이 브랜치의 다른 PR 선택"`), 'no button to change the PR')
       await until(`document.querySelectorAll('.gh-choice').length === 2`, 'the PRs are not listed')
       await press(`b.matches('.gh-choice') && b.textContent.includes('Another PR')`)

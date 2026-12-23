@@ -1932,8 +1932,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
       if (answer && (answer.head !== (source ? headOf(source) : '') || holdBack())) closeSelectionAnswer()
-      // Another PR (or none while the picked one loads): the director was told the description of the one before.
-      if (opened && (told !== codeNow() || (prUrl && prUrl !== host.loadedPr()?.url))) {
+      // Another PR: the director was told the description of the one before. None loaded (signed out, a picked one on its way) is no other PR.
+      if (opened && (told !== codeNow() || (prUrl && prUrl !== (host.loadedPr()?.url ?? prUrl)))) {
         closeSelectionAnswer()
         lastStudied = undefined
         engine.changeScreen()
