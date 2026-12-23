@@ -144,9 +144,7 @@ if (mode === 'steady') {
   const thread = recording.threads[0]
   Object.assign(thread, { isResolved: false, startLine: 170, line: 170 })
   thread.comments[0].body = 'Long feedback.\n\n'.repeat(60)
-  for (const [id, line] of [['above-thread', 158], ['below-thread', 182]]) recording.threads.push({
-    ...thread, id, startLine: line, line, comments: [{ ...thread.comments[1], id: `${id}-comment` }]
-  })
+  recording.threads.push({ ...thread, id: 'below-thread', startLine: 182, line: 182, comments: [{ ...thread.comments[1], id: 'below-comment' }] })
   for (let i = 0; i < 6; i++) recording.threads.push({
     ...thread, id: `apart-${i}`, isOutdated: true, comments: [{ ...thread.comments[1], id: `apart-comment-${i}` }]
   })

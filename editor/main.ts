@@ -337,6 +337,7 @@ export let holdZone: (() => void) | undefined
 export const cancelAnswerJump = () => {
   answerJump++
   holdZone = undefined
+  diffEl.style.overflowAnchor = ''
 }
 export function focusFinding(id: string | undefined, scroll = true) {
   if (!id || !review) return
@@ -2021,7 +2022,8 @@ function ensureTarget(ref: AnchorRef): HTMLElement | null {
 }
 async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   if (!review || !shows(source)) return
-  const jump = ++answerJump
+  cancelAnswerJump()
+  const jump = answerJump
   const read = (error?: string) => {
     const id = `${place.path}:${place.line}`
     openAnswerWalk(id, id, [{ ...place, id, kind: 'code' }], source, error)
@@ -2070,6 +2072,11 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   const deadline = performance.now() + 6000
   const still = stillness(80, 1000)
   endRestore()
+  // While we aim, the browser's scroll anchoring would correct for the same growth a second time.
+  diffEl.style.overflowAnchor = 'none'
+  let moving = true
+  const anchored = () => { if (jump === answerJump && !moving) diffEl.style.overflowAnchor = '' }
+  const arrived = () => { moving = false; anchored() }
   let y: number | undefined
   let top = 0
   let placing = false
@@ -2089,15 +2096,22 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
     return `${box.top}:${box.height}:${diffEl.scrollHeight}`
   }
   const reveal = () => {
-    if (!here()) return
+    if (jump !== answerJump) return
+    if (!here() || (y !== undefined && !target())) return cancelAnswerJump()
     const now = performance.now()
     const at = place()
     if (at !== undefined) {
       // Scrolled since by something that sends no input here (a screen reader): the thread is not held any more.
-      holdZone = () => { if (diffEl.scrollTop === top) place() }
-      if (still(at, now)) return
+      holdZone = () => {
+        if (diffEl.scrollTop !== top) return
+        diffEl.style.overflowAnchor = 'none'
+        place()
+        requestAnimationFrame(() => requestAnimationFrame(anchored)) // once this growth is laid out
+      }
+      if (still(at, now)) return arrived()
     }
     if (now < deadline) requestAnimationFrame(reveal)
+    else arrived()
   }
   requestAnimationFrame(reveal)
 }

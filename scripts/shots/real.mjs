@@ -3929,6 +3929,7 @@ if (process.argv[5] === 'gh') {
       await ev(`document.querySelector('${row(id)}').scrollIntoView({ block: 'nearest' })`)
       await click(...await rectOf(row(id)))
     }
+    const anchoring = () => ev("getComputedStyle(document.querySelector('.diff')).overflowAnchor")
     /** Every scroll position from the press on, past the second the old shaking took. */
     const go = async (id) => {
       await ev(`(() => {
@@ -3938,29 +3939,43 @@ if (process.argv[5] === 'gh') {
       })()`)
       await press(id)
       await sleep(1200)
+      await frames(30)
       const seen = await ev('(() => { const seen = window.__positions; window.__positions = undefined; return seen })()')
-      console.log('THREAD STEADY', mode, id, JSON.stringify(seen))
+      console.log('THREAD STEADY', mode, id, JSON.stringify(seen), 'thread at', await topOf(id))
+      assert.equal(await anchoring(), 'auto', 'the browser keeps the place again after arriving')
       return seen
     }
     const grow = (id, px) => ev(`document.getElementById('ght-${id}').style.minHeight = document.getElementById('ght-${id}').offsetHeight + ${px} + 'px'`)
 
-    const away = await go('seed-thread')
+    const oneWay = (seen) => seen.length > 1 && seen.every((y, i) => !i || Math.sign(y - seen[i - 1]) === Math.sign(seen.at(-1) - seen[0]))
+
+    // First of all, while its file is not drawn: the long thread above it gets its height during the move.
+    const slow = Number(process.env.SLOW ?? 1)
+    if (slow > 1) await cdp('Emulation.setCPUThrottlingRate', { rate: slow })
+    const first = await go('below-thread')
+    const landed = await topOf('below-thread')
+    assert.ok(landed > 92 && landed < 450, `a thread below a long one is on screen, not passed by: ${landed}`)
+    assert.ok(oneWay(first), 'it goes there in one direction')
+    if (slow > 1) await cdp('Emulation.setCPUThrottlingRate', { rate: 1 })
+
+    const back = await go('seed-thread')
     const again = await go('seed-thread')
-    assert.ok(away.length > 1, 'it goes to a thread far away')
-    assert.ok(away.every((y, i) => !i || y > away[i - 1]), 'in one direction')
-    assert.ok(await topOf('seed-thread') < 450, 'and the thread is on screen')
+    assert.ok(oneWay(back), 'back up in one direction')
     assert.equal(again.length, 1, 'a thread taller than the screen, already there, does not move')
 
     await go('below-thread')
     await wheel(150)
     assert.equal((await go('below-thread')).length, 1, 'a thread fully in view does not move, wherever it is')
 
-    // A thread above it gets taller once the page has settled.
+    // Something above it gets taller once the page has settled: a thread in the editor twice, then the page itself.
     const held = await topOf('below-thread')
-    for (const change of ['first', 'second']) {
-      await grow('above-thread', 200)
+    for (const change of ['first', 'second', 'page']) {
+      if (change === 'page') await ev(`(() => { const box = document.createElement('div'); box.style.height = '120px'; document.querySelector('.diff').prepend(box) })()`)
+      else await grow('seed-thread', 200)
       await frames(20)
-      assert.ok(Math.abs(await topOf('below-thread') - held) <= 1, `the ${change} late change above does not push it away`)
+      const now = await topOf('below-thread')
+      assert.ok(Math.abs(now - held) <= 1, `the ${change} late change above does not push it away: ${JSON.stringify({ held, now })}`)
+      assert.equal(await anchoring(), 'auto')
     }
 
     // Threads with no line on the diff have a list of their own, which scrolls by itself.
@@ -3990,17 +4005,24 @@ if (process.argv[5] === 'gh') {
       await frames(5)
       await press('seed-thread')
       for (let i = 0; i < 100 && await scrollTop() === 0; i++) await sleep(10)
-      const before = await scrollTop()
-      assert.ok(before > 1000, 'the move began')
-      if (input === 'wheel') await wheel(-300)
-      else {
+      assert.ok(await scrollTop() > 1000, 'the move began')
+      assert.equal(await anchoring(), 'none', 'only we correct during the move')
+      // `before` is read in the page once the input is there: until then our own move may still go on.
+      let before
+      if (input === 'wheel') {
+        await ev(`addEventListener('wheel', () => { window.__before = document.querySelector('.diff').scrollTop }, { capture: true, passive: true, once: true })`)
+        await wheel(-300)
+        before = await ev('window.__before')
+      } else {
         await key('Escape', 'Escape')
-        await ev("document.querySelector('.diff').scrollTop -= 300")
+        before = await ev("(() => { const diff = document.querySelector('.diff'), before = diff.scrollTop; diff.scrollTop -= 300; return before })()")
       }
       await frames(30)
       const after = await scrollTop()
       await ev('clearInterval(window.__growing)')
+      console.log('THREAD STEADY', mode, input, JSON.stringify({ before, after }))
       assert.ok(Math.abs(before - 300 - after) <= 2, `${input} stops our scrolling: ${JSON.stringify({ before, after })}`)
+      assert.equal(await anchoring(), 'auto', `the browser keeps the place again after ${input}`)
     }
     console.log('PASS thread-steady', mode)
     process.exit(0)
