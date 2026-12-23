@@ -5551,6 +5551,27 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('.frow .fname').click()`)
     await sleep(300)
     assert.equal(await open(), false, 'a file')
+    // A new commit: the diff is swapped for its own, and what is open stays, a comment or a thread's old code.
+    for (const [id, sha] of [['code', 'c'.repeat(40)], ['apart-0', 'd'.repeat(40)]]) {
+      await conversation()
+      await ev(`document.querySelector(${JSON.stringify(row(id))}).click()`)
+      await wait(`document.querySelectorAll('.wide ${id === 'code' ? 'pre' : '.gh-snip .editor.modified .view-line'}').length > 1`)
+      const shown = () => ev(`document.querySelectorAll('.wide :is(pre, .gh-snip .editor.modified .view-line)').length`)
+      const was = await shown()
+      await ev(`(() => {
+        window.__gh.pr.headSha = '${sha}'
+        window.__handlers['gh.fresh'] = async () => {
+          const next = structuredClone(window.__doc.review)
+          next.github.headSha = '${sha}'
+          next.files[1].hunks[0].lines[0].text = '// Pushed ${sha[0]}'
+          return { review: { ...next, findings: [] } }
+        }
+      })()`)
+      await refresh()
+      await wait(`window.__doc.review.github.headSha === '${sha}' && window.__doc.review.files[1].hunks[0].lines[0].text === '// Pushed ${sha[0]}' && !document.querySelector('.gh-pr [aria-busy="true"]')`)
+      await sleep(600)
+      assert.deepEqual([await open(), await shown(), await focused(), await ev(`document.querySelector('.diff').inert`)], [true, was, 'wide', true], `a new commit leaves ${id} open`)
+    }
     // Signed out: what it showed cannot be read, so the code is in front again.
     await reopen()
     await ev(`window.__load = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }`)
