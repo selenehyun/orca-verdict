@@ -4732,6 +4732,50 @@ if (process.argv[5] === 'gh') {
     await view(1400, 1500)
     await frames(10)
     await check('wide again', ['added', 'deleted', 'more-added'])
+    // The review is written anew with other lines, as an agent's fix does, while the boxes are open and one answer grows.
+    const rewrite = async (next) => {
+      for (const c of cases) if (next[c.name]) [c.lines, c.rows] = next[c.name]
+      return ev(`((next) => {
+        const doc = JSON.parse(window.__text)
+        for (const [name, [lines]] of Object.entries(next)) {
+          let oldNo = 0, newNo = 0
+          doc.files.find((f) => f.path === name + '.yaml').hunks = [{ header: '@@ -1 +1 @@', lines: lines.map((l) => ({ type: { ' ': 'ctx', '+': 'add', '-': 'del' }[l[0]],
+            ...(l[0] !== '+' ? { oldNo: ++oldNo } : {}), ...(l[0] !== '-' ? { newNo: ++newNo } : {}), text: l.slice(1) })) }]
+        }
+        let n = 0
+        return new Promise((done) => {
+          const grow = () => {
+            document.querySelector('.file[aria-label="new-shrinks.yaml"] .gh-asked').style.minHeight = 200 + 10 * n + 'px'
+            // A throw here reaches the page like one in Orca's own call would.
+            if (n === 5) setTimeout(() => window.__replace(JSON.stringify(doc)))
+            n++ < 40 ? requestAnimationFrame(grow) : done(true)
+          }
+          grow()
+        })
+      })(${JSON.stringify(next)})`)
+    }
+    const changed = ['old-shrinks', 'new-shrinks', 'comment', 'folds']
+    const context = (from) => Array.from({ length: 12 }, (_, i) => ` ${from} ${i}`)
+    await open('new-shrinks')
+    await rewrite({
+      'old-shrinks': [[' a', '-o1', '+n1', '+n2', '+n3', ' c'], 6],
+      'new-shrinks': [[' a', '-o1', '-o2', '-o3', '+n1', ' c'], 6],
+      comment: [[' a', ' b', '+n1', '+n2', ' c'], 6],
+      folds: [[...context('before'), '+n1', '+n2', '+n3', '+n4', ...context('after')], 29]
+    })
+    await check('written anew', changed)
+    assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
+    // And back to more lines; a file that cannot be drawn leaves the ones after it alone.
+    await ev(`Object.defineProperty(document.querySelector('.file[aria-label="old-shrinks.yaml"] .host'), 'clientWidth', { configurable: true, get() { throw new Error('one file fails') } }); true`)
+    await rewrite({
+      'old-shrinks': [[' a', '-o1', '-o2', '+n1', '+n2', '+n3', ' c'], 6],
+      'new-shrinks': [[' a', '-o1', '-o2', '-o3', '+n1', '+n2', '+n3', '+n4', '+n5', ' c'], 8],
+      comment: [[' a', ' b', '+n1', '+n2', '+n3', ' c'], 7],
+      folds: [[...context('before'), '+n1', '+n2', '+n3', ...context('after')], 28]
+    })
+    await check('written anew, one file failing', changed.slice(1))
+    assert.ok(logs.some((l) => l.includes('one file fails')), 'the failure is reported')
+    await ev(`delete document.querySelector('.file[aria-label="old-shrinks.yaml"] .host').clientWidth`)
     await open('added')
     await press('.gh-change button.primary')
     assert.ok(await ev("!!document.querySelector('.gh-change') && !document.querySelector('.gh-change button.primary')"), 'the result takes the place of the approval box')

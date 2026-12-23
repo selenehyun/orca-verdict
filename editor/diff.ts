@@ -185,7 +185,12 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
         // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
         if (deferFindingCardRedraw(s.host, r)) return
-        updateEditor(s, file, r, news)
+        try {
+          updateEditor(s, file, r, news)
+        } catch (e) {
+          reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
+          return
+        }
       }
       s.sig = sig
       s.drawn = file.hunks
@@ -410,6 +415,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     s.sides = buildSides(file)
     s.models!.original.setValue(s.sides.original)
     s.models!.modified.setValue(s.sides.modified)
+    ed.setModel(s.models!) // Drops the old text's diff, and one still being computed: their lines may not be in this text.
   }
   const sides = s.sides
   colorDiff(s, file, r)

@@ -149,6 +149,7 @@ if (mode === 'steady') {
     ...thread, id: `apart-${i}`, isOutdated: true, comments: [{ ...thread.comments[1], id: `apart-comment-${i}` }]
   })
 }
+const some = (n, text) => Array.from({ length: n }, (_, i) => text + (i + 1))
 // One file per place a box can have in split view. `rows` is how many rows the two sides need side by side, header included.
 export const boxCases = mode !== 'boxes' ? [] : [
   { name: 'added', lines: [' a', ' b', '+n1', '+n2', '+n3', '+n4', '+n5', '+n6', ' c'], rows: 10, ask: ['RIGHT', 5] },
@@ -167,6 +168,9 @@ export const boxCases = mode !== 'boxes' ? [] : [
   { name: 'last-deleted', lines: [' a', ' b', '-o1', '-o2'], rows: 5, ask: ['LEFT', 4] },
   { name: 'finding', lines: [' a', ' b', '+n1', '+n2', '+n3', ' c'], rows: 7, finding: 5 },
   { name: 'note', lines: [' a', ' b', '+n1', '+n2', '+n3', ' c'], rows: 7, note: 5 },
+  // A refresh makes these two shorter on one side; the files after them have to change too.
+  { name: 'old-shrinks', lines: [' a', ...some(30, '-o'), ...some(3, '+n'), ' c'], rows: 33, note: 3 },
+  { name: 'new-shrinks', lines: [' a', ...some(3, '-o'), ...some(30, '+n'), ' c'], rows: 33, ask: ['LEFT', 3] },
   { name: 'comment', lines: [' a', ' b', '+n1', '+n2', '+n3', ' c'], rows: 7, comment: ['RIGHT', 4] },
   { name: 'folds', lines: [...Array.from({ length: 12 }, (_, i) => ` before ${i}`), '+n1', '+n2', '+n3', ...Array.from({ length: 12 }, (_, i) => ` after ${i}`)], rows: 28, ask: ['RIGHT', 14] }
 ]
@@ -192,7 +196,7 @@ if (mode === 'boxes') {
       startLine: at[1], line: at[1], originalStartLine: at[1], originalLine: at[1], comments: [{ ...thread.comments[0], id: `comment-${name}` }] })
     if (comment) recording.view.composer = `new:${file}:${comment[0]}-${comment[1]}`
     if (finding) findings.push({ id: 'box-finding', file, line: finding, severity: 'minor', title: 'Check this line', message: 'Review it.', thread: [] })
-    if (note) review.notes.push({ id: 'box-note', file, line: note, text: 'A note on this line.', at: '2026-01-01T00:00:00Z' })
+    if (note) review.notes.push({ id: `box-note-${name}`, file, line: note, text: 'A note on this line.', at: '2026-01-01T00:00:00Z' })
   }
   recording.viewed = Object.fromEntries(files.map((f) => [f.path, 'UNVIEWED']))
 }
