@@ -246,7 +246,7 @@ const movedBase = async (gh: GitHub, ref: PrRef, pr: PrMeta, since?: { baseSha: 
   // Unreadable: the load goes on without it, and says so (새로고침 reports it; a line write reads it again and refuses then).
   since?.mergeBase && pr.baseSha !== since.baseSha ? { ...pr, ...(await mergeBaseOf(gh, ref, pr.baseSha, pr.headSha).then((mergeBase) => ({ mergeBase }), (e: Error) => ({ mergeBaseError: e.message }))) } : pr
 
-export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
+export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref: PrRef, viewer: string) => void) {
   // Every PR loaded, for the worker's life: a name and a folder each. A tab still in view may write to any of them.
   const cache = new Map<string, Entry>()
   // Each load's lists, for its own pages; a tab pages right after its load, so the 20 newest are plenty.
@@ -466,7 +466,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps) {
     writing.set(lock, new Promise((done) => { finished = done }))
     changed()
     try {
-      return await write()
+      const result = await write()
+      if (mutation.op === 'submit' || mutation.op === 'single') reviewed?.(e.ref, viewer)
+      return result
     } catch (err) {
       throw toError(err)
     } finally {

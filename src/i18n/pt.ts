@@ -798,7 +798,7 @@ export const pt: Catalog = {
   'prs.all': "Todos",
   'prs.refresh': "Atualizar",
   'prs.search': "Título, número, autor, projeto",
-  'prs.refreshing': "Mostrando a lista anterior durante a atualização.",
+  'prs.refreshFailed': "A atualização falhou. A lista anterior continua visível.",
   'prs.loading': "Lendo pull requests…",
   'prs.open': "Aberta",
   'prs.required': "Revisão necessária",

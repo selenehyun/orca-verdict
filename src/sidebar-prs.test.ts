@@ -20,7 +20,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean } = {}) {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void> } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -41,7 +41,10 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     const { variables, query } = JSON.parse(stdin!)
     const login = account
     const data: Record<string, unknown> = { viewer: { login } }
-    if (!variables.repo0) return answer({ data })
+    if (!variables.repo0) {
+      await options.onViewer?.()
+      return answer({ data })
+    }
     const n = ++calls
     if (n === 1 && options.pause) await options.pause()
     if (options.limited) {
@@ -52,9 +55,9 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       const first = Number(/first: (\d+)/.exec(query)?.[1])
       for (let i = 0; variables[`repo${i}`]; i++)
         data[`r${i}`] = { pullRequests: { ...connection(n), totalCount: 20, nodes: Array.from({ length: first }, (_, j) => ({
-          ...node(j + 1), isDraft: false, title: '🧪'.repeat(250), author: { login: '🧪'.repeat(100) },
+          ...node(j + 1 + (Number(variables.after0) || 0)), isDraft: false, title: '🧪'.repeat(250), author: { login: '🧪'.repeat(100) },
           labels: { totalCount: 15, nodes: Array.from({ length: Number(/labels\(first: (\d+)\)/.exec(query)?.[1]) }, (_, k) => ({ name: k + '🧪'.repeat(65), color: '5319e7' })) }
-        })), pageInfo: { hasNextPage: true, endCursor: 'a'.repeat(1024) } } }
+        })), pageInfo: { hasNextPage: true, endCursor: String((Number(variables.after0) || 0) + first).padStart(1024, '0') } } }
       return answer({ data })
     }
     assert.equal(variables.repo0, 'app')
@@ -81,20 +84,35 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       ]
       data.p0 = { ...connection(n), issueCount: nodes.length, nodes }
     }
-    return answer({ data, ...(variables.repo1 ? { errors: [{ path: ['r1'], message: 'access denied' }] } : {}) })
+    if (options.readableDenied && variables.repo1 && !githubFailures.has('denied')) {
+      data.r1 = { id: 'r1', pullRequests: connection(900) }
+      data.p1 = connection(900)
+    }
+    return answer({ data, ...(variables.repo1 && (!options.readableDenied || githubFailures.has('denied')) ? { errors: [{ path: ['r1'], message: 'access denied' }] } : {}) })
   }
+  const unavailable = new Set<string>()
+  const githubFailures = new Set<string>()
+  let finish!: (repo?: string) => void
   const worker = await mountWorker({ default: orca => {
     const io = { gh: githubCom(gh), localAccount: async () => account, remotes: async (path: string) => {
+      await options.onRemote?.(path)
+      if (unavailable.has(path)) throw new Error('unreadable seed')
       if (options.many) return `origin git@github.com:org/${path.split('/').pop()}.git (fetch)\n`
       const value = remotes[path]
       if (!value) throw new Error('unreadable seed')
       return value
     } }
-    sidebarRequests(orca, async (ref, path) => {
+    const panels: typeof orca.panels = { ...orca.panels, handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
+      return orca.panels.handle(name, (input, ctx) =>
+        handler(input, name === 'prs.more' && options.moreSignal ? { ...ctx, signal: options.moreSignal } : ctx))
+    } } as typeof orca.panels
+    const sidebar = sidebarRequests({ ...orca, panels }, async (ref, path) => {
       opens.push(`${path}#${ref.number}`)
     }, io)
+    finish = (repo = 'app') => sidebar.reviewed({ owner: 'org', repo, number: 1 }, account)
   } }, { host })
-  return { worker, host, opens, switchTo: (login: string) => { account = login } }
+  return { worker, host, opens, finish, failRemote: (path: string) => unavailable.add(path),
+    restoreRemote: (path: string) => unavailable.delete(path), githubFailures, switchTo: (login: string) => { account = login } }
 }
 
 const answer = (value: unknown) => ({ code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify(value)}`, stderr: '' })
@@ -380,5 +398,227 @@ test('renders GitHub metadata and omits absent fields in the sidebar', async () 
   } finally {
     failOpen?.({ ok: false, error: 'No workspace' })
     await view.unmount()
+  }
+})
+
+test('an inaccessible repository does not invalidate fresh sidebar lists on return or tab switch', async () => {
+  const { worker, host, switchTo } = await seed()
+  const reads = () => host.callsOf('plugin.request').filter(call => (call as { name: string }).name === 'prs.read')
+  const row = { type: 'ListItem', text: /Seed PR 1/ }
+  let view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    assert.equal(reads().length, 1)
+    assert.ok(view.find({ type: 'Callout', text: /Denied/ }))
+    await view.setVisible(false)
+    await view.setVisible(true)
+    assert.equal(reads().length, 1)
+    await view.select({ type: 'Tabs' }, 'mine')
+    assert.equal(reads().length, 2)
+    await view.select({ type: 'Tabs' }, 'review')
+    assert.equal(reads().length, 2)
+    await view.type({ type: 'Input' }, 'Seed PR 1')
+    assert.ok(view.find(row))
+    await view.unmount()
+    view = await mount(sidebar, { host, locale: 'en' })
+    assert.equal(reads().length, 2)
+    assert.equal(view.valueOf({ type: 'Input' }), 'Seed PR 1')
+    assert.ok(view.find(row))
+    await view.setVisible(false)
+    switchTo('another')
+    await view.setVisible(true)
+    assert.equal(view.find(row), null)
+    assert.equal(reads().length, 3)
+    assert.deepEqual(view.persisted.storage, {})
+  } finally {
+    await view.unmount()
+    await worker.deactivate()
+  }
+})
+
+test('stops at the cache budget, restores the last accepted PR page and can refresh it', async () => {
+  const { worker } = await seed({ many: 40 })
+  try {
+    const tab = 'all'
+    assert.ok((await worker.request('prs.account', {})).ok)
+    const initial = await worker.request('prs.read', { tab })
+    assert.ok(initial.ok)
+    let project = initial.value.list.all!.projects[0]!
+    let accepted = 0
+    for (let i = 0; i < 10; i++) {
+      assert.ok(project.next)
+      const next = await worker.request('prs.more', { tab, account: 'dev', key: project.key, after: project.next })
+      if (!next.ok) {
+        assert.match(next.error, /prs.truncated/)
+        break
+      }
+      project = next.value
+      accepted++
+    }
+    assert.ok(accepted > 0 && accepted < 10)
+    const cached = await worker.request('prs.cache', { tab })
+    assert.ok(cached.page)
+    assert.ok(jsonSize(cached).bytes <= 500_000)
+    assert.ok(jsonSize(cached).values <= 9_900)
+    assert.deepEqual(cached.page.projects[0]?.rows.slice(-20), project.rows)
+    const refreshed = await worker.request('prs.read', { tab })
+    assert.ok(refreshed.ok)
+    assert.deepEqual(refreshed.value.list.all?.projects[0]?.rows, cached.page.projects[0]?.rows)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('a cancelled Load more cannot commit while the final account check is pending', async () => {
+  const controller = new AbortController()
+  let pause = false
+  let checks = 0
+  let release!: () => void
+  let started!: () => void
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const pending = new Promise<void>(resolve => { started = resolve })
+  const { worker } = await seed({ moreSignal: controller.signal, onViewer: async () => {
+    if (pause && ++checks === 2) {
+      started()
+      await waiting
+    }
+  } })
+  try {
+    const tab = 'all'
+    assert.ok((await worker.request('prs.account', {})).ok)
+    assert.ok((await worker.request('prs.read', { tab })).ok)
+    const before = await worker.request('prs.cache', { tab })
+    pause = true
+    const more = worker.request('prs.more', { tab, key: 'org/app', after: 'seed-next', account: 'dev' })
+    await pending
+    controller.abort()
+    release()
+    assert.equal((await more).ok, false)
+    assert.deepEqual(await worker.request('prs.cache', { tab }), before)
+  } finally {
+    release()
+    await worker.deactivate()
+  }
+})
+
+test('an unreadable remote preserves its old group while other groups refresh and page', async () => {
+  const { worker, failRemote } = await seed({ readableDenied: true })
+  try {
+    const tab = 'all'
+    assert.ok((await worker.request('prs.account', {})).ok)
+    assert.ok((await worker.request('prs.read', { tab })).ok)
+    failRemote('/seed/denied')
+    const refresh = await worker.request('prs.read', { tab })
+    assert.ok(refresh.ok)
+    const groups = refresh.value.list.all!.projects
+    assert.equal(groups.find(project => project.key === 'org/app')?.rows[0]?.number, 2)
+    const denied = groups.find(project => project.key === 'org/denied')
+    assert.equal(denied?.rows[0]?.number, 900)
+    assert.match(denied?.error ?? '', /prs.unreadable/)
+  } finally {
+    await worker.deactivate()
+  }
+
+  const paged = await seed({ many: 52 })
+  try {
+    const tab = 'all'
+    assert.ok((await paged.worker.request('prs.account', {})).ok)
+    assert.ok((await paged.worker.request('prs.read', { tab })).ok)
+    paged.failRemote('/seed/p0')
+    const next = await paged.worker.request('prs.read', { tab, offset: 50 })
+    assert.ok(next.ok)
+    assert.deepEqual(next.value.list.all?.projects.map(project => project.key), ['org/p8', 'org/p9'])
+    assert.equal(next.value.list.all?.stale, undefined)
+    paged.failRemote('/seed/p9')
+    const partial = await paged.worker.request('prs.read', { tab, offset: 50 })
+    assert.ok(partial.ok)
+    assert.equal(partial.value.list.all?.stale, true)
+    assert.ok(partial.value.list.all?.projects.find(project => project.key === 'org/p9')?.rows.length)
+  } finally {
+    await paged.worker.deactivate()
+  }
+})
+
+test('a review finished during a worker read leaves the reply and cached tab stale', async () => {
+  let release!: () => void
+  let waiting!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const started = new Promise<void>(resolve => { waiting = resolve })
+  let viewerChecks = 0
+  const { worker, finish } = await seed({ readableDenied: true, onViewer: async () => {
+    if (++viewerChecks === 5) { waiting(); await gate }
+  } })
+  try {
+    const tab = 'all'
+    assert.ok((await worker.request('prs.account', {})).ok)
+    assert.ok((await worker.request('prs.read', { tab })).ok)
+    const reading = worker.request('prs.read', { tab })
+    await started
+    finish()
+    release()
+    const answer = await reading
+    assert.ok(answer.ok)
+    assert.equal(answer.value.list.all?.stale, true)
+    assert.equal((await worker.request('prs.cache', { tab })).page?.stale, true)
+    const fresh = await worker.request('prs.read', { tab })
+    assert.ok(fresh.ok)
+    assert.equal(fresh.value.list.all?.stale, undefined)
+  } finally {
+    release()
+    await worker.deactivate()
+  }
+})
+
+
+test('opening a PR checks the account after waiting for local project discovery', async () => {
+  let release!: () => void
+  let started!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const reading = new Promise<void>(resolve => { started = resolve })
+  const { worker, opens, switchTo } = await seed({ onRemote: async path => {
+    if (path === '/seed/app') { started(); await wait }
+  } })
+  try {
+    const open = worker.request('prs.open', { account: 'dev', key: 'org/app', number: 1 })
+    await reading
+    // Let the original parallel account lookup settle while the remote lookup remains blocked.
+    await Promise.resolve()
+    switchTo('another')
+    release()
+    const answer = await open
+    assert.ok(!answer.ok)
+    assert.match(answer.error, /prs.account/)
+    assert.deepEqual(opens, [])
+  } finally {
+    release()
+    await worker.deactivate()
+  }
+})
+
+
+test('a reviewed group stays stale after either kind of partial failure until it is read again', async () => {
+  for (const failure of ['local', 'github']) {
+    const { worker, finish, failRemote, restoreRemote, githubFailures } = await seed({ readableDenied: true })
+    try {
+      const tab = 'all'
+      assert.ok((await worker.request('prs.account', {})).ok)
+      assert.ok((await worker.request('prs.read', { tab })).ok)
+      finish('denied')
+      if (failure === 'local') failRemote('/seed/denied')
+      else githubFailures.add('denied')
+      const partial = await worker.request('prs.read', { tab })
+      assert.ok(partial.ok)
+      const affected = partial.value.list.all?.projects.find(project => project.key === 'org/denied')
+      assert.equal(affected?.rows[0]?.number, 900)
+      assert.match(affected?.error ?? '', /prs.unreadable/)
+      assert.equal((await worker.request('prs.cache', { tab })).page?.stale, true)
+      restoreRemote('/seed/denied')
+      githubFailures.clear()
+      const recovered = await worker.request('prs.read', { tab })
+      assert.ok(recovered.ok)
+      assert.equal(recovered.value.list.all?.stale, undefined)
+      assert.equal(recovered.value.list.all?.projects.find(project => project.key === 'org/denied')?.error, null)
+    } finally {
+      await worker.deactivate()
+    }
   }
 })

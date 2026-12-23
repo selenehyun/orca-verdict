@@ -798,7 +798,7 @@ export const ko: Catalog = {
   'prs.all': "전체",
   'prs.refresh': "새로고침",
   'prs.search': "제목, 번호, 작성자, 프로젝트",
-  'prs.refreshing': "지난 목록을 보여 주며 새 내용을 읽고 있어요.",
+  'prs.refreshFailed': "새로고침에 실패했어요. 이전 목록을 표시합니다.",
   'prs.loading': "PR을 읽는 중…",
   'prs.open': "열림",
   'prs.required': "리뷰 필요",
