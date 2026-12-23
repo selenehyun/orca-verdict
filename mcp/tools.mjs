@@ -6254,7 +6254,7 @@ var MODIFIER = {
 var GLYPH = { "\u2318": "Cmd+", "\u2303": "Ctrl+", "\u2325": "Alt+", "\u21E7": "Shift+" };
 function parseKey(text2) {
   const s = text2.trim().replace(/[⌘⌃⌥⇧]/g, (g) => GLYPH[g]);
-  if (!s || s.toLowerCase() === "none") return "";
+  if (s.toLowerCase() === "none") return "";
   const parts = s.split("+").map((x) => x.trim()).filter(Boolean);
   if (/(^|\+)\s*\+$/.test(s)) parts.push("+");
   const mods = /* @__PURE__ */ new Set();
@@ -6281,7 +6281,7 @@ function resolveKeys(settings) {
   const wants = IDS.map((a) => {
     const own2 = parseKey(ACTIONS[a][0]);
     const value = settings[settingOf(a)];
-    const read = typeof value === "string" ? parseKey(value) : own2;
+    const read = typeof value === "string" && value.trim() ? parseKey(value) : own2;
     const key = read ?? own2;
     return { a, key, chosen: key !== own2, ...read === void 0 ? { unread: value } : {} };
   });

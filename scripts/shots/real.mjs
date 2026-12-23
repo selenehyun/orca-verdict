@@ -7376,6 +7376,16 @@ if (process.argv[5] === 'keys') {
   await set({ keyUndo: 'Z' })
   assert.match(await accepted(), /Z/, 'a message on screen follows the key')
   await shot('bar')
+  // The cursor's session names the keys: another one for another key only.
+  await set({ cursorLevel: 'normal' })
+  const opens = () => ev('window.__opens ?? 0')
+  for (let i = 0; i < 100 && !(await opens()); i++) await sleep(50)
+  const first = await opens()
+  assert.ok(first, 'the cursor has a session')
+  for (const v of ['ㅁ', 'ㅁㅁ', 'x', ' ']) await set({ keySelect: v })
+  assert.equal(await opens(), first, 'a value that cannot be read opens no session')
+  await set({ keySelect: 'W' })
+  assert.equal(await opens(), first + 1, 'another key does')
   console.log('PASS keys')
   process.exit(0)
 }

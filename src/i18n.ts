@@ -221,7 +221,7 @@ const GLYPH: Record<string, string> = { '⌘': 'Cmd+', '⌃': 'Ctrl+', '⌥': 'A
  *  1-9 alone pick an option on the card, so they are never a key here. */
 function parseKey(text: string): string | undefined {
   const s = text.trim().replace(/[⌘⌃⌥⇧]/g, (g) => GLYPH[g])
-  if (!s || s.toLowerCase() === 'none') return ''
+  if (s.toLowerCase() === 'none') return ''
   const parts = s.split('+').map((x) => x.trim()).filter(Boolean)
   if (/(^|\+)\s*\+$/.test(s)) parts.push('+')
   const mods = new Set<string>()
@@ -251,7 +251,7 @@ function resolveKeys(settings: Record<string, unknown>): Map<Action, Bound> {
   const wants = IDS.map((a) => {
     const own = parseKey(ACTIONS[a][0])!
     const value = settings[settingOf(a)]
-    const read = typeof value === 'string' ? parseKey(value) : own
+    const read = typeof value === 'string' && value.trim() ? parseKey(value) : own
     const key = read ?? own
     return { a, key, chosen: key !== own, ...(read === undefined ? { unread: value as string } : {}) }
   })

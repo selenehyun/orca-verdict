@@ -82,7 +82,7 @@ export type CursorApi = {
   controls(): HTMLElement
   /** A key of the cursor's own settings. False: not now, the key stays unused. */
   key(action: 'marks' | 'guide' | 'guideLevel', repeat: boolean): boolean
-  /** The keys changed (src/i18n.ts): nothing on the page names an old one, and the director learns the new. */
+  /** The keys, or what is said of one, changed (src/i18n.ts): nothing on the page names an old key, and the director learns the new. */
   keysChanged(): void
   /** After the page re-rendered: targets may have new elements or moved. */
   refresh(): void
@@ -1420,6 +1420,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   const atOff = () => level === 'off' // read after a wait: the person may have turned it off
   /** The code the director was told about (codeKey), and what is on screen now (made once for these files and head). */
   let told: string | undefined
+  /** The changed keys the page, the guide and the director name now. */
+  let keys = changedKeys()
   let code: { files: ReviewFile[]; head: string; key: string } | undefined
   /** The PR this director's plans were sent with. */
   let prUrl: string | undefined
@@ -1909,6 +1911,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     key: runKey,
     keysChanged() {
       renderControls()
+      if (keys === changedKeys()) return // only what View settings says of one
+      keys = changedKeys()
       if (!offer.hidden) showOffer()
       if (engine.has('tutorial')) startTutorial(tut.manual)
       else engine.cancelActive()

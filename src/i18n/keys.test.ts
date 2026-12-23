@@ -41,13 +41,21 @@ test('Cmd in a setting is Ctrl off the Mac', () => on('Win32', () => {
 }))
 
 test('none is no key; what cannot be read, or cannot be changed, leaves the default', () => {
-  for (const v of ['none', 'None', ' ']) {
+  for (const v of ['none', 'None']) {
     setKeys({ keyAccept: v })
     assert.deepEqual([hit('a'), keyOf('accept'), ariaKey('accept'), withKey('Accept', 'accept')], [undefined, undefined, undefined, 'Accept'], JSON.stringify(v))
   }
   for (const v of ['ab', 'ㅁ', 'Shift+', 'A+B', 'Hyper+A', '1', 'Enter', 'Cmd+Enter', 'Esc', 'Tab', 'Space', 'ArrowUp', 3, null]) {
     setKeys({ keyAccept: v })
     assert.deepEqual([hit('a'), keyOf('accept')], ['accept', 'A'], JSON.stringify(v))
+  }
+  setKeys({})
+})
+
+test('a blank setting is the default, with nothing to say of it', () => {
+  for (const v of ['', ' ', '\t ']) {
+    setKeys({ keyAccept: v })
+    assert.deepEqual([hit('a'), keyOf('accept'), unreadKeys()], ['accept', 'A', []], JSON.stringify(v))
   }
   setKeys({})
 })
