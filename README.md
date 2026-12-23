@@ -86,7 +86,7 @@ See [review keys and drafts](docs/reference.md#using-it) and [how the agent rece
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/pr-light.png">
-  <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files and GitHub threads beside a split diff, with a pending reply in a thread">
+  <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files beside a split diff, with a pending reply in a thread">
 </picture>
 
 Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply.
