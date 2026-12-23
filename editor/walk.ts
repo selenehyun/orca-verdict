@@ -475,6 +475,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     return render()
   }
   const earlier = answersOf(f).flatMap((a) => a.steps)
+  const pr = hub.loadedPr()
   const ask: ExplainAsk = {
     requestId,
     choice,
@@ -484,6 +485,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     steps: f.explain?.steps ?? [],
     ...(earlier.length ? { earlier } : {}),
     files,
+    ...(pr ? { pr: { title: pr.title, body: pr.body } } : {}),
     ...(stepId ? { stepId } : {}),
     mode: investigate ? 'investigate' : 'explain',
     locale: locale()

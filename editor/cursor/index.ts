@@ -7,7 +7,7 @@ import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside,
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, type HunkInView } from '../../src/cursor/pr-signals'
-import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, behaviorAnchor, behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck } from '../../src/pr-digest'
+import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, type PrIntent, behaviorAnchor, behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck } from '../../src/pr-digest'
 import { findingState, progress, looseHunks } from '../../src/decisions'
 import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
 import { waitingForAgent } from '../../src/panel-model'
@@ -50,6 +50,8 @@ export type CursorHost = AnchorHost & {
   composing(): boolean
   /** PR mode: what GitHub says beyond the diff (description, Viewed boxes, threads), once it answered. */
   pr(github: GithubSource): PrFacts | undefined
+  /** The PR loaded for the review, a checkout review's too, whatever its head. */
+  loadedPr(): (PrIntent & { url: string }) | undefined
   /** Makes a target renderable (opens its collapsed file, unfolds hidden unchanged lines; editors are
    *  built lazily) and returns the element that stands for it until it is: its file's section. */
   ensure(ref: AnchorRef): HTMLElement | null
@@ -773,7 +775,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const context = selectionContext(a)
     a.id = newId()
     const key = `explain:${a.id}`
-    const result = director?.available ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), turn: [frame, gen], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }, undefined, () => {
+    const result = director?.available ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }, undefined, () => {
       if (answer !== a) throw new Error('selection changed')
     }).catch(() => null) : null
     if (answer !== a) return
@@ -1305,7 +1307,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   /** Every plan is asked here: it ends with the director it is asked of (endDirector). */
   const plan = (screen: ScreenState, key: string, gen: number, prefetch = false) =>
-    sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), turn: [frame, gen], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
+    sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
 
   async function ask(e: CursorEvent) {
     if (answer || !director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
@@ -1407,6 +1409,13 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** The code the director was told about (codeKey), and what is on screen now (made once for these files and head). */
   let told: string | undefined
   let code: { files: ReviewFile[]; head: string; key: string } | undefined
+  /** The PR this director's plans were sent with. */
+  let prUrl: string | undefined
+  const toldPr = () => {
+    const pr = host.loadedPr()
+    prUrl ??= pr?.url
+    return pr ? { pr: { url: pr.url, title: pr.title, ...(pr.body ? { body: pr.body } : {}) } } : {}
+  }
   const codeOfReview = (r: Review) => {
     const head = headOf(r)
     return (code?.files === r.files && code.head === head ? code : (code = { files: r.files, head, key: codeKey(r, head) })).key
@@ -1422,6 +1431,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     director = null
     summaries = new Map()
     lastKey = ''
+    prUrl = undefined
     clearTimeout(askTimer) // asked about the code before
     // Ended here and not by the next open: with the cursor off there is none. Late, after that open, it closes nothing.
     void paced(() => tab('director.close', { turn })).catch(() => null)
@@ -1922,7 +1932,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
       if (answer && (answer.head !== (source ? headOf(source) : '') || holdBack())) closeSelectionAnswer()
-      if (opened && told !== codeNow()) {
+      // Another PR: the director was told the description of the one before. None loaded (signed out, a picked one on its way) is no other PR.
+      if (opened && (told !== codeNow() || (prUrl && prUrl !== (host.loadedPr()?.url ?? prUrl)))) {
         closeSelectionAnswer()
         lastStudied = undefined
         engine.changeScreen()

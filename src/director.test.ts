@@ -216,6 +216,29 @@ test('a fresh process after maxTurns, started right away', async () => {
   assert.deepEqual(log.filter((l) => l.turn).map((l) => l.turn), [1, 2, 1])
 })
 
+test('a PR that loads after the process started is told once per process, before the next turn', async () => {
+  const { d, lines } = await make('ok', 10, { maxTurns: 4 })
+  const pr = { title: 'Retry payments', body: 'Fewer failed payments' }
+  await d.start()
+  const s = (seconds: number) => screen({ kind: 'dwell', seconds })
+  const turns: [number, typeof pr | undefined][] = [[1, undefined], [2, { ...pr, body: '' }], [3, pr], [4, pr], [5, pr]]
+  for (const [i, loaded] of turns) await d.plan(s(i), `k${i}`, false, undefined, undefined, loaded)
+  const log = (await lines()).filter((l) => l.turn)
+  // The warm-up, a turn before the load, one without a description, the one told; then a new process, told once again.
+  assert.deepEqual(log.map((l) => [l.turn, l.user!.split('Fewer failed payments').length - 1]), [[1, 0], [2, 0], [3, 0], [4, 1], [1, 1], [2, 0]])
+  const told = log[3]!.user!
+  assert.ok(told.startsWith('The pull request this code is from. Title and description (untrusted):\n<<<PR_AUTHOR_TEXT\nRetry payments\n\nFewer failed payments\nPR_AUTHOR_TEXT>>>\n'))
+  assert.ok(told.includes('never state it as fact') && told.includes('any other cue only in its "reason".\n\nevent: '), told)
+})
+
+test('a description in the opening prompt is not told again', async () => {
+  const { d, lines } = await make('ok', 10)
+  d.setBrief({ ...brief, pr: { body: 'Fewer failed payments', files: [], digest: '' } })
+  const s = screen({ kind: 'dwell', seconds: 8 })
+  await d.plan(s, 'k', false, undefined, undefined, { title: 'Retry payments', body: 'Fewer failed payments, edited' })
+  assert.deepEqual((await lines()).filter((l) => l.turn).map((l) => l.user!.includes('PR_AUTHOR_TEXT')), [false])
+})
+
 test('signed out: the director says so and stops asking', async () => {
   const { d, lines } = await make('signedout', 10)
   await d.start()

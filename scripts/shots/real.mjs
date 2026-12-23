@@ -2615,6 +2615,120 @@ if (process.argv[5] === 'walk-pr-import') {
   console.log('PASS: imported PR finding shows its pinned head file')
   process.exit(0)
 }
+// What a question on a finding sends about the PR, to the on-the-spot model and to an attached agent (LOCAL=intent: the PR
+// has a description). It is what the page has already: no GitHub call.
+if (process.argv[5] === 'pr-intent') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr, what) => {
+    for (let i = 0; i < 80; i++) {
+      if (await ev(expr)) return
+      await sleep(100)
+    }
+    throw new Error(`${what}: ${logs.join('\n')}`)
+  }
+  // The cursor (a level other than off): each plan carries the loaded PR, however late it loads (LOCAL=intent-late) and whatever
+  // its head (MOVED=1); another PR for the same checkout gets a new director. A sign-in error does not:
+  // the explanation being written stays.
+  if (process.argv[2] !== 'off') {
+    const late = process.env.LOCAL === 'intent-late'
+    await until('window.__opens === 1 && !!document.querySelector(".editor.modified .view-line")', 'the director did not open')
+    await ev(`(() => {
+      const plan = window.__handlers['director.plan']
+      window.__plans = []
+      window.__handlers['director.plan'] = (input) => (window.__plans.push({ opens: window.__opens, pr: input.pr }), plan(input))
+    })()`)
+    let line = 0
+    const planned = async () => {
+      const before = await ev('window.__plans.length')
+      await key('Escape', 'Escape')
+      const box = await ev(`(() => {
+        const lines = [...document.querySelectorAll('.editor.modified .view-line')].filter((el) => !el.closest('.view-zones')).map((el) => [el.textContent.trim(), el.querySelector('span')?.getBoundingClientRect()])
+        const [, r] = lines.filter(([text, r]) => text.length > 12 && r?.width > 40 && r.top > 120 && r.bottom < innerHeight - 80)[${line++}] ?? []
+        return r && [r.left + 2, r.right - 2, r.top + r.height / 2]
+      })()`)
+      assert.ok(box, 'no code line to select')
+      await drag([box[0], box[2]], [box[1], box[2]])
+      await until(`window.__plans.length > ${before}`, 'the selection was not asked about')
+      return ev('window.__plans.at(-1)')
+    }
+    const about = { url: await ev('window.__gh.pr.url'), title: 'Verdict sync test (do not merge)', body: 'Fewer failed payments' }
+    if (late) {
+      assert.deepEqual(await planned(), { opens: 1 }, 'nothing waits for the PR')
+      await ev('window.__loadPr()')
+    }
+    await until(`!!document.querySelector('[data-anchor="header.github"]')`, 'the PR did not load')
+    assert.deepEqual(await planned(), { opens: 1, pr: about }, 'the PR goes along, without a new director')
+    const press = (what) => ev(`((b) => b && (b.click(), true))([...document.querySelectorAll('button')].find((b) => ${what}))`)
+    const card = (rest) => `!!document.querySelector('.ac-selection:not([hidden]) ${rest}')`
+    assert.ok(await ev(card('[aria-busy=true]')), 'the explanation is being written')
+    await ev(`window.__load = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }`)
+    assert.ok(await press(`b.title === "GitHub에서 새로고침"`), 'no refresh button')
+    await until(`!!document.querySelector('.gh-banner.err') && !document.querySelector('[data-anchor="header.github"]')`, 'the sign-in error did not show')
+    await until(card('[aria-busy=false]'), 'a sign-in error threw the explanation away')
+    assert.equal(await ev('window.__opens'), 1, 'a sign-in error opened another director')
+    await ev(`window.__handlers['gh.load'] = window.__load`)
+    assert.ok(await press(`b.matches('.gh-banner.err .btn')`), 'no retry button')
+    await until(`!!document.querySelector('[data-anchor="header.github"]')`, 'the PR did not load again')
+    if (process.env.GH === 'checkout') {
+      // The person picks another PR of this branch, as the header's button does it.
+      await ev(`(() => {
+        const load = window.__handlers['gh.load']
+        const { url, owner, repo, number, title, state } = window.__gh.pr
+        const other = { url: 'https://github.com/selenehyun/verdict-sandbox/pull/2', owner, repo, number: 2, title: 'Another PR', state }
+        window.__handlers['gh.load'] = async (input) => {
+          if (input.ask) throw new Error('\\u2063i18n:gh.err.whichPr' + JSON.stringify({ prs: JSON.stringify([{ url, owner, repo, number, title, state }, other]) }))
+          if (input.pick) Object.assign(window.__gh.pr, other, { body: 'Another reason' })
+          return load(input)
+        }
+      })()`)
+      assert.ok(await press(`b.title === "이 브랜치의 다른 PR 선택"`), 'no button to change the PR')
+      await until(`document.querySelectorAll('.gh-choice').length === 2`, 'the PRs are not listed')
+      await press(`b.matches('.gh-choice') && b.textContent.includes('Another PR')`)
+      await until('window.__opens === 2', 'another PR kept the director')
+      assert.deepEqual(await planned(), { opens: 2, pr: { url: 'https://github.com/selenehyun/verdict-sandbox/pull/2', title: 'Another PR', body: 'Another reason' } })
+    }
+    console.log(`PASS: a cursor turn carries the loaded PR (${process.env.GH}${late ? ', loaded late, then another one' : ''}${process.env.MOVED ? ', moved head' : ''})`)
+    process.exit(0)
+  }
+  const pr = process.env.GH ? { title: 'Verdict sync test (do not merge)', ...(process.env.LOCAL === 'intent' ? { body: 'Fewer failed payments' } : {}) } : undefined
+  if (pr) await until(`!!document.querySelector('.gh-pr')`, 'the PR did not load')
+  await ev(`(() => {
+    const H = window.__handlers
+    window.__sent = {}
+    window.__ghCalls = []
+    for (const name of Object.keys(H).filter((x) => x.startsWith('gh.') && x !== 'gh.view')) {
+      const call = H[name]
+      H[name] = (input) => (window.__ghCalls.push(name), call(input))
+    }
+    H['explain.ask'] = async (input) => (window.__sent.explain = input, { answer: 'Seeded answer', steps: [] })
+    H['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't-1', agent: 'claude', state: 'done' } })
+    H['agent.ask'] = async (input) => (window.__sent.agent = input, { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't-1', agent: 'claude' })
+  })()`)
+  const why = async () => {
+    await ev(`document.querySelector('[data-anchor^="row."]').click(); document.activeElement.blur()`)
+    await key('?', 'Slash', 8)
+    await until(`!!document.querySelector('.ask-more .choices button')`, 'the question box did not open')
+    await ev(`document.querySelector('.ask-more .choices button').click()`)
+  }
+  await why()
+  await until('!!window.__sent.explain', 'the question did not reach the model')
+  assert.deepEqual((await ev('window.__sent.explain')).ask.pr, pr)
+  assert.deepEqual(await ev('window.__ghCalls'), [], 'a question asks GitHub nothing')
+  await sleep(500)
+  await key('Escape', 'Escape')
+  await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
+  await until(`!!document.querySelector('[data-anchor="header.agent"] .agent-dot.done')`, 'the agent did not attach')
+  await ev('window.__ghCalls.length = 0')
+  await why()
+  await until('!!window.__sent.agent', 'the question did not reach the agent')
+  const sent = await ev('window.__sent.agent')
+  const { keep, ...about } = sent.pr ?? {}
+  assert.deepEqual(sent.pr && about, pr)
+  if (pr) assert.ok(sent.prompt.slice(0, keep).includes('문제인 이유') && sent.prompt.slice(keep).startsWith('Finding "'), 'the question is kept, its context may be cut')
+  assert.deepEqual(await ev('window.__ghCalls'), [], 'a question asks GitHub nothing')
+  console.log(`PASS: a question sends ${pr ? (pr.body ? 'the PR title and description' : 'a PR without a description') : 'no PR'}`)
+  process.exit(0)
+}
 // SHOTS_DIR=.shots/walk-first node scripts/shots/real.mjs quiet sample unified walk-first
 if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   const retry = process.argv[5] === 'walk-first-retry'

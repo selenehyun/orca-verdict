@@ -7,7 +7,7 @@ import type { Agent } from './agents'
 import { cliProblem, findingLines, numbersOf, placeText, quotedCode, range } from './explainer'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { type ExplainAsk, routeMode } from './explain'
-import { promptPath } from './pr-digest'
+import { intentText, promptPath } from './pr-digest'
 import { VERDICTS, type Verdict } from './format'
 
 export const INVESTIGATE_MODEL = 'claude-sonnet-5-5'
@@ -149,6 +149,7 @@ export function investigatePrompt(a: ExplainAsk): string {
     step ? `They asked at walkthrough step ${numbersOf(a.steps, at).join('')}: ${where}` : '',
     `Their request: "${a.text?.trim() ?? ''}"`,
     quotedCode(a),
+    intentText(a.pr),
     `Write the progress lines and "answer" in ${LANGUAGE_NAME[resolveLocale(a.locale)]}.`
   ]
     .filter(Boolean)

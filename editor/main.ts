@@ -2178,6 +2178,7 @@ cursor = mountCursor({
   // A focused text box counts too: a thread reply or any box the person is writing in.
   composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
   pr: hub.prFacts,
+  loadedPr: hub.loadedPr,
   questionAnswer,
   showQuestionFinding: (id) => {
     if (walk) leaveWalk()
