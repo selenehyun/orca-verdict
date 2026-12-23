@@ -5,12 +5,16 @@ import type { PrListKey, PrProject, PrRead, PrTab, PrView, SidebarPr } from 'orc
 const tabs: PrTab[] = ['review', 'mine', 'all']
 const lists: PrListKey[] = [...tabs, 'needsReview']
 const view = atom<PrView>({ tab: 'review', search: '', offsets: {}, groups: {} })
-const folded = atom<Record<string, boolean>>('prs.folded', {}, { persist: 'storage' })
 // Not `persist: 'storage'`: Orca holds the panel's first draw until such an atom has loaded.
-const assignedOnly = atom(true)
+const folded = atom<Record<string, boolean>>({})
+/** Null until known: the box is never drawn in a state that was not saved. */
+const assignedOnly = atom<boolean | null>(null)
+// Orca hands `persist: 'plugin'` values over with the message every first draw waits for anyway, so these copies of
+// what was last saved cost no wait. Other windows' changes do not reach them: read them in setup() only.
+const lastAssigned = atom<boolean | null>('prs.lastAssigned', null, { persist: 'plugin' })
+const lastView = atom<Pick<PrView, 'tab' | 'search'> | null>('prs.lastView', null, { persist: 'plugin' })
 const state = atom<PrRead>({ account: '', list: {}, current: null })
 const busy = atom(true)
-const hydrated = atom(false)
 const error = atom('')
 const opening = atom('')
 const openError = atom<{ id: string; message: string } | null>(null)
@@ -18,6 +22,7 @@ const more = atom('')
 const moreError = atom<{ id: string; message: string } | null>(null)
 const PAGE = 20
 const FRESH_MS = 5 * 60_000
+const SAVED_WAIT_MS = 2000
 let visibility: PanelContext['visible']
 let panelSignal: AbortSignal
 let visible = false
@@ -29,12 +34,44 @@ let reviewRevision = 0
 let currentRevision = 0
 let accountRevision = 0
 let recovery: Promise<void>
+let viewEdits: Partial<PrView> | undefined
+let foldEdits = 0
 
-const listOf = (tab: PrTab): PrListKey => tab === 'review' && !read(assignedOnly) ? 'needsReview' : tab
+const listOf = (tab: PrTab): PrListKey => tab === 'review' && read(assignedOnly) === false ? 'needsReview' : tab
+
+function showView(value: PrView) {
+  set(view, value)
+  const { tab, search } = value
+  const last = read(lastView)
+  if (last?.tab !== tab || last.search !== search) set(lastView, { tab, search })
+}
 
 function saveView(value: PrView) {
-  set(view, value)
+  showView(value)
   void plugin.request('prs.cache', { view: value }, { signal: panelSignal }).catch(() => {})
+}
+
+// A tab press or search before the saved view arrives wins over it.
+function editView(change: Partial<PrView>) {
+  viewEdits = { ...viewEdits, ...change }
+  saveView({ ...read(view), ...change })
+}
+
+async function loadFolds() {
+  const edits = foldEdits
+  try {
+    const saved = await storage.get('prs.folded')
+    // A fold made during the read is newer than its answer.
+    if (edits === foldEdits) set(folded, (saved ?? {}) as Record<string, boolean>)
+  } catch (e) {
+    console.error(e)
+  }
+}
+
+function saveFolds(value: Record<string, boolean>) {
+  foldEdits++
+  set(folded, value)
+  void storage.set('prs.folded', value).catch(() => {})
 }
 
 function clear() {
@@ -126,13 +163,28 @@ export function setup(ctx: PanelContext) {
   panelSignal = ctx.signal
   visible = false
   const cached = (tab?: PrListKey) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
-  ctx.subscriptions.push(storage.onDidChange(({ key }) => { if (key === 'prs.assignedOnly') void loadAssigned() }))
-  const choice = loadAssigned()
+  viewEdits = undefined
+  // Another window can change either one.
+  ctx.subscriptions.push(storage.onDidChange(({ key }) => {
+    if (key === 'prs.assignedOnly') void loadAssigned()
+    if (key === 'prs.folded') void loadFolds()
+  }))
+  set(assignedOnly, read(lastAssigned))
+  set(view, { ...read(view), ...read(lastView) })
+  const stored = new Promise<void>(resolve => {
+    const late = setTimeout(resolve, SAVED_WAIT_MS)
+    void Promise.all([loadAssigned(), loadFolds()]).then(() => { clearTimeout(late); resolve() })
+  }).then(() => {
+    // Unreadable or stuck storage: on is the default, and it is the smaller list.
+    if (!ctx.signal.aborted && read(assignedOnly) === null) set(assignedOnly, true)
+  })
   recovery = Promise.all([cached(), ...lists.map(cached)]).then(async ([saved, ...pages]) => {
-    await choice
+    await stored
     if (ctx.signal.aborted) return
-    if (saved?.view) set(view, saved.view)
-    set(hydrated, true)
+    if (saved?.view) {
+      if (viewEdits) saveView({ ...saved.view, ...viewEdits })
+      else showView(saved.view)
+    }
     const account = pages.find(entry => entry?.account)?.account
     if (!account) return
     const list: PrRead['list'] = {}
@@ -154,7 +206,7 @@ export function setup(ctx: PanelContext) {
     set(state, { ...read(state), current })
   }))
   ctx.subscriptions.push(plugin.on('prs.reviewed', async ({ account, key }) => {
-    if (!read(hydrated)) await recovery
+    await recovery
     if (ctx.signal.aborted) return
     const value = read(state)
     if (account !== value.account) return
@@ -177,7 +229,7 @@ export function setup(ctx: PanelContext) {
 function select(value: string) {
   const next = tabs.find(key => key === value)
   if (!next || read(view).tab === next) return
-  saveView({ ...read(view), tab: next })
+  editView({ tab: next })
   void refresh()
 }
 
@@ -186,12 +238,15 @@ async function loadAssigned() {
   const signal = panelSignal
   const turn = ++assignedTurn
   const saved = await storage.get('prs.assignedOnly').catch(() => undefined)
+  const shown = read(assignedOnly)
   // A press made meanwhile wins over what was saved before it.
-  if (saved === undefined || signal.aborted || turn !== assignedTurn || savingAssigned) return
+  if (saved === undefined || signal.aborted || (shown !== null && (turn !== assignedTurn || savingAssigned))) return
   const value = saved !== false
-  if (value === read(assignedOnly)) return
+  set(lastAssigned, value)
+  if (value === shown) return
   set(assignedOnly, value)
-  if (visible && read(view).tab === 'review') void refresh()
+  // Nothing was read for an unknown choice: the first refresh waits for it.
+  if (shown !== null && visible && read(view).tab === 'review') void refresh()
 }
 
 function limitToAssigned(value: boolean) {
@@ -373,7 +428,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
   const failure = read(openError)
   const failedPr = rows.find(pr => failure?.id === `${project.key}#${pr.number}`)
   return <Collapsible key={project.key} title={`(${project.count.toLocaleString(env.locale)}) ${project.name}`} open={visibleRows !== null}
-    onChange={next => set(folded, { ...read(folded), [project.key]: !next })}>
+    onChange={next => saveFolds({ ...read(folded), [project.key]: !next })}>
     {visibleRows && <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}
       <List label={project.name}>{visibleRows.map((pr, i) => {
@@ -396,7 +451,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
 
 function content(key: PrListKey, value: PrRead, query: string) {
   const page = value.list[key]
-  if (!page && read(hydrated) && !read(error)) return placeholder(key)
+  if (!page && !read(error)) return placeholder(key)
   if (!page) return null
   const limit = Math.max(1, Math.min(PAGE, Math.floor(80 / page.projects.length)))
   const fold = read(folded)
@@ -451,6 +506,7 @@ export default function Sidebar() {
   const value = read(state)
   const { tab: selected, search, groups } = read(view)
   const query = search.trim().toLowerCase()
+  const assigned = read(assignedOnly)
   const list = listOf(selected)
   const when = value.list[list]?.at
   const updating = read(busy)
@@ -463,13 +519,15 @@ export default function Sidebar() {
         <IconButton icon="refresh" label={t('prs.refresh')} disabled={updating} onPress={() => refresh(true, groups[list])} />
       </Row>
     </Row>
-    <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={search} onChange={s => saveView({ ...read(view), search: s, offsets: {} })} />
+    <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={search} onChange={s => editView({ search: s, offsets: {} })} />
     <Tabs label={t('prs.title')} value={selected} onChange={select}>
       {tabs.map(key => {
         const count = value.list[listOf(key)]?.projects.reduce((n, project) => n + project.count, 0)
         return <Tab key={key} value={key} label={`${t(`prs.${key}`)}${count === undefined ? '' : ` ${count.toLocaleString(env.locale)}`}`}>
           {selected === key && shown && (key === 'review' ? <Stack gap="xs">
-            <Checkbox label={t('prs.assignedOnly')} checked={read(assignedOnly)} onChange={limitToAssigned} />
+            {/* As tall as Orca's one-line Checkbox, so the list below does not move. */}
+            {assigned === null ? <Box direction="row" gap="sm" align="center" height={20}>{bar(16, 16)}{bar(148)}</Box> :
+              <Checkbox label={t('prs.assignedOnly')} checked={assigned} onChange={limitToAssigned} />}
             {content(list, value, query)}
           </Stack> : content(key, value, query))}
         </Tab>

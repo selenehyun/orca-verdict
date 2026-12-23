@@ -1,7 +1,40 @@
-import { storage } from 'orca'
-import { assert, mockHost, mount, test, type TreeSnapshot } from 'orca/testing'
+import { storage, type PrView } from 'orca'
+import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { listRequests, seeded } from './sidebar-prs.check.ts'
+
+type Drawn = { type: string; props: { title?: string; value?: string; checked?: boolean; children?: unknown; onChange(value: string | boolean): void } }
+function drawn(node: unknown, type: string, title: string): Drawn | undefined {
+  if (Array.isArray(node)) return node.map(child => drawn(child, type, title)).find(Boolean)
+  if (!node || typeof node !== 'object') return
+  const element = node as Drawn
+  return element.type === type && (element.props.title ?? '').includes(title) ? element : drawn(element.props?.children, type, title)
+}
+
+/** Mounts the panel while a host answer is still pending. The first frame must come without it. */
+function mountPending(host: MockHost, copies?: Record<string, unknown>) {
+  const frames: string[] = []
+  let node: unknown
+  let painted!: (frame: string) => void
+  let late!: ReturnType<typeof setTimeout>
+  const firstFrame = Promise.race([
+    new Promise<string>(resolve => { painted = resolve }),
+    new Promise<never>((_, reject) => { late = setTimeout(() => reject(new Error('Nothing was drawn while the answer was pending')), 2000) })
+  ]).finally(() => clearTimeout(late))
+  const mounting = mount({
+    ...sidebar,
+    default: () => {
+      const frame = sidebar.default()
+      node = frame
+      frames.push(JSON.stringify(frame))
+      painted(frames[0]!)
+      return frame
+    }
+  }, { host, locale: 'en', persisted: { plugin: copies } })
+  // The kit's acts and `mount` resolve only once every answer is in, so reach the drawn controls directly.
+  const change = (type: string, value: string | boolean, title = '') => drawn(node, type, title)!.props.onChange(value)
+  return { firstFrame, frames, mounting, change }
+}
 
 test('filters grouped pull requests, switches tabs and opens a row through the bridge', async () => {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
@@ -391,7 +424,7 @@ test('cold open groups have non-interactive PR rows and one loading label, while
   }
 })
 
-test('a returning panel draws cached rows before account verification without an empty or loading state', async () => {
+test('the first draw shows loading rows while the worker is still starting, then cached rows before account verification', async () => {
   let releaseCache!: () => void
   let releaseAccount!: () => void
   let checking!: () => void
@@ -428,17 +461,118 @@ test('a returning panel draws cached rows before account verification without an
   } }), locale: 'en' })
   try {
     await firstPaint
-    assert.ok(frames.every(frame => !/Skeleton|EmptyState|Retry only failed uploads/.test(frame)))
+    assert.match(frames[0]!, /Reading pull requests/)
+    assert.ok(frames.every(frame => !/EmptyState|Retry only failed uploads/.test(frame)))
     releaseCache()
     await started
     await firstCachedPaint
     assert.ok(frames.some(frame => frame.includes('Retry only failed uploads')))
-    assert.ok(frames.every(frame => !/Skeleton|EmptyState/.test(frame)))
+    const cached = frames.findIndex(frame => frame.includes('Retry only failed uploads'))
+    assert.ok(frames.slice(cached).every(frame => !/Reading pull requests/.test(frame)))
+    assert.ok(frames.every(frame => !/EmptyState/.test(frame)))
     console.log(`Seeded sidebar cache paint: ${elapsed.toFixed(1)} ms (account check still pending)`)
   } finally {
     releaseCache()
     releaseAccount()
     await (await mounting).unmount()
+  }
+})
+
+test('the first draw does not wait for the saved folds, which still apply when the list appears', async () => {
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const { firstFrame, frames, mounting } = mountPending(mockHost({
+    requests: listRequests,
+    results: { 'storage.get': async () => { await wait; return { value: { 'example/web-app': true } } } }
+  }))
+  try {
+    assert.match(await firstFrame, /Reading pull requests/)
+    release()
+    const view = await mounting
+    assert.ok(frames.every(frame => !frame.includes('Retry only failed uploads')))
+    assert.ok(view.find({ type: 'ListItem', text: /Handle expired payment methods/ }))
+  } finally {
+    release()
+    await (await mounting).unmount()
+  }
+})
+
+test('a tab press or search before the saved view arrives wins, and the untouched field is restored', async () => {
+  for (const slow of ['storage', 'worker'] as const) {
+    for (const [saved, act, expected] of [
+      [{ tab: 'mine', search: 'billing' }, ['Tabs', 'all'], { tab: 'all', search: 'billing' }],
+      [{ tab: 'mine', search: 'old' }, ['Input', 'billing'], { tab: 'mine', search: 'billing' }]
+    ] as const) {
+      let release!: () => void
+      const wait = new Promise<void>(resolve => { release = resolve })
+      let kept: PrView | undefined
+      const { firstFrame, frames, mounting, change } = mountPending(mockHost({
+        requests: {
+          ...listRequests,
+          'prs.cache': async ({ tab, view }) => {
+            if (view) { kept = view; return {} }
+            if (slow === 'worker') await wait
+            return tab ? {} : { view: { ...saved, offsets: {}, groups: {} } }
+          }
+        },
+        ...(slow === 'storage' && { results: { 'storage.get': async () => { await wait; return { value: {} } } } })
+      }))
+      try {
+        await firstFrame
+        change(act[0], act[1])
+        assert.match(frames.at(-1)!, /Reading pull requests/)
+        release()
+        const view = await mounting
+        assert.equal(view.valueOf({ type: 'Tabs' }), expected.tab)
+        assert.equal(view.valueOf({ type: 'Input' }), expected.search)
+        assert.deepEqual({ tab: kept?.tab, search: kept?.search }, expected)
+      } finally {
+        release()
+        await (await mounting).unmount()
+      }
+    }
+  }
+})
+
+test('folds changed in another window are kept, and a fold made during the re-read is not undone', async () => {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: listRequests })
+  let write!: (folds: Record<string, boolean>) => Promise<void>
+  const otherWindow = await mountWorker({ default: orca => { write = folds => orca.storage.set('prs.folded', folds) } }, { host })
+  const { mounting, change } = mountPending(host)
+  const view = await mounting
+  const webApp = { type: 'ListItem', text: /Retry only failed uploads/ }
+  let release = () => {}
+  try {
+    await write({ 'example/web-app': true })
+    await view.settled()
+    assert.equal(view.find(webApp), null)
+    await view.toggle({ type: 'Collapsible', label: /billing/ })
+    assert.deepEqual(host.data().storage['prs.folded'], { 'example/web-app': true, 'example/billing': true })
+
+    const wait = new Promise<void>(resolve => { release = resolve })
+    let started!: () => void
+    const reading = new Promise<void>(resolve => { started = resolve })
+    let pressed = false
+    host.respond('storage.get', async () => {
+      // A re-read after the press fails, so it cannot repair a lost fold.
+      if (pressed) throw new Error('storage unavailable')
+      const value = host.data().storage['prs.folded']
+      started()
+      await wait
+      return { value }
+    })
+    const written = write({ 'example/billing': true })
+    await reading
+    pressed = true
+    change('Collapsible', true, 'billing')
+    release()
+    await written
+    await view.settled()
+    assert.equal(view.valueOf({ type: 'Collapsible', label: /billing/ }), true)
+  } finally {
+    release()
+    await view.unmount()
+    await otherWindow.deactivate()
   }
 })
 
@@ -661,53 +795,172 @@ test('a checkbox change in another window loads that list once here, reuses a fr
   }
 })
 
-test('the first draw does not wait for the saved checkbox, and a press made meanwhile wins over it', async () => {
-  for (const pressed of [false, true]) {
-    let release!: () => void
-    let painted!: () => void
-    const wait = new Promise<void>(resolve => { release = resolve })
-    const firstPaint = new Promise<void>(resolve => { painted = resolve })
-    let press: ((value: boolean) => void) | undefined
-    let saved = pressed // Off is saved in the first round, on in the second.
-    const reads: string[] = []
-    const mounting = mount({
-      ...sidebar,
-      default: () => {
-        const frame = sidebar.default()
-        JSON.stringify(frame, (_, node) => {
-          if (typeof node?.props?.checked === 'boolean') press ??= node.props.onChange
-          return node
-        })
-        painted()
-        return frame
+/** Every state the box was drawn in, in order; undefined where only its space was kept. */
+const boxes = (frames: string[]) => frames.map(frame => drawn(JSON.parse(frame), 'Checkbox', '')?.props.checked)
+
+/** Storage whose saved checkbox answers only once released, with what was saved when it was asked. */
+function slowChoice(saved: boolean) {
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const reads: string[] = []
+  const kept = { value: saved, unreadable: false }
+  const host = mockHost({ requests: {
+    ...listRequests,
+    'prs.read': input => { reads.push(input.tab); return listRequests['prs.read'](input) }
+  }, results: {
+    'storage.get': async ({ key }: { key: string }) => {
+      if (key !== 'prs.assignedOnly') return { value: null }
+      const { value, unreadable } = kept
+      if (unreadable) throw new Error('storage unavailable')
+      await wait
+      return { value }
+    },
+    'storage.set': ({ value }: { value: boolean }) => { kept.value = value; return { ok: true } }
+  } })
+  return { host, reads, kept, release }
+}
+
+test('a slow saved checkbox is never drawn or read in the other state, and a press made meanwhile wins', async () => {
+  for (const saved of [false, true]) {
+    for (const [copy, pressed] of [[null, false], [saved, false], [saved, true]] as const) {
+      const { host, reads, kept, release } = slowChoice(saved)
+      const { firstFrame, frames, mounting, change } = mountPending(host, { 'prs.lastAssigned': copy })
+      try {
+        assert.match(await firstFrame, /Reading pull requests/)
+        assert.equal(boxes(frames)[0], copy ?? undefined)
+        assert.equal(/"height":20\b/.test(frames[0]!), copy === null)
+        if (pressed) change('Checkbox', !saved)
+        release()
+        const view = await mounting
+        await view.settled()
+        const shown = pressed ? !saved : saved
+        assert.equal(view.valueOf(assigned), shown)
+        assert.deepEqual(reads, [shown ? 'review' : 'needsReview'])
+        if (!pressed) assert.ok(!boxes(frames).includes(!saved))
+        assert.equal(kept.value, shown)
+        assert.equal(view.persisted.plugin['prs.lastAssigned'], shown)
+      } finally {
+        release()
+        await (await mounting).unmount()
       }
-    }, { host: mockHost({ requests: {
+    }
+  }
+})
+
+test('an unreadable saved checkbox ends checked and is not remembered', async () => {
+  const reads: string[] = []
+  const { firstFrame, frames, mounting } = mountPending(mockHost({ requests: {
+    ...listRequests,
+    'prs.read': input => { reads.push(input.tab); return listRequests['prs.read'](input) }
+  }, results: { 'storage.get': () => { throw new Error('storage unavailable') } } }))
+  const view = await mounting
+  try {
+    await firstFrame
+    assert.equal(boxes(frames)[0], undefined)
+    assert.equal(view.valueOf(assigned), true)
+    assert.deepEqual(reads, ['review'])
+    assert.equal(view.persisted.plugin['prs.lastAssigned'] ?? null, null)
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a saved checkbox that does not answer in two seconds is drawn checked with its list, and its late answer does not undo a press', async () => {
+  const { host, reads, kept, release } = slowChoice(true)
+  const { firstFrame, frames, mounting } = mountPending(host)
+  // The kit draws nothing more while an answer is pending, so ask the panel what it would draw now.
+  const box = () => drawn(sidebar.default(), 'Checkbox', '')
+  try {
+    await firstFrame
+    assert.equal(boxes(frames)[0], undefined)
+    const deadline = performance.now() + 4000
+    while (!(box() && reads.length) && performance.now() < deadline) {
+      if (!box()) assert.deepEqual(reads, [])
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    assert.equal(box()?.props.checked, true)
+    assert.deepEqual(reads, ['review'])
+    kept.unreadable = true // A re-read after the press cannot repair a lost one.
+    box()!.props.onChange(false)
+    release()
+    const view = await mounting
+    await view.settled()
+    assert.equal(view.valueOf(assigned), false)
+    assert.deepEqual(reads, ['review', 'needsReview'])
+    assert.equal(kept.value, false)
+  } finally {
+    release()
+    await (await mounting).unmount()
+  }
+})
+
+test('reopening the sidebar draws the last tab, search and checkbox at once', async () => {
+  let kept: PrView | undefined
+  let wait = Promise.resolve()
+  const host = mockHost({ requests: {
+    ...listRequests,
+    'prs.cache': async ({ tab, view }) => {
+      if (view) { kept = view; return {} }
+      await wait
+      return tab || !kept ? {} : { view: kept }
+    }
+  } })
+  const before = await mount(sidebar, { host, locale: 'en' })
+  await before.toggle(assigned)
+  await before.type({ type: 'Input' }, 'billing')
+  await before.select({ type: 'Tabs' }, 'all')
+  await before.unmount()
+  const copies = before.persisted.plugin
+  assert.deepEqual(copies, { 'prs.lastAssigned': false, 'prs.lastView': { tab: 'all', search: 'billing' } })
+
+  let release!: () => void
+  wait = new Promise<void>(resolve => { release = resolve })
+  const { firstFrame, frames, mounting } = mountPending(host, copies)
+  try {
+    await firstFrame
+    release()
+    const view = await mounting
+    for (const frame of frames) {
+      assert.equal(drawn(JSON.parse(frame), 'Tabs', '')!.props.value, 'all')
+      assert.equal(drawn(JSON.parse(frame), 'Input', '')!.props.value, 'billing')
+    }
+    await view.select({ type: 'Tabs' }, 'review')
+    assert.equal(view.valueOf(assigned), false)
+  } finally {
+    release()
+    await (await mounting).unmount()
+  }
+})
+
+test('a saved "off" with a saved "mine" tab reads only "mine", whichever answer is late', async () => {
+  for (const slow of ['storage', 'worker'] as const) {
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    const reads: string[] = []
+    const { firstFrame, mounting } = mountPending(mockHost({ requests: {
       ...listRequests,
+      'prs.cache': async ({ tab, view }) => {
+        if (slow === 'worker') await wait
+        return tab || view ? {} : { view: { tab: 'mine', search: '', offsets: {}, groups: {} } }
+      },
       'prs.read': input => { reads.push(input.tab); return listRequests['prs.read'](input) }
     }, results: {
       'storage.get': async ({ key }: { key: string }) => {
-        if (key !== 'prs.assignedOnly') return { value: null }
-        const value = saved
-        await wait
-        return { value }
-      },
-      'storage.set': ({ value }: { value: boolean }) => { saved = value; return {} }
-    } }), locale: 'en' })
-    let early = false
-    const late = setTimeout(release, 2000)
+        if (slow === 'storage') await wait
+        return { value: key === 'prs.assignedOnly' ? false : null }
+      }
+    } }))
     try {
-      await Promise.race([firstPaint.then(() => { early = true }), wait])
-      assert.ok(early, 'the first draw waited for storage')
-      if (pressed) press!(false)
+      await firstFrame
       release()
       const view = await mounting
       await view.settled()
+      assert.equal(view.valueOf({ type: 'Tabs' }), 'mine')
+      assert.deepEqual(reads, ['mine'])
+      await view.select({ type: 'Tabs' }, 'review')
       assert.equal(view.valueOf(assigned), false)
-      assert.ok(view.find(unrequested))
-      assert.deepEqual(reads, ['needsReview'])
-      assert.equal(saved, false)
+      assert.deepEqual(reads, ['mine', 'needsReview'])
     } finally {
-      clearTimeout(late)
       release()
       await (await mounting).unmount()
     }
