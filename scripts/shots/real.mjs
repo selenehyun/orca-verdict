@@ -8085,6 +8085,18 @@ if (process.argv[5] === 'list-toggle') {
   await held('≡ folds')
   await b()
   assert.equal((await is(true, 'B on ≡ opens the list')).onButton, true)
+  // Where the first file ends just below its sticky head, the next file is the first thing that shows whole.
+  const next = () => ev(`document.querySelectorAll('.file')[1].getBoundingClientRect().top`)
+  for (const left of [58, 40]) {
+    await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('.file').getBoundingClientRect().bottom - d.getBoundingClientRect().top - ${left} })()`)
+    await sleep(300)
+    const before = await next()
+    for (const to of ['folds', 'opens']) {
+      await b()
+      const now = await next()
+      assert.ok(Math.abs(now - before) <= 1, `B ${to} the list with ${left} px of a file left: the next file was at ${before}, now ${now}`)
+    }
+  }
   // Once a press, and Mod+B is Orca's.
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'b', code: 'KeyB', autoRepeat: true })
   await b(MOD)

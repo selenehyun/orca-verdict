@@ -879,19 +879,31 @@ function listState() {
   const auto = narrow && !prefs.listCollapsed && !listForced
   return { collapsed: prefs.listCollapsed || auto, auto, cramped: narrow && listForced && !prefs.listCollapsed }
 }
-/** Holds the line at the top of the diff where it is on screen while a new width wraps the lines and cards again. */
-function holdDiff() {
-  const edge = diffEl.getBoundingClientRect().top
+/** The first file head or line whole on screen under the sticky head, else the last one above (a tall card fills the screen).
+ *  By position, not by what is at a point: Monaco's shadow, a card or the gap between files can be there. */
+function topSpot() {
   const top = (x: Element) => x.getBoundingClientRect().top
-  const s = [...sections.values()].filter((x) => x.section.getBoundingClientRect().bottom > edge + 24).sort((x, y) => top(x.section) - top(y.section))[0]
-  if (!s || diffEl.hidden) return
-  const ed = s.host.hidden ? undefined : s.editor?.getModifiedEditor()
-  // 24: past a line the file's sticky head cuts.
-  const line = ed?.getTargetAtClientPoint(s.host.getBoundingClientRect().right - 24, edge + s.head.offsetHeight + 24)?.position?.lineNumber
-  const y = () => (ed && line ? top(s.track) + ed.getTopForLineNumber(line) : top(s.section))
-  const was = y()
+  const { top: edge, bottom } = diffEl.getBoundingClientRect()
+  let spot: { s: Section; y: () => number } | undefined
+  for (const s of [...sections.values()].sort((a, b) => top(a.section) - top(b.section))) {
+    const ed = s.host.hidden ? undefined : s.editor?.getModifiedEditor()
+    const lines = ed?.getModel()?.getLineCount() ?? 0
+    for (let line = 0; line <= lines; line++) {
+      const y = () => (ed && line ? top(s.track) + ed.getTopForLineNumber(line) : top(s.section))
+      if (y() >= bottom) return spot
+      spot = { s, y }
+      if (y() >= edge + s.head.offsetHeight - 1) return spot
+    }
+  }
+  return spot
+}
+/** Keeps the top of the diff where it is on screen while a new width wraps the lines and cards again. */
+function holdDiff() {
+  const spot = diffEl.hidden ? undefined : topSpot()
+  if (!spot) return
+  const was = spot.y()
   restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
-    anchor: () => (s.section.isConnected && !diffEl.hidden ? { scroller: diffEl, top: diffEl.scrollTop + y() - was } : undefined) })
+    anchor: () => (spot.s.section.isConnected && !diffEl.hidden ? { scroller: diffEl, top: diffEl.scrollTop + spot.y() - was } : undefined) })
 }
 /** The header's ≡ and B. */
 export function toggleList() {
