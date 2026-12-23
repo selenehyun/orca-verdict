@@ -100,7 +100,7 @@ The review-order bar shows where to start and what you’ve seen. Open the chang
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
 </picture>
 
-The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). Turn on **Changed behavior** in Verdict settings to see up to three AI-suggested changes in behavior in a GitHub PR’s Findings tab after the review opens. Open one to read it beside the code, or move through the entries with J/K.
+The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
 
 ## Commands
 
@@ -144,7 +144,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | --- | --- | --- |
 | Default diff layout | `unified` | `unified`, `split` |
 | Agent cursor: how often it steps in | `active` | `off`, `quiet`, `normal`, `active` |
-| Changed behavior / 달라진 동작 | off | on, off |
+| Changed behavior / 달라진 동작 | on | on, off |
 | Agent cursor: colour | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
 | Agent for the plugin's own calls | `auto` | `auto`, `claude`, `codex` |
 | Agent cursor: director model | `recommended` | text |

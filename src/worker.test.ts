@@ -241,6 +241,27 @@ test('changed behavior retries a failed head on demand and caches a successful e
   assert.equal((await behaviorTurns()).length, 2)
 })
 
+test('changed behavior runs for a person who never set it, not once turned off or when its setting cannot be read', async () => {
+  const bin = await fakeCli('behavior-empty')
+  // Orca answers settings.get with the manifest's defaults under the person's saved values; mockHost has no defaults.
+  const manifest = JSON.parse(await readFile(fileURLToPath(new URL('../orca-plugin.json', import.meta.url)), 'utf8'))
+  const defaults = Object.fromEntries(manifest.contributes.settings.map((s: { key: string; default: string | boolean }) => [s.key, s.default]))
+  const answer = async (saved: Record<string, boolean>, observe?: (orca: WorkerApi) => WorkerApi) => {
+    const { w } = await withTab({ ...defaults, directorCliPath: bin, ...saved }, observe)
+    worker = w
+    const result = await w.request('explain.changedBehavior', behaviorInput)
+    await w.deactivate()
+    return result
+  }
+  assert.deepEqual(await answer({}), { checks: [] })
+  assert.deepEqual(await answer({ changedBehavior: false }), {})
+  assert.deepEqual(await answer({}, (api) => ({ ...api, settings: { ...api.settings, get: (async (key: string) => {
+    if (key === 'changedBehavior') throw new Error('unavailable')
+    return api.settings.get(key)
+  }) as typeof api.settings.get } })), {})
+  assert.equal((await behaviorTurns()).length, 1)
+})
+
 test('switching changed behavior off stops its running CLI and stores nothing', async () => {
   const bin = await fakeCli('behavior-slow')
   let set!: Parameters<typeof main.default>[0]['settings']['set']
