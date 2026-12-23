@@ -71,7 +71,7 @@ if (q.has('order')) {
   const imports = [null, './types/quote', '../quote', './quote']
   text = JSON.stringify({
     ...source, id: q.get('orderOther') ? 'seed-review-order-other' : 'seed-review-order', title: 'Quote lookup', summary: '',
-    repo: orderMode === 'review-md' && !q.get('gh') ? { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : (['refined', 'retry'].includes(orderMode) || (['model-pr', 'bundles'].includes(orderMode) && q.get('gh') === 'checkout')) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
+    repo: orderMode === 'review-md' && q.get('gh') !== 'remote' ? { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : (['refined', 'retry'].includes(orderMode) || (['model-pr', 'bundles'].includes(orderMode) && q.get('gh') === 'checkout')) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
     github: (['head', 'model-pr'].includes(orderMode) || (['bundles', 'review-md'].includes(orderMode) && q.get('gh'))) ? source.github : undefined,
     findings: orderMode === 'bundles' ? [{ id: 'quote-finding', file: 'quote.ts', line: 2, title: 'Quote skips a retry', severity: 'major', message: 'Handle a transient failure.' }] : orderMode === 'findings' ? [{ id: 'review-order-finding', file: 'src/quote.ts', line: 2, title: 'Retry can fail', severity: 'major', message: 'Handle the retry failure.' }] : [],
     notes: [],

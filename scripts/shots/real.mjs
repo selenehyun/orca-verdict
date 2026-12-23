@@ -1498,6 +1498,27 @@ if (process.argv[5] === 'order') {
       near(was.after[0], was.before[0], `chosen first at ${height}`)
       assert.deepEqual(await steps(), all.slice(1))
     }
+    // Scrolled by hand to `y`, the top of the second file: what is on screen from the top down stays, whichever file is chosen.
+    for (const [what, step, y, first] of [
+      ['none chosen, the end of the first file above', 0, 124, service],
+      ['only the end of the chosen file in view', 1, 124, service],
+      ['only the last pixels of the chosen file in view', 1, 82, service],
+      ['the chosen file above the screen', 1, 10, service],
+      ['the chosen file above the screen, another file landing', 1, 10, list],
+      ['only the start of the chosen file in view', 2, 150, domain],
+      ['only the start of the chosen file in view, another file landing', 2, 150, list]
+    ]) {
+      const was = await late(360, first, async () => {
+        if (step === 1) await press('.review-order-step:nth-child(1)')
+        if (step === 2) await press(`.frow[data-anchor="file.${service}"] .fname`)
+        await sleep(900)
+        await ev(`document.querySelector('.diff').scrollTop += ${await top(service)} - ${y}`)
+        if (step === 2) assert.ok(await ev(`document.querySelector('.file[aria-label="${service}"]').getBoundingClientRect().bottom > document.querySelector('.diff').getBoundingClientRect().bottom`), `${what}: its end is below the screen`)
+      })
+      near(was.before[1], y, `${what}: scrolled`)
+      near(was.after[1], y, what)
+      assert.deepEqual(await steps(), first === list ? all : all.slice(1), what)
+    }
     await size(900)
     // A long path as the reason wraps: the list never scrolls sideways.
     await cdp('Page.navigate', { url: `${site}/wire.mjs` })

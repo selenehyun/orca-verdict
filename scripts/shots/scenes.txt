@@ -68,10 +68,10 @@
 10 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified order bundles
 10 GH=checkout HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified order bundles
 10 node scripts/shots/real.mjs off sample unified order map-restore
-8 THEME=dark node scripts/shots/real.mjs off sample unified order review-md
-8 THEME=light node scripts/shots/real.mjs off sample unified order review-md
-8 GH=remote THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified order review-md
-8 GH=remote THEME=light node scripts/shots/real.mjs off sandbox-pr1 unified order review-md
+82 THEME=dark node scripts/shots/real.mjs off sample unified order review-md
+85 THEME=light node scripts/shots/real.mjs off sample unified order review-md
+84 GH=remote THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified order review-md
+88 GH=remote THEME=light node scripts/shots/real.mjs off sandbox-pr1 unified order review-md
 5 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified order model-pr
 6 GH=remote node scripts/shots/real.mjs normal sandbox-pr1 unified order model-pr
 5 GH=checkout node scripts/shots/real.mjs off sandbox-pr1 unified order model-pr

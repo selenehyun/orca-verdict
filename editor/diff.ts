@@ -1219,21 +1219,18 @@ export function mountReviewOrder(host: {
   /** The order shown was not kept from an earlier visit. */
   let fresh = true
   for (const event of ['pointerdown', 'keydown', 'wheel']) addEventListener(event, () => { touched = true }, { capture: true, passive: true })
-  /** The file at the top of the diff. */
-  const readingFile = () => {
+  /** The files under the eye: from the top of the diff to the first one that starts on screen. The 64 px a jump leaves above its file (scroll-padding) do not count. */
+  const readFiles = () => {
     const view = diffEl.getBoundingClientRect()
-    return document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')
+    const shown = Array.from(diffEl.querySelectorAll('.file')).filter((section) => {
+      const at = section.getBoundingClientRect()
+      return at.bottom > view.top + 64 && at.top < view.bottom
+    })
+    return shown.slice(0, shown.findIndex((section) => section.getBoundingClientRect().top >= view.top) + 1 || undefined)
   }
-  const seenRows = () => new Set([...host.historicallySeen(), ...host.seen()])
-  /** The rows that keep their place when a late answer arrives: seen, or being read. */
-  const pinnedRows = () => {
-    const pinned = seenRows()
-    const current = currentPath()
-    if (current) pinned.add(current)
-    const reading = readingFile()?.getAttribute('aria-label')
-    if (reading) pinned.add(reading)
-    return pinned
-  }
+  /** The rows that keep their place when a late answer arrives: seen, chosen, or being read. */
+  const pinnedRows = (chosen = currentPath()) =>
+    new Set([...host.historicallySeen(), ...host.seen(), chosen ?? '', ...readFiles().map((section) => section.getAttribute('aria-label') ?? '')])
   /** Never in skim: files with a finding or a Changed behavior entry. */
   const keptUp = (r: Review) => new Set([...r.findings.map(({ file }) => file), ...changedPlaces().map(({ path }) => path)])
   const nobody: ReadonlySet<string> = new Set()
@@ -1271,14 +1268,17 @@ export function mountReviewOrder(host: {
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     if (at !== key || !files || (order.review ?? '') === read.hash) return
-    // Only the chosen file is being read, or the one at the top when none is: a click leaves the end of the file above in view.
-    const chosen = host.current()
-    const pinned = seenRows().add(chosen ?? readingFile()?.getAttribute('aria-label') ?? '')
+    // The chosen file and the files under the eye keep their step. What is read stays where it is on screen: the chosen file while all of it shows, else the file at the top.
+    const chosen = host.current() ?? ''
+    const pinned = pinnedRows(chosen)
     order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinned }), review: read.hash, unrefined: true }
     requested = ''
     host.store(at, order)
-    // Files to read first may land above the one being read, which stays under the eye. The browser does not hold it at the very top.
-    const reading = early ? undefined : inView(chosen) ?? readingFile()
+    // By hand: the browser does not hold the place at the very top.
+    const view = diffEl.getBoundingClientRect()
+    const own = inView(chosen)
+    const box = own?.getBoundingClientRect()
+    const reading = early ? undefined : box && box.top >= view.top && box.bottom <= view.bottom ? own : readFiles()[0]
     const y = reading?.getBoundingClientRect().top ?? 0
     host.draw()
     const moved = reading ? reading.getBoundingClientRect().top - y : 0
