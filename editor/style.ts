@@ -403,6 +403,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .bar .keys:has(+ .msg-line:not(.passing, :empty)) { flex-basis: 0; }
 .bar .msg-line.passing:not(:empty) { position: absolute; z-index: 1; inset: 0 auto 0 20px; max-width: calc(100% - 36px); padding-right: 8px; background: var(--orca-background); line-height: 48px; }
 .bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
+.bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
 .bar .st { font-size: var(--ctl-font); }
 

@@ -6998,7 +6998,7 @@ if (process.argv[5] === 'view-settings') {
   const chosen = (name) => ev(`(() => { const b = document.querySelector('.ac-menu [role="radiogroup"][aria-label="${name}"] > [aria-checked="true"]'); return b.ariaLabel ?? b.firstChild.textContent })()`)
   const saved = () => ev(`Promise.all([orca.storage.get('diffMode'), orca.storage.get('focusMode'), orca.storage.get('selectionExplanationMarks'), orca.settings.get('cursorLevel'), orca.settings.get('cursorColor')])`)
   const message = () => ev(`document.querySelector('[data-anchor="bar.message"]')?.textContent`)
-  const shot = async (name) => writeFileSync(join(OUT, `view-settings-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const shot = async (name, w = process.env.W ?? 1400) => writeFileSync(join(OUT, `view-settings-${name}-${process.env.THEME ?? 'dark'}-${w}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await sleep(1500)
   await key('Escape', 'Escape') // the guide of a first open
   await sleep(500)
@@ -7111,8 +7111,8 @@ if (process.argv[5] === 'view-settings') {
         const now = await bar()
         if (!now.whole || now.at !== at) cut.push(`${locale} ${w}: ${JSON.stringify(now)}, before ${at}`)
       }
+      if (w === 320) await shot(`message-${locale}`, w)
     }
-    await shot(`message-${locale}`)
     if (['ja', 'zh'].includes(locale)) continue // shortcut: labelBox counts too few lines without spaces, check them once it does
     await key('h', 'KeyH')
     await sleep(1200)
@@ -7134,6 +7134,25 @@ if (process.argv[5] === 'view-settings') {
   await key('s', 'KeyS')
   await sleep(300)
   assert.equal(await message(), `변경 내용: ${before === '통합' ? '분할' : '통합'}`, 'S says its state in a review of added files')
+
+  // A long timed message may ask for Finish review (handoff.recalled): it is on screen up to the button, which still works.
+  for (const w of [480, 320]) {
+    await width(w)
+    await key('f', 'KeyF')
+    const [x, y, read] = await ev(`(() => {
+      const m = document.querySelector('.msg-line')
+      m.textContent = 'The tab closed during a hand-off. Your decisions are back, unsaved: send them again.'
+      const b = m.getBoundingClientRect(), x = document.querySelector('.bar .send').getBoundingClientRect().left, y = b.top + b.height / 2
+      return [x, y, [b.left + 1, x - 2].every((at) => document.elementFromPoint(at, y) === m)]
+    })()`)
+    await shot('message-long', w)
+    assert.ok(read, `the long message shows up to Finish review at ${w} px`)
+    await click(x + 10, y)
+    await sleep(300)
+    assert.ok(await ev(`!!document.querySelector('.overlay .summary')`), `a click on Finish review beside a long message opens the dialog at ${w} px`)
+    await key('Escape', 'Escape')
+    await sleep(300)
+  }
   console.log('PASS view-settings')
   process.exit(0)
 }
