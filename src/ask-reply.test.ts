@@ -40,7 +40,7 @@ test('an inline answer can carry a proposal but no authorization', async () => {
     assert.ok('replies' in response)
     assert.deepEqual(response.replies['q-change'].proposal, proposal)
     assert.equal('token' in response.replies['q-change'], false)
-    await assert.rejects(worker.request('gh.changeApply', { token: 'q-change', choice: { id: 'codex' }, context: '', view: { resolved: [], drafts: [], apart: false, picker: false } }), /gh.err.changed/)
+    await assert.rejects(worker.request('gh.changeApply', { token: 'q-change', choice: { id: 'codex' }, context: '' }), /gh.err.changed/)
     await assert.rejects(callTool('review_reply', { id: 'q-invalid', text: 'Invalid', proposal: { ...proposal, commit: false } }, { cwd: home }), /push requires commit/)
   } finally {
     await worker.deactivate()

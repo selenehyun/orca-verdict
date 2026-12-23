@@ -17,7 +17,7 @@ import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, w
 import { css, reviewOrderCss } from './style'
 import { inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
-import { acceptDiskUpdate, adoptKept, flushDrafts, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
+import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
@@ -283,7 +283,7 @@ function saveExplanation(entry: SelectionExplanation, source: Review) {
 }
 /** Whether the action was taken: what the person wrote for it is cleared only then. */
 export function act(action: Action): boolean {
-  if (!review || !drawn || hub.moving()) return false // not on screen yet: the person saw the review before it
+  if (!review || !drawn) return false // not on screen yet: the person saw the review before it
   // Nor for findings that went, while the redraw that says so waits for a composed text.
   const on = 'ids' in action ? action.ids : 'id' in action ? [action.id] : []
   if (on.length && !review.findings.some((f) => on.includes(f.id))) return false
@@ -1071,12 +1071,6 @@ export const hub = mountGithub({
   review: () => review,
   // Another place once a refused tab is bound: its PR and session are looked up again.
   where: () => (refusal ? {} : inWorkspace(review)),
-  flushForChange: async () => {
-    if (bindingDisk) await bindingDisk
-    if (submitting() || diskChanged) throw new Error(coded('handoff.otherReview'))
-    keepBox(mode, draft)
-    await Promise.all([docApi.flush(), flushDrafts()])
-  },
   render: () => render(),
   afterText: (draw) => { if (!waitsForText(() => { draw(); render() })) draw() },
   flash: (text) => flash(text, 4000),
@@ -1174,16 +1168,10 @@ export const counts = ((globalThis as unknown as { __verdict: { renders: number;
 let typed: HTMLTextAreaElement | HTMLInputElement | undefined
 const BOX = 'textarea:not(.inputarea), input[type="text"]'
 const typing = (e: Event) => void (typed = (e.target as Element).matches(BOX) ? (e.target as HTMLTextAreaElement) : undefined)
-for (const type of ['click', 'beforeinput', 'drop', 'paste'] as const) addEventListener(type, (event) => {
-  if (!hub.moving() || (event.target as Element).closest('.move-notice')) return
-  event.preventDefault()
-  event.stopImmediatePropagation()
-}, true)
 addEventListener('focusin', typing)
 addEventListener('input', (e) => (typing(e), delete typed?.dataset.sent)) // written in since: not what went out
 addEventListener('pointerdown', (e) => void (e.target !== typed && (typed = undefined)), true)
 addEventListener('keydown', (e) => {
-  if (hub.moving()) return
   const alone = ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)
   const ime = e.isComposing || e.keyCode === 229
   const target = e.target as HTMLElement
@@ -1369,12 +1357,6 @@ export function render() {
   counts.renders++
   const refocus = keepPopupFocus()
   const r = review
-  const notice = hub.movedNotice()
-  document.body.classList.toggle('review-moved', !!notice)
-  if (notice) {
-    slots.hint.replaceChildren(notice)
-    return
-  }
   const resizeHandle = document.activeElement?.closest('.card-resize')
   const resizeCard = resizeHandle && shownReview && sameReview(shownReview, r)
     ? resizeHandle.closest('.card')?.id : undefined
@@ -1614,7 +1596,6 @@ function bindEnded(x: Bound, pick: string | undefined) {
     home = x.workspacePath
     boundGen = x.gen
     boundFile = x.file ?? boundFile
-    void hub.checkMoved()
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
     if (review && x.draftReview && reviewKey(review) === reviewKey(x.draftReview) && draftScope(review)) {
       for (const box of [{ mode, draft }, ...asideBoxes]) {

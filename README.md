@@ -89,7 +89,7 @@ See [review keys and drafts](docs/reference.md#using-it) and [how the agent rece
   <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files and GitHub threads beside a split diff, with a pending reply in a thread">
 </picture>
 
-Ask for an edit in a PR question card. When the agent proposes a change, approve it in the card to start work and continue the review in the PR’s workspace. Verdict creates the worktree if needed. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
+Ask for an edit in a PR question card. When the agent proposes a change, approve it in the card to start work in the PR’s workspace and see the result in the same review. Verdict creates the worktree if needed. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
 
 When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file.
 

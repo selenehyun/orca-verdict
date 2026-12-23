@@ -12,7 +12,7 @@ import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
-import { ASK_ID_RE as ID_RE, writeAtomic, changeProposal, writeReply } from '../src/ask-reply'
+import { ASK_ID_RE as ID_RE, writeAtomic, changeContextFile, changeProposal, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, skillsOf } from '../src/skills'
@@ -726,8 +726,13 @@ async function reviewGetLedger(args: Obj, ctx: Context) {
 }
 
 async function reviewGetDecisions(args: Obj, ctx: Context) {
-  const { file, id, root, review: r } = await locate(args, ctx)
   const changeId = text(args, 'changeId', { optional: true, max: 80 })
+  if (changeId !== undefined) {
+    const path = changeContextFile(homedir(), changeId)
+    if (!path) return fail('changeId: expected the ID Verdict provided')
+    return { changeRequest: await readFile(path, 'utf8').catch(() => fail('Change request context is unavailable')) }
+  }
+  const { file, id, root, review: r } = await locate(args, ctx)
   // The newest send this file holds, not a clock: a send written after this read is newer than it (review_attach_fix's read, fixAnswers).
   const read = newestSent(r) ?? '0'
   // Finished: its dismissals and choices go to the branch's ledger (once; the worker may have done it at hand-off).
@@ -778,8 +783,7 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
           : []
       )
     ),
-    notes: r.notes,
-    ...(changeId && /^work-[\w-]{1,75}$/.test(changeId) && r.changeRequests?.[changeId] ? { changeRequest: r.changeRequests[changeId] } : {})
+    notes: r.notes
   }
 }
 

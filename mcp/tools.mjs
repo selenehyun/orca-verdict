@@ -686,8 +686,15 @@ var en = {
   "ask.changeWorking": "Working on the request",
   "ask.changeCancelled": "Change request cancelled",
   "ask.changeHead": "The PR changed. Refresh the review and ask again.",
-  "ask.changeMoved": "This review continues in the {workspace} workspace.",
-  "ask.changeGo": "Go to that review",
+  "ask.changeDone.fetch": "PR head fetched",
+  "ask.changeDone.create": "Workspace created",
+  "ask.changeDone.checkout": "PR branch checked out",
+  "ask.changeDone.send": "Request sent",
+  "ask.changeWait.fetch": "Fetch the PR head",
+  "ask.changeWait.create": "Create the workspace",
+  "ask.changeWait.checkout": "Check out the PR branch",
+  "ask.changeWait.send": "Send the request",
+  "ask.changeLocalOnly": "Push access could not be confirmed. Changes will stay local.",
   "gh.local.step.fetch": "Fetching the PR head\u2026",
   "gh.local.step.create": "Creating the workspace (setup runs)\u2026",
   "gh.local.step.checkout": "Checking out the PR branch\u2026",
@@ -1533,8 +1540,15 @@ var es = {
   "ask.changeWorking": "Trabajando en la solicitud",
   "ask.changeCancelled": "Solicitud de cambios cancelada",
   "ask.changeHead": "El PR cambi\xF3. Actualiza la revisi\xF3n y vuelve a preguntar.",
-  "ask.changeMoved": "Esta revisi\xF3n contin\xFAa en el espacio de trabajo {workspace}.",
-  "ask.changeGo": "Ir a esa revisi\xF3n",
+  "ask.changeDone.fetch": "\xDAltimo commit del PR obtenido",
+  "ask.changeDone.create": "Espacio de trabajo creado",
+  "ask.changeDone.checkout": "Rama del PR activa",
+  "ask.changeDone.send": "Solicitud enviada",
+  "ask.changeWait.fetch": "Obtener el \xFAltimo commit del PR",
+  "ask.changeWait.create": "Crear el espacio de trabajo",
+  "ask.changeWait.checkout": "Cambiar a la rama del PR",
+  "ask.changeWait.send": "Enviar la solicitud",
+  "ask.changeLocalOnly": "No se pudo confirmar el permiso de env\xEDo. Los cambios se quedan en local.",
   "gh.local.step.fetch": "Obteniendo el head del PR\u2026",
   "gh.local.step.create": "Creando el espacio de trabajo (se ejecuta el setup)\u2026",
   "gh.local.step.checkout": "Haciendo checkout de la rama del PR\u2026",
@@ -2380,8 +2394,15 @@ var fr = {
   "ask.changeWorking": "Traitement de la demande en cours",
   "ask.changeCancelled": "Demande de modification annul\xE9e",
   "ask.changeHead": "La PR a chang\xE9. Actualisez la revue et posez \xE0 nouveau la question.",
-  "ask.changeMoved": "Cette revue se poursuit dans l\u2019espace de travail {workspace}.",
-  "ask.changeGo": "Acc\xE9der \xE0 cette revue",
+  "ask.changeDone.fetch": "Dernier commit de la PR r\xE9cup\xE9r\xE9",
+  "ask.changeDone.create": "Espace de travail cr\xE9\xE9",
+  "ask.changeDone.checkout": "Branche de la PR active",
+  "ask.changeDone.send": "Demande envoy\xE9e",
+  "ask.changeWait.fetch": "R\xE9cup\xE9rer le dernier commit de la PR",
+  "ask.changeWait.create": "Cr\xE9er l\u2019espace de travail",
+  "ask.changeWait.checkout": "Basculer sur la branche de la PR",
+  "ask.changeWait.send": "Envoyer la demande",
+  "ask.changeLocalOnly": "L\u2019autorisation de pousser reste \xE0 confirmer. Les changements restent locaux.",
   "gh.local.step.fetch": "R\xE9cup\xE9ration du head de la PR\u2026",
   "gh.local.step.create": "Cr\xE9ation de l'espace de travail (le setup s'ex\xE9cute)\u2026",
   "gh.local.step.checkout": "Checkout de la branche de la PR\u2026",
@@ -3227,8 +3248,15 @@ var ja = {
   "ask.changeWorking": "\u4F5C\u696D\u4E2D",
   "ask.changeCancelled": "\u5909\u66F4\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u30AD\u30E3\u30F3\u30BB\u30EB\u3057\u307E\u3057\u305F",
   "ask.changeHead": "PR \u304C\u66F4\u65B0\u3055\u308C\u307E\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u3092\u66F4\u65B0\u3057\u3066\u3001\u3082\u3046\u4E00\u5EA6\u8CEA\u554F\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
-  "ask.changeMoved": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u306F {workspace} \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3067\u7D9A\u3044\u3066\u3044\u307E\u3059\u3002",
-  "ask.changeGo": "\u305D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u79FB\u52D5",
+  "ask.changeDone.fetch": "PR \u306E\u6700\u65B0\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u5F97\u6E08\u307F",
+  "ask.changeDone.create": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u4F5C\u6210\u6E08\u307F",
+  "ask.changeDone.checkout": "PR \u30D6\u30E9\u30F3\u30C1\u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u6E08\u307F",
+  "ask.changeDone.send": "\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u9001\u4FE1\u6E08\u307F",
+  "ask.changeWait.fetch": "PR \u306E\u6700\u65B0\u30B3\u30DF\u30C3\u30C8\u3092\u53D6\u5F97",
+  "ask.changeWait.create": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u4F5C\u6210",
+  "ask.changeWait.checkout": "PR \u30D6\u30E9\u30F3\u30C1\u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8",
+  "ask.changeWait.send": "\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u9001\u4FE1",
+  "ask.changeLocalOnly": "\u30D7\u30C3\u30B7\u30E5\u6A29\u9650\u3092\u78BA\u8A8D\u3067\u304D\u306A\u3044\u305F\u3081\u3001\u5909\u66F4\u306F\u30ED\u30FC\u30AB\u30EB\u306B\u7559\u307E\u308A\u307E\u3059\u3002",
   "gh.local.step.fetch": "PR \u306E head \u3092\u53D6\u5F97\u4E2D\u2026",
   "gh.local.step.create": "\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u4F5C\u6210\u4E2D\uFF08setup \u5B9F\u884C\u4E2D\uFF09\u2026",
   "gh.local.step.checkout": "PR \u306E\u30D6\u30E9\u30F3\u30C1\u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u4E2D\u2026",
@@ -4074,8 +4102,15 @@ var ko = {
   "ask.changeWorking": "\uC791\uC5C5 \uC911",
   "ask.changeCancelled": "\uC218\uC815 \uC694\uCCAD\uC744 \uCDE8\uC18C\uD588\uC5B4\uC694",
   "ask.changeHead": "PR\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uB9AC\uBDF0\uB97C \uC0C8\uB85C\uACE0\uCE68\uD558\uACE0 \uB2E4\uC2DC \uC9C8\uBB38\uD574 \uC8FC\uC138\uC694.",
-  "ask.changeMoved": "\uC774 \uB9AC\uBDF0\uB294 {workspace} \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC5D0\uC11C \uC774\uC5B4\uC9C0\uACE0 \uC788\uC5B4\uC694",
-  "ask.changeGo": "\uADF8 \uB9AC\uBDF0\uB85C \uC774\uB3D9",
+  "ask.changeDone.fetch": "PR \uCD5C\uC2E0 \uCEE4\uBC0B \uAC00\uC838\uC634",
+  "ask.changeDone.create": "\uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uC900\uBE44 \uC644\uB8CC",
+  "ask.changeDone.checkout": "PR \uBE0C\uB79C\uCE58 \uCCB4\uD06C\uC544\uC6C3 \uC644\uB8CC",
+  "ask.changeDone.send": "\uC694\uCCAD \uBCF4\uB0C4",
+  "ask.changeWait.fetch": "PR \uCD5C\uC2E0 \uCEE4\uBC0B \uAC00\uC838\uC624\uAE30",
+  "ask.changeWait.create": "\uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uB9CC\uB4E4\uAE30",
+  "ask.changeWait.checkout": "PR \uBE0C\uB79C\uCE58 \uCCB4\uD06C\uC544\uC6C3",
+  "ask.changeWait.send": "\uC694\uCCAD \uBCF4\uB0B4\uAE30",
+  "ask.changeLocalOnly": "\uD478\uC2DC \uAD8C\uD55C\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 \uB85C\uCEEC\uC5D0\uC11C\uB9CC \uC218\uC815\uD574\uC694.",
   "gh.local.step.fetch": "PR \uCD5C\uC2E0 \uCEE4\uBC0B\uC744 \uAC00\uC838\uC624\uB294 \uC911\u2026",
   "gh.local.step.create": "\uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 \uC0DD\uC131 \uBC0F \uC124\uC815 \uC911\u2026",
   "gh.local.step.checkout": "PR \uBE0C\uB79C\uCE58\uB85C \uCCB4\uD06C\uC544\uC6C3\uD558\uB294 \uC911\u2026",
@@ -4921,8 +4956,15 @@ var pt = {
   "ask.changeWorking": "Trabalhando na solicita\xE7\xE3o",
   "ask.changeCancelled": "Solicita\xE7\xE3o de altera\xE7\xE3o cancelada",
   "ask.changeHead": "O PR mudou. Atualize a revis\xE3o e pergunte novamente.",
-  "ask.changeMoved": "Esta revis\xE3o continua no espa\xE7o de trabalho {workspace}.",
-  "ask.changeGo": "Ir para essa revis\xE3o",
+  "ask.changeDone.fetch": "Commit mais recente do PR obtido",
+  "ask.changeDone.create": "Espa\xE7o de trabalho criado",
+  "ask.changeDone.checkout": "Branch do PR ativa",
+  "ask.changeDone.send": "Solicita\xE7\xE3o enviada",
+  "ask.changeWait.fetch": "Obter o commit mais recente do PR",
+  "ask.changeWait.create": "Criar o espa\xE7o de trabalho",
+  "ask.changeWait.checkout": "Ativar a branch do PR",
+  "ask.changeWait.send": "Enviar a solicita\xE7\xE3o",
+  "ask.changeLocalOnly": "A permiss\xE3o de envio est\xE1 pendente. As altera\xE7\xF5es ficam no ambiente local.",
   "gh.local.step.fetch": "Buscando o head do PR\u2026",
   "gh.local.step.create": "Criando o workspace (o setup roda)\u2026",
   "gh.local.step.checkout": "Fazendo checkout da branch do PR\u2026",
@@ -5768,8 +5810,15 @@ var zh = {
   "ask.changeWorking": "\u6B63\u5728\u5904\u7406\u8BF7\u6C42",
   "ask.changeCancelled": "\u5DF2\u53D6\u6D88\u66F4\u6539\u8BF7\u6C42",
   "ask.changeHead": "PR \u5DF2\u66F4\u6539\u3002\u8BF7\u5237\u65B0\u5BA1\u67E5\u5E76\u91CD\u65B0\u63D0\u95EE\u3002",
-  "ask.changeMoved": "\u6B64\u5BA1\u67E5\u5DF2\u5728 {workspace} \u5DE5\u4F5C\u533A\u7EE7\u7EED\u3002",
-  "ask.changeGo": "\u524D\u5F80\u8BE5\u5BA1\u67E5",
+  "ask.changeDone.fetch": "\u5DF2\u83B7\u53D6 PR \u6700\u65B0\u63D0\u4EA4",
+  "ask.changeDone.create": "\u5DF2\u521B\u5EFA\u5DE5\u4F5C\u533A",
+  "ask.changeDone.checkout": "\u5DF2\u68C0\u51FA PR \u5206\u652F",
+  "ask.changeDone.send": "\u5DF2\u53D1\u9001\u8BF7\u6C42",
+  "ask.changeWait.fetch": "\u83B7\u53D6 PR \u6700\u65B0\u63D0\u4EA4",
+  "ask.changeWait.create": "\u521B\u5EFA\u5DE5\u4F5C\u533A",
+  "ask.changeWait.checkout": "\u68C0\u51FA PR \u5206\u652F",
+  "ask.changeWait.send": "\u53D1\u9001\u8BF7\u6C42",
+  "ask.changeLocalOnly": "\u65E0\u6CD5\u786E\u8BA4\u63A8\u9001\u6743\u9650\uFF0C\u66F4\u6539\u5C06\u4FDD\u7559\u5728\u672C\u5730\u3002",
   "gh.local.step.fetch": "\u6B63\u5728\u83B7\u53D6 PR head\u2026",
   "gh.local.step.create": "\u6B63\u5728\u521B\u5EFA\u5DE5\u4F5C\u533A\uFF08\u8FD0\u884C setup\uFF09\u2026",
   "gh.local.step.checkout": "\u6B63\u5728\u68C0\u51FA PR \u5206\u652F\u2026",
@@ -6625,10 +6674,9 @@ function parseReview(text2) {
     notes.splice(i, 1);
     repaired.push(`notes[${i}] moved into findings "${f.id}" thread as a comment`);
   }
-  const changeRequests = isObj2(data.changeRequests) ? Object.fromEntries(Object.entries(data.changeRequests).filter(([id, value]) => /^work-[\w-]{1,75}$/.test(id) && typeof value === "string")) : void 0;
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...changeRequests ? { changeRequests } : {}, ...selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...sends.length ? { sends } : {}, ...rid ? { id: rid } : {}, ...ledgerFrom ? { ledgerFrom } : {}, ...typeof data.branch === "string" && data.branch.trim() ? { branch: data.branch } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...sends.length ? { sends } : {}, ...rid ? { id: rid } : {}, ...ledgerFrom ? { ledgerFrom } : {}, ...typeof data.branch === "string" && data.branch.trim() ? { branch: data.branch } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
     ...repaired.length ? { repaired } : {}
   };
 }
@@ -7109,6 +7157,7 @@ function changeProposal(value) {
   return { changes, commit, push };
 }
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+var changeContextFile = (home, id) => /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : void 0;
 var repliesDir = (home) => join(home, DATA_DIR, "replies");
 async function writeAtomic(file, text2, mode) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
@@ -8544,8 +8593,13 @@ async function reviewGetLedger(args, ctx) {
   }
 }
 async function reviewGetDecisions(args, ctx) {
-  const { file, id, root, review: r } = await locate(args, ctx);
   const changeId = text(args, "changeId", { optional: true, max: 80 });
+  if (changeId !== void 0) {
+    const path = changeContextFile(homedir2(), changeId);
+    if (!path) return fail("changeId: expected the ID Verdict provided");
+    return { changeRequest: await readFile3(path, "utf8").catch(() => fail("Change request context is unavailable")) };
+  }
+  const { file, id, root, review: r } = await locate(args, ctx);
   const read = newestSent(r) ?? "0";
   const unrecorded = r.status === "open" ? void 0 : await recordDecisions(root, { ...r, id: r.id ?? id }).then(() => void 0, (e) => e.message);
   const decided = r.findings.map((f) => {
@@ -8589,8 +8643,7 @@ async function reviewGetDecisions(args, ctx) {
         (e, i) => e.from === "human" && !f.thread.slice(i + 1).some((x) => x.from === "agent") ? [{ findingId: f.id, entryId: e.id, text: e.text, at: e.at, handedOver: e.handoff !== false }] : []
       )
     ),
-    notes: r.notes,
-    ...changeId && /^work-[\w-]{1,75}$/.test(changeId) && r.changeRequests?.[changeId] ? { changeRequest: r.changeRequests[changeId] } : {}
+    notes: r.notes
   };
 }
 async function reviewAnswer(args, ctx) {

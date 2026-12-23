@@ -493,8 +493,6 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-change ol { list-style: none; padding-inline-start: 0; color: var(--orca-muted-foreground); }
 .gh-change [aria-current="step"] { color: var(--orca-foreground); }
 .gh-change .gh-row { flex-wrap: wrap; }
-.move-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 10px 14px; }
-.review-moved .slot:not(:has(.move-notice)), .review-moved .diff, .review-moved .walk { display: none; }
 
 .gh-q { margin: 4px 0; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-waiting, .gh-late { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--orca-muted-foreground); font-size: 12px; }

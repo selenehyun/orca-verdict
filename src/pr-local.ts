@@ -27,6 +27,7 @@ type WorktreeProject = { id: string; name: string; path: string; remote: string 
 export type PrInfo = {
   title: string
   headRef: string
+  headRepo?: string
   /** From a fork; `canPush`: pushes reach the PR (same repo, or the author lets maintainers push). */
   cross: boolean
   /** Merged or closed: its branch may be gone, or another one made under its name. */
@@ -53,7 +54,7 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   const repo = `${ref.owner}/${ref.repo}`
   // Goes into git and gh arguments below: only a well-formed owner/repo#n.
   if (!parsePrUrl(`${repo}#${ref.number}`)) throw new Error(coded('gh.badUrl'))
-  const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify,state'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean; state: string }
+  const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify,state,headRepository,headRepositoryOwner'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean; state: string; headRepository?: { name: string }; headRepositoryOwner?: { login: string } }
   const projects = await projectsFor(orca, repo, exec)
   const { workspaces } = await orca.host.call('workspace.list')
   const branchOf = (w: (typeof workspaces)[number]) => (projects.some((p) => p.id === w.projectId) ? w.branch?.replace(/^refs\/heads\//, '') : undefined)
@@ -72,6 +73,7 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
   return {
     title: meta.title,
     headRef: meta.headRefName,
+    ...(meta.headRepository?.name && meta.headRepositoryOwner?.login ? { headRepo: `${meta.headRepositoryOwner.login}/${meta.headRepository.name}` } : {}),
     cross: meta.isCrossRepository,
     closed: meta.state !== 'OPEN',
     canPush: !meta.isCrossRepository || meta.maintainerCanModify,

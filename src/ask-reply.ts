@@ -18,6 +18,9 @@ export function changeProposal(value: unknown): ChangeProposal | undefined {
 }
 export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T; proposal?: ChangeProposal }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
+export const changeJournalKey = (id: string, source: string) => `change-send:${JSON.stringify([source, id])}`
+export const changeContextFile = (home: string, id: string) =>
+  /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : undefined
 export const repliesDir = (home: string) => join(home, DATA_DIR, 'replies')
 
 // Here, not in ledger-io: the MCP server's entry imports this file and stays free of the rest.

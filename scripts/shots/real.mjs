@@ -4533,6 +4533,15 @@ if (process.argv[5] === 'gh') {
   if (scene === 'refresh') {
     const state = () => ev(`(() => { const r = window.__doc?.review; return { banner: [...document.querySelectorAll('.gh-banner')].map(e => e.textContent.trim()), draft: [...document.querySelectorAll('.gh-reply textarea')].map(e => e.value).filter(Boolean), review: r && { head: r.github?.headSha?.slice(0, 7), findings: r.findings.map(f => [f.id, f.file, f.line, f.decision?.state]), notes: r.notes.length } } })()`)
     await sleep(Number(process.env.LOADWAIT ?? 6000))
+    if (process.env.VERIFY_REFRESH) await ev(`(() => {
+      const old = JSON.parse(window.__text)
+      old.findings[0].decision = { state: 'accepted', at: '2026-12-22T02:00:00Z' }
+      window.__replace(JSON.stringify(old))
+      window.__gh.viewed['src/checkout.ts'] = 'VIEWED'
+      window.__handlers['gh.fresh'] = async () => ({
+        review: { ...old, findings: [], github: { ...old.github, headSha: (await window.__handlers['gh.load']()).pr.headSha } }
+      })
+    })()`)
     await shot('refresh-before')
     console.log('BEFORE', JSON.stringify(await state()))
     if (process.env.DRAFT) {
@@ -4547,6 +4556,14 @@ if (process.argv[5] === 'gh') {
     await shot('refresh-after')
     console.log('BAR', await ev(`document.querySelector('.bar, footer')?.textContent.trim().slice(0, 200)`))
     console.log('AFTER', JSON.stringify(await state()), logs.filter((l) => /EXC|error/i.test(l)).join('\n'))
+    if (process.env.VERIFY_REFRESH) {
+      const assert = (await import('node:assert/strict')).default
+      const after = await state()
+      assert.equal(after.review?.head, 'c0ffee9')
+      assert.equal(after.review?.findings[0]?.[3], 'accepted')
+      assert.deepEqual(after.draft, [process.env.DRAFT])
+      assert.equal(await ev("document.querySelector('.file[aria-label=\"src/checkout.ts\"] .gh-viewed input')?.checked"), true)
+    }
   }
   const scrollTo = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) if (!${JSON.stringify(text ?? '')} || e.textContent.includes(${JSON.stringify(text ?? '')})) { e.scrollIntoView({ block: 'center' }); return true } return false })()`)
   const comment = async () => {
@@ -5128,9 +5145,11 @@ if (process.argv[5] === 'gh') {
         } : {} })`)
         await until("!!document.querySelector('.gh-change button.primary')")
       }
-      await ev(`window.__handlers['gh.changePrepare'] = ({ id }) => ({ token: id, projects: [{ id: 'sample', name: 'Verdict sample' }], branch: 'sample/discount', push: true, forkNoPush: false });
-        window.__handlers['gh.changeApply'] = ({ token, view }) => {
-          (window.__approvals ??= []).push(view)
+      await ev(`window.__handlers['gh.changePrepare'] = ({ id }) => ({ token: id, projects: [{ id: 'sample', name: 'Verdict sample' }], branch: 'sample/discount', pushTarget: 'https://github.com/o/sample.git refs/heads/sample/discount', push: true, forkNoPush: false });
+        window.__handlers['gh.changeCancel'] = () => ({ state: 'cancelled' });
+        window.__handlers['gh.changeSession'] = ({ id }) => (window.__focusedChange = id, { focused: true });
+        window.__handlers['gh.changeApply'] = ({ token }) => {
+          (window.__approvals ??= []).push(token)
           for (const cb of window.__pon['gh.changeStep'] ?? []) cb({ token, step: 'checkout' })
           return new Promise((resolve, reject) => { window.__completeChange = resolve; window.__failChange = reject })
         };`)
@@ -5153,6 +5172,8 @@ if (process.argv[5] === 'gh') {
       await show('그럼 그렇게')
       await press('.gh-change button.primary')
       await until("document.querySelector('.gh-change [aria-current=step]')?.textContent.includes('체크아웃')")
+      assert.match(await present(), /PR 최신 커밋 가져옴/)
+      assert.match(await present(), /요청 보내기/)
       await shot('change-steps')
       assert.equal(await ev('window.__approvals.length'), 1)
       await ev("window.__failChange(new Error('워크트리를 준비하지 못했어요.'))")
@@ -5160,11 +5181,16 @@ if (process.argv[5] === 'gh') {
       await shot('change-failure')
       await press('.gh-change button.primary')
       await until('window.__approvals.length === 2')
-      await ev(`window.__completeChange({ workId: 'sample-work', terminalId: 't1', moved: { workspaceId: 'sample', name: 'sample/discount', file: '.orca/reviews/sample${REVIEW_EXT}' } })`)
-      await until("!!document.querySelector('.move-notice')")
-      assert.equal(await ev("getComputedStyle(document.querySelector('.diff')).display"), 'none')
-      await shot('change-moved')
-      console.log('PASS change approval: text plan, trusted press, cancel, progress, retry, moved notice')
+      await ev(`window.__completeChange({ state: 'sent', workId: 'sample-work', terminalId: 't1', workspaceId: 'sample', workspace: 'sample/discount', agent: 'claude', since: Date.now() })`)
+      await until("document.querySelector('.gh-change [data-since]') !== null")
+      assert.notEqual(await ev("getComputedStyle(document.querySelector('.diff')).display"), 'none')
+      await shot('change-working')
+      await press('.gh-change button', '세션에서 보기')
+      assert.equal(await ev('window.__focusedChange'), await ev('window.__approvals.at(-1)'))
+      await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes('sample-work') ? { 'sample-work': { text: '할인 계산을 정리했고 검사를 통과했어요.' } } : {} })`)
+      await until("document.querySelector('.gh-change').textContent.includes('검사를 통과했어요')")
+      await shot('change-result')
+      console.log('PASS change approval: text plan, trusted press, cancel, progress, retry, working and result in the current review')
       process.exit(0)
     }
     if (scene === 'line-answers') {

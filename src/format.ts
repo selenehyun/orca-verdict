@@ -217,8 +217,6 @@ export type Review = {
   findings: Finding[]
   notes: Note[]
   selectionExplanations?: SelectionExplanation[]
-  /** Question-card handoff context by reply ID. It never authorizes actions. */
-  changeRequests?: Record<string, string>
   createdBy?: CreatedBy
   handoff?: Handoff
   /** A hand-off on its way to the agent: submission `key`, by worker generation `gen`. Still here once that worker is gone,
@@ -703,12 +701,9 @@ export function parseReview(text: string): ParseResult {
     notes.splice(i, 1)
     repaired.push(`notes[${i}] moved into findings "${f.id}" thread as a comment`)
   }
-  const changeRequests = isObj(data.changeRequests)
-    ? Object.fromEntries(Object.entries(data.changeRequests).filter(([id, value]) => /^work-[\w-]{1,75}$/.test(id) && typeof value === 'string')) as Record<string, string>
-    : undefined
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(changeRequests ? { changeRequests } : {}), ...(selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(sends.length ? { sends } : {}), ...(rid ? { id: rid } : {}), ...(ledgerFrom ? { ledgerFrom } : {}), ...(typeof data.branch === 'string' && data.branch.trim() ? { branch: data.branch } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(sends.length ? { sends } : {}), ...(rid ? { id: rid } : {}), ...(ledgerFrom ? { ledgerFrom } : {}), ...(typeof data.branch === 'string' && data.branch.trim() ? { branch: data.branch } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }
