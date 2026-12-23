@@ -17,6 +17,10 @@ const HEAP_MB = 768
 /** Typical 300 to 600 MB: given back once nobody has searched for this long. */
 const IDLE_MS = 5 * 60_000
 const CODE = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']
+/** How long the thread may be silent on one search, and after it was told to stop: it hears nothing while TypeScript computes,
+ *  and the reviewed code can make that endless (the patterns of its tsconfig). */
+const SILENT_MS = 30_000
+const STOP_MS = 3000
 /** Without a clone every file is a GitHub request: what one search may read there. */
 const MAX_REMOTE_FILES = 80
 
@@ -179,7 +183,7 @@ function over(source: Source, texts: Map<string, string | null>): Source {
 
 /** Orca's worker context (an aborted request ends its search there). */
 export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
-  type Job = { source: Source; signal: AbortSignal; rows: number; send?: (x: SymbolRows) => void; done(a: SymbolAnswer): void; fail(e: Error): void }
+  type Job = { source: Source; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: SymbolAnswer): void; fail(e: Error): void }
   const jobs = new Map<number, Job>()
   const sources = new Map<string, Source>()
   /** What each tab's searches loaded into the thread that runs now. */
@@ -187,13 +191,38 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   let thread: Worker | undefined
   let count = 0
   let idle: ReturnType<typeof setTimeout> | undefined
+  /** The search the thread is on, how many reads it waits for, and the timer that ends it. */
+  let turn: number | undefined
+  let owed = 0
+  let watch: ReturnType<typeof setTimeout> | undefined
+  const heard = () => {
+    clearTimeout(watch)
+    const job = turn === undefined || owed ? undefined : jobs.get(turn)
+    if (job) watch = setTimeout(stuck, job.signal.aborted ? STOP_MS : SILENT_MS)
+  }
+  const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true })
+  const end = () => {
+    const gone = thread
+    thread = turn = undefined
+    owed = 0
+    clearTimeout(watch)
+    inThread.clear()
+    void gone?.terminate()
+  }
+  /** Ends the thread for the one search it does not come back from; those waiting behind it get a new one. */
+  const stuck = () => {
+    const job = jobs.get(turn!)
+    jobs.delete(turn!)
+    end()
+    job?.done(cut(job))
+    if (jobs.size) thread = start()
+    for (const { message } of jobs.values()) thread!.postMessage(message)
+  }
   /** Ends the thread; a search still in it ends as cut short. */
   const drop = (gone = thread) => {
     if (!gone || gone !== thread) return
-    thread = undefined
-    inThread.clear()
-    void gone.terminate()
-    for (const [id, job] of jobs) (jobs.delete(id), job.done(job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true }))
+    end()
+    for (const [id, job] of jobs) (jobs.delete(id), job.done(cut(job)))
   }
   const rest = () => {
     clearTimeout(idle)
@@ -205,12 +234,22 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     // Nothing of this process: no flags, no environment. The thread only computes; every read is asked for here.
     const w = new Worker(fileURLToPath(new URL('./symbols-thread.mjs', import.meta.url)), { workerData: { verdictSymbols: true }, execArgv: [], env: {}, resourceLimits: { maxOldGenerationSizeMb: HEAP_MB } })
     w.unref()
-    w.on('message', (m: { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: SymbolAnswer; error?: string }) => {
+    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: SymbolAnswer; error?: string }) => {
+      if (w !== thread) return
+      if (m.type === 'turn') return (turn = m.id), heard()
       if (m.type === 'ask') {
+        owed++
+        heard()
         const signal = jobs.get(m.id)?.signal
         const from = sources.get(m.source)
         const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal) : from.grep(m.args[0] as string[], m.args[1] as string | undefined, signal)
-        void answer.then((value) => w.postMessage({ type: 'told', n: m.n, value }), (e: unknown) => w.postMessage({ type: 'told', n: m.n, error: e instanceof Error ? e.message : String(e) }))
+        const tell = (told: object) => {
+          if (w !== thread) return
+          owed--
+          w.postMessage({ type: 'told', n: m.n, ...told })
+          heard()
+        }
+        void answer.then((value) => tell({ value }), (e: unknown) => tell({ error: e instanceof Error ? e.message : String(e) }))
         return
       }
       const job = jobs.get(m.id)
@@ -218,9 +257,12 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       if (m.type === 'rows') {
         const { rows, searched, files, unsure } = m
         job.rows += rows.length
+        heard()
         return job.send?.({ rows, searched, files, unsure })
       }
       jobs.delete(m.id)
+      turn = undefined
+      heard()
       if (m.answer) job.done({ ...m.answer, ...(m.answer.state === 'found' ? { ...(job.rows ? { sent: job.rows } : {}), ...(job.source.scope ? { scope: job.source.scope } : {}) } : {}) })
       else job.fail(new Error(m.error))
       rest()
@@ -294,12 +336,15 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     clearTimeout(idle)
     thread ??= start()
     inThread.set(commit, source.key)
-    const w = thread
     const n = ++count
+    const message = { type: 'find', id: n, source: source.key, disk: source.disk, maxFiles: source.maxFiles, want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }
     return new Promise<SymbolAnswer>((done, fail) => {
-      stop.addEventListener('abort', () => w.postMessage({ type: 'cancel', id: n }), { once: true })
-      jobs.set(n, { source, signal: stop, rows: 0, done, fail, send: (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }) })
-      w.postMessage({ type: 'find', id: n, source: source.key, disk: source.disk, maxFiles: source.maxFiles, want, spot, first: (where.files ?? []).filter(isTreePath), resume })
+      stop.addEventListener('abort', () => {
+        thread?.postMessage({ type: 'cancel', id: n })
+        if (turn === n) heard()
+      }, { once: true })
+      jobs.set(n, { source, signal: stop, rows: 0, message, done, fail, send: (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }) })
+      thread!.postMessage(message)
     }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a))
   })
   /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */

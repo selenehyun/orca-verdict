@@ -6,7 +6,8 @@ import { existsSync, readFileSync, realpathSync, readdirSync, statSync } from 'n
 import { builtinModules, createRequire } from 'node:module'
 import { join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { getHeapStatistics } from 'node:v8'
+import { getHeapStatistics, setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 
 const VENDOR = fileURLToPath(new URL('../vendor/typescript/', import.meta.url))
@@ -32,13 +33,58 @@ const BATCH = 8
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const wholeWord = (name) => new RegExp(`(?<![\\w$#])${escape(name)}(?![\\w$])`, 'g')
 const packageOf = (spec) => (spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0])
-const heavy = () => getHeapStatistics().used_heap_size > SOFT_HEAP
+/** The call a name is the function of. */
+const callOf = (node) => {
+  const at = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node
+  return ts.isCallOrNewExpression(at.parent) && at.parent.expression === at ? at.parent : undefined
+}
+let gc
+/** Whether what is loaded fills the heap. What was let go counts there until it is collected, so that comes first. */
+function heavy() {
+  const full = () => getHeapStatistics().used_heap_size > SOFT_HEAP
+  if (!full()) return false
+  if (!gc) {
+    setFlagsFromString('--expose-gc')
+    gc = runInNewContext('gc')
+  }
+  gc?.()
+  return full()
+}
 export class Cancelled extends Error {}
+/** Pointing at a name asks only what is loaded: the answer would take reading more. */
+export class Unread extends Error {}
+
+/** `*` within a folder name, without a regular expression: the pattern comes from the reviewed code. */
+function fits(glob, name) {
+  const [head, ...rest] = glob.split('*')
+  if (!rest.length) return glob === name
+  if (!name.startsWith(head)) return false
+  const tail = rest.pop()
+  let at = head.length
+  for (const part of rest) {
+    const next = name.indexOf(part, at)
+    if (next < 0) return false
+    at = next + part.length
+  }
+  return name.length - tail.length >= at && name.endsWith(tail)
+}
+const holds = (glob, dir) => (!glob.length ? !dir.length : glob[0] === '**' ? holds(glob.slice(1), dir) || (dir.length > 0 && holds(glob, dir.slice(1))) : dir.length > 0 && fits(glob[0], dir[0]) && holds(glob.slice(1), dir.slice(1)))
+/** The folders of the workspace at `root` that its patterns name, of `dirs`. */
+function members(root, globs, dirs) {
+  const parts = (g) => posix.normalize(g).split('/').filter((x, i, all) => x && !(x === '**' && all[i - 1] === '**'))
+  const own = globs.filter((g) => typeof g === 'string').slice(0, 100)
+  const [no, yes] = [own.filter((g) => g.startsWith('!')).map((g) => parts(g.slice(1))), own.filter((g) => !g.startsWith('!')).map(parts)]
+  return dirs.filter((d) => {
+    const at = posix.relative(root, d).split('/')
+    return at[0] && at[0] !== '..' && yes.some((g) => holds(g, at)) && !no.some((g) => holds(g, at))
+  })
+}
 
 /** `io`: tree() lists the commit's paths, read(paths) gives their texts, grep(names, within) the files that
  *  hold one of the names: in `within` (a folder, or a list of files), else anywhere.
  *  `disk`: the workspace folder whose installed declaration files may be read. */
 export class Finder {
+  /** @param {any} io @param {{ disk?: string, maxFiles?: number }} [options] */
   constructor(io, { disk, maxFiles = MAX_FILES } = {}) {
     this.io = io
     this.maxFiles = maxFiles
@@ -50,7 +96,11 @@ export class Finder {
     this.missing = new Set()
     this.packages = new Map()
     this.libFiles = new Map()
+    /** The declaration files the project holds now. */
+    this.libTexts = new Map()
     this.libBytes = 0
+    /** Reads nothing more (Unread). */
+    this.still = false
     /** @type {undefined | (() => boolean)} */
     this.stopped = undefined
   }
@@ -60,29 +110,43 @@ export class Finder {
   }
 
   async open() {
-    if (this.tree) return
+    if (this.ready) return
+    if (this.still) throw new Unread()
     service()
     this.tree = new Set(await this.io.tree())
     this.dirs = new Set(['/r'])
     for (const p of this.tree) for (let d = posix.dirname(ROOT + p); !this.dirs.has(d); d = posix.dirname(d)) this.dirs.add(d)
     // shortcut: 300 packages of a monorepo; imports of the others stay unresolved.
     const manifests = [...this.tree].filter((p) => /(^|\/)package\.json$/.test(p) && !p.includes('node_modules/')).slice(0, 300)
-    await this.load(manifests)
+    const lists = manifests.map((p) => posix.join(posix.dirname(p), 'pnpm-workspace.yaml')).filter((p) => this.tree.has(p))
+    await this.load([...manifests, ...lists])
     this.dependencies = new Set()
+    const names = new Map()
+    const roots = []
     for (const p of manifests) {
       try {
         const json = JSON.parse(this.texts.get(p))
-        if (typeof json.name === 'string' && posix.dirname(p) !== '.') this.packages.set(json.name, posix.dirname(p))
+        const dir = posix.dirname(p)
+        if (typeof json.name === 'string' && dir !== '.') names.set(dir, json.name)
+        const globs = json.workspaces?.packages ?? json.workspaces
+        if (Array.isArray(globs)) roots.push([dir, globs])
         for (const key of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) for (const name of Object.keys(json[key] ?? {})) this.dependencies.add(name)
       } catch {} // a broken manifest names no package
     }
+    for (const p of lists) {
+      const block = /^packages:[^\S\n]*\n((?:[^\S\n]*(?:-.*|#.*)?\n?)*)/m.exec(this.texts.get(p))?.[1] ?? ''
+      roots.push([posix.dirname(p), [...block.matchAll(/^\s*-\s*(['"]?)([^'"#\n]+)\1/gm)].map((m) => m[2].trim())])
+    }
+    // Only a workspace's own packages stand for their name, and only below it: a fixture or a copy may have the name of a real one.
+    this.packages.clear()
+    for (const [root, globs] of roots) for (const dir of members(root, globs, [...names.keys()])) this.packages.set(posix.join('/r', root, 'node_modules', names.get(dir)), dir)
     // Declarations of globals are in no import: read with every file.
     this.ambient = [...this.tree].filter((p) => AMBIENT.test(p) && !/(^|\/)(vendor|node_modules|dist|build|fixtures|__fixtures__)\//.test(p)).slice(0, 60)
     this.registry = ts.createDocumentRegistry(true)
     const inTree = (f) => (f.startsWith(ROOT) ? f.slice(ROOT.length) : undefined)
     /** An import of a package of this repository reads its folder, as an installed workspace link would. */
     const real = (f) => {
-      const m = /^.*\/node_modules\/((?:@[^/]+\/)?[^/@][^/]*)(\/.*)?$/.exec(f)
+      const m = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/@][^/]*)(\/.*)?$/.exec(f)
       const dir = m && this.packages.get(m[1])
       return dir ? `${ROOT}${dir}${m[2] ?? ''}` : f
     }
@@ -128,6 +192,7 @@ export class Finder {
       },
       onUnRecoverableConfigFileDiagnostic() {}
     }
+    this.ready = true
   }
 
   /** The real file behind an installed declaration file or manifest, never one outside the workspace. */
@@ -148,6 +213,7 @@ export class Finder {
   async load(paths) {
     const want = [...new Set(paths)].filter((p) => !this.texts.has(p))
     if (!want.length) return false
+    if (this.still) throw new Unread()
     this.check()
     const got = await this.io.read(want)
     this.check()
@@ -220,13 +286,18 @@ export class Finder {
       if (!f.startsWith(ROOT) || !f.includes('/node_modules/')) return f.startsWith(ROOT) ? this.texts.get(f.slice(ROOT.length)) : this.fs.readFile(f)
       const at = this.onDisk(f)
       if (!at) return
+      const had = this.libTexts.get(f)
+      if (had !== undefined) return had
+      if (this.still) return void (this.short = true)
       const { size } = statSync(at)
-      if (this.libCount >= MAX_LIB_FILES || this.libBytes + size > MAX_LIB_BYTES) return
-      this.libCount++
+      if (this.libTexts.size >= MAX_LIB_FILES || this.libBytes + size > MAX_LIB_BYTES) return void (this.libFull = true)
       this.libBytes += size
-      return readFileSync(at, 'utf8')
+      this.libTexts.set(f, readFileSync(at, 'utf8'))
+      return this.libTexts.get(f)
     }
-    this.libCount = this.libBytes = 0
+    this.libTexts.clear()
+    this.libBytes = 0
+    this.libFull = false
     this.svc = ts.createLanguageService({
       ...this.fs,
       useCaseSensitiveFileNames: () => true,
@@ -256,8 +327,9 @@ export class Finder {
   resolve(name, from) {
     const found = ts.resolveModuleName(name, from, this.options, this.fs, this.cache).resolvedModule
     if (found) return found
-    const dir = this.packages.get(packageOf(name))
-    if (dir === undefined) return
+    let dir
+    for (let at = posix.dirname(from); !dir && at !== '/'; at = posix.dirname(at)) dir = this.packages.get(`${at}/node_modules/${packageOf(name)}`)
+    if (!dir) return
     // The manifest points at built files, which are not in git: their source.
     const rest = name.slice(packageOf(name).length)
     for (const base of rest ? [`${dir}/src${rest}`, `${dir}${rest}`, `${dir}/src${rest}/index`, `${dir}${rest}/index`] : [`${dir}/src/index`, `${dir}/index`, `${dir}/src/main`])
@@ -307,14 +379,8 @@ export class Finder {
     if (symbol && symbol.flags & ts.SymbolFlags.Alias) {
       const target = checker.getAliasedSymbol(symbol)
       if (checker.isUnknownSymbol(target)) {
-        let at = symbol.declarations?.[0]
-        while (at && !ts.isImportDeclaration(at) && !ts.isExportDeclaration(at) && !ts.isImportEqualsDeclaration(at) && !ts.isVariableDeclaration(at)) at = at.parent
-        const spec = at && (at.moduleSpecifier ?? at.moduleReference?.expression ?? at.initializer?.arguments?.[0])
-        if (!spec || !ts.isStringLiteralLike(spec)) return { open: true, next: more() }
-        const from = this.resolve(spec.text, at.getSourceFile().fileName)?.resolvedFileName
-        const file = from?.startsWith(ROOT) ? from.slice(ROOT.length) : undefined
-        if (file !== undefined && this.tree.has(file)) return { open: true, next: this.texts.has(file) ? this.frontier([file]) : new Set([file]) }
-        return { open: true, next: new Set(), library: this.library(spec.text) }
+        const { next, library } = this.unread(symbol)
+        return { open: true, next: next ?? more(), library }
       }
       symbol = target
     }
@@ -339,7 +405,138 @@ export class Finder {
       const next = unread ? more() : new Set()
       if (next.size) return { open: true, next }
     }
+    const from = ts.isPropertyAccessExpression(parent) && parent.name === node ? parent.expression : ts.isBindingElement(parent) ? parent.parent.parent : holder && ts.findAncestor(holder, (n) => ts.isCallOrNewExpression(n) || ts.isStatement(n))
+    if (from && !ts.isStatement(from)) {
+      const { next, lost } = this.leans(from)
+      if (next.size || lost) return { open: true, next }
+    }
     return { symbol }
+  }
+
+  /** What to read for an import whose target is not known yet; without `next` it names no module. */
+  unread(symbol) {
+    let at = symbol.declarations?.[0]
+    while (at && !ts.isImportDeclaration(at) && !ts.isExportDeclaration(at) && !ts.isImportEqualsDeclaration(at) && !ts.isVariableDeclaration(at)) at = at.parent
+    const spec = at && (at.moduleSpecifier ?? at.moduleReference?.expression ?? at.initializer?.arguments?.[0])
+    if (!spec || !ts.isStringLiteralLike(spec)) return {}
+    const from = this.resolve(spec.text, at.getSourceFile().fileName)?.resolvedFileName
+    const file = from?.startsWith(ROOT) ? from.slice(ROOT.length) : undefined
+    if (file !== undefined && this.tree.has(file)) return { next: this.texts.has(file) ? this.frontier([file]) : new Set([file]) }
+    return { next: new Set(), library: this.library(spec.text) }
+  }
+
+  /** A type can be known and still be another one once more is read: an unread argument picks the first overload, an unread class
+   *  or guard narrows nothing. Follows what the type of `from` comes from. `next`: files to read before it is trusted;
+   *  `lost`: an overload was picked by something that cannot be read at all. */
+  leans(from) {
+    const checker = this.svc.getProgram().getTypeChecker()
+    const next = new Set()
+    const seen = new Set()
+    let lost = false
+    let steps = 0
+    const own = (n) => n.getSourceFile().fileName.startsWith(ROOT) && !n.getSourceFile().fileName.includes('/node_modules/')
+    /** `deep`: inside what an overload is picked by, where every part of the type counts. */
+    const name = (id, deep) => {
+      let symbol = ts.isShorthandPropertyAssignment(id.parent) ? checker.getShorthandAssignmentValueSymbol(id.parent) : checker.getSymbolAtLocation(id)
+      if (symbol && symbol.flags & ts.SymbolFlags.Alias) {
+        const target = checker.getAliasedSymbol(symbol)
+        if (checker.isUnknownSymbol(target)) {
+          const read = this.unread(symbol).next
+          for (const p of read ?? []) next.add(p)
+          if (deep && !read?.size) lost = true
+          return
+        }
+        symbol = target
+      }
+      for (const d of symbol?.declarations ?? []) if (own(d)) declared(d, deep)
+    }
+    const typed = (n) => {
+      if (ts.isTypeReferenceNode(n) || ts.isExpressionWithTypeArguments(n) || ts.isTypeQueryNode(n)) {
+        const id = n.typeName ?? n.exprName ?? n.expression
+        name(ts.isQualifiedName(id) ? id.right : ts.isPropertyAccessExpression(id) ? id.name : id, true)
+      }
+      ts.forEachChild(n, typed)
+    }
+    const declared = (d, deep) => {
+      const key = deep ? d : d.pos + d.getSourceFile().fileName
+      if (seen.has(key) || ++steps > 3000) return
+      seen.add(key)
+      if (ts.isInterfaceDeclaration(d) || ts.isTypeAliasDeclaration(d) || ts.isTypeParameterDeclaration(d)) return deep && typed(d)
+      if (ts.isClassLike(d)) {
+        if (deep) for (const n of [...(d.heritageClauses ?? []), ...d.members]) ts.isHeritageClause(n) ? typed(n) : declared(n, true)
+        return
+      }
+      if (ts.isFunctionLike(d)) {
+        if (deep) for (const p of d.parameters) p.type && typed(p.type)
+        if (d.type) return deep && typed(d.type)
+        return returns(d, deep)
+      }
+      if (d.type) return deep && typed(d.type)
+      if (ts.isPropertyAssignment(d) || ts.isExportAssignment(d) || ts.isEnumMember(d)) return value(d.initializer ?? d.expression, deep)
+      if (ts.isShorthandPropertyAssignment(d)) return name(d.name, deep)
+      if (ts.isBindingElement(d)) return declared(d.parent.parent, deep), value(d.initializer, deep)
+      if (ts.isVariableDeclaration(d)) return value(d.initializer ?? (ts.isForOfStatement(d.parent.parent) ? d.parent.parent.expression : undefined), deep)
+      if (ts.isPropertyDeclaration(d)) return value(d.initializer, deep)
+      // A callback's parameter: its type comes from the call it is given to.
+      if (ts.isParameter(d)) return value(d.initializer, deep), ts.isCallOrNewExpression(d.parent.parent) && called(d.parent.parent, deep, d.parent)
+    }
+    const returns = (d, deep) => {
+      if (!d.body) return
+      if (!ts.isBlock(d.body)) return value(d.body, deep)
+      ts.forEachReturnStatement(d.body, (r) => value(r.expression, deep))
+    }
+    const called = (call, deep, but) => {
+      value(call.expression, false)
+      const type = checker.getTypeAtLocation(call.expression)
+      const ways = ts.isNewExpression(call) ? type.getConstructSignatures() : type.getCallSignatures()
+      for (const w of ways) if (w.declaration && own(w.declaration)) declared(w.declaration, deep)
+      const gives = new Set(ways.map((w) => checker.typeToString(w.getReturnType())))
+      // One way to call it, or the same result each way: the arguments decide nothing.
+      if (!but && gives.size < 2 && !(ways[0]?.getReturnType().flags & (ts.TypeFlags.Conditional | ts.TypeFlags.IndexedAccess))) return
+      if (but && ways.length < 2) return
+      for (const w of ways) for (const p of w.declaration?.parameters ?? []) if (p.type && own(p)) typed(p.type)
+      for (const a of call.arguments ?? []) if (a !== but) value(a, true)
+    }
+    /** Whether a call can be a guard there: a condition, or a statement of its own (`asserts x is T`). */
+    const decides = (call) => {
+      let at = call.parent
+      while (ts.isParenthesizedExpression(at) || ts.isPrefixUnaryExpression(at)) at = at.parent
+      return ts.isBinaryExpression(at) || ts.isConditionalExpression(at) || ts.isStatement(at) || ts.isVariableDeclaration(at)
+    }
+    /** What else in the same function decides which type a name has at a place: classes and guards it is held against. */
+    const narrowed = (id) => {
+      const scope = ts.findAncestor(id, (n) => n !== id && (ts.isFunctionLike(n) || ts.isSourceFile(n)))
+      const key = `${scope.pos} ${id.text} ${id.getSourceFile().fileName}`
+      if (seen.has(key)) return
+      seen.add(key)
+      const look = (n) => {
+        if (ts.isIdentifier(n)) {
+          if (n.text !== id.text) return
+          const { parent } = n
+          if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword && parent.left === n) value(parent.right, false)
+          else if (ts.isCallExpression(parent) && parent.arguments.includes(n) && decides(parent)) value(parent.expression, false)
+          return
+        }
+        ts.forEachChild(n, look)
+      }
+      look(scope)
+    }
+    const value = (n, deep) => {
+      if (!n || ++steps > 3000) return
+      if (ts.isIdentifier(n)) return name(n, deep), narrowed(n)
+      if (ts.isPropertyAccessExpression(n)) return value(n.expression, false), name(n.name, deep)
+      if (ts.isElementAccessExpression(n)) return value(n.expression, deep)
+      if (ts.isCallOrNewExpression(n)) return called(n, deep)
+      if (ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isSatisfiesExpression(n)) return n.type.getText() === 'const' || ts.isSatisfiesExpression(n) ? value(n.expression, deep) : deep && typed(n.type)
+      if (ts.isConditionalExpression(n)) return value(n.whenTrue, deep), value(n.whenFalse, deep)
+      if (ts.isFunctionLike(n)) return declared(n, deep)
+      if (ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n)) return declared(n, deep)
+      if (ts.isPropertyAssignment(n)) return value(n.initializer, deep)
+      if (ts.isShorthandPropertyAssignment(n)) return name(n.name, deep)
+      if (ts.isExpression(n) || ts.isSpreadAssignment(n)) ts.forEachChild(n, (c) => value(c, deep))
+    }
+    value(from, false)
+    return { next, lost }
   }
 
   /** The package an import names, when the repository or Node says it is one. */
@@ -369,10 +566,14 @@ export class Finder {
         return { state: 'found', module: to }
       }
       const m = this.meaning(path, node)
-      if (!m.open) return { state: 'found', node }
+      // Which overload a call means, by its arguments.
+      const call = m.open ? undefined : callOf(node)
+      const more = call && m.symbol.declarations.length > 1 ? this.leans(call).next : undefined
+      if (!m.open && !more?.size) return { state: 'found', node }
       if (m.library) return { state: 'library', name: m.library }
-      const next = [...m.next]
+      const next = [...(more ?? m.next)]
       if (next.length) {
+        if (this.still) throw new Unread()
         if (heavy() && !fresh) {
           // What earlier clicks loaded fills the heap: once more with this one alone.
           fresh = true
@@ -384,6 +585,13 @@ export class Finder {
         const room = this.maxFiles - (this.texts.size - before)
         if (room <= 0 || heavy()) return { state: 'unknown', limit: true }
         await this.load(next.slice(0, room))
+      } else if (this.still) {
+        if (this.short || (this.disk && !this.libs)) throw new Unread()
+        return { state: 'unknown' }
+      } else if (this.libFull && !fresh) {
+        // Declarations earlier clicks read fill their room: once more with this one's alone.
+        fresh = true
+        this.start()
       } else if (this.disk && !this.libs) {
         // Everything of the repository is read and the type is still missing: installed declarations may have it.
         this.libs = true
@@ -403,7 +611,7 @@ export class Finder {
   async at({ path, line, col, word }) {
     await this.open()
     if (!this.tree.has(path)) return
-    if (heavy()) this.reset()
+    if (heavy() && !this.still) this.reset()
     await this.load([path])
     await this.configure(path)
     let start = 0
@@ -416,7 +624,18 @@ export class Finder {
     return text.startsWith(word, pos) ? pos : undefined
   }
 
-  async definition(spot) {
+  /** `still`: from what earlier searches loaded, or Unread. */
+  async definition(spot, still = false) {
+    this.still = still
+    this.short = false
+    try {
+      return await this.define(spot)
+    } finally {
+      this.still = false
+    }
+  }
+
+  async define(spot) {
     const pos = await this.at(spot)
     if (pos === undefined) return { state: 'none' }
     const met = await this.settle(spot.path, pos)
@@ -466,20 +685,35 @@ export class Finder {
       while (i < a.length && a[i] === b[i]) i++
       return -i
     }
-    const done = new Set()
+    /** Each file looked at, and how many of the names were known then. */
+    const done = new Map()
+    const files = new Set()
     const carriers = new Set()
     const rows = new Set()
-    let unsure = 0
-    let files = 0
+    const unsure = new Set()
     const self = this
-    async function* search(list) {
-      const todo = [...new Set(list)].filter((p) => !done.has(p) && CODE.test(p) && self.tree.has(p))
-      files += todo.length
+    async function* search(list, again = false) {
+      const todo = [...new Set(list)].filter((p) => (again || !done.has(p)) && CODE.test(p) && self.tree.has(p))
+      for (const p of todo) files.add(p)
       for (let i = 0; i < todo.length; i += BATCH) {
         const group = todo.slice(i, i + BATCH)
-        for (const p of group) done.add(p)
-        yield { rows: await self.confirm(group, { from, kept, names, declared, carriers, rows, unsure: (n) => (unsure += n) }), searched: done.size, files, unsure }
+        const known = names.size
+        // A lookup under another tsconfig may have come between two batches.
+        await self.configure(spot.path)
+        const found = await self.confirm(group, { from, kept, names, declared, carriers, rows, unsure })
+        for (const p of group) done.set(p, known)
+        yield { rows: found, searched: done.size, files: files.size, unsure: unsure.size }
         await new Promise((ok) => setImmediate(ok))
+      }
+    }
+    /** Files looked at before another file gave the symbol one more name: those that hold it, again. */
+    async function* late() {
+      for (;;) {
+        const old = [...done].filter(([, known]) => known < names.size)
+        if (!old.length) return
+        const since = [...names].slice(Math.min(...old.map(([, known]) => known)))
+        for (const [p] of old) done.set(p, names.size)
+        yield* search(await self.io.grep(since, old.map(([p]) => p)), true)
       }
     }
     const own = new Set(first.length ? await this.io.grep([...names], first) : [])
@@ -494,6 +728,7 @@ export class Finder {
       const { r, e } = await all
       if (e) throw e
       yield* search(r.sort((a, b) => near(a) - near(b)))
+      yield* late()
     }
     return { state: 'found' }
   }
@@ -511,30 +746,33 @@ export class Finder {
       for (const p of group) for (const node of this.occurrences(p, names)) {
         const m = this.meaning(p, node)
         // An import of another package is never the repository's own symbol.
-        if (m.open && !m.library) open.push(m)
+        if (m.open && !m.library) open.push({ next: m.next, at: `${p}:${node.getStart()}` })
       }
       const next = new Set(open.flatMap((m) => [...m.next]))
       const room = MAX_ADDED - (this.texts.size - before)
       if (!next.size || room <= 0 || heavy()) break
       await this.load([...next].slice(0, room))
     }
-    unsure(open.length)
+    for (const at of [...unsure]) if (group.includes(at.slice(0, at.lastIndexOf(':')))) unsure.delete(at)
+    for (const { at } of open) unsure.add(at)
     this.check()
     const out = []
-    const found = this.svc.getDocumentHighlights(ROOT + from.path, from.pos, [...new Set([from.path, ...carriers, ...group])].map((p) => ROOT + p)) ?? []
+    // TypeScript follows an import only through files it is asked about: the loaded ones that pass others' names on, too.
+    const through = this.svc.getProgram().getSourceFiles().filter((f) => f.fileName.startsWith(ROOT) && this.tree.has(f.fileName.slice(ROOT.length)) && f.statements.some((x) => ts.isExportDeclaration(x))).map((f) => f.fileName)
+    const found = this.svc.getDocumentHighlights(ROOT + from.path, from.pos, [...new Set([...[from.path, ...carriers, ...group].map((p) => ROOT + p), ...through])]) ?? []
     for (const { fileName, highlightSpans } of found) {
       const path = fileName.slice(ROOT.length)
       const file = this.source(path)
       for (const { textSpan } of highlightSpans) {
+        const key = `${path}:${textSpan.start}`
+        if (unsure.has(key)) continue
         this.follow(path, file, textSpan.start, names, carriers)
-        if (declared.has(`${path}:${textSpan.start}`)) continue
-        const at = this.place(fileName, textSpan.start, textSpan.length)
-        if (rows.has(`${path}:${at.line}`)) continue
-        rows.add(`${path}:${at.line}`)
-        out.push(at)
+        if (declared.has(key) || rows.has(key)) continue
+        rows.add(key)
+        out.push(this.place(fileName, textSpan.start, textSpan.length))
       }
     }
-    return out.sort((a, b) => group.indexOf(a.path) - group.indexOf(b.path) || a.line - b.line)
+    return out.sort((a, b) => group.indexOf(a.path) - group.indexOf(b.path) || a.line - b.line || a.col - b.col)
   }
 
   /** A file that exports the symbol under another name: files that use that name can hold it too. */
@@ -596,17 +834,19 @@ if (!isMainThread && workerData?.verdictSymbols) {
       const [old, was] = finders.entries().next().value
       was.svc?.dispose()
       finders.delete(old)
+      if (paused?.finder === was) paused = undefined
     }
     return f
   }
-  const find = async ({ id, source, disk, maxFiles, want, spot, first, resume }) => {
+  const find = async ({ id, source, disk, maxFiles, want, spot, first, resume, loaded }) => {
     running = id
+    parentPort.postMessage({ type: 'turn', id })
     const stopped = () => cancelled.has(id)
     if (stopped()) throw new Cancelled()
     if (want === 'definition') {
       const f = finderOf(source, disk, maxFiles)
       f.stopped = stopped
-      return f.definition(spot)
+      return f.definition(spot, loaded)
     }
     if (resume !== undefined && paused?.id !== resume) return { state: 'gone' }
     const search = resume !== undefined ? paused.search : finderOf(source, disk, maxFiles).usages(spot, first)
@@ -626,7 +866,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
     if (m.type === 'cancel') return void cancelled.add(m.id)
     turn = turn.then(() => find(m)).then(
       (answer) => parentPort.postMessage({ type: 'done', id: m.id, answer }),
-      (e) => parentPort.postMessage({ type: 'done', id: m.id, ...(e instanceof Cancelled ? { answer: { state: 'cancelled' } } : { error: e instanceof Error ? e.message : String(e) }) })
+      (e) => parentPort.postMessage({ type: 'done', id: m.id, ...(e instanceof Unread ? { answer: { state: 'gone' } } : e instanceof Cancelled ? { answer: { state: 'cancelled' } } : { error: e instanceof Error ? e.message : String(e) }) })
     ).finally(() => cancelled.delete(m.id))
   })
 }

@@ -193,7 +193,12 @@ html.symbol-link .monaco-editor .view-line, html.symbol-link .monaco-editor .vie
 .symbols-said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 html.symbols-busy, html.symbols-busy * { cursor: progress !important; }
 html.symbols-caret .monaco-editor .cursors-layer { display: block; }
-.monaco-editor .peekview-widget > .body { display: block; }
+.monaco-editor .peekview-widget > .body { display: block; border-top-color: var(--line) !important; }
+/* As a card: the accent on top alone, hairlines below. */
+.monaco-editor .zone-widget .zone-widget-container.reference-zone-widget { border-bottom-color: var(--orca-border) !important; }
+.peekview-widget .peekview-actions .action-label { border-radius: var(--ctl-radius); color: var(--orca-muted-foreground); }
+.peekview-widget .peekview-actions .action-label:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(--ctl-radius); box-shadow: var(--shadow); }
 .peekview-widget .monaco-progress-container { position: relative; height: 0; overflow: visible; z-index: 1; }
 .peekview-widget .progress-bit { background: var(--vscode-progressBar-background); }
 @media (prefers-reduced-motion: reduce) { .peekview-widget .monaco-progress-container.infinite .progress-bit { width: 100%; animation: none; } }

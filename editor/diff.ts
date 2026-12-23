@@ -1143,9 +1143,9 @@ export function applyTheme() {
       'editorHoverWidget.background': hex('var(--orca-popover)'),
       'editorHoverWidget.foreground': hex('var(--orca-popover-foreground)'),
       'editorHoverWidget.border': hex('var(--orca-border)'),
-      // Go to definition and usages (symbols.ts), as VSCode's own themes color them, on Orca's surfaces.
+      // Go to definition and usages (symbols.ts), in VSCode's places, with the colors of Verdict's cards, lists and popups.
       'editorLink.activeForeground': hex('var(--focus)'),
-      'inputValidation.infoBorder': hex('var(--focus)'),
+      'inputValidation.infoBorder': hex('var(--orca-border)'),
       'progressBar.background': hex('var(--focus)'),
       'peekView.border': hex('var(--focus)'),
       'peekViewTitle.background': hex('var(--surface)'),
@@ -1153,13 +1153,20 @@ export function applyTheme() {
       'peekViewTitleDescription.foreground': hex('var(--orca-muted-foreground)'),
       'peekViewEditor.background': bg,
       'peekViewEditorGutter.background': bg,
-      'peekViewEditor.matchHighlightBackground': '#bb800966',
+      'peekViewEditor.matchHighlightBackground': hex('color-mix(in srgb, var(--tone-caution) 28%, transparent)'),
       'peekViewResult.background': hex('var(--surface)'),
       'peekViewResult.fileForeground': hex('var(--orca-foreground)'),
       'peekViewResult.lineForeground': hex('var(--orca-muted-foreground)'),
-      'peekViewResult.selectionBackground': hex('color-mix(in srgb, var(--focus) 25%, transparent)'),
+      'peekViewResult.selectionBackground': hex('var(--ctl-hover)'),
       'peekViewResult.selectionForeground': hex('var(--orca-foreground)'),
-      'peekViewResult.matchHighlightBackground': '#bb800966'
+      'list.focusOutline': hex('var(--focus)'),
+      'list.focusBackground': hex('var(--ctl-hover)'),
+      'list.hoverBackground': hex('var(--ctl)'),
+      'list.inactiveSelectionBackground': hex('var(--ctl-hover)'),
+      'list.inactiveSelectionForeground': hex('var(--orca-foreground)'),
+      'badge.background': hex('var(--ctl-hover)'),
+      'badge.foreground': hex('var(--orca-foreground)'),
+      'peekViewResult.matchHighlightBackground': hex('color-mix(in srgb, var(--tone-caution) 28%, transparent)')
     }
   })
   monaco.editor.setTheme('orca')

@@ -10,14 +10,15 @@ npm install --silent --no-save typescript@5.9.3 esbuild@0.28.2 >/dev/null
 lib=node_modules/typescript/lib
 mkdir out
 npx esbuild "$lib/typescript.js" --bundle --platform=node --format=cjs --minify --legal-comments=none --log-level=error --outfile=out/typescript.cjs
-# Only what the service names (esnext and dom), with what those reference.
+# Only what the service names (esnext and dom), with what those reference. Without the documentation comments, which nothing shows.
 node --input-type=module - "$lib" <<'JS'
-import { copyFileSync, readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 const lib = process.argv[2]
 const todo = ['lib.esnext.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts']
 for (const name of todo) {
-  copyFileSync(`${lib}/${name}`, `out/${name}`)
-  for (const [, next] of readFileSync(`${lib}/${name}`, 'utf8').matchAll(/<reference lib="([^"]+)"/g)) if (!todo.includes(`lib.${next}.d.ts`)) todo.push(`lib.${next}.d.ts`)
+  const text = readFileSync(`${lib}/${name}`, 'utf8')
+  writeFileSync(`out/${name}`, text.replace(/^[ \t]*\/\*\*(?:(?!\*\/)[^])*\*\/[ \t]*\r?\n/gm, ''))
+  for (const [, next] of text.matchAll(/<reference lib="([^"]+)"/g)) if (!todo.includes(`lib.${next}.d.ts`)) todo.push(`lib.${next}.d.ts`)
 }
 JS
 cp node_modules/typescript/LICENSE.txt out/LICENSE

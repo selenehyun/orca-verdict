@@ -5,7 +5,7 @@ export const base = {
 import type { Cart } from './cart'
 
 export function checkout(cart: Cart) {
-  const tax = flatTax(cart.total)
+	const tax = flatTax(cart.total)
   return cart.total + tax
 }
 `,
@@ -32,6 +32,7 @@ export function checkout(cart: Cart, coupon: Coupon) {
 }
 `,
   'src/coupon.ts': `export class Coupon {
+  readonly type = 'rate'
   constructor(readonly rate: number) {}
   apply(total: number): number {
     return total * (1 - this.rate)
@@ -66,6 +67,9 @@ export function rateOf(region: string): number | undefined {
 `,
   'src/invoice/total.ts': `import { taxFor } from '../billing/tax'
 export const share = (region: string) => taxFor(region)
+export const kind = (
+  coupon: import('../coupon').Coupon
+) => coupon.type
 `,
   'src/admin/report.ts': `import { taxFor } from '../billing/tax'
 export const north = taxFor('north')
@@ -83,8 +87,8 @@ export const review = {
       row('del', before[0], 1), ...[0, 1, 2].map((i) => row('add', after[i], 0, i + 1)), row('ctx', before[1], 2, 4), row('ctx', '', 3, 5),
       row('del', before[3], 4), row('del', before[4], 5), row('del', before[5], 6), ...[5, 6, 7, 8, 9].map((i) => row('add', after[i], 0, i + 1)), row('ctx', '}', 7, 11)
     ] }] },
-    { path: 'src/coupon.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,6 @@', lines: lines(head['src/coupon.ts']).map((t, i) => row('add', t, 0, i + 1)) }] },
-    { path: 'src/invoice/total.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,2 @@', lines: lines(head['src/invoice/total.ts']).map((t, i) => row('add', t, 0, i + 1)) }] },
-    { path: 'notes.py', status: 'added', hunks: [{ header: '@@ -0,0 +1,1 @@', lines: [row('add', 'print(total)', 0, 1)] }] }
+    { path: 'src/coupon.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,7 @@', lines: lines(head['src/coupon.ts']).map((t, i) => row('add', t, 0, i + 1)) }] },
+    { path: 'src/invoice/total.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,5 @@', lines: lines(head['src/invoice/total.ts']).map((t, i) => row('add', t, 0, i + 1)) }] },
+    { path: 'notes.py', previousPath: 'todo.py', status: 'modified', hunks: [{ header: '@@ -0,0 +1,1 @@', lines: [row('add', 'print(total)', 0, 1)] }] }
   ]
 }

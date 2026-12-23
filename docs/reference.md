@@ -203,20 +203,21 @@ Unsent questions, comments and dismiss notes stay on this computer. When you reo
 
 ### Definitions and usages
 
-This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. Once a search has loaded the code, the link also shows the definition; until then, pointing at a name starts nothing. `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
+This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. The link also shows the definition when an earlier search has already loaded the code for it. Pointing at a name starts no search and reads no files. `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
 
 - One definition: Verdict goes to it, in the diff when its line is shown there, else in the whole file at the reviewed commit. Several (overloads, merged declarations) open in the peek. None: a message at the name says why, until the next key.
 - The peek opens under the line: code on the left, places by file on the right. `↑` / `↓` choose, `Enter` or a double click goes there, `Esc` closes it and cancels the search. Drag its lower edge to resize it. In a narrow window only the list shows.
 - Usages come in the order they are confirmed: this review's files first, then the nearest folders.
 - A name on a deleted line is looked up in the base commit, under the file's old path. In a review of uncommitted changes, the review's own snapshot is searched.
 
-Names are resolved by the TypeScript service, never matched by spelling: text search only picks which files to read. So two methods with the same name stay apart, and a name whose type is `any` is reported as undetermined. Nothing from the checkout is run: `tsconfig.json`, `jsconfig.json` and `package.json` are read as data. There is no network access beyond GitHub for a PR, and no model call.
+Names are resolved by the TypeScript service, never matched by spelling: text search only picks which files to read. So two methods with the same name stay apart, and a name whose type is `any` is reported as undetermined. When an argument that decides between overloads can't be read, there is no answer rather than a guess. Nothing from the checkout is run: `tsconfig.json`, `jsconfig.json` and `package.json` are read as data. There is no network access beyond GitHub for a PR, and no model call.
 
 The peek says **confirmed usages** and never claims to be complete:
 
 - One search loads a limited number of files, runs for at most 20 seconds and shows 200 rows at a time. When a limit cut it, the peek says so and offers **Keep searching**.
-- The thread's heap is capped at 768 MB. It ends after 5 minutes without a search.
+- The thread's heap is capped at 768 MB. It ends after 5 minutes without a search. A search that gives no sign for 30 seconds is ended, as is one that is cancelled and does not stop within 3 seconds; the next search starts a new thread.
 - When the PR's commit isn't in a local clone, only the PR's own files are searched for usages, and the peek says so.
+- An import of a package from the same repository leads to its source when the root's `workspaces` or `pnpm-workspace.yaml` lists it.
 - A library's declarations are read from the workspace's `node_modules` when they are there. Verdict names the package and does not open it.
 - Only TypeScript and JavaScript are supported. SSH workspaces are not.
 

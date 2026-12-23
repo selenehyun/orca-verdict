@@ -227,13 +227,22 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await back()
   await wait(`document.activeElement?.closest('.file')?.getAttribute('aria-label') === 'src/checkout.ts'`)
 
+  // A member may be named like a word of the language.
+  await ev(`document.querySelector('.file[aria-label="src/invoice/total.ts"]').scrollIntoView(), true`)
+  await follow(await at('=> coupon.type', 'type'))
+  await onName('type')
+  assert.equal(await ev(`document.activeElement.closest('.file').getAttribute('aria-label')`), 'src/coupon.ts')
+  await back()
+  await wait(`document.activeElement?.closest('.file')?.getAttribute('aria-label') === 'src/invoice/total.ts'`)
+  await ev(`document.querySelector('.file').scrollIntoView(), true`)
+
   // Several definitions: the peek, under the line in the diff. Its keys are its own: J is no review shortcut there.
   await follow(await at('Mode.live', 'Mode'))
   await wait(`${title}?.startsWith('mode.ts') && ${title}.endsWith('(2)')`)
   await wait(`${previewed}.includes('export const Mode')`)
-  const nos = `[...document.querySelectorAll('.file[aria-label="src/checkout.ts"] .original .line-numbers')].map((x) => Math.round(x.getBoundingClientRect().top - x.closest('.monaco-editor').getBoundingClientRect().top) % 20)`
+  const tops = (side, nos) => ev(`${JSON.stringify(nos)}.map((n) => Math.round([...document.querySelectorAll('.file[aria-label="src/checkout.ts"] .${side} .line-numbers')].find((x) => x.textContent.trim() === n).getBoundingClientRect().top))`)
   await sleep(600)
-  assert.equal(new Set(await ev(nos)).size, 1, 'line numbers stay on their lines')
+  assert.deepEqual(await tops('original', ['2', '3', '7']), await tops('modified', ['4', '5', '11']), 'a line on both sides keeps its two numbers level')
   await capture('several')
   // F4 takes the peek along to the next one.
   await key('F4', 'F4')
@@ -260,6 +269,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   // A removed line is looked up on the base side.
   await follow(await at('flatTax(cart.total)', 'flatTax'))
   await reader('src/billing/flat.ts:2')
+  assert.ok((await ev('__asked.findLast((x) => !x.loaded).where.files')).includes('todo.py'), 'a renamed file is searched under the name it has on that side')
   await key('Escape', 'Escape')
   await inDiff()
 

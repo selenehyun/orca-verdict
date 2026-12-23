@@ -17,6 +17,19 @@ import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, where
 const LANGUAGE = /\.[cm]?[jt]sx?$/
 const WORD = /[\p{ID_Start}$_][\p{ID_Continue}$]*/gu
 const KEYWORDS = new Set('abstract as async await boolean break case catch class const continue debugger declare default delete do else enum export extends false finally for from function get if implements import in infer instanceof interface is keyof let module namespace never new null number of package private protected public readonly return satisfies set static string super switch throw true try type typeof undefined unknown var void while with yield'.split(' '))
+/** Names of anything but where the language gives them a part. */
+const CONTEXTUAL = new Set('abstract as async declare from get infer is keyof module namespace of package private protected public readonly satisfies set static type'.split(' '))
+const CALL_LIKE = new Set('await catch for function if import new return super switch throw typeof void while yield'.split(' '))
+/** Whether the word is the language's at that place, and not the name of a member or a variable. */
+function isKeyword(text: string, at: number, word: string): boolean {
+  if (!KEYWORDS.has(word)) return false
+  const [before, after] = [text.slice(0, at), text.slice(at + word.length)]
+  if (/(^|[^.])\.\s*$/.test(before)) return false
+  if (CONTEXTUAL.has(word)) return /^\s+[\p{ID_Start}$_'"{*[(]/u.test(after)
+  if (!/(^|[{,;(])\s*$/.test(before)) return true
+  if (/^\s*\??:/.test(after)) return word === 'default' && !before.trim()
+  return !/^\??\(/.test(after) || CALL_LIKE.has(word)
+}
 /** A search shorter than this shows nothing but its result. */
 const QUIET_MS = 150
 
@@ -111,19 +124,25 @@ function spotAt(x: number, y: number): { spot: Spot; range: Range; removed?: tru
   before.setEnd(caret.startContainer, caret.startOffset)
   const text = row.textContent!.replaceAll('\u00a0', ' ')
   const m = nameAt(text, before.toString().length)
-  if (!m || KEYWORDS.has(m[0])) return
+  if (!m || isKeyword(text, m.index, m[0])) return
   const range = rangeOf(row, m.index, m.index + m[0].length)
   // Past the end of a line the nearest name is not under the pointer.
   if (!range || ![...range.getClientRects()].some((r) => x >= r.left - 1 && x <= r.right + 1)) return
   if (row.closest('.view-zones')) {
     const line = removedLine(row, y)
-    const at = line?.text.indexOf(text.trimEnd()) ?? -1
-    return line && at >= 0 ? { spot: { path: line.path, ref: 'base', line: line.line, col: at + m.index + 1, word: m[0] }, range, removed: true } : undefined
+    const at = line && sameSpot(text, m.index, line.text)
+    return line && at !== undefined ? { spot: { path: line.path, ref: 'base', line: line.line, col: at + 1, word: m[0] }, range, removed: true } : undefined
   }
   const views = row.closest('.peekview-widget') ? previewView() : codeViews().filter((v) => v.editor.getDomNode()?.contains(row))
   const at = views[0]?.editor.getTargetAtClientPoint(x, y)?.position
   const spot = at && spotIn(views, at.lineNumber, at.column)
   return spot && spot.word === m[0] ? { spot, range } : undefined
+}
+/** Where a place of a drawn row is in the file's line: the row may be a part of it, and shows a tab as spaces. */
+function sameSpot(row: string, at: number, line: string): number | undefined {
+  const solid = (s: string) => s.replace(/\s/g, '')
+  const from = solid(line).indexOf(solid(row))
+  return from < 0 ? undefined : [...line.matchAll(/\S/g)][from + solid(row.slice(0, at)).length]?.index
 }
 function rangeOf(row: Element, from: number, to: number) {
   const range = document.createRange()
@@ -225,7 +244,7 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   const views = [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
   const spot = spotIn(views, at.lineNumber, at.column)
   const source = review
-  if (!spot || !source || KEYWORDS.has(spot.word) || !LANGUAGE.test(spot.path)) return
+  if (!spot || !source || isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word) || !LANGUAGE.test(spot.path)) return
   const where = whereFor(source, spot)
   if (!where) return
   serveModels(views[0].editor)
@@ -239,13 +258,13 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
 
 // ---- searching ----
 /** shortcut: as many of the review's files as one frame message holds; past it usages in the rest come later in the list. */
-function filesOf(r: Review): string[] {
+function filesOf(r: Review, ref: CodeRef): string[] {
   let room = 40_000
-  return r.files.map((f) => f.path).filter((p) => (room -= p.length * 3 + 3) > 0)
+  return r.files.map((f) => gitPath(r, { path: f.path, ref })).filter((p) => (room -= p.length * 3 + 3) > 0)
 }
 function whereFor(r: Review, spot: Pick<Spot, 'path' | 'ref'>): SymbolWhere | undefined {
   const { where } = whereOf(spot.ref, spot.path, r)
-  return where && { ref: where.ref, ...(where.github ? { github: where.github } : {}), files: filesOf(r) }
+  return where && { ref: where.ref, ...(where.github ? { github: where.github } : {}), files: filesOf(r, spot.ref) }
 }
 function endSearch() {
   if (!search) return
@@ -445,6 +464,8 @@ function open(l: Listing) {
   firstRefs = [refOf(l, l.places[0])]
   drawn = 1
   editor.setPosition({ lineNumber: line, column: at ? anchor.col : 1 })
+  // Monaco opens it in the editor that has the focus, and a press on a name does not move that.
+  editor.focus()
   editor.trigger('verdict', 'editor.action.referenceSearch.trigger', {})
   void (async () => {
     // Monaco asks its provider first, builds the peek, reads the file and chooses the row.
@@ -598,13 +619,16 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
   }
   const landed = () => {
     light(spot)
-    if (!keep) return
-    from.anchor = spot
-    open(from)
+    if (keep) open(from)
+  }
+  const moveOn = () => {
+    // Before the peek closes: rows of a search that goes on open it again, and that is there.
+    if (keep) from.anchor = spot
+    shown?.close()
   }
   cancelAnswerJump()
   if (file && showInDiff(file, ref, place.line)) {
-    shown?.close()
+    moveOn()
     arrive()
     return focusName(spot, landed)
   }
@@ -615,7 +639,7 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
     if (!shows(source)) return
     if (text !== undefined) shownReview = { ...source, files: source.files.map((f) => (f === file ? { ...f, content: { ...f.content, head: text } } : f)) }
   }
-  shown?.close()
+  moveOn()
   arrive()
   onceWalkShown(() => focusName(spot, landed))
   openTrail({ path: spot.path, ref, line: spot.line }, shownReview, { back: () => travel(past, future), leave })
@@ -717,7 +741,8 @@ export function wireSymbols() {
     const el = e.target as Element
     const inPeek = !!el.closest?.('.peekview-widget')
     if (['Meta', 'Control', 'Shift', 'Alt'].includes(e.key)) return
-    const spoken = message
+    // It may have faded by itself: Esc is free again then.
+    const spoken = document.querySelector('.monaco-editor-overlaymessage:not(.fadeOut)') ? message : undefined
     spoken?.closeMessage()
     message = undefined
     if (!review || e.isComposing || mode.kind === 'finish' || (!inPeek && inPopup(e)) || (el.matches?.('textarea, input') && !el.classList.contains('inputarea'))) return
