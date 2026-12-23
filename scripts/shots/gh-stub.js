@@ -3,7 +3,8 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // worker's gh.* answers, with an in-memory GitHub that applies writes, so clicks show their real outcome.
 // ?gh=remote (PR-URL review) | ?gh=checkout ; ?moved=1 makes the PR head move past the review's snapshot.
 const q = new URLSearchParams(location.search)
-const rec = q.get('file') === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).recording
+const rec = window.__syntaxScenario === 'thread' ? (await import('./syntax.js')).recording
+  : q.get('file') === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).recording
   : await (await fetch('./' + (q.get('rec') ?? 'sandbox-pr1.rec.json'))).json()
 const pr = { ...rec.pr, ...window.__flowRefs }
 export const head = rec.pr.headSha

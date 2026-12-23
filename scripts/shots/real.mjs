@@ -367,7 +367,252 @@ if (process.argv[5] === 'pr-launcher') {
   console.log(`PASS pr-launcher ${theme}`)
   process.exit(0)
 }
+if (process.argv[5] === 'syntax' && process.argv[6]) {
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__syntaxScenario = ${JSON.stringify(process.argv[6])}` })
+}
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}` : ''}` })
+// Build with Monaco external. The stub releases both pinned file reads after the initial paint.
+if (process.argv[5] === 'syntax') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 80; i++) {
+      const result = await ev(expr)
+      if (result) return result
+      await sleep(125)
+    }
+    throw Error(`Timed out: ${expr}`)
+  }
+  const capture = async (stage) => {
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
+    const name = join(OUT, `syntax-${process.env.THEME ?? 'dark'}-${mode}-${stage}.png`)
+    writeFileSync(name, Buffer.from(data, 'base64'))
+    console.log(name)
+  }
+  await wait("document.querySelector('.host .view-line')?.textContent")
+  const scenario = process.argv[6]
+  if (scenario === 'many') {
+    await wait('window.__syntaxReads?.length >= 3')
+    await sleep(300)
+    assert.equal(await ev('__syntaxReads.length'), 3)
+    const next = '.file[aria-label="lantern-59.ts"]'
+    await ev(`document.querySelector('${next}').scrollIntoView(); true`)
+    await sleep(300)
+    await ev('__syntaxReads.slice(0, 3).forEach(resolve => resolve()); true')
+    await wait('__syntaxPaths.length >= 5')
+    const requested = await ev('__syntaxPaths.slice(3)')
+    assert.equal(requested.length, 3)
+    assert.ok(requested.every(path => /^lantern-5[6-9]\.ts$/.test(path)))
+    process.exit(0)
+  }
+  if (scenario === 'closed') {
+    await wait('window.__syntaxReads?.length === 3')
+    const closed = await ev('[...new Set(__syntaxPaths)]')
+    await ev(`(() => {
+      const next = JSON.parse(__text)
+      next.files = next.files.filter(f => !${JSON.stringify(closed)}.includes(f.path))
+      __replace(JSON.stringify(next))
+    })()`)
+    await wait('__syntaxReads.length > 3')
+    await sleep(300)
+    assert.equal(await ev('__syntaxReads.length'), 6)
+    await ev('__syntaxReads.slice(0, 3).forEach(resolve => resolve()); true')
+    await sleep(300)
+    assert.equal(await ev('__syntaxReads.length'), 6, 'late abandoned reads must not free a second slot')
+    await ev("document.querySelector('.file[aria-label=\"lantern-59.ts\"]').scrollIntoView(); true")
+    await sleep(300)
+    await ev('__syntaxReads.slice(3, 6).forEach(resolve => resolve()); true')
+    await wait('__syntaxReads.length > 6')
+    await sleep(300)
+    assert.equal(await ev('__syntaxReads.length'), 9)
+    process.exit(0)
+  }
+  if (scenario === 'thread') {
+    await wait("document.querySelector('.gh-apart .fold-toggle')")
+    await ev("document.querySelector('.gh-apart .fold-toggle').click(); true")
+    await wait("document.querySelector('.gh-snip .view-line')")
+    await sleep(300)
+    assert.deepEqual(await ev('window.__syntaxPaths ?? []'), [])
+    assert.equal(await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      const model = editor.getModels().find(m => m.uri.scheme === 'snip-modified')
+      model.tokenization.forceTokenization(2)
+      return model.tokenization.getLineTokens(2).getStandardTokenType(0)
+    })()`), 0)
+    process.exit(0)
+  }
+  if (scenario === 'jump') {
+    const calls = await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      await editor.colorize('', 'json', {})
+      const probe = editor.createModel('', 'json')
+      const model = editor.getModels().find(m => m.uri.scheme === 'review-modified')
+      const support = probe.tokenization.tokens.get()._tokenizer.tokenizationSupport
+      let calls = 0
+      const old = support.tokenizeEncoded
+      support.tokenizeEncoded = function (...args) { calls++; return old.apply(this, args) }
+      try { model.tokenization.tokens.get()._tokenizer.guessStartState(157) }
+      finally { support.tokenizeEncoded = old; probe.dispose() }
+      window.__jumpModel = model
+      return calls
+    })()`)
+    assert.equal(calls, 0, 'viewport guess must not tokenize the previous long rows')
+    await wait('__jumpModel.tokenization.hasAccurateTokensForLine(157)')
+    assert.equal(await ev('__jumpModel.tokenization.getLineTokens(157).getStandardTokenType(0)'), 1)
+    process.exit(0)
+  }
+  assert.equal(await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    await Promise.all(['typescript', 'json'].map(language => editor.colorize('', language, {})))
+    window.__syntaxModels = ['original','modified'].map(side => editor.getModels().find(m => m.uri.scheme === 'review-' + side && m.uri.path === '/lantern.ts'))
+    window.__syntaxTokens = () => __syntaxModels.map(m => {
+      m.tokenization.forceTokenization(m.getLineCount())
+      return Array.from({ length: m.getLineCount() }, (_, i) => m.tokenization.getLineTokens(i + 1).getStandardTokenType(0))
+    })
+    const json = editor.getModels().find(m => m.uri.scheme === 'review-modified' && m.uri.path === '/settings.json')
+    if (json) {
+      json.tokenization.forceTokenization(3)
+      window.__syntaxJson = [1, 2, 3].map(n => json.tokenization.getLineTokens(n).getStandardTokenType(0))
+    }
+    return __syntaxModels.every(Boolean)
+  })()`), true)
+  if (process.argv[6] === 'baseline') {
+    await capture('before')
+    process.exit(0)
+  }
+  if (scenario === 'missing' || scenario === 'throw') {
+    await wait(`window.__syntaxReads?.length === ${scenario === 'missing' ? 1 : 2}`)
+    if (scenario === 'throw') {
+      assert.equal(await ev('__syntaxTokens()[0][1]'), 0)
+      await ev('__syntaxModels[0].tokenization.resetTokenization = () => { throw Error("late reset failure") }; __syntaxReads[0](); true')
+      await wait('__syntaxTokens()[0][1] === 2')
+    }
+    assert.equal(await ev('__syntaxTokens()[0][1]'), 2)
+    assert.ok(await ev("document.querySelector('.host .view-line')?.isConnected"))
+    process.exit(0)
+  }
+  if (scenario === 'deleted') {
+    // Read what is on screen: asking a model for its tokens would tokenize it.
+    const [keyword, string] = process.env.THEME === 'light' ? ['rgb(0, 0, 255)', 'rgb(163, 21, 21)'] : ['rgb(86, 156, 214)', 'rgb(206, 145, 120)']
+    const split = mode === 'split'
+    await ev(`(() => {
+      window.__line = (text) => [...document.querySelectorAll('.file[aria-label="lantern.ts"] .line-delete .view-line')].find(e => e.textContent.replaceAll('\\u00a0', ' ') === text)
+      window.__color = (text) => { const span = __line(text)?.querySelector('span span'); return span && getComputedStyle(span).color }
+    })()`)
+    // The language loads after the first paint: deleted lines get their colours then, without a source.
+    await wait(split ? "document.querySelector('.view-line span[class*=mtk]')" : `__color('const low = 2;') === '${keyword}'`)
+    await wait('window.__syntaxReads?.length === 2')
+    await ev("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Focus view')).click(); true")
+    await wait("document.querySelector('.diff-hidden-lines')")
+    await key('j', 'KeyJ')
+    await key('c', 'KeyC')
+    await wait("document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.closest('.in-card')")
+    await cdp('Input.insertText', { text: 'unsent words' })
+    await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      window.__original = editor.getModels().find(m => m.uri.scheme === 'review-original' && m.uri.path === '/lantern.ts')
+      window.__zoneChanges = 0
+      editor.getEditors().find(e => e.getModel() === __original).onDidChangeViewZones(() => __zoneChanges++)
+      // An embedded language is still loading when the sources arrive.
+      const probe = editor.createModel('', 'typescript')
+      const support = probe.tokenization.tokens.get()._tokenizer.tokenizationSupport
+      probe.dispose()
+      const old = support.getLoadStatus
+      window.__loads = []
+      support.getLoadStatus = () => ({ loaded: false, promise: new Promise(resolve => __loads.push(resolve)) })
+      window.__loaded = () => { support.getLoadStatus = old; __loads.forEach(resolve => resolve()) }
+    })()`)
+    await sleep(1000)
+    const screen = () => ev(`(() => {
+      const box = document.activeElement
+      return { scroll: document.querySelector('.diff').scrollTop, box: box.value, inCard: !!box.closest('.in-card'), folds: [...document.querySelectorAll('.diff-hidden-lines')].map(e => e.textContent), end: document.querySelectorAll('.file')[1].getBoundingClientRect().top }
+    })()`)
+    const before = await screen()
+    assert.ok(before.scroll > 1000, 'the tall deleted block is above the screen')
+    assert.deepEqual([before.box, before.inCard, before.folds.length > 0], ['unsent words', true, true])
+    await ev(`(() => {
+      window.__box = document.activeElement
+      window.__zoneChanges = 0
+      window.__seen = new Set()
+      const frame = () => { __seen.add(__color('const low = 2;')); requestAnimationFrame(frame) }
+      frame()
+      __syntaxReads.forEach(resolve => resolve())
+    })()`)
+    await wait('__loads.length === 2')
+    await sleep(300)
+    assert.equal(await ev('__zoneChanges'), 0, 'nothing is drawn again while the language loads')
+    await ev('__loaded(); true')
+    if (split) await wait('__original.tokenization.hasAccurateTokensForLine(__original.getLineCount())')
+    else {
+      await wait(`__color('const watts = 3;') === '${keyword}'`)
+      assert.equal(await ev("__color('warm glow')"), string)
+      assert.equal(await ev("__color('const later = 7;')"), keyword)
+    }
+    await sleep(500)
+    assert.deepEqual(await screen(), before)
+    assert.equal(await ev('document.activeElement === __box'), true)
+    assert.deepEqual(await ev('[...__seen]'), split ? [null] : [keyword], 'a deleted line lost its colour for a frame')
+    const drawn = await ev('__zoneChanges')
+    console.log('Zone changes on the old side:', drawn)
+    if (split) assert.equal(drawn, 0)
+    await sleep(300)
+    assert.equal(await ev('__zoneChanges'), drawn, 'drawn again with nothing changed')
+    await capture('deleted')
+    // Monaco resets the model itself when a language arrives late; the lines must come back from that too.
+    await ev('__zoneChanges = 0; __original.tokenization.resetTokenization(); true')
+    await sleep(500)
+    if (!split) assert.equal(await ev("__color('const watts = 3;')"), keyword)
+    assert.deepEqual(await screen(), before)
+    process.exit(0)
+  }
+  if (scenario === 'reject') {
+    await wait('window.__syntaxReads?.length === 2')
+    // The first source finds an embedded language still loading; that load fails after the source has changed.
+    await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      const probe = editor.createModel('', 'typescript')
+      const support = probe.tokenization.tokens.get()._tokenizer.tokenizationSupport
+      probe.dispose()
+      const old = support.getLoadStatus
+      const rejects = window.__syntaxRejects = []
+      support.getLoadStatus = () => ({ loaded: false, promise: new Promise((_, reject) => rejects.push(reject)) })
+      window.__syntaxLoaded = () => { support.getLoadStatus = old }
+      __syntaxReads.forEach(resolve => resolve())
+    })()`)
+    await wait('__syntaxRejects.length === 2')
+    await ev(`(() => {
+      __syntaxLoaded()
+      const next = JSON.parse(__text)
+      next.repo = { base: 'd'.repeat(40), head: 'c'.repeat(40) }
+      __replace(JSON.stringify(next))
+    })()`)
+    await wait('__syntaxReads.length === 4')
+    await ev('__syntaxReads.slice(2).forEach(resolve => resolve()); true')
+    const restored = [[0,0,0,2,2,0,0,0], [0,0,0,1,1,0,0,0]]
+    await wait(`JSON.stringify(__syntaxTokens()) === '${JSON.stringify(restored)}'`)
+    await ev("__syntaxRejects.forEach(reject => reject(Error('late load failure'))); true")
+    await sleep(300)
+    assert.deepEqual(await ev('__syntaxTokens()'), restored)
+    process.exit(0)
+  }
+  assert.deepEqual(await ev('window.__syntaxJson'), [0,0,0])
+  await wait('window.__syntaxReads?.length === 2')
+  assert.deepEqual(await ev('__syntaxTokens()'), [[0,0,0,0,2,2,0,0], [0,0,0,0,0,0,0,0]])
+  assert.deepEqual(await ev('__syntaxModels.map(m => [1,3,7].map(n => m.getLineContent(n)))'),
+    Array(2).fill(['@@ -1 +1 @@ const label = `;', '@@ -19906,3 +19906,3 @@ /*', '@@ -19910 +19910 @@']))
+  const numbers = () => ev("[...document.querySelectorAll('.host .line-numbers')].map(e => e.textContent).filter(Boolean)")
+  const prior = await wait(`(() => {
+    const nums = [...document.querySelectorAll('.host .line-numbers')].map(e => e.textContent).filter(Boolean)
+    return nums.includes('19906') && nums.includes('19910') && nums
+  })()`)
+  await ev("window.__syntaxStart = performance.now(); window.__syntaxHost = document.querySelector('.host .monaco-editor'); window.__syntaxScroll = document.querySelector('.diff').scrollTop; __syntaxReads.forEach(resolve => resolve()); true")
+  await wait('__syntaxTokens()[0][3] === 2 && __syntaxTokens()[1][3] === 1')
+  console.log('Prefix replay and repaint for two 19,905-line prefixes:', await ev('performance.now() - __syntaxStart'), 'ms (includes polling)')
+  assert.deepEqual(await ev('__syntaxTokens()'), [[0,0,0,2,2,0,0,0], [0,0,0,1,1,0,0,0]])
+  assert.deepEqual(await numbers(), prior)
+  assert.equal(await ev("window.__syntaxHost === document.querySelector('.host .monaco-editor') && window.__syntaxScroll === document.querySelector('.diff').scrollTop"), true)
+  await capture('after')
+  process.exit(0)
+}
 if (process.argv[5] === 'changed-behavior') {
   const assert = (await import('node:assert/strict')).default
   const wait = async (expr) => {

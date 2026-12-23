@@ -86,6 +86,14 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
   fileCache.set(key, entry)
   return pending
 }
+/** Reuse the same pinned source and in-flight reads as the walkthrough. */
+export function diffText(ref: CodeRef, path: string, source: Review) {
+  return {
+    key: JSON.stringify([sourceKey(ref, path, source), citationRef(source, ref)]),
+    read: () => fileText(ref, path, false, source).then((file) => file.text)
+  }
+}
+
 /** Each code step and hop, checked against the real file, by the text it was read from, its finding and its place: a step
  *  the agent moved (same id), or a file read elsewhere now (other commit, old path, embedded text), is checked again. A read
  *  that ends after its source changed stores nothing (each completion takes the key again and compares). */

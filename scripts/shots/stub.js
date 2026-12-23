@@ -20,7 +20,15 @@ const rpc = async (name, input) => {
   if (result.error) throw new Error(result.error)
   return result.ok
 }
-const seeded = file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined
+const syntax = file === `syntax${REVIEW_EXT}` ? await import('./syntax.js') : undefined
+const scenario = window.__syntaxScenario
+if (syntax && scenario === 'missing') {
+  const { editor } = await import('/vendor/monaco/monaco.js')
+  editor.onDidCreateModel((m) => {
+    if (m.uri.scheme === 'review-original') m.tokenization.resetTokenization = undefined
+  })
+}
+const seeded = (syntax && (['many', 'closed'].includes(scenario) ? syntax.many : ['deleted', 'jump'].includes(scenario) ? syntax[scenario] : scenario === 'thread' ? syntax.threadReview : syntax.review)) ?? (file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined)
 let text = seeded ? JSON.stringify(seeded)
   : panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
@@ -209,7 +217,12 @@ const handlers = {
     if (q.get('nohunks') === 'fail' && !diffReads++) throw new Error('git diff exited with code 128')
     return { files: JSON.parse(await (await fetch('./' + file)).text()).files }
   },
-  'file.read': async () => ({ text: '' }),
+  'file.read': async ({ ref, path }) => {
+    if (!syntax) return { text: '' }
+    ;(window.__syntaxPaths ??= []).push(path)
+    await new Promise((resolve) => (window.__syntaxReads ??= []).push(resolve))
+    return { text: ref.includes('...') ? syntax.source.base : syntax.source.head }
+  },
   // A checkout review whose branch has no PR (gh-stub.js replaces this with the recorded sandbox PR).
   'gh.load': async () => { throw new Error('\u2063i18n:gh.err.noPr') },
   'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' } })

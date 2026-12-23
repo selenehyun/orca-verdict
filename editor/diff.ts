@@ -8,12 +8,13 @@ import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, bundlesOf, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, ruleOrder, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
+import { diffSyntax, repaintDeleted } from './diff-syntax'
 import { failNote, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { codeOf, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
 import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, folded, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
-import { checksOf, delta, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
+import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
 type Child = Node | string | false | undefined | null
@@ -67,6 +68,7 @@ export type Section = {
   diffed?: boolean
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
   sig?: string
+  syntaxContent?: ReviewFile['content']
   drawn?: Hunk[]
 }
 export const sections = new Map<string, Section>()
@@ -171,13 +173,14 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
     if (!collapsed && file.hunks && !note) {
       // A file's editor is only redone when something it shows changed (each redo relays its zones).
       const sig = sectionSig(file, r, fixed, news)
-      if (s.sig !== sig || !s.editor || s.drawn !== file.hunks) {
+      if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
         // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
         if (deferFindingCardRedraw(s.host, r)) return
         updateEditor(s, file, r, news)
       }
       s.sig = sig
       s.drawn = file.hunks
+      s.syntaxContent = file.content
       if (returning) {
         revealAnchors(s, file.path)
         fitHeight(s)
@@ -221,6 +224,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     r.findings.filter((f) => f.file === file.path && fixed.has(f.id)).map((f) => f.id),
     r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id), pendingAgentRequests(f)]),
     hub.sig(file.path),
+    file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
     explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     splitOnScreen(file.path),
@@ -282,19 +286,28 @@ const editorOptions = (): monaco.editor.IDiffEditorOptions => ({
   hideUnchangedRegions: { enabled: focusMode, contextLineCount: 2, minimumLineCount: 3, revealLineCount: 20 }
 })
 
+function colorDiff(s: Section, file: ReviewFile, r: Review) {
+  const base = { host: s.host, ...diffText('base', file.path, r) }
+  const right = fileStatus(file) === 'deleted' ? base : { host: s.host, ...diffText('head', file.path, r) }
+  diffSyntax(s.models!.original, s.sides.oldNos, base)
+  diffSyntax(s.models!.modified, s.sides.newNos, right)
+}
+
 function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>) {
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
   const key = JSON.stringify(file.hunks)
   const split = splitOnScreen(file.path)
   if (!s.editor) {
-    const uri = (side: string) => monaco.Uri.parse(`review-${side}:/${encodeURI(file.path)}`)
+    const uri = (side: string, path = file.path) => monaco.Uri.parse(`review-${side}:/${path.split('/').map(encodeURIComponent).join('/')}${path === file.path ? '' : '?' + encodeURIComponent(file.path)}`)
     s.key = key
     s.sides = buildSides(file)
     // Models start with their text, so the first diff Monaco computes is the real one.
-    s.models = { original: monaco.editor.createModel(s.sides.original, undefined, uri('original')), modified: monaco.editor.createModel(s.sides.modified, undefined, uri('modified')) }
+    s.models = { original: monaco.editor.createModel(s.sides.original, undefined, uri('original', file.previousPath)), modified: monaco.editor.createModel(s.sides.modified, undefined, uri('modified')) }
+    colorDiff(s, file, r)
     s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(), renderSideBySide: split, useInlineViewWhenSpaceIsLimited: false, theme: 'orca' })
     counts.editors++
     s.editor.setModel(s.models)
+    repaintDeleted(s.editor, s.models.original, () => !!s.split)
     s.host.append(s.layer)
     const sideways = (e: WheelEvent) => {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
@@ -369,6 +382,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     s.models!.modified.setValue(s.sides.modified)
   }
   const sides = s.sides
+  colorDiff(s, file, r)
   ed.updateOptions({ ...editorOptions(), renderSideBySide: split })
   ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? '') })
   ed.getModifiedEditor().updateOptions({ lineNumbers: (n) => String(sides.newNos[n - 1] ?? '') })
@@ -421,8 +435,11 @@ function drawSnip(id: string, sn: Snip) {
   if (!sn.editor) {
     const uri = (side: string) => monaco.Uri.parse(`snip-${side}:/${encodeURIComponent(id)}/${encodeURI(sn.view.file.path)}`)
     sn.models = { original: monaco.editor.createModel(sides.original, undefined, uri('original')), modified: monaco.editor.createModel(sides.modified, undefined, uri('modified')) }
+    diffSyntax(sn.models.original, sides.oldNos)
+    diffSyntax(sn.models.modified, sides.newNos)
     sn.editor = monaco.editor.createDiffEditor(sn.el, { ...editorOptions(), glyphMargin: false, hideUnchangedRegions: { enabled: false }, automaticLayout: true, theme: 'orca' })
     sn.editor.setModel(sn.models)
+    repaintDeleted(sn.editor, sn.models.original, () => !!sn.split)
     const ed = sn.editor
     // The panel scrolls, not the editor; a sideways wheel scrolls its long lines (as the file diffs do).
     sn.el.addEventListener('wheel', (e) => {

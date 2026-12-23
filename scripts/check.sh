@@ -90,11 +90,17 @@ if [ "$(uname)" = Darwin ]; then
       GH="$pr" node scripts/shots/real.mjs "$cursor" sandbox-pr1 unified order model-pr
     done
   done
+  for scenario in missing throw many closed reject jump; do
+    LOC=en node scripts/shots/real.mjs off syntax split syntax "$scenario"
+  done
+  GH=checkout LOC=en node scripts/shots/real.mjs off syntax split syntax thread
   for theme in dark light; do
     LOC=en THEME="$theme" W=900 WRAP=on node scripts/shots/real.mjs off answer-agents unified answer-agents
     THEME="$theme" node scripts/shots/real.mjs off sample unified walk-question
     THEME="$theme" node scripts/shots/real.mjs off sample split monaco-icons
     for mode in split unified; do
+      THEME="$theme" LOC=en node scripts/shots/real.mjs off syntax "$mode" syntax
+      THEME="$theme" LOC=en node scripts/shots/real.mjs off syntax "$mode" syntax deleted
       THEME="$theme" WRAP=on node scripts/shots/real.mjs off sample "$mode" finding-range
       for width in 1440 900; do
         THEME="$theme" W="$width" WRAP=on node scripts/shots/real.mjs off sample "$mode" finding-height
