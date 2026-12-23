@@ -338,6 +338,30 @@ test('a REVIEW.md the agent failed on is asked about again after ten minutes, an
   }
 })
 
+test('a failed REVIEW.md call is tried again at once with another model, effort or CLI', async () => {
+  const { ask, bin, calls, host } = await reviewMdTab({ 'REVIEW.md': 'Skim routes.' })
+  const other = join(cleanup!, 'other-claude')
+  await symlink(bin, other)
+  let made = 0
+  for (const settings of [
+    { directorCliPath: bin }, { directorCliPath: bin, directorModel: 'claude-sonnet-5-6' }, { directorCliPath: bin, directorEffort: 'high' }, { directorCliPath: other }
+  ]) {
+    host.respond('settings.get', { settings })
+    await ask()
+    await ask()
+    assert.equal(await calls(), ++made, JSON.stringify(settings))
+  }
+})
+
+test('REVIEW.md is read at once after signing in', async () => {
+  const { ask, answer, calls } = await reviewMdTab({ 'REVIEW.md': 'Skim routes.' })
+  await answer('Invalid API key · Please run /login', 'error')
+  assert.equal((await ask())?.rules, undefined)
+  await answer(ROUTES)
+  assert.deepEqual((await ask())?.rules, RULES)
+  assert.equal(await calls(), 2)
+})
+
 test('a full store of rules makes room for the newest by dropping the oldest', async () => {
   const { ask, commit, host, storage } = await reviewMdTab({ 'REVIEW.md': 'Skim routes.' }, ROUTES)
   const kept = () => Object.keys(host.data().storage['review.rules.v1'] as object)

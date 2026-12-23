@@ -271,7 +271,7 @@ Files the project wants read first go into a **Look first** step at the front. T
 - **Guidance that depends on the change**, such as "unless permissions change", is judged by the refinement of each review, which gets the text too when it has rules. It can only take a file out of **Safe to skim**.
 - A file with a finding or a **Changed behavior** entry is never put in **Safe to skim** because of `REVIEW.md`.
 - Rules that arrive late leave the rows up to the last seen or current file in place. The first review after `REVIEW.md` changes can therefore keep its first files where they were, without a **Look first** step.
-- When the agent fails, takes over 20 seconds or is missing, or the cursor is off, the stored rules hold, else the usual order. A call that failed is not made again for the same text for ten minutes.
+- When the agent fails, takes over 20 seconds or is missing, or the cursor is off, the stored rules hold, else the usual order. A call that failed is not made again for the same text and agent settings for ten minutes, unless you were signed out.
 
 Claude Code's own code review also reads `REVIEW.md`, so one file can guide both.
 

@@ -2,7 +2,7 @@
 // node fake-claude.mjs <mode> <delayMs> <logFile> [...the real CLI's args, logged]
 // A PR-mode warm-up (`fill "start"`) answers a start order and summaries.
 // mode: ok | empty (every plan has no cues) | slow (the first cue, then the result once <logFile>.go exists) | slowwarm | signedout | die
-// mode review: answers what <logFile>.rules.json (the REVIEW.md reader) or <logFile>.order.json (the refinement) holds; without it, an error.
+// mode review: answers what <logFile>.rules.json (the REVIEW.md reader) or <logFile>.order.json (the refinement) holds; without it, an error (<logFile>.error.json's text).
 // An `EXPLAIN REQUEST` turn answers walkthrough steps, one per delay (slow: the rest after 10 delays).
 // A turn with `Their request:` is a check: a progress line, a tool call, then a verdict (slow: never ends;
 // noverdict: ends without one).
@@ -57,8 +57,9 @@ async function answer(n, user) {
   }
   if (mode === 'review') {
     const file = `${log}.${args.some((arg) => arg.startsWith("You read a repository's REVIEW.md")) ? 'rules' : 'order'}.json`
+    const error = `${log}.error.json`
     await sleep(delay)
-    out(existsSync(file) ? { type: 'result', is_error: false, structured_output: JSON.parse(readFileSync(file, 'utf8')), ...usage(n, 0.001) } : { type: 'result', is_error: true, result: 'temporary failure' })
+    out(existsSync(file) ? { type: 'result', is_error: false, structured_output: JSON.parse(readFileSync(file, 'utf8')), ...usage(n, 0.001) } : { type: 'result', is_error: true, result: existsSync(error) ? JSON.parse(readFileSync(error, 'utf8')) : 'temporary failure' })
     return
   }
   if (mode === 'signedout') {

@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { summarize } from './cursor/screen'
-import { cliArgs, CliProcess, DEFAULT_MODEL, Director, findCli } from './director'
+import { cliArgs, CliProcess, DEFAULT_MODEL, Director, findCli, isSignedOut } from './director'
 import { behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, CHECK_BUDGET_BYTES, fenceUntrusted, prChecksPrompt, type PrCheck, type PrWarm, validateChecks, validateWarm } from './pr-digest'
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
@@ -611,7 +611,7 @@ const PR_WARM_KEEP = 30
 const RULES_KEY = 'review.rules.v1'
 const RULES_KEEP = 30
 const RULES_MAX_BYTES = 200_000
-/** How long a call that failed on a REVIEW.md is not made again for the same text. */
+/** How long a call that failed on a REVIEW.md is not made again for the same text and runner. */
 const RULES_RETRY_MS = 10 * 60_000
 /** A larger REVIEW.md is treated as none. */
 const REVIEW_MD_MAX_BYTES = 32 * 1024
@@ -673,7 +673,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   const jsonObject = (properties: Record<string, object>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
   /** One question to the director's CLI, in a process of its own. */
   const askOnce = (cli: string, args: string[], checkout: string | undefined, prompt: string, cost: string | undefined) =>
-    new Promise<{ raw?: unknown; failed?: 'timeout' | 'cli_error' }>((resolve) => {
+    new Promise<{ raw?: unknown; failed?: 'timeout' | 'cli_error'; signedOut?: boolean }>((resolve) => {
       const process = new CliProcess([cli], args, () => {}, { checkout })
       let timedOut = false
       const timer = setTimeout(() => {
@@ -683,7 +683,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
       process.send(prompt, (reply) => {
         clearTimeout(timer)
         process.close()
-        resolve(timedOut ? { failed: 'timeout' } : reply.error ? { failed: 'cli_error' } : { raw: reply.raw })
+        resolve(timedOut ? { failed: 'timeout' } : reply.error ? { failed: 'cli_error', signedOut: isSignedOut(reply.error) } : { raw: reply.raw })
       }, undefined, undefined, false, costTo(orca, cost, 'cursor'))
     })
 
@@ -729,11 +729,13 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     const home = await deps.tabWs(panel).catch(() => undefined)
     const runner = await runnerFor(panel, 'director', home?.path ?? process.cwd(), author)
     if (!runner.cli) return void logRules('no agent CLI to read it, the default order stays')
+    const tried = JSON.stringify([hash, runner])
+    if (Date.now() - (rulesFailed.get(tried) ?? 0) < RULES_RETRY_MS) return
     const args = cliArgs(runner.model || DEFAULT_MODEL, runner.effort, { title: '', findings: [] }, { system: rulesPrompt, schema: rulesSchema })
     const answer = await askOnce(runner.cli, args, home?.path, fenceUntrusted(text, REVIEW_MD_MAX_BYTES), cost)
     const rules = reviewRules(answer.raw)
     if (!rules) {
-      rulesFailed.set(hash, Date.now())
+      if (!answer.signedOut) rulesFailed.set(tried, Date.now())
       return void logRules(`${answer.failed ?? 'empty_result'}, the default order stays`)
     }
     logRules(`${rules.length} order rules`)
@@ -753,7 +755,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     if (text === 'tooLarge' || !text?.trim()) return { hash: '', rules: [] }
     const hash = createHash('sha256').update(text).digest('hex')
     const stored = reviewRules({ rules: (await storedRules())[hash] })
-    if (stored || !ask || Date.now() - (rulesFailed.get(hash) ?? 0) < RULES_RETRY_MS) return { hash, text, ...(stored ? { rules: stored } : {}) }
+    if (stored || !ask) return { hash, text, ...(stored ? { rules: stored } : {}) }
     let call = ruleCalls.get(hash)
     if (!call) {
       call = readRules(panel.id, text, hash, author, cost).catch((e: unknown) => void logRules(`rules not read: ${String(e)}`))
