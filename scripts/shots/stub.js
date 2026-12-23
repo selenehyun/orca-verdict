@@ -90,7 +90,7 @@ const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'nu
 // ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
 if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경한 코드에서 잘못된 동작을 찾아요.' }, { name: 'simplify', description: '코드를 재사용하거나 단순화할 방법을 제안해요.' }] } }
 if (!q.has('order')) mem['verdict.reviewOrder.guide'] = true
-const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true }
+const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true, changedBehavior: false }
 const behaviorScenario = q.get('behavior')
 if (['staged', 'partial'].includes(behaviorScenario)) {
   const full = JSON.parse(text)
@@ -110,7 +110,8 @@ if (behaviorScenario === 'decided') {
   for (const finding of doc.findings) finding.decision = { state: 'accepted', at: '2026-12-18T09:00:00Z' }
   text = JSON.stringify(doc)
 }
-if (behaviorScenario && !['default', 'toggle'].includes(behaviorScenario)) settings.changedBehavior = true
+// default: a person who never set it gets the manifest's default (real.mjs passes it), as from Orca.
+if (behaviorScenario) settings.changedBehavior = behaviorScenario === 'default' ? q.get('behaviorDefault') === 'true' : !['off', 'toggle'].includes(behaviorScenario)
 const settingEvents = new Set()
 const setSetting = (key, value) => {
   settings[key] = value
@@ -185,7 +186,7 @@ const handlers = {
   'delta.changes': async () => ({ files: [] }),
   'explain.changedBehavior': async ({ url, head, hunks }) => {
     if (!q.has('behavior')) return {}
-    window.__behavior = { count: (window.__behavior?.count ?? 0) + 1, card: !!document.querySelector('.ac-start.in:not([hidden])') }
+    window.__behavior = { count: (window.__behavior?.count ?? 0) + 1, card: !!document.querySelector('.ac-start.in:not([hidden])'), review: !!document.querySelector('.file-head') }
     if (['retry-off', 'retry-head'].includes(behaviorScenario) && window.__behavior.count === 1) {
       throw Object.assign(new Error('retry later'), { code: 'rate_limited', retryAfterMs: 650 })
     }
