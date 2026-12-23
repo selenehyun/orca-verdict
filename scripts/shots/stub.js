@@ -112,6 +112,15 @@ if (behaviorScenario === 'decided') {
   for (const finding of doc.findings) finding.decision = { state: 'accepted', at: '2026-12-18T09:00:00Z' }
   text = JSON.stringify(doc)
 }
+// Another hunk far below with the same TEN change, too long for one prompt.
+if (behaviorScenario === 'ask-twins') {
+  const doc = JSON.parse(text)
+  const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
+  const [del, add] = ['del', 'add'].map((type) => hunks[0].lines.find((l) => l.type === type && l.text.includes("'TEN'")).text)
+  hunks.push({ header: '@@ -60,71 +58,71 @@', lines: [{ type: 'del', oldNo: 60, text: del }, { type: 'add', newNo: 58, text: add },
+    ...Array.from({ length: 70 }, (_, i) => ({ type: 'ctx', oldNo: 61 + i, newNo: 59 + i, text: `  const total${i} = subtotal(items) // evidence line ${i} ${'.'.repeat(20)}` }))] })
+  text = JSON.stringify(doc)
+}
 // default: a person who never set it gets the manifest's default (real.mjs passes it), as from Orca.
 if (behaviorScenario) settings.changedBehavior = behaviorScenario === 'default' ? q.get('behaviorDefault') === 'true' : !['off', 'toggle'].includes(behaviorScenario)
 const settingEvents = new Set()
@@ -204,6 +213,7 @@ const handlers = {
       : { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return Math.max(0, total - 10)", text: eng ? 'The TEN discount could go negative before, but now stops at zero.' : '전에는 TEN 할인 후 음수가 됐지만 이제 0에서 멈춰요.' },
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
     ]
+    if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }
     const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
     const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')

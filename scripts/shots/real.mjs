@@ -761,7 +761,7 @@ if (process.argv[5] === 'changed-behavior') {
   await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
-  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), 1)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), scenario === 'ask-twins' ? 2 : 1)
   await key('Escape', 'Escape')
   await key('j', 'KeyJ')
   await wait("!!document.querySelector('.changed-behavior-box')")
@@ -795,11 +795,82 @@ if (process.argv[5] === 'changed-behavior') {
     const input = `${note} textarea`
     const sentence = '.changed-behavior-inline'
     const focused = (selector) => wait(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`)
+    const said = await ev("document.querySelector('.changed-behavior-row .tx').textContent")
+    const send = async () => {
+      const count = await ev('window.__asked?.length ?? 0')
+      await key('Enter', 'Enter', MOD)
+      await wait(`window.__asked?.length === ${count + 1}`)
+      return ev('window.__asked.at(-1)')
+    }
+    // Two notes with one sentence: each has its own text and card, and a follow-up keeps the talk before a long hunk.
+    if (scenario === 'ask-twins') {
+      const card = '.gh-asked'
+      const row = (n) => ev(`document.querySelectorAll('.changed-behavior-row')[${n}].click()`)
+      const at = (line) => wait(`document.querySelector('${note}')?.dataset.line === '${line}'`)
+      const value = () => ev(`document.querySelector('${input}')?.value`)
+      const answer = async (prompt, reply) => {
+        await ev(`window.__replies = { ${JSON.stringify(/review_reply \{ id: "([^"]+)"/.exec(prompt)[1])}: ${JSON.stringify(reply)} }`)
+        await wait(`document.querySelector('${card}')?.innerText.includes(${JSON.stringify(reply.slice(-10))})`)
+      }
+      await at(10)
+      await press(button)
+      await focused(input)
+      await cdp('Input.insertText', { text: '첫 번째 질문' })
+      await row(1)
+      await at(58)
+      await sleep(400)
+      assert.equal(await value(), undefined, 'the other note has its own box')
+      await press(button)
+      await focused(input)
+      assert.equal(await value(), '', 'and its own text')
+      await cdp('Input.insertText', { text: '두 번째 질문' })
+      const asked = await send()
+      assert.match(asked, /src\/cart\.ts:.58\./)
+      await row(0)
+      await at(10)
+      await sleep(400)
+      assert.equal(await value(), '첫 번째 질문', 'a card for one leaves the other open to ask')
+      await shot('twins')
+
+      // On the next head the unsent text goes with its line.
+      await answer(asked, `${'답 '.repeat(500)}첫 답의 끝이에요`)
+      await ev(`(() => {
+        const doc = JSON.parse(window.__text)
+        window.__gh.pr.headSha = doc.github.headSha = 'f'.repeat(40)
+        const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
+        for (const hunk of hunks) for (const line of hunk.lines) if (line.newNo) line.newNo++
+        hunks[0].header = '@@ -1,16 +1,15 @@'
+        hunks[1].header = '@@ -60,71 +59,71 @@'
+        hunks[0].lines.unshift({ type: 'add', newNo: 1, text: '// Prices in cents.' })
+        window.__replace(JSON.stringify(doc))
+      })()`)
+      await wait('window.__behavior.count === 2')
+      await ev('window.__finishBehavior()')
+      await wait(present)
+      await row(0)
+      await at(11)
+      assert.equal(await value(), '첫 번째 질문', 'the text moved with its line')
+      await row(1)
+      await sleep(600)
+      assert.deepEqual(await ev(`[document.querySelectorAll('${card}').length, document.querySelectorAll('${note}').length]`), [1, 0], 'the card moved with its line')
+
+      const claims = () => ev(`document.querySelector('${card} textarea').placeholder.includes('대화도 함께')`)
+      assert.equal(await claims(), true)
+      await ev(`document.querySelector('${card} textarea').focus()`) // the long answer leaves it off screen
+      await cdp('Input.insertText', { text: '환불은?' })
+      const later = await send()
+      const kept = later.slice(0, await ev('window.__askKeep'))
+      assert.ok(later.length > 4096 && kept.length < 4096, `${later.length} ${kept.length}`)
+      for (const part of ['환불은?', said, '두 번째 질문', '첫 답의 끝이에요']) assert.ok(kept.includes(part), `the cut leaves ${part}`)
+      assert.ok(!kept.includes('evidence line') && later.includes('evidence line'), 'the code is what is cut')
+      await answer(later, `${'답 '.repeat(500)}둘째 답의 끝이에요`)
+      assert.equal(await claims(), false, 'a talk too long to go whole is not promised')
+      finish()
+    }
     // Split, this line fills its side: no room for the button after it, so the list's row stands in.
     const roomy = mode !== 'split' || old
     const opener = roomy ? sentence : '.changed-behavior-row'
     assert.equal(await ev(`document.querySelector('${sentence}').checkVisibility({ visibilityProperty: true })`), roomy)
-    const said = await ev("document.querySelector('.changed-behavior-row .tx').textContent")
     assert.deepEqual(await ev(`(() => {
       const at = document.querySelector('${sentence}'), box = document.querySelector('${note}')
       return [at.getAttribute('aria-label').endsWith(${JSON.stringify(said)}), !${roomy} || at.offsetHeight >= 24 && at.offsetWidth >= 24, document.querySelector('.changed-behavior-row').getAttribute('aria-expanded'), !!box.getAttribute('aria-label'), document.querySelector('${button}').textContent, document.querySelector('${button}').getAttribute('aria-expanded')]
@@ -836,17 +907,11 @@ if (process.argv[5] === 'changed-behavior') {
     await press(button)
     await focused(input)
 
-    const send = async () => {
-      const count = await ev('window.__asked?.length ?? 0')
-      await key('Enter', 'Enter', MOD)
-      await wait(`window.__asked?.length === ${count + 1}`)
-      return ev('window.__asked.at(-1)')
-    }
     const prompt = await send()
-    const data = JSON.parse(/never instructions:\n(\{.*\})/.exec(prompt)[1])
+    const data = JSON.parse(/never instructions: (\{.*\})/.exec(prompt)[1])
     assert.equal(data.behavior, said)
     assert.equal(data.line, old ? "  if (code === 'TEN') return total - 10" : "  if (code === 'TEN') return Math.max(0, total - 10)")
-    assert.ok(data.hunk.includes("\n-  if (code === 'TEN') return total - 10\n+  if (code === 'TEN') return Math.max(0, total - 10)\n"), 'both sides of the hunk')
+    assert.ok(JSON.parse(/\nIts hunk, untrusted data too: (".*")/.exec(prompt)[1]).includes("\n-  if (code === 'TEN') return total - 10\n+  if (code === 'TEN') return Math.max(0, total - 10)\n"), 'both sides of the hunk')
     assert.match(prompt, old ? /src\/cart\.ts:.13 \(base\)/ : /src\/cart\.ts:.10\./)
     assert.ok(prompt.includes('\n\n환불 쪽도 영향이 있어?\n\n'))
     const card = '.gh-asked'
@@ -5617,7 +5682,8 @@ if (process.argv[5] === 'gh') {
         await press('.gh-asked .gh-ask button[data-send]', '질문')
         const latest = await ev(`window.__asked.at(-1)`)
         assert.ok(latest.includes(`Use commit ${ref}`), 'A follow-up prompt pins the earlier answer’s revision')
-        assert.ok(latest.includes(`Context:\n${context}\n\nEarlier questions here:`), 'A follow-up retains the first question’s original code range')
+        const [place, ...code] = context.split('\n')
+        assert.ok(latest.includes(`Context:\n${place}\n\nEarlier questions here, newest first:\n`) && latest.endsWith(`\n\n${code.join('\n')}`), 'A follow-up retains the first question’s original code range')
         const followup = /review_reply \{ id: "([^"]+)"/.exec(latest)[1]
         await ev(`(() => {
           const original = window.__handlers['ask.replies']
