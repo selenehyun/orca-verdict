@@ -84,15 +84,26 @@ test('a policy that cannot be read whole offers no method', async () => {
   await assert.rejects(readMerge(refused.gh, ref, 'me'), /gh\.err\.forbidden/)
 })
 
-test('a viewer who can bypass a rule is offered no merge here', async () => {
+const admin = (mergeStateStatus: string): State => ({ repo: { viewerPermission: 'ADMIN' }, pr: { viewerCanMergeAsAdmin: true, mergeStateStatus } })
+test('an administrator merges what meets the rules, and nothing else', async () => {
+  const got = await info(admin('CLEAN'))
+  assert.deepEqual([got.method, got.block], ['SQUASH', undefined])
+  for (const [state, why] of [['BLOCKED', 'blocked'], ['BEHIND', 'behind'], ['UNKNOWN', 'checking']] as const) assert.deepEqual((await info(admin(state))).block, { why })
+  assert.deepEqual(await press({ policy: admin('CLEAN') }).then((x) => [x.out, x.merges.length]), [{}, 1])
+  // Blocked since the confirmation opened, or only since the worker's own check of the rules: GitHub itself would let an administrator through.
+  assert.deepEqual(await press({ policy: admin('BLOCKED') }), { out: 'mergeChanged', merges: [] })
+  for (const last of ['BLOCKED', 'BEHIND', 'UNKNOWN', 'DIRTY']) assert.deepEqual(await press({ policy: admin('CLEAN'), last: admin(last) }), { out: 'mergeChanged', merges: [] }, last)
+})
+
+test('a viewer who can bypass a ruleset is offered no merge here', async () => {
   const bypass = (got: Promise<unknown>) => assert.rejects(got, (e: unknown) => e instanceof GhError && e.code === 'mergeBypass' && e.detail === 'main')
   const ruled = (type: string, answer: Parameters<typeof github>[1]) => readMerge(github(() => ok(policy({ rules: [{ type, parameters: null }] })), answer).gh, ref, 'me')
-  await bypass(read({ repo: { viewerPermission: 'ADMIN' }, pr: { viewerCanMergeAsAdmin: true } }))
   for (const may of ['always', 'pull_requests_only', 'exempt', undefined]) await bypass(ruled('CODE_SCANNING', rest({ current_user_can_bypass: may })))
   assert.equal(((await ruled('CODE_SCANNING', rest({ current_user_can_bypass: 'never' }))) as MergeInfo).method, 'SQUASH')
   assert.equal(((await ruled('DELETION', rest({ current_user_can_bypass: 'always' }))) as MergeInfo).method, 'SQUASH', 'a merge breaks no such rule')
   await assert.rejects(ruled('CODE_SCANNING', { code: 1, stdout: 'HTTP/2.0 500 Oops\nX: 1\n\n{}', stderr: '' }), (e: unknown) => e instanceof GhError)
-  assert.deepEqual((await info({ pr: { viewerCanMergeAsAdmin: true, mergeStateStatus: 'BLOCKED' } })).block, { why: 'blocked' }, 'what blocks it is said first')
+  const blocked = policy({ rules: [{ type: 'CODE_SCANNING', parameters: null }], pr: { mergeStateStatus: 'BLOCKED' } })
+  assert.deepEqual(((await readMerge(github(() => ok(blocked), rest({ current_user_can_bypass: 'always' })).gh, ref, 'me')) as MergeInfo).block, { why: 'blocked' }, 'what blocks it is said first')
 })
 
 test('a policy read that fails is told only where the viewer could merge', async () => {
@@ -134,7 +145,7 @@ test('each reason it cannot be merged now is named', async () => {
   assert.equal(await block({ rules: [pulls(['SQUASH'])], pr: open }), undefined, 'open conversations block only where they must be resolved')
   assert.deepEqual(await block({ pr: { mergeStateStatus: 'BEHIND' } }), { why: 'behind' })
   assert.deepEqual(await block({ pr: { mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' } }), { why: 'checking' })
-  assert.deepEqual(await block({ repo: { viewerPermission: 'ADMIN' }, pr: { mergeStateStatus: 'BLOCKED' } }), { why: 'blocked' }, 'an admin is held too')
+  assert.deepEqual(await block({ pr: { mergeStateStatus: 'BLOCKED' } }), { why: 'blocked' })
 })
 
 test('optional failures do not block and are named, over every page of checks', async () => {
@@ -148,12 +159,13 @@ test('optional failures do not block and are named, over every page of checks', 
 
 const seen: Seen = { expectedHead: HEAD, diff: { head: HEAD, baseSha: BASE, baseRef: 'main' }, pending: null, viewer: 'me' }
 const squash = { op: 'merge' as const, method: 'SQUASH' as const, base: 'main', methods: ['MERGE', 'SQUASH', 'REBASE'] as MergeMethod[] }
-/** Presses merge while GitHub is as `at` says; `states`: the PR's state in each read after the write. */
-async function press(at: { pr?: object; viewer?: string; policy?: State; answer?: Awaited<ReturnType<Exec>>; states?: string[] } = {}, m = squash) {
+/** Presses merge while GitHub is as `at` says; `last`: the policy in the read right before the write; `states`: the PR's state in each read after the write. */
+async function press(at: { pr?: object; viewer?: string; policy?: State; last?: State; answer?: Awaited<ReturnType<Exec>>; states?: string[] } = {}, m = squash) {
   const states = at.states ?? []
   const fake = github((query) => {
     if (query.startsWith('mutation')) return at.answer ?? ok({ mergePullRequest: { pullRequest: { state: 'MERGED' } } })
     if (query.includes('viewerDefaultMergeMethod')) return ok(policy(at.policy))
+    if (query.includes('mergeStateStatus')) return ok(policy(at.last ?? at.policy))
     return ok(meta(fake.merges().length ? { state: states.length > 1 ? states.shift() : states[0] } : at.pr, at.viewer))
   })
   const out = await mutate(fake.gh, ref, seen, m).catch((e: GhError) => e.code)
@@ -176,7 +188,6 @@ test('nothing is merged when what the person saw no longer holds', async () => {
   await refused('mergeChanged', { policy: { repo: { squashMergeAllowed: false } } })
   await refused('mergeChanged', { policy: { repo: { rebaseMergeAllowed: false } } }) // still allowed, but not the policy shown
   await refused('mergeChanged', { policy: { pr: { isMergeQueueEnabled: true } } })
-  await refused('mergeChanged', { policy: { repo: { viewerPermission: 'ADMIN' }, pr: { mergeStateStatus: 'BLOCKED' } } })
   await refused('mergeChanged', { policy: { pr: { state: 'MERGED' } } })
   await refused('forbidden', { policy: { repo: { viewerPermission: 'READ' } } })
   await refused('mergePolicy', { policy: { rules: [pulls(null)] } })
@@ -219,7 +230,7 @@ if (query.startsWith('mutation')) {
   fs.writeFileSync(merged, '')
   setTimeout(() => say({ mergePullRequest: { pullRequest: { state: 'MERGED' } } }), 200)
 }
-else if (query.includes('viewerDefaultMergeMethod')) { const p = ${JSON.stringify(policy())}; p.repository.pullRequest.state = state; say(p) }
+else if (query.includes('mergeStateStatus')) { const p = ${JSON.stringify(policy())}; p.repository.pullRequest.state = state; say(p) }
 else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullRequest, { state, reviewThreads: empty, files: empty }); say(m) }
 `)
   await chmod(join(bin, 'gh'), 0o755)
