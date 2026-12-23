@@ -1,7 +1,40 @@
-import { storage } from 'orca'
-import { assert, mockHost, mount, test, type TreeSnapshot } from 'orca/testing'
+import { storage, type PrView } from 'orca'
+import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { listRequests, seeded } from './sidebar-prs.check.ts'
+
+type Drawn = { type: string; props: { title?: string; children?: unknown; onChange(value: string | boolean): void } }
+function drawn(node: unknown, type: string, title: string): Drawn | undefined {
+  if (Array.isArray(node)) return node.map(child => drawn(child, type, title)).find(Boolean)
+  if (!node || typeof node !== 'object') return
+  const element = node as Drawn
+  return element.type === type && (element.props.title ?? '').includes(title) ? element : drawn(element.props?.children, type, title)
+}
+
+/** Mounts the panel while a host answer is still pending. The first frame must come without it. */
+function mountPending(host: MockHost) {
+  const frames: string[] = []
+  let node: unknown
+  let painted!: (frame: string) => void
+  let late!: ReturnType<typeof setTimeout>
+  const firstFrame = Promise.race([
+    new Promise<string>(resolve => { painted = resolve }),
+    new Promise<never>((_, reject) => { late = setTimeout(() => reject(new Error('Nothing was drawn while the answer was pending')), 2000) })
+  ]).finally(() => clearTimeout(late))
+  const mounting = mount({
+    ...sidebar,
+    default: () => {
+      const frame = sidebar.default()
+      node = frame
+      frames.push(JSON.stringify(frame))
+      painted(frames[0]!)
+      return frame
+    }
+  }, { host, locale: 'en' })
+  // The kit's acts and `mount` resolve only once every answer is in, so reach the drawn controls directly.
+  const change = (type: string, value: string | boolean, title = '') => drawn(node, type, title)!.props.onChange(value)
+  return { firstFrame, frames, mounting, change }
+}
 
 test('filters grouped pull requests, switches tabs and opens a row through the bridge', async () => {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: {
@@ -447,38 +480,99 @@ test('the first draw shows loading rows while the worker is still starting, then
 
 test('the first draw does not wait for the saved folds, which still apply when the list appears', async () => {
   let release!: () => void
-  let painted!: () => void
   const wait = new Promise<void>(resolve => { release = resolve })
-  const firstPaint = new Promise<void>(resolve => { painted = resolve })
-  const frames: string[] = []
-  const mounting = mount({
-    ...sidebar,
-    default: () => {
-      const frame = sidebar.default()
-      frames.push(JSON.stringify(frame))
-      painted()
-      return frame
-    }
-  }, { host: mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: listRequests, results: {
-    'storage.get': async () => { await wait; return { value: { 'example/web-app': true } } }
-  } }), locale: 'en' })
-  const late = setTimeout(release, 2000)
+  const { firstFrame, frames, mounting } = mountPending(mockHost({
+    requests: listRequests,
+    results: { 'storage.get': async () => { await wait; return { value: { 'example/web-app': true } } } }
+  }))
   try {
-    await firstPaint
-    clearTimeout(late)
-    const early = frames.length
+    assert.match(await firstFrame, /Reading pull requests/)
     release()
     const view = await mounting
-    assert.match(frames[0]!, /Reading pull requests/)
-    assert.ok(early > 0 && frames.every(frame => !frame.includes('Retry only failed uploads')))
+    assert.ok(frames.every(frame => !frame.includes('Retry only failed uploads')))
     assert.ok(view.find({ type: 'ListItem', text: /Handle expired payment methods/ }))
-    await view.toggle({ type: 'Collapsible', label: /web-app/ })
-    assert.ok(view.find({ type: 'ListItem', text: /Retry only failed uploads/ }))
-    assert.deepEqual(view.host.data().storage['prs.folded'], { 'example/web-app': false })
   } finally {
-    clearTimeout(late)
     release()
     await (await mounting).unmount()
+  }
+})
+
+test('a tab press or search before the saved view arrives wins, and the untouched field is restored', async () => {
+  for (const slow of ['storage', 'worker'] as const) {
+    for (const [saved, act, expected] of [
+      [{ tab: 'mine', search: 'billing' }, ['Tabs', 'all'], { tab: 'all', search: 'billing' }],
+      [{ tab: 'mine', search: 'old' }, ['Input', 'billing'], { tab: 'mine', search: 'billing' }]
+    ] as const) {
+      let release!: () => void
+      const wait = new Promise<void>(resolve => { release = resolve })
+      let kept: PrView | undefined
+      const { firstFrame, frames, mounting, change } = mountPending(mockHost({
+        requests: {
+          ...listRequests,
+          'prs.cache': async ({ tab, view }) => {
+            if (view) { kept = view; return {} }
+            if (slow === 'worker') await wait
+            return tab ? {} : { view: { ...saved, offsets: {}, groups: {} } }
+          }
+        },
+        ...(slow === 'storage' && { results: { 'storage.get': async () => { await wait; return { value: {} } } } })
+      }))
+      try {
+        await firstFrame
+        change(act[0], act[1])
+        assert.match(frames.at(-1)!, /Reading pull requests/)
+        release()
+        const view = await mounting
+        assert.equal(view.valueOf({ type: 'Tabs' }), expected.tab)
+        assert.equal(view.valueOf({ type: 'Input' }), expected.search)
+        assert.deepEqual({ tab: kept?.tab, search: kept?.search }, expected)
+      } finally {
+        release()
+        await (await mounting).unmount()
+      }
+    }
+  }
+})
+
+test('folds changed in another window are kept, and a fold made during the re-read is not undone', async () => {
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], requests: listRequests })
+  let write!: (folds: Record<string, boolean>) => Promise<void>
+  const otherWindow = await mountWorker({ default: orca => { write = folds => orca.storage.set('prs.folded', folds) } }, { host })
+  const { mounting, change } = mountPending(host)
+  const view = await mounting
+  const webApp = { type: 'ListItem', text: /Retry only failed uploads/ }
+  let release = () => {}
+  try {
+    await write({ 'example/web-app': true })
+    await view.settled()
+    assert.equal(view.find(webApp), null)
+    await view.toggle({ type: 'Collapsible', label: /billing/ })
+    assert.deepEqual(host.data().storage['prs.folded'], { 'example/web-app': true, 'example/billing': true })
+
+    const wait = new Promise<void>(resolve => { release = resolve })
+    let started!: () => void
+    const reading = new Promise<void>(resolve => { started = resolve })
+    let pressed = false
+    host.respond('storage.get', async () => {
+      // A re-read after the press fails, so it cannot repair a lost fold.
+      if (pressed) throw new Error('storage unavailable')
+      const value = host.data().storage['prs.folded']
+      started()
+      await wait
+      return { value }
+    })
+    const written = write({ 'example/billing': true })
+    await reading
+    pressed = true
+    change('Collapsible', true, 'billing')
+    release()
+    await written
+    await view.settled()
+    assert.equal(view.valueOf({ type: 'Collapsible', label: /billing/ }), true)
+  } finally {
+    release()
+    await view.unmount()
+    await otherWindow.deactivate()
   }
 })
 

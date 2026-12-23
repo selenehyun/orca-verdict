@@ -28,6 +28,8 @@ let reviewRevision = 0
 let currentRevision = 0
 let accountRevision = 0
 let recovery: Promise<void>
+let viewEdits: Partial<PrView> | undefined
+let foldEdits = 0
 
 const listOf = (tab: PrTab): PrListKey => tab === 'review' && !read(assignedOnly) ? 'needsReview' : tab
 
@@ -36,7 +38,25 @@ function saveView(value: PrView) {
   void plugin.request('prs.cache', { view: value }, { signal: panelSignal }).catch(() => {})
 }
 
+// A tab press or search before the saved view arrives wins over it.
+function editView(change: Partial<PrView>) {
+  viewEdits = { ...viewEdits, ...change }
+  saveView({ ...read(view), ...change })
+}
+
+async function loadFolds() {
+  const edits = foldEdits
+  try {
+    const saved = await storage.get('prs.folded')
+    // A fold made during the read is newer than its answer.
+    if (edits === foldEdits) set(folded, (saved ?? {}) as Record<string, boolean>)
+  } catch (e) {
+    console.error(e)
+  }
+}
+
 function saveFolds(value: Record<string, boolean>) {
+  foldEdits++
   set(folded, value)
   void storage.set('prs.folded', value).catch(() => {})
 }
@@ -130,15 +150,22 @@ export function setup(ctx: PanelContext) {
   panelSignal = ctx.signal
   visible = false
   const cached = (tab?: PrListKey) => plugin.request('prs.cache', tab ? { tab } : {}, { signal: ctx.signal }).catch(() => null)
-  ctx.subscriptions.push(storage.onDidChange(({ key }) => { if (key === 'prs.assignedOnly') void loadAssigned() }))
+  viewEdits = undefined
+  // Another window can change either one.
+  ctx.subscriptions.push(storage.onDidChange(({ key }) => {
+    if (key === 'prs.assignedOnly') void loadAssigned()
+    if (key === 'prs.folded') void loadFolds()
+  }))
   const choice = loadAssigned()
-  const folds = storage.get('prs.folded').catch(() => null)
+  const folds = loadFolds()
   recovery = Promise.all([cached(), ...lists.map(cached)]).then(async ([saved, ...pages]) => {
     await choice
-    const kept = await folds
+    await folds
     if (ctx.signal.aborted) return
-    if (kept) set(folded, kept as Record<string, boolean>)
-    if (saved?.view) set(view, saved.view)
+    if (saved?.view) {
+      if (viewEdits) saveView({ ...saved.view, ...viewEdits })
+      else set(view, saved.view)
+    }
     const account = pages.find(entry => entry?.account)?.account
     if (!account) return
     const list: PrRead['list'] = {}
@@ -183,7 +210,7 @@ export function setup(ctx: PanelContext) {
 function select(value: string) {
   const next = tabs.find(key => key === value)
   if (!next || read(view).tab === next) return
-  saveView({ ...read(view), tab: next })
+  editView({ tab: next })
   void refresh()
 }
 
@@ -469,7 +496,7 @@ export default function Sidebar() {
         <IconButton icon="refresh" label={t('prs.refresh')} disabled={updating} onPress={() => refresh(true, groups[list])} />
       </Row>
     </Row>
-    <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={search} onChange={s => saveView({ ...read(view), search: s, offsets: {} })} />
+    <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={search} onChange={s => editView({ search: s, offsets: {} })} />
     <Tabs label={t('prs.title')} value={selected} onChange={select}>
       {tabs.map(key => {
         const count = value.list[listOf(key)]?.projects.reduce((n, project) => n + project.count, 0)
