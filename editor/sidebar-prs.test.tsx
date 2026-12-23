@@ -1,4 +1,4 @@
-import { storage, type PrListKey, type PrOrder, type PrView } from 'orca'
+import { storage, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { listRequests, seeded } from './sidebar-prs.check.ts'
@@ -1203,6 +1203,340 @@ test('Refresh looks like a button and turns into a spinner in the same space onl
     assert.ok(view.find({ type: 'Callout', text: /GitHub is unavailable/ }))
   } finally {
     release()
+    await view.unmount()
+  }
+})
+
+const gate = () => {
+  let open!: () => void
+  return { wait: new Promise<void>(resolve => { open = resolve }), open: () => open() }
+}
+const turn = () => new Promise<void>(resolve => setImmediate(() => resolve()))
+const partProject = (key: string, count: number, title = 'row'): PrProject => ({ key, name: key.split('/')[1]!, count, next: null, error: null,
+  rows: Array.from({ length: count }, (_, i) => ({ number: i + 1, title: `${key} ${title} ${i + 1}`, author: 'mina' })) })
+const waiting = (...keys: string[]) => keys.map(key => ({ ...partProject(key, 0), loading: true as const }))
+/** A host whose reads answer only when told, one at a time. The kit's own finders wait for them, so look at what the panel draws now. */
+function partsHost(cached?: PrProject[]) {
+  const reads: { tab: PrListKey; read: number; answer(projects: PrProject[]): void; fail(error: string): void }[] = []
+  const now = { account: 'dev', hold: Promise.resolve(), checks: 0, live: 0, most: 0 }
+  const opened: string[] = []
+  const list = (tab: PrListKey, projects: PrProject[]): PrRead => ({ account: now.account, current: null, list: { [tab]: { at: Date.now(), warning: null, more: false, projects } } })
+  const host = mockHost({ requests: {
+    ...listRequests,
+    'prs.account': async () => {
+      const { account } = now
+      now.checks++
+      now.most = Math.max(now.most, ++now.live)
+      await now.hold
+      now.live--
+      return account ? { ok: true, value: account } : { ok: false, error: '\u2063i18n:gh.err.auth' }
+    },
+    'prs.cache': ({ tab }) => tab === 'review' && cached ? { account: 'dev', offset: 0, page: { at: 1_000, warning: null, more: false, stale: true, projects: cached } } : {},
+    'prs.read': ({ tab, read }) => new Promise<PrResult<PrRead>>(resolve => reads.push({ tab, read: read!,
+      answer: projects => resolve({ ok: true, value: list(tab, projects) }), fail: error => resolve({ ok: false, error }) })),
+    'prs.open': ({ key, number }) => { opened.push(`${key}#${number}`); return { ok: true, value: `${key}#${number}` } }
+  } })
+  return { host, reads, now, opened }
+}
+async function reading(reads: unknown[], count: number) {
+  for (let i = 0; i < 200 && reads.length < count; i++) await turn()
+  assert.equal(reads.length, count)
+}
+type Node = { type: string; key?: string; props: Record<string, unknown> & { children?: unknown } }
+function nodes(node: unknown, type: string): Node[] {
+  if (Array.isArray(node)) return node.flatMap(child => nodes(child, type))
+  if (!node || typeof node !== 'object') return []
+  const element = node as Node
+  return [...(element.type === type ? [element] : []), ...nodes(element.props?.children, type)]
+}
+const now = () => sidebar.default()
+const shownRows = () => nodes(now(), 'ListItem').filter(row => row.props.onPress).map(row => /"((?:\w+\/\w+) \w+ \d+)"/.exec(JSON.stringify(row))![1])
+const tabLabel = () => nodes(now(), 'Tab')[0]!.props.label
+const groupTree = (title: string) => JSON.stringify(nodes(now(), 'Collapsible').find(group => group.props.title === title))
+
+test('projects show in their place while loading, arrived rows open meanwhile, and empty ones leave together at the end', async () => {
+  const { host, reads, opened } = partsHost()
+  const { mounting, change } = mountPending(host)
+  await reading(reads, 1)
+  const post = async (projects: PrProject[], start?: { more: boolean }) => {
+    void view.post('prs.part', { read: reads[0]!.read, projects, ...(start && { start }) })
+    for (let i = 0; i < 5; i++) await turn()
+  }
+  // `mount` resolves once every answer is in, so the first read is let go and a second one is watched.
+  reads[0]!.fail('GitHub is unavailable')
+  const view = await mounting
+  const again = view.press({ type: 'IconButton', label: 'Refresh' })
+  await reading(reads, 2)
+  reads.shift()
+  try {
+    await post(waiting('a/one', 'b/two', 'c/three'), { more: false })
+    assert.deepEqual(shownGroups(), ['(…) one', '(…) two', '(…) three'])
+    assert.equal(nodes(now(), 'ListItem').length, 3)
+    assert.deepEqual(shownRows(), [])
+    await post([partProject('c/three', 1), partProject('a/one', 0)])
+    assert.deepEqual(shownGroups(), ['(0) one', '(…) two', '(1) three'])
+    assert.deepEqual(shownRows(), ['c/three row 1'])
+    assert.equal(tabLabel(), 'To review')
+    ;(nodes(now(), 'ListItem').find(row => row.props.onPress)!.props.onPress as () => void)()
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(opened, ['c/three#1'])
+
+    // Opening can switch the workspace; the running read goes on.
+    void view.emit('workspace.changed', lookAt('elsewhere'))
+    for (let i = 0; i < 5; i++) await turn()
+    assert.equal(reads.length, 1)
+
+    change('Input', 'nothing like it')
+    for (let i = 0; i < 5; i++) await turn()
+    assert.equal(nodes(now(), 'EmptyState').length, 0)
+    assert.equal(nodes(now(), 'Skeleton').length, 1)
+    change('Input', '')
+    reads[0]!.answer([partProject('a/one', 0), partProject('b/two', 2), partProject('c/three', 1)])
+    await again
+    assert.deepEqual(shownGroups(), ['(2) two', '(1) three'])
+    assert.equal(tabLabel(), 'To review 3')
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('a refresh replaces each project when it arrives and touches nothing else', async () => {
+  const old = [partProject('a/one', 1), partProject('b/two', 2), partProject('c/three', 1), partProject('d/none', 0)]
+  const { host, reads } = partsHost(old)
+  const { frames, mounting } = mountPending(host)
+  await reading(reads, 1)
+  // The kept list is drawn, with its own age, before GitHub's list.
+  assert.deepEqual(shownGroups(), ['(1) one', '(2) two', '(1) three'])
+  assert.equal(nodes(now(), 'RelativeTime')[0]!.props.at, 1_000)
+  reads[0]!.answer(old)
+  const view = await mounting
+  try {
+    await view.toggle({ type: 'Collapsible', label: /three/ })
+    const refresh = view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 2)
+    const send = async (projects: PrProject[], start?: { more: boolean }) => {
+      void view.post('prs.part', { read: reads[1]!.read, projects, ...(start && { start }) })
+      for (let i = 0; i < 5; i++) await turn()
+    }
+    const before = JSON.stringify(nodes(now(), 'Tabs'))
+    const drawn = frames.length
+    await send(waiting('a/one', 'b/two', 'c/three', 'd/none'), { more: false })
+    assert.equal(JSON.stringify(nodes(now(), 'Tabs')), before)
+    const [one, three] = [groupTree('(1) one'), groupTree('(1) three')]
+    await send([partProject('b/two', 2, 'changed')])
+    assert.deepEqual(shownRows(), ['a/one row 1', 'b/two changed 1', 'b/two changed 2'])
+    assert.equal(groupTree('(1) one'), one)
+    assert.equal(groupTree('(1) three'), three)
+    await send([partProject('a/one', 0)])
+    assert.deepEqual(shownGroups(), ['(0) one', '(2) two', '(1) three'])
+    reads[1]!.answer([partProject('a/one', 0), partProject('b/two', 2, 'changed'), partProject('c/three', 1), partProject('d/none', 0)])
+    await refresh
+    assert.deepEqual(shownGroups(), ['(2) two', '(1) three'])
+    assert.equal(view.valueOf({ type: 'Collapsible', label: /three/ }), false)
+    assert.ok(frames.slice(drawn).every(frame => !/Reading pull requests…"[^}]*lines|\(…\)|d\/none/.test(frame)))
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('late parts are dropped after a tab, checkbox or account change and after a newer refresh', async () => {
+  const old = [partProject('a/one', 1)]
+  for (const change of ['tab', 'checkbox', 'refresh', 'account'] as const) {
+    const { host, reads, now: state } = partsHost(old)
+    const { mounting, change: act } = mountPending(host)
+    await reading(reads, 1)
+    reads[0]!.answer(old)
+    const view = await mounting
+    try {
+      void view.press({ type: 'IconButton', label: 'Refresh' })
+      await reading(reads, 2)
+      void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'n/new') })
+      for (let i = 0; i < 5; i++) await turn()
+      if (change === 'tab') act('Tabs', 'mine')
+      if (change === 'checkbox') act('Checkbox', false)
+      if (change === 'account') state.account = 'another'
+      if (change === 'account' || change === 'refresh') {
+        for (const visible of [false, true]) {
+          void view.setVisible(visible)
+          for (let i = 0; i < 5; i++) await turn()
+          now()
+        }
+      }
+      await reading(reads, 3)
+      // Back on a half-read list: nothing blinks while the next read starts.
+      if (change === 'refresh') assert.deepEqual(shownGroups(), ['(1) one', '(…) new'])
+      const before = JSON.stringify(now())
+      const late = reads[1]!.read
+      void view.post('prs.part', { read: late, start: { more: false }, projects: waiting('a/one', 'x/late') })
+      void view.post('prs.part', { read: late, projects: [partProject('a/one', 1, 'late')] })
+      for (let i = 0; i < 5; i++) await turn()
+      assert.equal(JSON.stringify(now()), before, change)
+      // The running read's own parts still arrive.
+      void view.post('prs.part', { read: reads.at(-1)!.read, start: { more: false }, projects: waiting('n/new') })
+      for (let i = 0; i < 5; i++) await turn()
+      assert.deepEqual(shownGroups(), ['(…) new'], change)
+      if (change === 'tab' || change === 'checkbox') {
+        for (const read of reads) read.answer(old)
+        act(change === 'tab' ? 'Tabs' : 'Checkbox', change === 'tab' ? 'review' : true)
+        for (let i = 0; i < 5; i++) await turn()
+        assert.deepEqual(shownRows(), ['a/one row 1'], change)
+      }
+    } finally {
+      for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
+      await view.unmount()
+    }
+  }
+})
+
+test('coming back during a read takes away the rows of an account that is no longer signed in', async () => {
+  for (const gone of ['another', ''] as const) {
+    const old = [partProject('a/one', 1)]
+    const { host, reads, now: state } = partsHost(old)
+    const { mounting } = mountPending(host)
+    await reading(reads, 1)
+    reads[0]!.answer(old)
+    const view = await mounting
+    try {
+      void view.press({ type: 'IconButton', label: 'Refresh' })
+      await reading(reads, 2)
+      state.account = gone
+      void view.emit('workspace.changed', lookAt('elsewhere'))
+      for (let i = 0; i < 20; i++) await turn()
+      assert.deepEqual(shownRows(), [])
+      assert.equal(reads.length, gone ? 3 : 2)
+    } finally {
+      for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
+      await view.unmount()
+    }
+  }
+})
+
+test('"Load more" stays as it is for checks and reads nobody asked for, and never turns off for a pressed refresh', async () => {
+  const old = [{ ...partProject('a/one', 1), next: 'later' }]
+  const { host, reads, now: state } = partsHost(old)
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer(old)
+  const view = await mounting
+  const button = () => nodes(now(), 'Button').map(({ props }) => [props.children, props.disabled])
+  const check = gate()
+  try {
+    assert.deepEqual(button(), [['Load more', false]])
+    state.hold = check.wait
+    void view.emit('workspace.changed', lookAt('elsewhere'))
+    for (let i = 0; i < 5; i++) await turn()
+    assert.equal(state.live, 1)
+    assert.deepEqual(button(), [['Load more', false]])
+    check.open()
+    for (let i = 0; i < 5; i++) await turn()
+    assert.equal(reads.length, 1)
+    assert.deepEqual(button(), [['Load more', false]])
+
+    void view.post('prs.reviewed', { account: 'dev', key: 'a/one' })
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(button(), [['Load more', false]])
+    reads[1]!.answer(old)
+    for (let i = 0; i < 5; i++) await turn()
+
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 3)
+    assert.deepEqual(button(), [['Reading pull requests…', false]])
+    reads[2]!.answer(old)
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(button(), [['Load more', false]])
+  } finally {
+    check.open()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('many workspace events check the account one at a time and still notice another account', async () => {
+  const old = [partProject('a/one', 1)]
+  for (const during of ['check', 'read'] as const) {
+    const { host, reads, now: state } = partsHost(old)
+    const { mounting } = mountPending(host)
+    await reading(reads, 1)
+    reads[0]!.answer(old)
+    const view = await mounting
+    const check = gate()
+    try {
+      if (during === 'read') {
+        void view.press({ type: 'IconButton', label: 'Refresh' })
+        await reading(reads, 2)
+      }
+      Object.assign(state, { hold: check.wait, checks: 0, most: 0 })
+      for (let i = 0; i < 10; i++) {
+        void view.emit('workspace.changed', lookAt('elsewhere'))
+        await turn()
+        // Switched after the first check was asked: only a later one can tell.
+        if (i === 4) state.account = 'another'
+      }
+      assert.deepEqual([state.checks, state.most], [1, 1], during)
+      check.open()
+      for (let i = 0; i < 20; i++) await turn()
+      assert.equal(state.most, 1, during)
+      assert.deepEqual(shownRows(), [], during)
+    } finally {
+      check.open()
+      for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
+      await view.unmount()
+    }
+  }
+})
+
+test('a read that fails halfway keeps what arrived, claims no total and is read again', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.fail('GitHub is unavailable')
+  const view = await mounting
+  try {
+    assert.equal(view.find({ type: 'EmptyState' }), null)
+    const press = view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'b/two') })
+    void view.post('prs.part', { read: reads[1]!.read, projects: [partProject('b/two', 1)] })
+    for (let i = 0; i < 5; i++) await turn()
+    reads[1]!.fail('GitHub is unavailable')
+    await press
+    assert.deepEqual(shownGroups(), ['(1) two'])
+    assert.equal(tabLabel(), 'To review')
+    assert.ok(view.find({ type: 'Callout', text: /GitHub is unavailable/ }))
+    await view.setVisible(false)
+    const back = view.setVisible(true)
+    await reading(reads, 3)
+    // Opening a PR can switch the workspace; the read nobody pressed for goes on too.
+    void view.emit('workspace.changed', lookAt('elsewhere'))
+    for (let i = 0; i < 20; i++) await turn()
+    assert.equal(reads.length, 3)
+    reads[2]!.answer([partProject('a/one', 1), partProject('b/two', 1)])
+    await back
+    assert.equal(tabLabel(), 'To review 2')
+
+    // A new project that never arrived: the list is not complete, however fresh the rest is.
+    const once = view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 4)
+    void view.post('prs.part', { read: reads[3]!.read, start: { more: false }, projects: waiting('a/one', 'b/two', 'c/new') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownGroups(), ['(1) one', '(1) two', '(…) new'])
+    reads[3]!.fail('GitHub is unavailable')
+    await once
+    assert.deepEqual(shownGroups(), ['(1) one', '(1) two'])
+    assert.equal(tabLabel(), 'To review')
+    await view.setVisible(false)
+    const last = view.setVisible(true)
+    await reading(reads, 5)
+    reads[4]!.answer([partProject('a/one', 1)])
+    await last
+    assert.equal(tabLabel(), 'To review 1')
+  } finally {
+    for (const read of reads) read.answer([])
     await view.unmount()
   }
 })

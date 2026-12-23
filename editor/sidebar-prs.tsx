@@ -1,6 +1,6 @@
 import { atom, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Spinner, Stack, storage, Tab, Tabs, Text, type OrcaNode, type PanelContext } from 'orca'
 import { codeOf, setLocale, t, text } from '../src/i18n'
-import type { PrListKey, PrOrder, PrProject, PrRead, PrTab, PrView, SidebarPr } from 'orca'
+import type { PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSnapshot, PrTab, PrView, SidebarPr } from 'orca'
 
 const tabs: PrTab[] = ['review', 'mine', 'all']
 const lists: PrListKey[] = [...tabs, 'needsReview']
@@ -24,6 +24,8 @@ const opening = atom('')
 const openError = atom<{ id: string; message: string } | null>(null)
 const more = atom('')
 const moreError = atom<{ id: string; message: string } | null>(null)
+/** Projects that turned out empty during this read keep their heading until it ends, so they leave the list in one move. */
+const held = atom<string[]>([])
 const PAGE = 20
 const FRESH_MS = 5 * 60_000
 const SAVED_WAIT_MS = 2000
@@ -33,6 +35,8 @@ let visible = false
 let assignedTurn = 0
 let savingAssigned = 0
 let request: AbortController | undefined
+let checking: Promise<PrResult<string>> | undefined
+let lastRead = Date.now()
 let orderAsked = 0
 let orderTaken = 0
 let workspace: string | null | undefined
@@ -44,6 +48,8 @@ let viewEdits: Partial<PrView> | undefined
 let foldEdits = 0
 
 const refreshing = () => read(manual) && read(busy)
+/** Not every project is in: still being read, or left so by a read that failed or was stopped. */
+const loading = (page: PrSnapshot) => page.projects.some(p => p.loading)
 const listOf = (tab: PrTab): PrListKey => tab === 'review' && read(assignedOnly) === false ? 'needsReview' : tab
 
 function showView(value: PrView) {
@@ -120,6 +126,7 @@ async function refresh(force = false, groupPage?: number) {
   request?.abort()
   const signal = (request = new AbortController()).signal
   set(manual, force)
+  set(held, [])
   set(busy, true)
   set(error, '')
   const revisionAtStart = reviewRevision
@@ -130,7 +137,7 @@ async function refresh(force = false, groupPage?: number) {
     const selected = listOf(tab)
     const revision = currentRevision
     let offset = groupPage ?? groups[selected] ?? 0
-    const verified = await plugin.request('prs.account', {}, { signal })
+    const verified = await (checking = plugin.request('prs.account', {}, { signal }))
     if (signal.aborted) return
     if (!verified.ok) {
       if (accountFailure(verified.error)) return fail(verified.error)
@@ -148,12 +155,38 @@ async function refresh(force = false, groupPage?: number) {
       void loadFirstOrder()
     }
     const page = read(state).list[selected]
-    if (!force && page && !page.stale && Date.now() - page.at < FRESH_MS) {
+    if (!force && page && !page.stale && !loading(page) && Date.now() - page.at < FRESH_MS) {
       const current = await plugin.request('prs.current', {}, { signal }).catch(() => null)
       if (!signal.aborted && currentRevision === revision) set(state, { ...read(state), current })
       return
     }
-    const result = await plugin.request('prs.read', { tab: selected, account, offset }, { signal, timeoutMs: 120000 })
+    /** False when the read is for another group page, which then becomes the shown one. */
+    const samePage = () => {
+      const saved = read(view)
+      if (offset === (saved.groups[selected] ?? 0)) return true
+      saveView({ ...saved, groups: { ...saved.groups, [selected]: offset },
+        offsets: Object.fromEntries(Object.entries(saved.offsets).filter(([key]) => !key.startsWith(selected + ':'))) })
+      return false
+    }
+    const id = ++lastRead
+    const parts = plugin.on('prs.part', part => {
+      if (part.read !== id || signal.aborted) return
+      const value = read(state)
+      let page = value.list[selected]
+      if (part.start) {
+        if (!samePage()) page = undefined
+        const known = new Map(page?.projects.map(p => [p.key, p]))
+        const projects = part.projects.map(p => known.get(p.key) ?? p)
+        set(held, projects.filter(p => p.loading || p.count).map(p => p.key))
+        page = { at: 0, warning: null, ...page, ...part.start, projects }
+      } else if (page) {
+        const arrived = new Map(part.projects.map(p => [p.key, p]))
+        page = { ...page, projects: page.projects.map(p => arrived.get(p.key) ?? p) }
+      }
+      if (page) set(state, { ...value, list: { ...value.list, [selected]: page } })
+    })
+    const result = await plugin.request('prs.read', { tab: selected, account, offset, read: id }, { signal, timeoutMs: 120000 })
+      .finally(() => parts.dispose())
     if (signal.aborted) return
     if (!result.ok) {
       if (accountFailure(result.error)) return fail(result.error)
@@ -163,20 +196,16 @@ async function refresh(force = false, groupPage?: number) {
     if (result.value.account !== account) return fail(t('prs.account'))
     const next = result.value.list[selected]
     if (!next) return
-    const samePage = offset === (read(view).groups[selected] ?? 0)
     const previous = read(state)
     set(state, { account, list: { ...previous.list, [selected]:
       revisionAtStart !== reviewRevision ? { ...next, stale: true } : next },
       current: currentRevision === revision ? result.value.current : previous.current })
-    if (!samePage) {
-      const saved = read(view)
-      saveView({ ...saved, groups: { ...saved.groups, [selected]: offset },
-        offsets: Object.fromEntries(Object.entries(saved.offsets).filter(([key]) => !key.startsWith(selected + ':'))) })
-    }
+    samePage()
   } catch (e) {
     if (!signal.aborted) set(error, String(e))
   } finally {
     if (!signal.aborted) {
+      set(held, [])
       set(busy, false)
       if (revisionAtStart !== reviewRevision) void refresh()
     }
@@ -225,7 +254,22 @@ export function setup(ctx: PanelContext) {
     set(view, { ...read(view), groups })
     set(state, { account, list, current: read(state).current })
   })
-  const focus = () => { if (visible && !refreshing()) void refresh() }
+  // Starting a running read over would only make the person wait again, unless the account is another one by now.
+  // One check at a time. An event during one waits for it and asks again: the account may have changed since it was asked.
+  let waiting = false
+  const focus = async () => {
+    if (!visible || waiting || (read(busy) && !read(state).account)) return
+    waiting = true
+    await checking?.catch(() => {})
+    waiting = false
+    if (!visible) return
+    if (read(busy)) {
+      const now = await (checking = plugin.request('prs.account', {}, { signal: ctx.signal })).catch(() => null)
+      const { account } = read(state)
+      if (!now || !account || (now.ok ? now.value === account : !accountFailure(now.error))) return
+    }
+    void refresh()
+  }
   globalThis.addEventListener?.('focus', focus)
   ctx.subscriptions.push(on('workspace.changed', ({ context }) => {
     // Also sent when a terminal opens, closes or is renamed.
@@ -399,6 +443,15 @@ function bar(width: number | `${number}%`, height = 12, radius: 'sm' | 'full' = 
   return <Box width={width} height={height} background="muted" radius={radius} shrink={false} />
 }
 
+function placeholderRow(j: number, tall: boolean) {
+  return <ListItem key={j}>
+    {rowLayout(bar(16, 16, 'full'), <Box gap="xs">{bar(j ? '68%' : '86%', 16)}{tall && bar('55%', 16)}</Box>,
+      <>{labelChip(bar(8, 8, 'full'), bar(j ? 40 : 28))}{labelChip(bar(8, 8, 'full'), bar(48))}</>,
+      bar(j ? 126 : 148), <Box gap="xs">{bar(j ? 86 : 104)}{tall && bar(74)}</Box>,
+      <>{bar(12, 12, 'full')}{bar(12)}{bar(8)}</>)}
+  </ListItem>
+}
+
 function placeholder(key: PrListKey) {
   const heading = (i: number) => <Box key={i} height={38} justify="center" width={i % 2 ? 128 : 96} paddingX="sm">
     {i === 0 ? <Skeleton lines={1} label={t('prs.loading')} /> : bar('100%')}
@@ -406,12 +459,7 @@ function placeholder(key: PrListKey) {
   return <Stack gap="xs">
     {key === 'all' ? Array.from({ length: 12 }, (_, i) => heading(i)) : [0, 1].map(i => <Box key={i} gap="xs">
       {heading(i)}
-      <List>{[0, 1].map(j => <ListItem key={j}>
-        {rowLayout(bar(16, 16, 'full'), <Box gap="xs">{bar(j ? '68%' : '86%', 16)}{(!i || !j) && bar('55%', 16)}</Box>,
-          <>{labelChip(bar(8, 8, 'full'), bar(j ? 40 : 28))}{labelChip(bar(8, 8, 'full'), bar(48))}</>,
-          bar(j ? 126 : 148), <Box gap="xs">{bar(j ? 86 : 104)}{(!i || !j) && bar(74)}</Box>,
-          <>{bar(12, 12, 'full')}{bar(12)}{bar(8)}</>)}
-      </ListItem>)}</List>
+      <List>{[0, 1].map(j => placeholderRow(j, !i || !j))}</List>
     </Box>)}
   </Stack>
 }
@@ -464,9 +512,9 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
   const moreRows = offset + limit < rows.length
   const failure = read(openError)
   const failedPr = rows.find(pr => failure?.id === `${project.key}#${pr.number}`)
-  return <Collapsible key={project.key} title={`(${project.count.toLocaleString(env.locale)}) ${project.name}`} open={visibleRows !== null}
+  return <Collapsible key={project.key} title={`(${project.loading ? '…' : project.count.toLocaleString(env.locale)}) ${project.name}`} open={visibleRows !== null}
     onChange={next => saveFolds({ ...read(folded), [project.key]: !next })}>
-    {visibleRows && <Stack gap="xs">
+    {visibleRows && (project.loading ? <List label={t('prs.loading')}>{placeholderRow(0, true)}</List> : <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}
       <List label={project.name}>{visibleRows.map((pr, i) => {
         const id = `${project.key}#${pr.number}`
@@ -479,10 +527,10 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
         {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - limit)}>{t('prs.previous')}</Button>}
         {moreRows && <Button size="sm" variant="ghost" onPress={() => move(offset + limit)}>{t('prs.next')}</Button>}
-        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key ? 'prs.loading' : 'prs.more')}</Button>}
+        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || refreshing() ? 'prs.loading' : 'prs.more')}</Button>}
       </Row>}
       {read(moreError)?.id === id && <Callout tone="danger">{text(read(moreError)?.message)}</Callout>}
-    </Stack>}
+    </Stack>)}
   </Collapsible>
 }
 
@@ -502,7 +550,7 @@ function content(key: PrListKey, value: PrRead, query: string) {
   let remainingLabels = 320
   const groups = projects.flatMap((project): GroupPage[] => {
     const rows = project.rows.filter(pr => `${project.name} ${project.key} ${pr.title} #${pr.number} ${pr.author}`.toLowerCase().includes(query))
-    if (!rows.length && (query || !project.count)) return []
+    if (!rows.length && (query || !(project.count || (project.loading && read(busy)) || read(held).includes(project.key)))) return []
     const expanded = query || !(fold[project.key] ?? (key === 'all'))
     const offset = Math.min(offsetsByGroup[`${key}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
     const visibleRows = expanded ? rows.slice(offset, offset + limit) : null
@@ -520,14 +568,16 @@ function content(key: PrListKey, value: PrRead, query: string) {
     return group(page, key, value.current, limit, labelCounts)
   })
   const failed = page.projects.filter(project => project.error)
+  const unread = loading(page)
   return <Stack gap="xs">
     {(groupOffset > 0 || page.more) && <Row gap="xs">
       {groupOffset > 0 && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset - 50)}>{t('prs.previous')}</Button>}
       {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
-    {groups.length ? rendered : <EmptyState title={t(query ? 'prs.noMatch' : key === 'review' ? 'prs.noReview' : key === 'needsReview' ? 'prs.noNeedsReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
+    {groups.length ? rendered : !!page.at && !unread && <EmptyState title={t(query ? 'prs.noMatch' : key === 'review' ? 'prs.noReview' : key === 'needsReview' ? 'prs.noNeedsReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
       {(key === 'mine' || key === 'needsReview') && !query && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
     </EmptyState>}
+    {query && unread && read(busy) && <Skeleton lines={1} label={t('prs.loading')} />}
     {page.warning && <Callout tone="warning">{text(page.warning)}</Callout>}
     {!!failed.length && <Callout tone="warning" title={t('prs.partial')}>
       {failed.map(project => <Text key={project.key} size="sm">{project.name} · {text(project.error ?? '')}</Text>)}
@@ -552,7 +602,7 @@ export default function Sidebar() {
   const query = search.trim().toLowerCase()
   const assigned = read(assignedOnly)
   const list = listOf(selected)
-  const when = value.list[list]?.at
+  const when = value.list[list]?.at || undefined
   const spinning = refreshing()
   const failure = read(error)
   return <Box gap="sm">
@@ -572,7 +622,8 @@ export default function Sidebar() {
     <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={search} onChange={s => editView({ search: s, offsets: {} })} />
     <Tabs label={t('prs.title')} value={selected} onChange={select}>
       {tabs.map(key => {
-        const count = value.list[listOf(key)]?.projects.reduce((n, project) => n + project.count, 0)
+        const page = value.list[listOf(key)]
+        const count = page?.at && !loading(page) ? page.projects.reduce((n, project) => n + project.count, 0) : undefined
         return <Tab key={key} value={key} label={`${t(`prs.${key}`)}${count === undefined ? '' : ` ${count.toLocaleString(env.locale)}`}`}>
           {selected === key && shown && (key === 'review' ? <Stack gap="xs">
             {/* As tall as Orca's one-line Checkbox, so the list below does not move. */}

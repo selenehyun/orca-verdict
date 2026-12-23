@@ -3,11 +3,11 @@
 // through Orca's own create (hooks, setup), started at the fetched PR head. Orca's create always makes a
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
-import type { PrOrder, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
+import type { PrOrder, PrPart, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes } from './agent-session'
 import { execProgram, lineOf } from './git'
-import { GhError, ghExec, githubCom, prOfHead, type PrRef, viewerNow } from './github'
+import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 
@@ -193,6 +193,9 @@ type Connection = {
   issueCount?: number
   pageInfo: { hasNextPage: boolean; endCursor: string | null }
 }
+type Item = { group: Group; i: number }
+type Kept = { page: PrSnapshot; offset: number }
+type StoredList = Kept & { version: number; account: string }
 type PageQuery = { group: Group; after: string | null }
 const tabs = ['review', 'needsReview', 'mine', 'all'] as const
 const PAGE = 20
@@ -201,6 +204,15 @@ const LABELS = 10
 const RECENT = 20
 const RECENT_KEY = 'prs.recent'
 const SEARCH_LIMIT = 1_000
+const BATCH = 4
+/** Batches read at the same time: far below GitHub's 100 concurrent requests, which other tools share. */
+const AT_ONCE = 4
+/** A batch of large repositories takes about four seconds. */
+const SLOW_MS = 8_000
+/** Orca drops a post over 256 KiB and refuses a stored value over it. */
+const MESSAGE_BYTES = 250_000
+const LISTS_VERSION = 1
+const listKey = (tab: PrListKey) => `prs.list.${tab}`
 const local = (host: string | null) => host === null || host === 'local'
 const blank = (key: string, name: string, error: string | null): PrProject =>
   ({ key, name, error, count: 0, rows: [], next: null })
@@ -319,9 +331,18 @@ async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab
   })
 }
 
-function fitsPrAnswer(value: unknown) {
+function fitsPrAnswer(value: unknown, most = 500_000) {
   const { values, bytes } = jsonSize(value)
-  return values <= 9_900 && bytes <= 500_000
+  return values <= 9_900 && bytes <= most
+}
+
+/** A list as it is stored. Rows come newest first, so the oldest of each project are left out until it fits. */
+function storedList(account: string, { page, offset }: Kept): StoredList | undefined {
+  for (const most of [Infinity, 20, 10, 5, 2, 1, 0]) {
+    const projects = page.projects.map(p => p.rows.length > most ? { ...p, rows: p.rows.slice(0, most), next: null } : p)
+    const value = { version: LISTS_VERSION, account, offset, page: { ...page, projects } }
+    if (fitsPrAnswer(value, MESSAGE_BYTES)) return value
+  }
 }
 
 function appendPrPage(project: PrProject, next: PrProject): PrProject {
@@ -335,6 +356,7 @@ export function sidebarRequests(
   open: (ref: PrRef, projectPath: string, as: { account: string; verify: () => Promise<void> }) => Promise<unknown>,
   io = {
     gh: githubCom(ghExec(undefined, 25_000)),
+    localAccount: () => githubAccount(ghExec(undefined, 5_000)),
     remotes: (path: string) => run('git', ['remote', '-v'], path)
   }
 ) {
@@ -361,12 +383,51 @@ export function sidebarRequests(
       return { ok: false, error: codeOf(message) ? message : coded('gh.err.network', { detail: message.slice(0, 300) }) }
     }
   }
-  // The sidebar run is disposable. Keep its last view and each tab in worker memory.
+  // The sidebar run is disposable. Keep its last view and each tab in worker memory, and the tabs in storage for the next worker.
   let knownRemotes: Remotes = new Map()
   let reviewRevision = 0
   let cachedAccount = ''
   let cachedView: PrView | undefined
-  const cachedPages: Partial<Record<PrListKey, { page: PrSnapshot; offset: number }>> = {}
+  const cachedPages: Partial<Record<PrListKey, Kept>> = {}
+  let saves: Promise<unknown> = Promise.resolve()
+  /** Stores what is kept for this tab once its turn comes, or deletes it: a clear is never undone by a save before it. */
+  const saveList = (tab: PrListKey) => {
+    saves = saves.then(() => {
+      const kept = cachedPages[tab]
+      const value = kept && storedList(cachedAccount, kept)
+      return value ? orca.storage.set(listKey(tab), value) : orca.storage.delete(listKey(tab))
+    }).catch((e: unknown) => orca.log(`pull request list not saved: ${String(e)}`))
+  }
+  const readLists = async () => {
+    const saved = await Promise.all(tabs.map(tab => orca.storage.get(listKey(tab)) as Promise<StoredList | null>))
+    for (const [i, tab] of tabs.entries()) {
+      const list = saved[i]
+      if (!list || cachedPages[tab]) continue
+      if (list.version !== LISTS_VERSION || typeof list.account !== 'string' || !Array.isArray(list.page?.projects) || (cachedAccount && cachedAccount !== list.account)) {
+        saveList(tab)
+        continue
+      }
+      cachedAccount = list.account
+      // Whatever its age, it is read again.
+      cachedPages[tab] = { page: { ...list.page, stale: true }, offset: list.offset }
+      restored = true
+    }
+  }
+  /** The kept lists came from storage: GitHub has not confirmed their account in this worker. */
+  let restored = false
+  let listLoad: Promise<unknown> | undefined
+  // Storage that does not answer must not hold the list.
+  const listsLoaded = () => listLoad ??= new Promise<void>(resolve => {
+    const late = setTimeout(resolve, 2_000)
+    void readLists().catch((e: unknown) => orca.log(`pull request lists not read: ${String(e)}`)).then(() => { clearTimeout(late); resolve() })
+  })
+  let localCheck: Promise<string | undefined> | undefined
+  /** Before anything kept is drawn: gh's own setting names the account without asking GitHub. */
+  const checkLocalAccount = async () => {
+    const local = await (localCheck ??= io.localAccount().finally(() => { localCheck = undefined }))
+    if (local && cachedAccount && local !== cachedAccount) cacheAccount('')
+    return !!local || !restored
+  }
   let recent: Recent = { account: '', projects: [] }
   let recentLoad: Promise<void> | undefined
   const recentLoaded = () => recentLoad ??= orca.storage.get(RECENT_KEY).then(saved => {
@@ -405,35 +466,44 @@ export function sidebarRequests(
   function cacheAccount(account: string) {
     // Signing out alone keeps them: the same person may sign in again.
     if (account) void changeRecent(old => old.account === account ? old : { account, projects: old.account ? [] : old.projects })
+    restored = false
     if (cachedAccount === account) return
     cachedAccount = account
-    for (const tab of tabs) delete cachedPages[tab]
+    for (const tab of tabs) {
+      if (!cachedPages[tab]) continue
+      delete cachedPages[tab]
+      saveList(tab)
+    }
     if (cachedView) cachedView = { ...cachedView, groups: {}, offsets: {} }
   }
-  orca.panels.handle('prs.cache', ({ tab, view, clear }) => {
+  orca.panels.handle('prs.cache', async ({ tab, view, clear }) => {
+    if (tab || clear) await listsLoaded()
     if (clear) cacheAccount('')
     if (view) cachedView = view
     if (view || clear) return {}
     if (!tab) return cachedView ? { view: cachedView } : {}
-    const kept = cachedPages[tab]
+    const known = await checkLocalAccount()
+    const kept = known && cachedPages[tab]
     return kept ? { account: cachedAccount, page: kept.page, offset: kept.offset } : {}
   })
   orca.panels.handle('prs.current', current)
   orca.panels.handle('prs.account', async (_, { signal }) => {
-    const checked = await result(accountNow)
+    const [checked] = await Promise.all([result(accountNow), listsLoaded()])
     if (!signal.aborted) {
       if (checked.ok) cacheAccount(checked.value)
       else if (['prs.account', 'gh.err.auth', 'gh.err.noGh'].includes(codeOf(checked.error) ?? '')) cacheAccount('')
     }
     return checked
   })
-  orca.panels.handle('prs.read', ({ tab, account: expected, offset = 0 }, { signal, panel }) => result(async () => {
+  orca.panels.handle('prs.read', ({ tab, account: expected, offset = 0, read: id }, { signal, panel }) => result(async () => {
     if (!tabs.includes(tab) || !Number.isSafeInteger(offset) || offset < 0) throw new Error(coded('prs.unreadable'))
     const turn = ++nextRead
     reads.set(panel.id, turn)
-    const account = await accountNow()
+    // A panel that names the account has just checked it, and GitHub names it again with every batch.
+    const account = expected ? safeLogin(expected) : await accountNow()
+    let stopped = false
     const guard = () => {
-      if (signal.aborted || turn !== reads.get(panel.id) || (expected && expected !== account)) throw new Error(coded('prs.account'))
+      if (stopped || signal.aborted || turn !== reads.get(panel.id)) throw new Error(coded('prs.account'))
     }
     guard()
     const revision = reviewRevision
@@ -441,35 +511,77 @@ export function sidebarRequests(
     guard()
     knownRemotes = known
     const batch = groups.slice(offset, offset + GROUPS)
+    const focused = await focusedRepo()
+    guard()
     // The panel can only put on top what was read: the focused project joins the first page, whatever its name.
-    const focused = !offset && groups.length > GROUPS && await focusedRepo()
-    const missing = focused && groups.slice(GROUPS).find(group => group.key === focused)
+    const missing = !offset && focused && groups.slice(GROUPS).find(group => group.key === focused)
     if (missing) batch.push(missing)
+    const rest = failed.slice(Math.max(0, offset - groups.length), Math.max(0, offset + GROUPS - groups.length))
+    const more = offset + GROUPS < groups.length + failed.length
+    // The answer below holds every project again, so a part Orca drops only arrives later.
+    const post = (projects: PrProject[], start?: PrPart['start']) => {
+      if (id === undefined) return
+      const part: PrPart = { read: id, projects, ...(start && { start }) }
+      if (fitsPrAnswer(part, MESSAGE_BYTES)) orca.panels.post('prs.part', part, { panel: panel.id })
+      else if (projects.length > 1) for (const project of projects) post([project])
+    }
+    post([...batch.map(group => ({ ...blank(group.key, nameOf(group), null), loading: true as const })), ...rest], { more })
+
     const out: PrProject[] = []
     const kept = cachedAccount === account ? cachedPages[tab] : undefined
     const previous = new Map(kept?.offset === offset ? kept.page.projects.map(p => [p.key, p]) : [])
     const first = Math.min(PAGE, Math.max(1, Math.floor(80 / Math.max(1, batch.length))))
-    for (let i = 0; i < batch.length; i += 4) {
+    const take = (items: Item[], projects: PrProject[]) => {
       guard()
-      const chunk = batch.slice(i, i + 4)
-      const readable = chunk.filter(group => !group.unreadable)
-      let projects: PrProject[] = []
-      try {
-        if (readable.length) projects = await fetchBatch(io.gh, account, tab, readable.map(group => ({ group, after: null })), first)
-      } catch (e) {
-        if (['gh.err.auth', 'gh.err.noGh', 'gh.err.graphql', 'gh.err.rateLimited', 'prs.account'].includes(codeOf((e as Error).message) ?? '')) throw e
-        projects = readable.map(group => blank(group.key, nameOf(group), coded('prs.unreadable')))
-      }
-      for (const group of chunk) {
+      post(items.map(({ group, i }) => {
         const project = projects.find(p => p.key === group.key) ?? blank(group.key, nameOf(group), coded('prs.unreadable'))
-        const old = previous.get(project.key)
-        out.push(project.error && old?.rows.length ? { ...old, error: project.error } : project)
+        const old = previous.get(group.key)
+        const next = out[i] = project.error && old?.rows.length ? { ...old, error: project.error } : project
+        // Pages loaded earlier stay on screen until they are read again below.
+        return !next.error && next.next && old && old.rows.length > next.rows.length
+          ? appendPrPage(next, { ...old, count: next.count, rows: old.rows.slice(next.rows.length) }) : next
+      }))
+    }
+    const load = async (items: Item[]): Promise<void> => {
+      guard()
+      let slow: ReturnType<typeof setTimeout> | undefined
+      try {
+        const answer = fetchBatch(io.gh, account, tab, items.map(({ group }) => ({ group, after: null })), first)
+        const projects = items.length === 1 ? await answer :
+          await Promise.race([answer, new Promise<null>(resolve => { slow = setTimeout(resolve, SLOW_MS, null) })])
+        if (projects) return take(items, projects)
+      } catch (e) {
+        const { message } = e as Error
+        const code = codeOf(message) ?? ''
+        if (['gh.err.auth', 'gh.err.noGh', 'gh.err.rateLimited', 'prs.account'].includes(code)) throw e
+        if (items.length === 1) return take(items, [blank(items[0]!.group.key, nameOf(items[0]!.group), code === 'gh.err.graphql' ? message : coded('prs.unreadable'))])
+      } finally {
+        clearTimeout(slow)
       }
+      // One slow or failing project must not hold back or clear the others of its batch.
+      await Promise.all(items.map(item => load([item])))
+    }
+    // In the order the panel draws them.
+    const lately = [focused, ...recent.projects.map(p => p.key)]
+    const rank = ({ group }: Item) => (lately.indexOf(group.key) + 1) || lately.length + 1
+    const items = batch.map((group, i) => ({ group, i }))
+    const queue = items.filter(({ group }) => !group.unreadable).sort((a, b) => rank(a) - rank(b))
+    const unreadable = items.filter(({ group }) => group.unreadable)
+    if (unreadable.length) take(unreadable, [])
+    try {
+      await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+        // The focused project goes alone: nothing it shares a batch with can hold it back.
+        while (queue.length) await load(queue.splice(0, queue[0]!.group.key === focused ? 1 : BATCH))
+      }))
+    } catch (e) {
+      // GitHub asked to stop, or nobody is signed in: batches still under way must not ask again either.
+      stopped = true
+      queue.length = 0
+      throw e
     }
     const selected = await current()
     const page: PrSnapshot = {
-      at: Date.now(), projects: [...out, ...failed.slice(Math.max(0, offset - groups.length), Math.max(0, offset + GROUPS - groups.length))],
-      more: offset + GROUPS < groups.length + failed.length,
+      at: Date.now(), projects: [...out, ...rest], more,
       warning: truncated ? coded('prs.truncated') :
         tab !== 'all' && out.some(p => p.count > SEARCH_LIMIT) ? coded('prs.searchLimit') : null
     }
@@ -500,7 +612,10 @@ export function sidebarRequests(
     page.at = kept?.offset === offset && !out.some(p => !p.error) ? kept.page.at : Date.now()
     if (revision !== reviewRevision || out.some(project => project.error && project.rows.length)) page.stale = true
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
-    if (cachedAccount === account) cachedPages[tab] = { page, offset }
+    if (cachedAccount === account) {
+      cachedPages[tab] = { page, offset }
+      saveList(tab)
+    }
     return read
   }))
   orca.panels.handle('prs.more', ({ account, tab, key, after }, { signal }) => result(async () => {
@@ -517,6 +632,7 @@ export function sidebarRequests(
         project.key === key && project.next === after ? appendPrPage(project, next) : project) }
       if (!fitsPrAnswer({ account, list: { [tab]: page }, current: null })) throw new Error(coded('prs.truncated'))
       cachedPages[tab] = { ...kept, page }
+      saveList(tab)
     }
     return next
   }))
