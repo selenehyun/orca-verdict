@@ -1,5 +1,5 @@
 import { mock } from 'node:test'
-import type { JsonValue, PrListKey, PrPart } from 'orca'
+import { storage, type JsonValue, type PrListKey, type PrPart } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type TreeSnapshot } from 'orca/testing'
 import { jsonSize } from './gh-model'
 import { githubCom, type Exec } from './github'
@@ -332,6 +332,16 @@ test('fits 80 fully populated worker rows within the answer and render limits', 
           assert.equal(view.findAll({ type: 'Text', text: '+10' }).length, 1)
           assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 77)
         } else if (mode === 'even') {
+          // The longest hidden list, open, on top of the largest page.
+          const repos = Array.from({ length: 100 }, (_, i) => ({ key: `org/hidden-${i}`, name: `hidden-${i}` }))
+          await storage.set('prs.hidden', repos)
+          await view.settled()
+          await view.toggle({ type: 'Collapsible', label: /Hidden/ })
+          assert.equal(view.findAll({ type: 'Button', text: 'Show' }).length, 100)
+          assert.ok(count(view.tree()) <= 5_000)
+          assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+          await storage.set('prs.hidden', [])
+          await view.settled()
           await view.press({ type: 'Button', text: 'Next' })
           assert.equal(view.findAll({ type: 'Text', text: '+11' }).length, 80)
         }
@@ -1072,5 +1082,116 @@ test('a damaged recent list is ignored, and the next opened PR repairs it', asyn
     } finally {
       await worker.deactivate()
     }
+  }
+})
+
+const hide = (...keys: string[]) => keys.map(key => ({ key, name: repo(key) }))
+
+test('a hidden repository is never asked for, takes no place on a page, and the first batch goes to the next project', async () => {
+  const batches: string[][] = []
+  const { worker, host } = await seed({ many: 51, onBatch: async repos => { batches.push(repos) } })
+  host.respond('workspace.list', { workspaces: [workspace('here', 'p0', '/seed/p0')], truncated: false })
+  host.respond('workspace.readContext', focused('here'))
+  try {
+    await worker.request('prs.account', {})
+    const result = await worker.request('prs.read', { tab: 'all', account: 'dev', read: 3, hidden: hide('org/p0') })
+    assert.ok(result.ok)
+    assert.deepEqual(batches[0], ['p1', 'p10', 'p11', 'p12'])
+    assert.ok(!batches.flat().includes('p0'))
+    assert.equal(new Set(batches.flat()).size, 50)
+    const page = result.value.list.all!
+    assert.deepEqual([page.projects.length, page.more], [50, false])
+    assert.ok(!JSON.stringify(partsOf(worker, 3)).includes('"org/p0"'))
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('a repository hidden during a read is not asked for any more and its late rows are dropped', async () => {
+  const batches: string[][] = []
+  const rest = gate()
+  const { worker, host } = await seed({ many: 40, onBatch: async repos => { batches.push(repos); await rest.wait } })
+  try {
+    await worker.request('prs.account', {})
+    const reading = worker.request('prs.read', { tab: 'all', account: 'dev', hidden: [] })
+    await until(() => batches.length === 4)
+    const asked = batches.flat()
+    const waiting = Array.from({ length: 40 }, (_, i) => `p${i}`).filter(name => !asked.includes(name))
+    // One already asked for, and more than a whole batch still to come.
+    const gone = [asked[0]!, ...waiting.slice(0, 5)]
+    await worker.request('prs.cache', { hidden: hide(...gone.map(name => `org/${name}`)) })
+    rest.open()
+    const result = await reading
+    assert.ok(result.ok)
+    assert.deepEqual(batches.slice(4).flat().filter(name => gone.includes(name)), [])
+    const names = result.value.list.all!.projects.map(p => repo(p.key))
+    assert.equal(names.length, 34)
+    assert.deepEqual(names.filter(name => gone.includes(name)), [])
+    assert.ok(result.value.list.all!.projects.every(p => p.rows.length === 2))
+    await until(() => 'prs.list.all' in host.data().storage)
+    assert.ok(!JSON.stringify(host.data().storage['prs.list.all']).includes(`"org/${asked[0]}"`))
+  } finally {
+    rest.open()
+    await worker.deactivate()
+  }
+})
+
+test('hiding one and showing another while the last account check runs counts for the answer and the kept list', async () => {
+  let change = async () => {}
+  const { worker } = await seed({ many: 4, onViewer: () => change() })
+  try {
+    await worker.request('prs.account', {})
+    change = async () => { await worker.request('prs.cache', { hidden: hide('org/p1') }) }
+    const result = await worker.request('prs.read', { tab: 'all', account: 'dev', hidden: hide('org/p2') })
+    assert.ok(result.ok)
+    const states = (projects: { key: string; loading?: true }[]) => projects.map(p => `${p.key} ${p.loading ? 'loading' : 'read'}`).sort()
+    assert.deepEqual(states(result.value.list.all!.projects), ['org/p0 read', 'org/p2 loading', 'org/p3 read'])
+    assert.deepEqual(states((await worker.request('prs.cache', { tab: 'all' })).page!.projects), ['org/p0 read', 'org/p2 loading', 'org/p3 read'])
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('hiding drops the kept and stored rows; shown again, only that repository is read into the fresh list', async () => {
+  const batches: string[][] = []
+  const { worker, host } = await seed({ many: 6, onBatch: async repos => { batches.push(repos) } })
+  try {
+    await worker.request('prs.account', {})
+    const before = await worker.request('prs.read', { tab: 'all', account: 'dev', hidden: [] })
+    assert.ok(before.ok)
+    await worker.request('prs.cache', { hidden: hide('org/p2') })
+    assert.deepEqual((await worker.request('prs.cache', { tab: 'all' })).page!.projects.map(p => p.key), ['org/p0', 'org/p1', 'org/p3', 'org/p4', 'org/p5'])
+    await until(() => !!host.data().storage['prs.list.all'] && !JSON.stringify(host.data().storage['prs.list.all']).includes('org/p2'))
+
+    batches.length = 0
+    const after = await worker.request('prs.read', { tab: 'all', account: 'dev', hidden: [], missing: true })
+    assert.ok(after.ok)
+    assert.deepEqual(batches, [['p2']])
+    const [old, page] = [before.value.list.all!, after.value.list.all!]
+    assert.equal(page.at, old.at)
+    assert.deepEqual(page.projects.map(p => [p.key, p.rows.length, p.loading]), old.projects.map(p => [p.key, p.key === 'org/p2' ? page.projects[2]!.rows.length : p.rows.length, undefined]))
+    assert.ok(page.projects[2]!.rows.length > 0)
+    assert.deepEqual(page.projects.filter(p => p.key !== 'org/p2'), old.projects.filter(p => p.key !== 'org/p2'))
+    // A list that is not fresh is read as a whole.
+    batches.length = 0
+    assert.ok((await worker.request('prs.read', { tab: 'all', account: 'dev', hidden: [] })).ok)
+    assert.equal(batches.flat().length, 6)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('a pull request of a hidden repository still opens and stays hidden', async () => {
+  const { worker, opens } = await seed()
+  try {
+    await worker.request('prs.account', {})
+    await worker.request('prs.cache', { hidden: hide('org/app') })
+    assert.ok((await worker.request('prs.open', { account: 'dev', key: 'org/app', number: 7 })).ok)
+    assert.equal(opens.length, 1)
+    const result = await worker.request('prs.read', { tab: 'review', account: 'dev' })
+    assert.ok(result.ok)
+    assert.ok(!result.value.list.review!.projects.some(p => p.key === 'org/app'))
+  } finally {
+    await worker.deactivate()
   }
 })

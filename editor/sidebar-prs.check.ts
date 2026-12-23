@@ -58,6 +58,7 @@ export default defineCheck({
   grouped: { requests: listRequests },
   needsReview: { requests: listRequests, storage: { 'prs.assignedOnly': false } },
   inProgress: { requests: listRequests, storage: { 'prs.inProgress': true } },
+  hidden: { requests: listRequests, storage: { 'prs.hidden': [{ key: 'example/billing', name: 'billing' }] } },
   loadingReview: loading('review'),
   loadingMine: loading('mine'),
   loadingAll: loading('all'),

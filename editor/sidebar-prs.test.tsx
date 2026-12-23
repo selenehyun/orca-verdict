@@ -61,7 +61,7 @@ test('filters grouped pull requests, switches tabs and opens a row through the b
     assert.ok(view.find({ type: 'ListItem', text: /Handle expired payment methods/ }))
     await view.type(search, '#311', { replace: true })
     assert.ok(view.findAll({ type: 'Image' }).some(image => image.props.alt === 'Checks failed'))
-    assert.equal(view.find({ type: 'Badge' }), null)
+    assert.deepEqual(view.findAll({ type: 'Badge' }).map(badge => badge.text), ['2'])
     await view.press({ type: 'ListItem', text: /Move checkout totals/ })
     assert.equal(view.find({ type: 'ListItem', text: /Move checkout totals/ })?.props.current, true)
     await view.type(search, '', { replace: true })
@@ -171,7 +171,7 @@ test('keeps 50 groups with 20 matches each within the render budget, including d
     assert.equal(view.findAll({ type: 'ListItem' }).length, 50)
     await view.type({ type: 'Input' }, 'Shared PR')
     assert.equal(view.findAll({ type: 'ListItem' }).length, 50)
-    assert.ok(view.find({ type: 'Collapsible', label: '(20) Project 49' }))
+    assert.ok(view.find({ type: 'Collapsible', label: 'Project 49' }))
     assert.deepEqual([...view.refusals, ...view.errors], [])
   } finally {
     view.unmount()
@@ -915,7 +915,7 @@ test('reopening the sidebar draws the last tab, search and checkbox at once', as
   await before.select({ type: 'Tabs' }, 'all')
   await before.unmount()
   const copies = before.persisted.plugin
-  assert.deepEqual(copies, { 'prs.lastAssigned': false, 'prs.lastInProgress': false, 'prs.lastLabels': ['WIP', 'DMG'], 'prs.lastView': { tab: 'all', search: 'billing' } })
+  assert.deepEqual(copies, { 'prs.lastAssigned': false, 'prs.lastInProgress': false, 'prs.lastHidden': [], 'prs.lastLabels': ['WIP', 'DMG'], 'prs.lastView': { tab: 'all', search: 'billing' } })
 
   let release!: () => void
   wait = new Promise<void>(resolve => { release = resolve })
@@ -1182,7 +1182,11 @@ function groupsOf(node: unknown): string[] {
   if (Array.isArray(node)) return node.flatMap(groupsOf)
   if (!node || typeof node !== 'object') return []
   const { type, props } = node as Drawn
-  return type === 'Collapsible' ? [props.title!] : groupsOf(props?.children)
+  if (type === 'Row' && Array.isArray(props.children)) {
+    const [heading, badge] = props.children as Drawn[]
+    if (badge?.type === 'Badge') return [`(${badge.props.children}) ${nodes(heading, 'Collapsible')[0]!.props.title}`]
+  }
+  return groupsOf(props?.children)
 }
 const shownGroups = () => groupsOf(sidebar.default())
 // Two repositories share a name; only the owner tells them apart.
@@ -1427,7 +1431,7 @@ const partProject = (key: string, count: number, title = 'row'): PrProject => ({
 const waiting = (...keys: string[]) => keys.map(key => ({ ...partProject(key, 0), loading: true as const }))
 /** A host whose reads answer only when told, one at a time. The kit's own finders wait for them, so look at what the panel draws now. */
 function partsHost(cached?: PrProject[]) {
-  const reads: { tab: PrListKey; read: number; answer(projects: PrProject[]): void; fail(error: string): void }[] = []
+  const reads: { tab: PrListKey; read: number; hidden: string[]; missing: boolean; answer(projects: PrProject[]): void; fail(error: string): void }[] = []
   const now = { account: 'dev', hold: Promise.resolve(), checks: 0, live: 0, most: 0 }
   const opened: string[] = []
   const list = (tab: PrListKey, projects: PrProject[]): PrRead => ({ account: now.account, current: null, list: { [tab]: { at: Date.now(), warning: null, more: false, projects } } })
@@ -1442,7 +1446,7 @@ function partsHost(cached?: PrProject[]) {
       return account ? { ok: true, value: account } : { ok: false, error: '\u2063i18n:gh.err.auth' }
     },
     'prs.cache': ({ tab }) => tab === 'review' && cached ? { account: 'dev', offset: 0, page: { at: 1_000, warning: null, more: false, stale: true, projects: cached } } : {},
-    'prs.read': ({ tab, read }) => new Promise<PrResult<PrRead>>(resolve => reads.push({ tab, read: read!,
+    'prs.read': ({ tab, read, hidden, missing }) => new Promise<PrResult<PrRead>>(resolve => reads.push({ tab, read: read!, hidden: hidden!.map(repo => repo.key), missing: missing!,
       answer: projects => resolve({ ok: true, value: list(tab, projects) }), fail: error => resolve({ ok: false, error }) })),
     'prs.open': ({ key, number }) => { opened.push(`${key}#${number}`); return { ok: true, value: `${key}#${number}` } }
   } })
@@ -1462,7 +1466,7 @@ function nodes(node: unknown, type: string): Node[] {
 const now = () => sidebar.default()
 const shownRows = () => nodes(now(), 'ListItem').filter(row => row.props.onPress).map(row => /"((?:\w+\/\w+) \w+ \d+)"/.exec(JSON.stringify(row))![1])
 const tabLabel = () => nodes(now(), 'Tab')[0]!.props.label
-const groupTree = (title: string) => JSON.stringify(nodes(now(), 'Collapsible').find(group => group.props.title === title))
+const groupTree = (title: string) => JSON.stringify(nodes(now(), 'Stack').find(group => group.key && String(groupsOf(group)) === title))
 
 test('projects show in their place while loading, arrived rows open meanwhile, and empty ones leave together at the end', async () => {
   const { host, reads, opened } = partsHost()
@@ -1631,7 +1635,7 @@ test('"Load more" stays as it is for checks and reads nobody asked for, and neve
   await reading(reads, 1)
   reads[0]!.answer(old)
   const view = await mounting
-  const button = () => nodes(now(), 'Button').map(({ props }) => [props.children, props.disabled])
+  const button = () => nodes(now(), 'Button').filter(({ props }) => props.children !== 'Hide').map(({ props }) => [props.children, props.disabled])
   const check = gate()
   try {
     assert.deepEqual(button(), [['Load more', false]])
@@ -1828,6 +1832,312 @@ test('an order that answers after two seconds still counts while the sidebar is 
     assert.ok(lists.length)
     for (const groups of lists) assert.equal(groups[0], '(4) web')
   } finally {
+    await view.unmount()
+  }
+})
+
+/** A repository's Hide or Show button: its text is the same everywhere, so the tooltip tells them apart. */
+const hideButton = (repo: string) => nodes(now(), 'Button').find(({ props }) => props.tooltip === `Hide ${repo} from the sidebar`)
+const showButton = (repo: string) => nodes(now(), 'Button').find(({ props }) => props.tooltip === `Show ${repo} in the sidebar`)
+async function pressed(button: Node | undefined) {
+  ;(button!.props.onPress as () => void)()
+  for (let i = 0; i < 10; i++) await turn()
+}
+/** The hidden list's title, and its rows while it is open. */
+function hiddenNow() {
+  const list = nodes(now(), 'Collapsible').find(({ props }) => String(props.title).startsWith('Hidden repositories'))
+  return list && [list.props.title, ...nodes(list, 'Text').map(({ props }) => props.children)]
+}
+const openHidden = () => (nodes(now(), 'Collapsible').find(({ props }) => String(props.title).startsWith('Hidden'))!.props.onChange as (open: boolean) => void)(true)
+const repo = (key: string) => ({ key, name: key.split('/')[1]! })
+const abc = ['a/ant', 'b/bee', 'c/cat'].map(key => partProject(key, 1))
+/** The panel with one finished read of these projects. */
+async function finished(projects = abc, options: { copies?: Record<string, unknown>; hidden?: { key: string; name: string }[] } = {}) {
+  const parts = partsHost()
+  if (options.hidden) await (parts.host.respond('storage.get', ({ key }: { key: string }) => ({ value: key === 'prs.hidden' ? options.hidden : null })))
+  const { mounting, frames, change } = mountPending(parts.host, options.copies)
+  await reading(parts.reads, 1)
+  parts.reads[0]!.answer(projects)
+  return { ...parts, view: await mounting, frames, change }
+}
+
+test('a repository row has its count in a badge and, only while unfolded, a Hide button that names the repository', async () => {
+  const { view } = await finished()
+  try {
+    const row = nodes(now(), 'Row').find(node => nodes(node, 'Badge').length && !nodes(node, 'ListItem').length && nodes(node, 'Button').length)!
+    assert.deepEqual(nodes(row, 'Collapsible').map(({ props }) => [props.title, props.open, props.children]), [['ant', true, undefined]])
+    assert.deepEqual(nodes(row, 'Badge').map(({ props }) => props.children), ['1'])
+    assert.deepEqual(nodes(row, 'Button').map(({ props }) => [props.children, props.tooltip, props.variant]), [['Hide', 'Hide a/ant from the sidebar', 'ghost']])
+    await view.toggle({ type: 'Collapsible', label: 'ant' })
+    assert.equal(hideButton('a/ant'), undefined)
+    assert.ok(hideButton('b/bee'))
+    assert.deepEqual(shownGroups(), ['(1) ant', '(1) bee', '(1) cat'])
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('hiding a repository takes it out of every tab, count and search at once without a new read', async () => {
+  const { view, reads, host } = await finished()
+  try {
+    void view.select({ type: 'Tabs' }, 'mine')
+    await reading(reads, 2)
+    reads[1]!.answer(abc)
+    await view.settled()
+    const labels = () => nodes(now(), 'Tab').map(({ props }) => props.label)
+    assert.deepEqual(labels(), ['To review 3', 'Mine 3', 'All'])
+    const rest = groupTree('(1) cat')
+    assert.equal(hiddenNow(), undefined)
+
+    await pressed(hideButton('b/bee'))
+    assert.deepEqual(labels(), ['To review 2', 'Mine 2', 'All'])
+    assert.deepEqual(shownGroups(), ['(1) ant', '(1) cat'])
+    assert.equal(groupTree('(1) cat'), rest)
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (1)'])
+    await view.type({ type: 'Input' }, 'b/bee')
+    assert.deepEqual(shownRows(), [])
+    await view.type({ type: 'Input' }, '', { replace: true })
+    await view.select({ type: 'Tabs' }, 'review')
+    assert.deepEqual(shownRows(), ['a/ant row 1', 'c/cat row 1'])
+    assert.equal(reads.length, 2)
+    assert.deepEqual(host.data().storage['prs.hidden'], [{ key: 'b/bee', name: 'bee' }])
+
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 3)
+    assert.deepEqual(reads[2]!.hidden, ['b/bee'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('a repository hidden during a read stays away when its late rows and the whole answer arrive', async () => {
+  const { view, reads } = await finished()
+  try {
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 2)
+    await pressed(hideButton('b/bee'))
+    const { read } = reads[1]!
+    void view.post('prs.part', { read, start: { more: false }, projects: waiting('a/ant', 'b/bee', 'c/cat') })
+    void view.post('prs.part', { read, projects: [partProject('b/bee', 2, 'late')] })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownGroups(), ['(1) ant', '(1) cat'])
+    reads[1]!.answer(abc)
+    await view.settled()
+    assert.deepEqual(shownGroups(), ['(1) ant', '(1) cat'])
+    assert.equal(tabLabel(), 'To review 2')
+    assert.equal(reads.length, 2)
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a repository shown again waits in its place while the others stay as they are, and only it is asked for', async () => {
+  const { view, reads } = await finished()
+  try {
+    await pressed(hideButton('b/bee'))
+    await pressed(hideButton('a/ant'))
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (2)'])
+    openHidden()
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (2)', 'ant', 'bee'])
+    const rest = groupTree('(1) cat')
+
+    void pressed(showButton('b/bee'))
+    await reading(reads, 2)
+    assert.deepEqual(shownGroups(), ['(…) bee', '(1) cat'])
+    assert.equal(groupTree('(1) cat'), rest)
+    assert.equal(tabLabel(), 'To review')
+    assert.deepEqual([reads[1]!.hidden, reads[1]!.missing], [['a/ant'], true])
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (1)', 'ant'])
+    reads[1]!.answer(abc.slice(1))
+    await view.settled()
+    assert.deepEqual(shownGroups(), ['(1) bee', '(1) cat'])
+
+    // The list folds again once the sidebar was closed or nothing is left in it.
+    await view.setVisible(false)
+    await view.setVisible(true)
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (1)'])
+    openHidden()
+    void pressed(showButton('a/ant'))
+    await reading(reads, 3)
+    assert.equal(hiddenNow(), undefined)
+    assert.deepEqual(shownGroups(), ['(…) ant', '(1) bee', '(1) cat'])
+    reads[2]!.answer(abc)
+    await view.settled()
+    await pressed(hideButton('a/ant'))
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (1)'])
+  } finally {
+    for (const read of reads) read.answer(abc)
+    await view.unmount()
+  }
+})
+
+test('showing a repository during a refresh the person started keeps that refresh going for all', async () => {
+  const { view, reads } = await finished()
+  try {
+    await pressed(hideButton('b/bee'))
+    openHidden()
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 2)
+    void pressed(showButton('b/bee'))
+    await reading(reads, 3)
+    assert.equal(reads[2]!.missing, false)
+    assert.equal(nodes(now(), 'Spinner').length, 1)
+  } finally {
+    for (const read of reads) read.answer(abc)
+    await view.unmount()
+  }
+})
+
+test('after a restart a hidden repository is never drawn, whether storage is fast or slow and with or without the copy', async () => {
+  for (const copy of [[repo('b/bee')], [], null]) {
+    for (const slow of [false, true]) {
+      const { host, reads } = partsHost(abc)
+      const saved = gate()
+      host.respond('storage.get', async ({ key }: { key: string }) => {
+        if (key !== 'prs.hidden') return { value: null }
+        if (slow) await saved.wait
+        return { value: [repo('b/bee')] }
+      })
+      const { firstFrame, frames, mounting } = mountPending(host, { 'prs.lastHidden': copy })
+      try {
+        await firstFrame
+        assert.equal(frames[0]!.includes('Hidden repositories (1)'), !!copy?.length)
+        for (let i = 0; i < 5; i++) await turn()
+        saved.open()
+        await reading(reads, 1)
+        assert.deepEqual(reads[0]!.hidden, ['b/bee'])
+        assert.deepEqual(shownGroups(), ['(1) ant', '(1) cat'])
+        reads[0]!.answer(abc)
+        const view = await mounting
+        assert.deepEqual(shownGroups(), ['(1) ant', '(1) cat'])
+        assert.ok(!frames.some(frame => frame.includes('b/bee')))
+        assert.deepEqual(view.persisted.plugin['prs.lastHidden'], [repo('b/bee')])
+      } finally {
+        saved.open()
+        for (const read of reads) read.answer(abc)
+        await (await mounting).unmount()
+      }
+    }
+  }
+})
+
+test('unreadable or damaged storage hides nothing, whatever the copy says', async () => {
+  for (const broken of ['unreadable', 'damaged'] as const) {
+    // The kept list was read while the repository was hidden.
+    const { host, reads } = partsHost([abc[0]!, abc[2]!])
+    host.respond('storage.get', ({ key }: { key: string }) => {
+      if (broken === 'unreadable') throw new Error('storage unavailable')
+      return { value: key === 'prs.hidden' ? { 'b/bee': true } : null }
+    })
+    const { mounting } = mountPending(host, { 'prs.lastHidden': [repo('b/bee')] })
+    try {
+      await reading(reads, 1)
+      assert.deepEqual(reads[0]!.hidden, [], broken)
+      assert.deepEqual(shownGroups(), ['(1) ant', '(…) bee', '(1) cat'], broken)
+      reads[0]!.answer(abc)
+      const view = await mounting
+      assert.equal(hiddenNow(), undefined, broken)
+      assert.deepEqual(shownGroups(), ['(1) ant', '(1) bee', '(1) cat'], broken)
+      assert.deepEqual(view.errors, [])
+    } finally {
+      for (const read of reads) read.answer(abc)
+      await (await mounting).unmount()
+    }
+  }
+})
+
+test('damaged entries of the hidden list are left out and the rest stay hidden', async () => {
+  const { view } = await finished(abc, { hidden: [null, { key: 3, name: 'ant' }, { key: 'a/ant' }, repo('b/bee'), repo('b/bee')] as { key: string; name: string }[] })
+  try {
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (1)'])
+    assert.deepEqual(shownGroups(), ['(1) ant', '(1) cat'])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('hiding and showing in another window is followed here and nothing is written back', async () => {
+  const { view, reads, host } = await finished()
+  const outside = async (value: { key: string; name: string }[]) => {
+    void storage.set('prs.hidden', value)
+    for (let i = 0; i < 10; i++) await turn()
+  }
+  try {
+    await outside([repo('b/bee')])
+    assert.deepEqual(shownGroups(), ['(1) ant', '(1) cat'])
+    assert.equal(reads.length, 1)
+    void outside([])
+    await reading(reads, 2)
+    assert.deepEqual(shownGroups(), ['(1) ant', '(…) bee', '(1) cat'])
+    assert.equal(reads[1]!.missing, true)
+    reads[1]!.answer(abc)
+    await view.settled()
+    assert.deepEqual(shownGroups(), ['(1) ant', '(1) bee', '(1) cat'])
+    assert.equal(host.callsOf('storage.set').length, 2)
+  } finally {
+    for (const read of reads) read.answer(abc)
+    await view.unmount()
+  }
+})
+
+test('another GitHub account keeps the hidden repositories', async () => {
+  const { view, reads, now: state, host } = await finished()
+  try {
+    await pressed(hideButton('b/bee'))
+    state.account = 'another'
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 2)
+    assert.deepEqual(reads[1]!.hidden, ['b/bee'])
+    reads[1]!.answer(abc)
+    await view.settled()
+    assert.deepEqual(shownGroups(), ['(1) ant', '(1) cat'])
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (1)'])
+    assert.deepEqual(host.data().storage['prs.hidden'], [repo('b/bee')])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('with every repository hidden the empty list says so and points to the list below', async () => {
+  const { view, reads, change } = await finished(abc.slice(0, 1))
+  try {
+    await pressed(hideButton('a/ant'))
+    const empty = () => nodes(now(), 'EmptyState').map(({ props }) => [props.title, props.description])
+    assert.deepEqual(empty(), [['Every repository is hidden', 'Show one from Hidden repositories below.']])
+    change('Tabs', 'mine')
+    await reading(reads, 2)
+    reads[1]!.answer([])
+    await view.settled()
+    assert.equal(empty()[0]![0], 'Every repository is hidden')
+    assert.equal(view.find({ type: 'Button', text: 'Show all pull requests' }), null)
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('of two repositories with one name only the pressed one is hidden, and the list below names the owners', async () => {
+  const both = [partProject('alpha/app', 1), partProject('beta/app', 1)]
+  const { view, reads } = await finished(both)
+  try {
+    await pressed(hideButton('alpha/app'))
+    assert.deepEqual(shownRows(), ['beta/app row 1'])
+    openHidden()
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (1)', 'app'])
+    await pressed(hideButton('beta/app'))
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (2)', 'beta/app', 'alpha/app'])
+    void pressed(showButton('beta/app'))
+    await reading(reads, 2)
+    reads[1]!.answer(both.slice(1))
+    await view.settled()
+    void pressed(showButton('alpha/app'))
+    await reading(reads, 3)
+    // In its own place, before the other one.
+    assert.deepEqual(shownGroups(), ['(…) app', '(1) app'])
+  } finally {
+    for (const read of reads) read.answer(both)
     await view.unmount()
   }
 })
