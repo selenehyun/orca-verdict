@@ -229,7 +229,7 @@ const profile = mkdtempSync(join(tmpdir(), 'rt-'))
 const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
 chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
 chrome.on('exit', (code) => {
-  if (code === 126 || code === 127) (console.error(`Chrome did not start (exit ${code}); set CHROME to its binary`), process.exit(1))
+  if (!ws) (console.error(`Chrome did not start (exit ${code}); set CHROME to its binary`), process.exit(1))
 })
 process.on('exit', () => {
   chrome.kill()
@@ -240,17 +240,18 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ws
 let port
-for (let i = 0; i < 50 && !ws; i++) {
+// The first start on a fresh CI machine can take more than 10 s.
+for (let i = 0; i < 300 && !ws; i++) {
   await sleep(200)
   try {
-    port ??= readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]
+    port ||= readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0] // empty until Chrome has written it
     const tabs = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
     const page = tabs.find((t) => t.type === 'page')
     ws = new WebSocket(page.webSocketDebuggerUrl)
     await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
   } catch { ws = undefined }
 }
-if (!ws) (console.error('Chrome did not open a DevTools page in 10 s; set CHROME to its binary'), process.exit(1))
+if (!ws) (console.error('Chrome did not open a DevTools page in 60 s; set CHROME to its binary'), process.exit(1))
 let id = 0
 let sessionId
 const waits = new Map()
@@ -285,9 +286,20 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
   for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10, 1, 1); await sleep(16) }
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
+const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
 const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textContent.trim()).filter(Boolean).join(' | ')`)
 
+// A failed scene leaves the screen it failed on, for the CI artifact.
+process.on('uncaughtException', async (error) => {
+  // The scene goes on during the screenshot: its own process.exit(0) must not make this run pass.
+  process.on('exit', () => { process.exitCode = 1 })
+  console.error(error)
+  setTimeout(() => process.exit(1), 5_000)
+  const shot = await cdp('Page.captureScreenshot')
+  if (shot) writeFileSync(join(OUT, 'failure.png'), Buffer.from(shot.data, 'base64'))
+  process.exit(1)
+})
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
@@ -2084,7 +2096,13 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
       return body.clientHeight >= 48 && body.scrollTop > 0
     })()`), 'the body stays readable and scrollable at the minimum')
 
-    const minimum = await read()
+    // The page can still be scrolling after the keys above: measure the handle once it stays put.
+    let minimum = await read()
+    for (let i = 0, top; i < 40 && top !== minimum.handle.top; i++) {
+      top = minimum.handle.top
+      await sleep(150)
+      minimum = await read()
+    }
     const { handle } = minimum
     const x = handle.left + handle.width / 2, y = handle.top + handle.height / 2
     const deliverReply = (id, text) => ev(`(() => {
@@ -2303,7 +2321,7 @@ if (process.argv[5] === 'monaco-icons') {
   }).find(([x, y]) => document.elementFromPoint(x, y)?.closest('.editor.modified .view-line'))`)
   await click(...line)
   for (const type of ['rawKeyDown', 'keyUp']) {
-    await cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', modifiers: process.platform === 'darwin' ? 4 : 2, windowsVirtualKeyCode: 70 })
+    await cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', modifiers: MOD, windowsVirtualKeyCode: 70 })
   }
   await sleep(500)
   const find = await read(['.find-widget .codicon-case-sensitive', '.find-widget .codicon-whole-word', '.find-widget .codicon-regex', '.find-widget .codicon-find-previous-match', '.find-widget .codicon-find-next-match', '.find-widget .codicon-widget-close'])
@@ -3011,7 +3029,7 @@ if (process.argv[5] === 'decision-autosave') {
   await key('?', 'Slash', 8)
   await sleep(200)
   await cdp('Input.insertText', { text: '이 줄을 설명해 주세요' })
-  await key('Enter', 'Enter', 4)
+  await key('Enter', 'Enter', MOD)
   await sleep(450)
   const proof = await ev(`{
     const decisions = window.__doc.review.findings.filter((f) => ['post-not-idempotent', 'abort-listener-leak', 'magic-retries'].includes(f.id)).map((f) => f.decision?.state)
@@ -3357,7 +3375,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     await key('?', 'Slash', 8)
     await until(`document.activeElement.matches('.walk .ask-more textarea')`, 'local question box did not open')
     await cdp('Input.insertText', { text: '이 홉의 의미는 무엇인가요?' })
-    await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+    await key('Enter', 'Enter', MOD)
     await until(`!!document.querySelector('.walk .live-error button.btn')`, 'the failed local question did not offer Retry')
     if (await ev(`JSON.parse(window.__ackBuffer()).findings.find((f) => f.id === 'sleep-already-aborted').explain.requests.at(-1).origin?.ref`) !== 'base') {
       throw new Error('A question on a base hop keeps the base without a code selection')
@@ -3466,7 +3484,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   await until(`document.querySelector('.walk .step[aria-current="true"]').textContent !== ${JSON.stringify(place)}`, 'the hop did not move while typing')
   await until(`document.activeElement.matches('.walk .ask-more textarea') && document.activeElement.value === ${JSON.stringify(question)}`, 'moving the hop lost the open question draft')
   place = await ev(`document.querySelector('.walk .step[aria-current="true"]').textContent`)
-  await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+  await key('Enter', 'Enter', MOD)
   await until('!!window.__answerWalkQuestion', 'the question was not delivered')
   const visible = (selector, text) => `[...document.querySelectorAll('.walk:not([hidden]) ${selector}')].some(e => {
     const r = e.getBoundingClientRect()
@@ -3623,7 +3641,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   await key('?', 'Slash', 8)
   await until(`document.activeElement.matches('.walk .ask-more textarea')`, 'the distinct hop could not open its question box')
   await cdp('Input.insertText', { text: '이 홉에서만 보이는 질문' })
-  await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+  await key('Enter', 'Enter', MOD)
   await until('!!window.__answerWalkQuestion', 'the duplicate-hop question was not delivered')
   await until(visible('.question-response .question-progress', '답변 대기 중'), 'the duplicate-hop question did not show its waiting row')
   const duplicate = await ev(`document.querySelector('.walk .question-response').dataset.question`)
@@ -4283,9 +4301,19 @@ if (process.argv[5] === 'gh') {
     // The page keeps changing below, so the move is still going on when the person scrolls or presses a key.
     for (const input of ['wheel', 'Escape']) {
       await ev(`(() => {
-        document.querySelector('.diff').scrollTop = 0
-        const box = document.getElementById('ght-below-thread')
-        window.__growing = setInterval(() => { box.style.minHeight = box.offsetHeight + 1 + 'px' }, 20)
+        const diff = document.querySelector('.diff')
+        diff.scrollTop = 0
+        // At the page's end and in every frame: a thread that is not drawn does not change the page, and the move ends.
+        const box = document.createElement('div')
+        let height = 0
+        window.__growing = true
+        const grow = () => {
+          if (!window.__growing) return box.remove()
+          if (!box.isConnected) diff.append(box)
+          box.style.height = ++height + 'px'
+          requestAnimationFrame(grow)
+        }
+        grow()
       })()`)
       await frames(5)
       await press('seed-thread')
@@ -4304,7 +4332,8 @@ if (process.argv[5] === 'gh') {
       }
       await frames(30)
       const after = await scrollTop()
-      await ev('clearInterval(window.__growing)')
+      await ev('window.__growing = false; true')
+      await frames(2)
       console.log('THREAD STEADY', mode, input, JSON.stringify({ before, after }))
       assert.ok(Math.abs(before - 300 - after) <= 2, `${input} stops our scrolling: ${JSON.stringify({ before, after })}`)
       assert.equal(await anchoring(), 'auto', `the browser keeps the place again after ${input}`)
@@ -4925,7 +4954,7 @@ if (process.argv[5] === 'gh') {
     await type('이 줄에서 Math.max가 없으면 어떻게 되나요?')
     await shot('selection-question')
     if (process.env.SELECTION_LIVE) {
-      await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+      await key('Enter', 'Enter', MOD)
       await until("window.__log.some(e => e.name === 'explain.live' && (e.data.answer || e.data.step))", 30_000)
       await until("!document.querySelector('[data-anchor=\"bar.cost\"] button').innerText.includes('$0.000')", 2000)
       await shot('selection-answer')
@@ -4980,7 +5009,7 @@ if (process.argv[5] === 'gh') {
     await press('.ac-selection:not([hidden]) .ac-selection-actions button.primary')
     await press('.ask-more textarea, .gh-compose textarea')
     await type(question)
-    await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+    await key('Enter', 'Enter', MOD)
     await until('!!window.__asked?.length')
     const prompt = await ev('window.__asked.at(-1)')
     const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)?.[1]
@@ -5759,7 +5788,7 @@ if (process.argv[5] === 'gh') {
         return send(input)
       }
     })()`)
-    await key('Enter', 'Enter', 4)
+    await key('Enter', 'Enter', MOD)
     await sleep(300)
     await ev(`(() => { const box = document.querySelector(${JSON.stringify(reply)}); box.focus(); box.setSelectionRange(3, 3) })()`)
     await key('ArrowLeft', 'ArrowLeft')
@@ -5784,7 +5813,7 @@ if (process.argv[5] === 'gh') {
     await press('.gh-submit label:has(input[value="APPROVE"])')
     await press('.gh-submit textarea')
     await type('First verdict')
-    await key('Enter', 'Enter', 4)
+    await key('Enter', 'Enter', MOD)
     await sleep(300)
     assert.deepEqual(await ev('window.__pendingVerdict'), { op: 'submit', event: 'APPROVE', body: 'First verdict' })
     await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
@@ -6177,7 +6206,7 @@ if (process.argv[5] === 'gh') {
         }
       })
     })()`)
-    await key('Enter', 'Enter', 4)
+    await key('Enter', 'Enter', MOD)
     await plusAt("if (code === 'HALF')", 8)
     assert.deepEqual(await ev('window.__rejectedAnchor'), { startLine: 10, startSide: 'RIGHT', line: 11, side: 'RIGHT' }, 'the request carries the original range')
     assert.equal(await value(), '', 'extending while sending opens an independent range')
@@ -6205,7 +6234,7 @@ if (process.argv[5] === 'gh') {
     await press('[data-anchor="row.second-comment"]')
     await plusAt("if (code === 'VIP')")
     assert.equal(await value(), '    두 번째 제안\n', 'the new suggestion does not replace an accepted draft')
-    await key('Enter', 'Enter', 4)
+    await key('Enter', 'Enter', MOD)
     await sleep(700)
     assert.equal(await ev('window.__gh.writes[0]?.body'), secondDraft, 'submitting keeps the draft’s whitespace')
     await clear()
@@ -6213,7 +6242,7 @@ if (process.argv[5] === 'gh') {
     await ev('window.__confirmComment()')
     await sleep(700)
     assert.equal(await value(), '갱신된 제안\n', 'an earlier response keeps the newly accepted draft')
-    await key('Enter', 'Enter', 4)
+    await key('Enter', 'Enter', MOD)
     await sleep(700)
     assert.equal(await ev('window.__gh.writes[1]?.body'), nextDraft, 'an earlier response keeps the new draft’s CRLF')
     await ev(`(() => {
@@ -6427,7 +6456,7 @@ if (process.argv[5] === 'gh') {
     const decided = () => ev(`(window.__doc?.review ?? window.__doc)?.findings?.filter(f => f.decision).length ?? 'n/a'`)
     await key('a', 'KeyA'); await sleep(400)
     console.log('decided before send:', await decided())
-    await key('Enter', 'Enter', 4); await sleep(600)
+    await key('Enter', 'Enter', MOD); await sleep(600)
     await ev(`document.querySelector('[data-autofocus]')?.click()`); await sleep(1200); await shot('handoff-timeout')
     console.log('dialog:', await ev(`[...document.querySelectorAll('.handoff, .warn, .hint')].map(e => e.textContent.trim()).filter(Boolean).join(' | ')`))
     console.log('decided after timeout:', await decided())
@@ -6992,7 +7021,7 @@ if (process.argv[5] === 'popup') {
     await sleep(300)
     check(!(await open(pop)), `${pop}: Esc closes it`)
   }
-  const ask = async (text) => { await key('?', 'Slash', 8); await sleep(300); await cdp('Input.insertText', { text }); await key('Enter', 'Enter', 4); await sleep(500) }
+  const ask = async (text) => { await key('?', 'Slash', 8); await sleep(300); await cdp('Input.insertText', { text }); await key('Enter', 'Enter', MOD); await sleep(500) }
   await ev(`(() => { document.activeElement.blur(); const H = window.__handlers; H['explain.ask'] = async () => (await new Promise((ok) => setTimeout(ok, 3000)), { answer: 'late answer', steps: [] }); H['explain.investigate'] = async () => ({ started: true }) })()`)
   const first = await ev(`document.querySelector('.row[aria-current="true"]').dataset.anchor.slice(4)`)
   await ask('why?')

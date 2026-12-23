@@ -243,7 +243,7 @@ async function reviewMdTab(files: Record<string, string>, rules?: unknown) {
     return { ...api, log: (...args) => void logs.push(args.join(' ')) }
   })
   worker = tab.w
-  const git = (...args: string[]) => run(tab.root, args)
+  const git = (...args: string[]) => run(tab.root, ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
   const answer = (value: unknown, which = 'rules') => writeFile(join(cleanup!, `log.jsonl.${which}.json`), JSON.stringify(value))
   const commit = async (branch: string, changed: Record<string, string>) => {
     await git('checkout', '-q', branch)
@@ -288,7 +288,15 @@ test('a change that edits REVIEW.md is ordered by the one on the base branch, at
   // Fetched since: origin's branch is ahead of the local one.
   await git('checkout', '-q', '-f', '-b', 'later', 'main')
   await writeFile(join(root, 'REVIEW.md'), 'newer base')
-  await run(root, ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-am', 'newer', '--date=2100-01-01T00:00:00Z'])
+  // The tips are compared by committer date, which --date does not set: two commits in one second would tie.
+  const date = process.env.GIT_COMMITTER_DATE
+  process.env.GIT_COMMITTER_DATE = '2090-01-01T00:00:00Z'
+  try {
+    await git('commit', '-q', '-am', 'newer')
+  } finally {
+    if (date === undefined) delete process.env.GIT_COMMITTER_DATE
+    else process.env.GIT_COMMITTER_DATE = date
+  }
   await git('update-ref', 'refs/remotes/origin/main', 'later')
   assert.equal((await ask())?.text, 'newer base')
 })

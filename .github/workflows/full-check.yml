@@ -1,0 +1,96 @@
+# All of scripts/check.sh without Orca's app or a login: the scenes in shards, everything else in one job.
+# It does not replace the local run before a release: docs/reference.md, Releasing.
+name: full-check
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  # A new push replaces the pull request's older run. Runs on main all finish.
+  group: full-check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+  # To update Orca, change both lines. The checksum of a version:
+  # gh api repos/stablyai/orca/releases/tags/v<version> --jq '.assets[] | select(.name == "orca-ide_<version>_amd64.deb").digest'
+  ORCA_VERSION: 1.4.320
+  ORCA_SHA256: 3cc2b277b0edf9042e2686802f2de962ff7cd634b6e1036f01f1242d3aa92866
+  # The checksum is on https://packages.ubuntu.com/noble/all/fonts-noto-cjk/download
+  FONT_URL: http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20230817+repack1-3_all.deb
+  FONT_SHA256: 7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        with:
+          path: ~/orca.deb
+          key: orca-${{ env.ORCA_SHA256 }}
+      - name: Install Orca
+        run: |
+          [ -f ~/orca.deb ] || curl -fsSL --retry 3 -o ~/orca.deb "https://github.com/stablyai/orca/releases/download/v$ORCA_VERSION/orca-ide_${ORCA_VERSION}_amd64.deb"
+          echo "$ORCA_SHA256  $HOME/orca.deb" | sha256sum -c
+          dpkg -x ~/orca.deb "$RUNNER_TEMP/orca"
+          bin="$RUNNER_TEMP/orca/opt/Orca/resources/bin"
+          ln -s orca-ide "$bin/orca"
+          echo "$bin" >> "$GITHUB_PATH"
+      - run: orca plugin types .
+      - name: Run every check but the scenes
+        env:
+          # The README policy needs the PR body: docs.yml checks it, again on each edit.
+          BASE_SHA: HEAD
+        run: sh -x scripts/check.sh --skip-scenes
+
+  scenes:
+    strategy:
+      fail-fast: false
+      matrix:
+        # As many as you like: each job takes its part of scripts/shots/scenes.txt from the number of jobs.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        with:
+          path: ~/font.deb
+          key: font-${{ env.FONT_SHA256 }}
+      - name: Install the Korean, Chinese and Japanese font
+        # Not apt-get: its mirror stopped sending in 3 of 10 runs, for up to 15 minutes. curl gives up on a slow one and asks again.
+        run: |
+          [ -f ~/font.deb ] || curl -fsSL --speed-limit 200000 --speed-time 10 --retry 5 --retry-all-errors -o ~/font.deb "$FONT_URL"
+          echo "$FONT_SHA256  $HOME/font.deb" | sha256sum -c
+          sudo dpkg -i ~/font.deb
+        timeout-minutes: 5
+      - run: node scripts/shots/scenes.mjs ${{ matrix.shard }}/${{ strategy.job-total }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-scenes-${{ matrix.shard }}-try-${{ github.run_attempt }}
+          path: .shots/failed
+          include-hidden-files: true
+
+  full-check:
+    needs: [checks, scenes]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: '[ "${{ needs.checks.result }} ${{ needs.scenes.result }}" = "success success" ]'
