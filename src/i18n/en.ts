@@ -842,7 +842,6 @@ export const en = {
   'prs.noMine': "You have no open pull requests",
   'prs.noAll': "No open pull requests",
   'prs.showAll': "Show all pull requests",
-  'prs.hide': "Hide",
   'prs.hideRepo': "Hide {repo} from the sidebar",
   'prs.show': "Show",
   'prs.showRepo': "Show {repo} in the sidebar",

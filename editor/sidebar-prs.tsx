@@ -639,9 +639,8 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
         </Box>
         <Badge>{project.loading ? '…' : project.count.toLocaleString(env.locale)}</Badge>
       </Row>
-      {/* Orca's Button takes no accessible name: the tooltip, read out on focus, says which repository. */}
-      {visibleRows && <Button size="xs" variant="ghost" tooltip={t('prs.hideRepo', { repo: project.key })}
-        onPress={() => hide(project)}>{t('prs.hide')}</Button>}
+      {/* Always drawn: a components panel cannot show it on hover only. */}
+      <IconButton icon="close" size="xs" variant="ghost" label={t('prs.hideRepo', { repo: project.key })} onPress={() => hide(project)} />
     </Row>
     {visibleRows && (project.loading ? <List label={t('prs.loading')}>{placeholderRow(0, true)}</List> : <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}

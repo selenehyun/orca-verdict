@@ -830,7 +830,6 @@ export const ja: Catalog = {
   'prs.noMine': "自分が開いた PR はありません",
   'prs.noAll': "開いている PR はありません",
   'prs.showAll': "すべての PR を表示",
-  'prs.hide': "非表示",
   'prs.hideRepo': "{repo} をサイドバーから非表示",
   'prs.show': "表示",
   'prs.showRepo': "{repo} をサイドバーに表示",

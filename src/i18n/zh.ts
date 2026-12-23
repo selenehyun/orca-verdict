@@ -830,7 +830,6 @@ export const zh: Catalog = {
   'prs.noMine': "你没有打开的拉取请求",
   'prs.noAll': "没有打开的拉取请求",
   'prs.showAll': "查看所有拉取请求",
-  'prs.hide': "隐藏",
   'prs.hideRepo': "在侧边栏中隐藏 {repo}",
   'prs.show': "显示",
   'prs.showRepo': "在侧边栏中显示 {repo}",

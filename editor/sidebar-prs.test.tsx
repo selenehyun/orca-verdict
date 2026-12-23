@@ -1367,8 +1367,8 @@ test('Refresh looks like a button and turns into a spinner in the same space onl
     const walk = (node: unknown, inside: { width?: number; height?: number }[]) => {
       if (Array.isArray(node)) return node.forEach(child => walk(child, inside))
       if (!node || typeof node !== 'object') return
-      const { type, props } = node as { type: string; props: { width?: number; height?: number; children?: unknown } }
-      if (type === 'IconButton') found.push(...inside)
+      const { type, props } = node as { type: string; props: { icon?: string; width?: number; height?: number; children?: unknown } }
+      if (props?.icon === 'refresh') found.push(...inside)
       walk(props?.children, type === 'Box' ? [...inside, { width: props.width, height: props.height }] : inside)
     }
     walk(sidebar.default(), [])
@@ -1639,7 +1639,7 @@ test('"Load more" stays as it is for checks and reads nobody asked for, and neve
   await reading(reads, 1)
   reads[0]!.answer(old)
   const view = await mounting
-  const button = () => nodes(now(), 'Button').filter(({ props }) => props.children !== 'Hide').map(({ props }) => [props.children, props.disabled])
+  const button = () => nodes(now(), 'Button').map(({ props }) => [props.children, props.disabled])
   const check = gate()
   try {
     assert.deepEqual(button(), [['Load more', false]])
@@ -1840,8 +1840,8 @@ test('an order that answers after two seconds still counts while the sidebar is 
   }
 })
 
-/** A repository's Hide or Show button: its text is the same everywhere, so the tooltip tells them apart. */
-const hideButton = (repo: string) => nodes(now(), 'Button').find(({ props }) => props.tooltip === `Hide ${repo} from the sidebar`)
+/** A repository's hide or Show button: the X has only a label, and Show's text is the same everywhere, so its tooltip tells them apart. */
+const hideButton = (repo: string) => nodes(now(), 'IconButton').find(({ props }) => props.label === `Hide ${repo} from the sidebar`)
 const showButton = (repo: string) => nodes(now(), 'Button').find(({ props }) => props.tooltip === `Show ${repo} in the sidebar`)
 async function pressed(button: Node | undefined) {
   ;(button!.props.onPress as () => void)()
@@ -1867,19 +1867,42 @@ async function finished(projects = abc, options: { copies?: Record<string, unkno
   return { ...parts, view: await mounting, frames, change }
 }
 
-test('a repository row has its count in a badge and, only while unfolded, a Hide button that names the repository', async () => {
-  const { view } = await finished()
+test('a repository row has its count in a badge and, folded or not, an X that names the repository and hides only that one', async () => {
+  const { view, host } = await finished()
+  const folds = () => nodes(now(), 'Collapsible').filter(({ props }) => !String(props.title).startsWith('Hidden')).map(({ props }) => [props.title, props.open])
   try {
-    const row = nodes(now(), 'Row').find(node => nodes(node, 'Badge').length && !nodes(node, 'ListItem').length && nodes(node, 'Button').length)!
+    const row = nodes(now(), 'Row').find(node => nodes(node, 'Badge').length && !nodes(node, 'ListItem').length && nodes(node, 'IconButton').length)!
     assert.deepEqual(nodes(row, 'Collapsible').map(({ props }) => [props.title, props.open, props.children]), [['ant', true, undefined]])
     assert.deepEqual(nodes(row, 'Badge').map(({ props }) => props.children), ['1'])
-    assert.deepEqual(nodes(row, 'Button').map(({ props }) => [props.children, props.tooltip, props.variant]), [['Hide', 'Hide a/ant from the sidebar', 'ghost']])
+    assert.deepEqual(nodes(row, 'IconButton').map(({ props }) => [props.icon, props.label]), [['close', 'Hide a/ant from the sidebar']])
     await view.toggle({ type: 'Collapsible', label: 'ant' })
-    assert.equal(hideButton('a/ant'), undefined)
-    assert.ok(hideButton('b/bee'))
-    assert.deepEqual(shownGroups(), ['(1) ant', '(1) bee', '(1) cat'])
+    await view.toggle({ type: 'Collapsible', label: 'bee' })
+    assert.deepEqual(folds(), [['ant', false], ['bee', false], ['cat', true]])
+    await pressed(hideButton('a/ant'))
+    assert.deepEqual(folds(), [['bee', false], ['cat', true]])
+    assert.deepEqual(host.data().storage['prs.hidden'], [{ key: 'a/ant', name: 'ant' }])
+    assert.deepEqual(host.data().storage['prs.folded'], { 'a/ant': true, 'b/bee': true })
     assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
   } finally {
+    await view.unmount()
+  }
+})
+
+test('a repository can be hidden while it is loading and after its list failed', async () => {
+  const { view, reads } = await finished([{ ...abc[0]!, error: 'seeded failure' }, ...abc.slice(1)])
+  try {
+    await pressed(hideButton('a/ant'))
+    assert.deepEqual(shownGroups(), ['(1) bee', '(1) cat'])
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('b/bee', 'd/dog') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownGroups(), ['(1) bee', '(…) dog'])
+    await halfSecond()
+    await pressed(hideButton('d/dog'))
+    assert.deepEqual(shownGroups(), ['(1) bee'])
+  } finally {
+    for (const read of reads) read.answer(abc)
     await view.unmount()
   }
 })
