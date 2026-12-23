@@ -12,7 +12,7 @@ import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmi
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { announce, answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, backToFinding, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, undo } from './main'
-import { button, codeSel, fileFolded, filesShown, h, now, selHere } from './diff'
+import { button, codeSel, fileFolded, filesShown, h, lineComment, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
@@ -1041,6 +1041,8 @@ export function renderBar() {
   const opened = currentLine?.file
   const unchecked = review && !currentId && opened && prefs.opened.includes(opened) ? finishSummary(review, new Set(prefs.opened)).unopenedFiles : []
   const nextUnchecked = review && nextUncheckedFile(review, unchecked, opened)
+  const status = t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })
+  const picked = selected.size ? status.indexOf(' · ') : 0 // where what X picked ends: a narrow bar shows only that
   return h(
     'footer',
     { class: 'bar-wrap', 'data-anchor': 'bar' },
@@ -1058,7 +1060,7 @@ export function renderBar() {
         showFile(nextUnchecked)
         document.querySelector<HTMLElement>('[data-anchor="bar.nextUnchecked"], [data-anchor="bar.send"]')?.focus({ preventScroll: true })
       }) : null,
-      h('span', { class: 'st' }, t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })),
+      h('span', { class: `st${picked ? ' picked' : ''}` }, status.slice(0, picked), h('span', {}, status.slice(picked))),
       sendButton(done)
     )
   )
@@ -1272,6 +1274,8 @@ export function bindKeys() {
       else if (key === 'a' || key === 'A') once(accept)
       else if (key === 'd' || key === 'D') once(() => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }))
       else if (key === 'c' || key === 'C') once(() => {
+        const onLine = lineComment()
+        if (onLine) return onLine()
         const f = current()
         if (f && hub.active() && walk) closeWalk()
         if (!f || !hub.composeFinding(f)) startComment()

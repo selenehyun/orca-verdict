@@ -38,7 +38,7 @@ Select a finding in the agent’s review.
 | --- | --- |
 | `A` | Accept the finding |
 | `D` | Dismiss the finding, then choose a reason |
-| `C` | Leave a comment |
+| `C` | Leave a comment on the finding. In code you reached with `Tab` or the arrow keys: on that line or the selected lines |
 | `?` | Ask about the finding |
 | `⌘↵` (`Ctrl+Enter` on Windows and Linux) | Open the finish summary |
 

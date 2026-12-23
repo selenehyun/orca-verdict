@@ -894,7 +894,11 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev('!!window.__behavior'), false)
     assert.equal(await ev(present), false)
     assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .changed-behavior-box')"), false)
-    if (scenario === 'off') finish()
+    if (scenario === 'off') {
+      await key('Tab', 'Tab')
+      assert.ok(await ev("!!document.activeElement.closest('.ac-start')"), 'the start card is the first stop of Tab')
+      finish()
+    }
     await ev('window.__behaviorSetting(true)')
   }
   if (scenario === 'retry-off') {
@@ -973,6 +977,15 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
   assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), scenario === 'ask-twins' ? 2 : 1)
+  if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') {
+    await wait(shown)
+    await ev('document.activeElement.blur()')
+    await key('Tab', 'Tab')
+    assert.ok(await ev("!!document.activeElement.closest('.ac-start')"), 'the start card is the first stop of Tab, before the current finding')
+    await key('Tab', 'Tab')
+    await sleep(200)
+    assert.ok(await ev("document.activeElement.classList.contains('card')"), 'and the finding is the next one')
+  }
   await key('Escape', 'Escape')
   await key('j', 'KeyJ')
   await wait("!!document.querySelector('.changed-behavior-box')")
@@ -1743,6 +1756,7 @@ if (process.argv[5] === 'order') {
     for (const width of [1400, 320]) {
       await size(900, width)
       await sleep(300)
+      if (width === 320) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
       const [shown, needed] = await ev(`(() => { const p = document.querySelector('[data-order-group="step:-1"] > p'); return [p.clientWidth, p.scrollWidth] })()`)
       assert.ok(shown > 0 && needed <= shown, `At ${width} px the reason needs ${needed} px and has ${shown}`)
       await shot(`long-reason-${width}`)
@@ -2164,6 +2178,157 @@ if (process.argv[5] === 'explanation-dot-stack') {
       await key('Escape', 'Escape')
     }
   }
+  // The keyboard on the code and on the dot, with a finding for C to fall back on.
+  await ev(`(() => {
+    const review = JSON.parse(window.__text)
+    review.selectionExplanations.length = 1
+    review.findings = [{ id: 'keys', file: 'src/cart.ts', line: 5, severity: 'warning', title: 'Seeded', message: 'Seeded', thread: [] }]
+    window.__replace(JSON.stringify(review))
+  })()`)
+  await until(`document.querySelectorAll('${mark}').length === 1 && !document.querySelector('${mark}').matches('.selection-mark-stack') && document.querySelector('.card')`)
+  await sleep(600)
+  const stroke = async (k, vk, mods = 0) => {
+    for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: k, code: k.length === 1 ? 'Key' + k.toUpperCase() : k, windowsVirtualKeyCode: vk, modifiers: mods })
+    await sleep(150)
+  }
+  const [TAB, UP, DOWN, C, ESC] = [['Tab', 9], ['ArrowUp', 38], ['ArrowDown', 40], ['c', 67], ['Escape', 27]]
+  const inCard = () => ev(`!!document.activeElement.closest('.ac-selection:not(.ac-question)')`)
+  const onDot = () => ev(`document.activeElement === document.querySelector('${mark}')`)
+  const cardOpen = () => ev(`!!document.querySelector('.ac-selection:not(.ac-question)')?.checkVisibility({ visibilityProperty: true })`)
+  const openCard = async () => {
+    await ev(`(() => { const b = document.querySelector('${mark}'); b.focus(); b.click() })()`)
+    await until(`document.querySelector('.ac-selection:not(.ac-question)')?.checkVisibility({ visibilityProperty: true })`)
+  }
+  await openCard()
+  await stroke(...TAB)
+  assert.ok(await ev(`document.activeElement === document.querySelector('.ac-selection:not(.ac-question) :is(button, a[href], summary)')`), 'Tab on the dot goes to the first control of its card')
+  for (let i = 0; i < 6 && await inCard(); i++) await stroke(...TAB)
+  assert.ok(await onDot(), 'Tab past the end of the card goes back to the dot')
+  await stroke(...TAB)
+  assert.ok(!(await onDot()) && !(await inCard()), 'the next Tab goes on: the card is no trap')
+  await openCard()
+  await stroke(...TAB)
+  await stroke(...ESC)
+  assert.deepEqual([await onDot(), await cardOpen()], [true, false], 'Escape closes the card and goes back to the dot')
+
+  const caret = (side) => ev(`(() => {
+    const ed = document.querySelector('.file[aria-label="src/cart.ts"] .editor.${side}')
+    const shown = [...ed.querySelectorAll('.cursor')].filter(e => e.checkVisibility() && e.getBoundingClientRect().height)
+    return shown.length === 1 && Math.round(shown[0].getBoundingClientRect().top)
+  })()`)
+  const inCode = (side) => ev(`!!document.activeElement.closest('.file[aria-label="src/cart.ts"] .editor.${side}') && document.activeElement.matches('.native-edit-context, textarea.inputarea')`)
+  const box = () => ev(`document.querySelector('.gh-compose .gh-where')?.textContent ?? null`)
+  const capture = async (name) => writeFileSync(join(OUT, `code-${name}-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  for (const side of mode === 'split' ? ['original', 'modified'] : ['modified']) {
+    const sign = side === 'original' ? '-' : '+'
+    await ev(`document.querySelector('.file[aria-label="src/cart.ts"] .file-head .name').focus()`)
+    for (let i = 0; i < 20 && !(await inCode(side)); i++) await stroke(...TAB)
+    assert.ok(await inCode(side), `Tab reaches the ${side} code`)
+    assert.ok(await caret(side), 'the caret shows')
+    for (let i = 0; i < 20; i++) await stroke(...UP)
+    await stroke(...C)
+    await sleep(400)
+    assert.equal(await box(), null, 'no comment on a hunk header, and none on the finding instead')
+    await stroke(...DOWN)
+    await stroke(...DOWN)
+    const at = await caret(side)
+    assert.ok(at, 'the caret moves with the arrows')
+    await capture(`caret-${side}`)
+    await stroke(...C)
+    await until(`document.activeElement.matches('.gh-compose textarea')`)
+    assert.match(await box(), new RegExp('\\' + sign + '2$|\\' + sign + '2\\D'), 'C comments on the line of the caret, on its side')
+    await capture(`comment-${side}`)
+    await stroke(...ESC)
+    await until(`!document.querySelector('.gh-compose')`)
+    await sleep(300)
+    assert.deepEqual([await inCode(side), await caret(side)], [true, at], 'Escape goes back to the line')
+    await stroke('ArrowDown', 40, 8)
+    await stroke('ArrowDown', 40, 8)
+    await stroke(...C)
+    await until(`document.activeElement.matches('.gh-compose textarea')`)
+    assert.match(await box(), new RegExp('\\' + sign + '2\\D+\\' + sign + '3'), 'or on the selected lines')
+    await stroke(...ESC)
+    await sleep(500)
+    // The page follows the caret to the end of the file and back.
+    for (const [k, vk] of [DOWN, UP]) for (let i = 0; i < 20; i++) {
+      await stroke(k, vk)
+      if (i % 5 === 4) assert.ok(await ev(`(() => {
+        const c = [...document.querySelectorAll('.editor.${side} .cursor')].find(e => e.checkVisibility() && e.getBoundingClientRect().height)?.getBoundingClientRect()
+        const head = document.querySelector('.file[aria-label="src/cart.ts"] .file-head').getBoundingClientRect(), page = document.querySelector('main.diff').getBoundingClientRect()
+        return !!c && c.top >= head.bottom - 1 && c.bottom <= page.bottom + 1
+      })()`), `the caret stays on screen (${k} ${i})`)
+    }
+  }
+  // A click in the code: no caret, and C is the finding's again.
+  await click(...await ev(`(() => { const r = [...document.querySelectorAll('${editor} .view-line')].find(e => e.getBoundingClientRect().height && e.textContent.includes('VIP')).getBoundingClientRect(); return [r.x + 40, r.y + r.height / 2] })()`))
+  await sleep(300)
+  assert.deepEqual([await inCode('modified'), await caret('modified')], [true, false], 'a click shows no caret')
+  await stroke(...C)
+  await until(`document.activeElement.matches('.gh-compose textarea')`)
+  const onFinding = async (why) => {
+    await stroke(...C)
+    await until(`document.activeElement.matches('.gh-compose textarea')`)
+    assert.match(await box(), /\+5\D*$/, why)
+    for (let i = 0; i < 3 && await box(); i++) await stroke(...ESC) // the first one drops the suggested text
+    await sleep(300)
+  }
+  await onFinding('after a click C comments on the finding')
+  // Escape and select all move no caret: after the mouse, C stays the finding's.
+  const spot = (text) => ev(`(() => { const r = [...document.querySelectorAll('${editor} .view-line')].find(e => e.getBoundingClientRect().height && e.textContent.includes('${text}')).getBoundingClientRect(); return [r.x + 40, r.y + r.height / 2] })()`)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await sleep(300)
+  await drag(await spot('discount'), await spot('HALF'))
+  await sleep(300)
+  await stroke(...ESC)
+  assert.equal(await caret('modified'), false, 'Escape shows no caret')
+  await onFinding('nor does it change C')
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await sleep(300)
+  await click(...await spot('sku'))
+  await sleep(300)
+  assert.ok(await inCode('modified'))
+  await stroke('a', 65, MOD)
+  await sleep(300)
+  assert.deepEqual([await caret('modified'), await ev(`document.querySelector('main.diff').scrollTop`)], [false, 0], 'select all shows no caret and leaves the page')
+  await onFinding('nor does it change C')
+  // Another box in the place of the line's: closing it does not go back to that line.
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await sleep(300)
+  await click(...await spot('sku'))
+  await stroke(...DOWN)
+  await stroke(...C)
+  await until(`document.activeElement.matches('.gh-compose textarea')`)
+  assert.match(await box(), /\+2/)
+  await ev(`document.querySelector('.gh-compose .gh-row button').focus()`)
+  await onFinding('C away from the code is the finding')
+  assert.deepEqual([await box(), await inCode('modified'), await caret('modified')], [null, false, false], 'its box goes back to no line')
+  // New text in the file while the box is open: closing it still goes back to the line.
+  const retext = (text) => ev(`(() => { const r = JSON.parse(window.__text); r.files.find(f => f.path === 'src/cart.ts').hunks[0].lines.at(-2).text = '${text}'; window.__replace(JSON.stringify(r)) })()`)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await sleep(300)
+  await click(...await spot('sku'))
+  await stroke(...DOWN)
+  await stroke(...C)
+  await until(`document.activeElement.matches('.gh-compose textarea')`)
+  await retext('} // newer')
+  await sleep(900)
+  await stroke(...ESC)
+  await sleep(400)
+  assert.ok(await inCode('modified') && await caret('modified'), 'Escape goes back to the code')
+  await stroke(...C)
+  await until(`document.activeElement.matches('.gh-compose textarea')`)
+  assert.match(await box(), /\+2/, 'on the same line')
+  await stroke(...ESC)
+  await sleep(300)
+  // Focus view puts the caret on the finding when the file's text changes: not a line the person chose.
+  await stroke('f', 70)
+  await click(...await spot('sku'))
+  await stroke(...DOWN)
+  assert.ok(await caret('modified'))
+  await retext('} // new')
+  await sleep(900)
+  assert.deepEqual([await inCode('modified'), await caret('modified')], [true, false], 'a caret moved by code does not show')
+  await onFinding('and C is the finding')
   console.log(`PASS explanation-dot-stack (${mode}, ${process.env.THEME ?? 'dark'})`)
   process.exit(0)
 }
@@ -3210,14 +3375,17 @@ if (process.argv[5] === 'pr-intent') {
       await key('Escape', 'Escape')
       // A line the pointer reaches: the file's sticky head covers some, and how many depends on the font. A new one each time:
       // a selection explained before shows its saved answer.
-      const box = await ev(`(() => {
+      // The same in the next two frames: as the PR's buttons make the card taller, Monaco draws the code lower for one frame.
+      const find = () => ev(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(() => {
         for (const el of document.querySelectorAll('.editor.modified .view-line')) {
           const text = el.textContent.trim(), r = el.querySelector('span')?.getBoundingClientRect()
           if (el.closest('.view-zones') || text.length <= 12 || !(r?.width > 40) || ${JSON.stringify(taken)}.includes(text)) continue
           const at = [r.left + 2, r.right - 2, r.top + r.height / 2]
           if ([at[0], at[1]].every((x) => el.contains(document.elementFromPoint(x, at[2])))) return [...at, text]
         }
-      })()`)
+      })`)
+      let box, last
+      do { last = box; box = await find() } while (JSON.stringify(box) !== JSON.stringify(last))
       assert.ok(box, 'no code line to select')
       taken.push(box[3])
       await drag([box[0], box[2]], [box[1], box[2]])
@@ -3605,6 +3773,28 @@ if (process.argv[5] === 'walk-return') {
   await sleep(650)
   const end = await ev('walkReturn()')
   await shot('closed')
+  // Another file starts at its left edge: its note is on screen, whatever the last file was scrolled to.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 820, deviceScaleFactor: 1, mobile: false })
+  await ev(`(() => {
+    const r = JSON.parse(window.__text)
+    r.findings.find(f => f.id === 'post-not-idempotent').explain.steps.push({ id: 'index', kind: 'code', ref: 'head', path: 'src/api/index.ts', line: 1, note: 'It is exported here.' })
+    window.__replace(JSON.stringify(r))
+  })()`)
+  await sleep(500)
+  await key('e', 'KeyE')
+  await sleep(400)
+  await key('ArrowRight', 'ArrowRight')
+  await sleep(600)
+  const noteAt = () => ev(`(() => { const n = document.querySelector('.walk-note').getBoundingClientRect(), h = document.querySelector('.walk-host').getBoundingClientRect(), l = document.querySelector('.walk-host .view-lines .view-line').getBoundingClientRect(); return { left: Math.round(n.left), inside: n.left >= h.left && n.right <= h.right, code: Math.round(l.left), y: Math.round(h.top + 60), x: Math.round(h.left + h.width / 2) } })()`)
+  const before = await noteAt()
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: before.x, y: before.y, deltaX: 200, deltaY: 0 })
+  await sleep(400)
+  const aside = await noteAt()
+  await key('ArrowRight', 'ArrowRight') // not opened before: one opened again gets its own scroll back
+  await sleep(600)
+  const other = await noteAt()
+  await shot('other-file')
+  if (!before.inside || aside.code > before.code - 40 || aside.left !== before.left || !other.inside) throw new Error(`the note left the pane: ${JSON.stringify({ before, aside, other })}`)
   console.log(JSON.stringify({ start, hidden, end }))
   process.exit(logs.some(l => l.startsWith('EXC')) || hidden.panes.length !== 2 || hidden.panes.some(p => p.width < 200) || end.panes.length !== 2 || end.panes.some(p => p.width < 200 || p.lines < 2) || end.host < 100 || end.track > start.track * 1.3 || Math.abs(end.scroll - start.scroll) > 120 ? 1 : 0)
 }
@@ -5236,6 +5426,7 @@ if (process.argv[5] === 'gh') {
     const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
 
     if (process.env.OPEN_ONLY) {
+      await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
       await checkTabs(await ev(`[...document.querySelectorAll('.tab')].map((e) => e.textContent)`))
       assert.equal(await ev(`document.querySelectorAll('.tab').length`), 3)
       await conversation()
@@ -8439,6 +8630,46 @@ if (process.argv[5] === 'gh') {
       split: !!document.querySelector('.monaco-diff-editor.side-by-side')
     })`)
     assert.ok(layout.width > 0 && layout.width < 720 && layout.editor && !layout.split, JSON.stringify(layout))
+    // Boxes between the lines, over code that runs far past the edge with word wrap off.
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      for (const line of review.files.find(f => f.path === 'src/cart.ts').hunks[0].lines) if (line.type === 'ctx') line.text += ' // ' + 'a long line '.repeat(30)
+      window.__replace(JSON.stringify(review))
+    })()`)
+    const resize = async (width, height) => (await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }), await sleep(600))
+    const boxes = () => ev(`(() => {
+      const editor = document.querySelector('.card').closest('.editor.modified')
+      const edge = editor.getBoundingClientRect().right
+      const all = [...editor.querySelectorAll('.zone-inner button')].filter(b => b.checkVisibility()).map(b => b.getBoundingClientRect())
+      const line = editor.querySelector('.lines-content > .view-lines > .view-line').getBoundingClientRect()
+      return { lefts: all.map(b => Math.round(b.left)), cut: all.filter(b => b.right > edge + 1 || b.left < 0).length, line: Math.round(line.left) }
+    })()`)
+    for (const width of [1000, 760, 700]) {
+      await resize(width, 900)
+      await ev(`document.querySelector('.card').scrollIntoView({ block: 'center' })`)
+      await sleep(300)
+      const still = await boxes()
+      assert.ok(still.lefts.length > 3 && !still.cut, `${width}: ${JSON.stringify(still)}`)
+      const [x, y] = await ev(`(() => { const b = document.querySelector('.card').getBoundingClientRect(); return [b.left + 40, b.top + 20] })()`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 250, deltaY: 0 })
+      await sleep(300)
+      const aside = await boxes()
+      assert.ok(aside.line < still.line - 200, `${width}: the code did not scroll sideways`)
+      assert.deepEqual(aside.lefts, still.lefts, `${width}: the boxes stay while the code scrolls sideways`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: -250, deltaY: 0 })
+    }
+    // A narrower window makes a card above the screen taller, not the code below it move.
+    await resize(1000, 450)
+    await ev(`document.querySelector('.diff').scrollTop += document.querySelector('.card').getBoundingClientRect().bottom - document.querySelector('.diff').getBoundingClientRect().top + 60`)
+    await sleep(300)
+    const reading = () => ev(`[...document.querySelectorAll('.editor.modified .view-line')].map(l => [l.textContent.slice(0, 40), Math.round(l.getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top)]).filter(([, y]) => y > 60 && y < 200).sort((a, b) => a[1] - b[1])[0]`)
+    const read = await reading()
+    await resize(760, 450)
+    assert.ok(read, 'code shows below the card')
+    assert.deepEqual(await reading(), read, 'the code being read stays in a narrower window')
+    await resize(650, 900)
+    await ev(`document.querySelector('.card').scrollIntoView({ block: 'center' })`)
+    await sleep(500) // drawn again, the card is measured at this width
     await press('.answer-row .answer-ref', 'src/cart.ts:13')
     const visible = `!document.querySelector('.walk').hidden && [...document.querySelectorAll('.walk-host .view-line')]
       .some(line => line.textContent.replace(/\\s+/g, ' ').includes(${JSON.stringify(deletedLine)}))`
@@ -10104,6 +10335,34 @@ if (process.argv[5] === 'view-settings') {
   }
   await shot('guide')
 
+  // The focus is on a button the bottom bar or the file's head covers: Tab shows the next one, and moves nothing for one in view.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 450, deviceScaleFactor: 1, mobile: false })
+  await key('Escape', 'Escape')
+  await sleep(700)
+  await ev(`document.querySelector('.card').scrollIntoView({ block: 'start' })`)
+  await sleep(500)
+  const start = await ev(`document.querySelector('.diff').scrollTop`)
+  const at = `(() => {
+    const e = document.activeElement, b = e.getBoundingClientRect(), diff = document.querySelector('.diff')
+    const shown = [b.top + 2, b.bottom - 2].every((y) => { const x = document.elementFromPoint((b.left + b.right) / 2, y); return x === e || e.contains(x) })
+    return { name: e.textContent, top: Math.round(b.top), shown, scroll: diff.scrollTop }
+  })()`
+  const covered = [], moved = []
+  let tabs = 0
+  for (let by = -80; by <= 60; by += 10) for (const [from, back] of [['E', 0], ['A', 8], ['C', 0]]) {
+    await ev(`(document.activeElement.blur(), document.querySelector('.diff').scrollTop = ${start + by})`)
+    await sleep(60)
+    if (!(await ev(`(() => { const b = [...document.querySelectorAll('.card button')].find((x) => x.checkVisibility() && x.querySelector('kbd')?.textContent === '${from}'); b?.focus({ preventScroll: true }); return !!b })()`))) continue
+    const was = await ev(at)
+    await key('Tab', 'Tab', back)
+    await sleep(90)
+    const now = await ev(at)
+    tabs++
+    if (!now.shown) covered.push([by, from, now])
+    if (was.shown && was.top > 200 && was.top < 300 && now.scroll !== was.scroll) moved.push([by, from, was, now])
+  }
+  assert.deepEqual({ covered, moved, enough: tabs > 10 }, { covered: [], moved: [], enough: true })
+
   // Every language: what the keys say is read in full in a narrow pane and moves nothing in the bar, and the guide's steps at the
   // gear fit their label.
   const width = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -10127,6 +10386,22 @@ if (process.argv[5] === 'view-settings') {
         if (!now.whole || now.at !== at) cut.push(`${locale} ${w}: ${JSON.stringify(now)}, before ${at}`)
       }
       if (w === 320) await shot(`message-${locale}`, w)
+      const out = await ev(`['.bar .send', '.file-head .btn'].filter((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.left < 0 || b.right > innerWidth }).concat(document.body.scrollWidth > innerWidth ? 'page' : [])`)
+      if (w === 320) out.push(...await ev(`(() => { // with the bar's other button too
+        const send = document.querySelector('.bar .send'), next = send.cloneNode(true)
+        send.before(next)
+        const past = [send, next].some((b) => { const { left, right, bottom } = b.getBoundingClientRect(); return left < 0 || right > innerWidth || bottom > innerHeight })
+        next.remove()
+        return past ? ['two buttons'] : []
+      })()`))
+      if (w === 320) { // what X picked is said here alone, and A and D act on it
+        await key('x', 'KeyX')
+        await sleep(100)
+        if (!await ev(`(() => { const s = document.querySelector('.bar .st'), b = s.getBoundingClientRect(); return /1/.test(s.innerText) && !s.innerText.includes('·') && b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && document.querySelector('.bar .send').getBoundingClientRect().right <= innerWidth })()`)) out.push('the picked count')
+        await shot(`picked-${locale}`, w)
+        await key('x', 'KeyX')
+      }
+      if (out.length) cut.push(`${locale} ${w}: ${out} past the edge`)
     }
     if (['ja', 'zh'].includes(locale)) continue // shortcut: labelBox counts too few lines without spaces, check them once it does
     await key('h', 'KeyH')
@@ -10136,6 +10411,30 @@ if (process.argv[5] === 'view-settings') {
     await key('Escape', 'Escape')
   }
   assert.deepEqual(cut, [], 'nothing is cut in any language')
+
+  // A narrow window folds the list for itself: ≡ there opens and closes it, and what the person saved stays.
+  await ev(`(() => { orca.locale = 'ko'; dispatchEvent(new Event('focus')) })()`)
+  const list = () => ev(`(async () => {
+    const key = (await orca.storage.keys()).find((k) => k.startsWith('view:'))
+    return [document.querySelector('.top .icon-btn').getAttribute('aria-expanded') === 'true', !!(key && (await orca.storage.get(key)).listCollapsed)]
+  })()`)
+  const go = async (w) => (await width(w), await sleep(600))
+  const fold = async () => (await press('.top .icon-btn'), await sleep(400))
+  await go(1000)
+  for (const kept of [false, true]) {
+    if (kept) await fold()
+    const wide = [!kept, kept]
+    assert.deepEqual(await list(), wide)
+    await go(320)
+    assert.deepEqual(await list(), [false, kept], 'folded at 320 px')
+    await fold()
+    assert.deepEqual(await list(), [true, kept], '≡ opens it at 320 px and saves nothing')
+    await fold()
+    assert.deepEqual(await list(), [false, kept], '≡ closes it at 320 px and saves nothing')
+    await go(1000)
+    assert.deepEqual(await list(), wide, 'a wide window shows what was saved')
+  }
+  await fold()
 
   // Files with one side look the same in both layouts: only the message says that S worked.
   await ev(`(() => {

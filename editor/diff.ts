@@ -9,7 +9,7 @@ import { buildSides, findingLines, hunkChanges, hunkOf, hunkRanges, isSplit as s
 import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { diffSyntax, repaintDeleted } from './diff-syntax'
-import { behaviorId, failNote, focusAnchor, type HubHost } from './github'
+import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { codeOf, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
@@ -209,6 +209,11 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       sections.delete(path)
     }
   refreshBehaviorWidgets()
+  if (keyed && keyed.at !== currentId) setKeyed()
+  if (backToLine && hub.box() !== backToLine.box) { // closed, or another one took its place
+    if (!hub.box() && document.activeElement === document.body) focusSoon(backToLine.go)
+    backToLine = undefined
+  }
   if (resizeCard && document.activeElement === document.body) {
     const card = document.getElementById(resizeCard)
     if (!card) return
@@ -284,6 +289,16 @@ export function exposeZones(ed: monaco.editor.ICodeEditor) {
   }
   ed.onDidChangeModel(expose)
   ed.onDidChangeViewZones(expose)
+  // Monaco makes a zone as wide as its longest line and moves it with the code: our boxes keep to the part on screen (.zone-inner).
+  const fit = () => {
+    const { style } = ed.getContainerDomNode()
+    style.setProperty('--zone-w', `${ed.getLayoutInfo().contentWidth}px`)
+    style.setProperty('--zone-x', `${ed.getScrollLeft()}px`)
+  }
+  ed.onDidLayoutChange(fit)
+  ed.onDidChangeModel(fit) // another file starts at its left edge, with no scroll event
+  ed.onDidScrollChange((e) => e.scrollLeftChanged && fit())
+  fit()
 }
 
 const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
@@ -417,7 +432,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   const sides = s.sides
   colorDiff(s, file, r)
   ed.updateOptions({ ...editorOptions(file), renderSideBySide: split })
-  ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? '') })
+  ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? ''), tabIndex: split ? 0 : -1 }) // unified hides it
   ed.getModifiedEditor().updateOptions({ lineNumbers: (n) => String(sides.newNos[n - 1] ?? '') })
   s.split = split
   decorate(s, file.path, r, news)
@@ -511,6 +526,22 @@ export function sweepSnips() {
   for (const [id, sn] of snips) if (!snipsShown.has(id)) disposeSnip(id, sn)
 }
 
+/** The code the person went to by keyboard (Tab or arrows, no click since), until they leave it or move to another finding.
+ *  Only there the caret shows (`data-caret`) and C comments on its line. */
+let keyed: { ed: monaco.editor.ICodeEditor; at: string | undefined; comment: () => void } | undefined
+let pressed = '' // the last key, '' after a click: Tab brings the focus, a movement key the caret; Escape and select all are no such move
+let backToLine: { box: unknown; go: () => void } | undefined // to the line C was pressed on, once the box it opened is closed
+function setKeyed(next?: typeof keyed) {
+  keyed?.ed.getDomNode()?.removeAttribute('data-caret')
+  keyed = next
+  next?.ed.getDomNode()?.setAttribute('data-caret', '')
+}
+addEventListener('keydown', (e) => void (pressed = e.key === 'Tab' && (e.metaKey || e.ctrlKey || e.altKey) ? '' : e.key), true)
+addEventListener('pointerdown', () => ((pressed = ''), setKeyed()), true)
+/** What C does in that code; undefined anywhere else. */
+export const lineComment = () => (keyed && !walk && keyed.at === currentId && keyed.ed.hasTextFocus() ? keyed.comment : undefined)
+const lastLine = (sel: monaco.editor.ISelection) => (sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber)
+
 /** A selection of lines gets a Comment button at its end: a GitHub comment on those lines (pending review).
  *  The modified side is RIGHT (a deleted file's one editor shows the old side: LEFT); split's left is LEFT. */
 function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
@@ -524,7 +555,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     tookEd = ed
     if (!sel) return
     const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
-    const end = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
+    const end = lastLine(sel)
     setCurrentLine({ file: path, line: nos[end - 1] ?? currentLine?.line ?? 1 })
     if (!review || walk || sel.isEmpty()) return
     const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
@@ -618,6 +649,33 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     lastPlus = { path, view, line: start }
     openBox(s, path, view, lo, hi, anchor, hub.active() ? undefined : 'ask', extend)
   }
+  const comment = () => {
+    const sel = ed.getSelection()
+    if (!sel || !usable()) return
+    const [from, to] = [sel.startLineNumber, lastLine(sel)]
+    if (from === to && nos()[from - 1] === undefined) return // a hunk header has no "+" either
+    const before = hub.box()
+    finish(from, to, from, false)
+    if (hub.box() !== before) backToLine = { box: hub.box(), go: () => void (ed.getModel() && (ed.setSelection(sel), ed.focus(), byKey())) } // new text meanwhile put the caret on row 1
+  }
+  const byKey = () => {
+    setKeyed({ ed, at: currentId, comment })
+    // The page scrolls, not the editor: it follows the caret.
+    requestAnimationFrame(() => {
+      const at = ed.getPosition()
+      if (!at || keyed?.ed !== ed) return
+      const { top, height } = roomIn(s, true)
+      const y = s.track.getBoundingClientRect().top + ed.getTopForPosition(at.lineNumber, at.column) - top
+      diffEl.scrollTop += Math.min(0, y) || Math.max(0, y + lineHeight() - height)
+      syncScroll(s)
+    })
+  }
+  ed.onDidFocusEditorText(() => pressed === 'Tab' && byKey())
+  ed.onDidBlurEditorText(() => document.hasFocus() && keyed?.ed === ed && setKeyed())
+  ed.onDidChangeCursorSelection((e) => {
+    if (e.source === 'keyboard') /^(Arrow|Home|End|Page)/.test(pressed) && byKey()
+    else if (keyed?.ed === ed) setKeyed() // moved by code (revealAnchors, new text): not a line the person chose
+  })
   const press = (e: PointerEvent | MouseEvent) => {
     if (e.button !== 0 || !(e.target as Element | null)?.closest?.('.gh-plus')) return
     e.preventDefault()
@@ -1098,6 +1156,19 @@ export function wireDiff() {
     for (const s of sections.values()) syncScroll(s)
     readingOrder.followScroll()
   }, { passive: true })
+  // From a covered button (a redraw gives the focus back without a scroll) the browser takes the next one for already in view.
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') requestAnimationFrame(() => {
+      const el = document.activeElement!
+      const s = !e.defaultPrevented && !el.matches('[tabindex="-1"]') && el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
+      if (!s) return
+      for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
+      const box = el.getBoundingClientRect()
+      const { top, height } = roomIn(s, true)
+      const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
+      if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
+    })
+  })
   document.body.append(probe)
 }
 const ctx2d = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!
