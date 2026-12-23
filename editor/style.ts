@@ -5,7 +5,7 @@
 // Controls share one size set (--ctl-*): buttons, toggles and inputs, and one for chips/badges (--chip-*).
 export const css = String.raw`
 .changed-behavior-head { color: var(--orca-muted-foreground); font-size: 11px; padding: 8px 12px 4px; }
-.plist .row.changed-behavior-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 12px; text-align: left; }
+.plist .row.changed-behavior-row { display: flex; align-items: center; gap: 8px; width: calc(100% - 12px); padding: 7px 12px; text-align: left; }
 .changed-behavior-row .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changed-behavior-row small { max-width: 42%; min-width: 0; margin-left: auto; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changed-behavior-inline { box-sizing: border-box; height: 24px; min-width: 24px; line-height: 24px; margin-left: 8px; border: 0; background: none; color: var(--orca-muted-foreground); padding: 0; font-size: 11px; white-space: nowrap; overflow: hidden; cursor: pointer; }
@@ -43,6 +43,8 @@ export const css = String.raw`
   --tone-critical: var(--orca-destructive); --tone-caution: #b45309; --tone-minor: var(--orca-muted-foreground); --tone-info: #2563eb; --tone-neutral: color-mix(in srgb, var(--orca-foreground) 55%, transparent);
   --add: #1a7f37; --del: var(--orca-destructive);
   --focus: #2f6fde;
+  /* The box to look at now (main.ts showNow): grey, as blue is the keyboard's and purple the agent's. */
+  --now: color-mix(in srgb, var(--orca-foreground) 60%, var(--orca-background));
   --code-font: var(--orca-font-mono); --code-size: 12px; --code-lh: 1.6;
   --tint: 5%; --tint-hot: 16%; --tint-line: 9%;
   /* Cards and controls: a surface a step off the editor, hairlines from the foreground. */
@@ -54,6 +56,9 @@ export const css = String.raw`
   --chip-h: 18px; --chip-px: 6px; --chip-font: 11px; --chip-radius: 999px;
   color-scheme: light;
 }
+/* The box itself has the keyboard: blue inside the grey, so both show. */
+[data-now]:focus-visible { box-shadow: inset 0 0 0 4px var(--focus); }
+@media (forced-colors: active) { [data-now]:focus-visible { outline-width: 4px !important; outline-offset: -4px !important; } } /* no shadows there */
 html.dark {
   --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 20%; --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
@@ -202,7 +207,7 @@ span.verdict { font-weight: 600; }
 }
 .walk-host .monaco-editor .hot-edge { background: var(--focus); width: 3px !important; margin-left: 2px; }
 .walk-host .monaco-editor .cursors-layer { display: none; }
-.walk-note { margin: 4px 24px 12px 8px; padding: 12px 16px; max-width: 760px; border-radius: calc(var(--orca-radius) * 1.5); background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: inset 3px 0 0 var(--focus), 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.12); }
+.walk-note { margin: 4px 24px 12px 8px; padding: 12px 16px; max-width: 760px; border-radius: calc(var(--orca-radius) * 1.5); background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: inset 3px 0 0 var(--ctl-line-hover), 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.12); }
 .walk-note p { margin: 4px 0; }
 .walk-note .suggestion { color: var(--orca-muted-foreground); }
 .walk-note-head { display: flex; align-items: center; gap: 8px; font-size: 11px; }
@@ -293,8 +298,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .row.del { background: color-mix(in srgb, var(--del) var(--tint), transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--del) 60%, transparent); }
 .row.add .sign { color: var(--add); } .row.del .sign { color: var(--del); }
 
-/* Cards: the current finding is the one open card, an inline zone of the editor (like a peek view): square, flush to the code column, hairlines top and bottom, the severity as a 3px rail and an accent top edge. */
-.card { display: flex; flex-direction: column; height: var(--finding-card-height, auto); min-height: var(--finding-card-controls, 0px); max-height: 60vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; overflow-wrap: anywhere; border-top: 2px solid var(--focus); border-bottom: 1px solid var(--orca-border); box-shadow: inset 3px 0 0 var(--sev); overflow: hidden; }
+/* Cards: the current finding is the one open card, an inline zone of the editor (like a peek view): square, flush to the code column, hairlines top and bottom, the severity as a rail. */
+.card { display: flex; flex-direction: column; height: var(--finding-card-height, auto); min-height: var(--finding-card-controls, 0px); max-height: 60vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; overflow-wrap: anywhere; border-top: 2px solid transparent; border-bottom: 1px solid var(--orca-border); box-shadow: inset 5px 0 0 var(--sev); overflow: hidden; }
 .card.finding-height-set { min-height: calc(var(--finding-card-controls, 0px) + var(--finding-card-body-min, 0px)); max-height: 85vh; }
 .card-head { flex: none; padding: 14px 18px 0 20px; }
 .card-body { flex: 1 1 auto; padding: 0 18px 0 20px; overflow: auto; min-height: 0; }
@@ -489,7 +494,6 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-snip { position: relative; margin: 8px 0; }
 .gh { font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); white-space: normal; }
 .gh-thread, .gh-compose, .gh-asked { margin: 4px 0 8px; background: var(--surface); border: 1px solid var(--orca-border); border-left: 3px solid color-mix(in srgb, var(--orca-foreground) 35%, transparent); border-radius: 6px; padding: 8px 12px; }
-.gh-compose, .gh-asked { border-left-color: var(--focus); }
 .gh-asked .gh-where { font-family: var(--orca-font-sans); }
 .gh-turn + .gh-turn { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--orca-border); }
 .gh-change { margin-top: 8px; padding: 8px 10px; background: var(--surface-raised, var(--orca-background)); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; }
