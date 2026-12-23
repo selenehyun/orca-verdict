@@ -2410,11 +2410,11 @@ function changeBox(card: Asked, turn: Turn) {
   if (delivery) return changeGroup(turn, 'gh-change', delivery.workspace,
     h('div', {}, delivery.workspace),
     turn.workAnswer === undefined ? h('ul', {}, ...changes, going(delivery)) : null,
-    h('div', { role: 'status' }, turn.workAnswer !== undefined
-      ? answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review)
-      : delivery.state === 'sending' ? t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }) :
-        h('span', {}, t('ask.changeDone.send'), ' · ', displayAgent(delivery.agent), ' ', t(turn.late ? 'ask.late' : 'ask.changeWorking'), ' ',
-          h('span', { 'data-since': String(delivery.since) }, elapsed(delivery.since)))))
+    turn.workAnswer !== undefined ? h('div', { role: 'status' }, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review))
+      : delivery.state === 'sending' ? h('div', { role: 'status' }, t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }))
+        // The clock is outside the status: inside, a screen reader would read it out every second.
+        : h('div', {}, h('span', { role: 'status' }, t('ask.changeDone.send'), ' · ', displayAgent(delivery.agent), ' ', t(turn.late ? 'ask.late' : 'ask.changeWorking')), ' ',
+          h('span', { 'data-since': String(delivery.since) }, elapsed(delivery.since))))
   if (!target && !state.error && !state.step && !state.loading) prepareChange(turn)
   const agent = displayAgent(turn.choice.id)
   /** A person's press on the card on screen; `act` rejects with why nothing went out. */

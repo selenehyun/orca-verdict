@@ -5197,6 +5197,17 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(await ev("(({ role, ariaLabel }) => [role, ariaLabel])(document.querySelector('.gh-change'))"), ['group', '이 PR에 바로 적용할까요?'])
       await until("window.__said.includes('승인을 기다리고 있어요')")
       await shot('change-approval')
+      // Reached and read without a mouse: into the box, through its buttons and out again.
+      assert.equal(await unread('.gh-change'), '')
+      await ev("document.querySelector('.gh-change').focus()")
+      const stops = []
+      for (let i = 0; i < 3; i++) {
+        await key('Tab', 'Tab')
+        await sleep(100)
+        stops.push(await ev("document.activeElement.closest('.gh-change') ? document.activeElement.textContent : 'out'"))
+      }
+      assert.deepEqual(stops, ['승인하고 푸시까지 진행', '취소', 'out'])
+      await show('할인 계산을 정리하고')
       await ev("document.querySelector('.gh-change button.primary').click()")
       assert.equal(await ev('window.__approvals?.length ?? 0'), 0, 'Scripted click does not approve')
       // A cancel that failed leaves only a second look; approving stays a press on its own button.
@@ -5225,7 +5236,7 @@ if (process.argv[5] === 'gh') {
       await ev("for (const cb of window.__on['agent.status.changed']) cb({ terminalId: 't-other', workspaceId: 'sample', state: 'done' })")
       await until(enabled('승인하고 푸시'))
       for (const text of [/로컬 커밋 2개도 함께 푸시/, /할인 이름 정리/, /커밋하지 않은 변경/]) assert.match(await present(), text)
-      assert.equal(await awaited(), 2)
+      await until("window.__said.filter((x) => x === '승인을 기다리고 있어요').length === 2")
       await shot('change-worktree')
 
       // The steps stay a list, the keyboard stays in the card, and a failure can be tried again.
@@ -5245,12 +5256,14 @@ if (process.argv[5] === 'gh') {
       await ev("window.__failChange(new Error('\\u2063i18n:ask.changeAgain'))")
       await until(enabled('승인하고 푸시'))
       assert.match(await present(), /승인하는 사이 내용이 바뀌어/)
+      await show('새 워크트리에서')
       await press('.gh-change button.primary')
       await until('window.__approvals.length === 2')
       await ev("window.__failChange(new Error('워크트리를 준비하지 못했어요.'))")
       await until("document.querySelector('.gh-change')?.textContent.includes('워크트리를 준비하지 못했어요')")
       await until(inBox)
       assert.doesNotMatch(await present(), /다시 시도/)
+      await show('새 워크트리에서')
       await shot('change-failure')
       await press('.gh-change button', '승인하고 푸시')
       await until('window.__approvals.length === 3')
@@ -5262,6 +5275,8 @@ if (process.argv[5] === 'gh') {
       for (const text of [/할인 계산을 하나로 합치기/, /o\/sample의 sample\/discount에 푸시/]) assert.match(await present(), text)
       assert.notEqual(await ev("getComputedStyle(document.querySelector('.diff')).display"), 'none')
       assert.equal(await ev('window.__shown'), undefined, 'Approval moves no focus')
+      assert.equal(await ev("!!document.querySelector('.gh-change [role=status] [data-since], .gh-change [role=status][data-since]')"), false, 'The clock is not read out every second')
+      assert.equal(await unread('.gh-change'), '')
       await shot('change-working')
       assert.equal(await sessions(), 1)
       await press('.gh-asked button', '세션에서 보기')
