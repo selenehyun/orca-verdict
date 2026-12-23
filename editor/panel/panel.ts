@@ -8,7 +8,7 @@ import { levelOf, type Level } from '../../src/format'
 import { reasonLabel } from '../../src/decisions'
 import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
-import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
+import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, rowAt, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -208,7 +208,7 @@ handle.setAttribute('aria-valuemax', String(WIDTH.max))
 
 export function mountPanel(next: PanelHost) {
   host = next
-  return { render: paint, targets, after, step }
+  return { render: paint, targets, after, step, place }
 }
 
 /** The list as the person sees it (a skill chip's filter applied): what A/D, J/K and the next focus go by. */
@@ -225,6 +225,12 @@ function targets(id: string): string[] {
 function step(id: string | undefined, by: 1 | -1): string | undefined {
   const m = drawn()
   return m && stepRow(m, id, by)
+}
+/** The row's number among those J and K go through, as "3/7, "; '' for a finding in none of them. */
+function place(id: string): string {
+  const m = drawn()
+  const { order, at } = m ? rowAt(m, id) : { order: [], at: -1 }
+  return at < 0 ? '' : `${at + 1}/${order.length}, `
 }
 /** The undecided findings from the row after `id` on, as drawn. */
 function after(id: string | undefined): Finding[] {
@@ -288,7 +294,7 @@ function paint(r: Review): HTMLElement {
 
 function header(m: PanelModel): HTMLElement[] {
   const { open, agent, done } = m.counts
-  return [h('div', { class: 'big', 'data-anchor': 'panel.count', role: 'status', 'aria-live': 'polite' }, h('b', {}, String(open)), h('span', {}, t('panel.count', { agent, done })))]
+  return [h('div', { class: 'big', 'data-anchor': 'panel.count' }, h('b', {}, String(open)), h('span', {}, t('panel.count', { agent, done })))]
 }
 
 /** 지적 n | 파일 n | 대화 n: the lists. */

@@ -259,14 +259,14 @@ function popover(r: Review): HTMLElement {
     e.stopPropagation() // the review's own keys (A, D, J, ...) stay out of the popover
   })
   const refresh = refreshing
-    ? h('span', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.refreshing'))
+    ? h('span', { class: 'hint', 'data-say': t('skills.refreshing') }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.refreshing'))
     : btn(t('skills.refresh'), { class: 'link' }, () => void (s ? ask(true) : background(true)).then(() => host.render()))
   pop.append(h('div', { class: 'skills-head' }, h('b', {}, t('skills.button')), refresh))
   if (!list) {
     const pending = s ? asked.has(askOf(s)) : place().bg === 'running'
     const failed = (s && askFailed.get(askOf(s))) || place().failed
     if (failed && !pending) pop.append(h('p', { class: 'hint', role: 'alert' }, failed))
-    else if (pending) pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
+    else if (pending) pop.append(h('p', { class: 'hint', 'data-say': t('skills.loading') }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
     if (s) pop.append(h('p', { class: 'hint' }, t('skills.mcpHelp', { server: MCP_NAME })))
     // Nothing to list and nothing on its way (no workspace for the background call): open the agent.
     const openFailed = host.openFailed()
@@ -347,7 +347,7 @@ function chips(): HTMLElement | null {
         () => ((filter = filter === x.name ? undefined : x.name), host.filtered())
       )
     }),
-    statusNote ? h('span', { class: 'hint', role: 'status' }, textOf(statusNote)) : null,
+    statusNote ? h('span', { class: 'hint', 'data-say': true }, textOf(statusNote)) : null,
     queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, presses.busy('cancel'), cancel) : null,
     // A failed skill: its chip's tooltip says why (with the session's last lines); its terminal shows the rest.
     showIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(showIn, host.flash)) : null,
