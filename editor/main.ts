@@ -1061,7 +1061,7 @@ export const sevVar = (f: { severity: string }) => `--sev: var(--tone-${lvl(f).t
 export const slots = { top: h('div', { class: 'slot' }), hint: h('div', { class: 'slot' }), list: h('div', { class: 'slot list-slot' }), bar: h('div', { class: 'slot' }), overlay: h('div', { class: 'slot' }) }
 export const diffEl = h('main', { class: 'diff' })
 // The walkthrough takes the diff's place while it is open (E).
-export const walkEl = h('section', { class: 'walk', hidden: true })
+export const walkEl = h('main', { class: 'walk', hidden: true })
 let orderDiff: { files: ReviewFile[]; fingerprint: string } | undefined
 export const readingOrder = mountReviewOrder({
   show: showFile,
@@ -1597,6 +1597,7 @@ export function render() {
   const resizeCard = resizeHandle && shownReview && sameReview(shownReview, r)
     ? resizeHandle.closest('.card')?.id : undefined
   shownReview = r
+  document.title = r.title
   shownPressContext = pressContext()
   diffEl.setAttribute('aria-label', t('aria.changes'))
   walkEl.setAttribute('aria-label', t('aria.walk'))
@@ -2004,6 +2005,7 @@ function show(result: ParseResult, same = false) {
     if (review) return markDiskChanged()
     cursor?.left()
     review = undefined
+    document.title = 'Verdict'
     drawn = loaded = false
     const no = ++opens // a first draw on its way shows nothing
     documentPending = true
@@ -2029,6 +2031,8 @@ function show(result: ParseResult, same = false) {
       if (!emptyLauncher && !welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
       slots.top.replaceChildren()
       slots.bar.replaceChildren()
+      // The form covers the page, whose own <main> is still there: render() gives it back.
+      for (const el of document.body.children) if (el !== slots.overlay) (el as HTMLElement).inert = true
       return slots.overlay.replaceChildren(hub.openForm(emptyLauncher ? '{}' : text))
     }
     return void (waitsForText(error) || error())

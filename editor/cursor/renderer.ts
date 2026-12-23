@@ -79,6 +79,17 @@ export class CursorRenderer {
       },
       true
     )
+    // Its keys, for the same reason: any key ends the remark, and its button is hidden before the click.
+    addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.detAt || (e.key !== 'Enter' && e.key !== ' ') || !(e.target as HTMLElement).closest?.('.ac-basis')) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) this.reveal?.()
+      },
+      true
+    )
   }
 
   get reduced() {
@@ -220,6 +231,7 @@ export class CursorRenderer {
       this.detEl.classList.remove('in')
       return
     }
+    const focused = this.detEl.contains(document.activeElement)
     const basis = document.createElement('button')
     basis.className = 'ac-basis'
     basis.textContent = d.basis
@@ -231,6 +243,13 @@ export class CursorRenderer {
     this.placeDetail(Math.max(8, Math.min(at.x, innerWidth - w - 8)), below + h > innerHeight - 8 ? Math.max(8, at.y - h - 6) : below)
     this.detEl.classList.remove('in')
     this.fadeIn(this.detEl)
+    if (focused) basis.focus({ preventScroll: true })
+  }
+  /** Moves the keyboard to the open detail's quote; false when it is already there. */
+  focusBasis() {
+    if (this.detEl.contains(document.activeElement)) return false
+    this.detEl.querySelector('button')?.focus({ preventScroll: true })
+    return true
   }
   private placeDetail(x: number, y: number) {
     this.detAt = { x, y }

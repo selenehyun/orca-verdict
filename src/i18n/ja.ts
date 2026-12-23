@@ -106,10 +106,8 @@ export const ja: Catalog = {
   'file.added': '新規ファイル',
   'file.untracked': '新規ファイル · Git 未追跡',
   'file.deleted': '削除されたファイル',
-  'file.expand': '{path} を展開',
-  'file.collapse': '{path} を折りたたむ',
   'file.open': '↗ ファイルを開く',
-  'file.openAria': '{path} を Orca のエディタで開く (O)',
+  'file.openAria': 'ファイルを開く: {path}',
 
   'step.claim': '主張',
   'step.code': 'コード',
@@ -298,7 +296,6 @@ export const ja: Catalog = {
   'summary.showFiles': 'ファイル {n} 件を表示',
   'summary.nextUnchecked': '次の未確認ファイル',
 
-  'panel.aria': '指摘一覧',
   'panel.widthAria': '一覧の幅',
   'panel.widthTitle': 'ドラッグして幅を調整',
   'panel.seenFiles': '確認したファイル {seen}/{total}',
@@ -308,8 +305,6 @@ export const ja: Catalog = {
   'row.verify': '◐ 修正の確認が必要',
   'row.answered': '• 新しい回答',
   'row.waiting': '⋯ エージェントの回答待ち',
-  'row.ariaGroup': '{level}: {title}、同じ原因 {n} か所',
-  'row.ariaOne': '{level}: {title}、{file} {line} 行目',
   'sec.done': '{n} 件完了',
   'sec.allDone': '✓ {level} {n} 件すべて判断済み',
   'fold.decided': '判断済み',
@@ -318,7 +313,6 @@ export const ja: Catalog = {
   'clean.unseen': '未確認 {n}',
   'clean.allSeen': 'すべて確認済み',
   'clean.seen': '確認済み',
-  'clean.aria': '{path}、指摘なし{seen, select, yes {、確認済み} other {}}',
 
   'cursor.tag': 'エージェント',
   'cursor.basisHead': "根拠（diff からの引用、生成ではありません）",

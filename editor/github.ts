@@ -3620,7 +3620,7 @@ function openForm(text: string): HTMLElement {
   if (welcome) {
     const ghState = h('p', { role: 'status' })
     const recheck = t('welcome.recheck')
-    const retry = btn(recheck, { class: 'btn' }, () => void check()) as HTMLButtonElement
+    const retry = btn(recheck, { class: 'btn', id: 'welcome-pr-recheck', 'aria-labelledby': 'welcome-pr-recheck welcome-pr' }, () => void check()) as HTMLButtonElement
     const ghStatus = h('div', { class: 'welcome-state' }, ghState, retry)
     const check = async () => {
       ghStatus.classList.remove('blocked')
@@ -3684,7 +3684,7 @@ function openForm(text: string): HTMLElement {
 
 function welcomeAgent(workspacePath: string) {
   const status = h('p', { role: 'status' })
-  const retry = btn(t('welcome.recheck'), { class: 'btn' }, () => void check()) as HTMLButtonElement
+  const retry = btn(t('welcome.recheck'), { class: 'btn', id: 'welcome-agent-recheck', 'aria-labelledby': 'welcome-agent-recheck welcome-agent' }, () => void check()) as HTMLButtonElement
   const agentStatus = h('div', { class: 'welcome-state' }, status, retry)
   const start = btn('', { class: 'btn primary agent-chip' }, () => void check(state?.state === 'ready' ? 'open' : 'start')) as HTMLButtonElement
   const toggle = agentToggle()

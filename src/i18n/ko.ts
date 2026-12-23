@@ -106,10 +106,8 @@ export const ko: Catalog = {
   'file.added': '새 파일',
   'file.untracked': '새 파일 · Git 추적 전',
   'file.deleted': '삭제된 파일',
-  'file.expand': '{path} 펼치기',
-  'file.collapse': '{path} 접기',
   'file.open': '↗ 파일 열기',
-  'file.openAria': 'Orca 편집기에서 {path} 열기 (O)',
+  'file.openAria': '파일 열기: {path}',
 
   'step.claim': '주장',
   'step.code': '코드',
@@ -298,7 +296,6 @@ export const ko: Catalog = {
   'summary.showFiles': '파일 {n}개 보기',
   'summary.nextUnchecked': '다음 미확인 파일',
 
-  'panel.aria': '지적 목록',
   'panel.widthAria': '목록 너비',
   'panel.widthTitle': '끌어서 너비 조절',
   'panel.seenFiles': '확인한 파일 {seen}/{total}',
@@ -308,8 +305,6 @@ export const ko: Catalog = {
   'row.verify': '◐ 수정 확인 필요',
   'row.answered': '• 새 답변',
   'row.waiting': '⋯ 에이전트 답변 대기',
-  'row.ariaGroup': '{level}: {title}, 같은 원인 {n}곳',
-  'row.ariaOne': '{level}: {title}, {file} {line}행',
   'sec.done': '{n}개 완료',
   'sec.allDone': '✓ {level} {n}개 판정 완료',
   'fold.decided': '판정 완료',
@@ -318,7 +313,6 @@ export const ko: Catalog = {
   'clean.unseen': '미확인 {n}',
   'clean.allSeen': '모두 확인',
   'clean.seen': '확인',
-  'clean.aria': '{path}, 지적 없음{seen, select, yes {, 확인} other {}}',
 
   'cursor.tag': '에이전트',
   'cursor.basisHead': "근거 (변경 내용 인용)",

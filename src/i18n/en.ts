@@ -109,10 +109,8 @@ export const en = {
   'file.added': 'New file',
   'file.untracked': 'New file · not tracked by Git',
   'file.deleted': 'Deleted file',
-  'file.expand': 'Expand {path}',
-  'file.collapse': 'Collapse {path}',
   'file.open': '↗ Open file',
-  'file.openAria': 'Open {path} in the Orca editor (O)',
+  'file.openAria': 'Open file: {path}',
 
   // Step-by-step explanation
   'step.claim': 'Claim',
@@ -307,7 +305,6 @@ export const en = {
   'summary.nextUnchecked': 'Next unchecked file',
 
   // The finding list
-  'panel.aria': 'Findings',
   'panel.widthAria': 'List width',
   'panel.widthTitle': 'Drag to resize',
   'panel.seenFiles': 'Seen files {seen}/{total}',
@@ -317,8 +314,6 @@ export const en = {
   'row.verify': '◐ Check the fix',
   'row.answered': '• New answer',
   'row.waiting': '⋯ Waiting for the agent',
-  'row.ariaGroup': '{level}: {title}, same cause in {n} places',
-  'row.ariaOne': '{level}: {title}, {file} line {line}',
   'sec.done': '{n} done',
   'sec.allDone': '✓ {level}: all {n} decided',
   'fold.decided': 'Decided',
@@ -327,7 +322,6 @@ export const en = {
   'clean.unseen': '{n} unseen',
   'clean.allSeen': 'All seen',
   'clean.seen': 'Seen',
-  'clean.aria': '{path}, no findings{seen, select, yes {, seen} other {}}',
 
   // The agent cursor
   'cursor.tag': 'Agent',

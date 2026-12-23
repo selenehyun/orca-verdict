@@ -321,6 +321,19 @@ const unread = async (selector) => {
   }
   return 'none on screen'
 }
+/** What a screen reader finds, as "role name" ("role2 name" for a heading of level 2). */
+const spoken = async () => (await cdp('Accessibility.getFullAXTree')).nodes.filter(n => !n.ignored && n.name)
+  .map(n => `${n.role.value}${n.properties?.find(p => p.name === 'level')?.value.value ?? ''} ${n.name.value}`)
+/** The arrows, Home and End go through the list's tabs, each naming the panel under it. */
+const checkTabs = async (names) => {
+  const assert = (await import('node:assert/strict')).default
+  await ev(`document.querySelector('.tab').click(); document.querySelector('.tab').focus(); true`)
+  for (const [k, i] of [['ArrowRight', 1], ['ArrowLeft', 0], ['ArrowLeft', names.length - 1], ['ArrowRight', 0], ['End', names.length - 1], ['Home', 0]]) {
+    await key(k, k)
+    assert.deepEqual(await ev(`(() => { const at = document.activeElement, panel = document.querySelector('[role=tabpanel]'); return [at.textContent, at.getAttribute('aria-selected'), document.getElementById(panel?.getAttribute('aria-labelledby'))?.textContent, document.querySelectorAll('.tab[tabindex="0"]').length] })()`), [names[i], 'true', names[i], 1], k)
+  }
+}
+const oneMain = () => ev(`[...document.querySelectorAll('main')].filter(e => e.checkVisibility() && !e.closest('[inert]')).length`)
 const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textContent.trim()).filter(Boolean).join(' | ')`)
 
 // A failed scene leaves the screen it failed on, for the CI artifact.
@@ -1348,6 +1361,7 @@ if (process.argv[5] === 'order') {
     await press('.review-order-header > button')
     await shot('map')
     if (mode === 'dense') {
+      assert.deepEqual(await ev("[...document.querySelectorAll('.review-order-box, .review-order-step')].filter((e) => !e.ariaLabel.startsWith((e.querySelector('.review-order-name') ?? e.firstChild).textContent)).map((e) => e.ariaLabel)"), [], 'a name begins with the words on screen')
       const base = ['generated/rate.ts', 'quote.test.ts', 'quote.ts', 'rounding.ts', 'views/Quote.tsx'].map(path => `types/rate.ts → ${path}`).sort()
       const quote = ['quote.ts → views/Quote.tsx', 'quote.ts → quote.test.ts', 'types/bill.ts → quote.ts', 'types/rate.ts → quote.ts'].sort()
       async function check(expected) {
@@ -1797,7 +1811,7 @@ if (process.argv[5] === 'order') {
     assert.equal(await ev("document.querySelector('.review-order-map').inert"), false)
     assert.equal(await ev("document.activeElement.dataset.orderFocus"), 'toggle')
     await key('Tab', 'Tab')
-    assert.equal(await ev("document.activeElement.matches('.review-order-box[aria-label]')"), true)
+    assert.equal(await ev("document.activeElement.matches('.review-order-box') && document.activeElement.ariaLabel.startsWith(document.activeElement.firstChild.textContent)"), true)
     assert.ok(await ev("document.querySelectorAll('.review-order-arrows path').length") >= 1)
     if (mode === 'many') {
       assert.deepEqual((await diffOrder()).slice(-2), ['src/quote.test.ts', 'pnpm-lock.yaml'])
@@ -1866,6 +1880,8 @@ if (process.argv[5] === 'welcome') {
     await wait(`document.querySelector('${status} code')?.textContent === 'brew install gh'`)
     await check('noGh')
   }
+  assert.equal(await oneMain(), 1)
+  assert.equal(await ev('document.title'), 'Verdict')
   assert.deepEqual(recovery, [], 'Each recovery message names its retry button')
   await wait(`document.querySelector('${agent} .welcome-state').textContent.includes('변경이 없어요')`)
   assert.deepEqual(await ev(`Array.from(document.querySelectorAll('.welcome-state button'), (button) => {
@@ -1876,6 +1892,8 @@ if (process.argv[5] === 'welcome') {
       && style.borderTopStyle === 'solid' && parseFloat(style.borderTopWidth) > 0
       && label.getClientRects().length === 1
   })`), [true, true])
+  const again = (await spoken()).filter((name) => name.startsWith('button 다시 확인'))
+  assert.equal(new Set(again).size, 2, `each says what it checks: ${again}`)
   const stacked = await ev("document.querySelectorAll('.welcome-card')[0].getBoundingClientRect().top < document.querySelectorAll('.welcome-card')[1].getBoundingClientRect().top")
   assert.equal(stacked, Number(process.env.W ?? 1400) < 710)
   await ev('window.__welcomeReady()')
@@ -3320,6 +3338,46 @@ if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   process.exit(!patch?.first || !patch.visible || !patch.code || (retry && !failed) || !full || reads !== (retry ? 2 : 1) || logs.some(l => l.startsWith('EXC')) ? 1 : 0)
 }
 // sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
+// The quote in a remark's detail: Tab reaches it, and a click, Enter and Space each light up its line and leave the detail open.
+// node scripts/shots/real.mjs active sample unified remark-keys
+if (process.argv[5] === 'remark-keys') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr, what) => {
+    for (let i = 0; i < 500; i++) { if (await ev(expr)) return; await sleep(30) } // the cursor waits 8 s on a finding before it asks
+    assert.fail(`${what}: ${await ev(`document.querySelector('.ac')?.textContent + JSON.stringify(window.__log.slice(-12))`)}\n${logs.slice(-8).join('\n')}`)
+  }
+  const target = await ev(`(() => {
+    const f = JSON.parse(window.__text).findings.find((f) => f.id === 'post-not-idempotent')
+    const target = { kind: 'lines', path: f.file, side: 'new', line: f.line, endLine: f.line }
+    window.__handlers['director.plan'] = async ({ screen }) => ({ dropped: [], source: 'director', ms: 5, cues: [
+      { id: 'remark', form: 'label', target, text: 'Seeded remark', durationMs: 6000, priority: 90, kind: 'compat', hunk: screen.hunk?.key, detail: { basis: 'the quoted line', reason: 'Seeded reason' } }] })
+    return target
+  })()`)
+  await until("window.__opens && !!document.querySelector('.editor.modified .view-line')", 'no code or director')
+  await key('Escape', 'Escape')
+  await ev('document.activeElement.blur()')
+  await key('j', 'KeyJ'); await key('k', 'KeyK')
+  await until("document.querySelector('.ac').textContent.includes('Seeded remark')", 'no remark')
+  await key('Tab', 'Tab')
+  await until("!!document.querySelector('.ac-det.in')", 'no detail')
+  const lit = "!!document.querySelector('.editor.modified .ac-hl, .editor.modified .ac-sweep')"
+  const opens = async (how, act) => {
+    await until(`!(${lit})`, 'a line still lit')
+    await act()
+    await until(lit, `${how} lights up line ${target.line}`)
+    assert.deepEqual(await ev("[!!document.querySelector('.ac-det.in'), document.activeElement.matches('.ac-basis')]"), [true, true], how)
+  }
+  await opens('a click', async () => click(...await ev("(() => { const b = document.querySelector('.ac-basis').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()")))
+  await ev('document.activeElement.blur()')
+  await key('Tab', 'Tab')
+  assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the quote')
+  await opens('Enter', () => key('Enter', 'Enter'))
+  await opens('Space', () => key(' ', 'Space'))
+  await key('Escape', 'Escape')
+  await until("!document.querySelector('.ac-det.in')", 'Esc closes the detail')
+  console.log('PASS remark-keys')
+  process.exit(0)
+}
 // node scripts/shots/real.mjs active sample unified walk-motion
 if (process.argv[5] === 'walk-motion') {
   await ev(`(() => {
@@ -3879,6 +3937,16 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     writeFileSync(join(OUT, `walk-question-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from(data, 'base64'))
   }
   if (process.argv[5] === 'walk-question-local') {
+    const assert = (await import('node:assert/strict')).default
+    await until(`!!document.querySelector('.file-head .name')`, 'no file')
+    await checkTabs(['지적 7', '파일 3'])
+    const names = await spoken()
+    console.log('NAMES', JSON.stringify(names.filter(n => /^(heading|button|tab|complementary)/.test(n))))
+    for (const name of ['complementary 목록', 'heading1 Add retry with exponential backoff to ApiClient', 'heading2 src/api/client.ts', 'button src/api/client.ts', 'button 파일 열기: src/api/client.ts']) assert.ok(names.includes(name), name)
+    assert.ok(names.some(n => /^heading2 blocking/i.test(n)), 'a severity is a heading')
+    assert.ok(names.some(n => n.startsWith('button POST is retried without an idempotency key client.ts:20')), 'a finding row begins with its title')
+    assert.equal(await ev('document.title'), 'Add retry with exponential backoff to ApiClient')
+    assert.equal(await oneMain(), 1)
     const pressDuringCheck = async (selector) => {
       await until('typeof window.__finishWalkCheck === "function"', 'the walkthrough file check did not start')
       const rect = await ev(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`)
@@ -3912,6 +3980,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     await ev('document.activeElement.blur()')
     await key('e', 'KeyE')
     await until(`!!document.querySelector('.walk:not([hidden]) .walk-note')`, 'local walkthrough did not open')
+    if (await oneMain() !== 1) throw new Error('the walkthrough is not the one main')
     await press('[data-anchor="walk.next"]')
     await until(`document.querySelector('.walk-note').textContent.includes('처음 선택한 코드')`, 'local question hop did not open')
     await key('?', 'Slash', 8)
@@ -5062,6 +5131,8 @@ if (process.argv[5] === 'gh') {
     const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
 
     if (process.env.OPEN_ONLY) {
+      await checkTabs(await ev(`[...document.querySelectorAll('.tab')].map((e) => e.textContent)`))
+      assert.equal(await ev(`document.querySelectorAll('.tab').length`), 3)
       await conversation()
       await shot(`conversation-open-${tag}`)
       assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')

@@ -106,10 +106,8 @@ export const pt: Catalog = {
   'file.added': 'Arquivo novo',
   'file.untracked': 'Arquivo novo · não rastreado pelo Git',
   'file.deleted': 'Arquivo excluído',
-  'file.expand': 'Expandir {path}',
-  'file.collapse': 'Recolher {path}',
   'file.open': '↗ Abrir arquivo',
-  'file.openAria': 'Abrir {path} no editor do Orca (O)',
+  'file.openAria': 'Abrir arquivo: {path}',
 
   'step.claim': 'Afirmação',
   'step.code': 'Código',
@@ -298,7 +296,6 @@ export const pt: Catalog = {
   'summary.showFiles': '{n, plural, one {Ver # arquivo} other {Ver # arquivos}}',
   'summary.nextUnchecked': 'Próximo arquivo não visto',
 
-  'panel.aria': 'Apontamentos',
   'panel.widthAria': 'Largura da lista',
   'panel.widthTitle': 'Arraste para ajustar a largura',
   'panel.seenFiles': 'Arquivos vistos {seen}/{total}',
@@ -308,8 +305,6 @@ export const pt: Catalog = {
   'row.verify': '◐ Confira a correção',
   'row.answered': '• Nova resposta',
   'row.waiting': '⋯ Aguardando o agente',
-  'row.ariaGroup': '{level}: {title}, mesma causa em {n} lugares',
-  'row.ariaOne': '{level}: {title}, {file} linha {line}',
   'sec.done': '{n} feitos',
   'sec.allDone': '✓ {level}: os {n} decididos',
   'fold.decided': 'Decididos',
@@ -318,7 +313,6 @@ export const pt: Catalog = {
   'clean.unseen': '{n} não vistos',
   'clean.allSeen': 'Todos vistos',
   'clean.seen': 'Visto',
-  'clean.aria': '{path}, sem apontamentos{seen, select, yes {, visto} other {}}',
 
   'cursor.tag': 'Agente',
   'cursor.basisHead': "Base (citada do diff, não gerada)",

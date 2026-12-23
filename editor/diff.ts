@@ -256,12 +256,12 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
   return h(
     'header',
     { class: 'file-head', 'data-anchor': `code-file.${file.path}` },
-    button(file.path, { class: 'name', 'aria-expanded': String(!collapsed), 'aria-label': collapsed ? t('file.expand', { path: file.path }) : t('file.collapse', { path: file.path }) }, () => {
+    h('span', { role: 'heading', 'aria-level': '2', style: 'display: contents' }, button(file.path, { class: 'name', 'aria-expanded': String(!collapsed) }, () => {
       foldFile(file.path, !collapsed)
       if (collapsed) openFileSection(file.path)
       render()
       sections.get(file.path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
-    }),
+    })),
     file.previousPath ? h('span', { class: 'file-status renamed', title: file.previousPath }, t('file.renamedFrom', { path: file.previousPath })) : null,
     status === 'modified' || file.note === 'emptied' ? null : h('span', { class: `file-status ${status}` }, statusLabel(status)),
     file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
@@ -1490,7 +1490,7 @@ export function mountReviewOrder(host: {
         h('span', { class: 'review-order-name' }, step.name),
         h('span', { class: 'review-order-count' }, progress),
         selected && current && step.paths.includes(current) ? h('span', { class: 'review-order-file', title: current }, short(current)) : null
-      ], { class: 'review-order-step', 'aria-current': selected ? 'step' : 'false', 'aria-label': `${order.steps.indexOf(step) + 1}. ${step.name} ${progress}${selected && current ? `, ${short(current)}` : ''}`, title: stepReason(step), 'data-order-focus': stepKey(step) }, () => {
+      ], { class: 'review-order-step', 'aria-current': selected ? 'step' : 'false', 'aria-label': `${step.name} ${progress}${selected && current ? `, ${short(current)}` : ''}`, title: stepReason(step), 'data-order-focus': stepKey(step) }, () => {
         const path = first(step.paths, looked)
         if (path) host.show(path)
       })
@@ -1517,7 +1517,7 @@ export function mountReviewOrder(host: {
           const detail = bundles.length ? `${checked}/${paths.length}${state ? ` · ${state}` : ''}` : state
           const box = button([h('span', {}, name), detail ? h('small', {}, detail) : null], {
             class: `review-order-box${checked === paths.length ? ' done' : ''}`, 'aria-current': String(currentBox),
-            'aria-label': bundles.length ? `${name}, ${detail}` : `${paths[0]}${state ? `, ${state}` : ''}`,
+            'aria-label': detail ? `${name}, ${detail}` : name,
             title: bundles.length ? name : paths[0], 'data-order-focus': bundles.length ? bundleKey(step, index === MAP_BOXES ? '' : name, paths) : `file:${paths[0]}`
           }, () => {
             const path = first(paths, looked)
