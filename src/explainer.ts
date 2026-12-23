@@ -7,7 +7,7 @@ import type { Agent } from './agents'
 import { CliProcess, completeCues, isMissing, isSignedOut, type UsageListener } from './director'
 import { repeatOf, type ExplainAsk, type ExplainChoice, type ExplainResult } from './explain'
 import { parseExplain, type Step } from './format'
-import { codeLine, PATH_NOTE, promptPath, realPath } from './pr-digest'
+import { codeLine, intentText, PATH_NOTE, promptPath, realPath } from './pr-digest'
 import { withQuote } from './cursor/interact'
 import { codeOf, coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 
@@ -141,6 +141,7 @@ export function explainPrompt(a: ExplainAsk): string {
     `The person does not understand it. ${ASKS[a.choice]}`,
     a.text?.trim() ? `In their words: "${a.text.trim()}"` : '',
     quotedCode(a),
+    intentText(a.pr),
     `Code:\n${files.join('\n\n')}`,
     `Write "answer" and every "note" in ${LANGUAGE_NAME[resolveLocale(a.locale)]}.`
   ]

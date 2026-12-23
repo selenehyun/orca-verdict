@@ -2615,6 +2615,56 @@ if (process.argv[5] === 'walk-pr-import') {
   console.log('PASS: imported PR finding shows its pinned head file')
   process.exit(0)
 }
+// What a question on a finding sends about the PR, to the on-the-spot model and to an attached agent (LOCAL=intent: the PR
+// has a description). It is what the page has already: no GitHub call.
+if (process.argv[5] === 'pr-intent') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr, what) => {
+    for (let i = 0; i < 80; i++) {
+      if (await ev(expr)) return
+      await sleep(100)
+    }
+    throw new Error(`${what}: ${logs.join('\n')}`)
+  }
+  const pr = process.env.GH ? { title: 'Verdict sync test (do not merge)', ...(process.env.LOCAL === 'intent' ? { body: 'Fewer failed payments' } : {}) } : undefined
+  if (pr) await until(`!!document.querySelector('.gh-pr')`, 'the PR did not load')
+  await ev(`(() => {
+    const H = window.__handlers
+    window.__sent = {}
+    window.__ghCalls = []
+    for (const name of Object.keys(H).filter((x) => x.startsWith('gh.') && x !== 'gh.view')) {
+      const call = H[name]
+      H[name] = (input) => (window.__ghCalls.push(name), call(input))
+    }
+    H['explain.ask'] = async (input) => (window.__sent.explain = input, { answer: 'Seeded answer', steps: [] })
+    H['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't-1', agent: 'claude', state: 'done' } })
+    H['agent.ask'] = async (input) => (window.__sent.agent = input, { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't-1', agent: 'claude' })
+  })()`)
+  const why = async () => {
+    await ev(`document.querySelector('[data-anchor^="row."]').click(); document.activeElement.blur()`)
+    await key('?', 'Slash', 8)
+    await until(`!!document.querySelector('.ask-more .choices button')`, 'the question box did not open')
+    await ev(`document.querySelector('.ask-more .choices button').click()`)
+  }
+  await why()
+  await until('!!window.__sent.explain', 'the question did not reach the model')
+  assert.deepEqual((await ev('window.__sent.explain')).ask.pr, pr)
+  assert.deepEqual(await ev('window.__ghCalls'), [], 'a question asks GitHub nothing')
+  await sleep(500)
+  await key('Escape', 'Escape')
+  await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
+  await until(`!!document.querySelector('[data-anchor="header.agent"] .agent-dot.done')`, 'the agent did not attach')
+  await ev('window.__ghCalls.length = 0')
+  await why()
+  await until('!!window.__sent.agent', 'the question did not reach the agent')
+  const sent = await ev('window.__sent.agent')
+  const { keep, ...about } = sent.pr ?? {}
+  assert.deepEqual(sent.pr && about, pr)
+  if (pr) assert.ok(sent.prompt.slice(0, keep).includes('문제인 이유') && sent.prompt.slice(keep).startsWith('Finding "'), 'the question is kept, its context may be cut')
+  assert.deepEqual(await ev('window.__ghCalls'), [], 'a question asks GitHub nothing')
+  console.log(`PASS: a question sends ${pr ? (pr.body ? 'the PR title and description' : 'a PR without a description') : 'no PR'}`)
+  process.exit(0)
+}
 // SHOTS_DIR=.shots/walk-first node scripts/shots/real.mjs quiet sample unified walk-first
 if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   const retry = process.argv[5] === 'walk-first-retry'

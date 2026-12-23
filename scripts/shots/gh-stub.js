@@ -8,6 +8,7 @@ const rec = window.__syntaxScenario === 'thread' ? (await import('./syntax.js'))
   : await (await fetch('./' + (q.get('rec') ?? 'sandbox-pr1.rec.json'))).json()
 const pr = { ...rec.pr, ...window.__flowRefs }
 export const head = rec.pr.headSha
+if (q.get('local') === 'intent') pr.body = 'Fewer failed payments'
 if (q.get('moved')) pr.headSha = 'c0ffee' + pr.headSha.slice(6)
 let threads = structuredClone(rec.threads)
 // Avatars: the recording has none; ?avatars=1 gives each comment one, and gh.avatar answers a drawn face

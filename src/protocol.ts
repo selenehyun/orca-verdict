@@ -8,7 +8,7 @@ import type { ReviewRule } from './panel-model'
 import type { Cue } from './cursor/cue'
 import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
-import type { CheckHunk, PrCheck, PrWarm } from './pr-digest'
+import type { CheckHunk, PrCheck, PrIntent, PrWarm } from './pr-digest'
 import type { GhLoad, LineAnchor, Maps, Parts, Versions } from './gh-model'
 import type { Applied, Mutation, Seen } from './github'
 
@@ -158,7 +158,7 @@ declare module 'orca' {
     'agent.models': { input: { workspacePath?: string; github?: PrWhere; agent: string; restore?: true }; output: { models?: AgentModel[]; stale?: true } }
     /** Finding questions go to the attached terminal and use review_answer; other questions can resume or launch. */
     'agent.ask': {
-      input: { github?: PrWhere; prompt: string; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
+      input: { github?: PrWhere; prompt: string; /** The loaded PR, and how much of `prompt` its description must leave whole (the question; its context may be cut). */ pr?: PrIntent & { keep: number }; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */

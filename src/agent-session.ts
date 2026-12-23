@@ -16,7 +16,7 @@ import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { summarize } from './cursor/screen'
 import { cliArgs, CliProcess, DEFAULT_MODEL, Director, findCli, isSignedOut } from './director'
-import { behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, CHECK_BUDGET_BYTES, fenceUntrusted, prChecksPrompt, type PrCheck, type PrWarm, validateChecks, validateWarm } from './pr-digest'
+import { behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, CHECK_BUDGET_BYTES, fenceUntrusted, intentText, prChecksPrompt, type PrCheck, type PrWarm, validateChecks, validateWarm } from './pr-digest'
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
@@ -115,6 +115,8 @@ export const SESSION_PROMPT = (pr: string) =>
 /** Requests cancelled before they started (the cancel overtook the request getting ready). */
 const cancelled = new Set<string>()
 
+/** What a long context gives up for the PR's description: its fence and rule, and a few hundred characters of it. */
+const INTENT_ROOM = 1300
 // terminal.sendText caps text at 4096 UTF-16 code units, including after terminal normalization.
 function fitQuestion(text: string, limit: number): string {
   const safe = typable(text)
@@ -256,7 +258,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
 
   // A question with its context, to the session (never a second mechanism: deliver's live-first rules).
   orca.panels.handle('agent.ask', async (input, { panel }) => {
-    const { github, prompt, review, findingId, request, terminalId } = unpack(input, panel.id, 'agent.ask')
+    const { github, prompt, pr, review, findingId, request, terminalId } = unpack(input, panel.id, 'agent.ask')
     const tag = `agent.ask ${request?.id ?? panel.id}`
     let target = terminalId
     let recipientId: ReturnType<typeof answerAgentId>
@@ -294,16 +296,20 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         return true
       }
       const args = at && { path: at.file, review: promptReview(at.read), findingId, ...(request ? { requestId: request.id } : {}), ...(at.workspace ? { workspace: at.workspace } : {}) }
-      const text = args && request
-        ? fitQuestion([
+      const asked = typable(args && request
+        ? [
           `[Verdict] The reviewer asks about a finding. Call the ${MCP_NAME} MCP tool review_guide if you have not read it, then review_get_explain_requests with ${JSON.stringify(args)} for the full question and finding.`,
           request.kind === 'trace'
             ? `Record your walkthrough in Verdict with review_add_explain_steps using the same path, review, findingId, and workspace (if present), plus steps and answers: ${JSON.stringify([request.id])}. Copy that request ID exactly.`
             : 'Record your answer in Verdict with review_answer using the same arguments plus text.',
           'If those tools are unavailable, answer in this terminal using the excerpt below and the code. Do not change code, commit, push or post to GitHub.',
           fitQuestion(prompt, 1024)
-        ].join('\n\n'), 4096)
-        : fitQuestion(args ? `Record your answer with the ${MCP_NAME} MCP tool review_answer using ${JSON.stringify(args)} plus text.\n\n${prompt}` : prompt, 4096)
+        ].join('\n\n')
+        : args ? `Record your answer with the ${MCP_NAME} MCP tool review_answer using ${JSON.stringify(args)} plus text.\n\n${prompt}` : prompt)
+      const kept = pr && !request ? asked.length - typable(prompt).length + pr.keep : asked.length
+      const room = Math.max(4094 - asked.length, Math.min(INTENT_ROOM, 4094 - kept))
+      const intent = pr ? intentText({ title: typable(pr.title), body: typable(pr.body ?? '') }, room) : ''
+      const text = intent ? `${fitQuestion(asked, 4094 - intent.length)}\n\n${intent}` : fitQuestion(asked, 4096)
       orca.log(`${tag}: delivering in ${ws.id}${target ? ` to ${target}` : ''}${at ? ` for ${at.file}#${findingId}` : ''}`)
       if (!target) await focused()
       const sent = await deliver(orca, ws, text, { anyLive: true, ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), focused, idleWaitMs: 0 })

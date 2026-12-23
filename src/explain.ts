@@ -3,7 +3,7 @@
 import { type Answer, type AnswerChoice, type CitationOrigin, type CodePlace, type CodeRef, type ExplainRequest, type Finding, fileStatus, isRepoPath, placeRef, type Review, type ReviewFile, type Step } from './format'
 import type { Block, Inline } from './markdown'
 import { coded, t } from './i18n'
-import { codeLine, realPath } from './pr-digest'
+import { codeLine, type PrIntent, realPath } from './pr-digest'
 
 /** One stop of the walkthrough: a claim, a code step, or one hop of a trace. */
 export type Stop = {
@@ -251,6 +251,8 @@ export type ExplainAsk = {
   steps: Step[]
   earlier?: Step[]
   files: ExplainFile[]
+  /** The PR the code is from, when it is loaded. */
+  pr?: PrIntent
   /** The walkthrough step it was asked at; the answer attaches there. */
   stepId?: string
   /** `investigate`: run a read-only check in the review's workspace instead of explaining from the files. */

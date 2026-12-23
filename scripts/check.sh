@@ -121,6 +121,9 @@ if [ "$(uname)" = Darwin ]; then
   GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 split explanation-dot-stack
   GH=remote EXPLAIN_LINE_HEIGHT=14 node scripts/shots/real.mjs off sandbox-pr1 unified explanation-dot-stack
   node scripts/shots/real.mjs off sandbox-pr1-finding unified walk-pr-import
+  GH=remote LOCAL=intent node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
+  GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
+  node scripts/shots/real.mjs off sample unified pr-intent
   GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
   GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
   node scripts/shots/real.mjs active sample unified walk-motion
