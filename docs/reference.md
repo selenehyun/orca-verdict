@@ -70,6 +70,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
 | `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally before every push. Set `PR_BODY` to check a proposed PR body. |
 | `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks. Runs once before a release ([Releasing](#releasing)); a PR runs the steps that cover its diff. |
+| `scripts/shots/scenes.txt`, `scripts/shots/scenes.mjs` | The browser scenes of the full check, one command per line, and their runner. `check.sh` runs them all; the GitHub `full-check` runs one shard per job, balanced by the seconds in the list. Add a new scene to the list only |
+| `.github/workflows/full-check.yml` | Runs all of `check.sh` on each push to `main`, and by hand on the head of a branch, such as a risky PR's: `gh workflow run full-check.yml --ref <branch>`. It does not run on PRs by itself. A failed scene's log and pictures are in the run's artifacts. The file pins the Orca version and its checksum, and says how to update them |
 | `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
 | `assets/` | The plugin icon, the images of the plugin's Orca page (drawn by `scripts/docs.mjs`), and the README's composed pictures in `assets/readme/` (committed by hand) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
@@ -490,6 +492,7 @@ Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` fi
 orca plugin types .                # generate the types tsc needs in a fresh clone
 sh scripts/check-ci.sh             # run after committing and before every push
 sh scripts/check.sh                # the full check, before a release; a PR runs the related steps from it
+node scripts/shots/scenes.mjs 3/12 # one shard of its browser scenes, as GitHub's full-check runs them
 npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json
@@ -557,7 +560,7 @@ Before bumping the version or creating the tag, run `node scripts/flow.mjs` once
 
 If it fails, read the failing step and log lines. For a product or tool connection problem, stop the release and fix the cause. If the logs show that the model simply skipped an expected tool call (such as `review_add_explain_steps`), retry once. If the retry fails or the cause is unclear, stop the release and notify the owner.
 
-The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and run the full `sh scripts/check.sh` once on its head, so it covers that commit plus the release PR's own changes. If `main` moves or the release PR changes before the merge, rebase if needed and run it again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
+The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and run the full check on its head, so it covers that commit plus the release PR's own changes. The full check is two runs, and both must pass: on GitHub, `gh workflow run full-check.yml --ref <release branch>`, and once `sh scripts/check.sh` on a Mac, because Cmd keys and Apple's fonts run only there. If `main` moves or the release PR changes before the merge, rebase if needed and run both again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
 
 After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Confirm it selects the new version and prints an approval prompt.
 
