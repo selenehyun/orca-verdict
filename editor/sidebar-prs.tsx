@@ -648,14 +648,15 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
         const id = `${project.key}#${pr.number}`
         const isOpening = read(opening) === id
         const reason = failure?.id === id ? text(failure.message) : ''
-        return <ListItem key={id} current={id === current} disabled={!!read(opening)} onPress={() => open(project, pr)}>
+        // Not disabled while one opens: that would drop the keyboard focus. open() ignores presses meanwhile.
+        return <ListItem key={id} current={id === current} onPress={() => open(project, pr)}>
           {rowDetails(pr, reason || (isOpening ? t('prs.opening') : ''), !!reason, labelCounts[i]!)}
         </ListItem>
       })}</List>
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
         {!!offset && <Button size="sm" variant="ghost" onPress={() => move(Math.max(0, offset - limit))}>{t('prs.previous')}</Button>}
         {moreRows && <Button size="sm" variant="ghost" onPress={() => move(offset + limit)}>{t('prs.next')}</Button>}
-        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || refreshing() ? 'prs.loading' : 'prs.more')}</Button>}
+        {!moreRows && project.next && <Button size="sm" variant="ghost" onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || refreshing() ? 'prs.loading' : 'prs.more')}</Button>}
       </Row>}
       {read(moreError)?.id === id && <Callout tone="danger">{text(read(moreError)?.message)}</Callout>}
     </Stack>)}

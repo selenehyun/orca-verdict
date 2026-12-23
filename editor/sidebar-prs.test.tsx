@@ -1632,6 +1632,37 @@ test('coming back during a read takes away the rows of an account that is no lon
   }
 })
 
+test('rows and "Load more" stay enabled while they work, and a second press asks for nothing twice', async () => {
+  const base = seeded.value.list.review.projects[0]!
+  const project = { ...base, count: base.rows.length + 1, next: 'later' }
+  const { wait, open } = gate()
+  const asked: string[] = []
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
+    ...listRequests,
+    'prs.read': { ok: true, value: { ...seeded.value, list: { review: { ...seeded.value.list.review, projects: [project] } } } },
+    'prs.open': async ({ key, number }) => { asked.push('open'); await wait; return { ok: true, value: `${key}#${number}` } },
+    'prs.more': async () => { asked.push('more'); await wait; return { ok: true, value: { ...project, next: null, rows: [] } } }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  // The kit's own acts wait for the answer, so look at what the panel draws now.
+  const controls = () => [...nodes(now(), 'ListItem'), ...nodes(now(), 'Button')].map(({ props }) => props as { disabled?: boolean; onPress(): void })
+  try {
+    assert.ok(base.rows.length > 1)
+    assert.equal(controls().length, base.rows.length + 1)
+    for (let round = 0; round < 2; round++) {
+      for (const control of controls()) control.onPress()
+      for (let i = 0; i < 5; i++) await turn()
+    }
+    assert.deepEqual(asked, ['open', 'more'])
+    assert.match(JSON.stringify(now()), /Opening…/)
+    assert.ok(controls().every(control => !control.disabled))
+  } finally {
+    open()
+    for (let i = 0; i < 5; i++) await turn()
+    await view.unmount()
+  }
+})
+
 test('"Load more" stays as it is for checks and reads nobody asked for, and never turns off for a pressed refresh', async () => {
   const old = [{ ...partProject('a/one', 1), next: 'later' }]
   const { host, reads, now: state } = partsHost(old)
@@ -1639,7 +1670,7 @@ test('"Load more" stays as it is for checks and reads nobody asked for, and neve
   await reading(reads, 1)
   reads[0]!.answer(old)
   const view = await mounting
-  const button = () => nodes(now(), 'Button').map(({ props }) => [props.children, props.disabled])
+  const button = () => nodes(now(), 'Button').map(({ props }) => [props.children, !!props.disabled])
   const check = gate()
   try {
     assert.deepEqual(button(), [['Load more', false]])
