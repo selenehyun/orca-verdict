@@ -926,6 +926,22 @@ function listState() {
   const auto = narrow && !prefs.listCollapsed && !listForced
   return { collapsed: prefs.listCollapsed || auto, auto, cramped: narrow && listForced && !prefs.listCollapsed }
 }
+/** The header's ≡ and B. */
+export function toggleList() {
+  const was = document.activeElement
+  const box = was?.closest<HTMLElement>('.slot, .file')
+  const buttons = (x: HTMLElement) => [...x.querySelectorAll<HTMLElement>('button, a, summary')]
+  const at = box ? buttons(box).indexOf(was as HTMLElement) : -1
+  const open = listState().collapsed
+  prefs.listCollapsed = !open
+  listForced = false
+  listForced = open && listState().auto // only where the narrow window would fold it again at once
+  savePrefs()
+  render()
+  if (box === slots.list) buttons(slots.top)[0].focus({ preventScroll: true })
+  // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
+  else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
+}
 export function openFileSection(path: string) {
   expanded.add(path)
   if (!prefs.opened.includes(path)) {
@@ -1602,20 +1618,13 @@ export function render() {
   walkEl.setAttribute('aria-label', t('aria.walk'))
   const list = listState()
   document.body.classList.toggle('list-collapsed', list.collapsed)
+  const listLabel = list.collapsed ? t('list.expand') : t('list.collapse')
   const p = progress(r)
   slots.top.replaceChildren(
     h(
       'header',
       { class: 'top', 'data-anchor': 'header' },
-      button('≡', { class: 'icon-btn', 'aria-label': list.collapsed ? t('list.expand') : t('list.collapse'), 'aria-expanded': String(!list.collapsed) }, () => {
-        if (list.auto) listForced = true
-        else {
-          prefs.listCollapsed = !prefs.listCollapsed
-          listForced = false
-          savePrefs()
-        }
-        render()
-      }),
+      button('≡', { class: 'icon-btn', 'aria-label': listLabel, title: `${listLabel} (B)`, 'aria-keyshortcuts': 'B', 'aria-expanded': String(!list.collapsed) }, toggleList),
       h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
       hub.header(),
       hub.sessionChip(),
