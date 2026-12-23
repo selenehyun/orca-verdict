@@ -215,7 +215,7 @@ Open **Verdict** in the right sidebar to see review requests, your PRs and all o
 
 Choose a PR to open its Verdict review without checking out the branch. Verdict reuses the PR's last workspace if it still belongs to the project. Otherwise it uses the focused workspace if it belongs to the project, or the project's main workspace.
 
-The first time, the review opens once it is read from GitHub. After that, the review file opened last in that workspace opens at once and GitHub is read behind it. This needs `gh`'s local account to be the one the file was read as; with another account, a token in the environment or a file that cannot be read, GitHub is read first. If the PR has new commits, the open review keeps its diff and offers **Refresh**. If GitHub cannot be read, a desktop notification says so.
+The first time, the review opens once it is read from GitHub. After that, the review file opened last in that workspace opens at once and GitHub is read behind it. This needs `gh`'s local account to be the one the file was read as; with another account, a token in the environment or a file that cannot be read, GitHub is read first. A tab already showing the PR reads GitHub again too. If the PR has new commits, the review keeps its diff and offers **Refresh**. If GitHub cannot be read, the tab says so with **Retry**. A desktop notification appears only when the review file could not be updated.
 
 In Orca’s tab bar, choose **+ → Open GitHub pull request…** to open the PR picker.
 

@@ -7059,6 +7059,80 @@ if (process.argv[5] === 'refresh-pinned') {
   console.log(`PASS refresh-pinned ${checkout ? 'checkout' : 'URL'} ${large ? 'parts' : 'inline'} with lines, decision, draft and unchanged refresh`)
   process.exit(0)
 }
+// The PR's row pressed in the sidebar while its tab is on screen: the worker's event makes the tab read GitHub again.
+if (process.argv[5] === 'reopened') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr).catch(() => false)) return
+      await sleep(50)
+    }
+    assert.fail('Timed out: ' + expr)
+  }
+  const press = (number) => `(window.__pon['gh.reopened'] ?? []).forEach((fn) => fn({ owner: 'SelenehyuN', repo: 'verdict-sandbox', number: ${number} }))`
+  const banner = `document.querySelector('.gh-banner')?.textContent ?? ''`
+  await wait(`!!document.querySelector('.gh-thread .gh-reply textarea')`)
+  // The same tab, mounted anew with its first read held.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+    Object.defineProperty(window, 'orca', { value: v, writable: true })
+    const load = window.__handlers['gh.load']
+    window.__loads = 0
+    window.__held = new Promise((ok) => (window.__release = ok))
+    window.__handlers['gh.load'] = async (input) => {
+      window.__loads++
+      await window.__held
+      if (window.__offline) throw new Error('Offline')
+      const next = await load(input)
+      return window.__moved ? { ...next, pr: { ...next.pr, headSha: 'c0ffee' + next.pr.headSha.slice(6) } } : next
+    }
+  } })` })
+  const url = await ev('location.href')
+  await cdp('Page.navigate', { url: 'about:blank' })
+  await cdp('Page.navigate', { url })
+  await wait('window.__loads === 1')
+  await ev(press(1))
+  await ev('window.__release()')
+  await wait(`!!document.querySelector('.gh-thread .gh-reply textarea')`)
+  await sleep(500)
+  assert.equal(await ev('window.__loads'), 1, 'a tab still mounting reads GitHub once')
+
+  // One unsent reply on a line's thread, one on a file's.
+  await ev(`(() => {
+    ;[...document.querySelectorAll('.gh-thread .gh-reply textarea')].forEach((box, i) => {
+      box.focus()
+      box.value = ['Unsent on the line', 'Unsent on the file'][i]
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    document.querySelector('.diff').scrollTop = 90
+  })()`)
+  await sleep(300)
+  const kept = `[document.querySelector('.diff').scrollTop, ...[...document.querySelectorAll('.gh-thread .gh-reply textarea')].map((box) => box.value)]`
+  const typed = [90, 'Unsent on the line', 'Unsent on the file']
+  assert.deepEqual(await ev(kept), typed)
+  await ev(press(2))
+  await sleep(500)
+  assert.equal(await ev('window.__loads'), 1, 'another PR is not this tab')
+  await ev(press(1))
+  await wait('window.__loads === 2')
+  await sleep(500)
+  assert.deepEqual([await ev(banner), await ev(kept)], ['', typed], 'nothing new: all stays')
+  await ev('window.__moved = true')
+  await ev(press(1))
+  await wait(`(${banner}).includes('c0ffee')`)
+  assert.equal(await ev('window.__loads'), 3)
+  // As on any read that finds new commits, a line's thread moves to the list under the header, with its text.
+  assert.deepEqual(await ev(kept), [90, 'Unsent on the file'])
+  await ev(`document.querySelector('#gh-apart .fold-toggle').click()`)
+  await wait(`[...document.querySelectorAll('#gh-apart textarea')].some((box) => box.value === 'Unsent on the line')`)
+  await ev('window.__offline = true')
+  await ev(press(1))
+  await wait(`!!document.querySelector('.gh-banner.err[role=alert] button')`)
+  assert.deepEqual((await ev(kept)).slice(1).sort(), ['Unsent on the file', 'Unsent on the line'])
+  const { data } = await cdp('Page.captureScreenshot')
+  writeFileSync(join(OUT, 'reopened.png'), Buffer.from(data, 'base64'))
+  console.log('PASS reopened')
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'tabswitch-cache') {
   const assert = (await import('node:assert/strict')).default
   const initial = await ev(`location.href`)

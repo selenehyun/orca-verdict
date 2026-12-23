@@ -12,7 +12,7 @@ import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
 import { writeAtomic } from './ask-reply'
-import { codeOf, coded, t, text } from './i18n'
+import { codeOf, coded, t } from './i18n'
 import { changedFiles } from './gh-model'
 import { remotesOf } from './agent-session'
 import { cachedSnapshot, forgetSnapshots, readSnapshot, rememberSnapshot, unpack } from './handoff'
@@ -124,17 +124,20 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   if (kept) {
     await deps.openInEditor(ws, kept.rel)
     orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${kept.rel}, kept`)
+    orca.panels.post('gh.reopened', { owner: ref.owner, repo: ref.repo, number: ref.number })
     if (!refreshing.has(slot)) {
       refreshing.add(slot)
       void build().then((fresh) => updateReview(kept.file, (old) => {
-        // Another diff is never put under an open tab, whose unsent text the worker cannot see: the tab says there are new commits.
+        // Another diff is never put under an open tab: the worker may not know all unsent text there. The tab says there are new commits.
         const next = newer() ? undefined : nextRound(fresh, serializeReview(old))
         if (!next || next === fresh) return undefined
         written.set(slot, { no, rel: kept.rel })
         return next
       })).catch((e: Error) => {
         orca.log(`${ref.owner}/${ref.repo}#${ref.number} not refreshed: ${e.message}`)
-        return orca.host.call('notifications.show', { title: t('gh.cachedReadFailed'), body: `${ref.owner}/${ref.repo}#${ref.number} · ${text(e.message)}` })
+        // GitHub's own failures have a code, and the tab's read shows them. One of the file (a full disk) it cannot see.
+        if (codeOf(e.message)) return
+        return orca.host.call('notifications.show', { title: t('gh.cachedReadFailed'), body: `${ref.owner}/${ref.repo}#${ref.number} · ${e.message}` })
       }).catch((e: Error) => orca.log(`notification not shown: ${e.message}`)).finally(() => refreshing.delete(slot))
     }
     return kept.rel

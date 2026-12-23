@@ -1057,7 +1057,7 @@ test('a PR opened before opens from its kept file before GitHub answers, and is 
 })
 
 test('a review kept for another account waits for GitHub, and is not opened when the sidebar still has the earlier account', async () => {
-  await keptSidebar(async ({ set, hold, release, press, opened, asked }) => {
+  await keptSidebar(async ({ host, set, hold, release, press, opened, asked }) => {
     assert.deepEqual(await press(), ok)
     await set({ login: 'bob' })
     assert.match(JSON.stringify(await press('dev')), /prs\.account/)
@@ -1067,9 +1067,11 @@ test('a review kept for another account waits for GitHub, and is not opened when
     const second = press('bob')
     await until(async () => await asked('graphql') > before, 'the account is asked')
     assert.equal(opened().length, 1)
+    await set({ login: 'dev' }) // switched while bob's build is on its way: the file is noted for neither
     await release()
     assert.deepEqual(await second, ok)
     assert.equal(opened().length, 2)
+    assert.deepEqual(host.data().storage['prs.kept'], {})
   })
 })
 
@@ -1088,17 +1090,25 @@ test('a newer commit found behind a kept review leaves the file and its tab as t
   })
 })
 
-test('a kept review that cannot be read again says so; a kept file that does not parse is built from GitHub first', async () => {
-  await keptSidebar(async ({ host, root, set, press, opened }) => {
+test('behind a kept review, GitHub failing is left to its tab and a file that cannot be written is told; one that does not parse is built from GitHub first', async () => {
+  await keptSidebar(async ({ worker, host, root, set, press, opened }) => {
+    const failed = (n: number) => until(async () => worker.logs.filter((x) => x.includes('o/app#3 not refreshed')).length === n, `failure ${n}`)
     assert.deepEqual(await press(), ok)
+    assert.deepEqual(worker.posts.filter((x) => x.event === 'gh.reopened'), [], 'a first open has no tab to tell')
     await set({ fail: true })
     assert.deepEqual(await press(), ok)
-    await until(async () => host.callsOf('notifications.show').length > 0, 'the failure is told')
-    assert.deepEqual(host.callsOf('notifications.show'), [{
-      title: 'Could not refresh this pull request. The information shown may be out of date.',
-      body: "o/app#3 · Couldn't reach GitHub: no route to GitHub"
-    }])
-    await set({ fail: false })
+    assert.deepEqual(worker.posts.filter((x) => x.event === 'gh.reopened').map((x) => x.payload), [{ owner: 'o', repo: 'app', number: 3 }])
+    await failed(1)
+    assert.deepEqual(host.callsOf('notifications.show'), [])
+    await set({ fail: false, title: 'Renamed' })
+    await chmod(join(root, '.orca/reviews'), 0o500)
+    try {
+      assert.deepEqual(await press(), ok)
+      await until(async () => host.callsOf('notifications.show').length > 0, 'the failure is told')
+    } finally {
+      await chmod(join(root, '.orca/reviews'), 0o700)
+    }
+    assert.match(JSON.stringify(host.callsOf('notifications.show')), /^\[\{"title":"Could not refresh this pull request\. The information shown may be out of date\.","body":"o\/app#3 · EACCES/)
     await writeFile(join(root, KEPT), '{')
     assert.deepEqual(await press(), ok)
     assert.equal(opened().at(-1), `.orca/reviews/gh-o-app-3-1111111${REVIEW_EXT}`)
@@ -1140,7 +1150,9 @@ return (() => { ${prApi('o', '1'.repeat(40), '2'.repeat(40))} })()`, async () =>
 test("a write drops only its own PR's kept data, its reread is kept, and a read from before a write never is", async () => {
   type Loaded = { key: string; pr: { title: string } } | null
   const handlers: Record<string, (input: object, ctx: object) => Promise<Loaded>> = {}
-  const ws = { path: tmpdir(), id: 'kept-data', name: 'kept-data' }
+  const { root, git } = await makeRepo()
+  for (const [k, v] of [['remote.origin.url', 'https://github.com/o/app.git'], ['branch.feature.remote', 'origin'], ['branch.feature.merge', 'refs/pull/43/head']]) await git('config', k!, v!)
+  const ws = { path: root, id: 'kept-data', name: 'kept-data' }
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
     tabWs: async () => ws, tabPath: async () => '/review'
   } as never)
@@ -1156,6 +1168,8 @@ test("a write drops only its own PR's kept data, its reread is kept, and a read 
   try {
     await writeFile(title, 'One')
     await withGh(`if (args[0] === 'config') return [0, 'dev']
+if (args[0] === 'pr') return [0, JSON.stringify(args[1] === 'view' ? { url: 'https://github.com/o/app/pull/43', state: 'OPEN' } : [])]
+if (args.at(-1) !== 'graphql' && !args.includes('--input')) return api({ full_name: 'o/app' })
 const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
 if (query.startsWith('mutation')) return api({ data: {} })
 const none = { nodes: [], pageInfo: { hasNextPage: false } }, title = fs.readFileSync(${JSON.stringify(title)}, 'utf8')
@@ -1182,8 +1196,20 @@ return api({ data: { viewer: { login: 'dev' }, repository: { pullRequest: { id: 
         await old
         assert.deepEqual([await peek(41), await peek(42)], [undefined, 'One'])
       }
+      // A branch's read does not say yet whose it is: this one is of the PR marked Viewed meanwhile.
+      const branch = { repo: { head: 'feature', base: 'main', workspacePath: root }, review: 'branch', tag: 'branch' }
+      const { key: own } = await load(43)
+      await writeFile(held, '')
+      const read = handlers['gh.load']!({ ...branch, mode: 'force' }, tab)
+      await until(() => readFile(reached, 'utf8').then(() => true, () => false), 'the branch read is on its way')
+      await write(own, viewed)
+      await Promise.all([rm(held), rm(reached)])
+      assert.equal((await read)?.pr.title, 'resolve')
+      assert.equal(await handlers['gh.peek']!(branch, tab), null)
+      await handlers['gh.load']!({ ...branch, mode: 'force' }, tab)
+      assert.equal((await handlers['gh.peek']!(branch, tab))?.pr.title, 'resolve')
     })
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await Promise.all([dir, root].map((x) => rm(x, { recursive: true, force: true })))
   }
 })
