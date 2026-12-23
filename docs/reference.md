@@ -68,7 +68,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
 | `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally before every push. Set `PR_BODY` to check a proposed PR body. |
-| `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks before merging. |
+| `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks. Runs once before a release ([Releasing](#releasing)); a PR runs the steps that cover its diff. |
 | `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
 | `assets/` | The plugin icon, the images of the plugin's Orca page (drawn by `scripts/docs.mjs`), and the README's composed pictures in `assets/readme/` (committed by hand) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
@@ -466,7 +466,7 @@ Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` fi
 ```sh
 orca plugin types .                # generate the types tsc needs in a fresh clone
 sh scripts/check-ci.sh             # run after committing and before every push
-sh scripts/check.sh                # run the full check before merging
+sh scripts/check.sh                # the full check, before a release; a PR runs the related steps from it
 npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json
@@ -522,7 +522,7 @@ Use the [regenerate-pictures skill](../.agents/skills/regenerate-pictures/SKILL.
 
 The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree generates Orca types and the dev copy from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so `sh scripts/check.sh` works at once; use `scripts/shots/` for anything visual.
 
-Before merging a PR, follow the `ponytail-review` merge gate in [AGENTS.md](../AGENTS.md#repo-rules).
+Before merging a PR, pass the [related checks](../AGENTS.md#checks) and follow the `ponytail-review` [merge gate](../AGENTS.md#repo-rules).
 
 Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Verdict. All development copies share that key, but each generated manifest names its own server file. Load only the owner’s copy. Live checks in Orca happen on `main` after the PR is merged.
 
@@ -533,6 +533,8 @@ Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Ve
 Before bumping the version or creating the tag, run `node scripts/flow.mjs` once on this computer. It calls the live model using this computer's Codex login and spends its tokens. Continue only if it passes.
 
 If it fails, read the failing step and log lines. For a product or tool connection problem, stop the release and fix the cause. If the logs show that the model simply skipped an expected tool call (such as `review_add_explain_steps`), retry once. If the retry fails or the cause is unclear, stop the release and notify the owner.
+
+The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and run the full `sh scripts/check.sh` once on its head, so it covers that commit plus the release PR's own changes. If `main` moves or the release PR changes before the merge, rebase if needed and run it again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
 
 After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Confirm it selects the new version and prints an approval prompt.
 
