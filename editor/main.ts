@@ -24,7 +24,7 @@ import { ledgerKey } from '../src/cost'
 import type { ReviewOrder } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
-import { addLive, askLive, cachedFileText, checksPill, costKey, keepRemovedAgentQuestions, hasStop, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, cachedFileText, checksPill, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
@@ -1959,7 +1959,7 @@ const diffResize = new ResizeObserver(() => {
     if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
       [...sections].some(([path, s]) => s.editor && !s.host.hidden && s.split !== (roomy && isSplit(path))))) render()
     for (const s of sections.values()) fitHeight(s)
-    if (!walkEl.hidden) walkEditor?.layout()
+    if (!walkEl.hidden) layoutWalk()
     if (wasHidden) {
       if (!restore) putBack(shownAt)
       hub.resume()
