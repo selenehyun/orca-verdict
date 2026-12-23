@@ -42,7 +42,7 @@ Select a finding in the agent’s review.
 | `?` | Ask about the finding |
 | `⌘↵` (`Ctrl+Enter` on Windows and Linux) | Open the finish summary |
 
-A grey outline shows the box you are on. From a thread or a note, the first `A` or `D` only goes back to the finding; press it again to decide.
+A grey outline shows the box you are on. From a thread or a note, the first `A`, `D` or number key only goes back to the finding; press it again to decide.
 
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
 

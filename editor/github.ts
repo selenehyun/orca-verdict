@@ -1601,7 +1601,7 @@ export function threadEl(x: GhThread, tab?: { reason: string; whole: boolean; to
   }) : null
   const el = h(
     'section',
-    { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'data-now': folded ? undefined : `thread:${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
+    { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'data-now': `thread:${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
     h(
       'header',
       { class: 'gh-th-head' },

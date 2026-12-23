@@ -6,7 +6,7 @@ export const ja: Catalog = {
   'toast.accepted': '{n, plural, =1 {承認しました} other {#件承認しました}} · U で元に戻す',
   'toast.dismissed': '{n, plural, =1 {却下しました} other {#件却下しました}}（{reason}） · U で元に戻す',
   'toast.pressAgain': 'レビューが変わりました。もう一度押してください。',
-  'toast.backToFinding': '指摘に戻りました。もう一度押してください。',
+  'toast.backToFinding': '指摘に戻りました。{again, select, true {もう一度押してください。} other {}}',
   'toast.otherReview': 'このファイルに別のレビューが入りました。前のレビューの未保存の変更は引き継いでいません。',
   'toast.undone': '元に戻しました',
   'toast.undoStale': '元に戻しませんでした: その後に再判断されたか、エージェントが回答しました',

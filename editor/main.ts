@@ -397,19 +397,19 @@ function showNow() {
 // Pressing or writing in a box chooses it; the keyboard only passing through does not.
 const chooseAround = (e: Event) => {
   const box = (e.target as Element).closest<HTMLElement>('[data-now]')?.dataset.now
-  if (box) chooseBox(box)
+  if (box && box !== 'step') chooseBox(box) // the step has it only while its walkthrough is open
 }
 document.addEventListener('click', chooseAround, true)
 document.addEventListener('focusin', (e) => (e.target as Element).matches('textarea:not(.inputarea), input') && chooseAround(e))
-/** A, D and E act on a finding the person looks at: from another box the first press only goes back to it. False: it is there already,
- *  also in its own walkthrough, which names it. */
-export function backToFinding(): boolean {
+/** The keys that decide, and E, act on a finding the person looks at: from another box the first press only goes back to it. False: it is
+ *  there already, also in its own walkthrough, which names it. `again`: whether the key then does something there. */
+export function backToFinding(again: () => boolean): boolean {
   const f = review?.findings.find((x) => x.id === lastId())
   if (!f || walk?.id === f.id || nowBox() === cardBox(f.id)) return false
   leaveWalk()
   folded.delete(f.file)
-  flash(t('toast.backToFinding'), 4000, false)
   focusFinding(f.id)
+  flash(t('toast.backToFinding', { again: String(again()) }), 4000)
   return true
 }
 /** A file is shown that has nothing undecided (showFile): no finding is current, so no key decides or undoes one out of sight. */

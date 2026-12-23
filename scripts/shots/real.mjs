@@ -295,7 +295,6 @@ const conversation = async (resolved = false) => {
   if (resolved) await ev(`document.querySelector('[data-anchor="conversation.resolved"][aria-expanded="false"]')?.click()`)
   await sleep(300)
 }
-/** Visible boxes a screen reader cannot reach, '' when it reaches them all. Waits for one to be drawn, so an empty page never passes. */
 /** Boxes on the page with the grey outline (main.ts showNow), the list rows marked current, and the outline's least contrast. */
 const outlined = () => ev(`(() => {
   const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
@@ -310,6 +309,7 @@ const outlined = () => ev(`(() => {
     contrast: Math.min(...on.flatMap((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--orca-background')].map((c) => ratio(getComputedStyle(e).outlineColor, c))))
   }
 })()`)
+/** Visible boxes a screen reader cannot reach, '' when it reaches them all. Waits for one to be drawn, so an empty page never passes. */
 const unread = async (selector) => {
   for (let i = 0; i < 60; i++) {
     const hidden = await ev(`(() => {
@@ -715,6 +715,8 @@ async function currentBox(assert) {
   const note = ['changed-behavior-box', 'changed-behavior-row']
   const heights = () => ev(`['.card', '.gh-thread'].map((s) => document.querySelector(s)?.offsetHeight)`)
   const press = async (selector) => { await ev(`document.querySelector('${selector}').click()`); await sleep(400) }
+  /** The bar's word after going back: to press again only where that does something. */
+  const said = async (again, why) => assert.equal(/(?:Back to the finding\.|지적으로 돌아왔어요\.)( Press again\.| 한 번 더 누르세요\.)?/.exec(await ev('document.body.innerText'))?.[1] !== undefined, again, why)
   await is(...note, 'J went to the note')
   await capture('note')
   const before = await heights()
@@ -730,7 +732,7 @@ async function currentBox(assert) {
     await sleep(400)
     await is(...finding, `${pressed} only goes back to the finding`)
     assert.deepEqual([await decision(), await ev(`!!document.querySelector('.card .reasons, .walk:not([hidden]) .walk-note')`)], [undefined, false], `${pressed} does nothing else`)
-    assert.match(await ev('document.body.innerText'), /Back to the finding\. Press again\.|지적으로 돌아왔어요/)
+    await said(pressed !== 'e', 'it has no walkthrough')
   }
   await capture('finding')
   // Its card with the keyboard on it: blue inside the grey.
@@ -740,6 +742,10 @@ async function currentBox(assert) {
   await is(...finding, 'the keyboard on the card leaves its outline')
   assert.equal(await ev(`document.activeElement.classList.contains('card') && getComputedStyle(document.activeElement).boxShadow.includes('0px 0px 0px 4px inset')`), true, 'and shows its own ring')
   await capture('focus')
+  const ring = () => ev(`getComputedStyle(document.querySelector('.card')).outlineWidth`)
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  assert.equal(await ring(), '4px', 'forced colours, which drop the ring, thicken the outline instead')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
   const explained = () => ev(`document.body.innerText.includes('Adds up the price of every item')`)
   // The cursor may still be saying what the finding is about.
   for (let i = 0; i < 4 && !(await explained()); i++) {
@@ -762,10 +768,54 @@ async function currentBox(assert) {
   await key('a', 'KeyA')
   await sleep(400)
   assert.equal(await decision(), undefined)
-  await key('a', 'KeyA')
-  await sleep(400)
-  assert.equal(await decision(), 'accepted')
-  console.log('PASS one box has the outline, and A, D and E go back to the finding first')
+  // Resolved, it folds and keeps the outline; unfolded with its own button, it gets it.
+  const box = async (name, why) => assert.deepEqual((await outlined()).boxes, [name], why)
+  const tap = async (k) => { await ev('document.activeElement.blur()'); await key(k, /\d/.test(k) ? `Digit${k}` : `Key${k.toUpperCase()}`); await sleep(400) }
+  const toThread = async () => { await press(`#ght-${thread} .gh-th-head`); await box('gh-thread', 'the thread pressed') }
+  await toThread()
+  await ev(`[...document.querySelectorAll('#ght-${thread} button')].find((b) => /^(Resolve|해결)/.test(b.textContent)).click()`)
+  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('#ght-${thread}.folded')`)); i++) await sleep(75)
+  await box('gh-thread', 'a thread the person resolves keeps the outline')
+  await tap('a')
+  await box('card', 'A goes back from it')
+  assert.equal(await decision(), undefined)
+  await press(`#ght-${thread} .gh-disclosure`)
+  await box('gh-thread', 'a resolved thread the person unfolds')
+  await tap('a')
+  assert.equal(await decision(), undefined)
+  // Each key that decides: from the thread it only goes back, the second press acts.
+  const seeded = await ev('window.__ackBuffer()')
+  const start = async (change) => {
+    await ev(`(() => { const r = JSON.parse(${JSON.stringify(seeded)}); Object.assign(r.findings[0], ${JSON.stringify(change)}); window.__replace(JSON.stringify(r)) })()`)
+    await sleep(500)
+    await press('[data-anchor="tab.findings"]')
+    await press(`[data-anchor="row.${id}"]`)
+  }
+  const state = () => ev(`(() => { const f = JSON.parse(window.__ackBuffer()).findings[0]; return [f.decision?.state ?? null, f.decision?.choice ?? null, f.fix?.verdict ?? null] })()`)
+  const twice = async (k, was, then) => {
+    await toThread()
+    await tap(k)
+    assert.deepEqual(await state(), was, `${k} on a thread decides nothing`)
+    await box('card', `${k} goes back`)
+    await said(true, `${k} acts there`)
+    await tap(k)
+    assert.deepEqual(await state(), then, `${k} again acts`)
+  }
+  const none = [null, null, null]
+  await start({ options: ['one', 'two'] })
+  await toThread()
+  await tap('a')
+  await box('card', 'A goes back to a finding with options')
+  await said(false, 'A does nothing on a finding with options')
+  await twice('1', none, ['accepted', 'one', null])
+  await start({})
+  await tap('d')
+  await twice('1', none, ['dismissed', null, null])
+  await start({ decision: { state: 'accepted', at: '2026-12-23T00:00:00Z', submitted: true }, fix: { at: '2026-12-23T01:00:00Z', hunks: [], noChange: 'Already so' } })
+  await twice('r', ['accepted', null, null], ['accepted', null, 'reopened'])
+  await start({})
+  await twice('a', none, ['accepted', null, null])
+  console.log('PASS one box has the outline, and the keys that decide go back to the finding first')
   process.exit(0)
 }
 if (process.argv[5] === 'changed-behavior') {
@@ -3450,6 +3500,13 @@ if (process.argv[5] === 'decision-autosave') {
   await sleep(2000)
   await now('walk-note')
   writeFileSync(join(OUT, `now-walk-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  // A press in the step, then Esc: the outline is on the finding again.
+  await press('.walk-note')
+  await key('Escape', 'Escape')
+  await sleep(600)
+  await now('card')
+  await key('e', 'KeyE')
+  await sleep(600)
   await key('a', 'KeyA')
   if (await ev(`window.__doc?.review?.findings.find((f) => f.id === 'post-not-idempotent').decision?.state`) !== 'accepted') throw new Error('One A in its own walkthrough did not accept the finding')
   const autoSavedTag = textTag(await ev('window.__ackBuffer()'))
@@ -4183,20 +4240,21 @@ if (process.argv[5] === 'finding-answers') {
     f.options = ['Keep current behavior', 'Change retry behavior']
     f.explain.answers[0].answer = 'See `src/api/client.ts:8` then `src/api/retry.ts:10`.'
     await replace()
-    const answerOpened = await ev(`(() => {
-      const button = [...document.querySelectorAll('.answer-row button')].find((b) => b.textContent === '따라가기')
-      button?.click()
-      return !!button
-    })()`)
-    assert.ok(answerOpened, 'a cited answer can start a walkthrough')
-    await sleep(600)
-    assert.equal(await ev("document.querySelector('.walk').hidden"), false)
-    await key('1', 'Digit1')
-    assert.equal(await ev("window.__doc?.review.findings.find(f => f.id === 'post-not-idempotent')?.decision?.state ?? null"), null,
-      'A choice key in an answer walkthrough never decides the hidden finding')
-    await key('a', 'KeyA')
-    await sleep(400)
-    assert.deepEqual([await ev("document.querySelector('.walk').hidden"), (await outlined()).boxes], [true, ['card']], 'A there only goes back to the finding')
+    for (const [pressed, code] of [['1', 'Digit1'], ['r', 'KeyR'], ['a', 'KeyA']]) {
+      const answerOpened = await ev(`(() => {
+        const button = [...document.querySelectorAll('.answer-row button')].find((b) => b.textContent === '따라가기')
+        button?.click()
+        return !!button
+      })()`)
+      assert.ok(answerOpened, 'a cited answer can start a walkthrough')
+      await sleep(600)
+      assert.equal(await ev("document.querySelector('.walk').hidden"), false)
+      await key(pressed, code)
+      await sleep(400)
+      assert.equal(await ev("window.__doc?.review.findings.find(f => f.id === 'post-not-idempotent')?.decision?.state ?? null"), null,
+        `${pressed} in an answer walkthrough never decides the hidden finding`)
+      assert.deepEqual([await ev("document.querySelector('.walk').hidden"), (await outlined()).boxes], [true, ['card']], `${pressed} there only goes back to the finding`)
+    }
     f.explain.answers[0].steps = [{ id: 'unconfirmed-line', kind: 'code', ...place, line: 8, unconfirmed: true }]
     await replace()
     await ev(`document.querySelector('.answer-row .answer-ref').click()`)

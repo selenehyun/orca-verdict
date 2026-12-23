@@ -6,7 +6,7 @@ export const en = {
   'toast.accepted': '{n, plural, one {Accepted} other {Accepted #}} · U to undo',
   'toast.dismissed': '{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) · U to undo',
   'toast.pressAgain': 'The review changed. Press again.',
-  'toast.backToFinding': 'Back to the finding. Press again.',
+  'toast.backToFinding': 'Back to the finding.{again, select, true { Press again.} other {}}',
   'toast.otherReview': "Another review took this file. Your unsaved changes to the review before it were not carried over.",
   'toast.undone': 'Undone',
   'toast.undoStale': 'Nothing undone: it was decided again or the agent answered since',
