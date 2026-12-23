@@ -67,7 +67,8 @@ export const ELEMENT_ANCHORS = {
   'section.github': "the GitHub threads in the list (open ones first); a row jumps to the thread's line",
   'header.github': 'the pull request in the header (its number, link and state)',
   'btn.ghSubmit': 'button Pending n · Submit review: sends the pending GitHub comments as one review',
-  'header.agent': 'button Open agent: starts or focuses the agent session for this review'
+  'header.agent': 'button Open agent: starts or focuses the agent session for this review',
+  'btn.focus': 'button Focus view (F): dims and folds what is not under review; off until the person turns it on'
 } as const
 /** Per-item anchors: list rows, diff file headers and closed finding cards. */
 export type ItemAnchor = `row.${string}` | `group.${string}` | `file.${string}` | `chip.${string}` | `code-file.${string}`

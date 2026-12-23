@@ -416,6 +416,7 @@ export const en = {
   'tut.3': 'A to accept if it holds, D to dismiss if not. Try one now {step}',
   'tut.4': 'Moved to the next finding. Pressed the wrong one? U undoes it {step}',
   'tut.comment': "Not sure? C opens a comment. 'Post and hand over' sends it to the agent, and the finding shows 'Waiting for the agent' until it answers {step}",
+  'tut.focus': 'Press F to light up only where to look now. Press it again to turn it off {step}',
   'tut.5': 'When everything is decided, finish the review here. H shows the guide again {step}',
   'tut.pr.files': "Changed files. ⇧J/⇧K moves between them; V or the Viewed box marks one viewed on GitHub {step} · Esc to skip",
   'tut.pr.plus': "Hover a line number for +, or drag down the gutter over several lines, to write a comment {step}",

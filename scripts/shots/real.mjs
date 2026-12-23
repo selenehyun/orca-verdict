@@ -6438,6 +6438,88 @@ if (process.argv[5] === 'legacy-submission') {
   await noteSubmission(check, 'watch')
   process.exit(0)
 }
+// Focus view (node real.mjs normal sample unified focus-view; GH=remote ... sandbox-pr1 for the PR guide): off unless it was
+// saved on, in every frame since the first one, and the guide's step for it stays up while F is tried on and off.
+if (process.argv[5] === 'focus-view') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr, ms = 10_000) => {
+    for (let i = 0; i < ms / 50; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    throw new Error(`Missing ${expr}\n${logs.join('\n')}`)
+  }
+  const toggle = `document.querySelector('header.top button[aria-keyshortcuts="F"]')`
+  const url = await ev('location.href')
+  const failed = []
+  const open = async (read) => {
+    const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      window.__focusFrames = []
+      const look = () => {
+        const b = ${toggle}
+        if (b) window.__focusFrames.push(b.getAttribute('aria-pressed') + ':' + !!document.querySelector('.diff.focus'))
+        requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+      Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+        Object.defineProperty(window, 'orca', { value: v, writable: true })
+        const get = v.storage.get
+        v.storage.get = async (k) => {
+          if (k !== 'focusMode') return get(k)
+          await new Promise((ok) => setTimeout(ok, 300))
+          ${read}
+        }
+      } })
+    })()` })
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await cdp('Page.navigate', { url })
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+    await until(`window.__focusFrames?.length > 0 && !!document.querySelector('.editor.modified .view-line')`)
+    await sleep(500)
+  }
+  for (const [name, read, want] of [
+    ['saved on', 'return true', 'true:true'],
+    ['saved off', 'return false', 'false:false'],
+    ['failed read', "throw new Error('storage failed')", 'false:false'],
+    ['never set', 'return null', 'false:false']
+  ]) {
+    await open(read)
+    const seen = await ev('[...new Set(window.__focusFrames)].join()')
+    console.log(seen === want ? 'ok  ' : 'FAIL', `${name}: ${seen}`)
+    if (seen !== want) failed.push(name)
+  }
+  assert.deepEqual(failed, [], 'focus view is off unless it was saved on')
+  // The last page: never set. The guide, up to the Focus view step.
+  const label = () => ev(`[...document.querySelectorAll('.ac .ac-txt')].map((e) => e.textContent.trim()).join(' ')`)
+  await key('h', 'KeyH')
+  const step = async () => (await label()).match(/(\d+)\/(\d+)/)?.slice(1).map(Number) ?? []
+  for (let i = 0; ; i++) {
+    const [at, total] = await step()
+    if (at && at === total - 1) break
+    assert.ok(i < 60, 'the guide never reached the step before the last: ' + (await label()))
+    await key(at === 4 ? 'a' : 'ArrowDown', at === 4 ? 'KeyA' : 'ArrowDown') // the finding's step waits for a decision
+    await sleep(500)
+  }
+  const text = await label()
+  assert.match(text, /\bF\b|F를/)
+  const near = await ev(`(() => { const b = ${toggle}.getBoundingClientRect(), a = [...document.querySelectorAll('.ac .ac-txt')].find((e) => e.textContent.trim()).getBoundingClientRect(); return Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, 0) })()`)
+  assert.ok(near < 80, `the step points at the Focus view button (${near}px away)`)
+  const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}focus-view-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await shot('guide')
+  for (const on of ['true', 'false']) {
+    await key('f', 'KeyF')
+    await sleep(400)
+    assert.equal(await ev(`${toggle}.getAttribute('aria-pressed')`), on)
+    assert.equal(await label(), text, `the step stays after F (${on})`)
+    if (on === 'true') await shot('guide-on')
+  }
+  for (let i = 0; i < 100 && (await label()) === text; i++) await sleep(100)
+  await sleep(1200)
+  const [at, total] = await step()
+  assert.ok(at && at === total, 'the last step follows by itself: ' + (await label()))
+  console.log('PASS focus-view:', text)
+  process.exit(0)
+}
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
 // and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
 // check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.

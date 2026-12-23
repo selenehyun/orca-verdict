@@ -149,7 +149,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `X` | Add the current finding to a selection; `A` / `D` then apply to all of it, or in a walkthrough to its finding only |
 | `S` | Unified / split for the whole review (also the `Unified | Split` control in the header) |
 | `⇧S` | Override just the current file (key only; the header control is the one button) |
-| `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note stay shown (on by default) |
+| `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note stay shown (off by default) |
 | `O` | Open the current file in Orca's editor (also each file's `↗ 파일 열기`) |
 | `E` | Follow the explanation: the diff becomes the whole file of each step, its lines lit and its note under them. `Space` / `→` next, `←` back, `Esc` back to the diff; "이해됐어요" at the last step |
 | `?` | 묻기: a text box that grows to a few lines (⌘↵ sends, ↵ is a new line, ↵ in an empty box = more detail, as the hint under it says), "이 지적에 대해 묻거나 확인을 맡기세요" in the card, "이 단계에 대해 …" in the walkthrough (the answer attaches to the step on screen), with chips 1 왜 문제인지 · 2 어떤 경로로 터지는지 · 3 어떻게 고치는지. Explained or checked on the spot (below) |
@@ -257,7 +257,7 @@ Verdict computes the initial order from the diff, including for a PR without a c
 
 ## The agent cursor
 
-A purple guide (one element, never the person's pointer) that shows where to look; it never says what is right. It moves only on discrete events: a finding focused, a decision, the pointer resting 600 ms on a control or line, the card in view with no action for 8 s or 20 s, the evidence lines off screen for 1.5 s, a walkthrough step. Typing hides it; any key or click ends a hint. On first open (per person) the tutorial highlights **Cursor guide** in the header and shows how to turn down the guidance. A local review with findings has seven steps (step 6 points at the comment button: a comment is left for the agent, 에이전트에게 전달 hands the finding over and the row shows the waiting badge until it answers); Esc skips it. A review opened from a pull request gets its own guide instead (files tab, the gutter `+`, GitHub threads, review submit, the agent button, `⌘⌥G`), with the two finding steps only when it has a finding.
+A purple guide (one element, never the person's pointer) that shows where to look; it never says what is right. It moves only on discrete events: a finding focused, a decision, the pointer resting 600 ms on a control or line, the card in view with no action for 8 s or 20 s, the evidence lines off screen for 1.5 s, a walkthrough step. Typing hides it; any key or click ends a hint. On first open (per person) the tutorial highlights **Cursor guide** in the header and shows how to turn down the guidance. A local review with findings has eight steps (step 6 points at the comment button: a comment is left for the agent, 에이전트에게 전달 hands the finding over and the row shows the waiting badge until it answers); Esc skips it. In both guides the step before the last points at **Focus view** and stays up while `F` is tried on and off. A review opened from a pull request gets its own guide instead (files tab, the gutter `+`, GitHub threads, review submit, the agent button, `⌘⌥G`), with the two finding steps only when it has a finding.
 
 ```mermaid
 flowchart LR
