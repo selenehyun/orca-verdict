@@ -1110,20 +1110,34 @@ function hex(expr: string): string {
   ctx2d.fillRect(0, 0, 1, 1)
   return '#' + [...ctx2d.getImageData(0, 0, 1, 1).data].map((v) => v.toString(16).padStart(2, '0')).join('')
 }
+// Monaco's own colours a shade stronger, only where one is under 4.5:1 on an added, removed or current-finding line.
+const LIGHT_SYNTAX = {
+  comment: '006300', number: '065f3e', 'attribute.value.number': '065f3e', 'attribute.value.unit': '065f3e', type: '005e5e',
+  'keyword.flow': '8d00af', 'variable.predefined': '3b528c', annotation: '535353', 'metatag.html': '535353', constant: 'ad0000',
+  metatag: 'ad0000', 'metatag.content.html': 'ad0000', 'attribute.name': 'ad0000', invalid: '9e2525'
+}
+const DARK_SYNTAX = {
+  comment: '8aaa7d', keyword: '67a6da', tag: '67a6da', constant: '67a6da', 'metatag.html': '67a6da', 'keyword.flow': 'c88dc4',
+  'variable.predefined': '90a1cb', regexp: 'c98fb3', annotation: 'd98d8d', 'delimiter.html': 'a0a0a0', metatag: 'e48787', invalid: 'f77b7b'
+}
 export function applyTheme() {
   const dark = document.documentElement.classList.contains('dark')
   const bg = hex('var(--orca-background)')
   monaco.editor.defineTheme('orca', {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
-    rules: [],
+    rules: Object.entries(dark ? DARK_SYNTAX : LIGHT_SYNTAX).map(([token, foreground]) => ({ token, foreground })),
     colors: {
       'editor.background': bg,
       'editor.foreground': hex('var(--orca-foreground)'),
       'editorGutter.background': bg,
-      'editorLineNumber.foreground': hex('color-mix(in srgb, var(--orca-muted-foreground) 70%, transparent)'),
-      'editorLineNumber.activeForeground': hex('color-mix(in srgb, var(--orca-muted-foreground) 70%, transparent)'),
-      'editor.selectionBackground': hex('color-mix(in srgb, var(--focus) 30%, transparent)'),
+      'editorLineNumber.foreground': hex('var(--orca-muted-foreground)'),
+      'editorLineNumber.activeForeground': hex('var(--orca-muted-foreground)'),
+      // Bracket pairs: Monaco's colours, held to the same 4.5:1.
+      ...(dark
+        ? { 'editorBracketHighlight.foreground2': '#dd7dda', 'editorBracketHighlight.foreground3': '#2aa7ff' }
+        : { 'editorBracketHighlight.foreground1': '#0431f0', 'editorBracketHighlight.foreground2': '#206020' }),
+      'editor.selectionBackground': hex('color-mix(in srgb, var(--focus) 19%, transparent)'),
       'diffEditor.insertedLineBackground': hex('color-mix(in srgb, var(--add) var(--tint), transparent)'),
       'diffEditor.removedLineBackground': hex('color-mix(in srgb, var(--del) var(--tint), transparent)'),
       // Whole added/removed lines carry both the line and the text colour, so the text one stays light.

@@ -471,11 +471,11 @@ test('records read after a failed first read are all kept: another review’s ru
   const stored = { [`${file(bot)}\nruna0001`]: { ws, run: 'runa0001', sent: { ...sent, run: 'runa0001' } }, [`${file(root)}\nrunb0002`]: { ws, run: 'runb0002', sent: { ...sent, run: 'runb0002' } } }
   let reads = 0
   const writes: Record<string, unknown>[] = []
-  const get = () => {
-    if (reads++ === 0) throw new Error('storage unavailable')
-    return { value: stored }
+  const get = ({ key }: { key: string }) => {
+    if (key === 'skills.drives' && reads++ === 0) throw new Error('storage unavailable')
+    return { value: key === 'skills.drives' ? stored : null }
   }
-  const host = hostWith({}, { 'storage.get': get, 'storage.set': (p: { value: Record<string, unknown> }) => (writes.push(p.value), { ok: true }) })
+  const host = hostWith({}, { 'storage.get': get, 'storage.set': (p: { key: string; value: Record<string, unknown> }) => (p.key === 'skills.drives' && writes.push(p.value), { ok: true }) })
   worker = await mountWorker(main, { host })
   await bind()
   await worker.request('skills.ask', { ...where, review: { ...where.review, tags: await tagsOf(file(bot)) }, session: 't-1' }).catch(() => null)
