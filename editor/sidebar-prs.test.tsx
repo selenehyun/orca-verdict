@@ -506,3 +506,128 @@ test('a stale partial reply waits for the next automatic refresh without looping
     await view.unmount()
   }
 })
+
+const assigned = { type: 'Checkbox', label: 'Only PRs assigned to me' }
+const unrequested = { type: 'ListItem', text: /Show upload progress/ }
+const requested = [/Retry only failed uploads/, /Move checkout totals/, /Handle expired payment methods/, /paused for a maintenance window/]
+
+test('the review tab starts with assigned PRs only, adds the others when unchecked and remembers that', async () => {
+  const reads: string[] = []
+  const host = mockHost({ requests: {
+    ...listRequests,
+    'prs.read': input => { reads.push(input.tab); return listRequests['prs.read'](input) }
+  } })
+  let view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    assert.equal(view.valueOf(assigned), true)
+    assert.equal(view.find(unrequested), null)
+    assert.ok(view.find({ type: 'Tab', label: 'To review 4' }))
+    await view.toggle(assigned)
+    assert.ok(view.find(unrequested))
+    for (const text of requested) assert.ok(view.find({ type: 'ListItem', text }))
+    assert.ok(view.find({ type: 'Tab', label: 'To review 5' }))
+    await view.type({ type: 'Input' }, 'upload progress')
+    assert.equal(view.findAll({ type: 'ListItem' }).length, 1)
+    await view.type({ type: 'Input' }, '', { replace: true })
+    await view.select({ type: 'Tabs' }, 'mine')
+    assert.equal(view.find(assigned), null)
+    await view.unmount()
+
+    view = await mount(sidebar, { host, locale: 'en' })
+    assert.equal(view.valueOf(assigned), false)
+    assert.ok(view.find(unrequested))
+    assert.deepEqual(reads, ['review', 'needsReview', 'mine', 'needsReview'])
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the checkbox works during a cold read, and neither a late answer nor a switch back disturbs the shown list', async () => {
+  let release!: () => void
+  let start!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const started = new Promise<void>(resolve => { start = resolve })
+  const reads: string[] = []
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': async input => {
+      reads.push(input.tab)
+      if (input.tab === 'needsReview' && reads.length === 2) { start(); await wait }
+      return listRequests['prs.read'](input)
+    }
+  } }), locale: 'en' })
+  const tabTree = () => (view.tree() as TreeSnapshot).children?.find(node => typeof node !== 'string' && node.type === 'Tabs')
+  try {
+    const original = tabTree()
+    const off = view.toggle(assigned)
+    await started
+    // The read starts before the panel redraws.
+    await new Promise<void>(resolve => setImmediate(() => resolve()))
+    assert.ok(view.find({ type: 'Skeleton' }))
+    assert.equal(view.find(unrequested), null)
+    assert.equal(view.valueOf(assigned), false)
+    const on = view.toggle(assigned)
+    release()
+    await Promise.all([off, on])
+    assert.deepEqual(tabTree(), original)
+    await view.toggle(assigned)
+    assert.ok(view.find(unrequested))
+    await view.toggle(assigned)
+    assert.deepEqual(tabTree(), original)
+    assert.deepEqual(reads, ['review', 'needsReview', 'needsReview'])
+  } finally {
+    release()
+    await view.unmount()
+  }
+})
+
+test('each checkbox state keeps its own page and load-more error', async () => {
+  const page = (offset: number, next: string | null) => {
+    const base = seeded.value.list.review
+    const rows = Array.from({ length: 20 }, (_, i) => ({ number: offset + i, title: `Seed ${offset + i}`, author: 'mina' }))
+    return { ...base, projects: [{ key: 'example/app', name: 'App', count: 40, next, error: null, rows }] }
+  }
+  const more: string[] = []
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': ({ tab }) => ({ ok: true, value: { account: 'dev', current: null, list: { [tab]: page(tab === 'review' ? 100 : 200, 'next') } } }),
+    'prs.more': ({ tab }) => {
+      more.push(tab)
+      return tab === 'review' ? { ok: false, error: 'No more today' } : { ok: true, value: page(220, null).projects[0]! }
+    }
+  } }), locale: 'en' })
+  const first = () => view.findAll({ type: 'ListItem' })[0]?.text
+  try {
+    await view.press({ type: 'Button', text: 'Load more' })
+    assert.ok(view.find({ type: 'Callout', text: /No more today/ }))
+    await view.toggle(assigned)
+    assert.equal(view.find({ type: 'Callout' }), null)
+    await view.press({ type: 'Button', text: 'Load more' })
+    assert.match(first()!, /Seed 220/)
+    await view.toggle(assigned)
+    assert.match(first()!, /Seed 100/)
+    await view.toggle(assigned)
+    assert.match(first()!, /Seed 220/)
+    assert.deepEqual(more, ['review', 'needsReview'])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('an empty review tab keeps the checkbox and offers all PRs only once it is unchecked', async () => {
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': ({ tab }) => ({ ok: true, value: { account: 'dev', current: null, list: { [tab]: { ...seeded.value.list.review, projects: [] } } } })
+  } }), locale: 'en' })
+  const showAll = { type: 'Button', text: 'Show all pull requests' }
+  try {
+    assert.ok(view.find({ type: 'EmptyState', text: /No reviews waiting for you/ }))
+    assert.equal(view.find(showAll), null)
+    await view.toggle(assigned)
+    assert.ok(view.find({ type: 'EmptyState', text: /No pull requests need a review/ }))
+    assert.ok(view.find(showAll))
+  } finally {
+    await view.unmount()
+  }
+})

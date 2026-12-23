@@ -2,6 +2,8 @@ import 'orca'
 
 declare module 'orca' {
   export type PrTab = 'review' | 'mine' | 'all'
+  /** The review tab has a second list, for when it is not limited to requested reviews. */
+  export type PrListKey = PrTab | 'needsReview'
   export type SidebarPr = {
     number: number
     title: string
@@ -17,20 +19,20 @@ declare module 'orca' {
   }
   export type PrProject = { key: string; name: string; count: number; rows: SidebarPr[]; next: string | null; error: string | null }
   export type PrSnapshot = { at: number; projects: PrProject[]; warning: string | null; more?: boolean; stale?: true }
-  export type PrView = { tab: PrTab; search: string; offsets: Record<string, number>; groups: Partial<Record<PrTab, number>> }
-  export type PrList = Partial<Record<PrTab, PrSnapshot>>
+  export type PrView = { tab: PrTab; search: string; offsets: Record<string, number>; groups: Partial<Record<PrListKey, number>> }
+  export type PrList = Partial<Record<PrListKey, PrSnapshot>>
   export type PrRead = { account: string; list: PrList; current: string | null }
   export type PrResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
   interface PluginPanelEvents { 'prs.active': string | null; 'prs.reviewed': { account: string; key: string } }
   interface PluginRequests {
     'prs.cache': {
-      input: { tab?: PrTab; view?: PrView; clear?: true }
+      input: { tab?: PrListKey; view?: PrView; clear?: true }
       output: { view?: PrView; account?: string; page?: PrSnapshot; offset?: number }
     }
     'prs.account': { input: {}; output: PrResult<string> }
-    'prs.read': { input: { tab: PrTab; account?: string; offset?: number }; output: PrResult<PrRead> }
-    'prs.more': { input: { account: string; tab: PrTab; key: string; after: string }; output: PrResult<PrProject> }
+    'prs.read': { input: { tab: PrListKey; account?: string; offset?: number }; output: PrResult<PrRead> }
+    'prs.more': { input: { account: string; tab: PrListKey; key: string; after: string }; output: PrResult<PrProject> }
     'prs.open': { input: { account: string; key: string; number: number }; output: PrResult<string> }
     'prs.current': { input: {}; output: string | null }
   }

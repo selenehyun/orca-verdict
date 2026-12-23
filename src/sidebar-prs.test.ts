@@ -29,6 +29,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
   let account = 'dev'
   let calls = 0
   const opens: string[] = []
+  const searches: string[] = []
   const remotes: Record<string, string> = {
     '/seed/app': 'origin git@github.com:Org/App.git (fetch)\n',
     '/seed/copy': 'origin https://github.com/org/app.git (fetch)\n',
@@ -46,6 +47,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       return answer({ data })
     }
     const n = ++calls
+    if (variables.q0) searches.push(`${/search\(type: (\w+)/.exec(query)?.[1]} ${variables.q0} after ${variables.after0}`)
     if (n === 1 && options.pause) await options.pause()
     if (options.limited) {
       if (n !== 1) throw new Error('unexpected batch after rate limit')
@@ -111,7 +113,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     }, io)
     finish = (repo = 'app') => sidebar.reviewed({ owner: 'org', repo, number: 1 }, account)
   } }, { host })
-  return { worker, host, opens, finish, failRemote: (path: string) => unavailable.add(path),
+  return { worker, host, opens, searches, finish, failRemote: (path: string) => unavailable.add(path),
     restoreRemote: (path: string) => unavailable.delete(path), githubFailures, switchTo: (login: string) => { account = login } }
 }
 
@@ -620,5 +622,27 @@ test('a reviewed group stays stale after either kind of partial failure until it
     } finally {
       await worker.deactivate()
     }
+  }
+})
+
+test('the review tab searches requested PRs, or those plus every PR still to be approved, and pages and caches each list', async () => {
+  const { worker, searches, finish } = await seed()
+  const requested = 'ISSUE repo:org/app is:pr is:open review-requested:dev sort:updated-desc'
+  const wider = 'ISSUE_ADVANCED repo:org/app is:pr is:open (review-requested:dev OR (-author:dev draft:false -review:approved)) sort:updated-desc'
+  const rows = async (tab: 'review' | 'needsReview') =>
+    (await worker.request('prs.cache', { tab })).page?.projects.find(p => p.key === 'org/app')?.rows.map(pr => pr.number)
+  try {
+    assert.ok((await worker.request('prs.account', {})).ok)
+    assert.ok((await worker.request('prs.read', { tab: 'review' })).ok)
+    assert.ok((await worker.request('prs.read', { tab: 'needsReview' })).ok)
+    assert.ok((await worker.request('prs.more', { account: 'dev', tab: 'needsReview', key: 'org/app', after: 'seed-next' })).ok)
+    assert.deepEqual(searches, [`${requested} after null`, `${wider} after null`, `${wider} after seed-next`])
+    assert.deepEqual(await rows('review'), [1])
+    assert.deepEqual(await rows('needsReview'), [2, 3])
+    finish()
+    for (const tab of ['review', 'needsReview'] as const)
+      assert.equal((await worker.request('prs.cache', { tab })).page?.stale, true)
+  } finally {
+    await worker.deactivate()
   }
 })
