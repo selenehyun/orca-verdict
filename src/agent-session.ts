@@ -611,6 +611,8 @@ const PR_WARM_KEEP = 30
 const RULES_KEY = 'review.rules.v1'
 const RULES_KEEP = 30
 const RULES_MAX_BYTES = 200_000
+/** How long a call that failed on a REVIEW.md is not made again for the same text. */
+const RULES_RETRY_MS = 10 * 60_000
 /** A larger REVIEW.md is treated as none. */
 const REVIEW_MD_MAX_BYTES = 32 * 1024
 /** The skill runs a driver is at work on, by review file (`orca.storage`), for the next worker. */
@@ -722,6 +724,7 @@ Return one rule per kind of file the text says to read first or carefully, to re
 Put a narrower pattern before a wider one: the first rule that matches a file decides. When guidance depends on what changed ("low priority, unless permissions change"), return the rule for the ordinary case. The condition is checked elsewhere, per change.`
   const rulesSchema = jsonObject({ rules: jsonArray(jsonObject({ pattern: jsonString, target: { type: 'string', enum: [...RULE_TARGETS] }, reason: jsonString })) })
   const ruleCalls = new Map<string, Promise<ReviewRule[] | undefined>>()
+  const rulesFailed = new Map<string, number>()
   const readRules = async (panel: string, text: string, hash: string, author?: string, cost?: string) => {
     const home = await deps.tabWs(panel).catch(() => undefined)
     const runner = await runnerFor(panel, 'director', home?.path ?? process.cwd(), author)
@@ -729,7 +732,10 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     const args = cliArgs(runner.model || DEFAULT_MODEL, runner.effort, { title: '', findings: [] }, { system: rulesPrompt, schema: rulesSchema })
     const answer = await askOnce(runner.cli, args, home?.path, fenceUntrusted(text, REVIEW_MD_MAX_BYTES), cost)
     const rules = reviewRules(answer.raw)
-    if (!rules) return void logRules(`${answer.failed ?? 'empty_result'}, the default order stays`)
+    if (!rules) {
+      rulesFailed.set(hash, Date.now())
+      return void logRules(`${answer.failed ?? 'empty_result'}, the default order stays`)
+    }
     logRules(`${rules.length} order rules`)
     await storeRules(hash, rules)
     return rules
@@ -747,7 +753,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     if (text === 'tooLarge' || !text?.trim()) return { hash: '', rules: [] }
     const hash = createHash('sha256').update(text).digest('hex')
     const stored = reviewRules({ rules: (await storedRules())[hash] })
-    if (stored || !ask) return { hash, text, ...(stored ? { rules: stored } : {}) }
+    if (stored || !ask || Date.now() - (rulesFailed.get(hash) ?? 0) < RULES_RETRY_MS) return { hash, text, ...(stored ? { rules: stored } : {}) }
     let call = ruleCalls.get(hash)
     if (!call) {
       call = readRules(panel.id, text, hash, author, cost).catch((e: unknown) => void logRules(`rules not read: ${String(e)}`))

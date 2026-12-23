@@ -1149,7 +1149,7 @@ if (process.argv[5] === 'order') {
     assert.equal(await ev("document.querySelector('.review-order-step:last-child').title"), '훑어봐도 되는 것')
     await shot('steps')
     // A finding on a route takes it out of skim, whatever REVIEW.md says. The file being read, below it, stays under the eye.
-    const size = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height, deviceScaleFactor: 1, mobile: false })
+    const size = (height, width = Number(process.env.W ?? 1400)) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     await size(360)
     await press('.review-order-step:nth-child(4)')
     await sleep(600)
@@ -1186,6 +1186,20 @@ if (process.argv[5] === 'order') {
     await cdp('Page.reload')
     await settled("document.querySelector('.review-order-step:last-child .review-order-count')?.textContent.endsWith('/3')")
     assert.deepEqual((await diffOrder()).slice(0, 2), before.slice(0, 2), 'and on the next visit')
+    // A long path as the reason wraps: the list never scrolls sideways.
+    await cdp('Page.navigate', { url: `${site}/wire.mjs` })
+    await sleep(200)
+    await ev("(sessionStorage.clear(), sessionStorage.setItem('long-reason', '1'))")
+    await cdp('Page.navigate', { url })
+    await settled("document.querySelectorAll('.review-order-step').length === 5")
+    await open(-1)
+    for (const width of [1400, 320]) {
+      await size(900, width)
+      await sleep(300)
+      const [shown, needed] = await ev(`(() => { const p = document.querySelector('[data-order-group="step:-1"] > p'); return [p.clientWidth, p.scrollWidth] })()`)
+      assert.ok(shown > 0 && needed <= shown, `At ${width} px the reason needs ${needed} px and has ${shown}`)
+      await shot(`long-reason-${width}`)
+    }
     console.log(`PASS REVIEW.md order ${tag}`)
     process.exit(0)
   }

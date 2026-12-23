@@ -3,7 +3,7 @@ import { REVIEW_EXT, DATA_DIR, PR_FORM_EXT } from './build.mjs'
 import { newestReviewFile } from './handoff'
 import { FRAME_KEY } from './protocol'
 import { textTag, type ReviewFile } from './format'
-import { mkdir, readdir, lstat, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, lstat, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { PluginRequestInput, PluginRequestOutput } from 'orca'
@@ -237,7 +237,11 @@ const ROUTES = { rules: [{ pattern: 'src/routes/**', target: 'skim', reason: '�
 async function reviewMdTab(files: Record<string, string>, rules?: unknown) {
   const bin = await fakeCli('review')
   const logs: string[] = []
-  const tab = await withTab({ directorCliPath: bin }, (api) => ({ ...api, log: (...args) => void logs.push(args.join(' ')) }))
+  let storage!: WorkerApi['storage']
+  const tab = await withTab({ directorCliPath: bin }, (api) => {
+    storage = api.storage
+    return { ...api, log: (...args) => void logs.push(args.join(' ')) }
+  })
   worker = tab.w
   const git = (...args: string[]) => run(tab.root, args)
   const answer = (value: unknown, which = 'rules') => writeFile(join(cleanup!, `log.jsonl.${which}.json`), JSON.stringify(value))
@@ -252,7 +256,7 @@ async function reviewMdTab(files: Record<string, string>, rules?: unknown) {
   if (rules) await answer(rules)
   const ask = (input: Partial<RulesInput> = {}) => tab.w.request('review.rules', { base: 'main', ask: true, ...input })
   const calls = async () => (await readBehaviorLog()).split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((row) => row.turn).length
-  return { ...tab, git, answer, commit, ask, calls, logs }
+  return { ...tab, bin, storage, git, answer, commit, ask, calls, logs }
 }
 const RULES = [{ pattern: 'src/routes/**', target: 'skim', reason: '검증은 자동이에요' }]
 
@@ -304,17 +308,48 @@ test('no REVIEW.md, a huge one or a link gives today’s order and no model call
   assert.equal(await ask({ base: 'gone' }), null, 'no such branch: nothing is known')
 })
 
-test('a failed agent, no agent or the cursor off leaves the order, and the next open asks again', async () => {
-  const { ask, answer, calls, host } = await reviewMdTab({ 'REVIEW.md': 'Skim routes.' })
+test('no agent or the cursor off leaves the order, and the next open with both asks at once', async () => {
+  const { ask, bin, calls } = await reviewMdTab({ 'REVIEW.md': 'Skim routes.' }, ROUTES)
   assert.equal((await ask({ ask: false }))?.rules, undefined)
+  await rename(bin, `${bin}.gone`)
+  assert.equal((await ask())?.rules, undefined, 'no CLI')
   assert.equal(await calls(), 0)
-  assert.equal((await ask())?.rules, undefined, 'the CLI failed')
-  await answer({ steps: 'not rules' })
-  assert.equal((await ask())?.rules, undefined, 'no usable answer')
-  assert.equal(host.data().storage['review.rules.v1'], undefined)
-  await answer(ROUTES)
+  await rename(`${bin}.gone`, bin)
   assert.deepEqual((await ask())?.rules, RULES)
   assert.deepEqual((await ask({ ask: false }))?.rules, RULES, 'stored rules hold with the cursor off')
+})
+
+test('a REVIEW.md the agent failed on is asked about again after ten minutes, another text at once', async () => {
+  const { ask, answer, calls, commit, host } = await reviewMdTab({ 'REVIEW.md': 'Skim routes.' })
+  const now = Date.now
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await ask())?.rules, undefined, 'the CLI failed')
+    assert.equal(await calls(), 1)
+    await answer({ steps: 'not rules' })
+    await commit('main', { 'REVIEW.md': 'Skim all routes.' })
+    for (let i = 0; i < 2; i++) assert.equal((await ask())?.rules, undefined, 'no usable answer')
+    assert.equal(await calls(), 2)
+    assert.equal(host.data().storage['review.rules.v1'], undefined)
+    await answer(ROUTES)
+    Date.now = () => now() + 10 * 60_000
+    assert.deepEqual((await ask())?.rules, RULES)
+  } finally {
+    Date.now = now
+  }
+})
+
+test('a full store of rules makes room for the newest by dropping the oldest', async () => {
+  const { ask, commit, host, storage } = await reviewMdTab({ 'REVIEW.md': 'Skim routes.' }, ROUTES)
+  const kept = () => Object.keys(host.data().storage['review.rules.v1'] as object)
+  const fill = (count: number, reason: string) => storage.set('review.rules.v1', Object.fromEntries(Array.from({ length: count }, (_, i) => [`old${i}`, [{ pattern: 'a/**', target: 'skim', reason }]])))
+  await fill(30, 'x')
+  const first = (await ask())!.hash
+  assert.deepEqual([kept().length, kept()[0], kept().at(-1)], [30, 'old1', first])
+  // 200 kB in ten entries: the size decides before the count does.
+  await fill(10, 'x'.repeat(20_000))
+  await commit('main', { 'REVIEW.md': 'Skim all routes.' })
+  const second = (await ask())!.hash
+  assert.deepEqual([kept().length, kept()[0], kept().at(-1)], [10, 'old1', second])
 })
 
 test('hostile REVIEW.md text stays inside its fence, and bad rules are dropped before they are stored', async () => {

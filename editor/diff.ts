@@ -1166,16 +1166,13 @@ export function mountReviewOrder(host: {
   /** The order shown was not kept from an earlier visit. */
   let fresh = true
   for (const event of ['pointerdown', 'keydown', 'wheel']) addEventListener(event, () => { touched = true }, { capture: true, passive: true })
-  const readingFile = () => {
-    const view = diffEl.getBoundingClientRect()
-    return document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')
-  }
   /** The rows that keep their place when a late answer arrives: seen, or being read. */
   const pinnedRows = () => {
     const pinned = new Set([...host.historicallySeen(), ...host.seen()])
     const current = currentPath()
     if (current) pinned.add(current)
-    const reading = readingFile()?.getAttribute('aria-label')
+    const view = diffEl.getBoundingClientRect()
+    const reading = document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')?.getAttribute('aria-label')
     if (reading) pinned.add(reading)
     return pinned
   }
@@ -1192,10 +1189,6 @@ export function mountReviewOrder(host: {
     if (!only.size) return false
     order = guideOrder(order, r.files, locale(), { rules: guidance?.rules ?? [], keep, pinned: nobody, only })
     host.store(key, order)
-    // The file may come in above the one being read: that one stays where it is once this draw is done.
-    const reading = readingFile()
-    const top = reading?.getBoundingClientRect().top ?? 0
-    if (reading) queueMicrotask(() => { if (reading.isConnected) diffEl.scrollTop += reading.getBoundingClientRect().top - top })
     return true
   }
   async function readGuidance(r: Review, ask: boolean, cost?: string) {

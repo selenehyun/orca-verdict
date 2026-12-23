@@ -108,7 +108,7 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request wi
       try {
         await worker.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: await tagsOf(join(root, '.orca', 'reviews', `t${REVIEW_EXT}`)) })
         assert.deepEqual(hash(await rules(worker, { ...github, baseRef: 'release' })), ['From the clone.', 64])
-        assert.deepEqual(hash(await rules(worker, { ...github, repo: 'other' })), ['From GitHub.', 64], 'a clone of another repository has nothing to say')
+        assert.deepEqual(hash(await rules(worker, { ...github, repo: 'other', baseRef: 'release' })), ['From GitHub.', 64], 'a clone of another repository has nothing to say')
       } finally {
         await worker.deactivate()
       }

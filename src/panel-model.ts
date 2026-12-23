@@ -248,7 +248,7 @@ const emptySteps = (language: Locale): OrderStep[] => [
 export function ruleOrder(files: ReviewFile[], language: Locale): ReviewOrder {
   const steps = emptySteps(language)
   for (const file of files) steps[category(file) - FIRST]!.paths.push(file.path)
-  return { steps: steps.filter((step) => step.paths.length), features: {}, relations: relationsOf(files), guided: {} }
+  return { steps: steps.filter((step) => step.paths.length), features: {}, relations: relationsOf(files), guided: Object.create(null) }
 }
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -286,8 +286,8 @@ export function reviewRules(raw: unknown): ReviewRule[] | undefined {
   return rules.slice(0, MAX_RULES).flatMap((item) => {
     const { pattern, target, reason } = record(item)
     const step = RULE_TARGETS.find((name) => name === target)
-    // At most three `{a,b}`: each multiplies what is spelled out.
-    if (!step || typeof pattern !== 'string' || pattern.length > 200 || pattern.split('{').length > 4) return []
+    // At most three `{a,b}` and 20 commas: they multiply what is spelled out.
+    if (!step || typeof pattern !== 'string' || pattern.length > 200 || pattern.split('{').length > 4 || pattern.split(',').length > 21) return []
     return alternatives(pattern).flatMap((one) => {
       const usable = usablePattern(one)
       return usable ? [{ pattern: usable, target: step, reason: label(reason, 140).replace(/^REVIEW\.md:\s*/i, '') || label(one, 140) }] : []
