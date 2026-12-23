@@ -145,7 +145,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | Key | Action |
 | --- | --- |
 | `J` / `K` | Next / previous finding (list order: the review's scale by rank, e.g. blocking > warning > nit > info, then file order) |
-| `⇧J` / `⇧K` | Next / previous file. On one with nothing undecided no finding is current: `X` and `C` do nothing there, `A`, `D` and `E` first go back to the finding before it, and `J` / `K` go on from it |
+| `⇧J` / `⇧K` | Next / previous file. On one with nothing undecided no finding is current: `X` and `C` do nothing there, the keys that decide and `E` first go back to the finding before it, and `J` / `K` go on from it |
 | `A` | Accept, then jump to the next undecided finding. On a `×N` row it takes the whole group. Every key that decides (`A`, `D`, `R`, the number of an option, a dismiss reason) and `E` act only when the finding has the grey outline: from another box (a thread, a changed-behavior note) the first press only goes back to the finding, and the bar says to press again when the key does something there. In a finding's own walkthrough `A` and `D` act on that finding at once, and only on it, not its `×N` group; in one that follows an answer the keys that decide first go back |
 | `↑` / `↓` on the card resize handle | Change this finding's remembered height by 24 px. Enter or a double-click restores automatic sizing for the card. |
 | `D` then `1` / `2` / `3` | Dismiss: the card's footer turns into the reasons (false positive / intended behaviour / out of scope). Optional text goes in the field in the bottom bar |
