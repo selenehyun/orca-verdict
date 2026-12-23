@@ -1133,6 +1133,10 @@ export function applyTheme() {
       'editorGutter.background': bg,
       'editorLineNumber.foreground': hex('var(--orca-muted-foreground)'),
       'editorLineNumber.activeForeground': hex('var(--orca-muted-foreground)'),
+      // Bracket pairs: Monaco's colours, held to the same 4.5:1.
+      ...(dark
+        ? { 'editorBracketHighlight.foreground2': '#dd7dda', 'editorBracketHighlight.foreground3': '#2aa7ff' }
+        : { 'editorBracketHighlight.foreground1': '#0431f0', 'editorBracketHighlight.foreground2': '#206020' }),
       'editor.selectionBackground': hex('color-mix(in srgb, var(--focus) 19%, transparent)'),
       'diffEditor.insertedLineBackground': hex('color-mix(in srgb, var(--add) var(--tint), transparent)'),
       'diffEditor.removedLineBackground': hex('color-mix(in srgb, var(--del) var(--tint), transparent)'),

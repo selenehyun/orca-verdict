@@ -34,7 +34,7 @@ export const css = String.raw`
 .selection-mark-dot.changed { color: var(--orca-muted-foreground); }
 .selection-mark-dot.changed .selection-mark-point { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
 .selection-mark-dot.in-file { padding: 0 4px; font-size: .85em; }
-.selection-mark-dot:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+.selection-mark-dot:focus-visible, .host .monaco-editor .selection-mark-dot:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
 .selection-mark-ink { cursor: pointer; background: color-mix(in srgb, var(--orca-primary) 16%, transparent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--orca-primary) 58%, transparent); text-underline-offset: 2px; }
 .selection-mark-ink.changed { text-decoration-style: dashed; }
 .ac-selection-stale { color: var(--orca-muted-foreground); }

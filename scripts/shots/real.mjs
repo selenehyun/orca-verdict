@@ -2111,6 +2111,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
     })()`)
     assert.equal(actual.count, Math.min(count, 3))
     assert.equal(await unread('.selection-mark-dot'), '', 'a screen reader reads the dots')
+    await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
     assert.ok(await ev(`(() => {
       const b = document.querySelector('${mark}'), probe = document.body.appendChild(document.createElement('i'))
       b.focus({ focusVisible: true })
@@ -2118,6 +2119,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
       const same = getComputedStyle(b).outlineColor === getComputedStyle(probe).color
       return probe.remove(), b.blur(), same
     })()`), 'a dot shows the keyboard in the focus colour')
+    await cdp('Emulation.setFocusEmulationEnabled', { enabled: false })
     assert.ok(await ev(`[...document.querySelectorAll('.line-numbers')].every(e => e.closest('[aria-hidden="true"]'))`), 'and not the line numbers')
     if (count === 1) assert.ok(actual.label.startsWith(label + ' · '), actual.label)
     else assert.equal(actual.label, label)
@@ -9742,7 +9744,7 @@ async function looks(check) {
       const b = e.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2
       const editor = e.closest('.monaco-editor')
       const under = [...document.querySelectorAll('*')].filter(u => {
-        if (u !== e && !u.contains(e) && !(editor?.contains(u) && !u.closest('.zone'))) return false
+        if (u !== e && !u.contains(e) && !(editor?.contains(u) && !u.closest('.zone, .scrollbar'))) return false
         const r = u.getBoundingClientRect()
         return u.contains(e) || (r.left <= x && r.right >= x && r.top <= y && r.bottom >= y)
       })
