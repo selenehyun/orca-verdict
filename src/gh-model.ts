@@ -22,6 +22,7 @@ export type GhComment = {
   viewerCanUpdate: boolean
   viewerCanDelete: boolean
   diffHunk?: string
+  originalCommit?: string
 }
 export type GhThread = {
   id: string
@@ -252,7 +253,7 @@ export function hunkLines(diffHunk: string, t: GhThread): number[] {
 
 /** An outdated thread's own hunk as a one-hunk file (the snippet editor's input, through buildSides) and the
  *  model lines its comment covers on each side; model line 1 is the `@@` header on both. */
-export function hunkView(path: string, diffHunk: string, t: GhThread): { file: ReviewFile; original: number[]; modified: number[] } | undefined {
+export function hunkView(path: string, diffHunk: string, t: GhThread): { file: ReviewFile; original: number[]; modified: number[]; originalCommit?: string } | undefined {
   const text = diffHunk.split('\n')
   const head = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text[0] ?? '')
   if (!head) return undefined
@@ -279,7 +280,7 @@ export function hunkView(path: string, diffHunk: string, t: GhThread): { file: R
   }
   const covered = hunkLines(diffHunk, t).map((i) => at[i])
   // status: a lone `-` hunk must stay on the old side (buildSides moves a 'deleted' file's lines to the new one).
-  return { file: { path, status: 'modified', hunks: [{ header: text[0], lines }] }, original: covered.flatMap((c) => c.o ?? []), modified: covered.flatMap((c) => c.m ?? []) }
+  return { file: { path, status: 'modified', hunks: [{ header: text[0], lines }] }, original: covered.flatMap((c) => c.o ?? []), modified: covered.flatMap((c) => c.m ?? []), ...(t.comments[0]?.originalCommit ? { originalCommit: t.comments[0].originalCommit } : {}) }
 }
 
 /** A LEFT line that is a deleted row: its original-model line (buildSides). Unified shows deleted rows in

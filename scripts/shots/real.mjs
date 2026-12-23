@@ -368,6 +368,62 @@ if (process.argv[5] === 'pr-launcher') {
   process.exit(0)
 }
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}` : ''}` })
+// Build with Monaco external. The stub releases both pinned file reads after the initial paint.
+if (process.argv[5] === 'syntax') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 80; i++) {
+      const result = await ev(expr)
+      if (result) return result
+      await sleep(125)
+    }
+    throw Error(`Timed out: ${expr}`)
+  }
+  const capture = async (stage) => {
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
+    const name = join(OUT, `syntax-${process.env.THEME ?? 'dark'}-${mode}-${stage}.png`)
+    writeFileSync(name, Buffer.from(data, 'base64'))
+    console.log(name)
+  }
+  await wait("document.querySelector('.host .view-line')?.textContent")
+  assert.equal(await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    await Promise.all(['typescript', 'json'].map(language => editor.colorize('', language, {})))
+    window.__syntaxModels = ['original','modified'].map(side => editor.getModels().find(m => m.uri.scheme === 'review-' + side && m.uri.path === '/lantern.ts'))
+    window.__syntaxTokens = () => __syntaxModels.map(m => {
+      m.tokenization.forceTokenization(m.getLineCount())
+      return Array.from({ length: m.getLineCount() }, (_, i) => m.tokenization.getLineTokens(i + 1).getStandardTokenType(0))
+    })
+    const json = editor.getModels().find(m => m.uri.scheme === 'review-modified' && m.uri.path === '/settings.json')
+    if (json) {
+      json.tokenization.forceTokenization(3)
+      window.__syntaxJson = [1, 2, 3].map(n => json.tokenization.getLineTokens(n).getStandardTokenType(0))
+    }
+    return __syntaxModels.every(Boolean)
+  })()`), true)
+  if (process.argv[6] === 'baseline') {
+    await capture('before')
+    process.exit(0)
+  }
+  assert.deepEqual(await ev('window.__syntaxJson'), [0,0,0])
+  await wait('window.__syntaxReads?.length === 2')
+  assert.deepEqual(await ev('__syntaxTokens()'), [[0,0,0,0,2,2,0,0], [0,0,0,0,0,0,0,0]])
+  assert.deepEqual(await ev('__syntaxModels.map(m => [1,3,7].map(n => m.getLineContent(n)))'),
+    Array(2).fill(['@@ -1 +1 @@ const label = `;', '@@ -19906,3 +19906,3 @@ /*', '@@ -19910 +19910 @@']))
+  const numbers = () => ev("[...document.querySelectorAll('.host .line-numbers')].map(e => e.textContent).filter(Boolean)")
+  const prior = await wait(`(() => {
+    const nums = [...document.querySelectorAll('.host .line-numbers')].map(e => e.textContent).filter(Boolean)
+    return nums.includes('19906') && nums.includes('19910') && nums
+  })()`)
+  await ev("window.__syntaxStart = performance.now(); window.__syntaxHost = document.querySelector('.host .monaco-editor'); window.__syntaxScroll = document.querySelector('.diff').scrollTop; __syntaxReads.forEach(resolve => resolve()); true")
+  await wait('__syntaxTokens()[0][3] === 2 && __syntaxTokens()[1][3] === 1')
+  console.log('Prefix replay and repaint for two 19,905-line prefixes:', await ev('performance.now() - __syntaxStart'), 'ms (includes polling)')
+  assert.deepEqual(await ev('__syntaxTokens()'), [[0,0,0,2,2,0,0,0], [0,0,0,1,1,0,0,0]])
+  assert.deepEqual(await numbers(), prior)
+  assert.equal(await ev("window.__syntaxHost === document.querySelector('.host .monaco-editor') && window.__syntaxScroll === document.querySelector('.diff').scrollTop"), true)
+  await capture('after')
+  process.exit(0)
+}
 if (process.argv[5] === 'changed-behavior') {
   const assert = (await import('node:assert/strict')).default
   const wait = async (expr) => {
