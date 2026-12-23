@@ -2680,16 +2680,22 @@ if (process.argv[5] === 'pr-intent') {
       window.__plans = []
       window.__handlers['director.plan'] = (input) => (window.__plans.push({ opens: window.__opens, pr: input.pr }), plan(input))
     })()`)
-    let line = 0
+    const taken = []
     const planned = async () => {
       const before = await ev('window.__plans.length')
       await key('Escape', 'Escape')
+      // A line the pointer reaches: the file's sticky head covers some, and how many depends on the font. A new one each time:
+      // a selection explained before shows its saved answer.
       const box = await ev(`(() => {
-        const lines = [...document.querySelectorAll('.editor.modified .view-line')].filter((el) => !el.closest('.view-zones')).map((el) => [el.textContent.trim(), el.querySelector('span')?.getBoundingClientRect()])
-        const [, r] = lines.filter(([text, r]) => text.length > 12 && r?.width > 40 && r.top > 120 && r.bottom < innerHeight - 80)[${line++}] ?? []
-        return r && [r.left + 2, r.right - 2, r.top + r.height / 2]
+        for (const el of document.querySelectorAll('.editor.modified .view-line')) {
+          const text = el.textContent.trim(), r = el.querySelector('span')?.getBoundingClientRect()
+          if (el.closest('.view-zones') || text.length <= 12 || !(r?.width > 40) || ${JSON.stringify(taken)}.includes(text)) continue
+          const at = [r.left + 2, r.right - 2, r.top + r.height / 2]
+          if ([at[0], at[1]].every((x) => el.contains(document.elementFromPoint(x, at[2])))) return [...at, text]
+        }
       })()`)
       assert.ok(box, 'no code line to select')
+      taken.push(box[3])
       await drag([box[0], box[2]], [box[1], box[2]])
       await until(`window.__plans.length > ${before}`, 'the selection was not asked about')
       return ev('window.__plans.at(-1)')
