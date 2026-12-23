@@ -284,6 +284,15 @@ export function exposeZones(ed: monaco.editor.ICodeEditor) {
   }
   ed.onDidChangeModel(expose)
   ed.onDidChangeViewZones(expose)
+  // Monaco makes a zone as wide as its longest line and moves it with the code: our boxes keep to the part on screen (.zone-inner).
+  const fit = () => {
+    const { style } = ed.getContainerDomNode()
+    style.setProperty('--zone-w', `${ed.getLayoutInfo().contentWidth}px`)
+    style.setProperty('--zone-x', `${ed.getScrollLeft()}px`)
+  }
+  ed.onDidLayoutChange(fit)
+  ed.onDidScrollChange((e) => e.scrollLeftChanged && fit())
+  fit()
 }
 
 const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
@@ -1098,6 +1107,19 @@ export function wireDiff() {
     for (const s of sections.values()) syncScroll(s)
     readingOrder.followScroll()
   }, { passive: true })
+  // The browser aims at a box by where Monaco drew it before the scroll, and can stop with the box still covered.
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') requestAnimationFrame(() => {
+      const el = document.activeElement!
+      const s = !e.defaultPrevented && el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
+      if (!s) return
+      for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
+      const box = el.getBoundingClientRect()
+      const { top, height } = roomIn(s, true)
+      const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
+      if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
+    })
+  })
   document.body.append(probe)
 }
 const ctx2d = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!

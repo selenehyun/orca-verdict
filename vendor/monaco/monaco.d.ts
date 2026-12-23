@@ -104,16 +104,17 @@ export declare namespace editor {
     layoutContentWidget(widget: IContentWidget): void
     removeContentWidget(widget: IContentWidget): void
     getDomNode(): HTMLElement | null
+    getContainerDomNode(): HTMLElement
     getScrolledVisiblePosition(position: { lineNumber: number; column: number }): { top: number; left: number; height: number } | null
     getTargetAtClientPoint(clientX: number, clientY: number): IMouseTarget | null
-    onDidScrollChange(listener: () => void): IDisposable
+    onDidScrollChange(listener: (e: { scrollLeftChanged: boolean }) => void): IDisposable
     onDidLayoutChange(listener: () => void): IDisposable
     onDidChangeModel(listener: () => void): IDisposable
     onDidChangeViewZones(listener: () => void): IDisposable
     onDidChangeHiddenAreas(listener: () => void): IDisposable
     setHiddenAreas(ranges: Range[]): void
     getContentHeight(): number
-    getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number }
+    getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number; contentWidth: number }
     getTopForLineNumber(line: number): number
     getBottomForLineNumber(line: number): number
     render(forceRedraw?: boolean): void

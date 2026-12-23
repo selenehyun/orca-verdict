@@ -923,7 +923,8 @@ const SIDE_MIN = 480
 function listState() {
   const anySplit = review?.files.some((f) => isSplit(f.path)) ?? false
   const narrow = anySplit && innerWidth - 280 - 40 < SIDE_MIN * 2
-  const auto = narrow && !prefs.listCollapsed && !listForced
+  // At 320px (400% zoom) the list would leave the code no room at all.
+  const auto = (narrow || innerWidth <= 520) && !prefs.listCollapsed && !listForced
   return { collapsed: prefs.listCollapsed || auto, auto, cramped: narrow && listForced && !prefs.listCollapsed }
 }
 export function openFileSection(path: string) {
