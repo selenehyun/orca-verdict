@@ -1,9 +1,10 @@
 import { assert, test } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, commentTime, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
+import { locale, setLocale } from './i18n'
 
 const [file] = parseUnifiedDiff(
   ['--- a/a.ts', '+++ b/a.ts', '@@ -1,4 +1,4 @@', ' one', '-two', '+TWO', '+two-b', ' three', '@@ -20,2 +21,3 @@', ' twenty', '-gone', '+x', '+y'].join('\n')
@@ -349,4 +350,32 @@ test('a remote is a GitHub repo only by its host, in every way git writes it', (
     assert.equal(repoOfRemote(url), 'o/app', url)
   for (const url of ['https://internal-github.com/o/app.git', 'git@internal-github.com:o/app.git', 'https://github.com.evil.io/o/app', 'https://evil.io/github.com/o/app', 'https://evil.io/x@github.com/o/app', 'git@work:o/app.git', '/srv/github.com/o/app', 'file://github.com/o/app', 'git://github.com/o/app.git', 'ext::github.com/o/app', 'github.com/o/app'])
     assert.equal(repoOfRemote(url), undefined, url)
+})
+
+test('comment times: relative up to 30 days, then the date; the future is now and an invalid time is empty', () => {
+  const was = locale()
+  const now = Date.parse('2026-12-21T12:00:00Z')
+  const [s, m, h, d] = [1000, 60_000, 3_600_000, 86_400_000]
+  const cases: [number, string, string][] = [
+    [-2 * m, '지금', 'now'],
+    [59 * s, '지금', 'now'],
+    [60 * s, '1분 전', '1 minute ago'],
+    [59 * m + 59 * s, '59분 전', '59 minutes ago'],
+    [h, '1시간 전', '1 hour ago'],
+    [24 * h - s, '23시간 전', '23 hours ago'],
+    [d, '어제', 'yesterday'],
+    [2 * d, '2일 전', '2 days ago'],
+    [30 * d, '30일 전', '30 days ago'],
+    [30 * d + s, '11월 21일', 'Nov 21'],
+    [400 * d, '2025년 11월 16일', 'Nov 16, 2025']
+  ]
+  try {
+    for (const [i, tag] of (['ko', 'en'] as const).entries()) {
+      setLocale(tag)
+      for (const [age, ...want] of cases) assert.equal(commentTime(new Date(now - age).toISOString(), now), want[i])
+      assert.equal(commentTime('not a time', now), '')
+    }
+  } finally {
+    setLocale(was)
+  }
 })

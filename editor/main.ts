@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { focusSoon, mountGithub } from './github'
+import { focusSoon, mountGithub, tickCommentTimes } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -1465,8 +1465,9 @@ function pushStatus(r: Review) {
 // Heartbeat: the worker drops a report after 75 s, so a closed tab or one in a hidden workspace stops
 // counting. Only a tab that is drawn (not display:none in a background workspace) keeps it alive.
 setInterval(() => {
-  if (review && document.visibilityState === 'visible' && innerWidth > 0) ((statusSent = ''), pushStatus(review))
+  if (review && document.visibilityState === 'visible' && innerWidth > 0) ((statusSent = ''), pushStatus(review), tickCommentTimes())
 }, 30_000)
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tickCommentTimes())
 
 function renderError(errors: string[], retry?: () => void) {
   slots.top.replaceChildren()

@@ -4,7 +4,7 @@
 import { type AgentChecks, bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
 import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
-import { coded, codeOf, paramsOf } from './i18n'
+import { coded, codeOf, locale, paramsOf } from './i18n'
 
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
@@ -22,6 +22,16 @@ export type GhComment = {
   viewerCanUpdate: boolean
   viewerCanDelete: boolean
   diffHunk?: string
+}
+/** A comment's time as github.com words it: relative up to 30 days, then the date (with the year if it is another one). */
+export function commentTime(iso: string, now = Date.now()): string {
+  const at = new Date(iso)
+  const minutes = Math.max(0, now - at.getTime()) / 60_000 // a clock ahead of this one reads as now
+  if (Number.isNaN(minutes)) return ''
+  if (minutes > 30 * 1440) return at.toLocaleDateString(locale(), { month: 'short', day: 'numeric', ...(at.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) })
+  const [n, unit] = minutes < 1 ? [0, 'second'] as const : minutes < 60 ? [minutes, 'minute'] as const : minutes < 1440 ? [minutes / 60, 'hour'] as const : [minutes / 1440, 'day'] as const
+  // `auto` says now and yesterday; from two on, plain numbers ("2일 전", not "그저께").
+  return new Intl.RelativeTimeFormat(locale(), { numeric: n < 2 ? 'auto' : 'always' }).format(-Math.floor(n), unit)
 }
 export type GhThread = {
   id: string
