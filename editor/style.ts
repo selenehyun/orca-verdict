@@ -438,7 +438,8 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .summary .warn { background: var(--orca-card); margin: 8px 0 0; }
 @media (max-width: 520px) {
   .summary { padding: 16px; }
-  .bar .st { display: none; } /* the header says it too */
+  .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
+  .bar :is(.keys, .st) { display: none; } /* no room for the keys, and the header has the counts */
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
 .summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }

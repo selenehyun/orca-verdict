@@ -8047,9 +8047,10 @@ if (process.argv[5] === 'gh') {
     })()`)
     const resize = async (width, height) => (await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }), await sleep(600))
     const boxes = () => ev(`(() => {
-      const edge = document.querySelector('.editor.modified').getBoundingClientRect().right
-      const all = [...document.querySelectorAll('.zone-inner button')].filter(b => b.checkVisibility()).map(b => b.getBoundingClientRect())
-      const line = [...document.querySelectorAll('.editor.modified .view-line')].find(l => l.checkVisibility()).getBoundingClientRect()
+      const editor = document.querySelector('.card').closest('.editor.modified')
+      const edge = editor.getBoundingClientRect().right
+      const all = [...editor.querySelectorAll('.zone-inner button')].filter(b => b.checkVisibility()).map(b => b.getBoundingClientRect())
+      const line = editor.querySelector('.lines-content > .view-lines > .view-line').getBoundingClientRect()
       return { lefts: all.map(b => Math.round(b.left)), cut: all.filter(b => b.right > edge + 1 || b.left < 0).length, line: Math.round(line.left) }
     })()`)
     for (const width of [1000, 760, 700]) {
@@ -8075,38 +8076,9 @@ if (process.argv[5] === 'gh') {
     await resize(760, 450)
     assert.ok(read, 'code shows below the card')
     assert.deepEqual(await reading(), read, 'the code being read stays in a narrower window')
-    // Tab to a button under the bottom bar or the file's head shows it, and moves nothing for one already in view.
-    await resize(700, 450)
-    const start = await ev(`(document.querySelector('.card').scrollIntoView({ block: 'start' }), document.querySelector('.diff').scrollTop)`)
-    const seen = `(() => {
-      const e = document.activeElement, b = e.getBoundingClientRect(), diff = document.querySelector('.diff').getBoundingClientRect()
-      const shown = [b.top + 2, b.bottom - 2].every(y => { const at = document.elementFromPoint((b.left + b.right) / 2, y); return at === e || e.contains(at) })
-      return { name: e.textContent, box: !!e.closest('.zone-inner'), shown, scroll: document.querySelector('.diff').scrollTop }
-    })()`
-    let tabs = 0
-    for (let by = -240; by <= 240; by += 30) for (const from of ['A', 'D']) {
-      await ev(`(() => {
-        document.activeElement.blur()
-        document.querySelector('.diff').scrollTop = ${start + by}
-      })()`)
-      await sleep(60)
-      const at = await ev(`(() => {
-        const all = [...document.querySelectorAll('.card button')].filter(b => b.checkVisibility()), i = all.findIndex(b => b.querySelector('kbd')?.textContent === '${from}')
-        all[i]?.focus({ preventScroll: true })
-        const next = all[i + 1]?.getBoundingClientRect(), diff = document.querySelector('.diff').getBoundingClientRect()
-        return i >= 0 && { scroll: document.querySelector('.diff').scrollTop, inside: !!next && next.top > diff.top + 80 && next.bottom < diff.bottom - 80 }
-      })()`)
-      if (!at) continue // the card is not drawn there
-      await key('Tab', 'Tab')
-      await sleep(90)
-      const now = await ev(seen)
-      if (!now.box) continue
-      tabs++
-      assert.ok(now.shown, `Tab from ${from} at ${by}: ${JSON.stringify(now)}`)
-      if (at.inside) assert.equal(now.scroll, at.scroll, `Tab from ${from} at ${by} moved the code for a button in view`)
-    }
-    assert.ok(tabs > 10, `only ${tabs} tabs`)
     await resize(650, 900)
+    await ev(`document.querySelector('.card').scrollIntoView({ block: 'center' })`)
+    await sleep(500) // drawn again, the card is measured at this width
     await press('.answer-row .answer-ref', 'src/cart.ts:13')
     const visible = `!document.querySelector('.walk').hidden && [...document.querySelectorAll('.walk-host .view-line')]
       .some(line => line.textContent.replace(/\\s+/g, ' ').includes(${JSON.stringify(deletedLine)}))`
@@ -9719,6 +9691,34 @@ if (process.argv[5] === 'view-settings') {
   }
   await shot('guide')
 
+  // The focus is on a button the bottom bar or the file's head covers: Tab shows the next one, and moves nothing for one in view.
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 450, deviceScaleFactor: 1, mobile: false })
+  await key('Escape', 'Escape')
+  await sleep(700)
+  await ev(`document.querySelector('.card').scrollIntoView({ block: 'start' })`)
+  await sleep(500)
+  const start = await ev(`document.querySelector('.diff').scrollTop`)
+  const at = `(() => {
+    const e = document.activeElement, b = e.getBoundingClientRect(), diff = document.querySelector('.diff')
+    const shown = [b.top + 2, b.bottom - 2].every((y) => { const x = document.elementFromPoint((b.left + b.right) / 2, y); return x === e || e.contains(x) })
+    return { name: e.textContent, top: Math.round(b.top), shown, scroll: diff.scrollTop }
+  })()`
+  const covered = [], moved = []
+  let tabs = 0
+  for (let by = -80; by <= 60; by += 10) for (const [from, back] of [['E', 0], ['A', 8]]) {
+    await ev(`(document.activeElement.blur(), document.querySelector('.diff').scrollTop = ${start + by})`)
+    await sleep(60)
+    if (!(await ev(`(() => { const b = [...document.querySelectorAll('.card button')].find((x) => x.checkVisibility() && x.querySelector('kbd')?.textContent === '${from}'); b?.focus({ preventScroll: true }); return !!b })()`))) continue
+    const was = await ev(at)
+    await key('Tab', 'Tab', back)
+    await sleep(90)
+    const now = await ev(at)
+    tabs++
+    if (!now.shown) covered.push([by, from, now])
+    if (was.shown && was.top > 200 && was.top < 300 && now.scroll !== was.scroll) moved.push([by, from, was, now])
+  }
+  assert.deepEqual({ covered, moved, enough: tabs > 10 }, { covered: [], moved: [], enough: true })
+
   // Every language: what the keys say is read in full in a narrow pane and moves nothing in the bar, and the guide's steps at the
   // gear fit their label.
   const width = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -9743,6 +9743,13 @@ if (process.argv[5] === 'view-settings') {
       }
       if (w === 320) await shot(`message-${locale}`, w)
       const out = await ev(`['.bar .send', '.file-head .btn'].filter((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.left < 0 || b.right > innerWidth }).concat(document.body.scrollWidth > innerWidth ? 'page' : [])`)
+      if (w === 320) out.push(...await ev(`(() => { // with the bar's other button too
+        const send = document.querySelector('.bar .send'), next = send.cloneNode(true)
+        send.before(next)
+        const past = [send, next].some((b) => { const { left, right, bottom } = b.getBoundingClientRect(); return left < 0 || right > innerWidth || bottom > innerHeight })
+        next.remove()
+        return past ? ['two buttons'] : []
+      })()`))
       if (out.length) cut.push(`${locale} ${w}: ${out} past the edge`)
     }
     if (['ja', 'zh'].includes(locale)) continue // shortcut: labelBox counts too few lines without spaces, check them once it does

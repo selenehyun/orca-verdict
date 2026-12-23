@@ -1107,11 +1107,11 @@ export function wireDiff() {
     for (const s of sections.values()) syncScroll(s)
     readingOrder.followScroll()
   }, { passive: true })
-  // The browser aims at a box by where Monaco drew it before the scroll, and can stop with the box still covered.
+  // From a covered button (a redraw gives the focus back without a scroll) the browser takes the next one for already in view.
   addEventListener('keydown', (e) => {
     if (e.key === 'Tab') requestAnimationFrame(() => {
       const el = document.activeElement!
-      const s = !e.defaultPrevented && el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
+      const s = !e.defaultPrevented && !el.matches('[tabindex]') && el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
       if (!s) return
       for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
       const box = el.getBoundingClientRect()
