@@ -286,6 +286,18 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
+/** Visible boxes a screen reader cannot reach, '' when it reaches them all. Waits for one to be drawn, so an empty page never passes. */
+const unread = async (selector) => {
+  for (let i = 0; i < 60; i++) {
+    const hidden = await ev(`(() => {
+      const boxes = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(e => e.checkVisibility())
+      return boxes.length ? boxes.filter(e => e.closest('[aria-hidden="true"]')).map(e => e.className).join(', ') : null
+    })()`)
+    if (hidden !== null) return hidden
+    await sleep(50)
+  }
+  return 'none on screen'
+}
 const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textContent.trim()).filter(Boolean).join(' | ')`)
 
 await cdp('Runtime.enable')
@@ -451,6 +463,10 @@ if (process.argv[5] === 'syntax') {
       model.tokenization.forceTokenization(2)
       return model.tokenization.getLineTokens(2).getStandardTokenType(0)
     })()`), 0)
+    const name = "document.querySelector('.gh-snip .editor.modified :is(.native-edit-context, textarea.inputarea)').getAttribute('aria-label')"
+    assert.match(await ev(name), /, After$/)
+    await ev("orca.locale = 'ko'; true")
+    await wait(`${name}.endsWith(', 변경 후')`)
     process.exit(0)
   }
   if (scenario === 'jump') {
@@ -742,6 +758,7 @@ if (process.argv[5] === 'changed-behavior') {
     overflowX: getComputedStyle(document.querySelector('.plist')).overflowX,
     expandedInline: document.querySelector('.changed-behavior-inline[aria-expanded=true]').textContent
   })`), { overflowX: 'hidden', expandedInline: '…' })
+  for (const box of ['.changed-behavior-box', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
   if (scenario === 'delete') {
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
@@ -1542,6 +1559,12 @@ if (process.argv[5] === 'explanation-dot-stack') {
     return gutter?.width && code?.width && [gutter.width, number.getBoundingClientRect().left, code.left]
   })()`
   const unmarked = await until(layout)
+  const before = process.env.LOC === 'en' ? 'Before' : '변경 전'
+  for (const [file, side, name] of [['src/legacy.ts', 'modified', 'src/legacy.ts'], ['src/text.ts', 'original', 'src/format.ts']]) { // deleted, renamed
+    const input = `document.querySelector('.file[aria-label="${file}"] .editor.${side} :is(.native-edit-context, textarea.inputarea)')`
+    await until(`!!${input}`)
+    assert.equal(await ev(`${input}.getAttribute('aria-label')`), `${name}, ${before}`)
+  }
   for (const count of [1, 2, 4]) {
     const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explain' : 'explains'}` : `설명 ${count}개`
     await ev(`(() => {
@@ -1585,6 +1608,8 @@ if (process.argv[5] === 'explanation-dot-stack') {
       }
     })()`)
     assert.equal(actual.count, Math.min(count, 3))
+    assert.equal(await unread('.selection-mark-dot'), '', 'a screen reader reads the dots')
+    assert.ok(await ev(`[...document.querySelectorAll('.line-numbers')].every(e => e.closest('[aria-hidden="true"]'))`), 'and not the line numbers')
     if (count === 1) assert.ok(actual.label.startsWith(label + ' · '), actual.label)
     else assert.equal(actual.label, label)
     assert.equal(actual.text, '')
@@ -7080,6 +7105,53 @@ if (process.argv[5] === 'popup') {
   await key('Tab', 'Tab')
   await sleep(200)
   check(await ev(`document.activeElement.classList.contains('card')`), 'Tab from the page goes to the card')
+  await ev(`document.activeElement.blur(); document.querySelector('main.diff').scrollTop = 1e6`)
+  await sleep(300)
+  check(await ev(`(() => { const c = document.querySelector('.card'), b = c?.getBoundingClientRect(), d = document.querySelector('main.diff').getBoundingClientRect(); return !c?.checkVisibility() || b.bottom < d.top || b.top > d.bottom })()`), 'the card is scrolled out of the window')
+  await key('Tab', 'Tab')
+  await sleep(300)
+  const reached = await ev(`(() => {
+    const card = document.activeElement.closest('.card')
+    const box = card?.getBoundingClientRect()
+    return box && { top: box.top, bottom: box.bottom, head: card.closest('.file').querySelector('.file-head').getBoundingClientRect().bottom, bar: document.querySelector('main.diff').getBoundingClientRect().bottom }
+  })()`)
+  check(reached && reached.top >= reached.head && reached.bottom <= reached.bar, `Tab brings the card between the file head and the bottom bar: ${JSON.stringify(reached)}`)
+  check((await unread('.card')) === '', 'a screen reader reads the card')
+  check(await ev(`[...document.querySelectorAll('.view-zones .line-delete')].every(e => e.closest('[aria-hidden="true"]'))`), 'but not the deleted code Monaco puts beside it')
+  const unnamed = () => ev(`[...document.querySelectorAll('.monaco-editor :is(.native-edit-context, textarea.inputarea)')].filter(e => !/^\\S+, (변경 전|변경 후)$/.test(e.getAttribute('aria-label'))).map(e => e.getAttribute('aria-label')).join(' | ')`)
+  check((await unnamed()) === '', `each code editor is named by its path and side: ${await unnamed()}`)
+  await press('[data-anchor="row.post-not-idempotent"]') // it has steps
+  await ev('document.activeElement.blur()')
+  await key('e', 'KeyE')
+  await sleep(800)
+  await key('Tab', 'Tab')
+  await sleep(200)
+  check(await focusIn('.narration'), 'Tab after E goes to the walkthrough')
+  await key('Tab', 'Tab')
+  await sleep(200)
+  check(await focusIn('.narration button'), 'and on to its controls')
+  // Each step may show another file, for which Monaco draws its zones again.
+  for (let i = 0; i < 3; i++) {
+    check((await unread('.walk-note')) === '' && (await unnamed()) === '', `a screen reader reads step ${i + 1}: ${await unread('.walk-note')} ${await unnamed()}`)
+    await key('ArrowRight', 'ArrowRight')
+    await sleep(800)
+  }
+  for (let i = 0; i < 30 && (await focusIn('.walk')); i++) { await key('Tab', 'Tab'); await sleep(60) }
+  check(!(await focusIn('.walk')), 'Tab leaves the walkthrough')
+  await key('Escape', 'Escape')
+  await sleep(500)
+  // Its file comes before another open one: Tab from that code goes on, not back to the card.
+  for (const view of ['unified', 'split']) {
+    if (view === 'split') await key('s', 'KeyS')
+    await press('[data-anchor="row.abort-listener-leak"]')
+    await ev('document.activeElement.blur()')
+    let presses = 0
+    for (; presses < 40 && !(await focusIn('[data-anchor="bar.send"]')); presses++) { await key('Tab', 'Tab'); await sleep(60) }
+    check(presses < 40, `Tab goes from the card to the finish button in ${view} view: ${presses} presses`)
+  }
+  await key('s', 'KeyS')
+  await sleep(500)
+  await press(`[data-anchor="row.${pick}"]`)
   await ev(`document.querySelector('[data-anchor="header.level"]').focus()`)
   await key('Tab', 'Tab')
   await sleep(200)

@@ -116,6 +116,8 @@ export type PanelHost = {
   selected(): Set<string>
   setSelected(ids: Set<string>): void
   focus(id: string): void
+  /** The keyboard goes to the open walkthrough or the current card; false when there is neither. */
+  focusCurrent(): boolean
   newAnswer(id: string): boolean
   /** Opens a file's section; opening a finding-free file is what marks it seen. */
   showFile(path: string): void
@@ -552,11 +554,12 @@ document.addEventListener(
       if (!g) return
       if (!e.repeat) (toggleGroup(g.key), host.render())
     } else if (e.key === 'Escape' && t.closest('.card')) t.blur()
-    // Only from nowhere (the page) or the read-only code: Tab on any other control goes on to the next one.
+    // Only from nowhere (the page) or read-only code before the card: Tab on any other control goes on to the next one, and
+    // from code after the card (a later file, the walkthrough) it would go round for ever.
     else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.inputarea, .native-edit-context'))) {
       const card = document.getElementById(`card-${host.currentId()}`)
-      if (!card) return
-      card.focus()
+      if (t !== document.body && !(card && t.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)) return
+      if (!host.focusCurrent()) return
     } else return
     e.preventDefault()
     e.stopPropagation()

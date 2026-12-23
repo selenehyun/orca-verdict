@@ -259,8 +259,26 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
   )
 }
 
-const editorOptions = (): monaco.editor.IDiffEditorOptions => ({
+/** Monaco hides its view zones and margin from screen readers, but our cards, notes and explanation dots are in them.
+ *  It builds both again for each model. Line numbers and the deleted code Monaco adds as zones stay hidden. */
+export function exposeZones(ed: monaco.editor.ICodeEditor) {
+  const expose = () => {
+    const margin = ed.getDomNode()?.querySelector('.margin')
+    for (const part of margin?.children ?? []) if (!part.matches('.glyph-margin-widgets')) part.setAttribute('aria-hidden', 'true')
+    margin?.removeAttribute('aria-hidden')
+    const zones = ed.getDomNode()?.querySelector('.view-zones')
+    for (const zone of zones?.children ?? []) if (zone.matches('.view-lines')) zone.setAttribute('aria-hidden', 'true')
+    zones?.removeAttribute('aria-hidden')
+  }
+  ed.onDidChangeModel(expose)
+  ed.onDidChangeViewZones(expose)
+}
+
+const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
   ...typography,
+  originalAriaLabel: `${file.previousPath ?? file.path}, ${t('side.base')}`,
+  // A deleted file's old code is in the modified editor (buildSides).
+  modifiedAriaLabel: `${file.path}, ${t(fileStatus(file) === 'deleted' ? 'side.base' : 'side.head')}`,
   readOnly: true,
   domReadOnly: true,
   originalEditable: false,
@@ -304,8 +322,10 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     // Models start with their text, so the first diff Monaco computes is the real one.
     s.models = { original: monaco.editor.createModel(s.sides.original, undefined, uri('original', file.previousPath)), modified: monaco.editor.createModel(s.sides.modified, undefined, uri('modified')) }
     colorDiff(s, file, r)
-    s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(), renderSideBySide: split, useInlineViewWhenSpaceIsLimited: false, theme: 'orca' })
+    s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(file), renderSideBySide: split, useInlineViewWhenSpaceIsLimited: false, theme: 'orca' })
     counts.editors++
+    exposeZones(s.editor.getOriginalEditor())
+    exposeZones(s.editor.getModifiedEditor())
     s.editor.setModel(s.models)
     repaintDeleted(s.editor, s.models.original, () => !!s.split)
     s.host.append(s.layer)
@@ -383,7 +403,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   }
   const sides = s.sides
   colorDiff(s, file, r)
-  ed.updateOptions({ ...editorOptions(), renderSideBySide: split })
+  ed.updateOptions({ ...editorOptions(file), renderSideBySide: split })
   ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? '') })
   ed.getModifiedEditor().updateOptions({ lineNumbers: (n) => String(sides.newNos[n - 1] ?? '') })
   s.split = split
@@ -437,7 +457,7 @@ function drawSnip(id: string, sn: Snip) {
     sn.models = { original: monaco.editor.createModel(sides.original, undefined, uri('original')), modified: monaco.editor.createModel(sides.modified, undefined, uri('modified')) }
     diffSyntax(sn.models.original, sides.oldNos)
     diffSyntax(sn.models.modified, sides.newNos)
-    sn.editor = monaco.editor.createDiffEditor(sn.el, { ...editorOptions(), glyphMargin: false, hideUnchangedRegions: { enabled: false }, automaticLayout: true, theme: 'orca' })
+    sn.editor = monaco.editor.createDiffEditor(sn.el, { ...editorOptions(sn.view.file), glyphMargin: false, hideUnchangedRegions: { enabled: false }, automaticLayout: true, theme: 'orca' })
     sn.editor.setModel(sn.models)
     repaintDeleted(sn.editor, sn.models.original, () => !!sn.split)
     const ed = sn.editor
@@ -460,11 +480,11 @@ function drawSnip(id: string, sn: Snip) {
     ed.getOriginalEditor().createDecorationsCollection(mark(sn.view.original))
     ed.getModifiedEditor().createDecorationsCollection(mark(sn.view.modified))
   }
-  const opts = JSON.stringify([typography, split])
+  const opts = JSON.stringify([typography, split, locale()])
   if (sn.opts !== opts) {
     sn.opts = opts
     sn.split = split
-    sn.editor.updateOptions({ ...editorOptions(), glyphMargin: false, hideUnchangedRegions: { enabled: false }, renderSideBySide: split })
+    sn.editor.updateOptions({ ...editorOptions(sn.view.file), glyphMargin: false, hideUnchangedRegions: { enabled: false }, renderSideBySide: split })
   }
 }
 
