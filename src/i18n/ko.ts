@@ -6,6 +6,7 @@ export const ko: Catalog = {
   'toast.accepted': '{n, plural, =1 {수락했어요} other {#개 수락했어요}} · U 되돌리기',
   'toast.dismissed': '{n, plural, =1 {기각했어요} other {#개 기각했어요}} ({reason}) · U 되돌리기',
   'toast.pressAgain': '리뷰가 바뀌었어요. 다시 눌러 주세요.',
+  'toast.backToFinding': '지적으로 돌아왔어요.{again, select, true { 한 번 더 누르세요.} other {}}',
   'toast.otherReview': '이 파일에 다른 리뷰가 들어왔어요. 이전 리뷰에서 저장하지 않은 변경은 옮기지 않았어요.',
   'toast.undone': '되돌렸어요',
   'toast.undoStale': '그사이 판정이 바뀌었거나 에이전트가 답변해서 되돌릴 수 없어요.',

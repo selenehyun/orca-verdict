@@ -295,6 +295,20 @@ const conversation = async (resolved = false) => {
   if (resolved) await ev(`document.querySelector('[data-anchor="conversation.resolved"][aria-expanded="false"]')?.click()`)
   await sleep(300)
 }
+/** Boxes on the page with the grey outline (main.ts showNow), the list rows marked current, and the outline's least contrast. */
+const outlined = () => ev(`(() => {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  const rgb = (color) => { pen.clearRect(0, 0, 1, 1); pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data] }
+  const light = (color) => { const [r, g, b] = rgb(color).map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+  const ratio = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05)
+  const grey = (color) => { const [r, g, b, a] = rgb(color); return a === 255 && Math.max(r, g, b) - Math.min(r, g, b) < 12 }
+  const on = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); return s.outlineStyle === 'solid' && s.outlineWidth === '2px' && grey(s.outlineColor) && e.checkVisibility() && e.offsetHeight })
+  return {
+    boxes: on.map((e) => e.classList.contains('gh') ? e.classList[1] : e.classList[0]),
+    rows: [...document.querySelectorAll('.plist :is(.row, .conv-item)[aria-current="true"]')].map((e) => e.classList.contains('changed-behavior-row') ? e.classList[1] : e.dataset.anchor ?? 'entry.' + e.dataset.id),
+    contrast: Math.min(...on.flatMap((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--orca-background')].map((c) => ratio(getComputedStyle(e).outlineColor, c))))
+  }
+})()`)
 /** Visible boxes a screen reader cannot reach, '' when it reaches them all. Waits for one to be drawn, so an empty page never passes. */
 const unread = async (selector) => {
   for (let i = 0; i < 60; i++) {
@@ -687,6 +701,156 @@ if (process.argv[5] === 'syntax') {
   await capture('after')
   process.exit(0)
 }
+/** One outline, on the box the person went to: the note, a thread, the finding; and A, D and E first go back to the finding. */
+async function currentBox(assert) {
+  const capture = async (name) => writeFileSync(join(OUT, `now-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const is = async (box, row, why) => {
+    const { contrast, ...on } = await outlined()
+    assert.deepEqual(on, { boxes: [box], rows: [row] }, why)
+    assert.ok(contrast >= 3, `${box}: contrast ${contrast}`)
+  }
+  const id = await ev('JSON.parse(window.__text).findings[0].id')
+  const decision = () => ev('JSON.parse(window.__ackBuffer()).findings[0].decision?.state')
+  const finding = ['card', `row.${id}`]
+  const note = ['changed-behavior-box', 'changed-behavior-row']
+  const heights = () => ev(`['.card', '.gh-thread'].map((s) => document.querySelector(s)?.offsetHeight)`)
+  const press = async (selector) => { await ev(`document.querySelector('${selector}').click()`); await sleep(400) }
+  /** The bar's word after going back: to press again only where that does something. */
+  const words = {}
+  const said = async (again, why) => { const now = await ev(`document.querySelector('[data-anchor="bar.message"]').textContent`); assert.ok(now && now === (words[again] ??= now) && now !== words[!again], why) }
+  await is(...note, 'J went to the note')
+  await capture('note')
+  const before = await heights()
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.findings[0].explain = { requests: [{ id: 'why', kind: 'question', text: 'Why?', at: '2026-12-23T00:00:00Z', answeredAt: '2026-12-23T01:00:00Z' }], answers: [] }; r.findings[0].thread.push({ id: 'late', requestId: 'why', from: 'agent', at: '2026-12-23T01:00:00Z', text: 'A late answer' }); r.selectionExplanations = [{ id: 'dot', path: 'src/cart.ts', side: 'new', line: 5, endLine: 5, col: 3, endCol: 9, head: r.github.headSha, code: 'return', summary: 'Adds up the cart', text: 'Adds up the price of every item in the cart.' }]; window.__replace(JSON.stringify(r), true) })()`)
+  await sleep(400)
+  assert.ok(await ev(`!!document.querySelector('.plist .badge.answered')`), 'the new answer is on screen')
+  await is(...note, 'a new answer does not take it')
+  for (const [pressed, code] of [['a', 'KeyA'], ['d', 'KeyD'], ['e', 'KeyE']]) {
+    if (pressed !== 'a') await press('.changed-behavior-row')
+    await is(...note, 'the row went to the note')
+    await ev('document.activeElement.blur()')
+    await key(pressed, code)
+    await sleep(400)
+    await is(...finding, `${pressed} only goes back to the finding`)
+    assert.deepEqual([await decision(), await ev(`!!document.querySelector('.card .reasons, .walk:not([hidden]) .walk-note')`)], [undefined, false], `${pressed} does nothing else`)
+    await said(pressed !== 'e', 'it has no walkthrough')
+  }
+  await capture('finding')
+  // Its card with the keyboard on it: blue inside the grey.
+  await ev('document.activeElement.blur()')
+  await key('Tab', 'Tab')
+  await sleep(200)
+  await is(...finding, 'the keyboard on the card leaves its outline')
+  assert.equal(await ev(`document.activeElement.classList.contains('card') && getComputedStyle(document.activeElement).boxShadow.includes('0px 0px 0px 4px inset')`), true, 'and shows its own ring')
+  await capture('focus')
+  const ring = () => ev(`getComputedStyle(document.querySelector('.card')).outlineWidth`)
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  assert.equal(await ring(), '4px', 'forced colours, which drop the ring, thicken the outline instead')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
+  const explained = () => ev(`document.body.innerText.includes('Adds up the price of every item')`)
+  // The cursor may still be saying what the finding is about.
+  for (let i = 0; i < 4 && !(await explained()); i++) {
+    await click(...await ev(`(() => { const r = document.querySelector('.selection-mark-dot[data-line="5"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`))
+    await sleep(1500)
+  }
+  assert.ok(await explained(), 'the explanation is open')
+  await is(...finding, 'an opened explanation does not take it')
+  await capture('explanation')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  await press('[data-anchor="tab.conversation"]')
+  const thread = await ev(`[...document.querySelectorAll('.gh-thread:not(.folded)')].find((e) => document.querySelector('[data-anchor="ghrow.' + e.id.slice(4) + '"]')).id.slice(4)`)
+  await press(`[data-anchor="ghrow.${thread}"]`)
+  await is('gh-thread', `entry.${thread}`, 'the thread pressed in the list')
+  assert.equal(await ev(`document.getElementById('ght-${thread}').getAnimations().length`), 0, 'its outline is the only mark on it')
+  await capture('thread')
+  assert.equal((await heights())[1], before[1], 'the outline takes no room')
+  await ev('document.activeElement.blur()')
+  await key('a', 'KeyA')
+  await sleep(400)
+  assert.equal(await decision(), undefined)
+  // Resolved, it folds and keeps the outline; unfolded with its own button, it gets it.
+  const box = async (name, why) => assert.deepEqual((await outlined()).boxes, [name], why)
+  const tap = async (k) => { await ev('document.activeElement.blur()'); await key(k, /\d/.test(k) ? `Digit${k}` : `Key${k.toUpperCase()}`); await sleep(400) }
+  const toThread = async () => { await press(`#ght-${thread} .gh-th-head`); await box('gh-thread', 'the thread pressed') }
+  await toThread()
+  await ev(`[...document.querySelectorAll('#ght-${thread} button')].find((b) => /^(Resolve|해결)/.test(b.textContent)).click()`)
+  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('#ght-${thread}.folded')`)); i++) await sleep(75)
+  await box('gh-thread', 'a thread the person resolves keeps the outline')
+  await tap('a')
+  await box('card', 'A goes back from it')
+  assert.equal(await decision(), undefined)
+  await press(`#ght-${thread} .gh-disclosure`)
+  await box('gh-thread', 'a resolved thread the person unfolds')
+  await tap('a')
+  assert.equal(await decision(), undefined)
+  // Each key that decides: from the thread it only goes back, the second press acts.
+  const seeded = await ev('window.__ackBuffer()')
+  const start = async (change) => {
+    await ev(`(() => { const r = JSON.parse(${JSON.stringify(seeded)}); Object.assign(r.findings[0], ${JSON.stringify(change)}); window.__replace(JSON.stringify(r)) })()`)
+    await sleep(500)
+    await press('[data-anchor="tab.findings"]')
+    await press(`[data-anchor="row.${id}"]`)
+  }
+  const state = () => ev(`(() => { const f = JSON.parse(window.__ackBuffer()).findings[0]; return [f.decision?.state ?? null, f.decision?.choice ?? null, f.fix?.verdict ?? null] })()`)
+  const twice = async (k, was, then) => {
+    await toThread()
+    await tap(k)
+    assert.deepEqual(await state(), was, `${k} on a thread decides nothing`)
+    await box('card', `${k} goes back`)
+    await said(true, `${k} acts there`)
+    await tap(k)
+    assert.deepEqual(await state(), then, `${k} again acts`)
+  }
+  const none = [null, null, null]
+  await start({ options: ['one', 'two'] })
+  await toThread()
+  await tap('a')
+  await box('card', 'A goes back to a finding with options')
+  await said(false, 'A does nothing on a finding with options')
+  await twice('1', none, ['accepted', 'one', null])
+  await start({})
+  await tap('d')
+  await twice('1', none, ['dismissed', null, null])
+  await start({ decision: { state: 'accepted', at: '2026-12-23T00:00:00Z', submitted: true }, fix: { at: '2026-12-23T01:00:00Z', hunks: [], noChange: 'Already so' } })
+  await twice('r', ['accepted', null, null], ['accepted', null, 'reopened'])
+  await start({})
+  await twice('a', none, ['accepted', null, null])
+  // On a thread of another file, with the finding's own file folded: one press goes back and opens it, the next decides.
+  await start({})
+  await press('.file[aria-label="src/checkout.ts"] .gh-thread .gh-th-head')
+  await press('.file[aria-label="src/cart.ts"] .file-head .name')
+  const shut = () => ev(`document.querySelector('.file[aria-label="src/cart.ts"]').classList.contains('collapsed')`)
+  assert.equal(await shut(), true, 'the file of the finding is folded')
+  await box('gh-thread', 'the thread in the other file')
+  await tap('a')
+  assert.deepEqual([await shut(), await state()], [false, none], 'A opens the file and decides nothing')
+  await box('card', 'and goes back')
+  await said(true, 'A acts there')
+  await tap('a')
+  assert.deepEqual(await state(), ['accepted', null, null])
+  // Two others picked for a dismiss: going back to the current one keeps the note box and its text.
+  await ev(`(() => { const r = JSON.parse(${JSON.stringify(seeded)}); r.findings.push(...['two', 'three'].map((x) => ({ ...r.findings[0], id: x, title: x, file: 'src/checkout.ts', line: 2, endLine: 2 }))); window.__replace(JSON.stringify(r)) })()`)
+  await sleep(500)
+  for (const x of ['two', 'three']) { await press(`[data-anchor="row.${x}"]`); await tap('x') }
+  await press(`[data-anchor="row.${id}"]`)
+  await tap('d')
+  const input = `document.querySelector('.bar-wrap .compose input')`
+  await ev(`${input}.focus()`)
+  await cdp('Input.insertText', { text: 'my note' })
+  await toThread()
+  await ev(`${input}.focus()`)
+  const decided = () => ev(`JSON.parse(window.__ackBuffer()).findings.map((f) => [f.decision?.state ?? null, f.decision?.text ?? null])`)
+  await key('Enter', 'Enter')
+  await sleep(400)
+  await box('card', 'Enter in the note goes back')
+  assert.deepEqual([await ev(`${input}?.value`), await decided()], ['my note', [[null, null], [null, null], [null, null]]], 'the note box and its text stay')
+  await key('Enter', 'Enter')
+  await sleep(400)
+  assert.deepEqual(await decided(), [[null, null], ['dismissed', 'my note'], ['dismissed', 'my note']], 'Enter again dismisses the picked ones')
+  console.log('PASS one box has the outline, and the keys that decide go back to the finding first')
+  process.exit(0)
+}
 if (process.argv[5] === 'changed-behavior') {
   const assert = (await import('node:assert/strict')).default
   const wait = async (expr) => {
@@ -804,6 +968,7 @@ if (process.argv[5] === 'changed-behavior') {
     expandedInline: document.querySelector('.changed-behavior-inline[aria-expanded=true]').textContent
   })`), { overflowX: 'hidden', expandedInline: '…' })
   for (const box of ['.changed-behavior-box', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
+  if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') await currentBox(assert)
   if (scenario === 'delete') {
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
@@ -950,6 +1115,7 @@ if (process.argv[5] === 'changed-behavior') {
     const card = '.gh-asked'
     const one = async (when) => assert.deepEqual(await ev(`[document.querySelectorAll('${card}').length, document.querySelectorAll('${note}').length]`), [1, 0], when)
     await one('the card takes the place of the note')
+    assert.deepEqual((await outlined()).boxes, ['gh-asked'], 'and its outline')
     const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)[1]
     await ev(`window.__replies = { ${JSON.stringify(id)}: '네. \`refund()\`가 이 값을 그대로 써요.' }`)
     await wait(`document.querySelector('${card}').innerText.includes('refund()')`)
@@ -3357,13 +3523,34 @@ if (process.argv[5] === 'decision-autosave') {
   await press('[data-anchor="header.agent"]')
   await sleep(200)
   await press('[data-anchor="row.post-not-idempotent"]')
+  const now = async (box) => {
+    const { boxes, rows } = await outlined()
+    if (boxes.join() !== box || rows.join() !== 'row.post-not-idempotent') throw new Error(`The outline is on ${boxes.join() || 'nothing'}, not ${box}; current rows: ${rows}`)
+  }
+  await sleep(300)
+  await now('card')
+  await key('e', 'KeyE')
+  await sleep(2000)
+  await now('walk-note')
+  writeFileSync(join(OUT, `now-walk-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  // A press in the step, then Esc: the outline is on the finding again.
+  await press('.walk-note')
+  await key('Escape', 'Escape')
+  await sleep(600)
+  await now('card')
+  await key('e', 'KeyE')
+  await sleep(600)
   await key('a', 'KeyA')
+  if (await ev(`window.__doc?.review?.findings.find((f) => f.id === 'post-not-idempotent').decision?.state`) !== 'accepted') throw new Error('One A in its own walkthrough did not accept the finding')
   const autoSavedTag = textTag(await ev('window.__ackBuffer()'))
-  await press('[data-anchor="row.abort-listener-leak"]')
+  await press('[data-anchor="row.magic-retries"]')
+  await key('e', 'KeyE')
+  await sleep(500)
+  if (!await ev(`!!document.querySelector('.walk-note')`)) throw new Error('No walkthrough to dismiss from')
   await key('d', 'KeyD')
   await key('1', 'Digit1')
   await ev('window.__ackBuffer()')
-  await press('[data-anchor="row.magic-retries"]')
+  await press('[data-anchor="row.abort-listener-leak"]')
   await key('a', 'KeyA')
   await ev('window.__ackBuffer()')
   await ev(`(() => {
@@ -3390,7 +3577,7 @@ if (process.argv[5] === 'decision-autosave') {
     const decisions = window.__doc.review.findings.filter((f) => ['post-not-idempotent', 'abort-listener-leak', 'magic-retries'].includes(f.id)).map((f) => f.decision?.state)
     JSON.stringify({ decisions, sent: window.__questionSent, walk: !!document.querySelector('.walk-note'), banner: document.body.textContent.includes('디스크에서 다시 불러오기') })
   }`)
-  if (proof !== JSON.stringify({ decisions: ['accepted', 'dismissed', 'accepted'], sent: true, walk: true, banner: false })) throw new Error(`Unexpected decision flow: ${proof}
+  if (proof !== JSON.stringify({ decisions: ['accepted', 'accepted', 'dismissed'], sent: true, walk: true, banner: false })) throw new Error(`Unexpected decision flow: ${proof}
 ${logs.join(' ')}`)
   process.exit(0)
 }
@@ -4086,18 +4273,21 @@ if (process.argv[5] === 'finding-answers') {
     f.options = ['Keep current behavior', 'Change retry behavior']
     f.explain.answers[0].answer = 'See `src/api/client.ts:8` then `src/api/retry.ts:10`.'
     await replace()
-    const answerOpened = await ev(`(() => {
-      const button = [...document.querySelectorAll('.answer-row button')].find((b) => b.textContent === '따라가기')
-      button?.click()
-      return !!button
-    })()`)
-    assert.ok(answerOpened, 'a cited answer can start a walkthrough')
-    await sleep(600)
-    assert.equal(await ev("document.querySelector('.walk').hidden"), false)
-    await key('1', 'Digit1')
-    assert.equal(await ev("window.__doc?.review.findings.find(f => f.id === 'post-not-idempotent')?.decision?.state ?? null"), null,
-      'A choice key in an answer walkthrough never decides the hidden finding')
-    await key('Escape', 'Escape')
+    for (const [pressed, code] of [['1', 'Digit1'], ['a', 'KeyA']]) {
+      const answerOpened = await ev(`(() => {
+        const button = [...document.querySelectorAll('.answer-row button')].find((b) => b.textContent === '따라가기')
+        button?.click()
+        return !!button
+      })()`)
+      assert.ok(answerOpened, 'a cited answer can start a walkthrough')
+      await sleep(600)
+      assert.equal(await ev("document.querySelector('.walk').hidden"), false)
+      await key(pressed, code)
+      await sleep(400)
+      assert.equal(await ev("window.__doc?.review.findings.find(f => f.id === 'post-not-idempotent')?.decision?.state ?? null"), null,
+        `${pressed} in an answer walkthrough never decides the hidden finding`)
+      assert.deepEqual([await ev("document.querySelector('.walk').hidden"), (await outlined()).boxes], [true, ['card']], `${pressed} there only goes back to the finding`)
+    }
     f.explain.answers[0].steps = [{ id: 'unconfirmed-line', kind: 'code', ...place, line: 8, unconfirmed: true }]
     await replace()
     await ev(`document.querySelector('.answer-row .answer-ref').click()`)
