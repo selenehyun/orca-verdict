@@ -152,11 +152,15 @@ export type MergeInfo = {
   /** The base branch takes merges only through its merge queue; `in`: this PR waits there. */
   queue?: 'required' | 'in'
   /** Why it cannot be merged now; `unknown`: a merge was sent and nobody knows yet whether it went through. */
-  block?: { why: 'conflicts' | 'changes' | 'approvals' | 'failed' | 'running' | 'threads' | 'behind' | 'checking' | 'blocked' | 'unknown'; n?: number }
+  block?: { /** `unknown`: when it was sent. */ at?: number; why: 'conflicts' | 'changes' | 'approvals' | 'failed' | 'running' | 'threads' | 'behind' | 'checking' | 'blocked' | 'unknown'; n?: number }
   approvals: number
+  /** Every approval is of an earlier commit. */
+  older?: true
   /** `failing`: failed checks the branch does not require, by name. */
   checks: { passed: number; running: number; failing: string[] }
 }
+/** A merge sent without an outcome. */
+export type LostMerge = { head: string; at: number }
 /** What `gh.load` answers: the PR now, plus (checkout mode) what GitHub does not have yet. */
 export type GhLoad = {
   key: string

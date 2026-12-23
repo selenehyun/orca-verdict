@@ -5107,6 +5107,90 @@ if (process.argv[5] === 'gh') {
     assert.equal(await focus(), 'btn.ghPr', 'and it stays there once GitHub was read')
     await shot(`merged-${tag}`)
   }
+  // LOCAL=merge: what ends, waits or withdraws a merge that is not sent or has no outcome.
+  if (scene === 'merge-ends') {
+    const assert = (await import('node:assert/strict')).default
+    const until = async (expr, tries = 100) => {
+      for (let i = 0; i < tries; i++) {
+        if (await ev(expr)) return
+        await sleep(50)
+      }
+      throw new Error('Timed out: ' + expr + ' | ' + await ev(`document.querySelector('.gh-pr')?.textContent`))
+    }
+    const at = (name) => `document.querySelector('[data-anchor="${name}"]')`
+    const click = (name) => ev(`${at(name)}.click()`)
+    const line = `document.querySelector('.gh-merge-line')?.textContent`
+    const dialog = `document.querySelector('.gh-merge')`
+    const ready = `${at('btn.ghMerge')}?.ariaDisabled !== 'true' && !!${at('btn.ghMergeMenu')}`
+    const merges = () => ev(`window.__gh.writes.filter(m => m.op === 'merge').length`)
+    const refresh = async () => { await ev(`window.__mergeReads = 0; ${at('btn.ghRefresh')}.click()`); await until('window.__mergeReads > 0'); await sleep(200) }
+    const tag = `${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}`
+    await until(ready)
+
+    // A question left open for one account is not asked again on the way back to it.
+    const me = await ev('window.__gh.pr.viewer')
+    await click('btn.ghMerge')
+    await until(`!!${dialog}`)
+    await ev(`window.__gh.pr.viewer = 'someone-else'`)
+    await refresh()
+    await until(`!${dialog}`)
+    await ev(`window.__gh.pr.viewer = ${JSON.stringify(me)}`)
+    await refresh()
+    await until(ready)
+    assert.equal(await ev(`!!${dialog}`), false, 'only a press opens it')
+
+    // Long waits pass at once from here on.
+    await ev(`{ const wait = window.setTimeout; window.__waits = []; window.setTimeout = (f, ms, ...a) => (ms >= 2_000 && ms <= 30_000 && window.__waits.push(ms), wait(f, ms >= 2_000 && ms <= 30_000 ? 60 : ms, ...a)) }`)
+    // GitHub takes long to work it out: still read, ever more slowly.
+    await ev(`window.__merge.block = { why: 'checking' }`)
+    await refresh()
+    await until('window.__mergeReads > 7')
+    const waits = await ev(`window.__waits.filter((ms) => [2, 4, 8, 16, 30].includes(ms / 1000)).slice(0, 6)`)
+    assert.deepEqual(waits, [2_000, 4_000, 8_000, 16_000, 30_000, 30_000])
+    await ev('delete window.__merge.block')
+    await until(ready)
+
+    // A lost merge that GitHub still shows open: said, and only a new question sends another.
+    await ev(`window.__sendMerge = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async ({ mutation }) => { window.__gh.writes.push(mutation); throw new Error('\u2063i18n:gh.err.unknownOutcome{"detail":"timeout"}') }`)
+    await click('btn.ghMerge')
+    await until(`!!${dialog}`)
+    await click('merge.go')
+    await until(`${line}?.includes('결과를 아직 몰라요')`)
+    await ev('window.__lostOver = true')
+    await until(`${line}?.includes('아직 열려 있어요')`)
+    await until(ready)
+    assert.deepEqual([await ev(`!!${dialog}`), await merges()], [false, 1])
+    await shot(`over-${tag}`)
+    await ev(`window.__handlers['gh.mutate'] = window.__sendMerge`)
+
+    // A saved reply is still being read back: no merge until it is.
+    const reply = '#ght-PRRT_kwDOWX9GK87F8EU- .gh-reply textarea'
+    await press(reply)
+    await type('Saved first')
+    await ev(`window.__reloadHeld = new Promise((r) => (window.__letReload = r)); 0`)
+    await key('Enter', 'Enter', MOD)
+    await until(`document.querySelector('#ght-PRRT_kwDOWX9GK87F8EU-').textContent.includes('Saved first') && !document.querySelector('.gh-banner[role=status]')`)
+    assert.equal(await ev(`${at('btn.ghMerge')}.ariaDisabled`), 'true')
+    await click('btn.ghMerge')
+    assert.equal(await ev(`!!${dialog}`), false)
+    await ev('window.__letReload(); window.__reloadHeld = undefined')
+    await until(ready)
+
+    // No review required: an older approval is said in the question, none at all next to a link.
+    await ev(`Object.assign(window.__merge, { older: true }); window.__gh.pr.reviewDecision = null`)
+    await refresh()
+    await click('btn.ghMerge')
+    await until(`!!${dialog}`)
+    assert.ok(await ev(`${dialog}.textContent.includes('승인 뒤에 커밋이 추가됐어요.')`))
+    await shot(`older-${tag}`)
+    await click('merge.cancel')
+    await ev('window.__merge = false')
+    await refresh()
+    assert.equal(await ev(line), 'GitHub에서 열기쓰기 권한이 있는 사람의 승인이 아직 없어요')
+    assert.equal(await ev(`!!${at('btn.ghMergeMenu')}`), false)
+    await shot(`unapproved-${tag}`)
+    assert.equal(await merges(), 1)
+  }
   // Open-PR button: the icon next to #N hands the PR URL to the host's shell.openExternal (stubbed here).
   if (scene === 'openpr') {
     await ev(`orca.shell = { openExternal: async (u) => ((window.__opened = u), { opened: true }) }`)

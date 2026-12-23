@@ -155,6 +155,7 @@
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh saved-at-once
 25 GH=remote LOCAL=merge node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge
 25 GH=remote LOCAL=merge THEME=light W=1000 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge
+15 GH=remote LOCAL=merge node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge-ends
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-in-folded-file
 9 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 9 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times

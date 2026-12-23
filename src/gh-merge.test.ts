@@ -108,7 +108,7 @@ test('a viewer who can bypass a ruleset is offered no merge here', async () => {
 
 test('a policy read that fails is told only where the viewer could merge', async () => {
   const half = (pr: object) => readMerge(github((query) => (query.includes('viewerDefaultMergeMethod') ? { code: 1, stdout: `HTTP/2.0 200 OK\nX: 1\n\n${JSON.stringify({ errors: [{ type: 'FORBIDDEN', message: 'no' }] })}`, stderr: '' } : ok(policy({ pr })))).gh, ref, 'me')
-  assert.equal(await half({ reviewDecision: null }), 'unapproved')
+  assert.equal(await half({ reviewDecision: null, latestOpinionatedReviews: { nodes: [] } }), 'unapproved')
   await assert.rejects(half({ reviewDecision: null, ...approvedBy('me') }), /gh\.err\.forbidden/)
 })
 
@@ -123,10 +123,19 @@ test('merging is offered only on an open, approved PR the viewer can write to', 
   assert.equal(await read({ pr: { state: 'MERGED' } }), 'closed')
   for (const viewerPermission of ['READ', 'TRIAGE', null]) assert.equal(await read({ repo: { viewerPermission } }), 'forbidden')
   assert.equal(await read({ repo: { isArchived: true } }), 'forbidden')
-  // No required review, so no decision: the viewer's own approval of this very head counts, nobody else's and no older one.
-  assert.equal(await read({ pr: { reviewDecision: null } }), 'unapproved')
-  assert.equal(await read({ pr: { reviewDecision: null, ...approvedBy('me', BASE) } }), 'unapproved')
-  assert.equal((await info({ pr: { reviewDecision: null, ...approvedBy('me') } })).block, undefined)
+})
+
+test('where no review is required, anybody’s standing approval is enough', async () => {
+  const reviews = (...states: string[]) => ({ pr: { reviewDecision: null, latestOpinionatedReviews: { nodes: states.map((state, i) => ({ state, author: { login: `r${i}` }, commit: { oid: HEAD } })) } } })
+  const got = await info(reviews('APPROVED'))
+  assert.deepEqual([got.method, got.block, got.older], ['SQUASH', undefined, undefined], 'also for the author, who cannot approve')
+  for (const none of [reviews(), reviews('DISMISSED'), reviews('CHANGES_REQUESTED')]) assert.equal(await read(none), 'unapproved')
+  assert.deepEqual((await info(reviews('APPROVED', 'CHANGES_REQUESTED'))).block, { why: 'changes' })
+  // GitHub keeps an approval when commits follow it.
+  const older = await info({ pr: { reviewDecision: null, ...approvedBy('you', BASE) } })
+  assert.deepEqual([older.block, older.older], [undefined, true])
+  // Withdrawn right before the write: no rule of GitHub holds it there.
+  for (const last of [reviews(), reviews('APPROVED', 'CHANGES_REQUESTED')]) assert.deepEqual(await press({ policy: reviews('APPROVED'), last }), { out: 'mergeChanged', merges: [] })
 })
 
 test('each reason it cannot be merged now is named', async () => {
@@ -140,6 +149,8 @@ test('each reason it cannot be merged now is named', async () => {
   assert.deepEqual(await block({ pr: checks(run('a', null, true), { __typename: 'StatusContext', context: 'x', state: 'PENDING', createdAt: '', isRequired: true }) }), { why: 'running', n: 2 })
   assert.deepEqual(await block({ rules: [{ type: 'REQUIRED_STATUS_CHECKS', parameters: { requiredStatusChecks: [{ context: 'a' }, { context: 'never ran' }] } }], pr: checks(run('a', 'SUCCESS', true)) }), { why: 'running', n: 1 })
   assert.equal(await block({ pr: checks(run('a', 'FAILURE', true, '2026-12-23T00:00:00Z'), run('a', 'SUCCESS', true, '2026-12-23T01:00:00Z')) }), undefined, 'a rerun replaces its earlier run')
+  assert.deepEqual(await block({ pr: checks(run('a', 'FAILURE', true, '2026-12-23T00:00:00Z'), run('a', 'SUCCESS', false, '2026-12-23T01:00:00Z')) }), { why: 'failed', n: 1 }, 'an optional check of the same name does not hide it')
+  assert.deepEqual(await block({ rules: [{ type: 'REQUIRED_STATUS_CHECKS', parameters: { requiredStatusChecks: [{ context: 'a' }] } }], pr: checks(run('a', 'SUCCESS')) }), { why: 'running', n: 1 }, 'nor stands for one that never ran')
   const open = { reviewThreads: list([{ isResolved: false }, { isResolved: true }]) }
   assert.deepEqual(await block({ rules: [pulls(['SQUASH'], true)], pr: open }), { why: 'threads', n: 1 })
   assert.equal(await block({ rules: [pulls(['SQUASH'])], pr: open }), undefined, 'open conversations block only where they must be resolved')
@@ -165,7 +176,11 @@ async function press(at: { pr?: object; viewer?: string; policy?: State; last?: 
   const fake = github((query) => {
     if (query.startsWith('mutation')) return at.answer ?? ok({ mergePullRequest: { pullRequest: { state: 'MERGED' } } })
     if (query.includes('viewerDefaultMergeMethod')) return ok(policy(at.policy))
-    if (query.includes('mergeStateStatus')) return ok(policy(at.last ?? at.policy))
+    if (query.includes('mergeStateStatus')) {
+      const last = policy(at.last ?? at.policy)
+      if (!query.includes('baseRefName')) last.repository.pullRequest.baseRefName = ''
+      return ok(last)
+    }
     return ok(meta(fake.merges().length ? { state: states.length > 1 ? states.shift() : states[0] } : at.pr, at.viewer))
   })
   const out = await mutate(fake.gh, ref, seen, m).catch((e: GhError) => e.code)
@@ -185,6 +200,7 @@ test('nothing is merged when what the person saw no longer holds', async () => {
   await refused('account', { viewer: 'other' })
   await refused('invalid', { pr: { baseRefName: 'release' } })
   await refused('mergeChanged', { policy: { pr: { baseRefName: 'release' } } })
+  await refused('mergeChanged', { last: { pr: { baseRefName: 'release' } } }) // moved after the rules were read
   await refused('mergeChanged', { policy: { repo: { squashMergeAllowed: false } } })
   await refused('mergeChanged', { policy: { repo: { rebaseMergeAllowed: false } } }) // still allowed, but not the policy shown
   await refused('mergeChanged', { policy: { pr: { isMergeQueueEnabled: true } } })
@@ -210,7 +226,7 @@ test('a lost answer reads the PR again and never merges twice', async () => {
   assert.equal((await press({ answer: said({ type: 'UNPROCESSABLE', message: 'Pull Request is not mergeable' }), states: ['OPEN'] })).out, 'graphql')
 })
 
-type Tabs = { send: (tab: number, id: string) => Promise<string | undefined>; info: (tab: number, lost?: string) => Promise<MergeInfo | undefined>; merges: () => Promise<string>; land: () => Promise<void>; told: () => unknown[] }
+type Tabs = { send: (tab: number, id: string) => Promise<string | undefined>; info: (tab: number, lost?: { head: string; at: number }) => Promise<MergeInfo | undefined>; merges: () => Promise<string>; land: () => Promise<void>; told: () => unknown[] }
 /** Two tabs of one PR on the real worker, with a `gh` whose merge says so (or, `lost`, times out and lands only with `land`). */
 async function twoTabs(lost: boolean, go: (tabs: Tabs) => Promise<void>) {
   const { root } = await makeRepo()
@@ -287,7 +303,7 @@ test('two tabs and a repeated request merge once, and the sidebar is told', () =
 
 test('while nobody knows whether a merge went through, no tab can send another', () => twoTabs(true, async ({ send, info, merges, land, told }) => {
   assert.equal(await send(0, 'press'), 'gh.err.unknownOutcome')
-  assert.deepEqual([(await info(0))?.block, (await info(1))?.block], [{ why: 'unknown' }, { why: 'unknown' }])
+  assert.deepEqual([(await info(0))?.block?.why, (await info(1))?.block?.why], ['unknown', 'unknown'])
   assert.equal(await send(1, 'other tab'), 'gh.err.unknownOutcome')
   assert.equal(await merges(), 'x', 'one merge')
   await land()
@@ -295,7 +311,41 @@ test('while nobody knows whether a merge went through, no tab can send another',
   assert.deepEqual(told(), [{ account: 'me', key: 'o/r' }], 'the sidebar is told once it is known')
 }))
 
-test('the editor names a lost merge to a worker that restarted, for that head only', () => twoTabs(false, async ({ info }) => {
-  assert.deepEqual((await info(0, HEAD))?.block, { why: 'unknown' })
-  assert.equal((await info(0, 'c'.repeat(40)))?.block, undefined)
+test('a tab that lost an older merge does not open the lock of a newer one', () => twoTabs(true, async ({ send, info, merges }) => {
+  assert.equal(await send(0, 'press'), 'gh.err.unknownOutcome')
+  assert.equal((await info(1, { head: 'c'.repeat(40), at: Date.now() - 60_000 }))?.block?.why, 'unknown')
+  assert.equal(await send(1, 'other tab'), 'gh.err.unknownOutcome')
+  assert.equal(await merges(), 'x', 'one merge')
+}))
+
+test('a lost merge that GitHub still shows open minutes later can be sent again, from any tab', () => twoTabs(true, async ({ send, info, merges }) => {
+  const now = Date.now
+  try {
+    const first = { head: HEAD, at: now() }
+    assert.equal(await send(0, 'press'), 'gh.err.unknownOutcome')
+    Date.now = () => now() + 2 * 60_000
+    assert.equal((await info(0, first))?.block?.why, 'unknown', 'too early')
+    Date.now = () => now() + 10 * 60_000
+    assert.equal(await send(1, 'unread'), 'gh.err.unknownOutcome', 'not before GitHub was read')
+    assert.equal(await merges(), 'x')
+    assert.equal((await info(1))?.block, undefined)
+    assert.equal((await info(0, { head: HEAD, at: Date.now() }))?.block, undefined, 'the tab that sent it does not lock it again')
+    assert.equal(await send(1, 'again'), 'gh.err.unknownOutcome')
+    assert.equal(await merges(), 'xx')
+    assert.equal((await info(0, first))?.block?.why, 'unknown', 'the second one has its own time')
+    assert.equal(await send(0, 'third'), 'gh.err.unknownOutcome')
+    assert.equal(await merges(), 'xx')
+  } finally {
+    Date.now = now
+  }
+}))
+
+test('the editor names a lost merge to a worker that restarted, for that head and time only', () => twoTabs(false, async ({ info }) => {
+  assert.equal((await info(0, { head: HEAD, at: Date.now() }))?.block?.why, 'unknown')
+  assert.equal((await info(0, { head: 'c'.repeat(40), at: Date.now() }))?.block?.why, 'unknown', 'an older one changes nothing')
+}))
+
+test('a merge lost long ago, or of another head, locks nothing', () => twoTabs(false, async ({ info }) => {
+  assert.equal((await info(0, { head: 'c'.repeat(40), at: Date.now() }))?.block, undefined)
+  assert.equal((await info(0, { head: HEAD, at: Date.now() - 600_000 }))?.block, undefined)
 }))
