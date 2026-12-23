@@ -22,7 +22,7 @@ import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, sp
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import type { ReviewOrder } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
 import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -1213,6 +1213,8 @@ addEventListener('focus', keepTyping)
 // Keep the DOM in place through composition and the click that can end it.
 let composing: HTMLElement | undefined
 let pressed = false
+/** The press began on a send button: a redraw before its release would replace the button, and the browser would send no click. */
+let pressedSend = false
 let walkPress: { button: Element; review: typeof review; walk: typeof walk } | undefined
 let redrawWalkAfterPress = false
 let documentPending = false
@@ -1222,7 +1224,7 @@ let heldKey = ''
 const waiting = new Set<() => void>()
 function waitsForText(draw: () => void) {
   if (composing && !composing.isConnected) composed()
-  if (!composing && !waiting.size) return false
+  if (!composing && !(pressed && pressedSend) && !waiting.size) return false
   waiting.add(draw)
   return true
 }
@@ -1247,8 +1249,9 @@ function released() {
 }
 addEventListener('pointerdown', (e) => {
   pressed = true
-  const button = e.isPrimary && e.button === 0 && e.target instanceof Element
-    ? e.target.closest('.walk .narration button:not(:disabled)') : null
+  const target = e.isPrimary && e.button === 0 && e.target instanceof Element ? e.target : undefined
+  pressedSend = !!target?.closest('button[data-send]')
+  const button = target?.closest('.walk .narration button:not(:disabled)')
   walkPress = button ? { button, review, walk } : undefined
 }, true)
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, released, true)
@@ -1257,9 +1260,9 @@ addEventListener('compositionstart', (e) => void (composing = e.target as HTMLEl
 addEventListener('focusin', (e) => { if (composing && composing !== e.target) composed() }, true)
 for (const type of ['compositionend', 'focusout']) addEventListener(type, (e) => { if (e.target === composing) composed() }, true)
 addEventListener('blur', () => { composed(); released(); heldKey = '' })
+// Not released() here: the press that brings the focus back begins before this event.
 addEventListener('focus', () => {
   if (composing !== document.activeElement) composed()
-  released()
 })
 new MutationObserver(() => {
   if (composing && (!composing.isConnected || composing.closest('[hidden]'))) composed()
@@ -1297,7 +1300,7 @@ addEventListener('click', (e) => {
   const key = button?.dataset.send
   const box = button && sendBox(button)
   beforePress(e, key && box ? (same, text) => {
-    const next = same && [...document.querySelectorAll<HTMLButtonElement>('button[data-send]')].find((b) => b.dataset.send === key && b.getClientRects().length && !b.disabled && !b.closest('[inert]'))
+    const next = same && [...document.querySelectorAll<HTMLButtonElement>('button[data-send]')].find((b) => b.dataset.send === key && seen(b) && !b.disabled)
     if (!next) return false
     const after = sendBox(next)
     if (!after || after !== onScreen(box) || after.value !== text) return false
@@ -1305,7 +1308,8 @@ addEventListener('click', (e) => {
     return true
   } : undefined, box ?? undefined)
 }, true)
-const seen = (x: Element) => x.isConnected && !x.closest('[hidden], [inert], .find-widget') // Monaco's find box is never where it went
+// Not by its size: Monaco lays out a card one frame after a redraw. Its find box is never where it went.
+const seen = (x: Element) => x.isConnected && !x.closest('[hidden], [inert], .find-widget')
 /** A text box as it is on the page now: itself, or the one a redraw made for the same text (emptied once it was sent: `data-sent`). */
 const onScreen = (was: HTMLTextAreaElement | HTMLInputElement) =>
   seen(was) ? was : [...document.querySelectorAll<HTMLTextAreaElement>(BOX)].find((x) => seen(x) && x.readOnly === was.readOnly && (x.value === was.value || (was.dataset.sent === '' && !x.value)) && x.dataset.key === was.dataset.key && x.dataset.box === was.dataset.box && x.dataset.boxScope === was.dataset.boxScope)
@@ -1322,6 +1326,7 @@ function keepTyping() {
     if (document.activeElement === now) now.setSelectionRange(from, to)
     else if (tries) requestAnimationFrame(() => give(tries - 1)) // Monaco lays a card out some frames later, once it is scrolled to
   }
+  layOut(now) // or the letters typed until the next frame are lost
   give(30)
 }
 /** Return focus to the same control after a redraw, or to its container if the control disappeared. */

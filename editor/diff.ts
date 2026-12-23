@@ -206,8 +206,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
   if (resizeCard && document.activeElement === document.body) {
     const card = document.getElementById(resizeCard)
     if (!card) return
-    // Monaco hides a new zone until it has rendered its layout.
-    zoneOf.get(card)?.editor.render(true)
+    layOut(card)
     card.querySelector<HTMLElement>('.card-resize')?.focus({ preventScroll: true })
   }
 }
@@ -705,6 +704,10 @@ export function scrollDiffTo(s: Section, target: number, behavior: ScrollBehavio
 }
 
 const zoneOf = new WeakMap<Element, { editor: monaco.editor.ICodeEditor; line: number; node: HTMLElement; preceding?: () => number }>()
+/** Monaco hides a new zone, which then takes no focus, until it has rendered its layout: now, for the one `el` is in. */
+export function layOut(el: Element) {
+  for (let x: Element | null = el; x; x = x.parentElement) zoneOf.get(x)?.editor.render(true)
+}
 
 /** Draws the zone where the page is scrolled to now. Call before measuring it: the page's scroll reaches the editor only by the
  *  next scroll event and Monaco draws after that, so the rectangle is the last position's, and aiming by it never settles. */

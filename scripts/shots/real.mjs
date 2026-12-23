@@ -4257,7 +4257,7 @@ if (process.argv[5] === 'gh') {
   const scene = process.argv[6]
   const shot = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(OUT, `${process.env.PREFIX ?? 'gh-'}${name}.png`), Buffer.from(s.data, 'base64')); console.log('shot', `${process.env.PREFIX ?? 'gh-'}${name}.png`) }
   const rectOf = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; const b = e.getBoundingClientRect(); if (!b.width || b.top < 0 || b.bottom > innerHeight - 50) continue; return [b.left + b.width / 2, b.top + b.height / 2] } return null })()`)
-  const press = async (sel, text) => {
+  const press = async (sel, text, held) => {
     let p
     // A redrawn card has no size for one frame: a look in that frame finds nothing, or nothing to scroll to.
     for (let i = 0; i < 10 && !p; i++) {
@@ -4265,7 +4265,13 @@ if (process.argv[5] === 'gh') {
       await sleep(400)
       p = await rectOf(sel, text)
     }
-    if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
+    if (!p) throw new Error('no ' + sel + ' ' + (text ?? ''))
+    if (held) {
+      await mouse('mousePressed', ...p)
+      await held()
+      await mouse('mouseReleased', ...p, 1, 0)
+    } else await click(...p)
+    await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
   if (scene === 'thread-reopen') {
@@ -5781,7 +5787,7 @@ if (process.argv[5] === 'gh') {
   }
 
   // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
-  if (['asked', 'line-answers', 'change-approval'].includes(scene)) {
+  if (['asked', 'line-answers', 'change-approval', 'ask-redraw'].includes(scene)) {
     const test = process.env.ANSWER_TEST
     const self = scene === 'line-answers' && process.env.ANSWER_SELF
     const card = self ? '.ac-question:not([hidden])' : '.gh-asked'
@@ -5801,6 +5807,8 @@ if (process.argv[5] === 'gh') {
       })()`)
       await sleep(500)
     }
+    let typed
+    const redraw = (title) => `window.__replace(JSON.stringify({ ...JSON.parse(window.__text), title: '${title}' }));`
     const ask = async (ta, tb, q) => {
       await scrollTo('.editor.modified .view-line', ta.replace(/ /g, '\u00a0')); await ev(`document.querySelector('.diff').scrollBy(0, -200)`); await sleep(500)
       const a = await at(ta, ta.trim().split(' ')[0]), b = await at(tb, tb.trim().split(' ').pop(), true)
@@ -5809,11 +5817,36 @@ if (process.argv[5] === 'gh') {
       await key('?', 'Slash', 8); await sleep(600)
       for (let i = 0; i < 100 && !(await ev("!!document.querySelector('.gh-compose textarea')")); i++) await sleep(100) // a busy machine
       await press('.gh-compose textarea')
-      await type(q); await press('.gh-compose button', '질문'); await sleep(100)
+      if (scene === 'ask-redraw') {
+        // An outside write between two letters: the next one is typed before Monaco's next frame.
+        await type(q.slice(0, 5))
+        typed = await ev(redraw('Redrawn while typing') + "document.querySelector('h1').textContent === 'Redrawn while typing' && document.activeElement.matches('.gh-compose textarea') && document.activeElement.selectionStart")
+        await type(q.slice(5))
+      } else await type(q)
+      // An outside write between the press and its release. The press also brings the focus back from another pane: that event comes after it.
+      await press('.gh-compose button', '질문', scene === 'ask-redraw' && (() => ev("window.dispatchEvent(new Event('focus'));" + redraw('Redrawn while pressing'))))
+      await sleep(100)
     }
     const show = async (t) => { await ev(`(() => { const c = [...document.querySelectorAll('.gh-asked')].find(e => e.textContent.includes(${JSON.stringify(t)})); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 260) })()`); await sleep(700) }
     const cards = () => ev(`[...document.querySelectorAll('.gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 160))`)
+    // The session's skills come as an outside write some seconds after the start: that redraw can move the box as it is pressed.
+    for (let i = 0; process.env.AGENT && !(await ev('!!JSON.parse(window.__text).skills')); i++) {
+      if (i === 150) throw new Error('the skills of the session did not come')
+      await sleep(100)
+    }
     await ask('export function discount', "'VIP'", scene === 'change-approval' ? '할인 계산을 정리하고 푸시해줘' : '이 세 줄은 왜 이렇게 바뀌었나요?')
+    if (scene === 'ask-redraw') {
+      const assert = (await import('node:assert/strict')).default
+      assert.equal(typed, 5, 'the redrawn box has the focus and the caret at once')
+      assert.equal(await ev("document.querySelector('h1').textContent"), 'Redrawn while pressing')
+      for (let i = 0; i < 50 && !(await ev('window.__asked?.length')); i++) await sleep(100)
+      await sleep(500)
+      assert.equal(await ev('window.__asked?.length'), 1, 'the question goes out once')
+      assert.equal(await ev("!!document.querySelector('.gh-compose')"), false, 'its card takes the place of the box')
+      assert.match((await cards()).join(), /이 세 줄은 왜 이렇게 바뀌었나요\?/)
+      console.log('PASS a question sent while the page redraws goes out once')
+      process.exit(0)
+    }
     if (scene === 'change-approval') {
       const assert = (await import('node:assert/strict')).default
       const until = async (expression) => {
