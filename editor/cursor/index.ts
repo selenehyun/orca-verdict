@@ -1781,6 +1781,7 @@ export function mountCursor(host: CursorHost): CursorApi {
           setLevel('quiet', false)
           host.flash(t('cursor.quieter'))
         }
+        renderer.leaveBasis()
         draw()
       }
       e.preventDefault()

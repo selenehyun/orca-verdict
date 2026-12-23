@@ -248,17 +248,19 @@ export class CursorRenderer {
     this.fadeIn(this.detEl)
     if (focused) basis.focus({ preventScroll: true })
   }
+  /** From the detail's quote, gives the keyboard back to where it was; false when it is not there. */
+  leaveBasis() {
+    const at = document.activeElement as HTMLElement | null
+    if (!this.detEl.contains(at)) return false
+    at!.blur()
+    if (this.from?.isConnected) this.from.focus({ preventScroll: true })
+    return true
+  }
   /** Tab: moves the keyboard to the open detail's quote. From the quote it goes back to where it was, and false: the key goes on from there.
    *  A remark drawn without words has no detail: false too. */
   focusBasis() {
-    const at = document.activeElement as HTMLElement | null
-    if (this.detEl.contains(at)) {
-      at!.blur()
-      if (this.from?.isConnected) this.from.focus({ preventScroll: true })
-      return false
-    }
-    if (!this.detAt) return false
-    this.from = at
+    if (this.leaveBasis() || !this.detAt) return false
+    this.from = document.activeElement as HTMLElement | null
     this.detEl.querySelector('button')?.focus({ preventScroll: true })
     return true
   }

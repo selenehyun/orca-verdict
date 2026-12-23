@@ -3574,6 +3574,21 @@ if (process.argv[5] === 'remark-keys') {
     await key('Tab', 'Tab'); await sleep(200)
     const at = await ev(`(() => { const e = document.activeElement; return [e.className, !!(window.__code.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING), !!document.querySelector('.ac-det.in')] })()`)
     assert.deepEqual(at.slice(1), [true, false], `Tab from the quote goes on after the code: ${at}`)
+    // Esc on the quote gives the place back too: seen on the next finding's remark, for each is said once.
+    await ev(`(() => {
+      window.__handlers['director.plan'] = async ({ screen: { finding: f, hunk } }) => ({ dropped: [], source: 'director', ms: 5, cues: !f ? [] : [
+        { id: 'second', form: 'label', target: { kind: 'lines', path: f.file, side: 'new', line: f.line, endLine: f.line }, text: 'Second remark', durationMs: 6000, priority: 90, kind: 'risk', hunk: hunk?.key, detail: { basis: 'the quoted line', reason: 'Seeded reason' } }] })
+      document.activeElement.blur()
+    })()`)
+    await key('j', 'KeyJ')
+    await until("document.querySelector('.ac').textContent.includes('Second remark')", 'no second remark')
+    await ev('window.__code.focus({ preventScroll: true })')
+    await key('Tab', 'Tab')
+    await until("!!document.querySelector('.ac-det.in')", 'no second detail')
+    await key('Tab', 'Tab')
+    assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the second quote')
+    await key('Escape', 'Escape'); await sleep(200)
+    assert.deepEqual(await ev("[document.activeElement === window.__code, !!document.querySelector('.ac-det.in')]"), [true, false], 'Esc on the quote gives the focus back to the code')
     console.log('PASS remark-keys code', at[0])
     process.exit(0)
   }
