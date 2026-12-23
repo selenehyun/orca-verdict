@@ -1198,6 +1198,16 @@ export function bindKeys() {
         return
       }
     }
+    // A comment open over the code: moves close it on their way, any other review key only closes it, as what it acts on is hidden.
+    if (!hub.wideEl.hidden && !document.querySelector('[aria-modal="true"]')) {
+      const plain = !mod && !e.altKey
+      if (typing ? mode.kind === 'dismiss' && e.key === 'Enter' : plain ? /^([adrcxuevsfo?1-9]|Escape)$/i.test(e.key) : modKey(e) && e.key === 'Enter' && (mode.kind === 'comment' || mode.kind === 'more')) {
+        once(() => (hub.closeWide(e.key === 'Escape'), render()))
+        e.preventDefault()
+        return e.stopPropagation()
+      }
+      if (plain && !typing && !/^[jkn]$/i.test(e.key)) return
+    }
     // Space on a button presses it, as everywhere.
     if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()

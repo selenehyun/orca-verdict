@@ -485,7 +485,6 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 #gh-away > .fold-toggle b { color: var(--orca-foreground); }
 .gh-apart-list { max-height: 50vh; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .gh-apart-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-snip { position: relative; margin: 8px 0; }
 .gh { font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); white-space: normal; }
 .gh-thread, .gh-compose, .gh-asked { margin: 4px 0 8px; background: var(--surface); border: 1px solid var(--orca-border); border-left: 3px solid color-mix(in srgb, var(--orca-foreground) 35%, transparent); border-radius: 6px; padding: 8px 12px; }
@@ -596,6 +595,21 @@ html.wrap .gh-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .conv-cut.open { max-height: none; mask-image: none; }
 .conv-cut:not(.over, .open) + .conv-more { display: none; }
 .conv .gh-banner { margin: 8px 12px; }
+/* Code in the narrow list: one row that opens its entry over the diff. */
+.conv-code { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; margin: 4px 0; padding: 0 8px; border-radius: 4px; background: var(--orca-muted); font: 12px var(--orca-font-sans); text-align: left; }
+.conv-code:hover { background: var(--ctl-hover); }
+.conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-muted-foreground); }
+.conv-code .link { padding: 0; }
+.conv-code:focus-visible { outline-offset: -2px; } /* the cut would clip it */
+.diff[inert], .walk[inert] { isolation: isolate; }
+.wide { grid-column: 2; grid-row: 1; z-index: 1; min-width: 0; overflow: auto; padding: 0 24px 24px; background: var(--orca-background); font: 13px/1.5 var(--orca-font-sans); overflow-wrap: anywhere; }
+.wide[hidden] { display: none; }
+.wide:focus-visible { outline-offset: -2px; }
+.wide-head { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 -24px 8px; padding: 8px 24px; background: var(--orca-background); box-shadow: 0 1px 0 var(--orca-border); }
+.wide pre { scroll-margin-top: 60px; }
+.wide .link { color: var(--focus); min-height: var(--ctl-h-sm); }
+/* The agent's cursor and its cards are about the code behind. */
+body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det, .ac-ask) { visibility: hidden !important; }
 .host .monaco-editor .shown-line { background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }

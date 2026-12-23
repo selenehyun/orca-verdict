@@ -91,7 +91,7 @@ See [review keys and drafts](docs/reference.md#using-it) and [how the agent rece
 
 Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply.
 
-The **Conversation** tab lists the PR's comments, review summaries and threads. Press a thread to see it in the code while the list keeps your place.
+The **Conversation** tab lists the PR's comments, review summaries and threads. Press a thread to see it in the code while the list keeps your place. Code in a comment is one row there: press it to read the comment at full width over the diff, and press `Esc` to go back to the code where you left it.
 
 You can open a PR in a worktree to work on it locally. You can also ask for an edit in a PR question card: when the agent proposes one, approve it there. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
 

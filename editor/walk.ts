@@ -239,6 +239,7 @@ export function openWalk(id: string, at = 0, track?: string) {
   const f = review?.findings.find((x) => x.id === id)
   if (!f || !walkStops(f, track).length) return
   cancelAnswerJump()
+  hub.closeWide()
   if (currentId !== id) focusFinding(id, false)
   walk = { id, at, ...(track ? { track } : {}) }
   endBatch()
@@ -248,6 +249,7 @@ export function openWalk(id: string, at = 0, track?: string) {
 export function openAnswerWalk(id: string, title: string, steps: Step[], source = review, error?: string) {
   if (!source || !shows(source) || !steps.length) return
   cancelAnswerJump()
+  hub.closeWide()
   const first = steps[0]
   const path = first.kind === 'trace' ? first.hops[0].path : first.kind === 'code' ? first.path : ''
   const finding: Finding = { id, file: path, line: 1, severity: 'info', title, message: '', thread: [], explain: { steps, requests: [] } }

@@ -499,6 +499,7 @@ if (process.argv[5] === 'syntax') {
   if (scenario === 'thread') {
     await wait("document.querySelector('[data-anchor=\"tab.conversation\"]')")
     await conversation()
+    await ev(`document.querySelector('.conv-code[data-anchor$="."]').click()`)
     await wait("document.querySelector('.gh-snip .view-line')")
     await sleep(300)
     assert.deepEqual(await ev('window.__syntaxPaths ?? []'), [])
@@ -5125,6 +5126,145 @@ if (process.argv[5] === 'gh') {
     console.log('PASS conversation')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
+  // Code in the conversation tab: one row in the list, its entry over the diff at full width.
+  if (scene === 'wide-code') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
+    const row = (id, nth = 0) => `.conv [data-id="${id}"] .conv-code${nth ? ` ~ .conv-code` : ''}`
+    const refresh = async () => { await ev(`document.querySelector('.gh-pr button:last-child').click()`); await sleep(600) }
+    const open = () => ev(`document.querySelector('.wide')?.checkVisibility() ?? false`)
+    const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).textContent`)
+    const marked = () => ev(`[...document.querySelectorAll('.conv [aria-current]')].map((e) => e.dataset.id)`)
+    const focused = () => ev(`document.activeElement.dataset.anchor ?? document.activeElement.className`)
+    const place = () => ev("document.querySelector('.diff').scrollTop")
+    const decided = () => ev("document.querySelector('.bar .st').textContent")
+    await ev(`sessionStorage.setItem('seed', '{"finding":true}')`)
+    await cdp('Page.reload'); await sleep(2500)
+    await wait("!!document.querySelector('[data-anchor=\"tab.conversation\"]')")
+    const code = ['export async function createOrder(input: OrderInput, options: RetryOptions = {}): Promise<Order> {', '  const key = options.idempotencyKey ?? crypto.randomUUID()', "  return withRetry(() => client.post('/orders', input, { headers: { 'Idempotency-Key': key } }), { retries: 3, delay: options.delay ?? 200, signal: options.signal })", '}'].join('\n')
+    const body = `One request is enough here, with \`withRetry\`:\n\n\`\`\`ts\n${code}\n\`\`\`\n\nThen the label:\n\n\`\`\`suggestion\nconst label = 'Order'\n\`\`\``
+    await ev(`(() => {
+      const seed = window.__gh.posts.find((c) => c.id === 'general')
+      window.__gh.posts.push({ ...seed, id: 'code', author: 'reviewer', body: ${JSON.stringify(body)}, createdAt: '2026-12-10T08:00:00Z' })
+      const said = window.__gh.threads().find((x) => x.id === 'seed-thread').comments
+      said[0].body += ${JSON.stringify('\n\n```ts\nconst label = shorten(name)\n```')}
+      said[1].body += ${JSON.stringify('\n\n```ts\nconst short = name.slice(0, 12)\n```')}
+    })()`)
+    await refresh()
+    await conversation()
+    if (process.env.SHOT_ONLY) { await shot(`wide-code-before-${tag}`); process.exit(0) }
+
+    // Words typed on the diff, and its place, before anything covers it.
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+    await wait(`(() => { const e = document.querySelector('#ght-seed-thread .gh-reply textarea'); return !!e && e.getBoundingClientRect().height > 0 })()`)
+    await sleep(1500)
+    await press('#ght-seed-thread .gh-reply textarea')
+    await type('Half a thought')
+    await sleep(500)
+    await ev(`window.__kept = [document.querySelector('#ght-seed-thread .gh-reply textarea'), ...document.querySelectorAll('.diff .monaco-editor')]; document.querySelector('.plist').scrollTop = 0`)
+    const [at, editors] = [await place(), await ev('window.__verdict.editors')]
+    assert.ok(at > 1000)
+    const untouched = async (why) => {
+      assert.equal(await place(), at, why + ': the place in the code')
+      assert.deepEqual(await ev(`[window.__kept.every((e) => e.isConnected), window.__kept[0].value]`), [true, 'Half a thought'], why)
+    }
+
+    // The list: a row for each block, the words and inline code around them.
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv [data-id="code"] .conv-code')].map((e) => [e.innerText.replace(/\\s+/g, ' ').trim(), e.ariaLabel])`),
+      [['코드 4줄 넓게 보기', 'reviewer, 코드 4줄 넓게 보기'], ['코드 1줄 넓게 보기', 'reviewer, 코드 1줄 넓게 보기']])
+    assert.deepEqual(await ev(`[document.querySelectorAll('.conv pre, .conv .gh-snip').length, document.querySelector('.conv [data-id="code"] .md code').textContent]`), [0, 'withRetry'])
+    assert.match(await text(row('apart-0')), /코드 4줄/)
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
+    await shot(`wide-code-list-${tag}`)
+
+    // Opened: over the code, which stays where it is.
+    await ev(`(() => { const d = document.querySelector('.diff'); window.__moved = []; const see = () => { if (d.scrollTop !== ${at} || !d.checkVisibility()) window.__moved.push(d.scrollTop); requestAnimationFrame(see) }; see() })()`)
+    await click(...await rectOf(row('code')))
+    await sleep(300)
+    assert.ok(await open(), 'opened')
+    assert.deepEqual(await marked(), ['code'])
+    assert.equal(await focused(), 'wide')
+    assert.equal(await ev(`document.querySelector('.wide').ariaLabel`), 'reviewer, 댓글')
+    assert.match(await text('.wide-head'), /reviewer.*Esc 코드로 돌아가기/)
+    assert.equal(await ev(`document.querySelector('.wide pre code').textContent.trimEnd()`), code)
+    assert.deepEqual(await ev(`(() => { const [w, d] = ['.wide', '.diff'].map((s) => document.querySelector(s).getBoundingClientRect()), p = document.querySelector('.wide pre'); const hit = document.elementFromPoint(d.left + d.width / 2, d.top + d.height / 2); return [w.left - d.left, w.width - d.width, w.height - d.height, !!hit.closest('.wide'), p.offsetHeight < 130, p.scrollWidth > p.clientWidth, document.querySelector('.diff').inert] })()`),
+      [0, 0, 0, true, true, true, true], 'as large as the diff, the code unwrapped')
+    await shot(`wide-code-open-${tag}`)
+
+    // A refresh: only what changed is drawn again.
+    await ev(`document.querySelector('.wide pre').scrollLeft = 40; document.querySelector('[data-anchor="wide.close"]').focus(); window.__gh.posts.find((c) => c.id === 'bot').body = 'Shorter now'`)
+    await refresh()
+    assert.deepEqual([await ev(`document.querySelector('.wide pre').scrollLeft`), await focused()], [40, 'wide.close'])
+    await ev(`window.__gh.posts.find((c) => c.id === 'code').body += '\\n\\nOne more thing.'`)
+    await refresh()
+    assert.match(await text('.wide'), /One more thing/)
+    assert.equal(await focused(), 'wide.close')
+    await untouched('a refresh')
+
+    // Esc: the same code, the focus on the row.
+    await key('Escape', 'Escape')
+    await sleep(300)
+    assert.deepEqual([await open(), await focused(), await marked()], [false, 'convcode.code.code.0', ['seed-thread']])
+    await untouched('Esc')
+    assert.equal(await ev('window.__verdict.editors'), editors, 'no editor was made again')
+
+    // By keyboard, and another row at once: a thread with all its comments.
+    await key('Enter', 'Enter')
+    await ev(`document.activeElement.matches('.wide') || document.activeElement.click()`) // a bare CDP Enter presses nothing
+    await sleep(300)
+    assert.ok(await open())
+    await ev(`document.querySelector(${JSON.stringify(row('seed-thread'))}).scrollIntoView({ block: 'center' })`)
+    await click(...await rectOf(row('seed-thread')))
+    await sleep(300)
+    assert.deepEqual([await marked(), await ev(`document.querySelectorAll('.wide .gh-c').length`), await ev(`document.querySelectorAll('.wide pre').length`)], [['seed-thread'], 4, 2])
+    assert.match(await ev(`document.querySelector('.wide').ariaLabel`), /src\/widget-24\.tsx:169–175/)
+    await shot(`wide-code-thread-${tag}`)
+    await ev(`document.querySelector(${JSON.stringify(row('apart-0'))}).scrollIntoView({ block: 'center' })`)
+    await click(...await rectOf(row('apart-0')))
+    await wait(`document.querySelectorAll('.wide .gh-snip .editor.modified .view-line').length > 4`)
+    await sleep(300)
+    await shot(`wide-code-old-${tag}`)
+    await click(...await rectOf('[data-anchor="wide.more"]'))
+    await wait(`document.querySelector('.wide .gh-snip').offsetHeight > 500`)
+    assert.equal(await focused(), 'wide.more')
+    await untouched('two switches')
+
+    // A key that decides only closes it: the finding behind is as it was. The next one decides.
+    const before = await decided()
+    await key('a', 'KeyA')
+    await sleep(300)
+    assert.deepEqual([await open(), await decided()], [false, before], 'the first A only closes')
+    await untouched('A')
+    assert.deepEqual(await ev('window.__moved'), [], 'the code never moved or went away')
+    await key('a', 'KeyA')
+    await sleep(500)
+    assert.notEqual(await decided(), before, 'the second A decides')
+
+    // Going somewhere closes it: a thread here, a file in the other tab. Gone from the PR, it closes too.
+    const reopen = async () => {
+      await conversation()
+      await ev(`document.querySelector(${JSON.stringify(row('code'))}).click()`)
+      await sleep(300)
+      assert.ok(await open())
+    }
+    await reopen()
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+    await sleep(300)
+    assert.deepEqual([await open(), await marked()], [false, ['seed-thread']])
+    await reopen()
+    await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+    await sleep(300)
+    await ev(`document.querySelector('.frow .fname').click()`)
+    await sleep(300)
+    assert.equal(await open(), false, 'a file')
+    await reopen()
+    await ev(`(() => { const all = window.__gh.posts; all.splice(all.findIndex((c) => c.id === 'code'), 1) })()`)
+    await refresh()
+    assert.deepEqual([await open(), await ev(`document.querySelector('.diff').inert`)], [false, false], 'its comment is gone')
+    console.log('PASS wide-code')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
   if (scene === 'thread-steady') {
     const assert = (await import('node:assert/strict')).default
     const row = (id) => `[data-anchor="ghrow.${id}"]`
@@ -5765,7 +5905,7 @@ if (process.argv[5] === 'gh') {
     console.log('RANGE picked', await count()); await shot('range-picked')
     if (process.env.LEFT) { await scrollTo('.gh-c', 'left range'); await ev(`document.querySelector('.diff').scrollBy(0, -160)`); await sleep(600); await shot('range-left') }
     await press('#ght-PRRT_kwDOWX9GK87F8ETg .gh-disclosure'); await sleep(900)
-    await scrollTo('.gh-snip', ''); await sleep(800)
+    await press('#ght-PRRT_kwDOWX9GK87F8ETg .conv-code'); await sleep(800)
     console.log('RANGE snippet', await ev(`[...document.querySelectorAll('.gh-snip .view-overlays .gh-range')].length + ' marked lines'`)); await shot('range-apart')
   }
   // LEFT card (LEFT=1 ... gh leftcard): the thread on deleted old 4-5 sits under "for (const item of items)".
