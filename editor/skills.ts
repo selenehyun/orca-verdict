@@ -272,7 +272,7 @@ function draft() {
 const seenDraft = (project: string, go?: true) =>
   void presses.run(`draft ${project}`, () => tab('skills.draftSeen', { project, ...(go ? { open: go } : {}) })).then((ok) => {
     if (!ok) return host.flash(textOf(presses.error(`draft ${project}`) ?? ''))
-    if (go) open = false
+    if (go) (open = false), host.render() // seen before: the look below changes nothing
     void lookDraft()
   })
 const viewDraft = (project: string) => busyBtn(t('skills.viewDraft'), { class: 'btn sm' }, presses.busy(`draft ${project}`), () => seenDraft(project, true))

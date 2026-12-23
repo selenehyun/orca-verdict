@@ -8575,6 +8575,13 @@ if (process.argv[5] === 'gh') {
     assert.equal(bar, true, 'the notice holds its buttons')
     await press('.draft-ready .btn'); await sleep(400)
     assert.deepEqual([await ev('window.__draftSeen'), await told()], [[{ project: 'p', open: true }], []], 'told once')
+    // Seen before, the menu is the way there: it closes, and the next press opens it.
+    await press('header .skills-btn'); await sleep(300)
+    await press('.skills-md .skills-foot button'); await sleep(400)
+    assert.deepEqual([await ev('window.__draftSeen.length'), await ev("!!document.querySelector('.skills-pop')")], [2, false], 'the menu closes')
+    await press('header .skills-btn'); await sleep(300)
+    assert.deepEqual(await menu(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+    await press('header .skills-btn'); await sleep(300)
     await said({ notice: { project: 'q', name: 'billing' } })
     assert.deepEqual(await told(), ['billing: REVIEW.md 초안이 준비됐어요 초안 보기×'], 'of another project')
     await press('.draft-ready .icon-btn'); await sleep(400)

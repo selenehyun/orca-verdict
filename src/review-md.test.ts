@@ -215,6 +215,21 @@ test('a finished draft opens as its review, behind the one in view, and is told 
   assert.deepEqual(await state(), { draft: ready.draft }, 'told once')
 })
 
+test('a draft handed over as a review opens and is told though its agent goes on working or waits', async () => {
+  for (const going of ['working', 'waiting']) {
+    const { agent, state, draft, write, handOver, opened, creates, id } = await rig()
+    await draft()
+    await write()
+    agent(going)
+    assert.deepEqual([(await state()).draft?.kind, opened()], ['writing', []], 'a bare file may still grow')
+    await handOver()
+    const ready = { draft: { kind: 'ready', project: id, terminalId: 't-draft' }, notice: { project: id } }
+    assert.deepEqual([await state(), await state()], [ready, ready], going)
+    assert.deepEqual(opened(), [{ workspaceId: 'draft-1', path: join('.orca', 'reviews', `draft${REVIEW_EXT}`) }], 'once')
+    assert.deepEqual([await draft(), creates().length], [{ workspace: 'review-md-1', ready: true }, 1])
+  }
+})
+
 test('a draft without a review opens as the file itself, and as its review once that comes', async () => {
   const { status, state, draft, write, handOver, opened, seen } = await rig()
   await draft()

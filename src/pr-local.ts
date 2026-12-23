@@ -256,6 +256,8 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     const agent = own(agents.filter((a) => a.state !== 'done')) ?? own(agents)
     const terminalId = agent?.terminalId ?? d.terminalId
     const as = (kind: ReviewMdDraft['kind'], more: Partial<ReviewMdDraft> = {}) => ({ ...at, state: { kind, project: p.id, ...(terminalId ? { terminalId } : {}), ...more } })
+    // Handed over as a review: finished, though its agent may go on to poll for the decisions. A bare file may still grow.
+    if (file && file !== 'REVIEW.md') return as('ready')
     if (agent && agent.state !== 'done') return as('writing', agent.state === 'working' ? {} : { asks: agent.agent ?? 'agent' })
     if (file) return as('ready')
     if (d.opened || !d.at) return at
