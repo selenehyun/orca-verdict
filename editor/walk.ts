@@ -814,6 +814,32 @@ function previewStop(stop: Stop) {
     if (at >= 0) return hunksDiff([{ ...hunk, lines: hunk.lines.slice(Math.max(0, at - 12), at + 24) }])
   }
 }
+/** Fits the code to its room. If the step's line was in view, as much of its note as showed stays in view too. When both no
+ *  longer fit, the line stays at the top and the end of the note is cut. */
+export function layoutWalk() {
+  const ed = walkEditor
+  const zone = walkStop && walkZone?.zone
+  if (!ed || !zone) return ed?.layout()
+  const measure = () => {
+    const { clientWidth: width, clientHeight: height } = ed.getDomNode()!
+    const scroll = ed.getScrollTop()
+    return { width, height, top: ed.getTopForLineNumber(walkStop!.line) - scroll, below: ed.getBottomForLineNumber(zone.afterLineNumber) + zone.heightInPx! - scroll - height }
+  }
+  const was = measure()
+  ed.layout()
+  const { width, height } = measure()
+  if ((width === was.width && height === was.height) || was.top < 0 || was.top >= was.height) return
+  const follow = () => {
+    const { top, below } = measure()
+    const hidden = below - Math.max(0, was.below)
+    if (hidden > 0 && top > 0) ed.setScrollTop(ed.getScrollTop() + Math.min(hidden, top))
+  }
+  follow()
+  // A narrower note wraps onto more lines. Its height is known only once it is in view and drawn: do both in this frame.
+  ed.render(true)
+  zone.domNode.firstElementChild?.dispatchEvent(new Event('finding-card-resize'))
+  follow()
+}
 async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const token = ++walkToken
   const pinned = sourceOfWalk(f)
@@ -891,9 +917,6 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const count = model.getLineCount()
   const from = Math.min(stop.line, count)
   const to = Math.min(stop.endLine ?? stop.line, count)
-  const oldHeight = ed.getDomNode()?.clientHeight ?? 0
-  const oldTop = ed.getTopForLineNumber(from) - ed.getScrollTop()
-  ed.layout()
   const c = checkOf(f, stop)
   walkDeco!.set([{ range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: c && c !== 'pending' && !c.ok ? 'walk-line unverified' : 'walk-line', linesDecorationsClassName: 'hot-edge' } }])
   const kind = t(stop.kind === 'claim' ? 'step.claim' : stop.kind === 'code' ? 'step.code' : 'step.path')
@@ -927,9 +950,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   }
   // Replacing the model text drops its decorations. Keep the clock on the host, including during a reload.
   if (place === walkPlace) {
-    const height = ed.getDomNode()?.clientHeight ?? 0
-    if (height < oldHeight && oldTop >= 0 && oldTop < oldHeight &&
-        (oldTop >= height || note.getBoundingClientRect().bottom > walkHost.getBoundingClientRect().bottom)) ed.revealLinesInCenter(from, to, 1)
+    layoutWalk()
     if (reread && trailLine !== undefined) paintMotion(trailLine)
     if (left?.line !== stop.line || left?.endLine !== stop.endLine) {
       cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept: true })
@@ -937,6 +958,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     return
   }
   walkPlace = place
+  ed.layout()
   const smooth = scrollBehavior() === 'smooth'
   ed.updateOptions({ smoothScrolling: smooth })
   clearWalkMotion()

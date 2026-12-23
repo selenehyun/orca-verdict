@@ -3202,6 +3202,9 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     window.__moveWalkHop = () => update((f) => {
       f.explain.steps.find((s) => s.id === 'walk-question-origin').hops[0].line++
     })
+    window.__lengthenWalkNote = (times) => update((f) => {
+      f.explain.steps.find((s) => s.id === 'walk-question-origin').hops[0].note = stop(f).note + ' 타이머를 만들기 전에 신호를 먼저 확인하세요.'.repeat(times)
+    })
     window.__handlers['agent.ask'] = async ({ request }) => {
       update((f) => {
         const { walkOrigin, ...saved } = request
@@ -3326,6 +3329,78 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     const thread = document.querySelector('.walk .thread')
     return Math.abs(thread.scrollHeight - thread.clientHeight - thread.scrollTop) < 1
   })()`, 'the reply update moved a reader away from the bottom')
+  // A resize alone keeps the step in view: nothing redraws the walkthrough here.
+  const resize = async (width, height) => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    await until(`innerWidth === ${width} && innerHeight === ${height}`, `the ${width}x${height} viewport did not apply`)
+    await sleep(500)
+  }
+  const code = () => ev(`(() => {
+    const host = document.querySelector('.walk-host').getBoundingClientRect()
+    const inside = (e) => {
+      const r = e?.getBoundingClientRect()
+      return !!r?.height && r.top >= host.top - 1 && r.bottom <= host.bottom + 1
+    }
+    return { line: inside(document.querySelector('.walk-host .walk-line')), note: inside(document.querySelector('.walk-note')),
+      scroll: Math.round(host.top - document.querySelector('.walk-host .lines-content').getBoundingClientRect().top) }
+  })()`)
+  const inView = async (message, note = true) => {
+    const at = await code()
+    if (!at.line || at.note !== note) throw new Error(`${message}: ${JSON.stringify(at)}`)
+    return at.scroll
+  }
+  const wheel = async (deltaY) => {
+    const { x, y } = await ev(`(() => { const r = document.querySelector('.walk-host').getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2 } })()`) // clear of the cursor's bubble
+    // One event moves the code only a few lines: repeat until the end of the file.
+    for (let last; last !== (last = (await code()).scroll);) {
+      for (let i = 0; i < 5; i++) await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY })
+      await sleep(300)
+    }
+  }
+  const { width: fullWidth, height: fullHeight } = await ev('({ width: innerWidth, height: innerHeight })')
+  await sleep(500) // the last reply's own redraw is over
+  await inView('the step was not in view before the window got shorter')
+  await resize(fullWidth, 460)
+  const short = await inView('a shorter window hid the step or its note')
+  await shot('short')
+  await resize(fullWidth, 459)
+  const shorter = await inView('one pixel less hid the step or its note')
+  if (shorter - short > 1) throw new Error(`one pixel less moved the code from ${short} to ${shorter}`)
+  await resize(fullWidth, fullHeight)
+  await inView('a taller window hid the step or its note')
+  // The person scrolled the step out of view: a resize leaves their place alone.
+  await resize(fullWidth, 460)
+  for (const delta of [-2000, 2000]) {
+    await wheel(delta)
+    const away = await code()
+    if (away.line) throw new Error(`the wheel did not scroll the step away: ${JSON.stringify(away)}`)
+    await resize(fullWidth, 440)
+    const after = await code()
+    if (after.scroll !== away.scroll) throw new Error(`a resize moved a reader who scrolled away: ${JSON.stringify({ away, after })}`)
+    await resize(fullWidth, 460)
+  }
+  await resize(fullWidth, fullHeight)
+  await wheel(-2000)
+  await inView('the step was not in view at the top of the file')
+  // A narrower window wraps the note onto more lines.
+  const lengthen = async (times) => {
+    await ev(`window.__lengthenWalkNote(${times})`)
+    await until(`document.querySelector('.walk-note p').textContent.split('타이머를 만들기').length === ${times + 1}`, 'the longer note did not render')
+    await sleep(300)
+  }
+  await lengthen(4)
+  await resize(700, 600)
+  await inView('a narrower window hid the step or its note')
+  await shot('narrow')
+  await resize(fullWidth, fullHeight)
+  // Too short for both: the line stays, the end of the note is cut.
+  await lengthen(24)
+  await resize(fullWidth, 460)
+  await inView('a window too short for a long note did not keep the line', false)
+  await shot('long-note')
+  await resize(fullWidth, fullHeight)
+  await lengthen(0)
+  // The reply can also arrive before the shorter window has settled.
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 460, deviceScaleFactor: 1, mobile: false })
   await until(`innerHeight === 460`, 'short viewport did not apply')
   await ev('window.__extendWalkReply()')
