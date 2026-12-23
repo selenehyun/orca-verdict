@@ -168,8 +168,9 @@ export async function openPrLocally(
 }
 
 type Project = { id: string; path: string; name: string }
-type Group = { key: string; projects: Project[] }
-type Projects = { groups: Group[]; failed: PrProject[]; truncated: boolean }
+type Group = { key: string; projects: Project[]; unreadable?: boolean }
+type Remotes = Map<string, { path: string; key: string }>
+type Projects = { groups: Group[]; failed: PrProject[]; truncated: boolean; known: Remotes }
 type Node = {
   number: number
   title: string
@@ -205,26 +206,33 @@ const safeLogin = (s: string) => {
   return s.toLowerCase()
 }
 
-async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promise<string>): Promise<Projects> {
+async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promise<string>, previous?: Remotes): Promise<Projects> {
   const { projects, truncated } = await orca.host.call('project.list')
   const all = projects.filter(p => p.kind === 'git' && local(p.hostId)).sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
   const failed: PrProject[] = []
   const groups = new Map<string, Group>()
-  const answers = await Promise.allSettled(all.map(p => remotes(p.path)))
+  const known: Remotes = new Map()
+  const answers = await Promise.allSettled(all.map(async p => remotes(p.path)))
   for (const [i, answer] of answers.entries()) {
     const p = all[i]!
-    if (answer.status === 'rejected') {
-      failed.push(blank(p.id, Array.from(p.name).slice(0, 160).join(''), coded('prs.unreadable')))
+    const name = Array.from(p.name).slice(0, 160).join('')
+    const unreadable = answer.status === 'rejected'
+    const old = previous?.get(p.id)
+    const key = unreadable
+      ? (old?.path === p.path ? old.key : undefined)
+      : fetchRemotes(answer.value).sort(([a], [b]) => Number(b === 'origin') - Number(a === 'origin'))
+        .map(([, url]) => repoOfRemote(url!)).find(repo => repo && parsePrUrl(`${repo}#1`))
+    if (!key) {
+      if (unreadable) failed.push(blank(p.id, name, coded('prs.unreadable')))
       continue
     }
-    const fetch = fetchRemotes(answer.value).sort(([a], [b]) => Number(b === 'origin') - Number(a === 'origin'))
-    const key = fetch.map(([, url]) => repoOfRemote(url!)).find(repo => repo && parsePrUrl(`${repo}#1`))
-    if (!key) continue
-    const group = groups.get(key) ?? { key, projects: [] }
-    group.projects.push({ id: p.id, path: p.path, name: Array.from(p.name).slice(0, 160).join('') })
+    known.set(p.id, { path: p.path, key })
+    const group = groups.get(key) ?? { key, projects: [], unreadable: true }
+    group.projects.push({ id: p.id, path: p.path, name })
+    if (!unreadable) group.unreadable = false
     groups.set(key, group)
   }
-  return { groups: [...groups.values()], failed, truncated }
+  return { groups: [...groups.values()], failed, truncated, known }
 }
 
 function row(p: Node, tab: PrTab, account: string): SidebarPr[] {
@@ -340,9 +348,11 @@ export function sidebarRequests(
     }
   }
   // The sidebar run is disposable. Keep its last view and each tab in worker memory.
+  let knownRemotes: Remotes = new Map()
+  let reviewRevision = 0
   let cachedAccount = ''
   let cachedView: PrView | undefined
-  const cachedPages: Partial<Record<PrTab, { page: PrSnapshot; offset: number; failed: string[] }>> = {}
+  const cachedPages: Partial<Record<PrTab, { page: PrSnapshot; offset: number }>> = {}
   function cacheAccount(account: string) {
     if (cachedAccount === account) return
     cachedAccount = account
@@ -374,29 +384,32 @@ export function sidebarRequests(
       if (signal.aborted || turn !== nextRead || (expected && expected !== account)) throw new Error(coded('prs.account'))
     }
     guard()
-    const { groups, failed, truncated } = await projectsOf(orca, io.remotes)
+    const revision = reviewRevision
+    const { groups, failed, truncated, known } = await projectsOf(orca, io.remotes, knownRemotes)
+    guard()
+    knownRemotes = known
     const batch = groups.slice(offset, offset + GROUPS)
     const out: PrProject[] = []
     const kept = cachedAccount === account ? cachedPages[tab] : undefined
     const previous = new Map(kept?.offset === offset ? kept.page.projects.map(p => [p.key, p]) : [])
-    if (kept && failed.some(p => !kept.failed.includes(p.key))) throw new Error(coded('prs.unreadable'))
     const first = Math.min(PAGE, Math.max(1, Math.floor(80 / Math.max(1, batch.length))))
     for (let i = 0; i < batch.length; i += 4) {
       guard()
       const chunk = batch.slice(i, i + 4)
-      let projects: PrProject[]
+      const readable = chunk.filter(group => !group.unreadable)
+      let projects: PrProject[] = []
       try {
-        projects = await fetchBatch(io.gh, account, tab, chunk.map(group => ({ group, after: null })), first)
+        if (readable.length) projects = await fetchBatch(io.gh, account, tab, readable.map(group => ({ group, after: null })), first)
       } catch (e) {
         if (['gh.err.auth', 'gh.err.noGh', 'gh.err.graphql', 'gh.err.rateLimited', 'prs.account'].includes(codeOf((e as Error).message) ?? '')) throw e
-        projects = chunk.map(group => blank(group.key, nameOf(group), coded('prs.unreadable')))
+        projects = readable.map(group => blank(group.key, nameOf(group), coded('prs.unreadable')))
       }
-      for (const project of projects) {
+      for (const group of chunk) {
+        const project = projects.find(p => p.key === group.key) ?? blank(group.key, nameOf(group), coded('prs.unreadable'))
         const old = previous.get(project.key)
         out.push(project.error && old?.rows.length ? { ...old, error: project.error } : project)
       }
     }
-    if (kept && out.length && out.every(p => p.error)) throw new Error(out[0]!.error!)
     const selected = await current()
     const page: PrSnapshot = {
       at: Date.now(), projects: [...out, ...failed.slice(Math.max(0, offset - groups.length), Math.max(0, offset + GROUPS - groups.length))],
@@ -427,9 +440,10 @@ export function sidebarRequests(
     }
     if (batch.length && await accountNow() !== account) throw new Error(coded('prs.account'))
     guard()
-    page.at = Date.now()
+    page.at = kept?.offset === offset && !out.some(p => !p.error) ? kept.page.at : Date.now()
+    if (revision !== reviewRevision) page.stale = true
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
-    if (cachedAccount === account) cachedPages[tab] = { page, offset, failed: failed.map(p => p.key) }
+    if (cachedAccount === account) cachedPages[tab] = { page, offset }
     return read
   }))
   orca.panels.handle('prs.more', ({ account, tab, key, after }, { signal }) => result(async () => {
@@ -449,15 +463,14 @@ export function sidebarRequests(
     }
     return next
   }))
-  orca.panels.handle('prs.open', ({ account, key, number }) => result(async () => {
+  orca.panels.handle('prs.open', ({ account, key, number }, { signal }) => result(async () => {
     const ref = parsePrUrl(`${key}#${number}`)
     if (!ref || !account || opening) throw new Error(coded('prs.openFailed'))
     opening = true
     try {
-      const [who, registered, { workspaces }, focus] = await Promise.all([
-        accountNow(), projectsOf(orca, io.remotes), orca.host.call('workspace.list'), orca.host.call('workspace.readContext')
+      const [registered, { workspaces }, focus] = await Promise.all([
+        projectsOf(orca, io.remotes), orca.host.call('workspace.list'), orca.host.call('workspace.readContext')
       ])
-      if (account !== who) throw new Error(coded('prs.account'))
       const id = idOf(ref)
       const group = registered.groups.find(p => p.key === key)
       const candidates = workspaces.filter(w => local(w.hostId) && w.kind === 'worktree' && group?.projects.some(p => p.id === w.projectId))
@@ -465,6 +478,7 @@ export function sidebarRequests(
       const selected = candidates.find(w => w.id === previous) ??
         candidates.find(w => focus?.workspaceId === w.id) ??
         group?.projects.map(p => candidates.find(w => p.id === w.projectId && w.path.replace(/[\\/]+$/, '') === p.path.replace(/[\\/]+$/, ''))).find(Boolean)
+      if (await accountNow() !== account || signal.aborted) throw new Error(coded('prs.account'))
       if (!selected) throw new Error(coded('prs.workspace'))
       await open(ref, selected.path)
       opened.set(id, selected.id)
@@ -488,6 +502,7 @@ export function sidebarRequests(
   const reviewed = (ref: PrRef, viewer: string) => {
     const account = viewer.toLowerCase()
     if (account !== cachedAccount) return
+    reviewRevision++
     const key = idOf(ref).split('#')[0]!
     for (const tab of tabs) {
       const page = cachedPages[tab]

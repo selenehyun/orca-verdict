@@ -440,3 +440,38 @@ test('a returning panel draws cached rows before account verification without an
     await (await mounting).unmount()
   }
 })
+
+test('review events during a manual read coalesce into one follow-up read', async () => {
+  let release!: () => void
+  let started!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const pending = new Promise<void>(resolve => { started = resolve })
+  let reads = 0
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': async input => {
+      const turn = ++reads
+      if (turn === 2) { started(); await wait }
+      const response = listRequests['prs.read'](input)
+      const page = response.value.list.review
+      if (turn !== 3 || !page) return response
+      return { ...response, value: { ...response.value, list: { review: { ...page, projects: page.projects.map(project => ({
+        ...project, rows: project.rows.map(pr => ({ ...pr, title: 'Updated after review' }))
+      })) } } } }
+    }
+  } }), locale: 'en' })
+  try {
+    const refresh = view.press({ type: 'IconButton', label: 'Refresh' })
+    await pending
+    const first = view.post('prs.reviewed', { account: 'dev', key: 'example/web-app' })
+    const second = view.post('prs.reviewed', { account: 'dev', key: 'example/web-app' })
+    assert.equal(reads, 2)
+    release()
+    await Promise.all([refresh, first, second])
+    assert.equal(reads, 3)
+    assert.ok(view.find({ type: 'ListItem', text: /Updated after review/ }))
+  } finally {
+    release()
+    await view.unmount()
+  }
+})

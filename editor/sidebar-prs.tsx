@@ -20,6 +20,7 @@ let panelSignal: AbortSignal
 let visible = false
 let request: AbortController | undefined
 let manual = false
+let reviewRevision = 0
 let currentRevision = 0
 let accountRevision = 0
 let recovery: Promise<void>
@@ -56,6 +57,8 @@ async function refresh(force = false, groupPage?: number) {
   manual = force
   set(busy, true)
   set(error, '')
+  const revisionAtStart = reviewRevision
+  let staleReply = false
   try {
     await recovery
     if (signal.aborted) return
@@ -91,9 +94,11 @@ async function refresh(force = false, groupPage?: number) {
     if (result.value.account !== account) return fail(t('prs.account'))
     const next = result.value.list[selected]
     if (!next) return
+    staleReply = !!next.stale
     const samePage = offset === (read(view).groups[selected] ?? 0)
     const previous = read(state)
-    set(state, { account, list: { ...previous.list, [selected]: next },
+    set(state, { account, list: { ...previous.list, [selected]:
+      staleReply || revisionAtStart !== reviewRevision ? { ...next, stale: true } : next },
       current: currentRevision === revision ? result.value.current : previous.current })
     if (!samePage) {
       const saved = read(view)
@@ -103,7 +108,10 @@ async function refresh(force = false, groupPage?: number) {
   } catch (e) {
     if (!signal.aborted) set(error, String(e))
   } finally {
-    if (!signal.aborted) set(busy, false)
+    if (!signal.aborted) {
+      set(busy, false)
+      if (staleReply || revisionAtStart !== reviewRevision) void refresh()
+    }
   }
 }
 
@@ -136,16 +144,19 @@ export function setup(ctx: PanelContext) {
     currentRevision++
     set(state, { ...read(state), current })
   }))
-  ctx.subscriptions.push(plugin.on('prs.reviewed', ({ account, key }) => {
+  ctx.subscriptions.push(plugin.on('prs.reviewed', async ({ account, key }) => {
+    if (!read(hydrated)) await recovery
+    if (ctx.signal.aborted) return
     const value = read(state)
     if (account !== value.account) return
+    reviewRevision++
     const list = { ...value.list }
     for (const tab of tabs) {
       const page = list[tab]
       if (page?.projects.some(p => p.key === key)) list[tab] = { ...page, stale: true }
     }
     set(state, { ...value, list })
-    if (list[read(view).tab]?.stale) focus()
+    if (visible && !read(busy) && list[read(view).tab]?.stale) void refresh()
   }))
   return () => {
     visible = false
@@ -166,6 +177,7 @@ async function open(project: PrProject, pr: SidebarPr) {
   const id = `${project.key}#${pr.number}`
   const { account } = read(state)
   const revision = accountRevision
+  const selectionRevision = currentRevision
   const signal = panelSignal
   set(opening, id)
   set(openError, null)
@@ -174,7 +186,7 @@ async function open(project: PrProject, pr: SidebarPr) {
     if (signal.aborted || revision !== accountRevision) return
     if (!result.ok && accountFailure(result.error)) fail(result.error)
     else if (!result.ok) set(openError, { id, message: result.error })
-    else {
+    else if (selectionRevision === currentRevision) {
       currentRevision++
       set(state, { ...read(state), current: result.value })
     }
