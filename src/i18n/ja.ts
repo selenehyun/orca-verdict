@@ -728,7 +728,7 @@ export const ja: Catalog = {
   'order.tests': "テスト",
   'order.testsReason': "検証するケースを確認します。",
   'order.skim': "流し読みできるファイル",
-  'order.skimReason': "生成ファイル、ロックファイル、リネーム、インポート変更を確認します。",
+  'order.skimReason': "生成ファイル、ロックファイル、画像、リネーム、インポート変更を確認します。",
   'files.viewedAria': "GitHub で確認済み: {path} (V)",
   'files.threads': "未解決スレッド {n} 件",
   'agent.choose': "エージェントとモデルを選択",

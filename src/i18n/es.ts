@@ -728,7 +728,7 @@ export const es: Catalog = {
   'order.tests': "Pruebas",
   'order.testsReason': "Comprueba qué casos cubre el cambio.",
   'order.skim': "Revisión rápida",
-  'order.skimReason': "Repasa los archivos generados, de bloqueo, renombrados y los cambios de importación.",
+  'order.skimReason': "Repasa los archivos generados, de bloqueo, las imágenes, los renombrados y los cambios de importación.",
   'files.viewedAria': "Visto en GitHub: {path} (V)",
   'files.threads': "{n, plural, one {# hilo abierto} other {# hilos abiertos}}",
   'agent.choose': "Elegir agente y modelo",

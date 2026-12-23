@@ -71,8 +71,8 @@ if (q.has('order')) {
   const imports = [null, './types/quote', '../quote', './quote']
   text = JSON.stringify({
     ...source, id: q.get('orderOther') ? 'seed-review-order-other' : 'seed-review-order', title: 'Quote lookup', summary: '',
-    repo: orderMode === 'review-md' ? { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : (['refined', 'retry'].includes(orderMode) || (['model-pr', 'bundles'].includes(orderMode) && q.get('gh') === 'checkout')) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
-    github: (['head', 'model-pr'].includes(orderMode) || (orderMode === 'bundles' && q.get('gh'))) ? source.github : undefined,
+    repo: orderMode === 'review-md' && q.get('gh') !== 'remote' ? { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : (['refined', 'retry'].includes(orderMode) || (['model-pr', 'bundles'].includes(orderMode) && q.get('gh') === 'checkout')) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
+    github: (['head', 'model-pr'].includes(orderMode) || (['bundles', 'review-md'].includes(orderMode) && q.get('gh'))) ? source.github : undefined,
     findings: orderMode === 'bundles' ? [{ id: 'quote-finding', file: 'quote.ts', line: 2, title: 'Quote skips a retry', severity: 'major', message: 'Handle a transient failure.' }] : orderMode === 'findings' ? [{ id: 'review-order-finding', file: 'src/quote.ts', line: 2, title: 'Retry can fail', severity: 'major', message: 'Handle the retry failure.' }] : [],
     notes: [],
     files: (dense || paths).map((path, i) => ({
@@ -236,7 +236,7 @@ const handlers = {
     await new Promise((resolve) => (window.__syntaxReads ??= []).push(resolve))
     return { text: ref.includes('...') ? syntax.source.base : syntax.source.head }
   },
-  // ?order=review-md: a project whose REVIEW.md speaks of the order; held back while `hold-rules` is set, as a first read is; `long-reason`: a path stands in for a reason.
+  // ?order=review-md: a project whose REVIEW.md speaks of the order; held back while `hold-rules` is set, as a first read is; `long-reason`: a path stands in for a reason; `first-pattern`: other files to read first.
   'review.rules': async (input) => {
     // Scene review-md-draft: the answer it wants (null: a read that failed).
     const wanted = sessionStorage.getItem('rules-answer')
@@ -244,8 +244,8 @@ const handlers = {
     if (q.get('order') !== 'review-md') return null
     window.__rulesAsked = input
     if (sessionStorage.getItem('hold-rules')) await new Promise((resolve) => { window.__releaseRules = resolve })
-    return { hash: 'seeded', text: 'seeded', rules: [
-      { pattern: 'apps/*/src/services/**/domain/**', target: 'first', reason: sessionStorage.getItem('long-reason') ? 'apps/shop-api/src/services/order/domain/aggregates/orderLineCalculationAndRoundingRulesForEveryCurrencyWeSell.ts' : '업무 규칙이 여기에 있음' },
+    return { hash: sessionStorage.getItem('first-pattern') ?? 'seeded', text: 'seeded', rules: [
+      { pattern: sessionStorage.getItem('first-pattern') ?? 'apps/*/src/services/**/domain/**', target: 'first', reason: sessionStorage.getItem('long-reason') ? 'apps/shop-api/src/services/order/domain/aggregates/orderLineCalculationAndRoundingRulesForEveryCurrencyWeSell.ts' : '업무 규칙이 여기에 있음' },
       { pattern: 'apps/*/src/routes/**', target: 'skim', reason: '테스트와 validation이 자동으로 적용됨' }
     ] }
   },

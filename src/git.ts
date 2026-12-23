@@ -257,6 +257,7 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
         else if (oldPath === '/dev/null') file.status = 'added'
       } else if (file && raw.startsWith('new file mode ')) file.status = 'added'
       else if (file && raw.startsWith('deleted file mode ')) file.status = 'deleted'
+      else if (file && raw.startsWith('Binary files ')) file.note = 'binary'
       else if (file && raw.startsWith('rename from ')) file.previousPath = gitPath(raw.slice(12))
       else if (file && raw.startsWith('rename to ')) file.path = gitPath(raw.slice(10))
       else {
