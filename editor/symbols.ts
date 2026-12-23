@@ -86,6 +86,8 @@ type Models = { createModelReference(uri: monaco.Uri): Promise<{ object: { textE
 let past: Left[] = []
 let future: Left[] = []
 let search: { list: Listing; stop: AbortController } | undefined
+/** Presses and keys so far: what was still on its way at the last one does not take the person from where it led. */
+let moves = 0
 let shown: { list: Listing; size: { width: number; height: number }; widget?: PeekWidget; model?: PeekModel; draw(): void; close(): void } | undefined
 let last: Spot | undefined
 let message: Message | undefined
@@ -381,13 +383,13 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   if (end.state === 'failed') return t('symbols.failed', { error: end.error })
   if (end.state === 'stopped') return t('symbols.stopped')
   if (end.state === 'library') return t('symbols.library', { name, library: end.name })
-  if (end.state === 'unknown') return t(end.limit ? 'symbols.unknownLimit' : 'symbols.unknown', { name })
+  if (end.state === 'unknown') return t(!end.limit ? 'symbols.unknown' : end.scope ? 'symbols.unknownPr' : 'symbols.unknownLimit', { name })
   if (end.state !== 'found') return t('symbols.none', { name })
   if (want === 'definition') return ''
   return [
     places.length ? '' : t('symbols.noUsages', { name }),
-    end.more ? t('symbols.more', { done: progress?.searched ?? 0, files: progress?.files ?? 0 }) : end.limit ? t('symbols.memory') : '',
-    end.scope ? t('symbols.prOnly') : '',
+    end.more ? t('symbols.more', { done: progress?.searched ?? 0, files: progress?.files ?? 0 }) : end.limit && !end.scope ? t('symbols.memory') : '',
+    end.scope ? t(end.limit ? 'symbols.prLimit' : 'symbols.prOnly') : '',
     unsure ? t('symbols.unsure', { n: unsure }) : ''
   ].filter(Boolean).join(' ')
 }
@@ -546,7 +548,7 @@ function pick(l: Listing, { uri, range }: Pick<PeekRef, 'uri' | 'range'>, keep =
   l.at = Math.max(0, l.places.findIndex((p) => p.path === to.path && p.line === range.startLineNumber && p.col === range.startColumn))
   const p = l.places[l.at]
   // A double click elsewhere in the preview goes to that line.
-  return go(p.path === to.path && p.line === range.startLineNumber ? p : { path: to.path, line: range.startLineNumber, col: range.startColumn, len: 0, text: '' }, l, keep)
+  return go(p.path === to.path && p.line === range.startLineNumber ? p : { path: to.path, line: range.startLineNumber, col: range.startColumn, len: 0, name: '', text: '' }, l, keep)
 }
 /** F4, ⇧F4: the next or previous place, the peek with it. */
 function step(next: boolean) {
@@ -607,7 +609,8 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
   if (!shows(source)) return
   const { ref } = from.spot
   const file = reviewFile(source, { path: place.path, ref })
-  const spot: Spot = { path: file?.path ?? place.path, ref, line: place.line, col: place.col, word: place.text.slice(0, place.len) }
+  const spot: Spot = { path: file?.path ?? place.path, ref, line: place.line, col: place.col, word: place.name }
+  const went = moves
   const left = here(from.anchor, shown?.list === from ? from : undefined)
   // Leaving a list still filling ends its search.
   if (!keep) endSearch()
@@ -636,7 +639,7 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
   // The reader shows the review's own text of a file with lines no commit has yet.
   if (file && ref === 'head' && source.repo && !source.repo.headSha && file.content?.head === undefined) {
     const text = await textIn(source, ref, place.path).catch(() => undefined)
-    if (!shows(source)) return
+    if (!shows(source) || went !== moves) return
     if (text !== undefined) shownReview = { ...source, files: source.files.map((f) => (f === file ? { ...f, content: { ...f.content, head: text } } : f)) }
   }
   moveOn()
@@ -713,6 +716,9 @@ export function wireSymbols() {
   let swallow = false
   const stop = (e: Event) => (e.preventDefault(), e.stopImmediatePropagation())
   addEventListener('pointerdown', (e) => {
+    moves++
+    // Gone elsewhere before there was anything to see: nothing comes after them.
+    if (!shown) endSearch()
     document.documentElement.classList.remove('symbols-caret')
     message?.closeMessage()
     message = undefined
@@ -741,6 +747,8 @@ export function wireSymbols() {
     const el = e.target as Element
     const inPeek = !!el.closest?.('.peekview-widget')
     if (['Meta', 'Control', 'Shift', 'Alt'].includes(e.key)) return
+    moves++
+    if (!shown && e.key !== 'Escape') endSearch()
     // It may have faded by itself: Esc is free again then.
     const spoken = document.querySelector('.monaco-editor-overlaymessage:not(.fadeOut)') ? message : undefined
     spoken?.closeMessage()

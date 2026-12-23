@@ -292,11 +292,47 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await wait(`!!document.querySelector('${peek} .monaco-progress-container.active') && ${files}.length > 0`)
   await sleep(600)
   await capture('searching')
+  // Rows that arrive while F4 takes the peek along do not bring it back.
+  const search = await ev('__asked.findLast((x) => !x.loaded).id')
+  await key('F4', 'F4')
+  await wait(`${chosen}?.includes('taxFor(cart.region)')`)
+  await sleep(300)
+  await key('F4', 'F4')
+  await ev(`(async () => { for (let n = 0; n < 6; n++) { for (const tell of __pon['symbols.live']) tell({ id: ${JSON.stringify(search)}, rows: [{ path: 'src/admin/report.ts', line: 2, col: 22 + n, len: 1, name: 't', text: "export const north = taxFor('north')" }], searched: 4, files: 4, unsure: 0 }); await new Promise((go) => setTimeout(go, 60)) } return true })()`)
+  await sleep(600)
+  assert.deepEqual(await ev(`[...document.querySelectorAll('${peek}')].map((x) => x.closest('.file')?.getAttribute('aria-label'))`), ['src/invoice/total.ts'])
+  await key('Escape', 'Escape')
+  await closed()
+  await back()
+  await wait(`!!${chosen}`)
   await key('Escape', 'Escape')
   await closed()
   await ev('window.__holdEnd = false; window.__go?.(), true')
   await sleep(100)
   assert.equal(await ev(`!!document.querySelector('${peek}')`), false, 'a cancelled search shows nothing later')
+
+  // The person went elsewhere while it searched: the answer does not take them away.
+  await ev(`document.querySelector('.file').scrollIntoView(), window.__hold = true, true`)
+  await follow(await at('taxFor(cart.region)', 'taxFor'))
+  await wait(`document.documentElement.classList.contains('symbols-busy')`)
+  await click(...(await ev(`(() => { const r = [...document.querySelectorAll('.plist .frow')].find((x) => /notes/.test(x.innerText)).getBoundingClientRect(); return [r.x + 70, r.y + r.height / 2] })()`)))
+  await ev('window.__hold = false; window.__go?.(), true')
+  await sleep(600)
+  await inDiff()
+  assert.match(await ev(`document.querySelector('.plist .frow.cur').innerText`), /notes/)
+  await ev(`document.querySelector('.file').scrollIntoView(), true`)
+
+  // A name jumped to is still the one asked about when the keyboard has left the code.
+  await follow(await at('taxFor(cart.region)', 'taxFor'))
+  await reader('src/billing/tax.ts:65')
+  await onName('taxFor')
+  await ev(`document.querySelector('header button').focus(), true`)
+  await key('F12', 'F12', 8)
+  await wait(`${files}.length === 3`)
+  await key('Escape', 'Escape')
+  await closed()
+  await key('Escape', 'Escape')
+  await inDiff()
 
   // Nothing to go to: said at the name, gone with the next key.
   const said = `document.querySelector('.monaco-editor-overlaymessage:not(.fadeOut)')?.innerText`

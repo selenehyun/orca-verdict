@@ -64,7 +64,7 @@ export type DirectorStatus = { available: boolean; cli?: string; model: string; 
 export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; files?: string[] }
 /** A name where the person sees it, 1-based. */
 export type SymbolSpot = { path: string; line: number; col: number; word: string }
-export type SymbolPlace = { path: string; line: number; col: number; len: number; text: string }
+export type SymbolPlace = { path: string; line: number; col: number; len: number; /** What is written there. */ name: string; /** The line, trimmed. */ text: string }
 export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number; /** Places with that name whose meaning could not be told. */ unsure: number }
 /** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
  *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped
@@ -72,7 +72,7 @@ export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number;
 export type SymbolAnswer =
   | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; scope?: 'pr'; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
   | { state: 'library'; name: string }
-  | { state: 'unknown'; limit?: true }
+  | { state: 'unknown'; limit?: true; scope?: 'pr' }
   | { state: 'none' | 'gone' | 'cancelled' }
 
 declare module 'orca' {

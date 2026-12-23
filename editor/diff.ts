@@ -1166,7 +1166,7 @@ export function applyTheme() {
       'list.inactiveSelectionForeground': hex('var(--orca-foreground)'),
       'badge.background': hex('var(--ctl-hover)'),
       'badge.foreground': hex('var(--orca-foreground)'),
-      'peekViewResult.matchHighlightBackground': hex('color-mix(in srgb, var(--tone-caution) 28%, transparent)')
+      'peekViewResult.matchHighlightBackground': hex('color-mix(in srgb, var(--tone-caution) 24%, transparent)')
     }
   })
   monaco.editor.setTheme('orca')

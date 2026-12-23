@@ -92,6 +92,24 @@ test('names in a PR without a clone resolve through its imports, and usages say 
   })
 })
 
+test('usages in a PR without a clone say so when its files are more than a search may read', async () => {
+  const head = 'a'.repeat(40)
+  const uses = Array.from({ length: 90 }, (_, i) => `src/use${i}.ts`)
+  await withGh(`const uses = ${JSON.stringify(uses)}, path = args.at(-1)
+    if (path === 'repos/o/app/git/commits/${head}') return api({ tree: { sha: 'e1' } })
+    if (path === 'repos/o/app/git/trees/e1?recursive=1') return api({ tree: [...uses, 'src/tax.ts'].map((path) => ({ path, type: 'blob' })) })
+    return [0, 'HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + (path.includes('/src/tax.ts?') ? 'export function taxFor() {}\\n' : "import { taxFor } from './tax'\\ntaxFor()\\n")]`, async () => {
+    const worker = await mountWorker(main)
+    try {
+      const where = { ref: head, github: { owner: 'o', repo: 'app', number: 3 }, files: uses }
+      const answer = await worker.request('symbols.find', { id: 'u', want: 'usages', where, spot: { path: 'src/tax.ts', line: 1, col: 17, word: 'taxFor' } })
+      assert.deepEqual(answer.state === 'found' && [answer.scope, answer.limit, answer.unsure], ['pr', true, 0])
+    } finally {
+      await worker.deactivate()
+    }
+  })
+})
+
 test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request without a clone, none with one', async () => {
   const github = { owner: 'o', repo: 'app', baseSha: 'b'.repeat(40), baseRef: 'release/1#x' }
   const found = (text: string) => `return api({ type: 'file', encoding: 'base64', size: ${text.length}, content: Buffer.from('${text}').toString('base64') })`

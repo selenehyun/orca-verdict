@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { textTag } from './format'
-import { applyHunks, symbolRequests } from './symbols'
+import { symbolRequests } from './symbols'
 import type { SymbolAnswer, SymbolRows, SymbolWhere } from './protocol'
 import { cliGone, makeRepo, usedVerdictHost } from './test-repo'
 import { Cancelled, Finder, take } from './symbols-thread.mjs'
@@ -133,11 +133,18 @@ test('uncommitted lines under review are read as the review shows them', async (
   assert.equal('text' in shown && shown.text.split('\n')[3], 'export function taxFor(region: string) {')
 })
 
-test('hunks that do not add up to a file give no text', () => {
-  const add = (newNo: number) => [{ header: '@@ -1 +1 @@', lines: [{ type: 'ctx' as const, oldNo: 1, newNo, text: 'a' }, { type: 'add' as const, newNo: newNo + 1, text: 'x' }] }]
-  assert.equal(applyHunks('a\nb', add(1)), 'a\nx\nb')
-  assert.equal(applyHunks('a\nb', add(4)), undefined)
-  assert.equal(applyHunks('z\nb', add(1)), undefined)
+test('hunks that do not add up to a file leave the file as committed', async () => {
+  const shown = async (newNo: number, text: string) => {
+    const lines = [{ type: 'ctx', oldNo: 1, newNo, text }, { type: 'add', newNo: newNo + 1, text: 'const x = 1' }]
+    await open({ repo: { base: 'feature', head: 'feature' }, files: [{ path: 'a.ts', hunks: [{ header: '@@ -1 +1 @@', lines }] }] }, { 'a.ts': 'const a = 1\nconst b = 2\n' })
+    const got = await worker!.request('symbols.text', { where: { ref: 'HEAD' }, path: 'a.ts' })
+    await worker!.deactivate()
+    await rm(root, { recursive: true, force: true })
+    return 'text' in got && got.text
+  }
+  assert.equal(await shown(1, 'const a = 1'), 'const a = 1\nconst x = 1\nconst b = 2\n')
+  assert.equal(await shown(4, 'const a = 1'), 'const a = 1\nconst b = 2\n')
+  assert.equal(await shown(1, 'const z = 1'), 'const a = 1\nconst b = 2\n')
 })
 
 test('a search stops at the row limit, and goes on from there', async () => {
@@ -176,7 +183,7 @@ test('a name is only ever text: no flag, pattern or path reaches git', async () 
 })
 
 /** The engine alone, over files in memory. `places` and `rows` as path:line. */
-function engine(files: Record<string, string>, options: { disk?: string } = {}) {
+function engine(files: Record<string, string>, options: { disk?: string; remote?: boolean } = {}) {
   const paths = () => Object.keys(files)
   const finder = new Finder({
     tree: async () => paths(), read: async (list: string[]) => list.map((p) => files[p]),
@@ -217,12 +224,117 @@ test('an overload is chosen only once its arguments are read', async () => {
   assert.deepEqual(await engine(lost).usages(['http.ts', 'read(): string', 'read']), { rows: [], unsure: 3 })
 })
 
-test('a class not read yet does not leave the wider type standing', async () => {
+const TASKS = {
+  'base.ts': "import type { Task } from './index'\nexport class Base {\n  run() {}\n  isTask(): this is Task { return true }\n}\n",
+  'task.ts': "import { Base } from './base'\nexport class Task extends Base {\n  run() {}\n  due = 1\n}\n",
+  'index.ts': "export { Task } from './task'\nexport { NAME } from './names'\n", 'names.ts': "export const NAME = 'task' as const\n",
+  'a.ts': 'export interface A { run(): void }\n', 'b.ts': 'export interface B { run(): void }\n', 'barrel.ts': "export type { A } from './a'\nexport type { Opts } from './opts'\n",
+  'both.ts': "import type { A } from './barrel'\nimport type { B } from './b'\nexport interface Both extends A, B {}\n",
+  'opts.ts': 'export interface Opts { retry: number }\n', 'plain.ts': 'export interface Plain { retry: number }\n'
+}
+const HEAD = "import { Base } from './base'\nimport { Task, NAME } from './index'\nimport type { Both } from './both'\nimport type { Opts } from './barrel'\nimport type { Plain } from './plain'\n"
+const SHAPES: [string, string, string, string][] = [
+  ['if (x instanceof Task) x.run()', 'x.run', 'run', 'task.ts:3'],
+  ['class Q { task!: Base; go() { if (this.task instanceof Task) this.task.run() } }', 'this.task.run', 'run', 'task.ts:3'],
+  ['if (o.task instanceof Task) o.task.run()', 'o.task.run', 'run', 'task.ts:3'],
+  ['if (x.isTask()) x.run()', 'x.run', 'run', 'task.ts:3'],
+  ['declare function mk<T extends Base>(o: { c?: new () => T }): T; mk({ c: Task }).run()', '}).run', 'run', 'task.ts:3'],
+  ['declare const m: { [k: string]: Base; task: Task }; m[NAME].run()', '].run', 'run', 'task.ts:3'],
+  ['declare const c: Both; c.run()', 'c.run', 'run', 'a.ts:1'],
+  ['const p: { x: Opts } | { x: Plain } = { x: { retry: 1 } }', 'retry', 'retry', 'opts.ts:1,plain.ts:1']
+]
+test('a type not read yet does not leave another one standing', async () => {
+  // Read in full first, and file by file where every read counts.
+  for (const remote of [false, true])
+    for (const [code, text, word, want] of SHAPES) {
+      const use = `${HEAD}declare const x: Base\ndeclare const o: { task: Base }\n${code}\n`
+      assert.equal(await engine({ ...TASKS, 'use.ts': use }, { remote }).definition('use.ts', text, word), want, code)
+    }
+})
+
+test('past the file limit a type not read is asked for, and without room there is no answer', async () => {
+  // 700 imports before the ones that decide, and then a chain as long.
+  const files: Record<string, string> = { ...TASKS }
+  const many = Array.from({ length: 700 }, (_, i) => `import './n${i}'\n`).join('')
+  for (let i = 0; i < 700; i++) files[`n${i}.ts`] = 'export {}\n'
+  const use = `${many}${HEAD}declare const x: Base\nif (x instanceof Task) x.run()\n`
+  assert.equal(await engine({ ...files, 'use.ts': use }).definition('use.ts', 'x.run', 'run'), 'task.ts:3')
+  const chain: Record<string, string> = { ...files, 'use.ts': use, 'index.ts': "export { Task } from './c0'\nexport { NAME } from './names'\n", 'c199.ts': "export { Task } from './task'\n" }
+  for (let i = 0; i < 199; i++) chain[`c${i}.ts`] = `export { Task } from './c${i + 1}'\n`
+  assert.equal(await engine(chain).definition('use.ts', 'x.run', 'run'), 'unknown')
+})
+
+test('an overload picked by an object with many keys is the one the last key names', async () => {
+  const keys = Array.from({ length: 1600 }, (_, i) => `p${i}: ${i}`).join(', ')
   const files = {
-    'base.ts': 'export class Base { run() {} }\n', 'task.ts': "import { Base } from './base'\nexport class Task extends Base { run() {} }\n", 'index.ts': "export { Task } from './task'\n",
-    'use.ts': "import { Base } from './base'\nimport { Task } from './index'\nexport function go(x: Base) {\n  if (x instanceof Task) x.run()\n}\n"
+    'http.ts': "export interface TextReply { read(): string }\nexport interface JsonReply { read(): object }\nexport declare function request(o: { kind: 'text' }): TextReply\nexport declare function request(o: { kind: 'json' }): JsonReply\n",
+    'kind.ts': "export const json = 'json' as const\n", 'kinds.ts': "export { json } from './kind'\n", 'config.ts': `import { json } from './kinds'\nexport const options = { ${keys}, kind: json }\n`,
+    'use.ts': "import { request } from './http'\nimport { options } from './config'\nrequest(options).read()\n"
   }
-  assert.equal(await engine(files).definition('use.ts', 'x.run', 'run'), 'task.ts:2')
+  assert.equal(await engine(files).definition('use.ts', 'request(options).read', 'read'), 'http.ts:2')
+})
+
+test('a key of an object literal goes to the type it is written for', async () => {
+  // As `mark` of src/github.test.ts and `path` of src/pr-prompt.test.ts: a parameter's type behind another file.
+  const files = {
+    'model.ts': 'export interface Watch {\n  mark: string\n}\nexport interface FilePart {\n  path: string\n}\n', 'hub.ts': "import type { FilePart, Watch } from './model'\nexport type Hub = { watches: Record<string, Watch>; parts: FilePart[] }\n",
+    'merge.ts': "import type { Hub } from './hub'\nexport function merge(old: Hub['watches'], next: Hub['watches']) { return { ...old, ...next } }\nexport const digest = (parts: Hub['parts']) => parts.length\n",
+    'use.ts': "import { digest, merge } from './merge'\nmerge({}, { a: { mark: 'x' } })\ndigest([{ path: 'a.ts' }])\n"
+  }
+  assert.equal(await engine(files).definition('use.ts', 'mark:', 'mark'), 'model.ts:2')
+  assert.equal(await engine(files).definition('use.ts', 'path:', 'path'), 'model.ts:5')
+})
+
+test('usages through an interface another file passes on are found', async () => {
+  const files = {
+    'i.ts': 'export interface I { run(): void }\n', 'index.ts': "export * from './i'\n", 'c.ts': "import type { I } from './index'\nexport class C implements I { run() {} }\n",
+    'u.ts': "import type { I } from './i'\nexport const f = (i: I) => i.run()\n", 'v.ts': "import { C } from './c'\nnew C().run()\n"
+  }
+  assert.deepEqual(await engine(files).usages(['c.ts', 'run() {}', 'run']), { rows: ['i.ts:1', 'u.ts:2', 'v.ts:2'], unsure: 0 })
+  assert.deepEqual(await engine(files).usages(['i.ts', 'run(): void', 'run']), { rows: ['c.ts:2', 'u.ts:2', 'v.ts:2'], unsure: 0 })
+})
+
+test('a default export is found under every name an import can give its file', async () => {
+  const use = (spec: string) => `import T from '${spec}'\nT()\n`
+  const files = {
+    'package.json': '{ "workspaces": ["packages/*"] }', 'tsconfig.json': '{ "compilerOptions": { "paths": { "@money": ["./packages/tax-lib/src/index.ts"], "#*": ["./packages/*/src/index.ts"] } } }',
+    'packages/tax-lib/package.json': '{ "name": "@a/levies", "imports": { "#own": "./src/index.ts" }, "exports": { ".": "./src/index.ts", "./rate": "./src/index.ts" } }', 'packages/tax-lib/src/index.ts': 'export default function taxFor() {}\n',
+    'app/package.ts': use('@a/levies'), 'app/part.ts': use('@a/levies/rate'), 'app/alias.ts': use('@money'), 'app/star.ts': use('#tax-lib'), 'packages/tax-lib/own.ts': use('#own'), 'packages/tax-lib/src/near.ts': use('.')
+  }
+  const { rows, unsure } = await engine(files).usages(['packages/tax-lib/src/index.ts', 'taxFor', 'taxFor'])
+  assert.deepEqual([[...new Set(rows.map((r) => r.replace(/:\d+$/, '')))], unsure], [['app/alias.ts', 'app/package.ts', 'app/part.ts', 'app/star.ts', 'packages/tax-lib/own.ts', 'packages/tax-lib/src/near.ts'], 0])
+})
+
+test('a file too large to read is counted as one that could not be told', async () => {
+  const big = { 'tax.ts': 'export function taxFor() {}\n', 'big.ts': `import { taxFor } from './tax'\ntaxFor()\n${'// pad pad pad\n'.repeat(110_000)}` }
+  assert.deepEqual(await engine(big).usages(['tax.ts', 'taxFor', 'taxFor']), { rows: [], unsure: 1 })
+  assert.equal(await engine({ ...big, 'use.ts': "import { more } from './big'\nmore()\n" }).definition('use.ts', 'more()', 'more'), 'unknown')
+})
+
+test('a workspace package is known however many others the repository has', async () => {
+  const files: Record<string, string> = {}
+  for (let i = 0; i < 310; i++) files[`examples/e${i}/package.json`] = '{}'
+  Object.assign(files, { 'libs/kit/package.json': '{ "name": "kit" }', 'libs/kit/src/index.ts': 'export const cut = 1\n', 'package.json': '{ "workspaces": ["libs/*"] }', 'src/a.ts': "import { cut } from 'kit'\n" })
+  assert.equal(await engine(files).definition('src/a.ts', 'cut', 'cut'), 'libs/kit/src/index.ts:1')
+})
+
+test('two files of a folder are read by the project each belongs to', async () => {
+  const files = {
+    'tsconfig.json': '{ "files": [], "references": [{ "path": "./app.json" }, { "path": "./node.json" }] }', 'app.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } }, "include": ["main.ts", "src"] }', 'node.json': '{ "include": ["vite.ts"] }',
+    'vite.ts': 'export const v = 1\n', 'main.ts': "import { x } from '@/x'\nexport const y = x\n", 'src/x.ts': 'export const x = 1\n'
+  }
+  const { definition } = engine(files)
+  assert.equal(await definition('vite.ts', 'v = 1', 'v'), 'vite.ts:1')
+  assert.equal(await definition('main.ts', '= x', 'x'), 'src/x.ts:1')
+})
+
+test('what another commit fills the heap with is let go before a search gives up', async () => {
+  const { finder, definition } = engine(TASKS)
+  // Half a gigabyte of numbers in place of the other commit's syntax trees.
+  let other: number[] | undefined = new Array(70_000_000).fill(0.5)
+  finder.others = () => (other = undefined)
+  assert.equal(await definition('task.ts', 'extends Base', 'Base'), 'base.ts:2')
+  assert.equal(other, undefined)
 })
 
 test('only a workspace package stands for its name, not a fixture', async () => {
@@ -298,24 +410,41 @@ test('a search paused on a commit that is let go starts over', async () => {
   assert.deepEqual(await worker!.request('symbols.find', { id: 'rest', want: 'usages', where: { ref: 'feature~2' }, spot: { path: 'src/seed.ts', line: 1, col: 14, word: 'seed' }, resume }), { state: 'gone' })
 })
 
+/** Two searches at once, straight at the handler: the test host has no way to abort a request. */
+async function handler(life: AbortSignal) {
+  type Find = (input: object, context: object) => Promise<{ state: string; limit?: true; places?: { path: string; line: number }[] }>
+  let ask!: Find
+  symbolRequests({ log() {}, panels: { post() {}, handle: (name: string, answer: Find) => name === 'symbols.find' && (ask = answer) } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life)
+  return (path: string, line: number, col: number, word: string, signal = life) => ask({ id: path, want: 'definition', where: { ref: 'feature' }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
+}
 test('a search the thread cannot end is ended for it, and the others go on', async () => {
   // TypeScript makes a pattern of a config a regular expression: this one takes minutes.
   const slow = `${'b'.repeat(60)}/x.ts`
   await open({}, { ...FILES, [slow]: 'export const a = 1\n', 'tsconfig.json': JSON.stringify({ include: [`**/${'*b'.repeat(12)}*z/x.ts`] }), 'src/tsconfig.json': FILES['tsconfig.json'].replace('./src/', './') })
-  // The test host has no way to abort a request: the handler, with the few host calls it makes.
-  type Find = (input: object, context: object) => Promise<{ state: string; places?: { path: string; line: number }[] }>
-  let ask!: Find
   const life = new AbortController()
-  symbolRequests({ log() {}, panels: { post() {}, handle: (name: string, answer: Find) => name === 'symbols.find' && (ask = answer) } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life.signal)
-  const search = (path: string, line: number, col: number, word: string, signal: AbortSignal) => ask({ id: path, want: 'definition', where: { ref: 'feature' }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
+  const search = await handler(life.signal)
   try {
     const stop = new AbortController()
     const stuck = search(slow, 1, 14, 'a', stop.signal)
     await new Promise((ok) => setTimeout(ok, 1500))
-    const waiting = search('src/cart.ts', 6, 33, 'apply', life.signal)
+    const waiting = search('src/cart.ts', 6, 33, 'apply')
     stop.abort()
     assert.equal((await stuck).state, 'unknown')
     assert.deepEqual((await waiting).places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
+  } finally {
+    life.abort()
+  }
+})
+
+test('a search that takes all the memory ends alone', async () => {
+  const huge = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
+  await open({}, { ...FILES, ...huge, 'huge/all.ts': `${Object.keys(huge).map((_, i) => `import './h${i}'\n`).join('')}export const a = 1\n` })
+  const life = new AbortController()
+  const search = await handler(life.signal)
+  try {
+    const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 14, 'a'), search('src/cart.ts', 6, 33, 'apply')])
+    assert.deepEqual(first, { state: 'unknown', limit: true })
+    assert.deepEqual(waiting.places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {
     life.abort()
   }

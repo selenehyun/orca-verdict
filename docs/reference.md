@@ -210,13 +210,15 @@ This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (
 - Usages come in the order they are confirmed: this review's files first, then the nearest folders.
 - A name on a deleted line is looked up in the base commit, under the file's old path. In a review of uncommitted changes, the review's own snapshot is searched.
 
-Names are resolved by the TypeScript service, never matched by spelling: text search only picks which files to read. So two methods with the same name stay apart, and a name whose type is `any` is reported as undetermined. When an argument that decides between overloads can't be read, there is no answer rather than a guess. Nothing from the checkout is run: `tsconfig.json`, `jsconfig.json` and `package.json` are read as data. There is no network access beyond GitHub for a PR, and no model call.
+Names are resolved by the TypeScript service, never matched by spelling: text search only picks which files to read. So two methods with the same name stay apart, and a name whose type is `any` is reported as undetermined. An answer is given only when every file of the repository that TypeScript asked for on the way was read: Verdict first reads the nearest 200 files the code imports, directly or not, then whatever is still missing, up to 600. When that isn't enough, or an argument that decides between overloads can't be read, there is no answer rather than a guess. Nothing from the checkout is run: `tsconfig.json`, `jsconfig.json` and `package.json` are read as data. There is no network access beyond GitHub for a PR, and no model call.
 
 The peek says **confirmed usages** and never claims to be complete:
 
 - One search loads a limited number of files, runs for at most 20 seconds and shows 200 rows at a time. When a limit cut it, the peek says so and offers **Keep searching**.
 - The thread's heap is capped at 768 MB. It ends after 5 minutes without a search. A search that gives no sign for 30 seconds is ended, as is one that is cancelled and does not stop within 3 seconds; the next search starts a new thread.
-- When the PR's commit isn't in a local clone, only the PR's own files are searched for usages, and the peek says so.
+- A file over 1.5 million characters isn't read. When it holds the name, it counts as a place that couldn't be checked.
+- When the PR's commit isn't in a local clone, only the PR's own files are searched for usages, and the peek says so. Every file is then a request to GitHub, so a search reads at most 80, project settings included; at least 20 of them are left for the types the PR's files use. When that isn't enough, the message or the peek says that 80 is the limit without a clone.
+- Clicking or pressing a key before the first result ends the search, so a late answer doesn't take you away from where you went.
 - An import of a package from the same repository leads to its source when the root's `workspaces` or `pnpm-workspace.yaml` lists it.
 - A library's declarations are read from the workspace's `node_modules` when they are there. Verdict names the package and does not open it.
 - Only TypeScript and JavaScript are supported. SSH workspaces are not.
