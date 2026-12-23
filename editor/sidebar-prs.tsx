@@ -1,6 +1,6 @@
 import { atom, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, set, Skeleton, Spinner, Stack, storage, Tab, Tabs, Text, type OrcaNode, type PanelContext } from 'orca'
 import { codeOf, setLocale, t, text } from '../src/i18n'
-import type { PrListKey, PrOrder, PrProject, PrRead, PrSnapshot, PrTab, PrView, SidebarPr } from 'orca'
+import type { PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSnapshot, PrTab, PrView, SidebarPr } from 'orca'
 
 const tabs: PrTab[] = ['review', 'mine', 'all']
 const lists: PrListKey[] = [...tabs, 'needsReview']
@@ -24,7 +24,8 @@ const opening = atom('')
 const openError = atom<{ id: string; message: string } | null>(null)
 const more = atom('')
 const moreError = atom<{ id: string; message: string } | null>(null)
-/** Projects that turned out empty during this read keep their heading until it ends, so they leave the list in one move. */
+/** Projects that turned out empty during this read keep their heading until it ends, so they leave the list in one move.
+ *  Empty while no list is read, also during the account check before it. */
 const held = atom<string[]>([])
 const PAGE = 20
 const FRESH_MS = 5 * 60_000
@@ -35,6 +36,7 @@ let visible = false
 let assignedTurn = 0
 let savingAssigned = 0
 let request: AbortController | undefined
+let checking: Promise<PrResult<string>> | undefined
 let lastRead = Date.now()
 let orderAsked = 0
 let orderTaken = 0
@@ -136,7 +138,7 @@ async function refresh(force = false, groupPage?: number) {
     const selected = listOf(tab)
     const revision = currentRevision
     let offset = groupPage ?? groups[selected] ?? 0
-    const verified = await plugin.request('prs.account', {}, { signal })
+    const verified = await (checking = plugin.request('prs.account', {}, { signal }))
     if (signal.aborted) return
     if (!verified.ok) {
       if (accountFailure(verified.error)) return fail(verified.error)
@@ -254,10 +256,16 @@ export function setup(ctx: PanelContext) {
     set(state, { account, list, current: read(state).current })
   })
   // Starting a running read over would only make the person wait again, unless the account is another one by now.
+  // One check at a time. An event during one waits for it and asks again: the account may have changed since it was asked.
+  let waiting = false
   const focus = async () => {
+    if (!visible || waiting || (read(busy) && !read(state).account)) return
+    waiting = true
+    await checking?.catch(() => {})
+    waiting = false
     if (!visible) return
     if (read(busy)) {
-      const now = await plugin.request('prs.account', {}, { signal: ctx.signal }).catch(() => null)
+      const now = await (checking = plugin.request('prs.account', {}, { signal: ctx.signal })).catch(() => null)
       const { account } = read(state)
       if (!now || !account || (now.ok ? now.value === account : !accountFailure(now.error))) return
     }
@@ -520,7 +528,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
       {(!!offset || moreRows || project.next) && <Row gap="xs" wrap>
         {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - limit)}>{t('prs.previous')}</Button>}
         {moreRows && <Button size="sm" variant="ghost" onPress={() => move(offset + limit)}>{t('prs.next')}</Button>}
-        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more) || read(busy)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key ? 'prs.loading' : 'prs.more')}</Button>}
+        {!moreRows && project.next && <Button size="sm" variant="ghost" disabled={!!read(more)} onPress={() => loadMore(project, key, limit)}>{t(read(more) === project.key || read(held).length ? 'prs.loading' : 'prs.more')}</Button>}
       </Row>}
       {read(moreError)?.id === id && <Callout tone="danger">{text(read(moreError)?.message)}</Callout>}
     </Stack>)}

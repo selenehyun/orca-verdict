@@ -1207,6 +1207,10 @@ test('Refresh looks like a button and turns into a spinner in the same space onl
   }
 })
 
+const gate = () => {
+  let open!: () => void
+  return { wait: new Promise<void>(resolve => { open = resolve }), open: () => open() }
+}
 const turn = () => new Promise<void>(resolve => setImmediate(() => resolve()))
 const partProject = (key: string, count: number, title = 'row'): PrProject => ({ key, name: key.split('/')[1]!, count, next: null, error: null,
   rows: Array.from({ length: count }, (_, i) => ({ number: i + 1, title: `${key} ${title} ${i + 1}`, author: 'mina' })) })
@@ -1214,12 +1218,19 @@ const waiting = (...keys: string[]) => keys.map(key => ({ ...partProject(key, 0)
 /** A host whose reads answer only when told, one at a time. The kit's own finders wait for them, so look at what the panel draws now. */
 function partsHost(cached?: PrProject[]) {
   const reads: { tab: PrListKey; read: number; answer(projects: PrProject[]): void; fail(error: string): void }[] = []
-  const now = { account: 'dev' }
+  const now = { account: 'dev', hold: Promise.resolve(), checks: 0, live: 0, most: 0 }
   const opened: string[] = []
   const list = (tab: PrListKey, projects: PrProject[]): PrRead => ({ account: now.account, current: null, list: { [tab]: { at: Date.now(), warning: null, more: false, projects } } })
   const host = mockHost({ requests: {
     ...listRequests,
-    'prs.account': () => now.account ? { ok: true, value: now.account } : { ok: false, error: '\u2063i18n:gh.err.auth' },
+    'prs.account': async () => {
+      const { account } = now
+      now.checks++
+      now.most = Math.max(now.most, ++now.live)
+      await now.hold
+      now.live--
+      return account ? { ok: true, value: account } : { ok: false, error: '\u2063i18n:gh.err.auth' }
+    },
     'prs.cache': ({ tab }) => tab === 'review' && cached ? { account: 'dev', offset: 0, page: { at: 1_000, warning: null, more: false, stale: true, projects: cached } } : {},
     'prs.read': ({ tab, read }) => new Promise<PrResult<PrRead>>(resolve => reads.push({ tab, read: read!,
       answer: projects => resolve({ ok: true, value: list(tab, projects) }), fail: error => resolve({ ok: false, error }) })),
@@ -1382,24 +1393,91 @@ test('late parts are dropped after a tab, checkbox or account change and after a
 
 test('coming back during a read takes away the rows of an account that is no longer signed in', async () => {
   for (const gone of ['another', ''] as const) {
-    const old = [{ ...partProject('a/one', 1), next: 'later' }]
+    const old = [partProject('a/one', 1)]
     const { host, reads, now: state } = partsHost(old)
     const { mounting } = mountPending(host)
     await reading(reads, 1)
     reads[0]!.answer(old)
     const view = await mounting
-    const loadMore = () => nodes(now(), 'Button').find(button => button.props.children === 'Load more')!.props.disabled
     try {
-      assert.equal(loadMore(), false)
       void view.press({ type: 'IconButton', label: 'Refresh' })
       await reading(reads, 2)
-      assert.equal(loadMore(), true)
       state.account = gone
       void view.emit('workspace.changed', lookAt('elsewhere'))
       for (let i = 0; i < 20; i++) await turn()
       assert.deepEqual(shownRows(), [])
       assert.equal(reads.length, gone ? 3 : 2)
     } finally {
+      for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
+      await view.unmount()
+    }
+  }
+})
+
+test('"Load more" stays as it is while only the account is checked, and never turns off for a read', async () => {
+  const old = [{ ...partProject('a/one', 1), next: 'later' }]
+  const { host, reads, now: state } = partsHost(old)
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer(old)
+  const view = await mounting
+  const button = () => nodes(now(), 'Button').map(({ props }) => [props.children, props.disabled])
+  const check = gate()
+  try {
+    assert.deepEqual(button(), [['Load more', false]])
+    state.hold = check.wait
+    void view.emit('workspace.changed', lookAt('elsewhere'))
+    for (let i = 0; i < 5; i++) await turn()
+    assert.equal(state.live, 1)
+    assert.deepEqual(button(), [['Load more', false]])
+    check.open()
+    for (let i = 0; i < 5; i++) await turn()
+    assert.equal(reads.length, 1)
+    assert.deepEqual(button(), [['Load more', false]])
+
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(button(), [['Reading pull requests…', false]])
+    reads[1]!.answer(old)
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(button(), [['Load more', false]])
+  } finally {
+    check.open()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('many workspace events check the account one at a time and still notice another account', async () => {
+  const old = [partProject('a/one', 1)]
+  for (const during of ['check', 'read'] as const) {
+    const { host, reads, now: state } = partsHost(old)
+    const { mounting } = mountPending(host)
+    await reading(reads, 1)
+    reads[0]!.answer(old)
+    const view = await mounting
+    const check = gate()
+    try {
+      if (during === 'read') {
+        void view.press({ type: 'IconButton', label: 'Refresh' })
+        await reading(reads, 2)
+      }
+      Object.assign(state, { hold: check.wait, checks: 0, most: 0 })
+      for (let i = 0; i < 10; i++) {
+        void view.emit('workspace.changed', lookAt('elsewhere'))
+        await turn()
+        // Switched after the first check was asked: only a later one can tell.
+        if (i === 4) state.account = 'another'
+      }
+      assert.deepEqual([state.checks, state.most], [1, 1], during)
+      check.open()
+      for (let i = 0; i < 20; i++) await turn()
+      assert.equal(state.most, 1, during)
+      assert.deepEqual(shownRows(), [], during)
+    } finally {
+      check.open()
       for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
       await view.unmount()
     }
