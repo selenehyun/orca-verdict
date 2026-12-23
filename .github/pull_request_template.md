@@ -23,7 +23,7 @@
 
 ## Checklist
 
-- [ ] Small and focused; rebased on `origin/main`
+- [ ] Small and focused; no conflict with `main`
 - [ ] Related checks pass on this head and are listed under Testing: tsc, unit tests, `scripts/check-ci.sh`, and every `scripts/check.sh` scene covering this diff
 - [ ] Before/after shots for UI changes, or `N/A` with reason
 - [ ] README checked against this change (`node scripts/docs.mjs`, then the `readme-check` skill)

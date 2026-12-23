@@ -528,7 +528,7 @@ Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Ve
 
 ## Releasing
 
-Before merging the release PR, rebase it on the exact `main` commit to be released and run the full `sh scripts/check.sh` once on its head, so it covers that commit plus the release PR's own changes. If `main` moves before the merge, rebase and run it again. A failure blocks the release until it is fixed.
+The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and run the full `sh scripts/check.sh` once on its head, so it covers that commit plus the release PR's own changes. If `main` moves before the merge, rebase and run it again. A failure blocks the release until it is fixed.
 
 Before bumping the version or creating the tag, run `node scripts/flow.mjs` once on this computer. It calls the live model using this computer's Codex login and spends its tokens. Continue only if it passes.
 
