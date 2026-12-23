@@ -198,7 +198,7 @@ const handlers = {
     const eng = q.get('locale') === 'en'
     const hasFinding = file.includes('-finding')
     const checks = [
-      behaviorScenario === 'delete' ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return total - 10", text: 'The old TEN path subtracted ten without a floor.' }
+      ['delete', 'ask-delete'].includes(behaviorScenario) ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return total - 10", text: 'The old TEN path subtracted ten without a floor.' }
       : hasFinding ? { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities used to lower the subtotal, but now count as zero.' : '전에는 음수 수량이 소계를 낮췄지만 이제 0으로 계산돼요.' }
       : innerWidth < 900 ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'VIP') return total * 0.8", text: '전에는 VIP 코드에 할인이 없었지만 이제 20% 할인해요.' }
       : { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return Math.max(0, total - 10)", text: eng ? 'The TEN discount could go negative before, but now stops at zero.' : '전에는 TEN 할인 후 음수가 됐지만 이제 0에서 멈춰요.' },

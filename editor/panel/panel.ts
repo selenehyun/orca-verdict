@@ -108,7 +108,7 @@ html.dark .frow .plus { color: #3fb950; }
 
 /** What the panel needs from the editor. */
 export type PanelHost = {
-  behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string }[]
+  behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean; id: string }[]
   focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined
   currentId(): string | undefined
@@ -252,7 +252,7 @@ function paint(r: Review): HTMLElement {
     const behavior = places.length && h('div', { class: 'section changed-behavior-list' },
       h('div', { class: 'changed-behavior-head' }, t('behavior.title')),
       ...places.map((p) => btn([h('span', { class: 'tx' }, p.text), h('small', {}, `${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`)], {
-        class: 'row changed-behavior-row', title: p.text
+        class: 'row changed-behavior-row', title: p.text, 'aria-expanded': String(p.open), 'data-anchor': `row:${p.id}`
       }, () => host?.focusBehavior?.(p))))
     list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...(behavior ? [behavior] : []), ...gh, ...cleanRows(r))
   }

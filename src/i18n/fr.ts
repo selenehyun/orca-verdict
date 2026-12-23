@@ -704,6 +704,7 @@ export const fr: Catalog = {
   'gh.opened': "Ouverte dans un nouvel onglet.",
   'tabs.aria': "Liste",
   'behavior.title': 'Comportement modifié',
+  'behavior.ask': "Posez une question à l'agent sur ce changement",
   'tabs.findings': "Remarques {n}",
   'tabs.files': "Fichiers {n}",
   'order.title': "Ordre de revue",

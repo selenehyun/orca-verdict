@@ -704,6 +704,7 @@ export const es: Catalog = {
   'gh.opened': "Abierto en una pestaña nueva.",
   'tabs.aria': "Lista",
   'behavior.title': 'Cambios de comportamiento',
+  'behavior.ask': "Pregunta al agente por este cambio",
   'tabs.findings': "Observaciones {n}",
   'tabs.files': "Archivos {n}",
   'order.title': "Orden de revisión",

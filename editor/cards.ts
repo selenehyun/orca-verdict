@@ -1207,7 +1207,8 @@ export function bindKeys() {
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
     } else if (e.key === 'Escape') {
       if (kind === 'none' && !selected.size) {
-        if (typing || !closeBehavior()) return
+        const asking = document.querySelector<HTMLButtonElement>('.changed-behavior-box.asking [aria-expanded]')
+        if (typing || !(asking ? (asking.click(), true) : closeBehavior())) return
       } else once(kind === 'none' ? clearSelected : cancel)
     } else if (modKey(e) && e.key === 'Enter') {
       if (kind === 'finish' && !t.closest('.summary')) return
