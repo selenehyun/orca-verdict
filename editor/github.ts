@@ -1983,7 +1983,7 @@ function header(): HTMLElement | null {
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
     !remote() || r()?.repo ? busyBtn(t('gh.changePr'), { class: 'link', title: t('gh.changePrTitle') }, pending.busy(chooseKey()), () => void changePr()) : null,
     pr.reviewDecision ? h('span', { class: 'gh-decision' }, t(`gh.decision.${pr.reviewDecision as 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'}`)) : null,
-    btn(t('gh.pendingSubmit', { n: count }), { class: 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((desk.submitOpen = true), (desk.discardArmed = ''), (focusKey = 'submit'), host.render())),
+    btn(count ? t('gh.pendingSubmit', { n: count }) : t('gh.submit'), { class: 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((desk.submitOpen = true), (desk.discardArmed = ''), (focusKey = 'submit'), host.render())),
     busyBtn(refreshing ? [] : '↻', { class: 'icon-btn', 'aria-label': t('gh.refresh'), title: t('gh.refresh'), disabled: !!busy }, refreshing, () => void freshen())
   )
 }
