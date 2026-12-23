@@ -11,7 +11,7 @@ import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { announce, answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, undo } from './main'
+import { accept, act, backToFinding, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, undo } from './main'
 import { button, codeSel, fileFolded, filesShown, h, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -464,7 +464,7 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
   })
   const card = h(
     'article',
-    { class: `card${structured ? ' parts-card' : ''}${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
+    { class: `card${structured ? ' parts-card' : ''}${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, 'data-now': `card:${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
     h('header', { class: 'card-head' },
       h('h3', { 'data-anchor': 'card.title' }, f.title),
       h('div', { class: 'meta' },
@@ -1168,6 +1168,16 @@ export function renderSummary(r: Review) {
 }
 
 // ---- keys ----
+const reasonsOpen = () => mode.kind === 'dismiss'
+/** Whether one of the keys that first go back (backToFinding) does something on the finding. */
+function acts(key: string, f = current()): boolean {
+  if (!f) return false
+  if (key === 'e') return walkStops(f).length > 0
+  // A fix waiting for its verdict shows only the fix buttons: a number would change the choice behind it.
+  if (/\d/.test(key)) return !!f.options?.[Number(key) - 1] && needsDecision(f) && !fixPending(f)
+  if (key !== 'd' && fixPending(f)) return true
+  return key !== 'r' && !f.options?.length && targets().length > 0
+}
 // One capturing listener on the frame, so these keys win over Monaco's bindings. Monaco's own input area
 // (focused when the person clicks into code) is read-only and is not typing; its find box is.
 export function bindKeys() {
@@ -1204,7 +1214,7 @@ export function bindKeys() {
     // Space on a button presses it, as everywhere.
     if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()
-    if (walk?.answer && kind === 'none' && !typing && /^[adcrux?1-9]$/i.test(e.key)) return
+    if (walk?.answer && kind === 'none' && !typing && /^[cux?]$/i.test(e.key)) return
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
@@ -1217,12 +1227,12 @@ export function bindKeys() {
       if (kind === 'finish' && !t.closest('.summary')) return
       once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))
     } else if (typing) {
-      if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => mode.kind === 'dismiss' && dismiss(mode.reason, draft))
+      if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => backToFinding(reasonsOpen) ? document.querySelector<HTMLElement>('.bar-wrap .compose input')?.focus({ preventScroll: true }) : mode.kind === 'dismiss' && dismiss(mode.reason, draft))
       else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
       else if (mode.kind === 'more' && inBox(t) && /^[123]$/.test(e.key) && !draft) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
       else return
     } else if (mod || e.altKey) return
-    else if (mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => dismiss(Number(e.key) - 1, draft))
+    else if (mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => backToFinding(reasonsOpen) || dismiss(Number(e.key) - 1, draft))
     else if (kind === 'more' && /^[123]$/.test(e.key)) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') {
       if (e.key !== 'Enter' || !t.matches('.summary .primary')) return
@@ -1231,9 +1241,10 @@ export function bindKeys() {
     else {
       const key = e.key
       const files = listTab() === 'files'
+      if ((walk ? /^[adr1-9]$/i : /^[ader1-9]$/i).test(key) && !e.repeat && backToFinding((f) => acts(key.toLowerCase(), f), /[r\d]/i.test(key))) { /* the next press acts */ }
       // A folded file hides the finding these keys would decide: it opens first.
       // With findings picked, D and A act on those, but A on a fix that waits for its verdict acts on this one.
-      if (current() && /^[aAdDrR1-9]$/.test(key) && !walk && !(selected.size && (/[dD]/.test(key) || (/[aA]/.test(key) && !fixPending(current()!)))) && fileFolded(review!, current()!.file)) once(() => focusFinding(currentId))
+      else if (current() && /^[aAdDrR1-9]$/.test(key) && !walk && !(selected.size && (/[dD]/.test(key) || (/[aA]/.test(key) && !fixPending(current()!)))) && fileFolded(review!, current()!.file)) once(() => focusFinding(currentId))
       else if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
       else if (key === 'j') stepFinding(1)
       else if (key === 'k') stepFinding(-1)
@@ -1243,8 +1254,7 @@ export function bindKeys() {
       else if ((key === 'a' || key === 'A') && current() && fixPending(current()!)) once(() => fixVerdict(currentId!, 'ok'))
       else if ((key === 'r' || key === 'R') && current() && fixPending(current()!)) once(() => fixVerdict(currentId!, 'reopened'))
       else if (key === 'n' || key === 'N') stepDelta()
-      // A fix waiting for its verdict shows only the fix buttons: a number would change the choice behind it.
-      else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1] && needsDecision(current()!) && !fixPending(current()!)) once(() => choose(currentId!, current()!.options![Number(key) - 1]))
+      else if (/^[1-9]$/.test(key) && acts(key)) once(() => choose(currentId!, current()!.options![Number(key) - 1]))
       // A decide card is decided by picking an option, not by A or D.
       else if ('aAdD'.includes(key) && current()?.options?.length) return
       else if (key === 'a' || key === 'A') once(accept)

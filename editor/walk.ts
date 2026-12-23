@@ -928,7 +928,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const isLive = [...(f.explain?.steps ?? []), ...answersOf(f).flatMap((a) => a.steps)].find((x) => x.id === stop.stepId)?.live
   const note = h(
     'div',
-    { class: `walk-note${c && c !== 'pending' && !c.ok ? ' unverified' : ''}`, style: sevVar(f), 'data-anchor': 'walk.note' },
+    { class: `walk-note${c && c !== 'pending' && !c.ok ? ' unverified' : ''}`, style: sevVar(f), 'data-anchor': 'walk.note', 'data-now': 'step' },
     h('div', { class: 'walk-note-head' }, h('span', { class: 'sev' }, `${CIRCLED[at] ?? at + 1} ${kind}`), isLive ? h('span', { class: 'live-tag', title: t('walk.liveTagTitle') }, t('walk.liveTag')) : null, stop.symbol ? h('code', {}, stop.symbol) : null, h('span', { class: 'loc' }, `${t(ref === 'base' ? 'side.base' : 'side.head')} · ${at + 1}/${total}`)),
     h('p', {}, stop.note),
     c && c !== 'pending' && !c.ok ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: textOf(c.reason) })) : null,

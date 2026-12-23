@@ -353,10 +353,11 @@ export function focusFinding(id: string | undefined, scroll = true) {
   cancelAnswerJump()
   if (walk?.answer) leaveWalk()
   // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
-  if (mode.kind === 'dismiss' && !mode.ids.includes(id)) putAside()
+  if (mode.kind === 'dismiss' && id !== currentId && !mode.ids.includes(id)) putAside()
   if (id !== currentId) justDecided = undefined
   onFile = false
   currentId = id
+  chosenBoxes = []
   pickedBehavior = undefined
   const f = current()
   if (f) {
@@ -374,6 +375,46 @@ export function focusFinding(id: string | undefined, scroll = true) {
     scrollToCurrent()
   }
   cursor?.signal({ kind: 'finding-focused', id })
+}
+// ---- the box to look at now ----
+/** What the person chose instead of the current finding, the last first: one that closes gives way to the one before it. */
+let chosenBoxes: string[] = []
+const cardBox = (id: string | undefined) => id && `card:${id}`
+/** The one box with the outline. Boxes name themselves with `data-now`; nothing else decides which one it is. */
+const nowBox = () =>
+  slots.overlay.firstElementChild ? undefined // the dialog is
+    : walk ? 'step'
+    : chosenBoxes.find((box) => document.querySelector(`[data-now="${CSS.escape(box)}"]`)) ?? cardBox(currentId)
+/** Only for what the person does: news, an approval or a failure never calls it. */
+function chooseBox(box: string) {
+  chosenBoxes = box.startsWith('card:') ? [] : [box, ...chosenBoxes.filter((x) => x !== box)]
+  showNow()
+}
+const nowStyle = document.head.appendChild(document.createElement('style'))
+/** A rule for its name, not a mark on its element: a redrawn box has the outline from its first frame. Over any focus rule, Monaco's too. */
+function showNow() {
+  const box = nowBox()
+  const css = box ? `[data-now="${CSS.escape(box)}"] { outline: 2px solid var(--now) !important; outline-offset: -2px !important; }` : ''
+  if (nowStyle.textContent !== css) nowStyle.textContent = css
+  const row = box === 'step' ? cardBox(currentId) : box
+  for (const el of slots.list.querySelectorAll<HTMLElement>('[data-now-row]')) el.setAttribute('aria-current', String(el.dataset.nowRow === row))
+}
+// Pressing or writing in a box chooses it; the keyboard only passing through does not.
+const chooseAround = (e: Event) => {
+  const box = (e.target as Element).closest<HTMLElement>('[data-now]')?.dataset.now
+  if (box && box !== 'step') chooseBox(box) // the step has it only while its walkthrough is open
+}
+document.addEventListener('click', chooseAround, true)
+document.addEventListener('focusin', (e) => (e.target as Element).matches('textarea:not(.inputarea), input') && chooseAround(e))
+/** The keys that decide, and E, act on a finding the person looks at: from another box the first press only goes back to it. False: it is
+ *  there already, also in its own walkthrough, which names it. `again`: whether the key then does something there; with `only`, no going back where it does not. */
+export function backToFinding(again: (f: Finding) => boolean, only = false): boolean {
+  const f = review?.findings.find((x) => x.id === lastId())
+  if (!f || walk?.id === f.id || nowBox() === cardBox(f.id) || (only && !again(f))) return false
+  leaveWalk()
+  focusFinding(f.id)
+  flash(t('toast.backToFinding', { again: String(again(f)) }), 4000)
+  return true
 }
 /** A file is shown that has nothing undecided (showFile): no finding is current, so no key decides or undoes one out of sight. */
 let onFile = false
@@ -445,6 +486,7 @@ export function showFile(path: string, header = false, place?: Behavior) {
   onFile = true
   if (currentId) prefs.lastFocused = currentId // also the one the tab opened on (lastId)
   currentId = justDecided = undefined
+  chosenBoxes = place ? [behaviorId(place)] : []
   pickedBehavior = place
   currentLine = { file: path, line: place?.line ?? 1 }
   render()
@@ -689,6 +731,7 @@ function followReview(was: Review, now: Review) {
   mode = { kind: 'none' }
   draft = ''
   currentId = currentLine = justDecided = undefined
+  chosenBoxes = []
   onFile = false
   selected = new Set()
   undoStack = []
@@ -1283,6 +1326,7 @@ export const hub = mountGithub({
     }
     render()
   },
+  chooseBox,
   revealZone: revealDiffZone,
   keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({
     diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
@@ -1630,6 +1674,7 @@ export function render() {
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = modal
+  showNow()
   refocus()
   hub.keepView()
   announceDrawn()
