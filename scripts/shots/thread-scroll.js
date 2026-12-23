@@ -139,3 +139,13 @@ if (mode === 'apart-fold') {
     comments: [{ ...thread.comments[0], id: `earlier-comment-${i}`, body: 'Earlier feedback.' }]
   })))
 }
+
+if (mode === 'steady') {
+  const thread = recording.threads[0]
+  Object.assign(thread, { isResolved: false, startLine: 170, line: 170 })
+  thread.comments[0].body = 'Long feedback.\n\n'.repeat(60)
+  recording.threads.push({ ...thread, id: 'below-thread', startLine: 182, line: 182, comments: [{ ...thread.comments[1], id: 'below-comment' }] })
+  for (let i = 0; i < 6; i++) recording.threads.push({
+    ...thread, id: `apart-${i}`, isOutdated: true, comments: [{ ...thread.comments[1], id: `apart-comment-${i}` }]
+  })
+}
