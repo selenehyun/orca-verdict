@@ -125,6 +125,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   const kept = as && account === as.account ? await keptReview(orca, ws, slot, ref, account) : undefined
   if (kept) {
     await deps.openInEditor(ws, kept.rel)
+    deps.opened?.(ref)
     orca.log(`opened ${ref.owner}/${ref.repo}#${ref.number} as ${kept.rel}, kept`)
     orca.panels.post('gh.reopened', { owner: ref.owner, repo: ref.repo, number: ref.number })
     if (!refreshing.has(slot)) {

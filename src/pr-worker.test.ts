@@ -1248,3 +1248,15 @@ ${prApi('o', '1'.repeat(40), '2'.repeat(40))}`, async () => {
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('a PR opened again from its kept file makes its project the most recent', async () => {
+  await keptSidebar(async ({ worker, press, opened }) => {
+    assert.deepEqual(await press(), ok)
+    await worker.command('review.openPr', 'https://github.com/o/lib/pull/3')
+    assert.deepEqual((await worker.request('prs.order', {})).recent, ['o/lib', 'o/app'])
+    assert.deepEqual(await press(), ok)
+    assert.equal(opened().at(-1), KEPT)
+    assert.equal(worker.posts.filter((x) => x.event === 'gh.reopened').length, 1)
+    assert.deepEqual((await worker.request('prs.order', {})).recent, ['o/app', 'o/lib'])
+  })
+})
