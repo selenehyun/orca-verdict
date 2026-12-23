@@ -923,12 +923,13 @@ const oneSided = (path: string) => { const f = review?.files.find((x) => x.path 
 // Split needs ~480px a side: with the list open on a narrow window, fold it (not saved) and say so.
 let listForced = false
 const SIDE_MIN = 480
+/** At 320px (400% zoom) an open list leaves the code no room: it is folded until opened there, and the saved fold is left alone. 0: Orca hid the tab. */
+const tiny = () => innerWidth > 0 && innerWidth <= 520
 function listState() {
   const anySplit = review?.files.some((f) => isSplit(f.path)) ?? false
   const narrow = anySplit && innerWidth - 280 - 40 < SIDE_MIN * 2
-  // At 320px (400% zoom) the list would leave the code no room at all. 0: Orca hid the tab.
-  const auto = (narrow || (innerWidth > 0 && innerWidth <= 520)) && !prefs.listCollapsed && !listForced
-  return { collapsed: prefs.listCollapsed || auto, auto, cramped: narrow && listForced && !prefs.listCollapsed }
+  const auto = !listForced && (tiny() || (narrow && !prefs.listCollapsed))
+  return { collapsed: auto || (prefs.listCollapsed && !tiny()), auto, cramped: narrow && listForced && !prefs.listCollapsed }
 }
 export function openFileSection(path: string) {
   expanded.add(path)
@@ -1072,7 +1073,7 @@ export const readingOrder = mountReviewOrder({
   showFiles: () => {
     tabPicked = prefs.tab = 'files'
     delete prefs.conversation
-    prefs.listCollapsed = false
+    if (!tiny()) prefs.listCollapsed = false
     listForced = true
     savePrefs()
   },
@@ -1612,7 +1613,8 @@ export function render() {
       'header',
       { class: 'top', 'data-anchor': 'header' },
       button('≡', { class: 'icon-btn', 'aria-label': list.collapsed ? t('list.expand') : t('list.collapse'), 'aria-expanded': String(!list.collapsed) }, () => {
-        if (list.auto) listForced = true
+        const { auto } = listState() // now: a list already folded is not drawn again when the window gets narrow
+        if (auto || tiny()) listForced = auto
         else {
           prefs.listCollapsed = !prefs.listCollapsed
           listForced = false

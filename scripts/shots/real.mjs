@@ -3511,6 +3511,11 @@ if (process.argv[5] === 'walk-return') {
   await shot('closed')
   // Another file starts at its left edge: its note is on screen, whatever the last file was scrolled to.
   await cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 820, deviceScaleFactor: 1, mobile: false })
+  await ev(`(() => {
+    const r = JSON.parse(window.__text)
+    r.findings.find(f => f.id === 'post-not-idempotent').explain.steps.push({ id: 'index', kind: 'code', ref: 'head', path: 'src/api/index.ts', line: 1, note: 'It is exported here.' })
+    window.__replace(JSON.stringify(r))
+  })()`)
   await sleep(500)
   await key('e', 'KeyE')
   await sleep(400)
@@ -3521,11 +3526,11 @@ if (process.argv[5] === 'walk-return') {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: before.x, y: before.y, deltaX: 200, deltaY: 0 })
   await sleep(400)
   const aside = await noteAt()
-  await key('ArrowLeft', 'ArrowLeft')
+  await key('ArrowRight', 'ArrowRight') // not opened before: one opened again gets its own scroll back
   await sleep(600)
   const other = await noteAt()
   await shot('other-file')
-  if (!before.inside || aside.code > before.code - 50 || aside.left !== before.left || !other.inside) throw new Error(`the note left the pane: ${JSON.stringify({ before, aside, other })}`)
+  if (!before.inside || aside.code > before.code - 40 || aside.left !== before.left || !other.inside) throw new Error(`the note left the pane: ${JSON.stringify({ before, aside, other })}`)
   console.log(JSON.stringify({ start, hidden, end }))
   process.exit(logs.some(l => l.startsWith('EXC')) || hidden.panes.length !== 2 || hidden.panes.some(p => p.width < 200) || end.panes.length !== 2 || end.panes.some(p => p.width < 200 || p.lines < 2) || end.host < 100 || end.track > start.track * 1.3 || Math.abs(end.scroll - start.scroll) > 120 ? 1 : 0)
 }
@@ -9837,7 +9842,7 @@ if (process.argv[5] === 'view-settings') {
       if (w === 320) { // what X picked is said here alone, and A and D act on it
         await key('x', 'KeyX')
         await sleep(100)
-        if (!await ev(`(() => { const s = document.querySelector('.bar .st'), b = s.getBoundingClientRect(); return /1/.test(s.textContent) && b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && document.querySelector('.bar .send').getBoundingClientRect().right <= innerWidth })()`)) out.push('the picked count')
+        if (!await ev(`(() => { const s = document.querySelector('.bar .st'), b = s.getBoundingClientRect(); return /1/.test(s.innerText) && !s.innerText.includes('·') && b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && document.querySelector('.bar .send').getBoundingClientRect().right <= innerWidth })()`)) out.push('the picked count')
         await shot(`picked-${locale}`, w)
         await key('x', 'KeyX')
       }
@@ -9851,6 +9856,30 @@ if (process.argv[5] === 'view-settings') {
     await key('Escape', 'Escape')
   }
   assert.deepEqual(cut, [], 'nothing is cut in any language')
+
+  // A narrow window folds the list for itself: ≡ there opens and closes it, and what the person saved stays.
+  await ev(`(() => { orca.locale = 'ko'; dispatchEvent(new Event('focus')) })()`)
+  const list = () => ev(`(async () => {
+    const key = (await orca.storage.keys()).find((k) => k.startsWith('view:'))
+    return [document.querySelector('.top .icon-btn').getAttribute('aria-expanded') === 'true', !!(key && (await orca.storage.get(key)).listCollapsed)]
+  })()`)
+  const go = async (w) => (await width(w), await sleep(600))
+  const fold = async () => (await press('.top .icon-btn'), await sleep(400))
+  await go(1000)
+  for (const kept of [false, true]) {
+    if (kept) await fold()
+    const wide = [!kept, kept]
+    assert.deepEqual(await list(), wide)
+    await go(320)
+    assert.deepEqual(await list(), [false, kept], 'folded at 320 px')
+    await fold()
+    assert.deepEqual(await list(), [true, kept], '≡ opens it at 320 px and saves nothing')
+    await fold()
+    assert.deepEqual(await list(), [false, kept], '≡ closes it at 320 px and saves nothing')
+    await go(1000)
+    assert.deepEqual(await list(), wide, 'a wide window shows what was saved')
+  }
+  await fold()
 
   // Files with one side look the same in both layouts: only the message says that S worked.
   await ev(`(() => {

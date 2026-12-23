@@ -414,7 +414,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 .bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
 .bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
-.bar .st { font-size: var(--ctl-font); }
+.bar .st { gap: 0; font-size: var(--ctl-font); white-space: pre; }
 
 /* Finish summary */
 .overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--orca-background) 70%, transparent); display: grid; place-items: center; z-index: 10; }
@@ -439,7 +439,7 @@ div.revisit b { color: var(--tone-caution); white-space: nowrap; }
 @media (max-width: 520px) {
   .summary { padding: 16px; }
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
-  .bar :is(.keys, .st:not(.picked)) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
+  .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
 .summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }

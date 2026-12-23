@@ -1041,6 +1041,8 @@ export function renderBar() {
   const opened = currentLine?.file
   const unchecked = review && !currentId && opened && prefs.opened.includes(opened) ? finishSummary(review, new Set(prefs.opened)).unopenedFiles : []
   const nextUnchecked = review && nextUncheckedFile(review, unchecked, opened)
+  const status = t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })
+  const picked = selected.size ? status.indexOf(' · ') : 0 // where what X picked ends: a narrow bar shows only that
   return h(
     'footer',
     { class: 'bar-wrap', 'data-anchor': 'bar' },
@@ -1058,7 +1060,7 @@ export function renderBar() {
         showFile(nextUnchecked)
         document.querySelector<HTMLElement>('[data-anchor="bar.nextUnchecked"], [data-anchor="bar.send"]')?.focus({ preventScroll: true })
       }) : null,
-      h('span', { class: `st${selected.size ? ' picked' : ''}` }, t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })),
+      h('span', { class: `st${picked ? ' picked' : ''}` }, status.slice(0, picked), h('span', {}, status.slice(picked))),
       sendButton(done)
     )
   )
