@@ -69,7 +69,18 @@ export function text(s: string | undefined): string {
 }
 
 export function t(key: Key, params: Params = {}, loc: Locale = current): string {
-  return format(CATALOGS[loc][key] ?? en[key], params, loc)
+  const msg = CATALOGS[loc][key] ?? en[key]
+  return msg.includes('{key.') ? withKeys(msg, params, loc) : format(msg, params, loc)
+}
+/** `{key.undo}` is the action's key now. Without one, `(…)` and the part between two ` · ` that name it go;
+ *  a sentence names the action instead. */
+function withKeys(msg: string, params: Params, loc: Locale): string {
+  const named = (s: string) => [...s.matchAll(/\{key\.(\w+)\}/g)].map((m) => m[1] as Action)
+  const whole = (s: string) => named(s).every(keyOf)
+  let text = msg.replace(/\s?[（(]\{key\.\w+\}[）)]/g, (s) => (whole(s) ? s : ''))
+  if (!text.includes('{step}')) text = text.split(' · ').filter(whole).join(' · ') || text
+  const keys = Object.fromEntries(named(text).map((a) => [`key.${a}`, keyOf(a) ?? `“${t(ACTIONS[a][1], {}, loc)}”`]))
+  return format(text, { ...keys, ...params }, loc)
 }
 
 /** Formats one message. Unknown or missing params show as empty, never as `{name}`. */
@@ -156,4 +167,149 @@ export function placeholders(msg: string): string[] {
     i = end
   }
   return [...names].sort()
+}
+
+// ---- the review's keys ----
+// One table for the settings (orca-plugin.json `key…`), the key handlers, the buttons, tooltips and every text that names
+// a key (`{key.undo}`, withKeys above). Here and not in a file of its own: validate reads only 64 files (AGENTS.md).
+
+/** In the order the settings list them, which is also who keeps a key that two of them ask for. */
+export const ACTIONS = {
+  nextFinding: ['J', 'key.nextFinding'],
+  previousFinding: ['K', 'key.previousFinding'],
+  nextFile: ['Shift+J', 'key.nextFile'],
+  previousFile: ['Shift+K', 'key.previousFile'],
+  accept: ['A', 'action.accept'],
+  dismiss: ['D', 'action.dismiss'],
+  comment: ['C', 'action.comment'],
+  undo: ['U', 'keys.undo'],
+  nextNew: ['N', 'key.nextNew'],
+  fixAgain: ['R', 'fix.reopen'],
+  select: ['X', 'keys.select'],
+  layout: ['S', 'key.layout'],
+  fileLayout: ['Shift+S', 'key.fileLayout'],
+  list: ['B', 'key.list'],
+  focusView: ['F', 'focus.label'],
+  openFile: ['O', 'key.openFile'],
+  explain: ['E', 'action.explain'],
+  ask: ['?', 'ask.button'],
+  marks: ['M', 'selectionMarks.title'],
+  guide: ['H', 'help.again'],
+  guideLevel: ['L', 'level.label'],
+  viewed: ['V', 'gh.viewed']
+} as const satisfies Record<string, readonly [string, Key]>
+export type Action = keyof typeof ACTIONS
+const IDS = Object.keys(ACTIONS) as Action[]
+export const settingOf = (a: Action) => `key${a[0].toUpperCase()}${a.slice(1)}`
+export const isKeySetting = (key: string) => IDS.some((a) => settingOf(a) === key)
+
+export const mac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '')
+
+// shortcut: which symbol Shift gives, and where a symbol sits under Cmd, Ctrl or Alt, is the US keyboard's; read the layout if people on others ask.
+const BASE = "`1234567890-=[]\\;',./"
+const SHIFTED = '~!@#$%^&*()_+{}|:"<>?'
+const CODES = ['Backquote', ...[...'1234567890'].map((d) => `Digit${d}`), 'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash']
+/** Orca's names for symbols (its src/shared/keybindings/parser.ts). */
+const NAMED: Record<string, string> = { plus: '+', minus: '-', equal: '=', underscore: '_', comma: ',', period: '.', slash: '/', backslash: '\\', semicolon: ';', quote: "'", backquote: '`', bracketleft: '[', bracketright: ']' }
+const MODIFIER: Record<string, 'Mod' | 'Control' | 'Alt' | 'Shift'> = {
+  mod: 'Mod', cmd: 'Mod', command: 'Mod', meta: 'Mod', cmdorctrl: 'Mod', commandorcontrol: 'Mod',
+  ctrl: 'Control', control: 'Control', alt: 'Alt', option: 'Alt', opt: 'Alt', shift: 'Shift'
+}
+const GLYPH: Record<string, string> = { '⌘': 'Cmd+', '⌃': 'Ctrl+', '⌥': 'Alt+', '⇧': 'Shift+' }
+
+/** A setting's text as one key: the character it types (`a`, `A` for Shift+A, `?`), or `Meta+Shift+k`. '' is no key; undefined cannot be read.
+ *  1-9 alone pick an option on the card, so they are never a key here. */
+function parseKey(text: string): string | undefined {
+  const s = text.trim().replace(/[⌘⌃⌥⇧]/g, (g) => GLYPH[g])
+  if (!s || s.toLowerCase() === 'none') return ''
+  const parts = s.split('+').map((x) => x.trim()).filter(Boolean)
+  if (/(^|\+)\s*\+$/.test(s)) parts.push('+')
+  const mods = new Set<string>()
+  let key = ''
+  for (const part of parts) {
+    const mod = Object.hasOwn(MODIFIER, part.toLowerCase()) ? MODIFIER[part.toLowerCase()] : undefined
+    if (mod) mods.add(mod !== 'Mod' ? mod : mac() ? 'Meta' : 'Control')
+    else if (key) return undefined
+    else key = Object.hasOwn(NAMED, part.toLowerCase()) ? NAMED[part.toLowerCase()] : part
+  }
+  const f = /^f([1-9]|1\d|2[0-4])$/i.test(key)
+  if (!f && !/^[!-~]$/.test(key)) return undefined
+  key = f ? key.toUpperCase() : key.toLowerCase()
+  if (f || mods.has('Meta') || mods.has('Control') || mods.has('Alt')) {
+    const at = SHIFTED.indexOf(key)
+    if (at >= 0) (mods.add('Shift'), (key = BASE[at]))
+    return withMods((m) => mods.has(m), key)
+  }
+  if (!mods.has('Shift')) return /[1-9]/.test(key) ? undefined : key
+  return /[a-z]/.test(key) ? key.toUpperCase() : SHIFTED[BASE.indexOf(key)] ?? key
+}
+const withMods = (has: (m: string) => boolean, key: string) => [...['Meta', 'Control', 'Alt', 'Shift'].filter(has), key].join('+')
+
+type Bound = { key: string; /** Its key went to this action. */ lost?: { key: string; to: Action } }
+/** Each action's key: a chosen one wins over a default, and of two chosen ones the first in the table. */
+function resolveKeys(settings: Record<string, unknown>): Map<Action, Bound> {
+  const wants = IDS.map((a) => {
+    const own = parseKey(ACTIONS[a][0])!
+    const value = settings[settingOf(a)]
+    const key = typeof value === 'string' ? parseKey(value) ?? own : own
+    return { a, key, chosen: key !== own }
+  })
+  const owner = new Map<string, Action>()
+  const out = new Map<Action, Bound>()
+  for (const { a, key } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
+    const to = key ? owner.get(key) : undefined
+    if (key && !to) owner.set(key, a)
+    out.set(a, to ? { key: '', lost: { key, to } } : { key })
+  }
+  return out
+}
+
+let bound = resolveKeys({})
+/** Changes with the keys: for what is drawn once and kept. */
+export let keyStamp = ''
+/** Takes the settings; returns whether a key changed (the caller draws again). */
+export function setKeys(settings: Record<string, unknown>): boolean {
+  bound = resolveKeys(settings)
+  const was = keyStamp
+  const changed = IDS.filter((a) => bound.get(a)!.key !== parseKey(ACTIONS[a][0]))
+  keyStamp = changed.map((a) => `${a}=${JSON.stringify(bound.get(a))}`).join()
+  return keyStamp !== was
+}
+
+const show = (key: string) => {
+  if (/^[a-z]$/.test(key)) return key.toUpperCase()
+  if (/^[A-Z]$/.test(key)) return `⇧${key}`
+  if (key.length === 1) return key
+  const glyph = mac() ? { Meta: '⌘', Control: '⌃', Alt: '⌥' } : { Meta: 'Meta+', Control: 'Ctrl+', Alt: 'Alt+' }
+  return key.replace(/(Meta|Control|Alt)\+/g, (_, m: keyof typeof glyph) => glyph[m]).replace('Shift+', '⇧').toUpperCase().replace(/(CTRL|ALT|META)\+/g, (m) => m[0] + m.slice(1).toLowerCase())
+}
+/** The action's key as people read it (`⇧J`, `⌘⇧K`), or undefined when it has none. */
+export const keyOf = (a: Action): string | undefined => show(bound.get(a)!.key) || undefined
+/** For `aria-keyshortcuts`. */
+export function ariaKey(a: Action): string | undefined {
+  const { key } = bound.get(a)!
+  if (/^[A-Z]$/.test(key)) return `Shift+${key}`
+  return key === '+' ? 'Plus' : key.replace(/[a-z]$/, (c) => c.toUpperCase()) || undefined
+}
+/** A tooltip with its key: `Fold the list (B)`. */
+export const withKey = (label: string, a: Action) => (keyOf(a) ? `${label} (${keyOf(a)})` : label)
+/** Actions whose key another one took. */
+export const lostKeys = () => IDS.flatMap((a) => { const { lost } = bound.get(a)!; return lost ? [{ action: a, key: show(lost.key), to: lost.to }] : [] })
+/** What a person changed, for the director's prompt: '' while every key is its own. */
+export const changedKeys = () => IDS.filter((a) => bound.get(a)!.key !== parseKey(ACTIONS[a][0])).map((a) => `${ACTIONS[a][0]} is now ${keyOf(a) ?? 'no key'}`).join('; ')
+
+type Press = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'> & { getModifierState?: (k: string) => boolean }
+/** The action this press is the key of. A letter with Shift is its plain key's too, unless something is on Shift+letter. */
+export function actionOf(e: Press): Action | undefined {
+  let key = e.key
+  const f = /^F\d+$/.test(key)
+  if (e.metaKey || e.ctrlKey || e.altKey || f) {
+    if (!mac() && e.getModifierState?.('AltGraph')) return undefined // AltGr types a character
+    // Option types another character, and a non-Latin layout has no Latin letter: the key's place says which it is.
+    if (!f) key = /^[a-z]$/i.test(key) ? key.toLowerCase() : /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : BASE[CODES.indexOf(e.code)] ?? ''
+    if (!key) return undefined
+    key = withMods((m) => ({ Meta: e.metaKey, Control: e.ctrlKey, Alt: e.altKey, Shift: e.shiftKey })[m]!, key)
+  }
+  const find = (k: string) => IDS.find((a) => bound.get(a)!.key === k)
+  return find(key) ?? (/^[A-Z]$/.test(key) ? find(key.toLowerCase()) : undefined)
 }

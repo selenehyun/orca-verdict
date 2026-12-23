@@ -16,7 +16,7 @@ import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
 import { inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
-import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
+import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffSource, fitted } from '../src/gh-model'
@@ -139,7 +139,8 @@ export let mode: Mode = { kind: 'none' }
 export let draft = ''
 export let expanded = new Set<string>()
 export let openTexts = new Set<string>() // cards whose long text the person expanded
-export let message = ''
+/** A function where the words name a key: it can change while they show. */
+export let message: string | (() => string) = ''
 /** It goes by itself after a moment; the others stay until the next one. */
 export let briefMessage = false
 /** Whether the last bind that settled gave this tab its file. */
@@ -211,7 +212,7 @@ export function setCurrentLine(next: { file: string; line: number }) {
   })
 }
 /** The last action's result in the bar, for 2 s (errors stay until the next one). */
-export function flash(text: string, ms = 0, draw = true) {
+export function flash(text: string | (() => string), ms = 0, draw = true) {
   message = text
   briefMessage = ms > 0
   clearTimeout(messageTimer)
@@ -239,6 +240,12 @@ function checkLocale() {
   }
 }
 document.documentElement.lang = locale()
+// The keys people chose (src/i18n.ts): read before the first render, and again when one changes in Orca's settings.
+const readKeys = async () => setKeys(await orca.settings.get().catch(() => ({})))
+await readKeys()
+orca.settings.onDidChange(({ key }) => {
+  if (isKeySetting(key)) void readKeys().then((changed) => changed && (cursor?.keysChanged(), render()))
+})
 let diskChanged = false
 const markDiskChanged = () => {
   diskChanged = true
@@ -441,7 +448,7 @@ export function showFile(path: string, header = false, place?: Behavior) {
   else sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
 /** Decides and says so (`said`), then moves on to the next undecided row of the list as it was drawn. False: not taken, nothing changed. */
-function decide(action: Action, said: string): boolean {
+function decide(action: Action, said: string | (() => string)): boolean {
   const rows = panel.after(currentId)
   if (!act(action)) return false
   flash(said, 2000, false)
@@ -456,11 +463,11 @@ function decide(action: Action, said: string): boolean {
 export function accept() {
   const ids = targets()
   if (!ids.length) return
-  if (decide({ type: 'accept', ids, at: now() }, t('toast.accepted', { n: ids.length }))) decided(ids, 'accepted')
+  if (decide({ type: 'accept', ids, at: now() }, () => t('toast.accepted', { n: ids.length }))) decided(ids, 'accepted')
 }
 /** A decide finding: the option the person picked is its decision, handed over like any other. */
 export function choose(id: string, choice: string) {
-  if (decide({ type: 'choose', ids: [id], choice, at: now() }, t('toast.chosen', { choice }))) decided([id], 'accepted')
+  if (decide({ type: 'choose', ids: [id], choice, at: now() }, () => t('toast.chosen', { choice }))) decided([id], 'accepted')
 }
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id))
 /** A dismiss begun on other findings than the keys act on now ends (a walkthrough opened over it). */
@@ -486,7 +493,7 @@ export function dismiss(reasonIndex: number, text: string) {
   // A note was written for all of them: with one gone it is not used for the rest.
   if (!ids.length || (text.trim() && ids.length < mode.ids.length)) return stop()
   const n = ids.length
-  const said = t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) })
+  const said = () => t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) })
   if (decide({ type: 'dismiss', ids, reason: DISMISS_REASONS[reasonIndex], text: text.trim() || undefined, at: now() }, said)) decided(ids, 'dismissed')
 }
 export function undo() {
@@ -1226,7 +1233,7 @@ addEventListener('keydown', (e) => {
   if (!typed) return
   // One of these may send or close the box. Typed into it, it is an `input` right after.
   if (document.activeElement === typed) return void (/^(Enter|Escape|Tab|[123])$/.test(e.key) && (typed = undefined))
-  if (alone || ((e.metaKey || e.ctrlKey) && e.key !== 'Enter')) return
+  if (alone || ((e.metaKey || e.ctrlKey) && e.key !== 'Enter' && !actionOf(e))) return
   if (/^(Escape|Tab|Arrow.*)$/.test(e.key)) typed = undefined
   else flash(t('box.keysHeld'), 4000)
   if (e.key === 'Escape' || typed) e.preventDefault(), e.stopImmediatePropagation()
@@ -1402,7 +1409,7 @@ export function render() {
     h(
       'header',
       { class: 'top', 'data-anchor': 'header' },
-      button('≡', { class: 'icon-btn', 'aria-label': listLabel, title: `${listLabel} (B)`, 'aria-keyshortcuts': 'B', 'aria-expanded': String(!list.collapsed) }, toggleList),
+      button('≡', { class: 'icon-btn', 'aria-label': listLabel, title: withKey(listLabel, 'list'), 'aria-keyshortcuts': ariaKey('list'), 'aria-expanded': String(!list.collapsed) }, toggleList),
       h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
       hub.header(),
       hub.sessionChip(),

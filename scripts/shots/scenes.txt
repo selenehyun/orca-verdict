@@ -44,6 +44,7 @@
 32 GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
 13 PERSIST=1 WRAP=on W=900 node scripts/shots/real.mjs off sample unified list-toggle
 6 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-toggle
+15 node scripts/shots/real.mjs off sample unified keys
 29 GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker

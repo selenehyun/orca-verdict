@@ -1,7 +1,7 @@
 // What happened (discrete events only) and what the screen shows, in the compact form the rules and
 // the director read. Pure: shared by the editor, the worker and the tests.
 
-import { t, type Key } from '../i18n'
+import { type Key, keyOf, t } from '../i18n'
 import { PRIORITY, type AnchorRef, type Cue, type ElementAnchor } from './cue'
 import { codeLine, codeLines, promptPath, quoted } from '../pr-digest'
 import { MAX_EXPLAIN_SELECTION, repeatsCard, selectionExcerpt, selKey, type Selected } from './interact'
@@ -316,7 +316,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
         ...(f
           ? [
               ...findingSteps,
-              ((s) => [{ form: 'label', target: el('bar.message'), text: t('tut.4', { step: s }), durationMs: 3000 }]) satisfies Step,
+              ...(keyOf('undo') ? [((s) => [{ form: 'label', target: el('bar.message'), text: t('tut.4', { step: s }), durationMs: 3000 }]) satisfies Step] : []),
               ((s) => [
                 // The comment box and the hand-off badge: what "Post and hand over" does to the list.
                 { form: 'pointer', target: el('btn.ask'), durationMs: 650 },

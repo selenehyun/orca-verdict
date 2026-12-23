@@ -7,12 +7,12 @@ import { unread } from '../src/gh-model'
 import { isStructured, looseHunks } from '../src/decisions'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
-import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
+import { type Action, actionOf, ariaKey, coded, codeOf, type Key, keyOf, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
-import { button, codeSel, filesShown, h, now, selHere } from './diff'
+import { accept, act, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
+import { button, codeSel, filesShown, h, keyTag, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
@@ -412,7 +412,10 @@ function revisitLine(f: Finding) {
   return h('div', { class: 'revisit', role: 'note' }, h('b', {}, v.similar ? t('revisit.similarHead') : t('row.revisit')), h('span', {}, v.similar ? t('revisit.similar', { title: v.similar, decision }) : t('revisit.line', { decision, commit: v.commit.slice(0, 7) })))
 }
 
-export const kbtn = (label: string, key: string, attrs: Record<string, string | boolean | undefined>, onClick: () => void) =>
+/** `kbtn` for an action whose key people can change (src/i18n.ts). */
+export const keyBtn = (label: string, a: Action, attrs: Record<string, string | boolean | undefined>, onClick: () => void) =>
+  button([label, keyTag(a)], { class: 'btn', 'aria-keyshortcuts': ariaKey(a), ...attrs }, onClick)
+const kbtn = (label: string, key: string, attrs: Record<string, string | boolean | undefined>, onClick: () => void) =>
   button([label, h('kbd', {}, key)], { class: 'btn', ...attrs }, onClick)
 export const openSuggestions = new Set<string>() // the person opened the suggestion; kept across re-renders
 
@@ -773,15 +776,15 @@ function cardFoot(f: Finding) {
       { class: 'card-foot', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
       h('span', { class: 'say' }, t(f.fix?.noChange ? 'fix.sayNoChange' : 'fix.say')),
       h('span', { class: 'spacer' }),
-      kbtn(t('fix.ok'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.fixOk' }, () => fixVerdict(f.id, 'ok')),
-      kbtn(t('fix.reopen'), 'R', { 'aria-keyshortcuts': 'R', 'data-anchor': 'btn.reopen' }, () => fixVerdict(f.id, 'reopened')),
+      keyBtn(t('fix.ok'), 'accept', { 'data-anchor': 'btn.fixOk' }, () => fixVerdict(f.id, 'ok')),
+      keyBtn(t('fix.reopen'), 'fixAgain', { 'data-anchor': 'btn.reopen' }, () => fixVerdict(f.id, 'reopened')),
       ...findingComments(f)
     )
   if (f.options?.length && needsDecision(f))
     return h(
       'div',
       { class: 'card-foot options', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
-      h('span', { class: 'say' }, f.decision?.choice ? t('card.sayDecided') : t('decide.say')),
+      h('span', { class: 'say' }, f.decision?.choice ? keyOf('undo') && t('card.sayDecided') : t('decide.say')),
       h(
         'div',
         { class: 'opts', 'data-anchor': 'card.options' },
@@ -789,18 +792,18 @@ function cardFoot(f: Finding) {
         ...f.options.map((o, i) => (i < 9 ? kbtn(o, String(i + 1), { class: 'btn opt', 'aria-keyshortcuts': String(i + 1), 'aria-pressed': String(f.decision?.choice === o) }, () => choose(f.id, o)) : button(o, { class: 'btn opt', 'aria-pressed': String(f.decision?.choice === o) }, () => choose(f.id, o))))
       ),
       h('span', { class: 'spacer' }),
-      stops.length ? kbtn(t('action.explain'), 'E', { 'aria-keyshortcuts': 'E', 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
+      stops.length ? keyBtn(t('action.explain'), 'explain', { 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
       ...findingComments(f)
     )
   return h(
     'div',
     { class: 'card-foot', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
-    h('span', { class: 'say' }, !needsDecision(f) ? t('outside.desc') : f.decision ? t('card.sayDecided') : t('card.say')),
+    h('span', { class: 'say' }, !needsDecision(f) ? t('outside.desc') : f.decision ? keyOf('undo') && t('card.sayDecided') : t('card.say')),
     h('span', { class: 'spacer' }),
-    stops.length ? kbtn(t('action.explain'), 'E', { 'aria-keyshortcuts': 'E', 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
+    stops.length ? keyBtn(t('action.explain'), 'explain', { 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
     // Seen outside the change: listed, not decided (decisions.ts needsDecision).
-    needsDecision(f) ? kbtn(t('action.accept'), 'A', { 'aria-keyshortcuts': 'A', 'data-anchor': 'btn.accept' }, accept) : null,
-    needsDecision(f) ? kbtn(t('action.dismiss'), 'D', { 'aria-keyshortcuts': 'D', 'aria-haspopup': 'true', 'data-anchor': 'btn.dismiss' }, () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })) : null,
+    needsDecision(f) ? keyBtn(t('action.accept'), 'accept', { 'data-anchor': 'btn.accept' }, accept) : null,
+    needsDecision(f) ? keyBtn(t('action.dismiss'), 'dismiss', { 'aria-haspopup': 'true', 'data-anchor': 'btn.dismiss' }, () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })) : null,
     ...findingComments(f)
   )
 }
@@ -809,7 +812,7 @@ function findingComments(f: Finding) {
   const pr = hub.findingButton(f)
   return pr
     ? [button(t('agent.ask'), { class: 'btn', title: t('comment.postTitle'), 'data-anchor': 'btn.ask' }, startComment), pr]
-    : [kbtn(t('action.comment'), 'C', { 'aria-keyshortcuts': 'C', 'data-anchor': 'btn.ask' }, startComment)]
+    : [keyBtn(t('action.comment'), 'comment', { 'data-anchor': 'btn.ask' }, startComment)]
 }
 
 /** The steps as a compact numbered chain, unverified reasons, and the way to ask for more. */
@@ -832,7 +835,7 @@ function explainParts(f: Finding): HTMLElement[] {
           : h(
               'span',
               { class: 'more-row' },
-              button([t('ask.button'), h('kbd', {}, '?')], { class: 'link', 'aria-keyshortcuts': '?', 'data-anchor': 'btn.more' }, () => requestMore()),
+              button([t('ask.button'), keyTag('ask')], { class: 'link', 'aria-keyshortcuts': ariaKey('ask'), 'data-anchor': 'btn.more' }, () => requestMore()),
               asked ? h('span', { class: 'asked' }, t('ask.alsoAgent')) : null
             )
     ),
@@ -1031,6 +1034,7 @@ function nextUncheckedFile(r: Review, unchecked: string[], after?: string) {
 }
 
 export function renderBar() {
+  const keys = (...a: Action[]) => a.map(keyOf).filter(Boolean).join('/')
   const k = (key: string) => h('kbd', {}, key)
   const p = review ? progress(review) : undefined
   const done = !!p && p.total > 0 && p.decided === p.total
@@ -1046,9 +1050,9 @@ export function renderBar() {
       'div',
       { class: 'bar' },
       h('span', { class: 'keys', 'data-anchor': 'bar.keys' }, ...(
-        [['J/K', 'keys.finding'], ['⇧J/⇧K', 'keys.file'], ['X', 'keys.select'], ['Enter', 'keys.expand'], ['E', 'keys.explain'], ['C', 'keys.comment'], ['U', 'keys.undo']] as const
-      ).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
-      h('span', { class: `msg-line${briefMessage ? ' passing' : ''}`, role: 'status', 'aria-live': 'polite', 'data-anchor': 'bar.message' }, message),
+        [[keys('nextFinding', 'previousFinding'), 'keys.finding'], [keys('nextFile', 'previousFile'), 'keys.file'], [keys('select'), 'keys.select'], ['Enter', 'keys.expand'], [keys('explain'), 'keys.explain'], [keys('comment'), 'keys.comment'], [keys('undo'), 'keys.undo']] as const
+      ).filter(([key]) => key).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
+      h('span', { class: `msg-line${briefMessage ? ' passing' : ''}`, role: 'status', 'aria-live': 'polite', 'data-anchor': 'bar.message' }, typeof message === 'string' ? message : message()),
       h('span', { class: 'spacer' }),
       costButton(),
       nextUnchecked ? button(t('summary.nextUnchecked'), { class: 'btn sm', 'data-anchor': 'bar.nextUnchecked' }, () => {
@@ -1176,7 +1180,9 @@ export function bindKeys() {
     /** What a held key does once: decisions, sends and toggles. Moves (J/K, N, the walkthrough's steps) and text repeat. */
     const once = (act: () => unknown) => void (e.repeat || act())
     const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
-    const mod = e.metaKey || e.ctrlKey // any modifier: the single-letter keys below stay off
+    const mod = e.metaKey || e.ctrlKey // any modifier: 1-9 stay off
+    const plain = !mod && !e.altKey
+    const action = actionOf(e)
     if (mode.kind !== 'finish' && inPopup(e)) {
       // Esc closes an open popover or menu from anywhere (a modal dialog has its own Esc).
       const openers = () => [...document.querySelectorAll<HTMLElement>('[aria-haspopup]')]
@@ -1201,7 +1207,7 @@ export function bindKeys() {
     // Space on a button presses it, as everywhere.
     if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()
-    if (walk?.answer && kind === 'none' && !typing && /^[adcrux?1-9]$/i.test(e.key)) return
+    if (walk?.answer && kind === 'none' && !typing && (/^[1-9]$/.test(e.key) || (action && ['accept', 'dismiss', 'comment', 'fixAgain', 'undo', 'select', 'ask'].includes(action)))) return
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
@@ -1217,47 +1223,48 @@ export function bindKeys() {
       else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
       else if (mode.kind === 'more' && inBox(t) && /^[123]$/.test(e.key) && !draft) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
       else return
-    } else if (mod || e.altKey) return
-    else if (mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => dismiss(Number(e.key) - 1, draft))
-    else if (kind === 'more' && /^[123]$/.test(e.key)) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
+    } else if (!plain && !action) return
+    else if (plain && mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => dismiss(Number(e.key) - 1, draft))
+    else if (plain && kind === 'more' && /^[123]$/.test(e.key)) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') {
       if (e.key !== 'Enter' || !t.matches('.summary .primary')) return
       once(() => t.click())
     }
     else {
-      const key = e.key
       const files = listTab() === 'files'
-      if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
-      else if (key === 'j') stepFinding(1)
-      else if (key === 'k') stepFinding(-1)
-      else if ((key === 'v' || key === 'V') && hub.active()) once(() => hub.toggleViewed(currentLine?.file ?? current()?.file ?? review!.files[0].path))
-      else if (key === 'J') stepFile(1)
-      else if (key === 'K') stepFile(-1)
-      else if ((key === 'a' || key === 'A') && current() && fixPending(current()!)) once(() => fixVerdict(currentId!, 'ok'))
-      else if ((key === 'r' || key === 'R') && current() && fixPending(current()!)) once(() => fixVerdict(currentId!, 'reopened'))
-      else if (key === 'n' || key === 'N') stepDelta()
+      const fix = !!current() && fixPending(current()!)
       // A fix waiting for its verdict shows only the fix buttons: a number would change the choice behind it.
-      else if (/^[1-9]$/.test(key) && current()?.options?.[Number(key) - 1] && needsDecision(current()!) && !fixPending(current()!)) once(() => choose(currentId!, current()!.options![Number(key) - 1]))
-      // A decide card is decided by picking an option, not by A or D.
-      else if ('aAdD'.includes(key) && current()?.options?.length) return
-      else if (key === 'a' || key === 'A') once(accept)
-      else if (key === 'd' || key === 'D') once(() => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }))
-      else if (key === 'c' || key === 'C') once(() => {
+      if (plain && /^[1-9]$/.test(e.key) && current()?.options?.[Number(e.key) - 1] && needsDecision(current()!) && !fix) once(() => choose(currentId!, current()!.options![Number(e.key) - 1]))
+      else if (action === 'nextFinding') files ? stepFile(1) : stepFinding(1)
+      else if (action === 'previousFinding') files ? stepFile(-1) : stepFinding(-1)
+      else if (action === 'viewed' && hub.active()) once(() => hub.toggleViewed(currentLine?.file ?? current()?.file ?? review!.files[0].path))
+      else if (action === 'nextFile') stepFile(1)
+      else if (action === 'previousFile') stepFile(-1)
+      else if (action === 'accept' && fix) once(() => fixVerdict(currentId!, 'ok'))
+      else if (action === 'fixAgain' && fix) once(() => fixVerdict(currentId!, 'reopened'))
+      else if (action === 'nextNew') stepDelta()
+      // A decide card is decided by picking an option, not by Accept or Dismiss.
+      else if ((action === 'accept' || action === 'dismiss') && current()?.options?.length) return
+      else if (action === 'accept') once(accept)
+      else if (action === 'dismiss') once(() => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }))
+      else if (action === 'comment') once(() => {
         const f = current()
         if (f && hub.active() && walk) closeWalk()
         if (!f || !hub.composeFinding(f)) startComment()
       })
-      else if (key === 'u' || key === 'U') once(undo)
-      else if (key === 'x' || key === 'X') {
+      else if (action === 'undo') once(undo)
+      else if (action === 'select') {
         if (!currentId) return
         once(() => (selected.has(currentId!) ? selected.delete(currentId!) : selected.add(currentId!), render()))
-      } else if (key === 's') once(() => toggleLayout(true))
-      else if (key === 'S') once(toggleFileSplit)
-      else if (key === 'o' || key === 'O') once(openInOrca)
-      else if (key === 'f' || key === 'F') once(() => toggleFocus(true))
-      else if (key === 'b' || key === 'B') once(toggleList)
-      else if (key === 'e' || key === 'E') once(() => (walk ? closeWalk() : currentId && openWalk(currentId)))
-      else if (key === '?') once(() => (codeSel && selHere() ? codeSel.open() : requestMore()))
+      } else if (action === 'layout') once(() => toggleLayout(true))
+      else if (action === 'fileLayout') once(toggleFileSplit)
+      else if (action === 'openFile') once(openInOrca)
+      else if (action === 'focusView') once(() => toggleFocus(true))
+      else if (action === 'list') once(toggleList)
+      else if (action === 'explain') once(() => (walk ? closeWalk() : currentId && openWalk(currentId)))
+      else if (action === 'ask') once(() => (codeSel && selHere() ? codeSel.open() : requestMore()))
+      // Here, before Monaco, which has keys of its own.
+      else if (action === 'marks' || action === 'guide' || action === 'guideLevel') { if (!cursor?.key(action, e.repeat)) return }
       else return
     }
     e.preventDefault()

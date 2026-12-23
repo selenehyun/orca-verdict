@@ -10,7 +10,7 @@ import { anchorLine, commentTime, fitted, usedPaths, whichPrs, carryAnchor, diff
 import type { Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
-import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
+import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
@@ -1737,7 +1737,7 @@ function findingButton(f: Finding): HTMLElement | null {
   const on = desk
   // A finding outside the PR's files (a pre-existing one, or one at large): GitHub has no place there for a comment.
   if (!active() || !drawnFor?.files.some((x) => x.path === f.file)) return null
-  return btn([t('action.comment'), h('kbd', {}, 'C')], { class: 'btn', title: t('gh.toPr'), 'data-anchor': 'btn.toPr', 'aria-keyshortcuts': 'C' }, () => {
+  return btn([t('action.comment'), keyOf('comment') && h('kbd', {}, keyOf('comment'))], { class: 'btn', title: t('gh.toPr'), 'data-anchor': 'btn.toPr', 'aria-keyshortcuts': ariaKey('comment') }, () => {
     if (on !== desk || !host.shows(drawnFor) || fileDiff(r()!, f.file) !== fileDiff(drawnFor, f.file)) return
     const now = r()!.findings.find((x) => x.id === f.id)
     if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed) return
@@ -3189,7 +3189,7 @@ function openForm(text: string): HTMLElement {
       e.preventDefault()
       void orca.shell?.openExternal(docs.getAttribute('href')!).catch(() => null)
     })
-    const keys = [['A', t('action.accept')], ['D', t('action.dismiss')], ['C', t('keys.comment')], ['?', t('agent.ask')], [keyLabel('⌘↵'), t('finish')]]
+    const keys = [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]].filter(([key]) => key)
     return h('main', { class: 'gh welcome' },
       h('h1', {}, t('welcome.title')), h('p', {}, t('welcome.desc')),
       h('div', { class: 'welcome-cards' },
