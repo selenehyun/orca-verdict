@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, commentTime, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, commentTime, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkView, joinThreads, jsonSize, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, repoOfRemote, threadLines, threadState, withSaved, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 import { locale, setLocale } from './i18n'
@@ -378,4 +378,15 @@ test('comment times: relative up to 30 days, then the date; the future is now an
   } finally {
     setLocale(was)
   }
+})
+
+test('a saved write takes its place among the threads: once, at the end, and only in a thread that is still there', () => {
+  const c = (id: string) => ({ id, body: id }) as GhThread['comments'][number]
+  const threads = [{ id: 'T1', path: 'a', isResolved: false, comments: [c('1')] }, { id: 'T2', path: 'b', isResolved: false, comments: [c('2')] }] as GhThread[]
+  const replied = withSaved(threads, { id: 'T1', comments: [c('3')] })
+  assert.deepEqual(replied.map((x) => x.comments.map((y) => y.id)), [['1', '3'], ['2']])
+  assert.deepEqual(withSaved(replied, { id: 'T1', comments: [c('3')] }), replied, 'a read brought it already')
+  assert.deepEqual(withSaved(threads, { id: 'T2', isResolved: true }).map((x) => [x.isResolved, x.comments.length]), [[false, 1], [true, 1]])
+  assert.deepEqual(withSaved(threads, { ...threads[0]!, id: 'T3' }).map((x) => x.id), ['T1', 'T2', 'T3'])
+  assert.equal(withSaved(threads, { id: 'gone', comments: [c('4')] }), threads)
 })

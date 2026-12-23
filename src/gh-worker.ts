@@ -341,6 +341,8 @@ async function readPr(gh: GitHub, ref: PrRef) {
     }
   }
 }
+const listed = ({ meta, threads, viewed }: { meta: PrMeta; threads: GhThread[]; viewed: Record<string, ViewedState> }) =>
+  ({ pr: meta, lists: { threads: splitThreads(threads), viewed: Object.entries(viewed) }, count: threads.length })
 /** The merge base now, when the base tip moved since the review's build (`since`); else nothing to read. */
 const movedBase = async (gh: GitHub, ref: PrRef, pr: PrMeta, since?: { baseSha: string; mergeBase?: string }): Promise<PrMeta> =>
   // Unreadable: the load goes on without it, and says so (새로고침 reports it; a line write reads it again and refuses then).
@@ -602,7 +604,14 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     changed.set(lockOf(ref), clock)
   }
 
-  const load = async ({ github, repo, pick, ask, mode, review, tag, previous }: PluginRequests['gh.load']['input'], panel: string, peek = false) => {
+  type Read = { binding: Entry; lists: Lists; key: string; pr: PrMeta; count: number; unpushed: number }
+  /** The PR as load `key` last read it, when it is this one at `head`. A write since then dropped it (forget). */
+  const justRead = (key: string | undefined, ref: PrRef, head?: string) => {
+    const scope = key && cache.get(key)?.scope
+    const value = scope ? cachedSnapshot<Read>(scope, true)?.value : undefined
+    return value && samePr(value.binding.ref, ref) && value.pr.headSha === head ? value : undefined
+  }
+  const load = async ({ github, repo, pick, ask, mode, review, tag, previous, carry }: PluginRequests['gh.load']['input'], panel: string, peek = false) => {
     const t0 = Date.now()
     const peekTime = (reason: string) => orca.log(`gh.peek ${reason} ${Date.now() - t0} ms`)
     const miss = (reason: string) => (peekTime(reason), null)
@@ -616,7 +625,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         const account = await githubAccount(ghExec())
         if (!account) return miss('account_unknown')
         const scope = cachedSnapshot<string>(warmScope(account), true)?.value
-        const result = scope && cachedSnapshot<{ binding: Entry; key: string; pr: PrMeta; lists: Lists; count: number; unpushed: number }>(scope, true)
+        const result = scope && cachedSnapshot<Read>(scope, true)
         if (!result) return miss('cache_miss')
         if (writeTo(result.value.binding.ref)) return miss('write_pending')
         const { binding, key, pr, lists, count, unpushed } = result.value
@@ -633,19 +642,21 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         forgetSnapshots((key) => key.startsWith('github:'))
       }
       const began = clock
-      const read = async (verified = false) => {
+      const read = async (verified = false): Promise<Read> => {
         let ref: PrRef | undefined = github ? { owner: github.owner, repo: github.repo, number: github.number } : undefined
         let choice: PrChoiceGuard | undefined
         if (!ref || pick || ask) ref = await prOfHead(cwd!, repo?.head, { pick, ask, guard: (guard) => (choice = guard) })
         const gh = verified ? githubCom(exec) : new GitHub(exec)
-        const { meta, threads, viewed } = await readPr(gh, ref)
+        const got = justRead(carry, ref, github?.headSha ?? readHead(repo)) ?? listed(await readPr(gh, ref))
+        // The merge base goes by the diff on screen: one read for the diff before is asked again.
+        const { mergeBase: _, mergeBaseError: __, ...meta } = got.pr
         const pr = await movedBase(gh, ref, meta, github ?? checkoutBase(repo))
         const key = JSON.stringify([pr.viewer, ref.owner, ref.repo, ref.number, cwd, repo?.head, pinned, choice?.version, ws?.id, github?.headSha])
-        const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
+        const { lists, count } = got
         const localHead = !github && cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
         const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
-        orca.log(`gh.load ${threads.length} threads, ${Object.keys(viewed).length} files in ${Date.now() - t0} ms`)
-        return { binding: { ref, cwd, head: repo?.head, pinned, choice }, lists, key, pr, count: threads.length, unpushed }
+        orca.log(`gh.load ${count} threads, ${lists.viewed.length} files in ${Date.now() - t0} ms`)
+        return { binding: { ref, cwd, head: repo?.head, pinned, choice }, lists, key, pr, count, unpushed }
       }
 
       // The default GitHub.com context is the only one whose credential can be checked locally here.
@@ -879,12 +890,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       if (!e.pinned) await recheck(e)
       const gh = new GitHub(ghExec(e.cwd))
       // With the description in the same query: a new head may come with a new one, and one query beats a second round trip.
-      const { meta, threads, viewed } = await readPr(gh, e.ref)
+      const { pr: meta, lists, count } = listed(await readPr(gh, e.ref))
       const pr = await movedBase(gh, e.ref, meta, since)
-      const lists = { threads: splitThreads(threads), viewed: Object.entries(viewed) }
       if (e.scope && e.account === pr.viewer.toLowerCase() && !writeTo(e.ref) && repicked <= began && (wrote.get(lockOf(e.ref)) ?? 0) <= began)
-        rememberSnapshot(e.scope, { binding: e, lists, key, pr, count: threads.length, unpushed: e.unpushed ?? 0 }, 8_000)
-      return { key, snap: snapOf(lists), pr, threads: threads.length, files: Object.keys(viewed).length, first: firstPages(lists) }
+        rememberSnapshot(e.scope, { binding: e, lists, key, pr, count, unpushed: e.unpushed ?? 0 }, 8_000)
+      return { key, snap: snapOf(lists), pr, threads: count, files: lists.viewed.length, first: firstPages(lists) }
     } catch (err) {
       throw toError(err)
     }

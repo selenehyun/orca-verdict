@@ -6,8 +6,8 @@
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
-import { anchorLine, commentTime, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
-import type { Mutation } from '../src/github'
+import { anchorLine, commentTime, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
@@ -676,6 +676,12 @@ async function pages(l: GhLoad) {
  *  on screen, and for the review on screen, is shown. One that replaces a full read still on its way is full too. */
 let started = 0
 let wantFull = false
+/** A saved write is on screen from its own answer, and no read after it has landed yet. */
+let uncorrected = false
+/** Submit and discard compare the whole pending review, which only that read brings. After a failed one the worker's own check decides. */
+const settling = () => uncorrected && !error
+/** Set only while 새로고침 puts a new diff in: the load it read just before, used for that diff. */
+let carry: string | undefined
 async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   const review = r()
   if (!review) return
@@ -699,7 +705,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const previous = load
     const next: GhLoad & { view?: GhView } =
       all || !previous
-        ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
+        ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carry ? { carry } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
     if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
@@ -710,7 +716,8 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const wasProvisional = provisional
     provisional = false
     const retryViewed = reconcileViewed(next, got, no)
-    if (applyLoad(next, got, r()!, all) || wasProvisional) renderKeepingAnchor()
+    const waited = desk.submitOpen && settling()
+    if (applyLoad(next, got, r()!, all) || wasProvisional || waited) renderKeepingAnchor()
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
     if (late()) return
@@ -770,6 +777,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   if (!threads.some((x) => x.comments.some((c) => c.id === desk.editing))) desk.editing = undefined // deleted on GitHub: its text goes to lostTexts
   status = 'ready'
   error = ''
+  uncorrected = false
   if (!samePr(beforePr, next.pr)) host.picked()
   if (!openedOnce) (openedOnce = true), host.openFiles([...new Set(threads.filter((x) => !x.isResolved).map((x) => x.path))])
   return !equivalent
@@ -932,9 +940,11 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
         return !!apart && (host.flash(t('gh.refreshedApart')), true)
       }
       freshened = nextDiff // before adopted runs: this swap is not another tab's
+      carry = load?.key
       host.replace(next, changed, previouslyViewed) // the boxes follow it too (adopted)
       snapshotHead = next.github!.headSha
       sync(next)
+      carry = undefined // no read when only the base moved
       const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
       host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
       return true
@@ -1125,7 +1135,7 @@ function redrawDraft(on: Desk, key: string) {
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
-  if (busy || !active() || !load || !review || pending.busy(chooseKey())) return
+  if (busy || !active() || !load || !review || pending.busy(chooseKey()) || ((m.op === 'submit' || m.op === 'discard') && settling())) return
   if (provisional) return host.flash(t('gh.notReady'))
   // Drawn for another PR or account than the one loaded: never sent there.
   if (from !== desk) return host.flash(t('gh.prLoading'))
@@ -1135,7 +1145,20 @@ function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?:
   ++started // An earlier page can still be on its way when this write begins.
   busy = label
   desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
-  return (sending = send(desk, m, draftKey, done))
+  // This write dropped the read behind the one before it: read again, also when it failed.
+  return (sending = send(desk, m, draftKey, done).finally(() => { if (settling()) void refresh(false) }))
+}
+/** Puts what GitHub answered a saved write with in its place. False: nothing to put, so only a read shows the write. */
+function put({ saved, pendingId }: Applied, seen: { key: string; expectedHead: string }) {
+  if (!saved || !loadHere() || load!.key !== seen.key) return false
+  ++started // a read from before the write was saved
+  error = '' // of an earlier read: the one behind this write says it again if it fails too
+  const made = saved.comments?.[0]
+  const known = made && threads.some((x) => x.comments.some((c) => c.id === made.id))
+  threads = withSaved(threads, saved)
+  // Without `mark`: what else the pending review holds now, only the read behind says.
+  if (pendingId && made?.state === 'PENDING' && !known) load = { ...load!, pr: { ...load!.pr, pending: { id: pendingId, count: (load!.pr.pending?.count ?? 0) + 1, commit: seen.expectedHead } } }
+  return (uncorrected = true)
 }
 const dropSent = (key: string, on = desk) => {
   on.drafts.delete(key)
@@ -1190,7 +1213,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
     if (out.reconciled) host.flash(t('gh.reconciled'))
-    await refresh(false)
+    if (!put(out, saw)) await refresh(false)
   } catch (e) {
     tell(why(e))
     // Refused for what GitHub holds now: show that, so the next press is about it.
@@ -1200,7 +1223,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       status = 'error'
       error = from.notice
       from.notice = ''
-    } else if (['gh.err.changed', 'gh.err.account', 'gh.err.notApplied'].includes(code ?? '')) await refresh(false)
+    } else if (['gh.err.changed', 'gh.err.account', 'gh.err.unknownOutcome'].includes(code ?? '')) await refresh(false)
     if (code === 'gh.err.account' && from !== desk && from.of.split('@')[0] === desk.of.split('@')[0]) (desk.notice = from.notice), (from.notice = '') // the other account's desk is here now
   }
   from.inflight = undefined
@@ -1959,10 +1982,13 @@ function reconcileViewed(next: GhLoad, got: Awaited<ReturnType<typeof pages>>, r
 }
 
 function renderKeepingAnchor(draw = () => host.render()) {
-  const anchor = (document.activeElement as HTMLElement | null)?.dataset.anchor
+  const was = document.activeElement as HTMLElement | null
+  const anchor = was?.dataset.anchor
   draw()
-  if (anchor && document.activeElement === document.body)
-    document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
+  if (!anchor || document.activeElement !== document.body) return
+  const now = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)
+  now?.focus({ preventScroll: true })
+  if (was instanceof HTMLTextAreaElement && now instanceof HTMLTextAreaElement) now.setSelectionRange(was.selectionStart, was.selectionEnd)
 }
 
 /** V and both Viewed checkboxes use the same per-file write. */
@@ -2016,7 +2042,7 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
       noticeChanged = notice !== on.notice
       on.notice = notice
       if (on !== desk) renderKeepingAnchor(() => host.flash(notice))
-      reread = ['gh.err.unknownOutcome', 'gh.err.account', 'gh.err.stale', 'gh.err.notApplied'].includes(codeOf(message) ?? '')
+      reread = ['gh.err.unknownOutcome', 'gh.err.account', 'gh.err.stale'].includes(codeOf(message) ?? '')
     } finally {
       write.settled = started
       if (stillShown()) {
@@ -2183,7 +2209,7 @@ function overlay(): HTMLElement | null {
   const pending = load.pr.pending?.count ?? 0
   const submit = () => void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
   const radio = (ev: Desk['submitEvent']) => {
-    const input = h('input', { type: 'radio', name: 'gh-event', value: ev }) as HTMLInputElement
+    const input = h('input', { type: 'radio', name: 'gh-event', value: ev, 'data-anchor': `submit.${ev}` }) as HTMLInputElement
     input.checked = desk.submitEvent === ev
     input.addEventListener('change', () => {
       on.submitEvent = ev
@@ -2191,19 +2217,21 @@ function overlay(): HTMLElement | null {
     })
     return h('label', { class: 'gh-radio' }, input, h('span', {}, h('b', {}, t(`gh.event.${ev}`)), h('small', {}, t(`gh.eventDesc.${ev}`))))
   }
+  const summary = textBox('submit', t('gh.submitPlaceholder'), submit)
+  summary.dataset.anchor = 'submit.text'
   const dialog = h(
     'div',
     { class: 'gh gh-submit', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('gh.submitTitle') },
     h('h2', {}, t('gh.submitTitle')),
     h('p', { class: 'gh-hint' }, pending ? t('gh.submitPending', { n: pending }) : t('gh.submitNoPending')),
-    textBox('submit', t('gh.submitPlaceholder'), submit),
+    summary,
     h('div', { class: 'gh-radios', role: 'radiogroup' }, radio('COMMENT'), radio('APPROVE'), radio('REQUEST_CHANGES')),
     desk.notice ? h('p', { class: 'gh-banner err', role: 'alert' }, textOf(desk.notice)) : null,
     h(
       'div',
       { class: 'gh-row' },
       load.pr.pending
-        ? btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, disabled: !!busy }, () => {
+        ? btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, disabled: !!busy || settling() }, () => {
             const key = armKey()
             if (!key || desk.discardArmed !== key) return (desk.discardArmed = key), host.render()
             desk.discardArmed = ''
@@ -2211,8 +2239,8 @@ function overlay(): HTMLElement | null {
           })
         : null,
       h('span', { class: 'spacer' }),
-      btn(t('action.cancel'), { class: 'btn' }, () => ((desk.submitOpen = false), host.render())),
-      btn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', disabled: !!busy }, submit)
+      btn(t('action.cancel'), { class: 'btn', 'data-anchor': 'submit.cancel' }, () => ((desk.submitOpen = false), host.render())),
+      busyBtn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', disabled: !!busy }, settling(), submit)
     )
   )
   dialog.addEventListener('keydown', (e) => {

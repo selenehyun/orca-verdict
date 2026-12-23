@@ -147,9 +147,10 @@
 19 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
 38 GH=remote AGENT=working THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh change-approval
 38 GH=remote AGENT=working THEME=light PREFIX=light- node scripts/shots/real.mjs off sandbox-pr1 unified gh change-approval
-14 GH=remote MOVED=1 VERIFY_REFRESH=1 DRAFT='A reply on its way' node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh refresh
+17 GH=remote MOVED=1 VERIFY_REFRESH=1 DRAFT='A reply on its way' node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh refresh
 11 GH=remote LOC=en node scripts/shots/real.mjs quiet sandbox-pr1 unified gh optimistic
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-reopen
+30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh saved-at-once
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-in-folded-file
 9 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 9 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
