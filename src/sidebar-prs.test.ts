@@ -749,3 +749,20 @@ test('past 50 projects the focused one is read with the first page and keeps its
     worker.deactivate()
   }
 })
+
+test('a damaged recent list is ignored, and the next opened PR repairs it', async () => {
+  for (const [saved, kept] of [
+    [{ account: 'dev' }, []],
+    ['x', []],
+    [{ account: 'dev', projects: [null, { key: 'org/kept', at: 1 }] }, ['org/kept']]
+  ] as [JsonValue, string[]][]) {
+    const { worker, opened } = await seed({ focus: 'work-app', storage: { 'prs.recent': saved } })
+    try {
+      assert.deepEqual(await worker.request('prs.order', {}), { focused: 'org/app', recent: kept })
+      opened('org', 'new')
+      assert.deepEqual(await worker.request('prs.order', {}), { focused: 'org/app', recent: ['org/new', ...kept] })
+    } finally {
+      await worker.deactivate()
+    }
+  }
+})

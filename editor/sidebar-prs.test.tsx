@@ -1206,3 +1206,54 @@ test('Refresh looks like a button and turns into a spinner in the same space onl
     await view.unmount()
   }
 })
+
+test('a switch between two workspaces without an id is noticed, by name or by branch', async () => {
+  const { host, now } = orderedHost({ focused: null, recent: [] })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const look = (displayName: string, branch: string) => view.emit('workspace.changed', { context: { displayName, branch, terminals: [] } })
+  try {
+    await look('one', 'main')
+    now.order = { focused: 'example/web', recent: [] }
+    await look('two', 'main')
+    assert.equal(shownGroups()[0], '(4) web')
+    now.order = { focused: 'example/docs', recent: [] }
+    await look('two', 'topic')
+    assert.equal(shownGroups()[0], '(3) docs')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('an order that answers after two seconds does not move the drawn list; the next switch or showing sorts it', async () => {
+  const sorted = ['(4) web', '(1) app', '(2) app', '(3) docs']
+  for (const next of ['switch', 'showing'] as const) {
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    const { frames, mounting } = mountPending(mockHost({ requests: {
+      ...listRequests,
+      'prs.cache': ({ tab }) => tab === 'review' ? { account: 'dev', page: orderPage, offset: 0 } : {},
+      'prs.order': async () => { await wait; return { focused: 'example/web', recent: [] } }
+    } }))
+    try {
+      const deadline = performance.now() + 4000
+      while (!shownGroups().length && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+      assert.deepEqual(shownGroups(), natural)
+      release()
+      const view = await mounting
+      // Orca tells every new panel where the person already is: no switch either.
+      await view.emit('workspace.changed', lookAt('one'))
+      assert.deepEqual(shownGroups(), natural)
+      if (next === 'switch') await view.emit('workspace.changed', lookAt('two'))
+      else {
+        await view.setVisible(false)
+        const hidden = frames.length
+        await view.setVisible(true)
+        for (const frame of frames.slice(hidden)) assert.deepEqual(groupsOf(JSON.parse(frame)), sorted)
+      }
+      assert.deepEqual(shownGroups(), sorted)
+    } finally {
+      release()
+      await (await mounting).unmount()
+    }
+  }
+})

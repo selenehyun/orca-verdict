@@ -369,7 +369,11 @@ export function sidebarRequests(
   const cachedPages: Partial<Record<PrListKey, { page: PrSnapshot; offset: number }>> = {}
   let recent: Recent = { account: '', projects: [] }
   let recentLoad: Promise<void> | undefined
-  const recentLoaded = () => recentLoad ??= orca.storage.get(RECENT_KEY).then(saved => { if (saved) recent = saved as Recent })
+  const recentLoaded = () => recentLoad ??= orca.storage.get(RECENT_KEY).then(saved => {
+    const { account, projects } = (saved ?? {}) as Partial<Recent>
+    if (typeof account === 'string' && Array.isArray(projects))
+      recent = { account, projects: projects.filter(p => typeof p?.key === 'string').slice(0, RECENT) }
+  })
     .catch((e: unknown) => orca.log(`recent projects not read: ${String(e)}`))
   const changeRecent = (change: (value: Recent) => Recent) => recentLoaded().then(() => {
     const next = change(recent)

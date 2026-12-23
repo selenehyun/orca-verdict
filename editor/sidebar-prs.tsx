@@ -91,6 +91,8 @@ async function loadOrder(wanted = () => true) {
 }
 
 const loadHiddenOrder = () => void loadOrder(() => !visible)
+/** For a list not drawn yet: an answer later than that waits for the next switch or showing, so the list does not jump. */
+const loadFirstOrder = () => loadOrder(() => !Object.keys(read(state).list).length)
 
 function clear() {
   accountRevision++
@@ -135,12 +137,14 @@ async function refresh(force = false, groupPage?: number) {
       return
     }
     const account = verified.value
-    if (read(state).account !== account) {
+    const before = read(state).account
+    if (before !== account) {
       clear()
       offset = 0
       set(state, { ...read(state), account })
       // Another account has other recent projects. Not awaited: a stuck answer must not hold the list.
-      void loadOrder()
+      if (before) set(order, { ...read(order), recent: [] })
+      void loadFirstOrder()
     }
     const page = read(state).list[selected]
     if (!force && page && !page.stale && Date.now() - page.at < FRESH_MS) {
@@ -194,7 +198,7 @@ export function setup(ctx: PanelContext) {
   set(view, { ...read(view), ...read(lastView) })
   const stored = new Promise<void>(resolve => {
     const late = setTimeout(resolve, SAVED_WAIT_MS)
-    void Promise.all([loadAssigned(), loadFolds(), loadOrder()]).then(() => { clearTimeout(late); resolve() })
+    void Promise.all([loadAssigned(), loadFolds(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
   }).then(() => {
     // Unreadable or stuck storage: on is the default, and it is the smaller list.
     if (!ctx.signal.aborted && read(assignedOnly) === null) set(assignedOnly, true)
@@ -223,14 +227,15 @@ export function setup(ctx: PanelContext) {
   globalThis.addEventListener?.('focus', focus)
   ctx.subscriptions.push(on('workspace.changed', ({ context }) => {
     // Also sent when a terminal opens, closes or is renamed.
-    const id = context?.workspaceId ?? null
+    const id = context && (context.workspaceId ?? `${context.displayName}\n${context.branch}`)
     if (id !== workspace) {
+      // The first one only tells where the person already is.
+      void (workspace === undefined ? loadFirstOrder() : loadOrder())
       workspace = id
-      void loadOrder()
     }
     focus()
   }))
-  ctx.subscriptions.push(plugin.on('prs.opened', () => { if (!visible) loadHiddenOrder() }))
+  ctx.subscriptions.push(plugin.on('prs.opened', loadHiddenOrder))
   ctx.subscriptions.push(plugin.on('prs.active', current => {
     currentRevision++
     set(state, { ...read(state), current })
@@ -488,7 +493,8 @@ function content(key: PrListKey, value: PrRead, query: string) {
   const { groups: pages, offsets: offsetsByGroup } = read(view)
   const groupOffset = pages[key] ?? 0
   const { focused, recent } = read(order)
-  const rank = ({ key }: PrProject) => key === focused ? -1 : recent.includes(key) ? recent.indexOf(key) : recent.length
+  const top = [focused, ...recent]
+  const rank = ({ key }: PrProject) => top.indexOf(key) + 1 || top.length + 1
   const projects = [...page.projects].sort((a, b) => rank(a) - rank(b))
   // Reserve up to four labels for each visible row before allocating extras in display order.
   let remainingLabels = 320
