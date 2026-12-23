@@ -41,7 +41,7 @@ async function rig(project: { kind?: string; hostId?: string } | null = {}) {
   const at = { launch: () => ({ terminalId: 't-draft' }) as unknown, agents: [] as object[], terminals: [] as object[], made: 0, path: '' }
   const row = (id: string, name: string, path: string, projectId: string | null) => ({ id, kind: 'worktree', name, path, branch: name, hostId: 'local', projectId })
   const host = mockHost({ settings: { fixAgent: 'codex' }, results: {
-    'workspace.list': () => ({ workspaces: [...Array.from({ length: at.made }, (_, i) => row(`draft-${i + 1}`, `review-md-${i + 1}`, at.path || `/w/${i + 1}`, id)), row('reviewed', 'feature', root, project && id)], truncated: false }),
+    'workspace.list': () => ({ workspaces: [row('reviewed', 'feature', root, project && id), ...Array.from({ length: at.made }, (_, i) => row(`draft-${i + 1}`, `review-md-${i + 1}`, at.path || `/w/${i + 1}`, id))], truncated: false }),
     'project.list': { projects: project ? [{ id, name: 'app', kind: 'git', hostId: 'local', path: root, hidden: false, ...project }] : [], truncated: false },
     'workspace.create': () => ({ workspaceId: `draft-${++at.made}` }),
     'agents.list': ({ workspaceId }: { workspaceId: string }) => ({ agents: workspaceId.startsWith('draft') ? at.agents : [] }),
@@ -161,13 +161,12 @@ test('a closed terminal lets the next press start an agent at once, in the draft
   assert.deepEqual([launches().length, creates().length], [2, 1])
 })
 
-test('a question about a PR never goes to the agent that drafts a REVIEW.md', async () => {
+test('a question about the PR made from the draft goes to the draft’s worktree, which has its code', async () => {
   const { worker, far, git, at, draft } = await rig()
   await draft()
   at.path = join(far, 'draft')
   await git('clone', '-q', join(far, 'origin.git'), at.path)
-  at.agents = [{ terminalId: 't-draft', title: null, agent: 'codex', state: 'working', stateStartedAt: 1 }]
   for (const dir of ['.', at.path]) await git('-C', dir, 'remote', 'set-url', 'origin', 'https://github.com/o/app.git')
-  const github = { owner: 'o', repo: 'app', number: 7, headRef: 'other' }
-  assert.deepEqual(await worker.request('agent.attach', { github, start: false }), { workspace: { id: 'reviewed', name: 'feature' } })
+  const github = { owner: 'o', repo: 'app', headRef: 'review-md-1' }
+  assert.deepEqual(await worker.request('agent.attach', { github, start: false }), { workspace: { id: 'draft-1', name: 'review-md-1' } })
 })

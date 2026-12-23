@@ -206,7 +206,7 @@ const REVIEW_MD_PROMPT = [
 
 /** The worktree last made for a project's draft: when an agent was started there, and its terminal when that is certain.
  *  shortcut: kept for the worker's life, so a press after a restart makes another worktree; store it if that is ever seen. */
-export const drafts = new Map<string, { id: string; at?: number; terminalId?: string }>()
+const drafts = new Map<string, { id: string; at?: number; terminalId?: string }>()
 const drafting = new Map<string, Promise<{ workspace: string }>>()
 /** Opens the chosen agent on the draft in a new worktree, in the background. A press meanwhile, from any tab, gets the same one. */
 export function draftReviewMd(orca: OrcaWorkerApi, p: DraftProject, seen: Set<string>, exec: Run = run) {

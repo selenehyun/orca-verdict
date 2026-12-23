@@ -1338,6 +1338,7 @@ export function keepPopupFocus(): () => void {
       return
     }
     const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
+    if (now) now.scrollTop = top
     const controls = summary ? 'button:not(:disabled), summary' : 'button, input'
     const next = summary && was.matches('.primary')
       ? now?.querySelector<HTMLElement>('button.primary:not(:disabled)')

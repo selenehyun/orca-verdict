@@ -7095,6 +7095,17 @@ if (process.argv[5] === 'gh') {
     await shot('review-md-row')
     const box = await ev(`(() => { const pop = document.querySelector('.skills-pop'), wide = () => document.documentElement.scrollWidth, open = wide(); pop.hidden = true; const closed = wide(); pop.hidden = false; const p = pop.getBoundingClientRect(), b = document.querySelector('${row}').getBoundingClientRect(); return { left: p.left, right: innerWidth - p.right, inside: b.left >= p.left && b.right <= p.right, wider: open - closed } })()`)
     assert.ok(box.left >= 0 && box.right >= 0 && box.inside && box.wider === 0, JSON.stringify(box))
+    // In a low pane the menu scrolls: the row is reached with the wheel and with Tab.
+    const height = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height, deviceScaleFactor: 1, mobile: false })
+    const inView = (sel) => ev(`(() => { const b = document.querySelector('${sel}').getBoundingClientRect(); return b.top >= document.querySelector('.top').getBoundingClientRect().bottom && b.bottom <= innerHeight })()`)
+    await height(400); await sleep(500)
+    const [x, y] = await ev("(() => { const b = document.querySelector('.skills-head').getBoundingClientRect(); return [b.left + 20, b.top + 8] })()")
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 2000 }); await sleep(500)
+    assert.equal(await inView(row), true, 'by wheel at 400 px')
+    await shot('review-md-low')
+    await ev("(document.querySelector('.skills-pop').scrollTop = 0, [...document.querySelectorAll('.skills-list input')].at(-1).focus())")
+    await key('Tab', 'Tab'); await sleep(300)
+    assert.deepEqual([await ev(`document.activeElement === document.querySelector('${row}')`), await inView(row)], [true, true], 'by Tab at 400 px')
     // By keyboard, twice at once: one request, which fails; the row says why and offers it again.
     await ev(`(() => {
       window.__drafts = []
@@ -7106,9 +7117,12 @@ if (process.argv[5] === 'gh') {
     await click(...at); await sleep(300)
     assert.equal(await ev('window.__drafts.length'), 1)
     assert.equal(await ev(`document.querySelector('${row}').getAttribute('aria-busy')`), 'true')
+    assert.equal(await inView(row), true, 'still in view while it works')
     await ev(`window.__drafts[0].no(new Error('\u2063i18n:skills.draftLeft{"workspace":"review-md","error":"\u2063i18n:handoff.notTyped"}'))`)
     await sleep(500)
     assert.match(await ev("document.querySelector('.skills-md [role=alert]').textContent"), /review-md/)
+    assert.equal(await inView('.skills-md [role=alert] button'), true, 'the retry at 400 px')
+    await height(900); await sleep(500)
     await shot('review-md-failed')
     const file = await ev('window.__text')
     await press('.skills-md .fail-note button'); await sleep(200)

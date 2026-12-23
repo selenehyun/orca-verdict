@@ -237,7 +237,11 @@ function draft() {
     if (!open || !still(at)) return
     open = false
     focusSoon(() => document.querySelector<HTMLElement>('.skills-btn')?.focus())
-  }).then((ok) => !ok && (!open || !still(at)) && host.flash(textOf(presses.error(key) ?? '')))
+  }).then((ok) => {
+    if (ok) return
+    if (!open || !still(at)) return host.flash(textOf(presses.error(key) ?? ''))
+    document.querySelector('.skills-md [role=alert]')?.scrollIntoView({ block: 'nearest' }) // it makes the row taller
+  })
 }
 /** The menu's last row, only where the repository has no REVIEW.md and the change under review adds none. */
 const draftRow = () => host.draftable() && !host.review()?.files.some((f) => f.path === 'REVIEW.md')
