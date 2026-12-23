@@ -3184,14 +3184,17 @@ if (process.argv[5] === 'pr-intent') {
       await key('Escape', 'Escape')
       // A line the pointer reaches: the file's sticky head covers some, and how many depends on the font. A new one each time:
       // a selection explained before shows its saved answer.
-      const box = await ev(`(() => {
+      // The same in the next two frames: as the PR's buttons make the card taller, Monaco draws the code lower for one frame.
+      const find = () => ev(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(() => {
         for (const el of document.querySelectorAll('.editor.modified .view-line')) {
           const text = el.textContent.trim(), r = el.querySelector('span')?.getBoundingClientRect()
           if (el.closest('.view-zones') || text.length <= 12 || !(r?.width > 40) || ${JSON.stringify(taken)}.includes(text)) continue
           const at = [r.left + 2, r.right - 2, r.top + r.height / 2]
           if ([at[0], at[1]].every((x) => el.contains(document.elementFromPoint(x, at[2])))) return [...at, text]
         }
-      })()`)
+      })`)
+      let box, last
+      do { last = box; box = await find() } while (JSON.stringify(box) !== JSON.stringify(last))
       assert.ok(box, 'no code line to select')
       taken.push(box[3])
       await drag([box[0], box[2]], [box[1], box[2]])
