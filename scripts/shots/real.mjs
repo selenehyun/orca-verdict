@@ -5886,6 +5886,14 @@ if (process.argv[5] === 'gh') {
     // What the PR's description, however long, must leave whole (handoff.test.ts): the talk and the comments, not the code.
     const kept = await ev('window.__asked.at(-1).slice(0, window.__askKeep)')
     if (kept.length > 4094 || !kept.includes('근거를 덧붙여요') || !kept.includes('A teammate added this after the first answer') || kept.includes('@@ -1,16 +1,14 @@')) throw new Error(`Only the code gives way to the PR description: ${kept.length} ${kept.slice(-300)}`)
+    // About 3,400 characters of talk do not all fit: the oldest answer is cut, not the comments.
+    const second = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
+    await ev(`window.__replies = { ${JSON.stringify(second)}: '네, 같아요. ${'자세히 설명해요. '.repeat(150)}' }`)
+    await sleep(1600); await show()
+    await ev(`document.querySelector('.gh-thread .gh-asked textarea').focus()`); await type('마지막 댓글은 무슨 뜻이에요?')
+    await key('Enter', 'Enter', MOD); await sleep(600) // the card is taller than the window
+    const typed = await ev('window.__asked.at(-1).slice(0, 4096)')
+    for (const part of ['마지막 댓글은 무슨 뜻이에요?', 'A teammate added this after the first answer', '네, 같아요.']) if (!typed.includes(part)) throw new Error(`A long talk leaves ${part}`)
     await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(2000); await show()
     console.log('THREAD late', JSON.stringify(await card())); await shot('threadask-late')
   }
