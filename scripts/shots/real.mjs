@@ -4837,8 +4837,11 @@ if (process.argv[5] === 'gh') {
       old.findings[0].decision = { state: 'accepted', at: '2026-12-22T02:00:00Z' }
       window.__replace(JSON.stringify(old))
       window.__gh.viewed['src/checkout.ts'] = 'VIEWED'
+      const load = window.__handlers['gh.load']
+      window.__loads = []
+      window.__handlers['gh.load'] = (input) => (window.__loads.push(input), load(input))
       window.__handlers['gh.fresh'] = async () => ({
-        review: { ...old, findings: [], github: { ...old.github, headSha: (await window.__handlers['gh.load']()).pr.headSha } }
+        review: { ...old, findings: [], github: { ...old.github, headSha: (await load()).pr.headSha } }
       })
     })()`)
     await shot('refresh-before')
@@ -4859,6 +4862,8 @@ if (process.argv[5] === 'gh') {
       const assert = (await import('node:assert/strict')).default
       const after = await state()
       assert.equal(after.review?.head, 'c0ffee9')
+      const loads = await ev('window.__loads')
+      assert.deepEqual(loads.map((x) => x.carry !== undefined), [false, true], 'the new diff takes the threads just read')
       assert.equal(after.review?.findings[0]?.[3], 'accepted')
       assert.deepEqual(after.draft, [process.env.DRAFT])
       assert.equal(await ev("document.querySelector('.file[aria-label=\"src/checkout.ts\"] .gh-viewed input')?.checked"), true)
@@ -6352,6 +6357,121 @@ if (process.argv[5] === 'gh') {
     await sleep(900)
     assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value"), '')
     assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'REQUEST_CHANGES')
+  }
+  // GitHub is slow: a write is on screen as soon as GitHub saved it, while the read of every thread behind it is still on its way.
+  if (scene === 'saved-at-once') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => {
+      for (let i = 0; i < 80; i++) {
+        const result = await ev(expr)
+        if (result) return result
+        await sleep(125)
+      }
+      throw Error(`Timed out: ${expr}`)
+    }
+    const thread = '#ght-PRRT_kwDOWX9GK87F8EU-', box = thread + ' .gh-reply textarea', send = thread + ' .gh-reply [data-send]'
+    const bodies = () => ev(`[...document.querySelectorAll('${thread} .gh-c')].map(e => e.innerText).join('\\n')`)
+    const has = async (...texts) => { const all = await bodies(); return texts.map((x) => all.indexOf(x)) }
+    const free = (sel) => ev(`!document.querySelector('${sel}').disabled`)
+    // Every read answers with GitHub as it was when the read began, once it is let go.
+    await ev(`(() => {
+      const api = window.__handlers, reload = api['gh.reload'], mutate = api['gh.mutate']
+      window.__reads = []; window.__sends = []; window.__fail = false
+      api['gh.reload'] = async (input) => {
+        const got = structuredClone(await reload(input))
+        await new Promise(resolve => window.__reads.push(resolve))
+        return got
+      }
+      api['gh.mutate'] = async (input) => {
+        await new Promise(resolve => window.__sends.push(resolve))
+        if (window.__fail) { window.__fail = false; throw new Error('\\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}') }
+        return mutate(input)
+      }
+    })()`)
+    const reads = (n) => wait(`window.__reads.length === ${n}`)
+    const saved = async (n) => { await wait(`window.__sends.length === ${n}`); await ev(`window.__sends[${n - 1}]()`) }
+    // The box keeps the focus after a send, so the next words go straight in.
+    const reply = async (text) => { if (!await ev(`document.activeElement === document.querySelector('${box}')`)) await press(box); await type(text); await key('Enter', 'Enter', MOD) }
+
+    await reply('First reply')
+    await wait('window.__sends.length === 1')
+    assert.deepEqual([await has('First reply'), await free(send)], [[-1], false], 'nothing is drawn as sent before GitHub said so')
+    await shot('saved-waiting')
+    await saved(1)
+    await reads(1)
+    assert.ok((await has('First reply'))[0] > 0, 'on screen while the read behind it is on its way')
+    assert.deepEqual([await free(send), await ev(`document.querySelector('${box}').value`)], [true, ''])
+    await shot('saved-at-once')
+
+    // A second one right after it: the read from before it brings only the first, and is dropped.
+    await reply('Second reply')
+    await saved(2)
+    await reads(2)
+    const order = async () => { const [a, b] = await has('First reply', 'Second reply'); return a > 0 && b > a }
+    assert.ok(await order())
+    assert.ok(await ev(`document.activeElement === document.querySelector('${box}')`))
+    await type('Half a thought')
+    await ev(`window.__box = document.activeElement; window.__box.setSelectionRange(4, 4); window.__top = document.querySelector('.diff').scrollTop; window.__reads[0]()`)
+    await sleep(400)
+    assert.ok(await order(), 'a read that began before the write never takes it away')
+
+    // Submit compares the whole pending review: it waits for the read behind, which leaves the open box as it is.
+    const primary = '.gh-submit button.primary'
+    await ev('window.__reads[1]()')
+    await sleep(400)
+    assert.deepEqual(await ev(`[document.activeElement === window.__box, window.__box.isConnected, window.__box.value, window.__box.selectionStart, document.querySelector('.diff').scrollTop - window.__top]`), [true, true, 'Half a thought', 4, 0], 'no redraw, no jump, no lost text')
+    assert.ok(await order())
+    await reply(' sent')
+    await saved(3)
+    await reads(3)
+    await press('[data-anchor="btn.ghSubmit"]')
+    assert.deepEqual(await ev(`[document.querySelector('${primary}').disabled, document.querySelector('${primary}').ariaBusy]`), [true, 'true'])
+    await press('.gh-submit textarea')
+    await type('Sum')
+    await ev('document.activeElement.setSelectionRange(2, 2)')
+    await key('Enter', 'Enter', MOD)
+    await sleep(300)
+    assert.equal(await ev('window.__sends.length'), 3, 'nothing submitted yet')
+    await shot('saved-submit-waits')
+    await ev('window.__reads[2]()')
+    await wait(`!document.querySelector('${primary}').disabled`)
+    assert.deepEqual(await ev("[document.activeElement?.matches('.gh-submit textarea'), document.activeElement?.value, document.activeElement?.selectionStart]"), [true, 'Sum', 2], 'the box keeps the focus and the caret')
+    await press('.gh-submit button', '취소')
+    await wait("!document.querySelector('.gh-submit')")
+
+    // Refused: the text stays, with GitHub's words. The read it dropped is made again.
+    await reply('Kept')
+    await saved(4)
+    await reads(4)
+    await reply('Refused text')
+    await ev('window.__fail = true')
+    await saved(5)
+    await wait("document.querySelector('.gh-banner.err')?.textContent.includes('Seeded refusal')")
+    assert.equal(await ev(`document.querySelector('${box}').value`), 'Refused text')
+    assert.ok((await has('Kept'))[0] > 0 && (await has('Refused text'))[0] < 0)
+    await reads(5)
+    await ev('window.__reads[3](); window.__reads[4]()')
+
+    // Resolving folds the thread, and unfolds nothing when the read lands.
+    await ev(`[...document.querySelectorAll('${thread} .gh-th-head button')].find(b => /해결|Resolve/.test(b.textContent)).click()`)
+    await saved(6)
+    await reads(6)
+    assert.ok(await ev(`document.querySelector('${thread}').matches('.folded')`))
+    await ev('window.__reads[5]()')
+    await sleep(300)
+    assert.ok(await ev(`document.querySelector('${thread}').matches('.folded')`))
+
+    // A comment on a line: its thread takes the place of the box.
+    await comment()
+    await addToReview()
+    await saved(7)
+    await reads(7)
+    assert.deepEqual(await ev("[[...document.querySelectorAll('.gh-thread .gh-c')].filter(e => e.innerText.includes('마지막에 한 번만')).length, !!document.querySelector('.gh-compose textarea')]"), [1, false])
+    await shot('saved-line-comment')
+    await ev('window.__reads[6]()')
+    await sleep(300)
+    assert.equal(await ev("[...document.querySelectorAll('.gh-thread .gh-c')].filter(e => e.innerText.includes('마지막에 한 번만')).length"), 1)
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   }
   // AVATARS=fail makes the first read fail. Advance the timer without redrawing the review.
   if (scene === 'avatar-retry') {

@@ -140,7 +140,7 @@ declare module 'orca' {
     'gh.changeApply': { input: { token: string; projectId?: string; choice: AgentChoice; context: string } | Uploaded; output: ChangeDelivery }
     'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
     'gh.view': { input: { key: string; review: string; view: GhView; at: number }; output: { ok: true } }
-    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
+    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; /** The load whose PR was just read, for the new diff 새로고침 put in: its threads are used unless a write came between. */ carry?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
     'gh.checkout': { input: { github: GithubSource }; output: { ok: boolean } }
     'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice' | 'gh.peek' | 'agent.peek' | 'gh.fresh' | 'review.bind'; code: string; ms?: number }; output: { ok: true } }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */

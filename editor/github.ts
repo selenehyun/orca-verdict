@@ -6,8 +6,8 @@
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
-import { anchorLine, commentTime, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
-import type { Mutation } from '../src/github'
+import { anchorLine, commentTime, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
@@ -676,6 +676,12 @@ async function pages(l: GhLoad) {
  *  on screen, and for the review on screen, is shown. One that replaces a full read still on its way is full too. */
 let started = 0
 let wantFull = false
+/** A saved write is on screen from its own answer, and no read after it has landed yet. */
+let uncorrected = false
+/** Submit and discard compare the whole pending review, which only that read brings. After a failed one the worker's own check decides. */
+const settling = () => uncorrected && !error
+/** 새로고침 read this PR just before it put the diff of `source` in: that load is used for it. */
+let carry: { source: string; key: string } | undefined
 async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   const review = r()
   if (!review) return
@@ -697,9 +703,11 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const tag = diskTags()[0]
     const pr = picked?.pr
     const previous = load
+    const carried = carry?.source === here ? carry.key : undefined
+    carry = undefined
     const next: GhLoad & { view?: GhView } =
       all || !previous
-        ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
+        ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carried ? { carry: carried } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
     if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
@@ -710,7 +718,8 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const wasProvisional = provisional
     provisional = false
     const retryViewed = reconcileViewed(next, got, no)
-    if (applyLoad(next, got, r()!, all) || wasProvisional) renderKeepingAnchor()
+    const waited = desk.submitOpen && settling()
+    if (applyLoad(next, got, r()!, all) || wasProvisional || waited) renderKeepingAnchor()
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
     if (late()) return
@@ -770,6 +779,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   if (!threads.some((x) => x.comments.some((c) => c.id === desk.editing))) desk.editing = undefined // deleted on GitHub: its text goes to lostTexts
   status = 'ready'
   error = ''
+  uncorrected = false
   if (!samePr(beforePr, next.pr)) host.picked()
   if (!openedOnce) (openedOnce = true), host.openFiles([...new Set(threads.filter((x) => !x.isResolved).map((x) => x.path))])
   return !equivalent
@@ -932,6 +942,7 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
         return !!apart && (host.flash(t('gh.refreshedApart')), true)
       }
       freshened = nextDiff // before adopted runs: this swap is not another tab's
+      if (load) carry = { source: loadSource(next), key: load.key }
       host.replace(next, changed, previouslyViewed) // the boxes follow it too (adopted)
       snapshotHead = next.github!.headSha
       sync(next)
@@ -1125,7 +1136,7 @@ function redrawDraft(on: Desk, key: string) {
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
-  if (busy || !active() || !load || !review || pending.busy(chooseKey())) return
+  if (busy || !active() || !load || !review || pending.busy(chooseKey()) || ((m.op === 'submit' || m.op === 'discard') && settling())) return
   if (provisional) return host.flash(t('gh.notReady'))
   // Drawn for another PR or account than the one loaded: never sent there.
   if (from !== desk) return host.flash(t('gh.prLoading'))
@@ -1135,7 +1146,19 @@ function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?:
   ++started // An earlier page can still be on its way when this write begins.
   busy = label
   desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
-  return (sending = send(desk, m, draftKey, done))
+  // This write dropped the read behind the one before it: read again, also when it failed.
+  return (sending = send(desk, m, draftKey, done).finally(() => { if (settling()) void refresh(false) }))
+}
+/** Puts what GitHub answered a saved write with in its place. False: nothing to put, so only a read shows the write. */
+function put({ saved, pendingId }: Applied, seen: { key: string; expectedHead: string }) {
+  if (!saved || !loadHere() || load!.key !== seen.key) return false
+  ++started // a read from before the write was saved
+  const made = saved.comments?.[0]
+  const known = made && threads.some((x) => x.comments.some((c) => c.id === made.id))
+  threads = withSaved(threads, saved)
+  // Without `mark`: what else the pending review holds now, only the read behind says.
+  if (pendingId && made?.state === 'PENDING' && !known) load = { ...load!, pr: { ...load!.pr, pending: { id: pendingId, count: (load!.pr.pending?.count ?? 0) + 1, commit: seen.expectedHead } } }
+  return (uncorrected = true)
 }
 const dropSent = (key: string, on = desk) => {
   on.drafts.delete(key)
@@ -1190,7 +1213,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
     if (out.reconciled) host.flash(t('gh.reconciled'))
-    await refresh(false)
+    if (!put(out, saw)) await refresh(false)
   } catch (e) {
     tell(why(e))
     // Refused for what GitHub holds now: show that, so the next press is about it.
@@ -1959,10 +1982,14 @@ function reconcileViewed(next: GhLoad, got: Awaited<ReturnType<typeof pages>>, r
 }
 
 function renderKeepingAnchor(draw = () => host.render()) {
-  const anchor = (document.activeElement as HTMLElement | null)?.dataset.anchor
+  const was = document.activeElement as HTMLElement | null
+  const anchor = was?.dataset.anchor
   draw()
-  if (anchor && document.activeElement === document.body)
-    document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
+  if (document.activeElement !== document.body) return
+  if (anchor) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
+  // The submit dialog is drawn anew. After ⌘↵ pressed while it waited, keepTyping no longer gives the caret back.
+  const box = was?.closest('.overlay') && was instanceof HTMLTextAreaElement ? document.querySelector<HTMLTextAreaElement>('.gh-submit textarea') : null
+  if (box) box.focus({ preventScroll: true }), box.setSelectionRange((was as HTMLTextAreaElement).selectionStart, (was as HTMLTextAreaElement).selectionEnd)
 }
 
 /** V and both Viewed checkboxes use the same per-file write. */
@@ -2203,7 +2230,7 @@ function overlay(): HTMLElement | null {
       'div',
       { class: 'gh-row' },
       load.pr.pending
-        ? btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, disabled: !!busy }, () => {
+        ? btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, disabled: !!busy || settling() }, () => {
             const key = armKey()
             if (!key || desk.discardArmed !== key) return (desk.discardArmed = key), host.render()
             desk.discardArmed = ''
@@ -2212,7 +2239,7 @@ function overlay(): HTMLElement | null {
         : null,
       h('span', { class: 'spacer' }),
       btn(t('action.cancel'), { class: 'btn' }, () => ((desk.submitOpen = false), host.render())),
-      btn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', disabled: !!busy }, submit)
+      busyBtn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', disabled: !!busy }, settling(), submit)
     )
   )
   dialog.addEventListener('keydown', (e) => {

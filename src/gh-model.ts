@@ -50,6 +50,15 @@ export type GhThread = {
   viewerCanUnresolve: boolean
   comments: GhComment[]
 }
+/** What GitHub answered a saved write with: a new thread, or a thread's id with only what the write changed of it. */
+export type Saved = Partial<GhThread> & Pick<GhThread, 'id'>
+/** The threads with a saved write in its place, as the next full read has it: GitHub lists threads and comments oldest first. */
+export function withSaved(threads: GhThread[], { comments = [], ...saved }: Saved): GhThread[] {
+  const was = threads.find((x) => x.id === saved.id)
+  if (!was) return saved.path === undefined ? threads : [...threads, { ...saved, comments } as GhThread]
+  const added = comments.filter((c) => !was.comments.some((x) => x.id === c.id))
+  return threads.map((x) => (x === was ? { ...was, ...saved, comments: [...was.comments, ...added] } : x))
+}
 export type PrMeta = {
   id: string
   owner: string

@@ -28,7 +28,8 @@ const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendi
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
 // The worker's memory of an open tab, for the scene that reopens a question card.
 const keepsView = q.get('behavior')?.startsWith('ask')
-const answer = () => ({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
+// A copy, as from the worker: a later write never changes what the editor holds.
+const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) } }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
 window.__gh = { pr, threads: () => threads, viewed, writes: [] }
 Object.assign(window.__handlers, {
@@ -63,7 +64,9 @@ Object.assign(window.__handlers, {
       pendingId = undefined
     }
     if (m.op === 'discard') { threads = threads.map((t) => ({ ...t, comments: t.comments.filter((c) => c.state !== 'PENDING') })).filter((t) => t.comments.length); pendingId = undefined }
-    return m.op === 'thread' || m.op === 'reply' ? { pendingId } : {}
+    const saved = m.op === 'thread' ? threads.at(-1) : m.op === 'reply' ? { id: m.threadId, comments: find(m.threadId).comments.slice(-1) }
+      : m.op === 'resolve' || m.op === 'unresolve' ? (({ id, isResolved, viewerCanResolve, viewerCanUnresolve }) => ({ id, isResolved, viewerCanResolve, viewerCanUnresolve }))(find(m.threadId)) : undefined
+    return structuredClone({ ...(m.op === 'thread' || m.op === 'reply' ? { pendingId } : {}), ...(saved ? { saved } : {}) })
   },
   'gh.view': async ({ view }) => (keepsView && sessionStorage.setItem('gh-view', JSON.stringify(view)), { ok: true }),
   'gh.openPr': async () => ({ file: `sandbox-pr1${REVIEW_EXT}` }),
