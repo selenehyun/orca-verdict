@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.0
+
+- **Conversation tab.** A pull request’s general comments, review summaries and threads are now in one list beside **Findings** and **Files**. Press a thread’s file and line to see it in the code while the list keeps your place. Code in a comment takes one row there: press **Open wide** to read the comment over the diff at full width, and `Esc` to go back to the code where you left it.
+- **Merge from the header.** Once a pull request is approved, merge it from the review header with a method its repository allows. If it can’t be merged yet, the header says why. Nothing is merged until you press the merge button in the confirmation.
+- **Edits from a question.** Ask for a change in a pull request question card. When the agent proposes one, the card shows the changes and where a push would go. After you approve, a new agent does the work in the pull request’s workspace and the result appears in the same card. Verdict starts no edit and pushes nothing until you approve.
+- **Reply suggestions.** Ask an agent about a GitHub thread, and its answer can also suggest a reply in grey in the empty reply box. Press `Tab` to use it, then edit it. Nothing is posted until you press reply. Restart agent sessions that were open before the update to get suggestions.
+- **Review order from `REVIEW.md`.** Write what to read first and what is safe to skim in a `REVIEW.md` at the top of your repository, in your own words. Verdict reads it from the base branch and puts the files to read first under **Look first**.
+- **Draft a `REVIEW.md`.** If the repository has none, choose **Draft REVIEW.md** under **Review skills**. An agent writes it in a new worktree, and Verdict tells you when the draft is ready to view. The agent commits or opens a pull request only when you ask.
+- **Viewed folds the file.** Marking a file **Viewed** folds its code, and unmarking it opens it again. Files stay folded or open the way you left them, also after a restart, until their code or Viewed state changes.
+- **View settings.** The gear at the right end of the header now holds Unified or Split, Focus view, Explains, the cursor guide, its color and the guide. Their keys still work. The pull request’s number is now the one link to its GitHub page.
+- **Pull requests in progress.** The sidebar’s **To review** tab now leaves out pull requests labelled `WIP` or `DMG`. Check **PRs in progress** to see only those. Change the labels in Settings → Plugins → Verdict.
+- **Hide a repository.** Press the **X** on its row in the sidebar to take it out of every tab. Bring it back from **Hidden repositories** below the list.
+- **Your project first.** The sidebar starts with the project of your current workspace, then those whose pull requests you opened recently. Each project appears as it arrives from GitHub. The last lists show at once after a restart. They include titles and authors of private pull requests and are stored unencrypted on this computer.
+- **Orca asks you to approve this update** because it adds the setting for those labels. Verdict gets no new permissions.
+- **One outline.** A grey outline shows the box you are on. From a thread or a note, the first `A`, `D` or `E` only goes back to the finding. Press it again to act.
+- **Keyboard.** With the keyboard in the code, `C` comments on that line or the selected lines. `Tab` now reaches walkthroughs, explanation cards and everything after the code, and brings the current card into view.
+- **Screen readers.** Verdict now exposes the text of cards, notes and threads, names each code editor, and announces where `J` and `K` went and when an answer arrives.
+- **Contrast and zoom.** Small text, line numbers and text box borders have stronger colors, and high contrast mode outlines what is current or pressed. Cards and threads stay on screen in narrow windows and at 200% zoom.
+- **Better answers.** Answers about a pull request’s code now take its title and description into account. Open a **Changed behavior** note and press **Ask** to ask the agent about it.
+- **GitHub comments.** Replies, new comments and resolved threads show as soon as GitHub has saved them. A picture pasted as HTML shows as a link instead of its tag.
+- Fixed questions, replies and comments that could stay unsent, or lose a letter, when the review updated while you typed or pressed send.
+- Fixed a second empty space above changed lines in split view, comment threads that could be cut off, deleted lines without syntax colors, and walkthrough steps that left the screen when the window got shorter.
+
 ## 0.8.0
 
 - **Changed behavior** is now on by default. After you open a GitHub pull request’s review, its Findings tab lists up to three AI-suggested changes in behavior. It uses your own Claude login, costs about $0.02 per pull request, runs again when you load new commits, and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict. If you had already turned it off, it stays off.
