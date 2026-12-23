@@ -2285,12 +2285,11 @@ const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElement>('[
 function mergeAction(): { main: boolean; el: HTMLElement } | undefined {
   const { info, unapproved, error } = mergeHere() ?? {}
   const note = (text: string, role?: string) => h('span', { class: 'gh-merge-why', id: 'gh-merge-why', role }, text)
-  const openBtn = () => btn([t('gh.merge.open'), extIcon()], { class: 'btn', 'data-anchor': 'btn.ghMerge', 'aria-describedby': 'gh-merge-why' }, openPrPage)
   const line = (...parts: Child[]) => h('span', { class: 'gh-merge-line' }, ...parts)
-  if (mergeKey() && desk.mergeLost) return { main: false, el: line(openBtn(), note(t('gh.merge.why.unknown'), 'status')) }
-  if (error || unapproved) return { main: false, el: line(openBtn(), note(error ? textOf(error) : t('gh.merge.unapproved'))) }
+  if (mergeKey() && desk.mergeLost) return { main: false, el: line(note(t('gh.merge.why.unknown'), 'status')) }
+  if (error || unapproved) return { main: false, el: line(note(error ? textOf(error) : t('gh.merge.unapproved'))) }
   if (!info) return undefined
-  if (info.queue) return { main: true, el: info.queue === 'in' ? line(openBtn(), note(t('gh.merge.queued'))) : btn([t('gh.merge.queue'), extIcon()], { class: 'btn primary cta', 'data-anchor': 'btn.ghMerge' }, openPrPage) }
+  if (info.queue) return { main: true, el: info.queue === 'in' ? line(note(t('gh.merge.queued'))) : btn([t('gh.merge.queue'), extIcon()], { class: 'btn primary cta', 'data-anchor': 'btn.ghMerge' }, openPrPage) }
   const method = mergeMethod(info)
   if (!method) return { main: false, el: line(note(t('gh.merge.none'))) }
   const why = mergeBlock(info)
@@ -2432,8 +2431,8 @@ function header(): HTMLElement | null {
   return h(
     'div',
     { class: 'gh-pr', 'data-anchor': 'header.github' },
-    btn(`#${pr.number}`, { class: 'link', 'data-anchor': 'btn.ghPr', title: pr.url }, () => void orca.shell?.openExternal(pr.url).catch(() => null)),
-    btn(extIcon(), { class: 'icon-btn', 'aria-label': t('gh.openInBrowser'), title: `${t('gh.openInBrowser')} · ${pr.url}` }, () => void orca.shell?.openExternal(pr.url).catch(() => null)),
+    // With no merge button to say it, the reason is read with this one, which then gets the focus.
+    btn([`#${pr.number}`, extIcon()], { class: 'link', 'data-anchor': 'btn.ghPr', 'aria-label': t('gh.openInBrowser', { n: pr.number }), title: pr.url, 'aria-describedby': merging?.el.querySelector('.gh-merge-why:only-child') ? 'gh-merge-why' : undefined }, openPrPage),
     stateChip(pr),
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
     !remote() || r()?.repo ? busyBtn(t('gh.changePr'), { class: 'link', title: t('gh.changePrTitle') }, pending.busy(chooseKey()), () => void changePr()) : null,

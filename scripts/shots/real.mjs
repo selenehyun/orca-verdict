@@ -5484,6 +5484,21 @@ if (process.argv[5] === 'gh') {
     const merges = () => ev(`window.__gh.writes.filter(m => m.op === 'merge')`)
     const tag = `${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}`
     const base = await ev('window.__merge')
+    /** No merge button: the reason alone, read with the one control that opens the PR page. */
+    const onlyLink = async (why) => {
+      const [names, said] = await ev(`(() => {
+        const names = [], { openExternal } = orca.shell
+        for (const b of document.querySelectorAll('.gh-pr button:not(${at('btn.ghSubmit')}, ${at('btn.ghRefresh')})')) {
+          orca.shell.openExternal = async (u) => (u === window.__gh.pr.url && names.push(b.ariaLabel ?? b.textContent), { opened: true })
+          b.click()
+        }
+        orca.shell.openExternal = openExternal
+        return [names, document.getElementById(document.querySelector('${at('btn.ghPr')}').getAttribute('aria-describedby'))?.textContent]
+      })()`)
+      assert.deepEqual(names, ['브라우저에서 PR #1 열기'], 'one control opens the PR page')
+      assert.match(await line(), why)
+      assert.match(said, why)
+    }
     /** GitHub now says this, and the person refreshes. */
     const now = async (merge, pr = {}) => {
       await ev(`window.__merge = ${JSON.stringify(typeof merge === 'string' ? merge : merge && { ...base, ...merge })}; Object.assign(window.__gh.pr, { state: 'OPEN' }, ${JSON.stringify(pr)}); window.__mergeReads = 0; document.querySelector('${at('btn.ghRefresh')}').click()`)
@@ -5551,7 +5566,15 @@ if (process.argv[5] === 'gh') {
     await press(at('btn.ghMerge'))
     assert.equal(await ev('window.__opened'), 'https://github.com/selenehyun/verdict-sandbox/pull/1')
     await now('\u2063i18n:gh.err.mergePolicy{"detail":"main"}')
-    assert.equal(await line(), 'GitHub에서 열기main 브랜치의 병합 규칙을 읽지 못해 병합 방식을 표시하지 않아요.')
+    await onlyLink(/^main 브랜치의 병합 규칙을 읽지 못해 병합 방식을 표시하지 않아요\.$/)
+    await now({ queue: 'in' })
+    await onlyLink(/^병합 대기열에 있어요$/)
+    // The merge button goes away under the focus: the PR's number gets it.
+    await now({})
+    await ev(`${button}.focus()`)
+    await now(false)
+    await onlyLink(/^쓰기 권한이 있는 사람의 승인이 아직 없어요$/)
+    assert.equal(await focus(), 'btn.ghPr')
     await now(null)
     assert.equal(await line(), null, 'not offered')
     await now({}, { isDraft: false })
@@ -5593,7 +5616,7 @@ if (process.argv[5] === 'gh') {
 
     // Rules that cannot be read are said where no review is required too.
     await now('\u2063i18n:gh.err.mergePolicy{"detail":"main"}', { reviewDecision: null })
-    assert.match(await line(), /^GitHub에서 열기main 브랜치의 병합 규칙을 읽지 못해/)
+    assert.match(await line(), /^main 브랜치의 병합 규칙을 읽지 못해/)
     await now({}, { reviewDecision: 'APPROVED' })
 
     // Checks that run for long, then GitHub working the answer out: still read again.
@@ -5639,8 +5662,9 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await ev(`[!!document.querySelector('.gh-merge'), document.activeElement?.closest('.gh-merge') !== null, document.querySelector('${at('merge.cancel')}').ariaDisabled]`), [true, true, 'true'], 'the question stays, with the focus')
     await ev('window.__answer()')
     await until(`!document.querySelector('.gh-merge') && document.querySelector('.gh-merge-line')?.textContent.includes('결과를 아직 몰라요')`)
-    assert.deepEqual(await ev(`[document.querySelector('.gh-merge-line button').textContent, document.querySelector('.gh-banner.err'), document.querySelector('.gh-state').textContent]`), ['GitHub에서 열기', null, '열린 PR'])
-    assert.equal(await focus(), 'btn.ghMerge')
+    assert.deepEqual(await ev(`[document.querySelector('.gh-banner.err'), document.querySelector('.gh-state').textContent]`), [null, '열린 PR'])
+    assert.equal(await focus(), 'btn.ghPr')
+    await onlyLink(/결과를 아직 몰라요/)
     await until(`!document.querySelector('.gh-banner')`)
     await shot(`unknown-${tag}`)
     await ev(`Object.assign(window.__gh.pr, { state: 'MERGED' })`)
@@ -5740,15 +5764,15 @@ if (process.argv[5] === 'gh') {
     await click('merge.cancel')
     await ev('window.__merge = false')
     await refresh()
-    assert.equal(await ev(line), 'GitHub에서 열기쓰기 권한이 있는 사람의 승인이 아직 없어요')
+    assert.equal(await ev(line), '쓰기 권한이 있는 사람의 승인이 아직 없어요')
     assert.equal(await ev(`!!${at('btn.ghMergeMenu')}`), false)
     await shot(`unapproved-${tag}`)
     assert.equal(await merges(), 1)
   }
-  // Open-PR button: the icon next to #N hands the PR URL to the host's shell.openExternal (stubbed here).
+  // Open-PR button: #N ↗ hands the PR URL to the host's shell.openExternal (stubbed here).
   if (scene === 'openpr') {
     await ev(`orca.shell = { openExternal: async (u) => ((window.__opened = u), { opened: true }) }`)
-    await press('.gh-pr .icon-btn[aria-label="브라우저에서 PR 열기"]'); await sleep(300)
+    await press('[data-anchor="btn.ghPr"]'); await sleep(300)
     console.log('OPENED', await ev('window.__opened'))
   }
   // Comment range (gh range): the kept-range thread's lines on the diff, faint, then strong on hover; the
