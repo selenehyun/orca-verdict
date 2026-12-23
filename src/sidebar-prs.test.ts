@@ -1,4 +1,5 @@
-import type { JsonValue } from 'orca'
+import { mock } from 'node:test'
+import type { JsonValue, PrPart } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type TreeSnapshot } from 'orca/testing'
 import { jsonSize } from './gh-model'
 import { githubCom, type Exec } from './github'
@@ -21,7 +22,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue> } = {}) {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void> } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], storage: options.storage, results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -52,12 +53,13 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     const n = ++calls
     if (variables.q0) searches.push(`${/search\(type: (\w+)/.exec(query)?.[1]} ${variables.q0} after ${variables.after0}`)
     if (n === 1 && options.pause) await options.pause()
-    if (options.limited) {
-      if (n !== 1) throw new Error('unexpected batch after rate limit')
+    if (options.limited && n === 1) {
       return { code: 1, stdout: 'HTTP/2.0 429 Too Many Requests\nRetry-After: 8\n\n{"message":"rate limited"}', stderr: '' }
     }
     if (options.many) {
       const first = Number(/first: (\d+)/.exec(query)?.[1])
+      const repos = Object.keys(variables).filter(key => /^repo\d/.test(key)).map(key => variables[key] as string)
+      await options.onBatch?.(repos)
       for (let i = 0; variables[`repo${i}`]; i++)
         data[`r${i}`] = { pullRequests: { ...connection(n), totalCount: 20, nodes: Array.from({ length: first }, (_, j) => ({
           ...node(j + 1 + (Number(variables.after0) || 0)), isDraft: false, title: '🧪'.repeat(250), author: { login: '🧪'.repeat(100) },
@@ -100,7 +102,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
   let finish!: (repo?: string) => void
   let opened!: (owner: string, repo: string) => void
   const worker = await mountWorker({ default: orca => {
-    const io = { gh: githubCom(gh), localAccount: async () => account, remotes: async (path: string) => {
+    const io = { gh: githubCom(gh), localAccount: async () => options.localAccount === undefined ? account : options.localAccount ?? undefined, remotes: async (path: string) => {
       await options.onRemote?.(path)
       if (unavailable.has(path)) throw new Error('unreadable seed')
       if (options.many) return `origin git@github.com:org/${path.split('/').pop()}.git (fetch)\n`
@@ -227,12 +229,18 @@ test('bounds the reply from 50 repositories and preserves their counts', async (
 })
 
 test('stops after a GitHub rate-limit response and returns the retry time', async () => {
-  const { worker } = await seed({ many: 50, limited: true })
+  // Three more batches are on their way when GitHub refuses the first.
+  const others = gate()
+  let batches = 0
+  const { worker } = await seed({ many: 50, limited: true, onBatch: async () => { batches++; await others.wait } })
   try {
     const result = await worker.request('prs.read', { tab: 'all' })
     assert.ok(!result.ok)
     assert.match(result.error, /gh.err.rateLimited/)
     assert.match(result.error, /"at":"[^"]+"/)
+    others.open()
+    for (let i = 0; i < 20; i++) await turn()
+    assert.equal(batches, 3)
   } finally {
     worker.deactivate()
   }
@@ -438,7 +446,8 @@ test('an inaccessible repository does not invalidate fresh sidebar lists on retu
     await view.setVisible(true)
     assert.equal(view.find(row), null)
     assert.equal(reads().length, 3)
-    assert.deepEqual(view.persisted.storage, {})
+    const stored = view.persisted.storage as Record<string, { account: string }>
+    assert.deepEqual(Object.entries(stored).map(([key, list]) => [key, list.account]), [['prs.list.review', 'another']])
   } finally {
     await view.unmount()
     await worker.deactivate()
@@ -747,6 +756,181 @@ test('past 50 projects the focused one is read with the first page and keeps its
     assert.equal(next.at(-1), 'org/p9')
   } finally {
     worker.deactivate()
+  }
+})
+
+const partsOf = (worker: { posts: readonly { event: string; payload?: unknown }[] }, read: number) =>
+  worker.posts.filter(post => post.event === 'prs.part').map(post => post.payload as PrPart).filter(part => part.read === read)
+const turn = () => new Promise<void>(resolve => setImmediate(() => resolve()))
+async function until(ready: () => boolean) {
+  for (let i = 0; i < 500 && !ready(); i++) await turn()
+  assert.ok(ready())
+}
+const gate = () => {
+  let open!: () => void
+  return { wait: new Promise<void>(resolve => { open = resolve }), open: () => open() }
+}
+const repo = (key: string) => key.split('/')[1]!
+
+test('names every project at once, then hands over each batch as it arrives, the current project and recent ones first', async () => {
+  const batches: string[][] = []
+  const rest = gate()
+  const { worker, host, opened } = await seed({ many: 40, onBatch: async repos => {
+    batches.push(repos)
+    if (!repos.includes('p39')) await rest.wait
+  } })
+  host.respond('workspace.list', { workspaces: [workspace('here', 'p39', '/seed/p39')], truncated: false })
+  host.respond('workspace.readContext', focused('here'))
+  opened('org', 'p20')
+  opened('org', 'p30')
+  try {
+    await worker.request('prs.account', {})
+    const reading = worker.request('prs.read', { tab: 'all', account: 'dev', read: 7 })
+    await until(() => partsOf(worker, 7).length === 2)
+    const [start, first] = partsOf(worker, 7)
+    assert.equal(start!.projects.length, 40)
+    assert.ok(start!.projects.every(p => p.loading && !p.rows.length))
+    assert.deepEqual(start!.start, { more: false })
+    assert.deepEqual(batches[0]!.slice(0, 3), ['p39', 'p30', 'p20'])
+    assert.deepEqual(first!.projects.map(p => repo(p.key)), batches[0])
+    assert.ok(first!.projects.every(p => p.rows.length === 2 && !p.loading))
+    // The free place took one more batch: never more than four at a time.
+    await until(() => batches.length === 5)
+    for (let i = 0; i < 20; i++) await turn()
+    assert.equal(batches.length, 5)
+    rest.open()
+    const result = await reading
+    assert.ok(result.ok)
+    assert.deepEqual(result.value.list.all!.projects.map(p => p.key), start!.projects.map(p => p.key))
+    assert.ok(result.value.list.all!.projects.every(p => p.rows.length === 2 && !p.loading))
+    assert.equal(partsOf(worker, 7).length, 11)
+  } finally {
+    rest.open()
+    await worker.deactivate()
+  }
+})
+
+test('a project that hangs or breaks its whole batch does not hold back or clear the others', async () => {
+  const hang = gate()
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const { worker } = await seed({ many: 8, onBatch: async repos => {
+    if (repos.includes('p1')) await hang.wait
+    if (repos.includes('p6')) throw new Error('HTTP 502')
+  } })
+  const arrived = () => partsOf(worker, 1).slice(1).flatMap(part => part.projects)
+  try {
+    const reading = worker.request('prs.read', { tab: 'all', account: 'dev', read: 1 })
+    await until(() => arrived().length === 4)
+    assert.deepEqual(arrived().map(p => [repo(p.key), p.rows.length, !!p.error]).sort(), [['p4', 10, false], ['p5', 10, false], ['p6', 0, true], ['p7', 10, false]])
+    mock.timers.tick(8_000)
+    await until(() => arrived().length === 7)
+    assert.ok(!arrived().some(p => p.key === 'org/p1'))
+    hang.open()
+    const result = await reading
+    assert.ok(result.ok)
+    assert.deepEqual(result.value.list.all!.projects.map(p => [repo(p.key), p.rows.length]), [['p0', 10], ['p1', 10], ['p2', 10], ['p3', 10], ['p4', 10], ['p5', 10], ['p6', 0], ['p7', 10]])
+  } finally {
+    hang.open()
+    mock.timers.reset()
+    await worker.deactivate()
+  }
+})
+
+test('a part keeps the pages loaded earlier, and one too large for a post is split', async () => {
+  const { worker } = await seed({ many: 4 })
+  try {
+    await worker.request('prs.account', {})
+    const before = await worker.request('prs.read', { tab: 'all', account: 'dev', read: 1 })
+    assert.ok(before.ok)
+    const project = before.value.list.all!.projects[0]!
+    assert.equal(project.rows.length, 20)
+    assert.equal(partsOf(worker, 1).length, 5)
+    for (const part of partsOf(worker, 1)) assert.ok(jsonSize(part).bytes <= 256 * 1024)
+    assert.ok((await worker.request('prs.more', { account: 'dev', tab: 'all', key: project.key, after: project.next! })).ok)
+    assert.ok((await worker.request('prs.read', { tab: 'all', account: 'dev', read: 2 })).ok)
+    const again = partsOf(worker, 2).slice(1).flatMap(part => part.projects).find(p => p.key === project.key)
+    assert.equal(again?.rows.length, 40)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('a newer read stops the parts of the one before', async () => {
+  const hold = gate()
+  let batches = 0
+  const { worker } = await seed({ many: 4, onBatch: async () => { if (++batches === 1) await hold.wait } })
+  try {
+    const old = worker.request('prs.read', { tab: 'all', account: 'dev', read: 1 })
+    await until(() => batches === 1)
+    assert.ok((await worker.request('prs.read', { tab: 'all', account: 'dev', read: 2 })).ok)
+    hold.open()
+    assert.equal((await old).ok, false)
+    assert.equal(partsOf(worker, 1).length, 1)
+  } finally {
+    hold.open()
+    await worker.deactivate()
+  }
+})
+
+test('after a restart the last list is there before any GitHub answer, only for the same account', async () => {
+  const first = await seed()
+  await first.worker.request('prs.account', {})
+  const read = await first.worker.request('prs.read', { tab: 'all' })
+  assert.ok(read.ok)
+  assert.ok((await first.worker.request('prs.more', { account: 'dev', tab: 'all', key: 'org/app', after: 'seed-next' })).ok)
+  await until(() => JSON.stringify(first.host.data().storage).includes('Seed PR 2'))
+  const storage = first.host.data().storage as Record<string, JsonValue>
+  await first.worker.deactivate()
+  const old = { 'prs.list.all': { ...storage['prs.list.all'] as object, version: 0 } } as Record<string, JsonValue>
+  const damaged = { 'prs.list.all': { version: 1, account: 'dev', offset: 0 } } as Record<string, JsonValue>
+
+  for (const [saved, localAccount, shown, left] of [
+    [storage, 'dev', true, true], [storage, 'someone-else', false, false], [storage, null, false, true], [old, 'dev', false, false], [damaged, 'dev', false, false]
+  ] as const) {
+    const { worker, host } = await seed({ storage: structuredClone(saved), localAccount, onViewer: async () => assert.fail('asked GitHub') })
+    try {
+      const cached = await worker.request('prs.cache', { tab: 'all' })
+      assert.equal(cached.page?.at, shown ? read.value.list.all!.at : undefined)
+      assert.equal(cached.page?.stale, shown ? true : undefined)
+      assert.deepEqual(cached.page?.projects.find(p => p.key === 'org/app')?.rows.map(pr => pr.number), shown ? [1, 2] : undefined)
+      for (let i = 0; i < 20; i++) await turn()
+      assert.equal('prs.list.all' in host.data().storage, left)
+    } finally {
+      await worker.deactivate()
+    }
+  }
+
+  // GitHub names another account than gh's own setting.
+  const moved = await seed({ storage: structuredClone(storage), localAccount: null })
+  try {
+    moved.switchTo('someone-else')
+    assert.ok((await moved.worker.request('prs.account', {})).ok)
+    assert.deepEqual(await moved.worker.request('prs.cache', { tab: 'all' }), {})
+    await until(() => !('prs.list.all' in moved.host.data().storage))
+  } finally {
+    await moved.worker.deactivate()
+  }
+})
+
+test('a stored list stays under the value limit and leaves out the oldest pull requests', async () => {
+  const { worker, host } = await seed({ many: 40 })
+  try {
+    await worker.request('prs.account', {})
+    const read = await worker.request('prs.read', { tab: 'all' })
+    assert.ok(read.ok)
+    assert.ok(jsonSize(read.value).bytes > 256 * 1024)
+    await until(() => 'prs.list.all' in host.data().storage)
+    const stored = host.data().storage['prs.list.all'] as { page: { projects: { count: number; next: string | null; rows: { number: number }[] }[] } }
+    assert.ok(jsonSize(stored).bytes <= 256 * 1024)
+    assert.equal(stored.page.projects.length, 40)
+    for (const project of stored.page.projects) {
+      assert.equal(project.count, 20)
+      assert.equal(project.rows.length, 1)
+      // Load more would skip what was left out.
+      assert.equal(project.next, null)
+    }
+  } finally {
+    await worker.deactivate()
   }
 })
 
