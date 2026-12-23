@@ -297,11 +297,43 @@ test('keeps the tab tree during visibility, workspace and manual refreshes and r
   }
 })
 
-test('an obsolete review read cannot replace rows after selecting another tab', async () => {
+test('a workspace event cannot replace manual refresh with a fresh cache hit', async () => {
   let release!: () => void
   let start!: () => void
   const wait = new Promise<void>(resolve => { release = resolve })
   const started = new Promise<void>(resolve => { start = resolve })
+  let reads = 0
+  let checks = 0
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.account': async () => {
+      if (++checks === 2) { start(); await wait }
+      return { ok: true, value: 'dev' }
+    },
+    'prs.read': input => { reads++; return listRequests['prs.read'](input) }
+  } }), locale: 'en' })
+  try {
+    const refresh = view.press({ type: 'IconButton', label: 'Refresh' })
+    await started
+    const changed = view.emit('workspace.changed', {
+      context: { workspaceId: 'other', displayName: 'Other', branch: 'main', terminals: [] }
+    })
+    release()
+    await Promise.all([refresh, changed])
+    assert.equal(reads, 2)
+  } finally {
+    release()
+    await view.unmount()
+  }
+})
+
+test('two tab switches during manual prs.read ignore the late result and leave the original rows visible', async () => {
+  let release!: () => void
+  let start!: () => void
+  let mineStarted!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const started = new Promise<void>(resolve => { start = resolve })
+  const mine = new Promise<void>(resolve => { mineStarted = resolve })
   let delayed = false
   const view = await mount(sidebar, { host: mockHost({ requests: {
     ...listRequests,
@@ -311,19 +343,27 @@ test('an obsolete review read cannot replace rows after selecting another tab', 
         await wait
         return { ...seeded, value: { ...seeded.value, list: { review: { ...seeded.value.list.review, projects: [] } } } }
       }
+      if (input.tab === 'mine') mineStarted()
       return listRequests['prs.read'](input)
     }
   } }), locale: 'en' })
+  const tabTree = () => (view.tree() as TreeSnapshot).children?.find(node => typeof node !== 'string' && node.type === 'Tabs')
   try {
+    const original = tabTree()
     delayed = true
     const click = view.press({ type: 'IconButton', label: 'Refresh' })
     await started
-    const select = view.select({ type: 'Tabs' }, 'mine')
+    assert.deepEqual(tabTree(), original)
+    assert.equal(view.find({ type: 'Skeleton' }), null)
+    assert.equal(view.find({ type: 'Callout' }), null)
+    const toMine = view.select({ type: 'Tabs' }, 'mine')
+    await mine
+    const toReview = view.select({ type: 'Tabs' }, 'review')
     release()
-    await Promise.all([click, select])
-    assert.equal(view.valueOf({ type: 'Tabs' }), 'mine')
-    assert.ok(view.find({ type: 'EmptyState', text: /no open pull requests/i }))
+    await Promise.all([click, toMine, toReview])
+    assert.equal(view.valueOf({ type: 'Tabs' }), 'review')
     assert.ok(view.find({ type: 'Tab', label: /To review 4/ }))
+    assert.ok(view.find({ type: 'ListItem', text: /Retry only failed uploads/ }))
   } finally {
     release()
     await view.unmount()
@@ -347,5 +387,56 @@ test('cold open groups have non-interactive PR rows and one loading label, while
     } finally {
       await view.unmount()
     }
+  }
+})
+
+test('a returning panel draws cached rows before account verification without an empty or loading state', async () => {
+  let releaseCache!: () => void
+  let releaseAccount!: () => void
+  let checking!: () => void
+  let painted!: () => void
+  let paintedCache!: () => void
+  const cacheWait = new Promise<void>(resolve => { releaseCache = resolve })
+  const accountWait = new Promise<void>(resolve => { releaseAccount = resolve })
+  const started = new Promise<void>(resolve => { checking = resolve })
+  const firstPaint = new Promise<void>(resolve => { painted = resolve })
+  const firstCachedPaint = new Promise<void>(resolve => { paintedCache = resolve })
+  const frames: string[] = []
+  let elapsed = 0
+  const start = performance.now()
+  const mounting = mount({
+    ...sidebar,
+    default: () => {
+      const frame = sidebar.default()
+      const rendered = JSON.stringify(frame)
+      if (!elapsed && rendered.includes('Retry only failed uploads')) {
+        elapsed = performance.now() - start
+        paintedCache()
+      }
+      frames.push(rendered)
+      painted()
+      return frame
+    }
+  }, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.cache': async ({ tab }) => {
+      await cacheWait
+      return tab === 'review' ? { account: 'dev', page: seeded.value.list.review, offset: 0 } : {}
+    },
+    'prs.account': async () => { checking(); await accountWait; return { ok: true, value: 'dev' } }
+  } }), locale: 'en' })
+  try {
+    await firstPaint
+    assert.ok(frames.every(frame => !/Skeleton|EmptyState|Retry only failed uploads/.test(frame)))
+    releaseCache()
+    await started
+    await firstCachedPaint
+    assert.ok(frames.some(frame => frame.includes('Retry only failed uploads')))
+    assert.ok(frames.every(frame => !/Skeleton|EmptyState/.test(frame)))
+    console.log(`Seeded sidebar cache paint: ${elapsed.toFixed(1)} ms (account check still pending)`)
+  } finally {
+    releaseCache()
+    releaseAccount()
+    await (await mounting).unmount()
   }
 })

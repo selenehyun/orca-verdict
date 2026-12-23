@@ -300,6 +300,11 @@ async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab
   })
 }
 
+function fitsPrAnswer(value: unknown) {
+  const { values, bytes } = jsonSize(value)
+  return values <= 9_900 && bytes <= 500_000
+}
+
 function appendPrPage(project: PrProject, next: PrProject): PrProject {
   const known = new Set(project.rows.map(pr => pr.number))
   return { ...project, count: next.count, next: next.next, rows: [...project.rows, ...next.rows.filter(pr => !known.has(pr.number))] }
@@ -327,8 +332,7 @@ export function sidebarRequests(
   const result = async <T>(work: () => Promise<T>): Promise<PrResult<T>> => {
     try {
       const value = await work()
-      const size = jsonSize(value)
-      if (size.values > 9_900 || size.bytes > 500_000) throw new Error(coded('prs.truncated'))
+      if (!fitsPrAnswer(value)) throw new Error(coded('prs.truncated'))
       return { ok: true, value }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
@@ -338,7 +342,7 @@ export function sidebarRequests(
   // The sidebar run is disposable. Keep its last view and each tab in worker memory.
   let cachedAccount = ''
   let cachedView: PrView | undefined
-  const cachedPages: Partial<Record<PrTab, { page: PrSnapshot; offset: number }>> = {}
+  const cachedPages: Partial<Record<PrTab, { page: PrSnapshot; offset: number; failed: string[] }>> = {}
   function cacheAccount(account: string) {
     if (cachedAccount === account) return
     cachedAccount = account
@@ -351,7 +355,7 @@ export function sidebarRequests(
     if (view || clear) return {}
     if (!tab) return cachedView ? { view: cachedView } : {}
     const kept = cachedPages[tab]
-    return kept ? { account: cachedAccount, ...kept } : {}
+    return kept ? { account: cachedAccount, page: kept.page, offset: kept.offset } : {}
   })
   orca.panels.handle('prs.current', current)
   orca.panels.handle('prs.account', async (_, { signal }) => {
@@ -375,6 +379,7 @@ export function sidebarRequests(
     const out: PrProject[] = []
     const kept = cachedAccount === account ? cachedPages[tab] : undefined
     const previous = new Map(kept?.offset === offset ? kept.page.projects.map(p => [p.key, p]) : [])
+    if (kept && failed.some(p => !kept.failed.includes(p.key))) throw new Error(coded('prs.unreadable'))
     const first = Math.min(PAGE, Math.max(1, Math.floor(80 / Math.max(1, batch.length))))
     for (let i = 0; i < batch.length; i += 4) {
       guard()
@@ -386,39 +391,45 @@ export function sidebarRequests(
         if (['gh.err.auth', 'gh.err.noGh', 'gh.err.graphql', 'gh.err.rateLimited', 'prs.account'].includes(codeOf((e as Error).message) ?? '')) throw e
         projects = chunk.map(group => blank(group.key, nameOf(group), coded('prs.unreadable')))
       }
-      for (const [i, project] of projects.entries()) {
+      for (const project of projects) {
         const old = previous.get(project.key)
-        if (project.error && old?.rows.length) {
-          out.push({ ...old, error: project.error })
-          continue
-        }
-        // Refresh to the same depth so an insertion on page one cannot displace the visible page.
-        const cursors = new Set<string>()
-        let loaded = project
-        while (loaded.next && loaded.rows.length < (old?.rows.length ?? 0) && !cursors.has(loaded.next)) {
-          guard()
-          cursors.add(loaded.next)
-          const [next] = await fetchBatch(io.gh, account, tab, [{ group: chunk[i]!, after: loaded.next }])
-          if (!next || next.error) throw new Error(next?.error ?? coded('prs.unreadable'))
-          loaded = appendPrPage(loaded, next)
-        }
-        out.push(loaded)
+        out.push(project.error && old?.rows.length ? { ...old, error: project.error } : project)
       }
     }
     if (kept && out.length && out.every(p => p.error)) throw new Error(out[0]!.error!)
     const selected = await current()
-    guard()
-    if (batch.length && await accountNow() !== account) throw new Error(coded('prs.account'))
-    guard()
-    const page = {
+    const page: PrSnapshot = {
       at: Date.now(), projects: [...out, ...failed.slice(Math.max(0, offset - groups.length), Math.max(0, offset + GROUPS - groups.length))],
       more: offset + GROUPS < groups.length + failed.length,
       warning: truncated ? coded('prs.truncated') : null
     }
     const read = { account, list: { [tab]: page }, current: selected }
-    const size = jsonSize(read)
-    if (size.values > 9_900 || size.bytes > 500_000) throw new Error(coded('prs.truncated'))
-    if (cachedAccount === account) cachedPages[tab] = { page, offset }
+    if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
+
+    // Budget the first page of every group before restoring any extra pages.
+    for (const [i, group] of batch.entries()) {
+      const target = previous.get(group.key)?.rows.length ?? 0
+      let loaded = page.projects[i]!
+      const cursors = new Set<string>()
+      while (!loaded.error && loaded.next && loaded.rows.length < target && !cursors.has(loaded.next)) {
+        guard()
+        cursors.add(loaded.next)
+        const [next] = await fetchBatch(io.gh, account, tab, [{ group, after: loaded.next }])
+        if (!next || next.error) throw new Error(next?.error ?? coded('prs.unreadable'))
+        page.projects[i] = appendPrPage(loaded, next)
+        if (!fitsPrAnswer(read)) {
+          page.projects[i] = loaded
+          page.warning = coded('prs.truncated')
+          break
+        }
+        loaded = page.projects[i]!
+      }
+    }
+    if (batch.length && await accountNow() !== account) throw new Error(coded('prs.account'))
+    guard()
+    page.at = Date.now()
+    if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
+    if (cachedAccount === account) cachedPages[tab] = { page, offset, failed: failed.map(p => p.key) }
     return read
   }))
   orca.panels.handle('prs.more', ({ account, tab, key, after }, { signal }) => result(async () => {
@@ -429,10 +440,12 @@ export function sidebarRequests(
     const group = { key, projects: [{ id: '', name: key, path: '' }] }
     const [next] = await fetchBatch(io.gh, account, tab, [{ group, after }])
     if (!next || next.error) throw new Error(next?.error ?? coded('prs.unreadable'))
-    if (signal.aborted || await accountNow() !== account) throw new Error(coded('prs.account'))
+    if (await accountNow() !== account || signal.aborted) throw new Error(coded('prs.account'))
     if (kept && cachedAccount === account && cachedPages[tab] === kept) {
-      cachedPages[tab] = { ...kept, page: { ...kept.page, projects: kept.page.projects.map(project =>
-        project.key === key && project.next === after ? appendPrPage(project, next) : project) } }
+      const page = { ...kept.page, projects: kept.page.projects.map(project =>
+        project.key === key && project.next === after ? appendPrPage(project, next) : project) }
+      if (!fitsPrAnswer({ account, list: { [tab]: page }, current: null })) throw new Error(coded('prs.truncated'))
+      cachedPages[tab] = { ...kept, page }
     }
     return next
   }))

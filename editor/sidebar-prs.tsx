@@ -19,6 +19,7 @@ let visibility: PanelContext['visible']
 let panelSignal: AbortSignal
 let visible = false
 let request: AbortController | undefined
+let manual = false
 let currentRevision = 0
 let accountRevision = 0
 let recovery: Promise<void>
@@ -52,6 +53,7 @@ async function refresh(force = false, groupPage?: number) {
   if (!read(visibility)) return
   request?.abort()
   const signal = (request = new AbortController()).signal
+  manual = force
   set(busy, true)
   set(error, '')
   try {
@@ -127,7 +129,7 @@ export function setup(ctx: PanelContext) {
     set(view, { ...read(view), groups })
     set(state, { account, list, current: read(state).current })
   })
-  const focus = () => { if (visible) void refresh() }
+  const focus = () => { if (visible && !(manual && read(busy))) void refresh() }
   globalThis.addEventListener?.('focus', focus)
   ctx.subscriptions.push(on('workspace.changed', focus))
   ctx.subscriptions.push(plugin.on('prs.active', current => {
@@ -260,16 +262,16 @@ function bar(width: number | `${number}%`, height = 12, radius: 'sm' | 'full' = 
 }
 
 function placeholder(key: PrTab) {
-  const heading = (i: number) => <Box key={i} width={i % 2 ? 128 : 96} padding="xs">
+  const heading = (i: number) => <Box key={i} height={38} justify="center" width={i % 2 ? 128 : 96} paddingX="sm">
     {i === 0 ? <Skeleton lines={1} label={t('prs.loading')} /> : bar('100%')}
   </Box>
   return <Stack gap="xs">
     {key === 'all' ? Array.from({ length: 12 }, (_, i) => heading(i)) : [0, 1].map(i => <Box key={i} gap="xs">
       {heading(i)}
       <List>{[0, 1].map(j => <ListItem key={j}>
-        {rowLayout(bar(16, 16, 'full'), bar(j ? '68%' : '86%', 16),
+        {rowLayout(bar(16, 16, 'full'), <Box gap="xs">{bar(j ? '68%' : '86%', 16)}{(!i || !j) && bar('55%', 16)}</Box>,
           <>{labelChip(bar(8, 8, 'full'), bar(j ? 40 : 28))}{labelChip(bar(8, 8, 'full'), bar(48))}</>,
-          bar(j ? 126 : 148), bar(j ? 86 : 104),
+          bar(j ? 126 : 148), <Box gap="xs">{bar(j ? 86 : 104)}{(!i || !j) && bar(74)}</Box>,
           <>{bar(12, 12, 'full')}{bar(12)}{bar(8)}</>)}
       </ListItem>)}</List>
     </Box>)}

@@ -20,7 +20,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean } = {}) {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; onViewer?: () => Promise<void> } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own'], results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -41,7 +41,10 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     const { variables, query } = JSON.parse(stdin!)
     const login = account
     const data: Record<string, unknown> = { viewer: { login } }
-    if (!variables.repo0) return answer({ data })
+    if (!variables.repo0) {
+      await options.onViewer?.()
+      return answer({ data })
+    }
     const n = ++calls
     if (n === 1 && options.pause) await options.pause()
     if (options.limited) {
@@ -52,9 +55,9 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       const first = Number(/first: (\d+)/.exec(query)?.[1])
       for (let i = 0; variables[`repo${i}`]; i++)
         data[`r${i}`] = { pullRequests: { ...connection(n), totalCount: 20, nodes: Array.from({ length: first }, (_, j) => ({
-          ...node(j + 1), isDraft: false, title: '🧪'.repeat(250), author: { login: '🧪'.repeat(100) },
+          ...node(j + 1 + (Number(variables.after0) || 0)), isDraft: false, title: '🧪'.repeat(250), author: { login: '🧪'.repeat(100) },
           labels: { totalCount: 15, nodes: Array.from({ length: Number(/labels\(first: (\d+)\)/.exec(query)?.[1]) }, (_, k) => ({ name: k + '🧪'.repeat(65), color: '5319e7' })) }
-        })), pageInfo: { hasNextPage: true, endCursor: 'a'.repeat(1024) } } }
+        })), pageInfo: { hasNextPage: true, endCursor: String((Number(variables.after0) || 0) + first).padStart(1024, '0') } } }
       return answer({ data })
     }
     assert.equal(variables.repo0, 'app')
@@ -81,7 +84,8 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       ]
       data.p0 = { ...connection(n), issueCount: nodes.length, nodes }
     }
-    return answer({ data, ...(variables.repo1 ? { errors: [{ path: ['r1'], message: 'access denied' }] } : {}) })
+    if (options.readableDenied && variables.repo1) data.r1 = { pullRequests: connection(900) }
+    return answer({ data, ...(variables.repo1 && !options.readableDenied ? { errors: [{ path: ['r1'], message: 'access denied' }] } : {}) })
   }
   const worker = await mountWorker({ default: orca => {
     const io = { gh: githubCom(gh), localAccount: async () => account, remotes: async (path: string) => {
@@ -90,11 +94,15 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       if (!value) throw new Error('unreadable seed')
       return value
     } }
-    sidebarRequests(orca, async (ref, path) => {
+    const panels: typeof orca.panels = { ...orca.panels, handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
+      return orca.panels.handle(name, (input, ctx) =>
+        handler(input, name === 'prs.more' && options.moreSignal ? { ...ctx, signal: options.moreSignal } : ctx))
+    } } as typeof orca.panels
+    sidebarRequests({ ...orca, panels }, async (ref, path) => {
       opens.push(`${path}#${ref.number}`)
     }, io)
   } }, { host })
-  return { worker, host, opens, switchTo: (login: string) => { account = login } }
+  return { worker, host, opens, failRemote: (path: string) => { delete remotes[path] }, switchTo: (login: string) => { account = login } }
 }
 
 const answer = (value: unknown) => ({ code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify(value)}`, stderr: '' })
@@ -404,6 +412,90 @@ test('a new sidebar run restores the worker list and search without reading GitH
     assert.deepEqual(view.persisted.storage, {})
   } finally {
     await view.unmount()
+    await worker.deactivate()
+  }
+})
+
+test('stops at the cache budget, restores the last accepted PR page and can refresh it', async () => {
+  const { worker } = await seed({ many: 40 })
+  try {
+    const tab = 'all'
+    assert.ok((await worker.request('prs.account', {})).ok)
+    const initial = await worker.request('prs.read', { tab })
+    assert.ok(initial.ok)
+    let project = initial.value.list.all!.projects[0]!
+    let accepted = 0
+    for (let i = 0; i < 10; i++) {
+      assert.ok(project.next)
+      const next = await worker.request('prs.more', { tab, account: 'dev', key: project.key, after: project.next })
+      if (!next.ok) {
+        assert.match(next.error, /prs.truncated/)
+        break
+      }
+      project = next.value
+      accepted++
+    }
+    assert.ok(accepted > 0 && accepted < 10)
+    const cached = await worker.request('prs.cache', { tab })
+    assert.ok(cached.page)
+    assert.ok(jsonSize(cached).bytes <= 500_000)
+    assert.ok(jsonSize(cached).values <= 9_900)
+    assert.deepEqual(cached.page.projects[0]?.rows.slice(-20), project.rows)
+    const refreshed = await worker.request('prs.read', { tab })
+    assert.ok(refreshed.ok)
+    assert.deepEqual(refreshed.value.list.all?.projects[0]?.rows, cached.page.projects[0]?.rows)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('a cancelled Load more cannot commit while the final account check is pending', async () => {
+  const controller = new AbortController()
+  let pause = false
+  let checks = 0
+  let release!: () => void
+  let started!: () => void
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const pending = new Promise<void>(resolve => { started = resolve })
+  const { worker } = await seed({ moreSignal: controller.signal, onViewer: async () => {
+    if (pause && ++checks === 2) {
+      started()
+      await waiting
+    }
+  } })
+  try {
+    const tab = 'all'
+    assert.ok((await worker.request('prs.account', {})).ok)
+    assert.ok((await worker.request('prs.read', { tab })).ok)
+    const before = await worker.request('prs.cache', { tab })
+    pause = true
+    const more = worker.request('prs.more', { tab, key: 'org/app', after: 'seed-next', account: 'dev' })
+    await pending
+    controller.abort()
+    release()
+    assert.equal((await more).ok, false)
+    assert.deepEqual(await worker.request('prs.cache', { tab }), before)
+  } finally {
+    release()
+    await worker.deactivate()
+  }
+})
+
+test('a newly unreadable local repository keeps the cached groups and timestamp', async () => {
+  const { worker, failRemote } = await seed({ readableDenied: true })
+  try {
+    const tab = 'all'
+    assert.ok((await worker.request('prs.account', {})).ok)
+    const initial = await worker.request('prs.read', { tab })
+    assert.ok(initial.ok)
+    const before = await worker.request('prs.cache', { tab })
+    assert.equal(before.page?.projects.find(project => project.key === 'org/denied')?.rows[0]?.number, 900)
+    failRemote('/seed/denied')
+    const refresh = await worker.request('prs.read', { tab })
+    assert.ok(!refresh.ok)
+    assert.match(refresh.error, /prs.unreadable/)
+    assert.deepEqual(await worker.request('prs.cache', { tab }), before)
+  } finally {
     await worker.deactivate()
   }
 })
