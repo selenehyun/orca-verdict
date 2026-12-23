@@ -8106,7 +8106,7 @@ if (process.argv[5] === 'list-toggle') {
   await sleep(600)
   await is(true, 'and unified opens it again')
   // At the top, a file head that takes two rows beside the list stays where it is.
-  const size = (width) => cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+  const size = (width, height = 900) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
   await size(600)
   await sleep(300)
   await ev(`document.querySelector('main.diff').scrollTop = 0`)
@@ -8117,6 +8117,20 @@ if (process.argv[5] === 'list-toggle') {
   assert.ok(await head() < tall, 'the head takes one row without the list')
   await b()
   assert.equal(await ev(`document.querySelector('main.diff').scrollTop`), 0, 'B opens the list: the head at the top stays')
+  // Right after a click on a finding the diff is still scrolling to it: it gets there.
+  await size(900, 420)
+  await sleep(300)
+  for (const wait of [80, 200]) {
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(300)
+    await click(...await ev(`(() => { const r = document.querySelector('[data-anchor="row.post-not-idempotent"]'); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`))
+    await sleep(wait)
+    await b()
+    await sleep(600)
+    const [top, from, to] = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(); return [document.querySelector('#card-post-not-idempotent').getBoundingClientRect().top, d.top, d.bottom] })()`)
+    assert.ok(top >= from && top < to - 60, `the finding clicked ${wait} ms before B is on screen: ${top} in ${from} to ${to}`)
+    await b()
+  }
   await size(Number(process.env.W ?? 1400))
   await sleep(600)
   // Once a press, and Mod+B is Orca's.

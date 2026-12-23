@@ -899,7 +899,7 @@ function topSpot() {
 }
 /** Keeps the top of the diff where it is on screen while a new width wraps the lines and cards again. */
 function holdDiff() {
-  const spot = diffEl.hidden ? undefined : topSpot()
+  const spot = diffEl.hidden || scrolling ? undefined : topSpot() // a jump under way goes on to its finding
   if (!spot) return
   const was = spot.y()
   restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
@@ -997,6 +997,8 @@ function keepScroll() {
   savePrefs()
 }
 diffEl.addEventListener('scroll', keepScroll, { passive: true })
+let scrolling = false
+diffEl.addEventListener('scroll', () => (scrolling = true), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
@@ -1012,7 +1014,7 @@ export function endRestore() {
   diffEl.style.opacity = ''
 }
 let mapArrival: (() => void) | undefined
-diffEl.addEventListener('scrollend', () => mapArrival?.())
+diffEl.addEventListener('scrollend', () => ((scrolling = false), mapArrival?.()))
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
