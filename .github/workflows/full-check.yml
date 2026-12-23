@@ -2,18 +2,12 @@
 # It does not replace the local run before a release: docs/reference.md, Releasing.
 name: full-check
 on:
-  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
-concurrency:
-  # A new push replaces the pull request's older run. Runs on main all finish.
-  group: full-check-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 permissions:
   contents: read
 env:
-  COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   # To update Orca, change both lines. The checksum of a version:
   # gh api repos/stablyai/orca/releases/tags/v<version> --jq '.assets[] | select(.name == "orca-ide_<version>_amd64.deb").digest'
   ORCA_VERSION: 1.4.320
@@ -28,7 +22,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.COMMIT }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -63,7 +56,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.COMMIT }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
