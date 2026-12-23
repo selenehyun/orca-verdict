@@ -176,9 +176,19 @@ const FILES_PER_COLUMN = 6
 const labels = ['types', 'core', 'callers', 'tests', 'skim'] as const
 
 export type OrderStep = { id: number; name: string; reason: string; paths: string[] }
-export type ReviewOrder = { steps: OrderStep[]; features: Record<string, string>; relations: [string, string][] }
+export type ReviewOrder = {
+  steps: OrderStep[]; features: Record<string, string>; relations: [string, string][]
+  /** The files REVIEW.md placed, each with the project's own reason. */
+  guided: Record<string, string>
+  /** The REVIEW.md content applied (its hash, '' for none). */
+  review?: string
+  /** Kept before a model refined it: the next open still asks. */
+  unrefined?: true
+}
 
 const skim = labels.length - 1
+/** The step before all others. Only a REVIEW.md rule puts a file there. */
+const FIRST = -1
 const basename = (path: string) => path.split('/').at(-1)!
 const folder = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
 const patch = (file: ReviewFile) => file.hunks?.flatMap((hunk) => hunk.lines) ?? []
@@ -196,8 +206,10 @@ function category(file: ReviewFile) {
     (lines.length && lines.every((line) => imports.test(line.text)))
   ) return skim
   if (/(?:^|\/)(?:tests?|__tests__|spec|fixtures)\/|[._-](?:test|spec)\.|(?:^|\/)test_[^/]+|_test\.go$/.test(path)) return 3
-  if (/(?:^|[\/._-])(?:types?|schemas?|api|contracts?|migrations?)(?:[\/._-]|$)|\.(?:proto|graphql|gql)$/.test(path)) return 0
-  if (/(?:^|[\/._-])(?:views?|pages?|screens?|components?|routes?|controllers?|handlers?|editor|ui)(?:[\/._-]|$)|\.[jt]sx$/.test(path)) return 2
+  // A folder counts only by its whole name (`src/api/`, `__types__/`), a file by any part of its own (`order.schema.ts`).
+  const named = (words: string) => new RegExp(`(?:^|/)_*(?:${words})_*/|(?:^|[/._-])(?:${words})(?:[._-][^/]*)?$`).test(path)
+  if (named('types?|schemas?|api|contracts?|migrations?') || /\.(?:proto|graphql|gql)$/.test(path)) return 0
+  if (named('views?|pages?|screens?|components?|routes?|controllers?|handlers?|editor|ui') || /\.[jt]sx$/.test(path)) return 2
   return 1
 }
 
@@ -228,15 +240,155 @@ function relationsOf(files: ReviewFile[]): [string, string][] {
   return [...edges.values()]
 }
 
+const emptySteps = (language: Locale): OrderStep[] => [
+  { id: FIRST, name: t('order.first', {}, language), reason: '', paths: [] },
+  ...labels.map((key, id) => ({ id, name: t(`order.${key}`, {}, language), reason: t(`order.${key}Reason`, {}, language), paths: [] }))
+]
+
 export function ruleOrder(files: ReviewFile[], language: Locale): ReviewOrder {
-  const steps = labels.map((key, id) => ({ id, name: t(`order.${key}`, {}, language), reason: t(`order.${key}Reason`, {}, language), paths: [] as string[] }))
-  for (const file of files) steps[category(file)]!.paths.push(file.path)
-  return { steps: steps.filter((step) => step.paths.length), features: {}, relations: relationsOf(files) }
+  const steps = emptySteps(language)
+  for (const file of files) steps[category(file) - FIRST]!.paths.push(file.path)
+  return { steps: steps.filter((step) => step.paths.length), features: {}, relations: relationsOf(files), guided: {} }
 }
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
 const label = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, max) : ''
+
+// ---- REVIEW.md: the project's own order ----
+
+export const RULE_TARGETS = ['first', ...labels] as const
+/** One rule an agent read out of REVIEW.md. The first that matches a path decides. */
+export type ReviewRule = { pattern: string; target: (typeof RULE_TARGETS)[number]; reason: string }
+const MAX_RULES = 40
+
+/** `{a,b}` spelled out. */
+function alternatives(pattern: string): string[] {
+  const group = /\{([^{}]*,[^{}]*)\}/.exec(pattern)
+  return group ? group[1]!.split(',').flatMap((part) => alternatives(pattern.replace(group[0], () => part))) : [pattern]
+}
+
+/** A path or glob from the repository's top. A bare name (`yarn.lock`) counts in any folder, a folder with all it holds.
+ *  Undefined when it can match nothing, or everything. */
+function usablePattern(raw: string): string | undefined {
+  const text = raw.trim()
+  let pattern = text.replace(/^(?:\.?\/)+/, '').replace(/\/+$/, '')
+  if (!/[\p{L}\p{N}]/u.test(pattern) || /[\p{Cc}\p{Cf}\\]|^!/u.test(pattern) || pattern.split('/').some((part) => ['', '.', '..'].includes(part))) return
+  if (!pattern.includes('/') && !/^\.?\//.test(text)) pattern = `**/${pattern}`
+  if (text.endsWith('/') || !/[*?][^/]*$/.test(pattern)) pattern += '/**'
+  return pattern
+}
+
+/** An agent's answer, or what was stored of one, as rules. What cannot be used is left out. Undefined when it is no answer at all. */
+export function reviewRules(raw: unknown): ReviewRule[] | undefined {
+  const { rules } = record(raw)
+  if (!Array.isArray(rules)) return
+  return rules.slice(0, MAX_RULES).flatMap((item) => {
+    const { pattern, target, reason } = record(item)
+    const step = RULE_TARGETS.find((name) => name === target)
+    // At most three `{a,b}`: each multiplies what is spelled out.
+    if (!step || typeof pattern !== 'string' || pattern.length > 200 || pattern.split('{').length > 4) return []
+    return alternatives(pattern).flatMap((one) => {
+      const usable = usablePattern(one)
+      return usable ? [{ pattern: usable, target: step, reason: label(reason, 140).replace(/^REVIEW\.md:\s*/i, '') || label(one, 140) }] : []
+    })
+  }).slice(0, MAX_RULES)
+}
+
+/** A wildcard match that only goes back to the last `star`: no pattern takes more than pattern × text steps. */
+function wild(pattern: ArrayLike<string>, text: ArrayLike<string>, star: string, same: (a: string, b: string) => boolean) {
+  let p = 0
+  let back = -1
+  let from = 0
+  for (let i = 0; i < text.length;) {
+    if (pattern[p] === star) {
+      back = p++
+      from = i
+    } else if (p < pattern.length && same(pattern[p]!, text[i]!)) {
+      p++
+      i++
+    } else if (back >= 0) {
+      p = back + 1
+      i = ++from
+    } else return false
+  }
+  while (pattern[p] === star) p++
+  return p === pattern.length
+}
+const matches = (pattern: string[], path: string[]) =>
+  wild(pattern, path, '**', (part, name) => part === name || wild(part, name, '*', (a, b) => a === '?' || a === b))
+
+/** `order` with the files REVIEW.md speaks of in the steps it names. As with a late model answer, every row up to the last pinned
+ *  one stays where it is. No rule puts a file of `keep` in skim. With `only`, just these files move. */
+export function guideOrder(order: ReviewOrder, files: ReviewFile[], language: Locale, { rules, keep, pinned, only }: {
+  rules: ReviewRule[]; keep: ReadonlySet<string>; pinned: ReadonlySet<string>; only?: ReadonlySet<string>
+}): ReviewOrder {
+  const rows = order.steps.flatMap(({ id, paths }) => paths.map((path) => ({ id, path })))
+  const last = rows.map(({ path }) => pinned.has(path)).lastIndexOf(true)
+  const fixed = new Set(rows.slice(0, last + 1).map(({ path }) => path))
+  const floor = rows[last]?.id ?? FIRST
+  const owners = new Map(rows.map(({ id, path }) => [path, id]))
+  const guided = Object.assign(Object.create(null), order.guided) as Record<string, string>
+  const steps = emptySteps(language).map((step) => {
+    const shown = order.steps.find(({ id }) => id === step.id)
+    return shown ? { ...shown, paths: [...shown.paths] } : step
+  })
+  const compiled = rules.map(({ pattern, target, reason }) => ({ parts: pattern.split('/'), id: RULE_TARGETS.indexOf(target) + FIRST, reason }))
+  const moves = files.flatMap((file) => {
+    const { path } = file
+    if (fixed.has(path) || !owners.has(path) || (only && !only.has(path))) return []
+    const names = path.split('/')
+    const at = compiled.findIndex(({ parts, id }) => !(id === skim && keep.has(path)) && matches(parts, names))
+    if (at < 0 && guided[path] === undefined) return []
+    return [{ path, at: at < 0 ? compiled.length : at, id: compiled[at]?.id ?? category(file), reason: compiled[at]?.reason }]
+  }).filter(({ id }) => id >= floor).sort((a, b) => a.at - b.at)
+  for (const { path, id, reason } of moves) {
+    const from = steps[owners.get(path)! - FIRST]!.paths
+    from.splice(from.indexOf(path), 1)
+    delete guided[path]
+    const { paths } = steps[id - FIRST]!
+    if (reason === undefined) {
+      paths.push(path)
+      continue
+    }
+    // Files with one reason stay together, before those no rule is about.
+    const together = paths.map((other) => guided[other]).lastIndexOf(reason) + 1
+    const free = paths.findIndex((other) => !fixed.has(other) && guided[other] === undefined)
+    paths.splice(Math.max(together || (free < 0 ? paths.length : free), paths.filter((other) => fixed.has(other)).length), 0, path)
+    guided[path] = reason
+  }
+  return { ...order, steps: steps.filter(({ paths }) => paths.length), guided }
+}
+
+/** The files a rule put in skim. */
+export const skimmedByRule = (order: ReviewOrder) =>
+  order.steps.find(({ id }) => id === skim)?.paths.filter((path) => order.guided[path] !== undefined) ?? []
+
+/** The files a rule put in skim that the model lists in an earlier step: REVIEW.md's own exception holds for this change. */
+export function raisedBy(order: ReviewOrder, raw: unknown): Set<string> {
+  const listed = new Set(list(record(raw).steps).flatMap((item) => {
+    const { id, paths, bundles } = record(item)
+    return typeof id === 'number' && id >= 0 && id < skim ? [...list(paths), ...list(bundles).flatMap((bundle) => list(record(bundle).paths))] : []
+  }))
+  return new Set(skimmedByRule(order).filter((path) => listed.has(path)))
+}
+
+/** The project's reason, when it is about every one of `paths`. */
+export const guidedReason = (order: ReviewOrder, paths: string[]) => {
+  const reason = order.guided[paths[0] ?? '']
+  return reason !== undefined && paths.every((path) => order.guided[path] === reason) ? `REVIEW.md: ${reason}` : undefined
+}
+
+/** Neighbours with the same reason (none where no rule is about them), so a reason stands only over its own files. */
+export function byReason<T>(order: ReviewOrder, items: T[], pathOf: (item: T) => string) {
+  const runs: { reason?: string; items: T[] }[] = []
+  for (const item of items) {
+    const reason = guidedReason(order, [pathOf(item)])
+    if (runs.length && runs.at(-1)!.reason === reason) runs.at(-1)!.items.push(item)
+    else runs.push({ reason, items: [item] })
+  }
+  return runs
+}
 
 export function refineOrder(base: ReviewOrder, raw: unknown, pinned: ReadonlySet<string>): ReviewOrder {
   const candidate = record(raw)
@@ -246,16 +398,16 @@ export function refineOrder(base: ReviewOrder, raw: unknown, pinned: ReadonlySet
   const originalPaths = base.steps.flatMap(({ paths }) => paths)
   const lastPinned = originalPaths.reduce((last, path, i) => pinned.has(path) ? i : last, -1)
   const fixed = new Set(originalPaths.slice(0, lastPinned + 1))
-  const lastFixedStep = owners.get(originalPaths[lastPinned] ?? '') ?? -1
+  const lastFixedStep = owners.get(originalPaths[lastPinned] ?? '') ?? FIRST
   const claimed = new Set<string>()
   const restoredFeatures = record(candidate.features)
   const features = Object.create(null) as Record<string, string>
   for (const item of list(candidate.steps).slice(0, labels.length)) {
     const { id, name, reason, bundles, paths } = record(item)
     const step = steps.find((step) => step.id === id)
-    if (!step || id === skim) continue
+    if (!step || id === skim || id === FIRST) continue
     const add = (path: unknown, feature = '') => {
-      if (step.id < lastFixedStep || typeof path !== 'string' || !owners.has(path) || owners.get(path) === skim || claimed.has(path) || fixed.has(path)) return
+      if (step.id < lastFixedStep || typeof path !== 'string' || !owners.has(path) || owners.get(path) === skim || base.guided[path] !== undefined || claimed.has(path) || fixed.has(path)) return
       claimed.add(path)
       step.paths.push(path)
       if (feature) features[path] = feature
@@ -280,35 +432,75 @@ export function refineOrder(base: ReviewOrder, raw: unknown, pinned: ReadonlySet
     return JSON.stringify([from, to])
   }))
   const relations = suggested.size ? base.relations.filter((edge) => suggested.has(JSON.stringify(edge))) : base.relations
-  return { steps: steps.filter(({ paths }) => paths.length), features, relations }
+  const { unrefined: _, ...kept } = base
+  return { ...kept, steps: steps.filter(({ paths }) => paths.length), features, relations }
 }
 
-export function restoreReviewOrder(base: ReviewOrder, value: unknown): ReviewOrder | undefined {
+/** The order as it was last shown. A file it cannot place is where `base` has it. */
+export function restoreReviewOrder(base: ReviewOrder, value: unknown, language: Locale): ReviewOrder | undefined {
   const saved = record(value)
   if (!Array.isArray(saved.steps)) return
   const relations = new Set(list(saved.relations).map((pair) => JSON.stringify(pair)))
-  return refineOrder({ ...base, relations: base.relations.filter((pair) => relations.has(JSON.stringify(pair))) }, {
-    steps: saved.steps, features: saved.features
-  }, new Set())
+  const owners = new Map(base.steps.flatMap(({ id, paths }) => paths.map((path) => [path, id] as const)))
+  const reasons = record(saved.guided)
+  const savedFeatures = record(saved.features)
+  const guided = Object.create(null) as Record<string, string>
+  const features = Object.create(null) as Record<string, string>
+  const steps = emptySteps(language)
+  for (const item of saved.steps) {
+    const { id, name, reason, paths } = record(item)
+    const step = steps.find((step) => step.id === id)
+    if (!step) continue
+    step.name = label(name, 48) || step.name
+    step.reason = label(reason, 140) || step.reason
+    for (const path of list(paths)) {
+      const own = typeof path === 'string' ? owners.get(path) : undefined
+      if (typeof path !== 'string' || own === undefined) continue
+      const why = label(reasons[path], 140)
+      // Only a rule puts a file first or in skim, or takes a generated file out of it.
+      if (!why && id !== own && (id === FIRST || id === skim || (own === skim && base.guided[path] === undefined))) continue
+      owners.delete(path)
+      step.paths.push(path)
+      if (why) guided[path] = why
+      const feature = label(savedFeatures[path], 48)
+      if (feature) features[path] = feature
+    }
+  }
+  for (const { id, paths } of base.steps) for (const path of paths) {
+    if (!owners.has(path)) continue
+    steps[id - FIRST]!.paths.push(path)
+    if (base.guided[path] !== undefined) guided[path] = base.guided[path]
+  }
+  return {
+    steps: steps.filter(({ paths }) => paths.length), features, guided,
+    relations: base.relations.filter((pair) => relations.has(JSON.stringify(pair))),
+    ...(typeof saved.review === 'string' ? { review: saved.review } : {}), ...(saved.unrefined === true ? { unrefined: true } : {})
+  }
 }
 
 export function bundlesOf(step: OrderStep, order: ReviewOrder) {
   if (step.paths.length <= FILES_PER_COLUMN) return []
-  const bundles = new Map<string, string[]>()
+  const bundles = new Map<string, { name: string; paths: string[] }>()
   const folders = new Set(step.paths.map(folder))
   for (const path of step.paths) {
-    const key = (folders.size > 1 ? folder(path) : order.features[path] || folder(path)) || './'
-    const paths = bundles.get(key) ?? []
-    paths.push(path)
-    bundles.set(key, paths)
+    const name = (folders.size > 1 ? folder(path) : order.features[path] || folder(path)) || './'
+    // Files REVIEW.md speaks of never share a bundle with others.
+    const key = JSON.stringify([name, order.guided[path]])
+    const bundle = bundles.get(key) ?? { name, paths: [] }
+    bundle.paths.push(path)
+    bundles.set(key, bundle)
   }
-  return [...bundles].map(([name, paths]) => ({ name, paths }))
+  return [...bundles.values()]
 }
 
-export async function requestOrder(base: ReviewOrder, call: () => Promise<unknown>, pinned: () => ReadonlySet<string>) {
+/** `raise` puts the files the model lifted out of REVIEW.md's skim (raisedBy) in their own steps first. */
+export async function requestOrder(base: ReviewOrder, call: () => Promise<unknown>, pinned: () => ReadonlySet<string>, raise?: (paths: ReadonlySet<string>, pinned: ReadonlySet<string>) => ReviewOrder) {
   try {
     const raw = await call()
-    return raw ? refineOrder(base, raw, pinned()) : base
+    if (!raw) return base
+    const rows = pinned()
+    const raised = raisedBy(base, raw)
+    return refineOrder(raise && raised.size ? raise(raised, rows) : base, raw, rows)
   } catch {
     return base
   }

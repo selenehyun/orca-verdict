@@ -657,6 +657,16 @@ const contentsAt = (ref: PrRef, path: string, sha: string) => `repos/${ref.owner
 export const fileAt = (gh: GitHub, ref: PrRef, path: string, sha: string) =>
   gh.request(contentsAt(ref, path, sha), { accept: 'application/vnd.github.raw' }).then((r) => r.body)
 
+/** A file at the tip of a branch (or at a commit) in one request that waits for no rate limit. Undefined where there is none, or over `max` bytes. */
+export async function smallFileAt(gh: GitHub, repo: Pick<PrRef, 'owner' | 'repo'>, path: string, ref: string, max: number): Promise<string | undefined | 'tooLarge'> {
+  type Entry = { type?: string; encoding?: string; content?: string; size?: number }
+  const entry = await gh.rest<Entry>(contentsAt({ ...repo, number: 0 }, path, encodeURIComponent(ref)), { accept: 'application/vnd.github.object+json', noWait: true })
+    .catch((e: unknown) => { if (e instanceof GhError && e.code === 'notFound') return undefined; throw e })
+  if (entry?.type !== 'file') return
+  if ((entry.size ?? 0) > max || entry.encoding !== 'base64' || typeof entry.content !== 'string') return 'tooLarge'
+  return new TextDecoder().decode(Uint8Array.from(atob(entry.content), (c) => c.charCodeAt(0)))
+}
+
 /** Read the exact path first. Resolve a suffix only against a complete tree at the same commit. */
 export async function citedFileAt(gh: GitHub, ref: PrRef, path: string, sha: string, resolveSuffix: boolean) {
   try {

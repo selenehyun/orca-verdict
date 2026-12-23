@@ -2104,6 +2104,7 @@ cursor = mountCursor({
     if (!review || !r.github?.headSha || !sameReview(r, review) || r.github.headSha !== review.github?.headSha) return
     pickedBehavior = undefined
     behavior = { review: r, checks }
+    if (readingOrder.lift(review)) render()
     panel.render(review)
     refreshBehaviorWidgets()
   },

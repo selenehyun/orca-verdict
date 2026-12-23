@@ -692,6 +692,7 @@ export const es: Catalog = {
   'order.show': "Ver el mapa",
   'order.start': "Empezar por el primer archivo",
   'order.later': "Más tarde",
+  'order.first': "Ver primero",
   'order.types': "Tipos y API",
   'order.typesReason': "Revisa los contratos que definen el cambio.",
   'order.core': "Lógica principal",

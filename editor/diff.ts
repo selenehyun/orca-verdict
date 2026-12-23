@@ -1,12 +1,12 @@
 import type { PluginRequestInput } from 'orca'
-import { frameRequest, sent } from './pending'
+import { frameRequest, sent, tab } from './pending'
 import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
-import { agentQuestionError, bundlesOf, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, ruleOrder, turnOf, waitingForAgent } from '../src/panel-model'
+import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmedByRule, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { diffSyntax, repaintDeleted } from './diff-syntax'
 import { failNote, type HubHost } from './github'
@@ -1083,6 +1083,8 @@ export function applyTheme() {
 
 const GUIDE_KEY = 'verdict.reviewOrder.guide'
 const MAP_BOXES = 3
+/** Rules this soon after the diff is drawn, before any input, order it as if they had been there first. */
+const SETTLE_MS = 1500
 const short = (path: string) => path.split('/').at(-1)!
 const svg = <K extends keyof SVGElementTagNameMap>(tag: K) => document.createElementNS('http://www.w3.org/2000/svg', tag)
 
@@ -1114,14 +1116,14 @@ export function mountReviewOrder(host: {
   bar.append(h('div', { class: 'review-order-header' }, stepsEl, toggle), map, bubble)
   let open = false
   let key = ''
-  let basis: ReviewOrder = { steps: [], features: {}, relations: [] }
+  let basis: ReviewOrder = { steps: [], features: {}, relations: [], guided: {} }
   let order = basis
   let files: Review['files'] | undefined
   let language = locale()
   let requested = ''
   let orderReason: PluginRequestInput<'review.orderStatus'>['reason'] | undefined
   let orderStarted = performance.now()
-  function warnOrderRequest(error: unknown, request: 'review.order' | 'review.orderStatus', start: number, files: number) {
+  function warnOrderRequest(error: unknown, request: 'review.order' | 'review.orderStatus' | 'review.rules', start: number, files: number) {
     const { code, message } = (error ?? {}) as { code?: string; message?: string }
     const codes = ['invalid_request', 'invalid_params', 'unknown_method', 'capability_denied', 'consent_required',
       'not_permitted', 'rate_limited', 'unavailable', 'action_failed', 'cancelled', 'timeout', 'conflict', 'too_large']
@@ -1139,6 +1141,107 @@ export function mountReviewOrder(host: {
     const start = performance.now()
     void frameRequest('review.orderStatus', { reason, files, ms }).catch((error: unknown) =>
       warnOrderRequest(error, 'review.orderStatus', start, files))
+  }
+  /** Asks again while the plugin worker is still starting. Null when it did not answer. */
+  async function untilUp<T>(request: 'review.order' | 'review.rules', files: number, wanted: () => boolean, ask: () => Promise<T>) {
+    for (const delay of [0, 300, 900]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+      if (!wanted()) return null
+      const start = performance.now()
+      try {
+        return await ask()
+      } catch (error) {
+        warnOrderRequest(error, request, start, files)
+        if ((error as { code?: string } | undefined)?.code !== 'unavailable') return null
+      }
+    }
+    return null
+  }
+  /** REVIEW.md as last read for this base branch, what its rules were asked for, and when they are in. */
+  let guidance: { hash: string; text?: string; rules: ReviewRule[] } | undefined
+  let guidanceOf = ''
+  let asked = ''
+  let guidanceReady: Promise<void> = Promise.resolve()
+  let touched = false
+  /** The order shown was not kept from an earlier visit. */
+  let fresh = true
+  for (const event of ['pointerdown', 'keydown', 'wheel']) addEventListener(event, () => { touched = true }, { capture: true, passive: true })
+  const readingFile = () => {
+    const view = diffEl.getBoundingClientRect()
+    return document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')
+  }
+  /** The rows that keep their place when a late answer arrives: seen, or being read. */
+  const pinnedRows = () => {
+    const pinned = new Set([...host.historicallySeen(), ...host.seen()])
+    const current = currentPath()
+    if (current) pinned.add(current)
+    const reading = readingFile()?.getAttribute('aria-label')
+    if (reading) pinned.add(reading)
+    return pinned
+  }
+  /** No rule puts these in skim: files with a finding or a Changed behavior entry. */
+  const keptUp = (r: Review) => new Set([...r.findings.map(({ file }) => file), ...changedPlaces().map(({ path }) => path)])
+  const nobody: ReadonlySet<string> = new Set()
+  /** Takes files out of skim that got such an entry since. Whether any moved. */
+  function lift(r: Review) {
+    if (files !== r.files) return false
+    const skimmed = skimmedByRule(order)
+    if (!skimmed.length) return false
+    const keep = keptUp(r)
+    const only = new Set(skimmed.filter((path) => keep.has(path)))
+    if (!only.size) return false
+    order = guideOrder(order, r.files, locale(), { rules: guidance?.rules ?? [], keep, pinned: nobody, only })
+    host.store(key, order)
+    // The file may come in above the one being read: that one stays where it is once this draw is done.
+    const reading = readingFile()
+    const top = reading?.getBoundingClientRect().top ?? 0
+    if (reading) queueMicrotask(() => { if (reading.isConnected) diffEl.scrollTop += reading.getBoundingClientRect().top - top })
+    return true
+  }
+  async function readGuidance(r: Review, ask: boolean, cost?: string) {
+    const at = key
+    const author = r.createdBy?.agent
+    const { owner, repo, baseSha, baseRef } = r.github ?? {}
+    const input: PluginRequestInput<'review.rules'> = {
+      ask, ...(owner && repo && baseSha ? { github: { owner, repo, baseSha, ...(baseRef ? { baseRef } : {}) } } : r.repo ? { base: r.repo.base } : {}),
+      ...(author === undefined ? {} : { author }), ...(cost === undefined ? {} : { cost })
+    }
+    const read = await untilUp('review.rules', r.files.length, () => at === key, () => tab('review.rules', input, { timeoutMs: 28_000 }))
+    // Unread, or read without an answer from the agent: the order stays, and the next open asks again.
+    if (!read || at !== key || !files) return
+    guidance = { hash: read.rules ? read.hash : '', text: read.text, rules: read.rules ?? [] }
+    if (!read.rules || (order.review ?? '') === read.hash) return
+    const early = fresh && !touched && performance.now() - orderStarted < SETTLE_MS
+    order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinnedRows() }), review: read.hash, unrefined: true }
+    requested = ''
+    host.store(at, order)
+    host.draw()
+  }
+  /** The per-change refinement, on top of the rules. */
+  function refine(r: Review, head: string, own: number, cost?: string) {
+    if (own !== turn) return
+    const initial = order
+    const { text, rules = [] } = guidance ?? {}
+    const byPath = new Map(r.files.map((file) => [file.path, file]))
+    const input = initial.steps.flatMap(({ id, paths }) => paths.map((path) => ({
+      path, step: id, excerpt: (byPath.get(path)?.hunks?.flatMap(({ lines }) => lines.filter(({ type }) => type !== 'ctx').slice(0, 5).map(({ type, text }) => `${type}: ${text.slice(0, 100)}`)).slice(0, 5).join('\n') ?? '')
+    })))
+    void requestOrder(initial, async () => {
+      const author = r.createdBy?.agent
+      const payload = {
+        key: head, ...(text && rules.length ? { guide: text } : {}), language: locale(), files: input, relations: initial.relations.slice(0, 250),
+        ...(author === undefined ? {} : { author }), ...(cost === undefined ? {} : { cost })
+      }
+      const answer = await untilUp('review.order', input.length, () => own === turn && cursor?.orderMode() === 'enabled',
+        () => sent('review.order', payload, { timeoutMs: 28_000, signal: AbortSignal.timeout(30_000) }))
+      return answer?.result
+    }, pinnedRows, (only, pinned) =>
+      guideOrder(initial, r.files, locale(), { rules, keep: new Set([...keptUp(r), ...only]), pinned, only })).then((refined) => {
+      if (own !== turn || refined === initial) return
+      order = refined
+      host.store(head, order)
+      host.draw()
+    })
   }
   let turn = 0
   let done: boolean | undefined
@@ -1192,7 +1295,9 @@ export function mountReviewOrder(host: {
   const grouped = (step: OrderStep) => bundlesOf(step, order)
   const first = (paths: string[], looked: Set<string>) => paths.find((path) => !looked.has(path)) ?? paths[0]
   const stepKey = (step: OrderStep) => `step:${step.id}`
-  const bundleKey = (step: OrderStep, name: string) => `${stepKey(step)}:${name}`
+  /** One line for the whole step: the project's reason only when it is about every file in it. */
+  const stepReason = (step: OrderStep) => guidedReason(order, step.paths) ?? (step.paths.some((path) => order.guided[path] !== undefined) ? step.name : step.reason)
+  const bundleKey = (step: OrderStep, name: string, paths: string[]) => [stepKey(step), name, guidedReason(order, paths)].filter((part) => part !== undefined).join(':')
 
   let pointerPreview = false
   function drawArrows() {
@@ -1295,7 +1400,7 @@ export function mountReviewOrder(host: {
         h('span', { class: 'review-order-name' }, step.name),
         h('span', { class: 'review-order-count' }, progress),
         selected && current && step.paths.includes(current) ? h('span', { class: 'review-order-file', title: current }, short(current)) : null
-      ], { class: 'review-order-step', 'aria-current': selected ? 'step' : 'false', 'aria-label': `${order.steps.indexOf(step) + 1}. ${step.name} ${progress}${selected && current ? `, ${short(current)}` : ''}`, title: step.reason, 'data-order-focus': stepKey(step) }, () => {
+      ], { class: 'review-order-step', 'aria-current': selected ? 'step' : 'false', 'aria-label': `${order.steps.indexOf(step) + 1}. ${step.name} ${progress}${selected && current ? `, ${short(current)}` : ''}`, title: stepReason(step), 'data-order-focus': stepKey(step) }, () => {
         const path = first(step.paths, looked)
         if (path) host.show(path)
       })
@@ -1323,14 +1428,14 @@ export function mountReviewOrder(host: {
           const box = button([h('span', {}, name), detail ? h('small', {}, detail) : null], {
             class: `review-order-box${checked === paths.length ? ' done' : ''}`, 'aria-current': String(currentBox),
             'aria-label': bundles.length ? `${name}, ${detail}` : `${paths[0]}${state ? `, ${state}` : ''}`,
-            title: bundles.length ? name : paths[0], 'data-order-focus': bundles.length ? bundleKey(step, index === MAP_BOXES ? '' : name) : `file:${paths[0]}`
+            title: bundles.length ? name : paths[0], 'data-order-focus': bundles.length ? bundleKey(step, index === MAP_BOXES ? '' : name, paths) : `file:${paths[0]}`
           }, () => {
             const path = first(paths, looked)
             if (!path) return
             const bundle = bundles.find(({ paths }) => paths.includes(path))
             if (bundle) {
               host.expand(stepKey(step), true)
-              pendingScroll = bundleKey(step, bundle.name)
+              pendingScroll = bundleKey(step, bundle.name, bundle.paths)
               host.expand(pendingScroll, true)
               host.showFiles()
             }
@@ -1357,7 +1462,7 @@ export function mountReviewOrder(host: {
       guidePoint = target
       bubble.replaceChildren(
         h('strong', {}, offer ? t('order.startTitle') : short(path)),
-        h('p', {}, offer ? t('order.intro') : leading.reason),
+        h('p', {}, offer ? t('order.intro') : guidedReason(order, [path]) ?? leading.reason),
         h('div', { class: 'review-order-guide-actions' },
           button(offer ? t('order.show') : t('order.start'), { class: 'btn sm review-order-guide-primary', 'data-order-focus': 'guide-action' }, () => {
             if (offer) {
@@ -1386,6 +1491,7 @@ export function mountReviewOrder(host: {
   return {
     bar,
     redraw: draw,
+    lift,
     followScroll() {
       if (!open || diffEl.hidden) return
       const top = diffEl.getBoundingClientRect().top + DIFF_PAD + 1
@@ -1404,6 +1510,10 @@ export function mountReviewOrder(host: {
     update(r: Review, head: string, cursorMode: 'loading' | 'off' | 'enabled', hasSource: boolean, cursorReady: boolean, cost?: string) {
       if (key !== head) {
         key = head
+        touched = false
+        const base = JSON.stringify([r.github?.owner, r.github?.repo, r.github?.baseRef, r.repo?.base])
+        if (guidanceOf !== base) guidance = undefined
+        guidanceOf = base
         orderReason = undefined
         orderStarted = performance.now()
         turn++
@@ -1421,16 +1531,25 @@ export function mountReviewOrder(host: {
         files = r.files
         language = locale()
         basis = ruleOrder(files, locale())
+        if (guidance) basis = { ...guideOrder(basis, files, locale(), { rules: guidance.rules, keep: keptUp(r), pinned: nobody }), review: guidance.hash, unrefined: true }
         if (requested !== key) {
-          const saved = restoreReviewOrder(basis, host.restored(key))
+          const saved = restoreReviewOrder(basis, host.restored(key), locale())
           order = saved ?? basis
-          if (saved) {
+          fresh = !saved
+          if (!saved && guidance?.rules.length) host.store(key, order)
+          if (saved && !saved.unrefined) {
             requested = key
             logOrder('restored', r.files.length)
           }
         }
       }
+      lift(r)
       eligible = cursorReady
+      const asking = `${key}\n${cursorMode}`
+      if (asked !== asking && cursorMode !== 'loading' && hasSource && basis.steps.length) {
+        asked = asking
+        guidanceReady = readGuidance(r, cursorMode === 'enabled', cost)
+      }
       if (eligible && done === false && basis.steps.length > 1 && !guide && !host.map()) guide = 'offer'
       draw()
       if (requested === key || cursorMode === 'loading') return
@@ -1440,43 +1559,7 @@ export function mountReviewOrder(host: {
       if (r.repo && !r.files.every((file) => file.hunks)) return logOrder('diff_pending', r.files.length)
       requested = key
       const own = ++turn
-      const initial = basis
-      const byPath = new Map(r.files.map((file) => [file.path, file]))
-      const input = basis.steps.flatMap(({ id, paths }) => paths.map((path) => ({
-        path, step: id, excerpt: (byPath.get(path)?.hunks?.flatMap(({ lines }) => lines.filter(({ type }) => type !== 'ctx').slice(0, 5).map(({ type, text }) => `${type}: ${text.slice(0, 100)}`)).slice(0, 5).join('\n') ?? '')
-      })))
-      void requestOrder(initial, async () => {
-        const author = r.createdBy?.agent
-        const payload = {
-          key: head, language: locale(), files: input, relations: initial.relations.slice(0, 250),
-          ...(author === undefined ? {} : { author }), ...(cost === undefined ? {} : { cost })
-        }
-        for (const delay of [0, 300, 900]) {
-          if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
-          if (own !== turn || cursor?.orderMode() !== 'enabled') return null
-          const start = performance.now()
-          try {
-            return (await sent('review.order', payload, { timeoutMs: 28_000, signal: AbortSignal.timeout(30_000) })).result
-          } catch (error) {
-            warnOrderRequest(error, 'review.order', start, input.length)
-            if ((error as { code?: string } | undefined)?.code !== 'unavailable') return null
-          }
-        }
-        return null
-      }, () => {
-        const pinned = new Set([...host.historicallySeen(), ...host.seen()])
-        const current = currentPath()
-        if (current) pinned.add(current)
-        const view = diffEl.getBoundingClientRect()
-        const reading = document.elementFromPoint(view.left + view.width / 2, view.top + 24)?.closest('.file')?.getAttribute('aria-label')
-        if (reading) pinned.add(reading)
-        return pinned
-      }).then((refined) => {
-        if (own !== turn || refined === initial) return
-        order = refined
-        host.store(head, order)
-        host.draw()
-      })
+      void guidanceReady.then(() => refine(r, head, own, cost))
     },
     groups(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement) {
       const byPath = new Map(rows.map((row) => [row.path, row]))
@@ -1484,7 +1567,7 @@ export function mountReviewOrder(host: {
       const looked = seen()
       const expanded = host.expanded()
       const renderPaths = (paths: string[], directories = true) => tree(paths.flatMap((path) => byPath.get(path) ?? []), directories)
-      const disclosure = (id: string, name: string, paths: string[], children: () => HTMLElement, reason?: string) => {
+      const disclosure = (id: string, name: string, paths: string[], children: () => HTMLElement[], reason?: string) => {
         const isOpen = expanded[id] ?? (!!current && paths.includes(current))
         const node = h('div', { class: 'review-order-group', 'data-order-group': id },
           button([h('span', { 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'), h('span', {}, name), h('small', {}, `${count(paths, looked)}/${paths.length}`)], {
@@ -1494,15 +1577,17 @@ export function mountReviewOrder(host: {
             host.draw()
             document.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(id)}"] > button`)?.focus({ preventScroll: true })
           }))
-        if (isOpen) node.append(...(reason ? [h('p', {}, reason)] : []), children())
+        if (isOpen) node.append(...children())
         return node
       }
       if (!order.steps.length) return tree(rows)
       const group = h('div', { class: 'review-order-groups' }, ...order.steps.map((step) => {
         const bundles = grouped(step)
+        const why = (reason = step.reason) => reason ? [h('p', {}, reason)] : []
         return disclosure(stepKey(step), step.name, step.paths, () => bundles.length
-          ? h('div', { class: 'review-order-bundles' }, ...bundles.map(({ name, paths }) => disclosure(bundleKey(step, name), name, paths, () => renderPaths(paths, false))))
-          : renderPaths(step.paths), step.reason)
+          ? byReason(order, bundles, ({ paths }) => paths[0]!).flatMap(({ reason, items }) => [...why(reason),
+            h('div', { class: 'review-order-bundles' }, ...items.map(({ name, paths }) => disclosure(bundleKey(step, name, paths), name, paths, () => [renderPaths(paths, false)])))])
+          : byReason(order, step.paths, (path) => path).flatMap(({ reason, items }) => [...why(reason), renderPaths(items)]), stepReason(step))
       }))
       if (pendingScroll) {
         const target = group.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(pendingScroll)}"]`)

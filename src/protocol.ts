@@ -4,6 +4,7 @@ import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
 import type { InvestigateResult } from './investigator'
 import type { Named } from './merge'
+import type { ReviewRule } from './panel-model'
 import type { Cue } from './cursor/cue'
 import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
@@ -67,8 +68,12 @@ declare module 'orca' {
       output: { text: string; path?: string } | Parts
     }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
+    /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an
+     *  agent read out of it, once per content. No `rules`: none stored and `ask` is off, or the agent did not answer. Null: the
+     *  file could not be read. */
+    'review.rules': { input: { github?: Pick<GithubSource, 'owner' | 'repo' | 'baseSha' | 'baseRef'>; base?: string; ask: boolean; author?: string; cost?: string }; output: { hash: string; text?: string; rules?: ReviewRule[] } | null }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
-    'review.order': { input: { key: string; author?: string; language: string; files: { path: string; step: number; excerpt: string }[]; relations: [string, string][]; cost?: string }; output: { result: unknown; ms: number } }
+    'review.order': { input: { key: string; /** REVIEW.md's text, for guidance that depends on what changed. */ guide?: string; author?: string; language: string; files: { path: string; step: number; excerpt: string }[]; relations: [string, string][]; cost?: string }; output: { result: unknown; ms: number } }
     'director.open': { input: { brief: ReviewBrief; /** The tab's frame and the cursor's generation in it: an older one is refused. */ turn?: [string, number]; /** The review's ledger key: what the call costs is booked there. */ cost?: string }; output: DirectorStatus }
     /** A cue plan for the screen within the turn deadline; `fallback` (no cues) when there is none. */
     'cursor.selectionTrace': {

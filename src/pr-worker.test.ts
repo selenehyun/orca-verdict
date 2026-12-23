@@ -64,6 +64,60 @@ test('file.read uses GitHub for a pinned PR without a bound checkout', async () 
   })
 })
 
+test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request without a clone, none with one', async () => {
+  const github = { owner: 'o', repo: 'app', baseSha: 'b'.repeat(40), baseRef: 'release/1#x' }
+  const found = (text: string) => `return api({ type: 'file', encoding: 'base64', size: ${text.length}, content: Buffer.from('${text}').toString('base64') })`
+  const rules = (worker: Awaited<ReturnType<typeof mountWorker>>, about = github) => worker.request('review.rules', { github: about, ask: false })
+  const hash = (answer: { hash: string; text?: string } | null) => answer && [answer.text, answer.hash.length]
+  await withGh(`if (args.at(-1) !== 'repos/o/app/contents/REVIEW.md?ref=release%2F1%23x' || n > 1) return [1, '', 'unexpected: ' + args.at(-1)]
+  ${found('Skim routes.')}`, async () => {
+    const worker = await mountWorker(main)
+    try {
+      assert.deepEqual(hash(await rules(worker)), ['Skim routes.', 64])
+      assert.equal(await rules(worker), null, 'a failed read says nothing of the file')
+    } finally {
+      await worker.deactivate()
+    }
+  })
+  for (const [reply, expected] of [
+    [`return [1, 'HTTP/2.0 404 Not Found\\n\\n{"message":"Not Found"}', '']`, { hash: '', rules: [] }],
+    [`return api({ type: 'file', encoding: 'none', size: 2000000, content: '' })`, { hash: '', rules: [] }]
+  ] as const) await withGh(reply, async () => {
+    const worker = await mountWorker(main)
+    try {
+      assert.deepEqual(await rules(worker), expected)
+    } finally {
+      await worker.deactivate()
+    }
+  })
+  const { root, git } = await makeRepo()
+  try {
+    await git('remote', 'add', 'upstream', 'https://github.com/o/app.git')
+    await git('checkout', '-q', 'main')
+    await writeFile(join(root, 'REVIEW.md'), 'From the clone.')
+    await git('add', '.')
+    await git('commit', '-q', '-m', 'docs')
+    await git('update-ref', 'refs/remotes/upstream/release', 'main')
+    await git('checkout', '-q', 'feature')
+    const review = JSON.stringify({ version: 4, id: 't', title: 'T', files: [{ path: 'a.ts', hunks: [] }], findings: [] })
+    await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
+    await writeFile(join(root, '.orca', 'reviews', `t${REVIEW_EXT}`), review)
+    const host = mockHost({ results: { 'workspace.list': { workspaces: [{ id: 'ws', kind: 'worktree', name: 'f', path: root, branch: 'feature', hostId: 'local' }], truncated: false } } })
+    await withGh(found('From GitHub.'), async () => {
+      const worker = await mountWorker(main, { host })
+      try {
+        await worker.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: await tagsOf(join(root, '.orca', 'reviews', `t${REVIEW_EXT}`)) })
+        assert.deepEqual(hash(await rules(worker, { ...github, baseRef: 'release' })), ['From the clone.', 64])
+        assert.deepEqual(hash(await rules(worker, { ...github, repo: 'other' })), ['From GitHub.', 64], 'a clone of another repository has nothing to say')
+      } finally {
+        await worker.deactivate()
+      }
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('every declared editor request crosses the frame gate', async () => {
   const requestNames = async (path: string) => {
     const source = await readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
