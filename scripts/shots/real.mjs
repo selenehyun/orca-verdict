@@ -1419,8 +1419,7 @@ if (process.argv[5] === 'order') {
         if (i % 2 && mode === 'bundles') await enter(selector)
         else await press(selector)
         if (mode === 'bundles') {
-          await wait(fileTop(path))
-          assert.equal(await ev(`document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-current')`), 'true')
+          await wait(`${fileTop(path)} && document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-current') === 'true'`) // drawn on the scroll event, a frame after the place
           if (path === 'quote.ts') {
             assert.ok((await edges()).includes('외 1개 → ./'), 'A hidden prerequisite connects to its overflow box')
             assert.equal(await ev("!!document.querySelector('.file.current')"), false, 'Jumping to the header does not select a finding off screen')
@@ -8695,7 +8694,7 @@ if (process.argv[5] === 'gh') {
       await shot(`skill-import-${name}`)
     }
   }
-  // The menu's last row, only where the repository is known to have no REVIEW.md (src/pr-local.ts draftReviewMd).
+  // The menu's last row, only where the repository is known to have no REVIEW.md (src/pr-local.ts reviewMdDrafts).
   if (scene === 'review-md-draft') {
     const assert = (await import('node:assert/strict')).default
     const row = '.skills-md button.btn'
@@ -8754,6 +8753,59 @@ if (process.argv[5] === 'gh') {
     assert.match(await ev('document.body.textContent'), /새 워크트리 review-md에서/)
     assert.equal(await ev('window.__text'), file, 'the review is as it was')
     await shot('review-md-started')
+    // How the draft stands takes the button's place, told by the worker at any time; the notice comes with the menu closed.
+    const said = async (answer) => {
+      await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})))`)
+      await sleep(400)
+    }
+    const menu = () => ev("(() => { const m = document.querySelector('.skills-md'); return m && [m.querySelector('b').textContent, [...m.querySelectorAll('.skills-foot button')].map((b) => b.textContent)] })()")
+    const told = () => ev("[...document.querySelectorAll('.draft-ready')].map((x) => x.textContent)")
+    const kept = { project: 'p', terminalId: 't-draft' }
+    await ev(`(() => {
+      window.__draftSeen = []; window.__focused = []
+      window.__handlers['skills.draftSeen'] = async (input) => { const { verdictFrame, ...asked } = input; window.__draftSeen.push(asked); const a = JSON.parse(sessionStorage.getItem('draft-answer')); delete a.notice; sessionStorage.setItem('draft-answer', JSON.stringify(a)); return { ok: true } }
+      window.__handlers['review.focusTerminal'] = async ({ terminalId }) => (window.__focused.push(terminalId), { focused: true })
+    })()`)
+    await said({ draft: { ...kept, kind: 'writing' } })
+    await press('header .skills-btn'); await sleep(300)
+    assert.deepEqual(await menu(), ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']])
+    await shot('review-md-writing')
+    await press('.skills-md .skills-foot button')
+    assert.deepEqual(await ev('window.__focused'), ['t-draft'])
+    await said({ draft: { ...kept, kind: 'writing', asks: 'Claude' } })
+    assert.deepEqual(await menu(), ['Claude가 입력을 기다려요', ['터미널 보기']])
+    await said({ draft: { ...kept, kind: 'stopped' } })
+    assert.deepEqual(await menu(), ['에이전트가 REVIEW.md를 쓰지 않고 멈췄어요', ['터미널 보기', '다시 시도']])
+    await shot('review-md-stopped')
+    await said({ draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
+    assert.deepEqual(await menu(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+    await shot('review-md-ready')
+    await press('header .skills-btn'); await sleep(300)
+    assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await told()], [false, ['REVIEW.md 초안이 준비됐어요 초안 보기×']])
+    await shot('review-md-notice')
+    const bar = await ev("(() => { const b = document.querySelector('.draft-ready').getBoundingClientRect(); return [...document.querySelectorAll('.draft-ready button')].every((x) => { const r = x.getBoundingClientRect(); return r.left >= b.left && r.right <= innerWidth && r.bottom <= b.bottom }) })()")
+    assert.equal(bar, true, 'the notice holds its buttons')
+    await press('.draft-ready .btn'); await sleep(400)
+    assert.deepEqual([await ev('window.__draftSeen'), await told()], [[{ project: 'p', open: true }], []], 'told once')
+    // Seen before, the menu is the way there: it closes, and the next press opens it.
+    await press('header .skills-btn'); await sleep(300)
+    await press('.skills-md .skills-foot button'); await sleep(400)
+    assert.deepEqual([await ev('window.__draftSeen.length'), await ev("!!document.querySelector('.skills-pop')")], [2, false], 'the menu closes')
+    await press('header .skills-btn'); await sleep(300)
+    assert.deepEqual(await menu(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+    await press('header .skills-btn'); await sleep(300)
+    await said({ notice: { project: 'q', name: 'billing' } })
+    assert.deepEqual(await told(), ['billing: REVIEW.md 초안이 준비됐어요 초안 보기×'], 'of another project')
+    await press('.draft-ready .icon-btn'); await sleep(400)
+    assert.deepEqual([await ev('window.__draftSeen.at(-1)'), await told()], [{ project: 'q' }, []])
+    // Not known: the row does not claim there is none.
+    await ev("window.__handlers['skills.draft'] = async () => { throw new Error('no answer') }")
+    await said({}); await press('header .skills-btn'); await sleep(300)
+    assert.equal(await menu(), null)
+    await ev("window.__handlers['skills.draft'] = async () => ({})")
+    await said({})
+    assert.deepEqual(await menu(), ['REVIEW.md가 없어요', ['REVIEW.md 초안 만들기']])
+    await press('header .skills-btn')
     // The change under review adds one itself: no row.
     await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
     await sleep(800); await press('header .skills-btn'); await sleep(300)

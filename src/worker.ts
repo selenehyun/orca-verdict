@@ -230,7 +230,8 @@ export default function activate(host: OrcaWorkerApi): void {
   const sessionDeps = { ...ghDeps, peekWorkspace, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite }
   directorRequests(orca, sessionDeps)
   const noteSidebarReview = sidebarRequests(orca, (ref, path, as) => openPullRequest(orca, ghDeps, ref, path, as))
-  githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
+  const { drafts } = githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
+  void drafts.resume()
   void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`))
   const { adopt } = sessionRequests(orca, sessionDeps, life.signal)
 
@@ -284,6 +285,7 @@ export default function activate(host: OrcaWorkerApi): void {
       // Only a tab whose verified file is in the focused workspace speaks on the item.
       const [home, ws] = await Promise.all([tabWs(panel.id, false).catch(() => undefined), resolveWorkspace(orca).catch(() => undefined)])
       if (!home || home.id !== ws?.id) return { ok: true as const }
+      drafts.visited(home.id)
     }
     painted = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + text, tone, tooltip: STATUS_PREFIX + (tooltip ?? text), visible: true })
     // Its editor stops reporting (closed, hidden, worker reloaded): the item goes back to a running agent job, or its plain self.
@@ -350,6 +352,7 @@ export default function activate(host: OrcaWorkerApi): void {
     }).catch((e: unknown) => orca.log(`notify ${file}: ${String(e)}`)))
   const statusSub = orca.events.on('agent.status.changed', (e) => {
     for (const [file, w] of watched) if (inWorkspace(w.ws.id)(e)) void recheck(file, w)
+    void drafts.moved(e)
   })
   life.signal.addEventListener('abort', () => statusSub.dispose(), { once: true })
 

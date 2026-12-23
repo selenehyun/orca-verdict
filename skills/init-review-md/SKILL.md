@@ -75,6 +75,13 @@ Rules live in [CONTRIBUTING.md](CONTRIBUTING.md).
 ## 5. Hand over
 
 - No REVIEW.md yet: write it at the repository root and leave it uncommitted. One exists: leave it as it is, show the changes as a diff, and apply them when the person agrees.
-- In your reply, not in the file, list the evidence for each entry (files, commits, links to pull requests), what you could not read and what you are unsure about.
+- With Verdict's MCP tools at hand and a new REVIEW.md, hand it over as a review, so the person can judge each entry beside its evidence. Call `review_create` once, without `repo`, with `files: [{ "path": "REVIEW.md", "status": "untracked" }]` and one finding per entry and question, in the person's language:
+  - `line` and `quote`: the entry's line. `kind`: `improvement`. `severity`: `note`. `reach`: `observed` for a mistake that happened here, else `reachable`.
+  - `title`: what a reviewer would miss without the entry. `summary`: the entry in at most 60 characters. `message`: the evidence in one to three sentences, with its files, commits and links.
+  - `basis`: `{ "kind": "scenario", "quote": <the mistake and what it breaks>, "ref": <the strongest evidence, as path:line or a link> }`.
+  - `suggestion`: say that accepting keeps the entry as it is and dismissing takes it out of REVIEW.md.
+
+  Put what you could not read or are unsure about in the review's `notChecked`. Then end your turn. Once the person has submitted the review: take the dismissed entries out of the file, apply their comments, and call `review_attach_fix` with `noChange` for each accepted entry you left as it is.
+- Without those tools, or when `review_create` still fails after you corrected the call, the reply is the handover: in it, not in the file, list the evidence for each entry (files, commits, links to pull requests), what you could not read and what you are unsure about.
 - Commit, push, open a pull request or comment only when the person asks.
 - Say that it takes effect once merged: tools that read REVIEW.md, such as Claude Code's review, take it from the default or base branch and not from the change under review.

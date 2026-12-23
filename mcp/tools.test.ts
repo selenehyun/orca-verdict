@@ -359,3 +359,12 @@ test('review_get_decisions shows only handed-over decisions: one made after the 
   const got = await call(root, 'review_get_decisions', { id: 'h1' })
   assert.deepEqual((got.findings as { id: string; state: string; decision?: unknown }[]).map((f) => [f.id, f.state, !!f.decision]), [['caps', 'accepted', true], ['four', 'undecided', false]])
 })
+
+test('an untracked file is reviewed from the working tree, its lines not typed out', async () => {
+  const { root } = await repo()
+  await writeFile(join(root, 'REVIEW.md'), '# Reviewing\n\n- `src/a.ts`: read it first.\n')
+  const create = (path: string) => call(root, 'review_create', { title: 'REVIEW.md', files: [{ path, status: 'untracked' }], findings: [strict({ id: 'a', file: path, line: 3, severity: 'note', title: 'Skipped', message: 'm' }, '- `src/a.ts`: read it first.')] })
+  const r = parseReview(await readFile((await create('REVIEW.md')).path as string, 'utf8'))
+  assert.deepEqual(r.ok && r.review.files[0].hunks?.[0].lines.map((l) => [l.type, l.newNo, l.text]), [['add', 1, '# Reviewing'], ['add', 2, ''], ['add', 3, '- `src/a.ts`: read it first.']])
+  await assert.rejects(create('src/a.ts'), /src\/a\.ts is not an untracked file/)
+})
