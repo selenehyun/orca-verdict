@@ -26,7 +26,7 @@ const seed = JSON.parse(sessionStorage.getItem('seed') ?? '{}')
 if (seed.short) files.splice(3)
 for (const file of files) if (seed.pushed?.includes(file.path)) file.hunks[0].lines[0].text = '// Pushed since'
 const github = { owner: 'fixture', repo: 'widgets', number: 42, url: 'https://github.com/fixture/widgets/pull/42', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
-const findings = ['undrawn', 'slow-diff', 'walk'].includes(mode) ? [{
+const findings = seed.finding || ['undrawn', 'slow-diff', 'walk'].includes(mode) ? [{
   id: 'seed', file: path(0), line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [],
   explain: { steps: [{ id: 'seed-line', kind: 'code', ref: 'head', path: path(0), line: 2, note: 'Read this widget.' }] }
 }] : []
