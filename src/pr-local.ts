@@ -441,7 +441,7 @@ export function sidebarRequests(
     if (batch.length && await accountNow() !== account) throw new Error(coded('prs.account'))
     guard()
     page.at = kept?.offset === offset && !out.some(p => !p.error) ? kept.page.at : Date.now()
-    if (revision !== reviewRevision) page.stale = true
+    if (revision !== reviewRevision || out.some(project => project.error)) page.stale = true
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
     if (cachedAccount === account) cachedPages[tab] = { page, offset }
     return read

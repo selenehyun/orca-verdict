@@ -58,7 +58,6 @@ async function refresh(force = false, groupPage?: number) {
   set(busy, true)
   set(error, '')
   const revisionAtStart = reviewRevision
-  let staleReply = false
   try {
     await recovery
     if (signal.aborted) return
@@ -94,11 +93,10 @@ async function refresh(force = false, groupPage?: number) {
     if (result.value.account !== account) return fail(t('prs.account'))
     const next = result.value.list[selected]
     if (!next) return
-    staleReply = !!next.stale
     const samePage = offset === (read(view).groups[selected] ?? 0)
     const previous = read(state)
     set(state, { account, list: { ...previous.list, [selected]:
-      staleReply || revisionAtStart !== reviewRevision ? { ...next, stale: true } : next },
+      revisionAtStart !== reviewRevision ? { ...next, stale: true } : next },
       current: currentRevision === revision ? result.value.current : previous.current })
     if (!samePage) {
       const saved = read(view)
@@ -110,7 +108,7 @@ async function refresh(force = false, groupPage?: number) {
   } finally {
     if (!signal.aborted) {
       set(busy, false)
-      if (staleReply || revisionAtStart !== reviewRevision) void refresh()
+      if (revisionAtStart !== reviewRevision) void refresh()
     }
   }
 }

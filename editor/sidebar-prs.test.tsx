@@ -475,3 +475,34 @@ test('review events during a manual read coalesce into one follow-up read', asyn
     await view.unmount()
   }
 })
+
+test('a stale partial reply waits for the next automatic refresh without looping', async () => {
+  let reads = 0
+  let failing = true
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': input => {
+      const response = listRequests['prs.read'](input)
+      const page = response.value.list.review
+      // Bound the fixture if a regression causes a retry loop.
+      if (!page || !failing || ++reads > 3) return response
+      return { ...response, value: { ...response.value, list: { review: {
+        ...page, stale: true, projects: page.projects.map((project, i) =>
+          i === 0 ? { ...project, error: 'Remote unavailable' } : project)
+      } } } }
+    }
+  } }), locale: 'en' })
+  try {
+    assert.equal(reads, 1)
+    await view.setVisible(false)
+    await view.setVisible(true)
+    assert.equal(reads, 2)
+    assert.ok(view.find({ type: 'Callout', text: /Remote unavailable/ }))
+    failing = false
+    await view.setVisible(false)
+    await view.setVisible(true)
+    assert.equal(view.find({ type: 'Callout', text: /Remote unavailable/ }), null)
+  } finally {
+    await view.unmount()
+  }
+})
