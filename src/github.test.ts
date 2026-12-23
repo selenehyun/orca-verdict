@@ -1,6 +1,7 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
-import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, listPosts, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
+import { mock } from 'node:test'
+import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, forgetPosts, listPosts, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -149,6 +150,50 @@ test('general comments that cannot be read are told, and the review texts still 
   assert.deepEqual(Object.keys(failed!), ['comments'])
   assert.equal(codeOf(failed!.comments!), 'gh.err.rateLimited')
   assert.equal(calls.length, 2)
+})
+
+test('a slow read of the comments is joined, but never shown once the PR has changed or a newer read is in', async () => {
+  // Each request for the general comments waits for its own answer; the reviews are empty.
+  const asked: ((ids: string[]) => void)[] = []
+  const page = (name: string, ids: string[]) => http(200, { data: { viewer: { login: 'me' }, repository: { pullRequest: { [name]: { nodes: ids.map((id) => ({ id, body: id, url: '', createdAt: '2026-12-18T00:00:00Z', author: null })), pageInfo: { hasNextPage: false } } } } } })
+  const gh = new GitHub(async (_args, stdin) => ({ code: 0, stderr: '', stdout: JSON.parse(stdin!).query.includes('reviews(') ? page('reviews', []) : page('comments', await new Promise<string[]>((answer) => asked.push(answer))) }))
+  const settle = () => new Promise((r) => setImmediate(r))
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const read = (updatedAt: string) => listPosts(gh, ref, 'me', Promise.resolve(), updatedAt).then(({ posts, failed }) => failed ? 'slow' : posts.map((p) => p.id))
+    const late = async (pending: Promise<unknown>) => { await settle(); mock.timers.tick(3_000); return pending }
+    // Joined while it runs, and taken once when it is done.
+    assert.equal(await late(read('1')), 'slow')
+    assert.equal(await late(read('1')), 'slow')
+    assert.equal(asked.length, 1)
+    asked[0]!(['old'])
+    await settle()
+    assert.deepEqual(await read('1'), ['old'])
+    // A slow read, a write from here that GitHub has not counted yet, a reload.
+    assert.equal(await late(read('1')), 'slow')
+    forgetPosts(ref)
+    asked[1]!(['old'])
+    const after = read('1')
+    await settle()
+    asked[2]!(['old', 'mine'])
+    assert.deepEqual(await after, ['old', 'mine'])
+    // Three overlapping reads, a comment on github.com after the first: the first one's end changes nothing.
+    assert.equal(await late(read('2')), 'slow')
+    const second = read('3')
+    const third = read('3')
+    await settle()
+    assert.equal(asked.length, 5)
+    asked[4]!(['old', 'mine', 'new'])
+    assert.deepEqual([await second, await third], [['old', 'mine', 'new'], ['old', 'mine', 'new']])
+    asked[3]!(['old', 'mine'])
+    await settle()
+    const fourth = read('3')
+    await settle()
+    asked[5]!(['old', 'mine', 'new'])
+    assert.deepEqual(await fourth, ['old', 'mine', 'new'])
+  } finally {
+    mock.timers.reset()
+  }
 })
 
 test('comments carry the author avatar URL; the worker reads only GitHub avatar images as data URIs', async () => {

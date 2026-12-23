@@ -284,11 +284,11 @@ const markOf = (body: string, drafts: Draft[]) => createHash('sha256').update(JS
 /** The PR now. `body` (the description, up to 65k chars) only when asked: write checks call this often and need none of it.
  *  `pending.mark` covers every draft: past 100 the older ones are paged first and the PR is read again, so its state is
  *  always the last thing read. `ids`: also the ids of the draft's comments and of `thread`'s, paged the same way. */
-export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; comment?: string; ids?: boolean; thread?: string } = {}): Promise<PrMeta & { comment?: CommentNow | null; ids?: Set<string> }> {
+export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; comment?: string; ids?: boolean; thread?: string } = {}): Promise<PrMeta & { comment?: CommentNow | null; ids?: Set<string>; updatedAt?: string }> {
   type Drafts = { totalCount: number; nodes?: Draft[]; pageInfo?: { hasPreviousPage: boolean; startCursor: string | null } }
-  type R = { viewer: { login: string }; comment?: CommentNow | null; thread?: { comments: { nodes: { id: string }[]; pageInfo: { hasPreviousPage: boolean } } } | null; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; body?: string; commit?: { oid: string } | null; comments: Drafts }[] } } | null } | null }
+  type R = { viewer: { login: string }; comment?: CommentNow | null; thread?: { comments: { nodes: { id: string }[]; pageInfo: { hasPreviousPage: boolean } } } | null; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; updatedAt?: string; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; body?: string; commit?: { oid: string } | null; comments: Drafts }[] } } | null } | null }
   const now = () => gh.graphql<R>(
-    `query(${PR_ARGS}${o.comment ? ', $cid: ID!' : ''}${o.thread ? ', $tid: ID!' : ''}) { viewer { login } ${o.comment ? 'comment: node(id: $cid) { ... on PullRequestReviewComment { body state } } ' : ''}${o.thread ? 'thread: node(id: $tid) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id } pageInfo { hasPreviousPage } } } } ' : ''}${PR_AT} id number url title ${o.body ? 'body ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id body commit { oid } comments(last: 100) { ${DRAFTS} } } } } } }`,
+    `query(${PR_ARGS}${o.comment ? ', $cid: ID!' : ''}${o.thread ? ', $tid: ID!' : ''}) { viewer { login } ${o.comment ? 'comment: node(id: $cid) { ... on PullRequestReviewComment { body state } } ' : ''}${o.thread ? 'thread: node(id: $tid) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id } pageInfo { hasPreviousPage } } } } ' : ''}${PR_AT} id number url title ${o.body ? 'body updatedAt ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id body commit { oid } comments(last: 100) { ${DRAFTS} } } } } } }`,
     { ...ref, ...(o.comment ? { cid: o.comment } : {}), ...(o.thread ? { tid: o.thread } : {}) }
   )
   let d = await now()
@@ -312,7 +312,7 @@ export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; commen
   const pend = p.reviews.nodes[0]
   const drafts = pend?.comments.nodes ?? []
   if (o.ids) for (const c of [...older, ...drafts, ...(d.thread?.comments.nodes ?? [])]) ids.add(c.id)
-  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
+  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
 }
 
 async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown>, viewer?: string, o?: { noWait: true }): Promise<T> {
@@ -340,13 +340,17 @@ export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string): Prom
 
 /** How long the comments may take once the threads are in. */
 const POSTS_GRACE_MS = 3_000
-/** Reads that took longer, by account, PR and kind: the next read takes one up where it is, so a PR with thousands of comments gets there. */
-const slowReads = new Map<string, Promise<GhComment[]>>()
+/** The one read of each PR, account and kind that nobody has shown yet, with the PR's `updatedAt` as it began. Whoever asks joins it,
+ *  running or done, so a PR with thousands of comments gets there; one from before a change of the PR is left for a new one. */
+const postReads = new Map<string, { at?: string; read: Promise<GhComment[]> }>()
+const postsOf = (ref: PrRef) => `${ref.owner}/${ref.repo}#${ref.number} `.toLowerCase()
+/** After a write from here, which GitHub may count into `updatedAt` a second late. */
+export const forgetPosts = (ref: PrRef) => { for (const key of postReads.keys()) if (key.startsWith(postsOf(ref))) postReads.delete(key) }
 const POST = 'id body url isMinimized minimizedReason author { __typename login avatarUrl(size: 40) }'
 /** The PR's general comments and the text of its submitted reviews (the viewer's pending one is not among them). A kind that
  *  cannot be read is told in `failed`, at once also for a rate limit, and soon after `others` (the threads, read beside it) when it
  *  is slow: they do not wait. Read only: neither can be edited here. */
-export async function listPosts(gh: GitHub, ref: PrRef, viewer?: string, others: Promise<unknown> = new Promise(() => {})): Promise<{ posts: GhComment[]; failed?: PostsFailed }> {
+export async function listPosts(gh: GitHub, ref: PrRef, viewer?: string, others: Promise<unknown> = new Promise(() => {}), updatedAt?: string): Promise<{ posts: GhComment[]; failed?: PostsFailed }> {
   const failed: PostsFailed = {}
   const readOnly = { viewerCanUpdate: false, viewerCanDelete: false }
   const late = others.then(() => new Promise<undefined>((r) => setTimeout(r, POSTS_GRACE_MS)))
@@ -356,15 +360,14 @@ export async function listPosts(gh: GitHub, ref: PrRef, viewer?: string, others:
       for await (const raw of prList<T>(gh, ref, kind, `first: 100${args}`, `${POST} ${fields}`, viewer, { noWait: true })) if (raw.body.trim()) out.push({ ...said(raw), ...readOnly, ...post(raw) })
       return out
     }
-    const key = JSON.stringify([viewer, ref.owner, ref.repo, ref.number, kind])
-    const reading = slowReads.get(key) ?? all()
-    slowReads.delete(key)
+    const key = `${postsOf(ref)}${viewer} ${kind}`
+    const known = postReads.get(key)
+    const reading = known && known.at === updatedAt ? known : { at: updatedAt, read: all() }
+    const drop = () => { if (postReads.get(key) === reading) postReads.delete(key) }
+    if (reading !== known) (postReads.set(key, reading), reading.read.catch(drop))
     try {
-      const read = await Promise.race([reading, late])
-      if (read) return read
-      slowReads.set(key, reading)
-      const drop = () => { if (slowReads.get(key) === reading) slowReads.delete(key) }
-      reading.then(() => setTimeout(drop, 60_000), drop) // asked for later than that, they are read anew
+      const read = await Promise.race([reading.read, late])
+      if (read) return drop(), read
       failed[kind] = coded('gh.unread.slow')
       return []
     } catch (e) {

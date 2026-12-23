@@ -4998,9 +4998,10 @@ if (process.argv[5] === 'gh') {
     assert.ok(Math.abs(await list() - at) < 80, 'the reading place moves by no more than the entry above it shrank: ' + JSON.stringify([at, await list(), lift]))
 
     // Reopened: the list is first drawn from the worker's quick copy, then the unsent reply and the opened comment are back in it.
-    const reopen = async () => {
+    const reopen = async (meanwhile) => {
       await sleep(800) // the view and the scroll are saved a moment later
       await cdp('Page.reload'); await sleep(500)
+      await meanwhile?.()
       await wait("document.querySelectorAll('.conv-item').length > 9")
       await sleep(1500)
     }
@@ -5018,10 +5019,30 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('${item('apart-4')}').scrollIntoView({ block: 'start' }); sessionStorage.setItem('gh-cold', '1')`)
     await sleep(1000)
     const [, , left] = await tops()
-    await reopen()
+    // The code is not held meanwhile: what scrolls it gets there.
+    await reopen(async () => {
+      await wait("!!document.querySelector('.diff .view-line') && document.querySelector('.diff').style.opacity === ''")
+      await sleep(500)
+      await ev("document.querySelector('.diff').scrollTo({ top: 3000, behavior: 'smooth' })")
+      assert.equal(await ev("document.querySelectorAll('.conv-item').length"), 0, 'before the PR is read')
+    })
+    assert.equal(await ev("document.querySelector('.diff').scrollTop"), 3000, 'a smooth scroll while the tab waits')
     const [, , found] = await tops()
     assert.ok(Math.abs(found - left) < 3, 'the reading place after a slow reopening: ' + JSON.stringify([left, found]))
-    await ev("sessionStorage.removeItem('gh-cold')")
+    await ev("sessionStorage.removeItem('gh-cold'); sessionStorage.setItem('gh-late', '1')")
+    // At the end of the list, with a long comment and the resolved threads open: they are open again only 1.5 s after the first draw.
+    await press(`${item('general')} .conv-more`)
+    await conversation(true)
+    await ev("document.querySelector('.plist').scrollTop = 1e6")
+    await sleep(1000)
+    const end = await list()
+    await reopen(async () => {
+      await wait("document.querySelectorAll('.conv-item').length > 9")
+      assert.ok(!await unfoldedNow(), 'first drawn folded')
+      await wait(`!!document.querySelector('${item('general')} .conv-cut.open')`)
+    })
+    assert.ok(Math.abs(await list() - end) < 3, 'the end of the list after reopening: ' + JSON.stringify([end, await list()]))
+    await ev("sessionStorage.removeItem('gh-late')")
 
     // Sent from the tab, the reply is in its thread at once, before the PR is read again, and once after it.
     await ev(`(() => { const api = window.__handlers, read = api['gh.reload']; api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input)) })()`)

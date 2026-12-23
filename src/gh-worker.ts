@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
 import { changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
@@ -330,9 +330,9 @@ const listsOf = ({ threads, viewed, said }: Pick<Awaited<ReturnType<typeof readP
 async function readPr(gh: GitHub, ref: PrRef) {
   for (let tries = 1; ; tries++) {
     try {
-      const meta = await prMeta(gh, ref, { body: true })
+      const { updatedAt, ...meta } = await prMeta(gh, ref, { body: true })
       const lists = Promise.all([listThreads(gh, ref, meta.viewer), listViewed(gh, ref, meta.viewer)])
-      const [[threads, viewed], said] = await Promise.all([lists, listPosts(gh, ref, meta.viewer, lists)])
+      const [[threads, viewed], said] = await Promise.all([lists, listPosts(gh, ref, meta.viewer, lists, updatedAt)])
       const now = await viewerNow(gh)
       if (now !== meta.viewer) throw new GhError('account', now)
       return { meta, threads, viewed, said }
@@ -595,6 +595,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** Drops what is kept of one PR. A branch's read on its way may be of it, so it is not kept either. */
   const forget = (ref: PrRef) => {
     wrote.set(lockOf(ref), ++clock)
+    forgetPosts(ref)
     forgetSnapshots((key, value) => value === undefined
       ? key.startsWith('github:branch ') || key.startsWith(`github:${lockOf(ref)} `)
       : key.startsWith('github:') && samePr((value as { binding?: Entry }).binding?.ref, ref))

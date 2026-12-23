@@ -943,7 +943,7 @@ document.body.replaceChildren(slots.top, h('div', { class: 'slot' }, readingOrde
 // scrolls; on the next load it is put back while the editors settle (in place of scrolling to the current
 // finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
-type ScrollRestore = Scroll & { anchor?: () => { scroller: HTMLElement; top: number } | undefined }
+type ScrollRestore = Scroll & { anchor?: () => { scroller: HTMLElement; top: number } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
 export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
@@ -960,7 +960,7 @@ export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
   const anchor = at.anchor?.()
   if (anchor) anchor.scroller.scrollTop = anchor.top
-  else diffEl.scrollTop = at.diff
+  else if (!at.placed) diffEl.scrollTop = at.diff
   const l = plist()
   if (l) l.scrollTop = at.list
 }
@@ -1004,20 +1004,18 @@ function scrollMapFile(path: string) {
 const RESTORE_MAX_MS = 60 * 60_000
 /** Every file's lines are in (refreshDiff) and every open editor has computed its diff (heights are final). */
 const diffsIn = () => !!review && (!review.repo || review.files.every((f) => f.hunks)) && [...sections.values()].every((s) => !s.editor || s.host.hidden || s.diffed)
-function restoreScroll(saved: ScrollRestore) {
-  restore = saved
+function restoreScroll(from: ScrollRestore) {
+  const saved = (restore = { ...from })
   if (!saved.anchor) diffEl.style.opacity = '0' // not visibility: Monaco's layers set their own
   putBack()
   const begun = performance.now()
   let still = stillness(150, 1500)
   let ready = diffsIn()
-  // The conversation is empty until the PR is read: there is no place in it to go back to yet.
-  const listIn = () => !!saved.anchor || !prefs.conversation || !!plist()?.querySelector('.conv')
+  // The conversation has its full length only once the PR is read and what was open in it is open again.
+  const listIn = () => !!saved.anchor || !prefs.conversation || hub.settled()
   let listed = listIn()
-  let placed = false
   const tick = () => {
     if (restore !== saved) return // ended, or another review's since
-    if (placed) saved.diff = diffEl.scrollTop // only the list is waited for: the code may move
     putBack()
     const now = performance.now()
     // Lines still loading: shown after the cap anyway (with their placeholders), and put back again once in.
@@ -1026,8 +1024,8 @@ function restoreScroll(saved: ScrollRestore) {
     const scroller = saved.anchor?.()?.scroller ?? diffEl
     const quiet = still(`${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}:${plist()?.scrollHeight}`, now)
     if (quiet) diffEl.style.opacity = ''
-    placed ||= quiet && (ready || !!saved.anchor)
-    if ((placed && quiet && listed) || now - begun > 10_000) return endRestore()
+    if (quiet && (ready || saved.anchor)) saved.placed = true
+    if ((saved.placed && quiet && listed) || now - begun > 10_000) return endRestore()
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)

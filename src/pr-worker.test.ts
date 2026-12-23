@@ -1025,33 +1025,38 @@ return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: pr } } 
   })
 })
 
-test('comments that are slow to come do not hold the threads back, and the next read takes them up', async () => {
-  const handlers: Record<string, (i: object, at: object) => Promise<{ first: { threads: { items: unknown[] }; posts: { items: { id: string }[] } }; postsFailed?: object }>> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => assert.fail('a pinned PR needs no workspace') } as never)
+test('comments that are slow to come do not hold the threads back, and the next read takes them up unless something was written since', async () => {
+  const handlers: Record<string, (i: object, at: object) => Promise<{ key: string; first: { threads: { items: unknown[] }; posts: { items: { id: string }[] } }; postsFailed?: object }>> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'ws', path: tmpdir() }) } as never)
   const dir = await mkdtemp(join(tmpdir(), 'slow-posts-'))
-  const go = join(dir, 'go')
+  const go = (k: number) => writeFile(join(dir, `go${k}`), '')
   try {
-    // The comments' only request answers once `go` is there; a second one would fail.
+    // The first two requests for the comments answer once `go1` and `go2` are there; the third has one comment more.
     await withGh(`const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8')), page = (nodes) => ({ nodes, pageInfo: { hasNextPage: false } })
+let k = 0
 if (query.includes('isMinimized') && query.includes('comments(first: 100')) {
-  if (fs.existsSync('${dir}/asked')) return [1, '', 'comments asked for twice']
-  fs.writeFileSync('${dir}/asked', '')
-  for (const end = Date.now() + 30_000; !fs.existsSync('${go}') && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  fs.appendFileSync('${dir}/asked', '.')
+  k = fs.readFileSync('${dir}/asked', 'utf8').length
+  for (const end = Date.now() + 30_000; k < 3 && !fs.existsSync('${dir}/go' + k) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
 }
 const thread = { id: 'T', path: 'a.ts', comments: page([]) }
 const pr = { id: 'PR', number: variables.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: page([]), reviewThreads: page([thread]), files: page([]),
-  comments: page([{ id: 'late', body: 'Here at last', url: '', createdAt: '2026-12-18T00:00:00Z', author: null }]) }
-return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: pr } } })`, async () => {
+  comments: page(['late', 'mine'].slice(0, k > 2 ? 2 : 1).map((id) => ({ id, body: id, url: '', createdAt: '2026-12-18T00:00:00Z', author: null }))) }
+return api({ data: { markFileAsViewed: { pullRequest: { id: 'PR' } }, viewer: { login: 'me' }, repository: { pullRequest: pr } } })`, async () => {
       const load = () => handlers['gh.load']!({ github: { owner: 'o', repo: 'app', number: 9 } }, { panel: { id: 'tab' } })
       const first = await load()
       assert.equal(first.first.threads.items.length, 1)
       assert.deepEqual([first.first.posts.items, Object.keys(first.postsFailed ?? {})], [[], ['comments']])
-      await writeFile(go, '')
+      await go(1)
       const second = await load()
       assert.deepEqual([second.first.posts.items.map((c) => c.id), second.postsFailed], [['late'], undefined])
+      assert.deepEqual(Object.keys((await load()).postsFailed ?? {}), ['comments'])
+      await handlers['gh.mutate']!({ key: first.key, id: 'w', mutation: { op: 'viewed', path: 'a.ts', viewed: true }, expectedHead: 'a', diff: { head: 'a', baseSha: 'b' }, pending: null, viewer: 'me' }, { panel: { id: 'tab' } })
+      await go(2)
+      assert.deepEqual((await load()).first.posts.items.map((c) => c.id), ['late', 'mine'])
     })
   } finally {
-    await writeFile(go, '')
+    await Promise.all([go(1), go(2)])
     await rm(dir, { recursive: true, force: true })
   }
 })
