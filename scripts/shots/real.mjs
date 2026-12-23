@@ -880,7 +880,11 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev('!!window.__behavior'), false)
     assert.equal(await ev(present), false)
     assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .changed-behavior-box')"), false)
-    if (scenario === 'off') finish()
+    if (scenario === 'off') {
+      await key('Tab', 'Tab')
+      assert.ok(await ev("!!document.activeElement.closest('.ac-start')"), 'the start card is the first stop of Tab')
+      finish()
+    }
     await ev('window.__behaviorSetting(true)')
   }
   if (scenario === 'retry-off') {
@@ -2130,6 +2134,94 @@ if (process.argv[5] === 'explanation-dot-stack') {
       await key('Escape', 'Escape')
     }
   }
+  // The keyboard on the code and on the dot, with a finding for C to fall back on.
+  await ev(`(() => {
+    const review = JSON.parse(window.__text)
+    review.selectionExplanations.length = 1
+    review.findings = [{ id: 'keys', file: 'src/cart.ts', line: 5, severity: 'warning', title: 'Seeded', body: 'Seeded', thread: [] }]
+    window.__replace(JSON.stringify(review))
+  })()`)
+  await until(`document.querySelectorAll('${mark}').length === 1 && !document.querySelector('${mark}').matches('.selection-mark-stack') && document.querySelector('.card')`)
+  await sleep(600)
+  const stroke = async (k, vk, mods = 0) => {
+    for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: k, code: k.length === 1 ? 'Key' + k.toUpperCase() : k, windowsVirtualKeyCode: vk, modifiers: mods })
+    await sleep(150)
+  }
+  const [TAB, UP, DOWN, C, ESC] = [['Tab', 9], ['ArrowUp', 38], ['ArrowDown', 40], ['c', 67], ['Escape', 27]]
+  const inCard = () => ev(`!!document.activeElement.closest('.ac-selection')`)
+  const onDot = () => ev(`document.activeElement === document.querySelector('${mark}')`)
+  const cardOpen = () => ev(`!!document.querySelector('.ac-selection')?.checkVisibility({ visibilityProperty: true })`)
+  const openCard = async () => {
+    await ev(`(() => { const b = document.querySelector('${mark}'); b.focus(); b.click() })()`)
+    await until(`document.querySelector('.ac-selection')?.checkVisibility({ visibilityProperty: true })`)
+  }
+  await openCard()
+  await stroke(...TAB)
+  assert.ok(await ev(`document.activeElement === document.querySelector('.ac-selection :is(button, a[href], summary)')`), 'Tab on the dot goes to the first control of its card')
+  for (let i = 0; i < 6 && await inCard(); i++) await stroke(...TAB)
+  assert.ok(await onDot(), 'Tab past the end of the card goes back to the dot')
+  await stroke(...TAB)
+  assert.ok(!(await onDot()) && !(await inCard()), 'the next Tab goes on: the card is no trap')
+  await openCard()
+  await stroke(...TAB)
+  await stroke(...ESC)
+  assert.deepEqual([await onDot(), await cardOpen()], [true, false], 'Escape closes the card and goes back to the dot')
+
+  const caret = (side) => ev(`(() => {
+    const ed = document.querySelector('.file[aria-label="src/cart.ts"] .editor.${side}')
+    const shown = [...ed.querySelectorAll('.cursor')].filter(e => e.checkVisibility() && e.getBoundingClientRect().height)
+    return shown.length === 1 && Math.round(shown[0].getBoundingClientRect().top)
+  })()`)
+  const inCode = (side) => ev(`!!document.activeElement.closest('.file[aria-label="src/cart.ts"] .editor.${side}') && document.activeElement.matches('.native-edit-context, textarea.inputarea')`)
+  const box = () => ev(`document.querySelector('.gh-compose .gh-where')?.textContent ?? null`)
+  const capture = async (name) => writeFileSync(join(OUT, `code-${name}-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  for (const side of mode === 'split' ? ['original', 'modified'] : ['modified']) {
+    const sign = side === 'original' ? '-' : '+'
+    await ev(`document.querySelector('.file[aria-label="src/cart.ts"] .file-head .name').focus()`)
+    for (let i = 0; i < 20 && !(await inCode(side)); i++) await stroke(...TAB)
+    assert.ok(await inCode(side), `Tab reaches the ${side} code`)
+    assert.ok(await caret(side), 'the caret shows')
+    for (let i = 0; i < 20; i++) await stroke(...UP)
+    await stroke(...C)
+    await sleep(400)
+    assert.equal(await box(), null, 'no comment on a hunk header, and none on the finding instead')
+    await stroke(...DOWN)
+    await stroke(...DOWN)
+    const at = await caret(side)
+    assert.ok(at, 'the caret moves with the arrows')
+    await capture(`caret-${side}`)
+    await stroke(...C)
+    await until(`document.activeElement.matches('.gh-compose textarea')`)
+    assert.match(await box(), new RegExp('\\' + sign + '2$|\\' + sign + '2\\D'), 'C comments on the line of the caret, on its side')
+    await capture(`comment-${side}`)
+    await stroke(...ESC)
+    await until(`!document.querySelector('.gh-compose')`)
+    await sleep(300)
+    assert.deepEqual([await inCode(side), await caret(side)], [true, at], 'Escape goes back to the line')
+    await stroke('ArrowDown', 40, 8)
+    await stroke('ArrowDown', 40, 8)
+    await stroke(...C)
+    await until(`document.activeElement.matches('.gh-compose textarea')`)
+    assert.match(await box(), new RegExp('\\' + sign + '2\\D+\\' + sign + '3'), 'or on the selected lines')
+    await stroke(...ESC)
+    await sleep(500)
+    // The page follows the caret to the end of the file and back.
+    for (const [k, vk] of [DOWN, UP]) for (let i = 0; i < 20; i++) {
+      await stroke(k, vk)
+      if (i % 5 === 4) assert.ok(await ev(`(() => {
+        const c = [...document.querySelectorAll('.editor.${side} .cursor')].find(e => e.checkVisibility() && e.getBoundingClientRect().height)?.getBoundingClientRect()
+        const head = document.querySelector('.file[aria-label="src/cart.ts"] .file-head').getBoundingClientRect(), page = document.querySelector('main.diff').getBoundingClientRect()
+        return !!c && c.top >= head.bottom - 1 && c.bottom <= page.bottom + 1
+      })()`), `the caret stays on screen (${k} ${i})`)
+    }
+  }
+  // A click in the code: no caret, and C is the finding's again.
+  await click(...await ev(`(() => { const r = [...document.querySelectorAll('${editor} .view-line')].find(e => e.getBoundingClientRect().height && e.textContent.includes('return')).getBoundingClientRect(); return [r.x + 40, r.y + r.height / 2] })()`))
+  await sleep(300)
+  assert.deepEqual([await inCode('modified'), await caret('modified')], [true, false], 'a click shows no caret')
+  await stroke(...C)
+  await until(`document.activeElement.matches('.gh-compose textarea')`)
+  assert.match(await box(), /\+5\D*$/, 'after a click C comments on the finding')
   console.log(`PASS explanation-dot-stack (${mode}, ${process.env.THEME ?? 'dark'})`)
   process.exit(0)
 }

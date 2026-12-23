@@ -115,6 +115,9 @@ export declare namespace editor {
     getContentHeight(): number
     getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number }
     getTopForLineNumber(line: number): number
+    getTopForPosition(line: number, column: number): number
+    getPosition(): { lineNumber: number; column: number } | null
+    focus(): void
     getBottomForLineNumber(line: number): number
     render(forceRedraw?: boolean): void
     setScrollTop(top: number): void
