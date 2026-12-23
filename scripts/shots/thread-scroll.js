@@ -39,6 +39,7 @@ const source = params.get('gh') === 'checkout'
   : { github }
 if (mode === 'viewed') findings.push({ id: 'seed', file: path(2), line: 70, severity: 'blocking', title: 'Check the seeded widget', message: 'Review this widget.', thread: [] })
 if (seed.options) findings.push({ id: 'choice', file: path(3), line: 5, severity: 'minor', title: 'Pick a label', message: 'Pick one.', thread: [], options: ['First', 'Second'] })
+if (seed.fix) Object.assign(findings[0], { decision: { state: 'accepted', submitted: true, at: '2026-01-01T00:00:00Z' }, fix: { hunks: [], noChange: 'Already so.' } })
 export const review = { version: 4, title: 'Widget cleanup', status: 'open', ...source, files, findings, notes: [] }
 export const recording = {
   pr: { ...github, mergeBase: github.baseSha, id: 'seed-pr', title: review.title, state: 'OPEN', isDraft: false, viewer: 'reviewer', author: 'contributor' },

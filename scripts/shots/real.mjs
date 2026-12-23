@@ -8603,6 +8603,31 @@ if (process.argv[5] === 'gh') {
         else assert.ok(Math.abs(await top(`${file(w(2))} .file-head`)) <= 1, 'the file on screen folds under its header')
       }
     })
+    await test('what the person opens, folds or goes to before GitHub answers stays so', async () => {
+      const viewed = Object.fromEntries([0, 1, 2, 5, 24].map((n) => [w(n), 'VIEWED']))
+      await load({ viewed, hold: true }, true)
+      await press(name(w(1)))
+      assert.equal(await folded(w(1)), false)
+      await press('[data-anchor="tab.files"]')
+      await press(`[data-anchor="file.${w(5)}"] .fname`)
+      await press('[data-anchor="tab.findings"]')
+      await press('[data-anchor="row.seed"]')
+      await sleep(500)
+      await ev('window.__loadPr(); true')
+      await wait(`document.querySelector('${box(w(2))}')?.checked`)
+      await sleep(600)
+      assert.deepEqual(await Promise.all([0, 1, 2, 5, 24].map((n) => folded(w(n)))), [true, false, false, false, true])
+      assert.equal(await checked(w(2)), true)
+      assert.ok(await ev("document.querySelector('#card-seed').getClientRects().length"), 'its card is still shown')
+      // Unmarked elsewhere since the last visit: one folded again by hand stays folded, the others open.
+      await load({ hold: true })
+      assert.deepEqual([await folded(w(0)), await folded(w(24))], [true, true])
+      await press(name(w(0)))
+      await press(name(w(0)))
+      await ev('window.__loadPr(); true')
+      await wait(`!document.querySelector('${file(w(24))}').classList.contains('collapsed')`)
+      assert.deepEqual([await folded(w(0)), await checked(w(0))], [true, false])
+    })
     await test('a file with a question being typed on its finding stays open', async () => {
       await load({}, true)
       await press('[data-anchor="row.seed"]')
@@ -8640,6 +8665,36 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual([await decided(), await folded(w(3))], [[null, null], false])
       await key('2', 'Digit2')
       assert.deepEqual(await decided(), [null, 'Second'])
+    })
+    await test('A and R on a fix waiting in a folded file act on it alone while another finding is selected', async () => {
+      for (const [k, code, verdict] of [['a', 'KeyA', 'ok'], ['r', 'KeyR', 'reopened']]) {
+        await load({ options: true, fix: true }, true)
+        await press('[data-anchor="row.choice"]')
+        await sleep(500)
+        await key('x', 'KeyX')
+        await press('[data-anchor="chip.seed"]')
+        await sleep(500)
+        await press(name(w(2)))
+        assert.equal(await folded(w(2)), true)
+        const verdicts = () => ev('window.__doc?.review.findings.map(f => f.fix?.verdict ?? null) ?? [null, null]')
+        await key(k, code)
+        assert.deepEqual([await verdicts(), await folded(w(2))], [[null, null], false])
+        await key(k, code)
+        assert.deepEqual([await verdicts(), (await decided())[1]], [[verdict, null], null])
+      }
+    })
+    await test('A on a file without findings does nothing while a finding is selected', async () => {
+      await load({}, true)
+      await press('[data-anchor="row.seed"]')
+      await key('x', 'KeyX')
+      await press('[data-anchor="tab.files"]')
+      await press(`[data-anchor="file.${w(6)}"] .fname`)
+      await sleep(300)
+      const errors = () => logs.filter((l) => l.startsWith('EXC'))
+      const before = errors().length
+      await key('a', 'KeyA')
+      await sleep(200)
+      assert.deepEqual([errors().slice(before), (await decided())[0]], [[], null])
     })
     await test('a choice by hand outlives a reload', async () => {
       const viewed = { [w(1)]: 'VIEWED', [w(2)]: 'VIEWED' }

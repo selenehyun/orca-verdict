@@ -940,8 +940,12 @@ export function foldKept(r: Review, path: string): boolean | undefined {
 }
 /** Before a Viewed press: what a refused write goes back to, unless the person folds or opens the file meanwhile. */
 const beforeViewed = new Map<string, Fold | undefined>()
+/** Files the person opened or went to (true), or folded (false), before GitHub's answer: it does not undo that. */
+const early = new Map<string, boolean>()
+const answered = () => hub.active() && hub.settled()
 export function foldFile(path: string, fold: boolean) {
   if (!review) return
+  if (!answered()) early.set(path, !fold)
   settleUntil = 0 // the person acts here: the opening's settling is over
   beforeViewed.delete(path)
   putFold(path, { viewed: viewedNow(review, path), open: !fold, diff: diffTag(fileOf(review, path)) })
@@ -950,6 +954,7 @@ export function foldFile(path: string, fold: boolean) {
 let leaving = false
 /** The person goes to something in the file. False: it was open. */
 function unfold(path: string) {
+  if (!answered()) early.set(path, true)
   if (!review || !fileFolded(review, path)) return false
   foldFile(path, false)
   return leaving = true
@@ -983,10 +988,12 @@ function noteViewed(r: Review) {
     if (!known) continue
     const viewed = hub.viewedOf(file.path) === 'VIEWED'
     if (fold ? fold.viewed === viewed && sameDiff(fold, file) : !viewed) continue
-    if (viewed && !fold && left-- <= 0) continue
     // Marked elsewhere while something is being written in the file: it stays open.
-    putFold(file.path, viewed ? { viewed, ...(boxes.has(file.path) ? { open: true } : {}), diff: diffTag(file) } : undefined)
+    const open = early.get(file.path) ?? (boxes.has(file.path) || undefined)
+    if (viewed && !fold && !open && left-- <= 0) continue
+    putFold(file.path, viewed || open === false ? { viewed, ...(open === undefined ? {} : { open }), diff: diffTag(file) } : undefined)
   }
+  if (answered()) early.clear()
 }
 export function openInOrca(path = currentLine?.file ?? current()?.file) {
   if (!path || !review) return
@@ -2015,6 +2022,7 @@ function show(result: ParseResult, same = false) {
     diffEl.style.paddingBottom = ''
     if (prefsTimer) writePrefs()
     prefsKey = ''
+    early.clear()
     drawn = loaded = false
     selected = new Set()
     cursor?.left()
