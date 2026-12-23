@@ -521,7 +521,8 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-levels button::before { content: '●'; color: rgb(var(--agent-line)); font-size: 9px; }
 .ac-levels button[aria-checked="false"]::before { visibility: hidden; }
 .ac-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
-.ac-swatches button { flex: none; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.ac-swatches button { position: relative; flex: none; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.ac-swatches button::before { content: ''; position: absolute; inset: -4px; }
 .ac-swatches button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3.5px var(--orca-foreground); }
 .ac-swatches button:focus-visible { outline-offset: 4px; }
 /* PR mode's start card (editor/cursor/start-card.ts): the agent's outline on a popover, top-right of the code. */
@@ -531,7 +532,7 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-start h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
 .ac-start ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
 .ac-start button { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 5px 6px; margin: 0 -6px; box-sizing: content-box; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ac-start button:hover, .ac-start button:focus-visible { background: rgba(var(--agent), .16); outline: none; }
+.ac-start button:hover, .ac-start button:focus-visible { background: rgba(var(--agent), .16); outline: 2px solid transparent; }
 .ac-start kbd { flex: none; min-width: 16px; padding: 1px 0; border-radius: 4px; background: rgba(var(--agent), .22); color: inherit; font: 600 11px/14px var(--orca-font-mono, monospace); text-align: center; }
 .ac-start b { flex: none; max-width: 60%; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .ac-start span { flex: 1; min-width: 0; color: var(--orca-muted-foreground); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }

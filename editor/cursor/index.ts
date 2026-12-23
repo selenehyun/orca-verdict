@@ -17,7 +17,7 @@ import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { button, h, newId } from '../diff'
-import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
+import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
@@ -131,6 +131,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     log({ ev: 'drop', id: c.id, source: c.source, form: c.form, reason: why })
   })
   let tutorial: string | null | undefined // undefined until loaded
+  /** The guide's sentence spoken last: its label is hidden from screen readers. */
+  let guideSaid = ''
   /** The running guide's step count and last cue (the script depends on the review). */
   let tut = { total: 0, last: '', manual: false }
   let tagSeen = TAG_TIMES
@@ -915,6 +917,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     clearTimeout(wake)
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
+    if (cue?.source === 'tutorial' && cue.text && cue.text !== guideSaid) announce(keyLabel(guideSaid = cue.text), 'guide')
     if (placeQuestion() || (answer && answerRenderer === renderer && !card.hidden)) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
@@ -1565,6 +1568,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     })
     tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id, manual }
     engine.cancel('tutorial')
+    guideSaid = ''
     engine.offer(cues, 'tutorial')
     draw()
   }
