@@ -38,6 +38,8 @@ export class CursorRenderer {
   private detEl = document.createElement('div')
   private detAt: { x: number; y: number } | null = null
   private reveal: (() => void) | null = null
+  /** What had the keyboard before the detail's quote took it. */
+  private from: HTMLElement | null = null
   private s = Object.fromEntries(SHAPE_KEYS.map((k) => [k, { v: 0, vel: 0, t: 0 }])) as Record<(typeof SHAPE_KEYS)[number], SpringState>
   private frame = 0
   private last = 0
@@ -75,7 +77,19 @@ export class CursorRenderer {
       (e) => {
         if (!this.detAt || !this.detEl.contains(e.target as Node)) return
         e.stopPropagation()
+        if (!this.detEl.contains(document.activeElement)) this.from = document.activeElement as HTMLElement | null
         if ((e.target as HTMLElement).closest('.ac-basis')) this.reveal?.()
+      },
+      true
+    )
+    // Its keys, for the same reason: any key ends the remark, and its button is hidden before the click.
+    addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.detAt || (e.key !== 'Enter' && e.key !== ' ') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || !(e.target as HTMLElement).closest?.('.ac-basis')) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) this.reveal?.()
       },
       true
     )
@@ -220,6 +234,7 @@ export class CursorRenderer {
       this.detEl.classList.remove('in')
       return
     }
+    const focused = this.detEl.contains(document.activeElement)
     const basis = document.createElement('button')
     basis.className = 'ac-basis'
     basis.textContent = d.basis
@@ -231,6 +246,23 @@ export class CursorRenderer {
     this.placeDetail(Math.max(8, Math.min(at.x, innerWidth - w - 8)), below + h > innerHeight - 8 ? Math.max(8, at.y - h - 6) : below)
     this.detEl.classList.remove('in')
     this.fadeIn(this.detEl)
+    if (focused) basis.focus({ preventScroll: true })
+  }
+  /** From the detail's quote, gives the keyboard back to where it was; false when it is not there. */
+  leaveBasis() {
+    const at = document.activeElement as HTMLElement | null
+    if (!this.detEl.contains(at)) return false
+    at!.blur()
+    if (this.from?.isConnected) this.from.focus({ preventScroll: true })
+    return true
+  }
+  /** Tab: moves the keyboard to the open detail's quote. From the quote it goes back to where it was, and false: the key goes on from there.
+   *  A remark drawn without words has no detail: false too. */
+  focusBasis() {
+    if (this.leaveBasis() || !this.detAt) return false
+    this.from = document.activeElement as HTMLElement | null
+    this.detEl.querySelector('button')?.focus({ preventScroll: true })
+    return true
   }
   private placeDetail(x: number, y: number) {
     this.detAt = { x, y }

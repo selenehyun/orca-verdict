@@ -321,6 +321,19 @@ const unread = async (selector) => {
   }
   return 'none on screen'
 }
+/** What a screen reader finds, as "role name" ("role2 name" for a heading of level 2). */
+const spoken = async () => (await cdp('Accessibility.getFullAXTree')).nodes.filter(n => !n.ignored && n.name)
+  .map(n => `${n.role.value}${n.properties?.find(p => p.name === 'level')?.value.value ?? ''} ${n.name.value}`)
+/** The arrows, Home and End go through the list's tabs, each naming the panel under it. */
+const checkTabs = async (names) => {
+  const assert = (await import('node:assert/strict')).default
+  await ev(`document.querySelector('.tab').click(); document.querySelector('.tab').focus(); true`)
+  for (const [k, i] of [['ArrowRight', 1], ['ArrowLeft', 0], ['ArrowLeft', names.length - 1], ['ArrowRight', 0], ['End', names.length - 1], ['Home', 0]]) {
+    await key(k, k)
+    assert.deepEqual(await ev(`(() => { const at = document.activeElement, panel = document.querySelector('[role=tabpanel]'); return [at.textContent, at.getAttribute('aria-selected'), document.getElementById(panel?.getAttribute('aria-labelledby'))?.textContent, document.querySelectorAll('.tab[tabindex="0"]').length] })()`), [names[i], 'true', names[i], 1], k)
+  }
+}
+const oneMain = () => ev(`[...document.querySelectorAll('main')].filter(e => e.checkVisibility() && !e.closest('[inert]')).length`)
 const shown = () => ev(`[...document.querySelectorAll('.ac')].map(e => e.textContent.trim()).filter(Boolean).join(' | ')`)
 
 // A failed scene leaves the screen it failed on, for the CI artifact.
@@ -1362,6 +1375,7 @@ if (process.argv[5] === 'order') {
     await press('.review-order-header > button')
     await shot('map')
     if (mode === 'dense') {
+      assert.deepEqual(await ev("[...document.querySelectorAll('.review-order-box, .review-order-step')].filter((e) => !e.ariaLabel.startsWith((e.querySelector('.review-order-name') ?? e.firstChild).textContent)).map((e) => e.ariaLabel)"), [], 'a name begins with the words on screen')
       const base = ['generated/rate.ts', 'quote.test.ts', 'quote.ts', 'rounding.ts', 'views/Quote.tsx'].map(path => `types/rate.ts → ${path}`).sort()
       const quote = ['quote.ts → views/Quote.tsx', 'quote.ts → quote.test.ts', 'types/bill.ts → quote.ts', 'types/rate.ts → quote.ts'].sort()
       async function check(expected) {
@@ -1851,7 +1865,7 @@ if (process.argv[5] === 'order') {
     assert.equal(await ev("document.querySelector('.review-order-map').inert"), false)
     assert.equal(await ev("document.activeElement.dataset.orderFocus"), 'toggle')
     await key('Tab', 'Tab')
-    assert.equal(await ev("document.activeElement.matches('.review-order-box[aria-label]')"), true)
+    assert.equal(await ev("document.activeElement.matches('.review-order-box') && document.activeElement.ariaLabel.startsWith(document.activeElement.firstChild.textContent)"), true)
     assert.ok(await ev("document.querySelectorAll('.review-order-arrows path').length") >= 1)
     if (mode === 'many') {
       assert.deepEqual((await diffOrder()).slice(-2), ['src/quote.test.ts', 'pnpm-lock.yaml'])
@@ -1920,6 +1934,8 @@ if (process.argv[5] === 'welcome') {
     await wait(`document.querySelector('${status} code')?.textContent === 'brew install gh'`)
     await check('noGh')
   }
+  assert.equal(await oneMain(), 1)
+  assert.equal(await ev('document.title'), 'Verdict')
   assert.deepEqual(recovery, [], 'Each recovery message names its retry button')
   await wait(`document.querySelector('${agent} .welcome-state').textContent.includes('변경이 없어요')`)
   assert.deepEqual(await ev(`Array.from(document.querySelectorAll('.welcome-state button'), (button) => {
@@ -1930,6 +1946,8 @@ if (process.argv[5] === 'welcome') {
       && style.borderTopStyle === 'solid' && parseFloat(style.borderTopWidth) > 0
       && label.getClientRects().length === 1
   })`), [true, true])
+  const again = (await spoken()).filter((name) => name.startsWith('button 다시 확인'))
+  assert.equal(new Set(again).size, 2, `each says what it checks: ${again}`)
   const stacked = await ev("document.querySelectorAll('.welcome-card')[0].getBoundingClientRect().top < document.querySelectorAll('.welcome-card')[1].getBoundingClientRect().top")
   assert.equal(stacked, Number(process.env.W ?? 1400) < 710)
   await ev('window.__welcomeReady()')
@@ -1950,6 +1968,13 @@ if (process.argv[5] === 'welcome') {
   await wait(`document.querySelector('${agent} .primary').textContent === '리뷰 열기'`)
   await press(`${agent} .primary`)
   await wait('window.__welcomeOpened === true')
+  // A review in the same tab: what a screen reader hears is not left behind the form.
+  await ev(`fetch('/examples/sample${REVIEW_EXT}').then((r) => r.text()).then((text) => window.__replace(text))`)
+  await wait("!!document.querySelector('[role=tabpanel] .row')")
+  await key('j', 'KeyJ')
+  await wait("!!document.querySelector('body > .question-status')?.textContent")
+  assert.equal(await ev("!!document.querySelector('.question-status').closest('[inert]')"), false, 'the spoken status is heard')
+  assert.equal(await oneMain(), 1)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [])
   console.log('PASS welcome')
   process.exit(0)
@@ -3539,6 +3564,101 @@ if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   process.exit(!patch?.first || !patch.visible || !patch.code || !patch.free || (retry && !failed) || !full || reads !== (retry ? 2 : 1) || logs.some(l => l.startsWith('EXC')) ? 1 : 0)
 }
 // sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
+// The quote in a remark's detail: Tab reaches it, and a click, Enter and Space each light up its line and leave the detail open.
+// node scripts/shots/real.mjs active sample unified remark-keys [finish|bare|code]
+if (process.argv[5] === 'remark-keys') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr, what) => {
+    for (let i = 0; i < 500; i++) { if (await ev(expr)) return; await sleep(30) } // the cursor waits 8 s on a finding before it asks
+    assert.fail(`${what}: ${await ev(`document.querySelector('.ac')?.textContent + JSON.stringify(window.__log.slice(-12))`)}\n${logs.slice(-8).join('\n')}`)
+  }
+  const mode = process.argv[6]
+  const onCard = () => ev("!!document.activeElement.closest('#card-post-not-idempotent')")
+  const target = await ev(`(() => {
+    const f = JSON.parse(window.__text).findings.find((f) => f.id === 'post-not-idempotent')
+    const target = { kind: 'lines', path: f.file, side: 'new', line: f.line, endLine: f.line }
+    window.__handlers['director.plan'] = async ({ screen }) => ({ dropped: [], source: 'director', ms: 5, cues: [
+      { id: 'remark', form: 'label', target, text: ${mode === 'bare' ? 'f.title' : "'Seeded remark'"}, durationMs: 6000, priority: 90, kind: 'compat', hunk: screen.hunk?.key, detail: { basis: 'the quoted line', reason: 'Seeded reason' } }] })
+    return target
+  })()`)
+  await until("window.__opens && !!document.querySelector('.editor.modified .view-line')", 'no code or director')
+  await key('Escape', 'Escape')
+  if (mode === 'code') await ev(`document.querySelector('.file.collapsed[aria-label="src/api/index.ts"] .name').click()`) // a file after the card
+  await ev('document.activeElement.blur()')
+  await key('j', 'KeyJ'); await key('k', 'KeyK')
+  if (mode === 'bare') {
+    // The open card already says it: only the pointer is drawn. The first Tab keeps it, the next goes on.
+    await until("window.__log.some((e) => e.ev === 'start' && e.id.includes('remark'))", 'no remark')
+    await key('Tab', 'Tab')
+    assert.deepEqual([await ev('document.activeElement === document.body'), await ev("!!document.querySelector('.ac-det.in')")], [true, false], 'a remark without words has no detail')
+    await key('Tab', 'Tab'); await sleep(200)
+    assert.ok(await onCard(), 'the next Tab goes to the card')
+    console.log('PASS remark-keys bare')
+    process.exit(0)
+  }
+  await until("document.querySelector('.ac').textContent.includes('Seeded remark')", 'no remark')
+  if (mode === 'code') {
+    // The keyboard in code after the card: the quote is a stop on the way, not a way back up.
+    assert.ok(await ev(`(() => {
+      const card = document.querySelector('#card-post-not-idempotent')
+      window.__code = [...document.querySelectorAll('.file .editor.modified :is(.native-edit-context, textarea.inputarea)')].filter((e) => card.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
+      window.__code?.focus({ preventScroll: true })
+      return !!window.__code && document.activeElement === window.__code
+    })()`), 'no code after the card')
+  }
+  await key('Tab', 'Tab')
+  await until("!!document.querySelector('.ac-det.in')", 'no detail')
+  if (mode === 'code') {
+    await key('Tab', 'Tab')
+    assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the quote')
+    await key('Tab', 'Tab'); await sleep(200)
+    const at = await ev(`(() => { const e = document.activeElement; return [e.className, !!(window.__code.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING), !!document.querySelector('.ac-det.in')] })()`)
+    assert.deepEqual(at.slice(1), [true, false], `Tab from the quote goes on after the code: ${at}`)
+    // Esc on the quote gives the place back too: seen on the next finding's remark, for each is said once.
+    await ev(`(() => {
+      window.__handlers['director.plan'] = async ({ screen: { finding: f, hunk } }) => ({ dropped: [], source: 'director', ms: 5, cues: !f ? [] : [
+        { id: 'second', form: 'label', target: { kind: 'lines', path: f.file, side: 'new', line: f.line, endLine: f.line }, text: 'Second remark', durationMs: 6000, priority: 90, kind: 'risk', hunk: hunk?.key, detail: { basis: 'the quoted line', reason: 'Seeded reason' } }] })
+      document.activeElement.blur()
+    })()`)
+    await key('j', 'KeyJ')
+    await until("document.querySelector('.ac').textContent.includes('Second remark')", 'no second remark')
+    await ev('window.__code.focus({ preventScroll: true })')
+    await key('Tab', 'Tab')
+    await until("!!document.querySelector('.ac-det.in')", 'no second detail')
+    await key('Tab', 'Tab')
+    assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the second quote')
+    await key('Escape', 'Escape'); await sleep(200)
+    assert.deepEqual(await ev("[document.activeElement === window.__code, !!document.querySelector('.ac-det.in')]"), [true, false], 'Esc on the quote gives the focus back to the code')
+    console.log('PASS remark-keys code', at[0])
+    process.exit(0)
+  }
+  if (mode === 'finish') {
+    await key('Tab', 'Tab')
+    await key('Enter', 'Enter', MOD)
+    await until("!!document.querySelector('.summary')", 'Mod+Enter on the quote opens the finish dialog')
+    console.log('PASS remark-keys finish')
+    process.exit(0)
+  }
+  const lit = "!!document.querySelector('.editor.modified .ac-hl, .editor.modified .ac-sweep')"
+  const opens = async (how, act) => {
+    await until(`!(${lit})`, 'a line still lit')
+    await act()
+    await until(lit, `${how} lights up line ${target.line}`)
+    assert.deepEqual(await ev("[!!document.querySelector('.ac-det.in'), document.activeElement.matches('.ac-basis')]"), [true, true], how)
+  }
+  await opens('a click', async () => click(...await ev("(() => { const b = document.querySelector('.ac-basis').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()")))
+  await ev('document.activeElement.blur()')
+  await key('Tab', 'Tab')
+  assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the quote')
+  await opens('Enter', () => key('Enter', 'Enter'))
+  await opens('Space', () => key(' ', 'Space'))
+  await key('Tab', 'Tab')
+  await until("!document.querySelector('.ac-det.in')", 'Tab from the quote ends the remark')
+  await sleep(200)
+  assert.ok(await onCard(), 'and goes to the card')
+  console.log('PASS remark-keys')
+  process.exit(0)
+}
 // node scripts/shots/real.mjs active sample unified walk-motion
 if (process.argv[5] === 'walk-motion') {
   await ev(`(() => {
@@ -4136,6 +4256,16 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     writeFileSync(join(OUT, `walk-question-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from(data, 'base64'))
   }
   if (process.argv[5] === 'walk-question-local') {
+    const assert = (await import('node:assert/strict')).default
+    await until(`!!document.querySelector('.file-head .name')`, 'no file')
+    await checkTabs(['지적 7', '파일 3'])
+    const names = await spoken()
+    console.log('NAMES', JSON.stringify(names.filter(n => /^(heading|button|tab|complementary)/.test(n))))
+    for (const name of ['complementary 목록', 'heading1 Add retry with exponential backoff to ApiClient', 'heading2 src/api/client.ts', 'button src/api/client.ts', 'button 파일 열기: src/api/client.ts']) assert.ok(names.includes(name), name)
+    assert.ok(names.some(n => /^heading2 blocking/i.test(n)), 'a severity is a heading')
+    assert.ok(names.some(n => n.startsWith('button POST is retried without an idempotency key client.ts:20')), 'a finding row begins with its title')
+    assert.equal(await ev('document.title'), 'Add retry with exponential backoff to ApiClient')
+    assert.equal(await oneMain(), 1)
     const pressDuringCheck = async (selector) => {
       await until('typeof window.__finishWalkCheck === "function"', 'the walkthrough file check did not start')
       const rect = await ev(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`)
@@ -4169,6 +4299,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     await ev('document.activeElement.blur()')
     await key('e', 'KeyE')
     await until(`!!document.querySelector('.walk:not([hidden]) .walk-note')`, 'local walkthrough did not open')
+    if (await oneMain() !== 1) throw new Error('the walkthrough is not the one main')
     await press('[data-anchor="walk.next"]')
     await until(`document.querySelector('.walk-note').textContent.includes('처음 선택한 코드')`, 'local question hop did not open')
     await key('?', 'Slash', 8)
@@ -5370,6 +5501,8 @@ if (process.argv[5] === 'gh') {
 
     if (process.env.OPEN_ONLY) {
       await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
+      await checkTabs(await ev(`[...document.querySelectorAll('.tab')].map((e) => e.textContent)`))
+      assert.equal(await ev(`document.querySelectorAll('.tab').length`), 3)
       await conversation()
       await shot(`conversation-open-${tag}`)
       assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
@@ -5698,6 +5831,7 @@ if (process.argv[5] === 'gh') {
     assert.ok(await open(), 'opened')
     assert.deepEqual(await marked(), ['code'])
     assert.equal(await focused(), 'wide')
+    assert.equal(await oneMain(), 1)
     assert.equal(await ev(`document.querySelector('.wide').ariaLabel`), 'reviewer, 댓글')
     assert.match(await text('.wide-head'), /reviewer.*Esc 코드로 돌아가기/)
     assert.equal(await ev(`document.querySelector('.wide pre code').textContent.trimEnd()`), code)
@@ -5757,6 +5891,7 @@ if (process.argv[5] === 'gh') {
     assert.ok(await open())
     await key('Escape', 'Escape')
     await sleep(300)
+    assert.equal(await oneMain(), 1)
     assert.deepEqual([await open(), await ev(`document.querySelector('.diff').inert`), await ev(`document.activeElement.closest('.list-slot') === null`)], [false, false, true], 'the focus is not in the folded list')
     await ev(`document.querySelector('.top .icon-btn').click()`)
     await sleep(300)
