@@ -295,6 +295,19 @@ await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ??
 if (process.argv[5] === 'answer-agents') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Date.now = () => Date.parse('2026-12-18T09:00:00Z')" })
 }
+// GitHub comments say how long ago they were: start the page on one fixed day, so its captures stay the same.
+if (process.argv[5] === 'gh' && !process.env.LIVE) {
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    const D = Date, start = D.now()
+    globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(Date.now()) } }
+    Date.now = () => D.parse('2026-12-21T09:00:00Z') + D.now() - start
+  }` })
+}
+if (process.argv[6] === 'comment-times') {
+  await cdp('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Seoul' })
+  // The 30 s heartbeat, sooner.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{ const every = setInterval; window.setInterval = (f, ms, ...a) => every(f, ms === 30_000 ? 200 : ms, ...a) }` })
+}
 if (flow) {
   const motion = { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }
   await cdp('Emulation.setEmulatedMedia', motion)
@@ -5800,6 +5813,49 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ev(`document.querySelector('${file}:not(.collapsed) #ght-${id} .gh-c p')?.textContent`), 'kept file 03:58:02')
     assert.ok(await ev("!!document.querySelector('.review-order-groups')"))
     console.log('PASS resolved thread opens the folded file from the grouped list')
+  }
+  if (scene === 'comment-times') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const [resolved, open] = ['#ght-PRRT_kwDOWX9GK87F8ETg', '#ght-PRRT_kwDOWX9GK87F8EU-']
+    const times = (sel) => ev(`[...document.querySelectorAll('${sel} time')].map(e => e.textContent)`)
+    const en = process.env.LOC === 'en'
+    await wait(`!!document.querySelector('${open} time')`)
+    // Seeded ages in one open thread: another year, 3 days, 5 minutes, a clock 2 minutes ahead, and no time at all.
+    await ev(`(() => {
+      const [old, thread] = window.__gh.threads(), first = thread.comments[0]
+      thread.comments = ['2025-12-01T03:00:00Z', '2026-12-18T03:58:20Z', '2026-12-21T08:54:30Z', '2026-12-21T09:02:00Z', 'not a time'].map((createdAt, i) => ({ ...first, id: first.id + i, createdAt }))
+      document.querySelector('.gh-pr button:last-child').click()
+    })()`)
+    await wait(`document.querySelectorAll('${open} time').length === 5`)
+    await ev(`document.querySelector('${open}').scrollIntoView({ block: 'center' })`)
+    await sleep(500)
+    await shot(`comment-times-${en ? 'en' : 'ko'}-${process.env.THEME ?? 'dark'}`)
+    const before = en ? ['Dec 1, 2025', '3 days ago', '5 minutes ago', 'now', ''] : ['2025년 12월 1일', '3일 전', '5분 전', '지금', '']
+    assert.deepEqual(await times(open), before)
+    assert.deepEqual(await ev(`(({ title, dateTime }) => [title.replace(/\\s/g, ' '), dateTime])(document.querySelectorAll('${open} time')[1])`),
+      [en ? 'Dec 18, 2026, 12:58 PM' : '2026. 12. 18. 오후 12:58', '2026-12-18T03:58:20Z'])
+    await press('#gh-apart > button')
+    await press(`${resolved} .gh-where`)
+    assert.deepEqual(await times(resolved), Array(3).fill(en ? '3 days ago' : '3일 전'), 'a resolved thread and its replies')
+    // Three hours later: nothing while hidden, then the words change in the same comments.
+    await ev(`(() => {
+      window.__kept = [...document.querySelectorAll('${open} .gh-c')]
+      window.__state = 'hidden'
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__state })
+      const now = Date.now; Date.now = () => now() + 3 * 3_600_000
+    })()`)
+    await sleep(700)
+    assert.deepEqual(await times(open), before, 'a hidden window is left alone')
+    const later = en ? ['Dec 1, 2025', '3 days ago', '3 hours ago', '2 hours ago', ''] : ['2025년 12월 1일', '3일 전', '3시간 전', '2시간 전', '']
+    await ev(`window.__state = 'visible'`)
+    await sleep(700)
+    assert.deepEqual(await times(open), later, 'the heartbeat updates the words')
+    await ev(`{ const now = Date.now; window.__state = 'hidden'; Date.now = () => now() + 3_600_000 }`)
+    // Read in the same task as the event, before the heartbeat can run.
+    assert.equal(await ev(`(window.__state = 'visible', document.dispatchEvent(new Event('visibilitychange')), document.querySelectorAll('${open} time')[2].textContent)`),
+      en ? '4 hours ago' : '4시간 전', 'coming back updates them at once')
+    assert.ok(await ev(`[...document.querySelectorAll('${open} .gh-c')].every((e, i) => e === window.__kept[i])`), 'the comments are not redrawn')
   }
   if (scene === 'resolved-thread') {
     const assert = (await import('node:assert/strict')).default

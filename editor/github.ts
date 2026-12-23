@@ -6,7 +6,7 @@
 import type { AgentChoice, AgentModel, AgentPicker, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import type { ExplainRequest, Finding, GithubSource, Review, ReviewFile, Step } from '../src/format'
-import { anchorLine, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
+import { anchorLine, commentTime, fitted, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type PrChoice, type ThreadState, type ViewedState } from '../src/gh-model'
 import type { Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
@@ -1190,7 +1190,14 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
 
 // ---- pieces ----
 const shortSha = (s: string) => s.slice(0, 7)
-const when = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })
+const fullTime = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })
+/** Keeps the comment times on screen true: only a text that changed is written, the comment is not redrawn. */
+export function tickCommentTimes() {
+  for (const el of document.querySelectorAll<HTMLTimeElement>('.gh-meta time')) {
+    const text = commentTime(el.dateTime)
+    if (el.textContent !== text) el.textContent = text
+  }
+}
 const placementOf = (x: GhThread): Placement => placeThread(r()?.files ?? [], x, headMatches())
 const lineLabel = (x: GhThread) => {
   const line = x.line ?? x.originalLine
@@ -1385,7 +1392,7 @@ function commentEl(x: GhThread, c: GhComment, readOnly: boolean): HTMLElement {
       avatarEl(c.author, c.avatarUrl),
       h('b', {}, c.author ?? t('gh.ghost')),
       c.author && c.author === load?.pr.author ? h('span', { class: 'gh-badge' }, t('gh.authorBadge')) : null,
-      h('time', { datetime: c.createdAt, title: c.createdAt }, when(c.createdAt)),
+      h('time', { datetime: c.createdAt, title: fullTime(c.createdAt) }, commentTime(c.createdAt)),
       c.state === 'PENDING' ? h('span', { class: 'gh-badge pending' }, t('gh.pendingBadge')) : null,
       h('span', { class: 'spacer' }),
       own && !isEditing && c.viewerCanUpdate ? btn(t('gh.edit'), { class: 'link', disabled: !!busy }, () => (untouched(desk, `edit:${desk.editing}`) && desk.drafts.delete(`edit:${desk.editing}`), (desk.editing = c.id), (desk.editFrom = c.body), (focusKey = key), host.render())) : null,
