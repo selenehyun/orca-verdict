@@ -2,10 +2,8 @@
 import { REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, mountWorker, test } from 'orca/testing'
-import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
-import { writeReply } from './ask-reply'
-import { callTool } from '../mcp/tools'
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { workspaceForPr } from './agent-session'
@@ -19,7 +17,7 @@ import { usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-rep
 import * as main from './worker'
 
 /** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
-async function withGh(reply: string, body: () => Promise<void>, fakeFetch = false) {
+async function withGh(reply: string, body: () => Promise<void>) {
   const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
   await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const fs = require('fs')
@@ -32,8 +30,6 @@ process.stdout.write(out ?? ''); process.stderr.write(err ?? ''); process.exitCo
 `)
   await chmod(join(bin, 'gh'), 0o755)
   await writeFile(join(bin, 'ssh'), '#!/bin/sh\ncase "$2" in gh-work|WorkGit) h=github.com;; corp) h=git.corp.example;; *) h="$2";; esac\necho "hostname $h"\n', { mode: 0o755 })
-  if (fakeFetch) await writeFile(join(bin, 'git'),
-    '#!/bin/sh\nif [ "$1" = fetch ]; then exit 0; fi\nexec /usr/bin/git "$@"\n', { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
   try {
@@ -253,155 +249,6 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
   } finally {
     await Promise.all([root, selfRoot].map((path) => rm(path, { recursive: true, force: true })))
   }
-})
-
-test('approval creates a worktree in the background and recovers delivery without copying the review', async () => {
-  const { root, git } = await makeRepo()
-  const source = await realpath(await mkdtemp(join(tmpdir(), 'verdict-approval-source-')))
-  const headSha = await sha(root, 'HEAD'), baseSha = await sha(root, 'main')
-  const headFile = join(source, 'head')
-  await writeFile(headFile, headSha)
-  const url = 'https://github.com/o/app/pull/3'
-  const github = { owner: 'o', repo: 'app', number: 3, url, headSha, baseSha }
-  await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
-  await git('config', 'branch.feature.remote', 'origin')
-  await git('config', 'branch.feature.merge', 'refs/heads/feature')
-  const dir = join(source, '.orca', 'reviews')
-  await mkdir(dir, { recursive: true })
-  const file = join(dir, `round${REVIEW_EXT}`)
-  const sample = parseReview(await readFile(fileURLToPath(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url)), 'utf8'))
-  assert.ok(sample.ok)
-  const review = { ...sample.review, id: 'approval-round', github }
-  await writeFile(file, serializeReview(review))
-  await git('update-ref', 'refs/remotes/origin/feature', headSha)
-  await git('update-ref', 'refs/verdict/pull/origin/3/head', headSha)
-  await withGh(`if (args[0] === 'pr') {
-  if (args[1] === 'checkout') return [0, '']
-  if (args.at(-1).startsWith('title,')) return [0, JSON.stringify({ title: 'Seeded approval', state: 'OPEN', headRefName: 'feature', isCrossRepository: true, maintainerCanModify: true, headRepository: { name: 'fork' }, headRepositoryOwner: { login: 'author' } })]
-  return [0, JSON.stringify([{ url: '${url}', state: 'OPEN' }])]
-}
-if (args[0] === 'config') return [0, 'reviewer']
-if (args.at(-1).startsWith('repos/')) return api({ permissions: { push: false } })
-const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
-return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
-  id: 'PR', number: 3, title: 'Seeded approval', url: '${url}', state: 'OPEN', headRefName: 'feature', baseRefOid: '${baseSha}',
-  headRefOid: fs.readFileSync(${JSON.stringify(headFile)}, 'utf8'), reviews: empty, reviewThreads: empty, files: empty
-} } } })`, async () => {
-    const checkout = { id: 'checkout', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local', projectId: 'project' }
-    const remote = { ...checkout, id: 'remote-view', name: 'Review workspace', path: source, branch: 'main', projectId: 'other' }
-    const prompts: string[] = []
-    let created = false
-    let sendRefused = true
-    let uncertain = false
-    let listing = 0
-    let disappears = false
-    const host = mockHost({ results: {
-      'project.list': { projects: [{ id: 'project', kind: 'git', name: 'Fixture', path: root, hostId: 'local' }], truncated: false },
-      'workspace.list': () => ({ workspaces: created ? [remote, checkout] : [remote], truncated: false }),
-      'workspace.readContext': { workspaceId: remote.id, branch: 'main', displayName: remote.name, terminals: [] },
-      'workspace.create': (input: { open: boolean }) => {
-        assert.equal(input.open, false)
-        assert.equal(created, false)
-        created = true
-        return { workspaceId: checkout.id }
-      },
-      'workspace.open': () => assert.fail('approval must not focus another workspace'),
-      'editor.open': () => assert.fail('approval must not open another review'),
-      'agents.list': () => ({ agents: disappears && ++listing === 2 ? [] : [
-        { terminalId: 'fixture-terminal', title: 'Codex', agent: 'codex', state: 'done', stateStartedAt: 1 }
-      ] }),
-      'terminal.sendText': ({ text }: { text: string }) => {
-        if (sendRefused) return { accepted: false }
-        prompts.push(text)
-        if (uncertain) throw new Error('transport interrupted')
-        return { accepted: true }
-      },
-      'terminal.focus': ({ terminalId }: { terminalId: string }) => ({ focused: terminalId === 'fixture-terminal' })
-    } })
-    let worker = await mountWorker(main, { host })
-    const frame = { verdictFrame: 'approval-fixture' }
-    const second = { verdictFrame: 'approval-other-fixture' }
-    const binding = { id: review.id, title: review.title, findingIds: review.findings.map(({ id }) => id), tags: await tagsOf(file) }
-    const load = async (f: typeof frame) => {
-      assert.equal((await worker.request('review.bind', { ...f, ...binding })).file, file)
-      return (await worker.request('gh.load', { ...f, github, review: review.id })).key
-    }
-    try {
-      let key = await load(frame)
-      const otherKey = await load(second)
-      const id = `q-${crypto.randomUUID()}`
-      const proposal = { changes: ['Keep the discount in one place'], commit: true, push: true }
-      const prepare = (p = proposal, q = id, f = frame, k = key, head = headSha) => worker.request('gh.changePrepare', { ...f, key: k, id: q, head, proposal: p })
-      const answer = (q: string, p = proposal) => writeReply(homedir(), q, { text: 'I can edit the discount.', at: '2026-12-22T02:00:00Z', proposal: p })
-      await answer(id)
-      const target = await prepare()
-      assert.ok('token' in target)
-      assert.equal(target.existing, undefined)
-      assert.equal(target.push, false)
-      assert.equal(target.localOnly, true)
-      const input = { ...frame, token: target.token, projectId: 'project', choice: { id: 'codex' }, context: 'Long thread '.repeat(500) }
-      const replaced = { ...proposal, changes: ['Keep both discount cases'] }
-      await answer(id, replaced)
-      await assert.rejects(worker.request('gh.changeApply', input), /gh.err.changed/)
-      assert.equal(created, false)
-      assert.deepEqual(await prepare(), { replacement: { text: 'I can edit the discount.', proposal: replaced } })
-      const next = await prepare(replaced)
-      const other = await prepare(replaced, id, second, otherKey)
-      assert.ok('token' in next && 'token' in other)
-      input.token = next.token
-      await writeFile(headFile, 'f'.repeat(40))
-      await assert.rejects(worker.request('gh.changeApply', input), /ask.changeHead/)
-      await writeFile(headFile, headSha)
-      const again = await prepare(replaced)
-      assert.ok('token' in again)
-      input.token = again.token
-      const refused = assert.rejects(worker.request('gh.changeApply', input), /handoff.notTyped/)
-      await assert.rejects(worker.request('gh.changeCancel', { ...second, token: other.token }), /gh.err.changed/)
-      await refused
-      assert.equal(created, true)
-      sendRefused = false
-      disappears = true
-      await assert.rejects(worker.request('gh.changeApply', input), /skills.noSession/)
-      assert.equal(prompts.length, 0)
-      disappears = false
-      const sent = await worker.request('gh.changeApply', input)
-      assert.ok(sent.state === 'sent')
-      assert.equal(sent.workspaceId, 'checkout')
-      assert.match(prompts[0] ?? '', /Commit locally only.*review_get_decisions/s)
-      assert.equal(await readFile(file, 'utf8'), serializeReview(review))
-      assert.deepEqual(await readdir(join(root, '.orca', 'reviews')).catch(() => []), [])
-      const details = await callTool('review_get_decisions', { changeId: sent.workId }, { cwd: root }) as { changeRequest: string }
-      assert.equal(JSON.parse(details.changeRequest).context, input.context)
-      assert.deepEqual(Object.keys(details), ['changeRequest'])
-      await worker.deactivate()
-      worker = await mountWorker(main, { host })
-      key = await load(frame)
-      assert.deepEqual(await prepare(replaced), { delivery: sent })
-      assert.equal((await worker.request('gh.changeSession', { ...frame, id })).focused, true)
-      const follow = await worker.request('agent.ask', { ...frame, changeQuestion: id, prompt: 'Follow-up', review: { tags: binding.tags } })
-      assert.equal(follow.terminalId, sent.terminalId)
-      await git('commit', '--allow-empty', '-m', 'next PR head')
-      const nextHead = await sha(root, 'HEAD')
-      await writeFile(headFile, nextHead)
-      const another = `q-${crypto.randomUUID()}`
-      await answer(another)
-      const ready = await prepare(proposal, another, frame, key, nextHead)
-      assert.ok('token' in ready && ready.existing?.id === 'checkout')
-      uncertain = true
-      const unknown = await worker.request('gh.changeApply', { ...input, token: ready.token })
-      assert.ok(unknown.state === 'sending')
-      assert.equal(unknown.terminalId, 'fixture-terminal')
-      await worker.deactivate()
-      worker = await mountWorker(main, { host })
-      key = await load(frame)
-      assert.deepEqual(await prepare(proposal, another, frame, key, nextHead), { delivery: unknown })
-      assert.equal(prompts.length, 3)
-    } finally {
-      await worker.deactivate()
-    }
-  }, true).finally(async () => {
-    await Promise.all([rm(root, { recursive: true, force: true }), rm(source, { recursive: true, force: true })])
-  })
 })
 
 test('an Enterprise Managed User PR (owner with _) opens: its review file is written and reads back', async () => {
@@ -1360,7 +1207,7 @@ test("a write drops only its own PR's kept data, its reread is kept, and a read 
   const { root, git } = await makeRepo()
   for (const [k, v] of [['remote.origin.url', 'https://github.com/o/app.git'], ['branch.feature.remote', 'origin'], ['branch.feature.merge', 'refs/pull/43/head']]) await git('config', k!, v!)
   const ws = { path: root, id: 'kept-data', name: 'kept-data' }
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+  githubRequests({ storage: { get: async () => null }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
     tabWs: async () => ws, tabPath: async () => '/review'
   } as never)
   const dir = await mkdtemp(join(tmpdir(), 'kept-data-'))

@@ -12,13 +12,12 @@ export function changeProposal(value: unknown): ChangeProposal | undefined {
   if (!value || typeof value !== 'object') return
   const { changes, commit, push } = value as Partial<ChangeProposal>
   if (!Array.isArray(changes) || !changes.length || changes.length > 6 ||
-      !changes.every((line) => typeof line === 'string' && line.trim() && line.length <= 300 && !/[\r\n\x00-\x1f\x7f]/.test(line)) ||
+      !changes.every((line) => typeof line === 'string' && line.trim() && line.length <= 300 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{DI}]/u.test(line)) ||
       typeof commit !== 'boolean' || typeof push !== 'boolean' || (push && !commit)) return
   return { changes, commit, push }
 }
 export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T; proposal?: ChangeProposal }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
-export const changeJournalKey = (id: string, source: string) => `change-send:${JSON.stringify([source, id])}`
 export const changeContextFile = (home: string, id: string) =>
   /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : undefined
 export const repliesDir = (home: string) => join(home, DATA_DIR, 'replies')

@@ -5134,7 +5134,7 @@ if (process.argv[5] === 'gh') {
         }
         throw new Error(expression + ' · ' + JSON.stringify(await ev("({ card: document.querySelector('.gh-asked')?.textContent, approvals: window.__approvals?.length, log: window.__log.slice(-5) })")))
       }
-      const prepare = async () => {
+      const prepare = async (shown = "!!document.querySelector('.gh-change button.primary')") => {
         await until('!!window.__asked?.length')
         const prompt = await ev('window.__asked.at(-1)')
         assert.match(prompt, /include proposal/)
@@ -5143,54 +5143,139 @@ if (process.argv[5] === 'gh') {
           [${JSON.stringify(id)}]: { text: '할인 계산을 정리할게요.', agentId: 'claude',
             proposal: { changes: ['할인 계산을 하나로 합치기', '<b>테스트</b> 업데이트'], commit: true, push: true } }
         } : {} })`)
-        await until("!!document.querySelector('.gh-change button.primary')")
+        await until(shown)
       }
-      await ev(`window.__handlers['gh.changePrepare'] = ({ id }) => ({ token: id, projects: [{ id: 'sample', name: 'Verdict sample' }], branch: 'sample/discount', pushTarget: 'https://github.com/o/sample.git refs/heads/sample/discount', push: true, forkNoPush: false });
-        window.__handlers['gh.changeCancel'] = () => ({ state: 'cancelled' });
-        window.__handlers['gh.changeSession'] = ({ id }) => (window.__focusedChange = id, { focused: true });
-        window.__handlers['gh.changeApply'] = ({ token }) => {
-          (window.__approvals ??= []).push(token)
-          for (const cb of window.__pon['gh.changeStep'] ?? []) cb({ token, step: 'checkout' })
-          return new Promise((resolve, reject) => { window.__completeChange = resolve; window.__failChange = reject })
-        };`)
+      const plan = { projects: [{ id: 'sample', name: 'Verdict sample' }], branch: 'sample/discount', push: 'o/sample' }
+      const existing = { id: 'sample', name: 'sample/discount' }
+      const setPlan = (next) => ev(`window.__plan = ${JSON.stringify(next)}`)
+      const card = () => ev("document.querySelector('.gh-asked').innerText")
+      const box = "[...document.querySelectorAll('.gh-change')].at(-1)"
+      const present = () => ev(`${box}.innerText`)
+      const enabled = (text) => `!!${box}?.querySelector('button.primary:not(:disabled)')?.textContent.includes(${JSON.stringify(text)})`
+      const inBox = `document.activeElement?.closest('[data-change]') === [...document.querySelectorAll('[data-change]')].at(-1)`
+      const sessions = () => ev("[...document.querySelectorAll('.gh-asked button')].filter((x) => x.textContent === '세션에서 보기').length")
+      const enter = async () => {
+        for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+      }
+      const follow = async (q, count) => {
+        await press('.gh-asked .gh-ask textarea')
+        await type(q)
+        await press('.gh-asked .gh-ask button', '질문')
+        await until(`window.__asked.length === ${count}`)
+      }
+      // The page also refuses to keep a view this large: the approval does not depend on it.
+      await ev(`(() => {
+        const step = (id, step) => { for (const cb of window.__pon['gh.changeStep'] ?? []) cb({ id, step }) }
+        const ask = window.__handlers['agent.ask']
+        Object.assign(window.__handlers, {
+          'gh.view': () => { throw new Error('too large') },
+          'agent.ask': (input) => ((window.__asks ??= []).push(input), ask(input)),
+          'gh.changePrepare': ({ id }) => { if (window.__plan.refuse) throw new Error('\\u2063i18n:' + window.__plan.refuse); return { token: id, ...window.__plan } },
+          'gh.changeCancel': () => ({ state: 'cancelled', since: Date.now() }),
+          'review.focusTerminal': ({ terminalId }) => (window.__shown = terminalId, { focused: true }),
+          'gh.changeApply': ({ token }) => {
+            (window.__approvals ??= []).push(token)
+            if (!window.__plan.existing) step(token, 'checkout')
+            return new Promise((resolve, reject) => { window.__completeChange = resolve; window.__failChange = reject })
+          }
+        })
+        // Each text the hidden status is given, once per proposal.
+        window.__said = []
+        new MutationObserver((all) => { for (const { target } of all) if (target.matches?.('body > .question-status') && target.textContent) window.__said.push(target.textContent) }).observe(document.body, { childList: true, subtree: true })
+      })()`)
+      const awaited = () => ev("window.__said.filter((x) => x === '승인을 기다리고 있어요').length")
+
+      // No worktree yet: the plan as text, where the push goes, and a press only a person can make.
+      await setPlan(plan)
       await prepare()
       await show('할인 계산을 정리하고')
-      const present = () => ev("document.querySelector('.gh-change').textContent")
       assert.match(await present(), /<b>테스트<\/b>/)
       assert.equal(await ev("!!document.querySelector('.gh-change b')"), false)
+      assert.match(await present(), /o\/sample의 sample\/discount에 푸시/)
+      assert.doesNotMatch(await present(), /https:|refs\/heads/)
+      assert.deepEqual(await ev("(({ role, ariaLabel }) => [role, ariaLabel])(document.querySelector('.gh-change'))"), ['group', '이 PR에 바로 적용할까요?'])
+      await until("window.__said.includes('승인을 기다리고 있어요')")
       await shot('change-approval')
       await ev("document.querySelector('.gh-change button.primary').click()")
       assert.equal(await ev('window.__approvals?.length ?? 0'), 0, 'Scripted click does not approve')
       await press('.gh-change button', '취소')
       await until("document.querySelector('.gh-asked').textContent.includes('수정 요청을 취소했어요')")
+      await until(inBox)
       assert.equal(await ev('window.__approvals?.length ?? 0'), 0)
-      await press('.gh-asked textarea')
-      await type('그럼 그렇게 처리하고 푸시해줘')
-      await press('.gh-asked .gh-ask button', '질문')
-      await until('window.__asked.length === 2')
-      await prepare()
+
+      // An agent at work in the PR's workspace holds approval until its status event says it is done.
+      await setPlan({ ...plan, projects: [], existing, busy: 'codex' })
+      await follow('그럼 그렇게 처리하고 푸시해줘', 2)
+      await prepare("document.querySelector('.gh-change')?.innerText.includes('작업 중이에요')")
       await show('그럼 그렇게')
-      await press('.gh-change button.primary')
-      await until("document.querySelector('.gh-change [aria-current=step]')?.textContent.includes('체크아웃')")
-      assert.match(await present(), /PR 최신 커밋 가져옴/)
-      assert.match(await present(), /요청 보내기/)
+      assert.equal(await ev(enabled('승인')), false)
+      await shot('change-busy')
+      await setPlan({ ...plan, projects: [], existing: { ...existing, ahead: 2, commits: ['1a2b3c4 할인 이름 정리', '5d6e7f8 테스트 보강'], dirty: true } })
+      await ev("for (const cb of window.__on['agent.status.changed']) cb({ terminalId: 't-other', workspaceId: 'sample', state: 'done' })")
+      await until(enabled('승인하고 푸시'))
+      for (const text of [/로컬 커밋 2개도 함께 푸시/, /할인 이름 정리/, /커밋하지 않은 변경/]) assert.match(await present(), text)
+      assert.equal(await awaited(), 2)
+      await shot('change-worktree')
+
+      // The steps stay a list, the keyboard stays in the card, and a failure can be tried again.
+      await setPlan(plan)
+      await press('.gh-change button', '취소')
+      await until("document.querySelectorAll('[data-change].gh-hint').length === 2")
+      await follow('새 워크트리에서 해줘', 3)
+      await prepare()
+      await show('새 워크트리에서')
+      await ev("document.querySelector('.gh-change button.primary').focus()")
+      await enter()
+      await until("document.querySelector('.gh-change ol')?.innerText.includes('PR 최신 커밋 가져옴')")
+      assert.equal(await ev("document.querySelector('.gh-change ol').hasAttribute('role')"), false)
+      await until(inBox)
       await shot('change-steps')
       assert.equal(await ev('window.__approvals.length'), 1)
       await ev("window.__failChange(new Error('워크트리를 준비하지 못했어요.'))")
-      await until("document.querySelector('.gh-change button.primary')?.textContent.includes('다시 시도')")
+      await until("document.querySelector('.gh-change')?.textContent.includes('다시 시도')")
+      await until(inBox)
       await shot('change-failure')
-      await press('.gh-change button.primary')
+      await press('.gh-change button', '다시 시도')
       await until('window.__approvals.length === 2')
-      await ev(`window.__completeChange({ state: 'sent', workId: 'sample-work', terminalId: 't1', workspaceId: 'sample', workspace: 'sample/discount', agent: 'claude', since: Date.now() })`)
+      assert.equal(await awaited(), 3, 'Said once for each proposal')
+
+      // At work, then the result, in the review as it was; the one session button goes to the agent at work.
+      await ev(`window.__completeChange({ state: 'sent', workId: 'sample-work', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/discount', agent: 'claude', since: Date.now() })`)
       await until("document.querySelector('.gh-change [data-since]') !== null")
       assert.notEqual(await ev("getComputedStyle(document.querySelector('.diff')).display"), 'none')
+      assert.equal(await ev('window.__shown'), undefined, 'Approval moves no focus')
       await shot('change-working')
-      await press('.gh-change button', '세션에서 보기')
-      assert.equal(await ev('window.__focusedChange'), await ev('window.__approvals.at(-1)'))
+      assert.equal(await sessions(), 1)
+      await press('.gh-asked button', '세션에서 보기')
+      await until("window.__shown === 't-work'")
       await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes('sample-work') ? { 'sample-work': { text: '할인 계산을 정리했고 검사를 통과했어요.' } } : {} })`)
       await until("document.querySelector('.gh-change').textContent.includes('검사를 통과했어요')")
+      assert.equal(await sessions(), 1)
       await shot('change-result')
-      console.log('PASS change approval: text plan, trusted press, cancel, progress, retry, working and result in the current review')
+
+      // A follow-up is an ordinary question that knows the result; a PR that moved leaves the box to ask in.
+      await setPlan({ refuse: 'ask.changeHead' })
+      await follow('이름도 바꿔줘', 4)
+      assert.notEqual(await ev('window.__asks.at(-1).terminalId'), 't-work')
+      assert.match(await ev('window.__asked.at(-1)'), /Result of the approved edit: 할인 계산을 정리했고/)
+      await prepare(`${box}?.innerText.includes('PR이 바뀌었어요')`)
+      await show('이름도 바꿔줘')
+      assert.equal(await ev(enabled('')), false)
+      assert.equal(await ev("!!document.querySelector('.gh-asked .gh-ask textarea')"), true)
+      assert.equal(await sessions(), 1)
+      await shot('change-head')
+
+      // No project of the PR here: looked up again on a press.
+      await setPlan({ ...plan, projects: [] })
+      await follow('다시 해줘', 5)
+      await prepare(`!!${box}?.querySelector('button')?.textContent.includes('다시 시도')`)
+      await setPlan(plan)
+      await show('다시 해줘')
+      await ev(`${box}.querySelector('button').focus()`)
+      await enter()
+      await until(enabled('승인하고 푸시'))
+      await until(inBox)
+      console.log('PASS change approval: text plan, trusted press, held by a working agent, local commits, steps, retry, result, follow-up and a moved PR')
       process.exit(0)
     }
     if (scene === 'line-answers') {

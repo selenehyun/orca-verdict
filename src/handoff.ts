@@ -9,7 +9,7 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, isPrForm, welcomeWorkspace, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
 import { execProgram } from './git'
-import type { AgentChoice, AgentModel, AgentPicker, Grows, InstalledAgent, Uploaded } from './protocol'
+import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, Grows, InstalledAgent, Uploaded } from './protocol'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview, type Named, promptReview, sameFinding, sameReview } from './merge'
 import { canAskAgain, handedOver, needsDecision, newSend, resend, stillToSend, submissionKey } from './decisions'
@@ -317,11 +317,11 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
   sessionId?: string
   agent?: string
   /** Asked once the agent is ready, right before it gets the prompt: a rejection sends nothing. */
-  before?: (target?: Sent) => Promise<unknown>
+  before?: () => Promise<unknown>
   /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
   anyLive?: boolean
-  /** A question follow-up starts a fresh matching agent when none is live. */
-  launchChoice?: AgentChoice
+  /** Terminals `anyLive` passes over (changeWork). */
+  skip?: Set<string | undefined>
   /** Only the agent in this terminal (the session the person chose): waited for while it starts, refused when gone, never sent elsewhere. */
   terminalId?: string
 }
@@ -346,13 +346,13 @@ const codeOfCall = (e: Error) => String((e as { code?: unknown }).code)
  *  typed: handoff.agentBusy; so too when `still` says the text is no longer wanted. `still` may read files, so it is asked
  *  before the status; `takes` runs with nothing between it and the keys. Orca can refuse the text as well (the terminal
  *  closed, the focus moved): handoff.notTyped. */
-export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string, takes = (state?: string, _agent?: { agent?: string | null; sessionId?: string | null }) => !state || !ASKS.has(state), still?: () => Promise<boolean>): Promise<void> {
+export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, terminalId: string, text: string, takes = (state?: string) => !state || !ASKS.has(state), still?: () => Promise<boolean>): Promise<void> {
   if (still && !(await still().catch(nothingTyped))) return nothingTyped(asksPerson({ terminalId, agent: null }))
   // shortcut: the file can still change between the last look at it (`still`, deliver's `before`) and the keys, while Orca lists the
   // agents; the prompt names its review and the tools refuse another. Look again after the list if that is ever seen.
   const { agents } = await orca.host.call('agents.list', { workspaceId }).catch(nothingTyped)
   const now = agents.find((a) => a.terminalId === terminalId)
-  if (!takes(now?.state, now)) return nothingTyped(now ? asksPerson(now) : new Error(coded('skills.noSession')))
+  if (!takes(now?.state)) return nothingTyped(now ? asksPerson(now) : new Error(coded('skills.noSession')))
   // Orca's own words for a terminal it does not type into (its workspace lost the focus): thrown, not `accepted: false`.
   const sent = await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true }).catch((e: Error) => REFUSED.has(codeOfCall(e)) || /outside the active worktree|no active worktree/.test(e.message) ? nothingTyped(e) : Promise.reject(e))
   if (!sent.accepted) return nothingTyped(new Error(coded('handoff.notTyped')))
@@ -545,6 +545,13 @@ export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: s
   return { ...out, agent: choice.id }
 }
 
+export const CHANGE_SENT = 'change-send:'
+/** The approved edits that went out (gh.changeApply). Questions pass over their terminals, and over the worktrees made for
+ *  them: otherwise a question about the PR would go to the agent that edits it, and take the person to its workspace. */
+export const changeWork = async (orca: OrcaWorkerApi) =>
+  (await Promise.all((await orca.storage.keys()).filter((key) => key.startsWith(CHANGE_SENT)).map((key) => orca.storage.get(key) as Promise<ChangeDelivery | null>)))
+    .flatMap((d) => (d && d.state !== 'cancelled' ? [d] : []))
+
 /** How long an open terminal may go without an agent reporting from it. */
 export const STARTING_MS = 60_000
 /** This worker process: an editor's wait on a job ends when a worker of another generation starts (worker.started). */
@@ -577,10 +584,10 @@ export const asksPerson = (a: { terminalId: string | null; agent: string | null 
  *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
   const to = await reach(orca, ws, o).catch(nothingTyped)
-  if (!to) return { path: 'launch', ...await launch(orca, ws.id, prompt, o.launchChoice ?? o.fixAgent, o.before) }
-  await o.before?.(to).catch(nothingTyped) // reach can wait minutes
+  if (!to) return { path: 'launch', ...await launch(orca, ws.id, prompt, o.fixAgent, o.before) }
+  await o.before?.().catch(nothingTyped) // reach can wait minutes
   // A pinned agent can exit while before() saves the request, leaving a shell in the same panel.
-  await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId || o.launchChoice ? (state, current) => !!state && !ASKS.has(state) && current?.agent === to.agent && (!to.sessionId || current.sessionId === to.sessionId) : undefined)
+  await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined)
   return to
 }
 /** The session deliver types into, live or resumed, ready for it; undefined: a new agent is needed. */
@@ -595,7 +602,7 @@ async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Se
   // typed input until its turn ends, Codex takes it into the running turn (both measured). Only `blocked` or
   // `waiting` (a permission or question prompt on screen) waits: typing there would answer the prompt.
   if (o.sessionId || o.anyLive || o.terminalId) {
-    const find = async () => (o.terminalId ? sessionReady(orca, ws.id, o.terminalId) : readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => !o.sessionId || a.sessionId === o.sessionId)))
+    const find = async () => (o.terminalId ? sessionReady(orca, ws.id, o.terminalId) : readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => (!o.sessionId || a.sessionId === o.sessionId) && !(a.terminalId && o.skip?.has(a.terminalId)))))
     // Subscribed before the first look, so an answer given in between still wakes the wait.
     const waiter = agentWaiter(orca, inWorkspace(ws.id))
     let live: Awaited<ReturnType<typeof find>>
@@ -614,10 +621,6 @@ async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Se
       await canType()
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
-  }
-  if (o.launchChoice) {
-    await canType()
-    return
   }
   // (2) Resume an earlier session: the named one, else the workspace's newest that no terminal runs.
   const { sessions } = await orca.host.call('agent.listSessions', { workspaceId: ws.id, limit: 50 })

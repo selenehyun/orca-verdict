@@ -8,8 +8,8 @@ import { MCP_NAME } from './build.mjs'
 import type { PluginRequestInput } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
-import { changeJournalKey, sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
-import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, deliver, inWorkspace, launch, modelCatalog, readSnapshot, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
+import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
+import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, changeWork, deliver, inWorkspace, launch, modelCatalog, readSnapshot, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun, typable } from './skills'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
@@ -20,7 +20,7 @@ import { behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, CHECK_BUDGET_BYTE
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
-import type { ChangeDelivery, DirectorStatus, PrWhere, SelectionTrace, SkillsWhere } from './protocol'
+import type { DirectorStatus, PrWhere, SelectionTrace, SkillsWhere } from './protocol'
 import { answerAgentId, isLineNo, isRepoSlug, isTreePath, parseReview, type Review, textTag } from './format'
 import { AGENT_WAIT_S } from './explain'
 import { promptReview, sameReview } from './merge'
@@ -56,9 +56,9 @@ export const remotesOf = (cwd: string) =>
 
 /** The workspace a PR belongs to: same repo (any remote), the PR's own checkout preferred: `pr-<n>` (src/pr-local.ts names
  *  it so when another worktree has the head branch's name, as a fork's `main` does), then the head branch. */
-export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string, number?: number): Promise<Ws | undefined> {
+export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string, number?: number, skip?: Set<string>): Promise<Ws | undefined> {
   const { workspaces } = await orca.host.call('workspace.list')
-  const local = workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
+  const local = workspaces.filter((w) => (w.hostId === 'local' || w.hostId === null) && !skip?.has(w.id))
   // Every folder's remotes at once: one git call per workspace, in sequence, held up each 질문 and 실행.
   // shortcut: one git process per workspace at once, unbounded; cap it if people keep dozens of workspaces.
   const remotes = await Promise.all(local.map((w) => remotesOf(w.path)))
@@ -99,9 +99,11 @@ async function remoteFor(orca: OrcaWorkerApi, name: string): Promise<string | un
   return workspaces.find((w) => w.hostId !== 'local' && w.hostId !== null && (w.project?.toLowerCase() === n || w.path.toLowerCase().split(/[\\/]/).at(-1) === n))?.name
 }
 
+const workTerminals = async (orca: OrcaWorkerApi) => new Set((await changeWork(orca)).map((w) => w.terminalId))
 async function liveAgent(orca: OrcaWorkerApi, ws: Ws): Promise<SessionAgent | undefined> {
   // The one deliver types into, so the chip and its focus show where a question goes.
-  const a = readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents)
+  const skip = await workTerminals(orca)
+  const a = readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((x) => !skip.has(x.terminalId ?? '')))
   return a ? { terminalId: a.terminalId!, agent: a.agent ?? 'agent', state: a.state } : undefined
 }
 
@@ -129,7 +131,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     // A tab whose file is lost acts on nothing, a PR opened by URL too.
     const own = home ?? (await deps.tabWs(panel))
     if (!github) return own
-    const ws = await workspaceForPr(orca, `${github.owner}/${github.repo}`, github.headRef, github.number)
+    const made = (await changeWork(orca)).filter((w) => w.created && w.workspaceId !== own.id).map((w) => w.workspaceId)
+    const ws = await workspaceForPr(orca, `${github.owner}/${github.repo}`, github.headRef, github.number, new Set(made))
     if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}`, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
     return ws
   }
@@ -258,7 +261,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
 
   // A question with its context, to the session (never a second mechanism: deliver's live-first rules).
   orca.panels.handle('agent.ask', async (input, { panel }) => {
-    const { github, prompt, pr, review, findingId, request, terminalId, changeQuestion } = unpack(input, panel.id, 'agent.ask')
+    const { github, prompt, pr, review, findingId, request, terminalId } = unpack(input, panel.id, 'agent.ask')
     const tag = `agent.ask ${request?.id ?? panel.id}`
     let target = terminalId
     let recipientId: ReturnType<typeof answerAgentId>
@@ -266,21 +269,13 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request?.id))
     try {
       const at = review && findingId ? await locate(panel.id, review, github) : undefined
-      const bound = changeQuestion ? await deps.tabFile(panel.id, review?.tags) : undefined
-      const work = bound ? await orca.storage.get(changeJournalKey(changeQuestion!, bound.file)) as ChangeDelivery | null : undefined
-      const workspace = work && work.state !== 'cancelled'
-        ? (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === work.workspaceId) : undefined
-      if (changeQuestion) {
-        if (!workspace || !work || work.state === 'cancelled' || !work.terminalId)
-          throw new Error(coded('agent.questionNoSession'))
-        target = work.terminalId
-      }
-      const ws = workspace ?? at?.ws ?? (await place(panel.id, github))
+      const ws = at?.ws ?? (await place(panel.id, github))
+      const skip = await workTerminals(orca)
       if (request && (!at || !/^[\w-]{1,80}$/.test(request.id))) throw new Error(coded('agent.findingGone'))
       if (request) {
         if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
         const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
-        target ??= readiest(agents)?.terminalId ?? undefined
+        target ??= readiest(agents.filter((a) => !skip.has(a.terminalId ?? '')))?.terminalId ?? undefined
         const recipient = target && agents.find((agent) => agent.terminalId === target)
         if (!recipient) throw new Error(coded('agent.questionNoSession'))
         recipientId = answerAgentId(recipient.agent)
@@ -300,12 +295,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         await stillHolds(at.file, at.read, { holds, gone: coded('agent.findingGone') })()
         if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
       } : undefined
-      const checkWork = work && work.state !== 'cancelled' ? async (target?: { agent: string; sessionId?: string }) => {
-        if (target?.agent !== work.agent || work.sessionId && target.sessionId !== work.sessionId)
-          throw new Error(coded('agent.questionNoSession'))
-      } : undefined
       const focused = async () => {
-        if (!changeQuestion && (await deps.resolveWorkspace().catch(() => undefined))?.id !== ws.id) await orca.host.call('workspace.open', { workspaceId: ws.id })
+        if ((await deps.resolveWorkspace().catch(() => undefined))?.id !== ws.id) await orca.host.call('workspace.open', { workspaceId: ws.id })
         return true
       }
       const args = at && { path: at.file, review: promptReview(at.read), findingId, ...(request ? { requestId: request.id } : {}), ...(at.workspace ? { workspace: at.workspace } : {}) }
@@ -325,7 +316,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       const text = intent ? `${fitQuestion(asked, 4094 - intent.length)}\n\n${intent}` : fitQuestion(asked, 4096)
       orca.log(`${tag}: delivering in ${ws.id}${target ? ` to ${target}` : ''}${at ? ` for ${at.file}#${findingId}` : ''}`)
       if (!target) await focused()
-      const sent = await deliver(orca, ws, text, { anyLive: true, ...(target ? { terminalId: target } : {}), before: checkWork ?? before, focused, idleWaitMs: 0 })
+      const sent = await deliver(orca, ws, text, { anyLive: true, skip, ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), focused, idleWaitMs: 0 })
       orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
       if (at && findingId && request)
         void watchQuestion(at, sent.terminalId, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
@@ -333,7 +324,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     } catch (e) {
       orca.log(`${tag}: failed${target ? ` in ${target}` : ''}: ${String(e)}`)
       const hostCode = (e as { code?: string }).code
-      const failure = (request || changeQuestion) && codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession'))
+      const failure = request && codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession'))
         : hostCode === 'invalid_params' || hostCode === 'too_large' ? new Error(coded('handoff.notTyped')) : e
       return unblock(failure).catch(async (err: unknown) => {
         const at = recorded

@@ -817,7 +817,7 @@ async function reviewReply(args: Obj, ctx: Context) {
   }
   // The same ~ the MCP launcher (orca-plugin.json) and the worker read (homedir() follows HOME, USERPROFILE on Windows).
   const proposal = changeProposal(args.proposal)
-  if (args.proposal !== undefined && !proposal) fail('proposal: expected 1–6 short change descriptions and boolean commit and push flags (push requires commit)')
+  if (args.proposal !== undefined && !proposal) fail('proposal: expected 1–6 short one-line change descriptions without invisible characters, and boolean commit and push flags (push requires commit)')
   await writeReply(homedir(), id, { ...(proposal ? { proposal } : {}), text: text(args, 'text')!, at: new Date().toISOString(), ...(ctx.agentId ? { agentId: ctx.agentId } : {}), ...(steps?.length ? { steps } : {}) })
   return { id, delivered: true }
 }

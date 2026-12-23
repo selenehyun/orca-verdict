@@ -86,7 +86,7 @@ export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): 
  *  own branch `pr/<n>` stays what it is (refs/remotes/<remote>/pr/<n> held it before). */
 export const pullSpec = (remote: string, number: number) => `+refs/pull/${number}/head:refs/verdict/pull/${remote}/${number}/head`
 
-export type LocalCheckout = { expectedHead?: string; workspaceId?: string; branch?: string; createdBranch?: string; kept?: boolean }
+export type LocalCheckout = { expectedHead?: string; workspaceId?: string; branch?: string; createdBranch?: string }
 export type Step = 'fetch' | 'create' | 'checkout' | 'open'
 /** Creates of ours in flight: the workspace.create.after auto-open waits for them, then skips the workspace
  *  each one made (it is in `seen` by then; we open it ourselves). Other workspaces still auto-open. */
@@ -143,14 +143,14 @@ export async function openPrLocally(
       () => true
     ))
   let local = info.headRef
-  if (retry?.branch) local = retry.branch, kept = !!retry.kept
+  if (retry?.branch) local = retry.branch
   else for (let n = 1; !(await free(local)); n++) local = `pr-${ref.number}${n > 1 ? `-${n}` : ''}`
   step('create')
   // At the PR head, so setup runs on the PR's code.
   const create = () => {
     const pending = orca.host.call('workspace.create', { projectId: p.id, name: info.headRef, baseBranch: head, open: !retry }).then(({ workspaceId }) => {
       seen.add(workspaceId)
-      if (retry) Object.assign(retry, { workspaceId, branch: local, kept })
+      if (retry) Object.assign(retry, { workspaceId, branch: local })
       return workspaceId
     })
     holdAutoOpen.add(pending)

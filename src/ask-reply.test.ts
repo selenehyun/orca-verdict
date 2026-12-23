@@ -40,8 +40,11 @@ test('an inline answer can carry a proposal but no authorization', async () => {
     assert.ok('replies' in response)
     assert.deepEqual(response.replies['q-change'].proposal, proposal)
     assert.equal('token' in response.replies['q-change'], false)
-    await assert.rejects(worker.request('gh.changeApply', { token: 'q-change', choice: { id: 'codex' }, context: '' }), /gh.err.changed/)
+    await assert.rejects(worker.request('gh.changeApply', { token: 'q-change', choice: { id: 'codex' }, context: '' }), /ask.changeAgain/)
     await assert.rejects(callTool('review_reply', { id: 'q-invalid', text: 'Invalid', proposal: { ...proposal, commit: false } }, { cwd: home }), /push requires commit/)
+    // What the reviewer cannot see on the card never reaches the working agent.
+    for (const hidden of ['\u202e', '\u200b', '\u{e0041}', '\u2028', '\u3164', '\ufe0f'])
+      await assert.rejects(callTool('review_reply', { id: 'q-hidden', text: 'Hidden', proposal: { ...proposal, changes: [`Tidy${hidden}up`] } }, { cwd: home }), /invisible characters/)
   } finally {
     await worker.deactivate()
     for (const [key, value] of Object.entries(previous)) value === undefined ? delete process.env[key] : (process.env[key] = value)
