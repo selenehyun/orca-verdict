@@ -5232,12 +5232,17 @@ if (process.argv[5] === 'gh') {
       await until(inBox)
       await shot('change-steps')
       assert.equal(await ev('window.__approvals.length'), 1)
+      await ev("window.__failChange(new Error('\\u2063i18n:ask.changeAgain'))")
+      await until(enabled('승인하고 푸시'))
+      assert.match(await present(), /승인하는 사이 내용이 바뀌어/)
+      await press('.gh-change button.primary')
+      await until('window.__approvals.length === 2')
       await ev("window.__failChange(new Error('워크트리를 준비하지 못했어요.'))")
       await until("document.querySelector('.gh-change')?.textContent.includes('다시 시도')")
       await until(inBox)
       await shot('change-failure')
       await press('.gh-change button', '다시 시도')
-      await until('window.__approvals.length === 2')
+      await until('window.__approvals.length === 3')
       assert.equal(await awaited(), 3, 'Said once for each proposal')
 
       // At work, then the result, in the review as it was; the one session button goes to the agent at work.
