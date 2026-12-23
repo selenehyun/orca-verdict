@@ -409,6 +409,30 @@ if (process.argv[5] === 'syntax' && process.argv[6]) {
   // A slow machine: Monaco's background tokenizer stops after 1 ms by this clock, so it colours one line at a time.
   if (process.env.TOKENS === 'slow') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'const now = Date.now; let late = 0; Date.now = () => now() + late++' })
 }
+if (process.argv[6] === 'thread-reopen') {
+  // In the frame after its thread's first size event, folds the file before the zone measures itself and opens it again
+  // after. The browser then reports no size change: at the end of both frames the thread is equally tall.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    window.__toggle = () => document.querySelector('.file[aria-label="src/cart.ts"] .file-head .name').click()
+    window.__sizes = () => { const card = document.querySelector('#ght-PRRT_kwDOWX9GK87F8EU-'), zone = card?.closest('.zone'); return zone?.offsetHeight ? [zone.offsetHeight, card.closest('.zone-inner').offsetHeight] : null }
+    const Observer = ResizeObserver
+    window.__observed = 0
+    window.ResizeObserver = class extends Observer {
+      observe(target, options) {
+        if (target.matches('.zone-inner')) window.__observed++
+        super.observe(target, options)
+      }
+      constructor(report) {
+        super((entries, observer) => {
+          const inner = entries.find(e => e.contentRect.height && e.target.matches('.zone-inner') && e.target.querySelector('#ght-PRRT_kwDOWX9GK87F8EU-'))?.target
+          const force = inner && !window.__forced
+          if (force) requestAnimationFrame(__toggle)
+          report(entries, observer) // asks for the frame that measures the zone
+          if (force) requestAnimationFrame(() => { window.__forced = inner.isConnected && !inner.offsetHeight; __toggle() })
+        })
+      }
+    }` })
+}
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 // Build with Monaco external. The stub releases both pinned file reads after the initial paint.
 if (process.argv[5] === 'syntax') {
@@ -3953,6 +3977,70 @@ if (process.argv[5] === 'gh') {
     if (!p) throw new Error('no ' + sel + ' ' + (text ?? '')); await click(...p); await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  if (scene === 'thread-reopen') {
+    const assert = (await import('node:assert/strict')).default
+    for (let i = 0; i < 40 && !(await ev('window.__forced && !!__sizes()')); i++) await sleep(50)
+    await sleep(500)
+    assert.ok(await ev('window.__forced'), 'the order was forced')
+    const [zone, content] = await ev('__sizes()')
+    assert.ok(content > 100, 'the thread is drawn')
+    assert.equal(zone, content, 'the zone holds the whole thread')
+    await ev(`document.querySelector('#ght-PRRT_kwDOWX9GK87F8EU-').scrollIntoView({ block: 'center' }); true`)
+    await sleep(300)
+    const seen = await ev(`(async () => {
+      const seen = new Set(), diff = document.querySelector('.diff'), top = diff.scrollTop
+      __toggle()
+      await new Promise(resolve => setTimeout(resolve, 200))
+      __toggle()
+      diff.scrollTop = top
+      for (let i = 0; i < 30; i++) {
+        await new Promise(requestAnimationFrame)
+        if (i) seen.add(JSON.stringify([...(__sizes() ?? []), diff.scrollTop - top]))
+      }
+      return [...seen]
+    })()`)
+    assert.deepEqual(seen, [JSON.stringify([content, content, 0])], 'a reopened thread changed height or moved the page')
+    await shot('thread-reopen')
+    // A card without a height must not be measured in every frame: not while folded, nor once a redraw replaced it.
+    const resting = async (state) => {
+      await sleep(400)
+      const calls = await ev(`(async () => { const before = __observed; await new Promise(resolve => setTimeout(resolve, 500)); return __observed - before })()`)
+      console.log(`observe calls in 500 ms, ${state}: ${calls}`)
+      if (calls) busy.push(`${state}: ${calls}`)
+    }
+    const busy = [], replaced = 'window.__card !== document.querySelector("#ght-PRRT_kwDOWX9GK87F8EU-")?.closest(".zone-inner")'
+    const redraw = async (state, act) => {
+      await ev('window.__card = document.querySelector("#ght-PRRT_kwDOWX9GK87F8EU-").closest(".zone-inner"); true')
+      await act()
+      await resting(state)
+      assert.ok(await ev(replaced), `${state}: the card was drawn anew`)
+    }
+    const refresh = () => ev(`(() => {
+      const threads = __gh.threads()
+      // Also a card in the left column of split; before the height check it would disturb the forced order.
+      if (!threads.some((thread) => thread.id === 'left')) threads.push({ ...threads.find((thread) => thread.id === 'PRRT_kwDOWX9GK87F8EU-'), id: 'left', line: 5, startLine: 4, diffSide: 'LEFT', startDiffSide: 'LEFT', originalLine: 5, originalStartLine: 4 })
+      for (const thread of threads) thread.comments = thread.comments.map((c, i) => i ? c : { ...c, body: c.body + ' New words.' })
+      document.querySelector('.gh-pr button:last-child').click()
+      return true
+    })()`)
+    const isSplit = () => ev("!!document.querySelector('.monaco-diff-editor.side-by-side')")
+    await ev('__toggle()')
+    await resting('folded')
+    await ev('__toggle()')
+    await resting('reopened')
+    await redraw('refreshed', refresh)
+    await redraw('split', () => key('s', 'KeyS'))
+    assert.ok(await isSplit(), 'the view is split')
+    assert.ok(await ev(`!!document.querySelector('#ght-left')?.closest('.layer-zone')?.offsetHeight`), 'a card is in the left column')
+    await redraw('split refreshed', refresh)
+    await ev('__toggle()')
+    await resting('split folded')
+    await ev('__toggle()')
+    await redraw('unified again', () => key('s', 'KeyS'))
+    assert.ok(!await isSplit(), 'the view is unified')
+    assert.deepEqual(busy, [], 'cards kept being measured')
+    process.exit(0)
+  }
   if (scene === 'optimistic') {
     const assert = (await import('node:assert/strict')).default
     const wait = async (expr) => {
