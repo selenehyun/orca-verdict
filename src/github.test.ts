@@ -490,6 +490,39 @@ test('a thread of over 100 comments is read to its start before a reply, and the
   assert.deepEqual(calls, ['pr', null, 'p2', 'pr'])
 })
 
+test('an answer that names nothing saved, without an error, is no proof: GitHub is read back before the words are let go', async () => {
+  const open = { ...pr, pending: { id: 'PRR_1', count: 0, commit: pr.headSha } }
+  const line: Mutation = { op: 'thread', path: 'a.ts', body: 'mine', anchor: { line: 2, side: 'RIGHT' } }
+  const edit: Mutation = { op: 'edit', commentId: 'C1', body: 'mine', was: { body: 'old', state: 'SUBMITTED' } }
+  const submit: Mutation = { op: 'submit', event: 'COMMENT', body: 'mine' }
+  const none = { pullRequestReview: null }, empty = { pullRequestReview: { id: 'PRR_1', comments: { nodes: [] }, pullRequest: { reviewThreads: { nodes: [] } } } }
+  const cases: [string, Mutation, object, At?][] = [
+    ['line comment', line, { addPullRequestReviewThread: { thread: null } }, { pr: open }],
+    ['thread without its comment', line, { addPullRequestReviewThread: { thread: { ...threadNode('T1', []) } } }, { pr: open }],
+    ['first line comment', line, { addPullRequestReview: none }],
+    ['first line comment left out of its review', line, { addPullRequestReview: empty }],
+    ['first file comment', { op: 'thread', path: 'a.ts', body: 'mine' }, { addPullRequestReview: none }],
+    ['single comment', { ...line, op: 'single' } as Mutation, { addPullRequestReview: none }],
+    ['reply', { op: 'reply', threadId: 'T1', body: 'mine' }, { addPullRequestReviewThreadReply: { comment: null } }],
+    ['edit', edit, { updatePullRequestReviewComment: { pullRequestReviewComment: null } }, { comment: edit.was }],
+    ['submit', submit, { addPullRequestReview: none }],
+    ['submit of a draft', submit, { submitPullRequestReview: none }, { pr: open }],
+    ['no payload', { op: 'reply', threadId: 'T1', body: 'mine' }, { addPullRequestReviewThreadReply: null }]
+  ]
+  for (const [name, m, data, at] of cases) {
+    const { out, calls } = await write(m, at, {}, (c) => c.query!.startsWith('mutation') ? http(200, { data })
+      : c.query!.includes('states: PENDING') ? prNow(name.includes('left out') ? open : pr)
+      : c.query!.includes('states: [COMMENTED') ? reviewList([])
+      : c.query!.includes('node(id: $id)') ? http(200, { data: { repository: { pullRequest: { id: 'PR_1' } }, node: { state: 'PENDING' } } })
+      : threadList([threadNode('T1', [comment('C1', 'old')])]))
+    assert.equal(out, 'notApplied', name)
+    // The review made without the comment is not left behind empty.
+    assert.deepEqual(calls.filter((c) => c.query!.includes('deletePullRequestReview(')).map((c) => c.vars), name.includes('left out') ? [{ review: 'PRR_1' }] : [], name)
+  }
+  const there = await write({ op: 'reply', threadId: 'T1', body: 'mine' }, {}, {}, (c) => c.query!.startsWith('mutation') ? http(200, { data: { addPullRequestReviewThreadReply: { comment: null } } }) : threadList([threadNode('T1', [comment('C2', 'mine')])]))
+  assert.deepEqual(there.out, { reconciled: true })
+})
+
 test('a write whose answer GitHub could not finish is read back, not called failed: sent again it would be there twice', async () => {
   const reply: Mutation = { op: 'reply', threadId: 'T1', body: 'hello' }
   const answered = (path: unknown[]) => write(reply, {}, {}, (c) => c.query!.startsWith('mutation')

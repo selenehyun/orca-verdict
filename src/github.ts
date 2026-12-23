@@ -479,7 +479,7 @@ function changedSince({ expectedHead, diff, pending: saw, viewer }: Seen, { pr, 
 /** `saved`: what GitHub answered with, to draw at once; without it the PR has to be read again to show the write. */
 export type Applied = { reconciled?: boolean; pendingId?: string; saved?: Saved }
 type NewThread = Omit<GhThread, 'comments'> & { comments: { nodes: RawComment[] } }
-const threadSaved = (x?: NewThread | null): Saved | undefined => (x ? { ...x, comments: x.comments.nodes.map(comment) } : undefined)
+const threadSaved = (x?: NewThread): Saved | undefined => (x ? { ...x, comments: x.comments.nodes.map(comment) } : undefined)
 
 /** Runs one write from what the person saw, once GitHub reads the same (readNow, changedSince). On an unknown outcome it reads
  *  GitHub back once: done counts as done, not done says so (the draft stays with the person), and when even
@@ -508,11 +508,16 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
     if (await checked(ours(), discard).then(() => true, () => false)) await gh.graphql(M.discard, { review: created }, { write: true, cleanup: true }).catch(() => undefined)
     return e
   }
+  const unnamed = (): never => { throw new GhError('unknownOutcome', 'GitHub did not say what it saved') }
+  /** What a write of the person's words made. An answer with neither that nor an error is no proof: GitHub is read back, the words stay until then. */
+  const made = async <T>(query: string, variables: Record<string, unknown>): Promise<T> => {
+    const answer = Object.values(await gh.graphql<Record<string, Record<string, T | null> | null>>(query, variables, { write: true }))[0]
+    return Object.values(answer ?? {})[0] ?? unnamed()
+  }
   /** Opens a draft at the head shown. A lost answer is never taken for a draft found afterwards: that one may be the person's own from the web. */
   const openDraft = async (): Promise<string> => {
     try {
-      const d = await gh.graphql<{ addPullRequestReview: { pullRequestReview: { id: string } } }>(M.addReview, { pr: pr.id, commit: seen.expectedHead }, { write: true })
-      return (created = d.addPullRequestReview.pullRequestReview.id)
+      return (created = (await made<{ id: string }>(M.addReview, { pr: pr.id, commit: seen.expectedHead })).id)
     } catch (e) {
       if (!(e instanceof GhError) || e.code !== 'unknownOutcome') throw e
       const again = await prMeta(as, ref).catch(() => undefined)
@@ -539,11 +544,11 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   let review: string | undefined
   /** The comment and the review that holds it in one write: sent at once, or without `event` the start of a pending review. */
   const withThread = async (path: string, body: string, a: LineAnchor, event?: 'COMMENT') => {
-    type Made = { addPullRequestReview?: { pullRequestReview: { id: string; comments: { nodes: { id: string }[] }; pullRequest: { reviewThreads: { nodes: NewThread[] } } } | null } }
-    const made = (await gh.graphql<Made>(M.withThread, { pr: pr.id, commit: seen.expectedHead, event, threads: [{ path, body, ...lineOf(a) }] }, { write: true })).addPullRequestReview?.pullRequestReview
-    if (!event) review = made?.id
-    const id = made?.comments?.nodes[0]?.id
-    saved = threadSaved(id === undefined ? undefined : made!.pullRequest.reviewThreads.nodes.find((t) => t?.comments.nodes[0]?.id === id))
+    type Made = { id: string; comments: { nodes: { id: string }[] }; pullRequest: { reviewThreads: { nodes: NewThread[] } } }
+    const got = await made<Made>(M.withThread, { pr: pr.id, commit: seen.expectedHead, event, threads: [{ path, body, ...lineOf(a) }] })
+    if (!event) review = created = got.id
+    const id = got.comments.nodes[0]?.id ?? unnamed()
+    saved = threadSaved(got.pullRequest.reviewThreads.nodes.find((t) => t?.comments.nodes[0]?.id === id))
   }
   switch (m.op) {
     case 'thread': {
@@ -560,7 +565,10 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       }
       review = pr.pending?.id ?? created!
       const input = { pullRequestReviewId: review, path: m.path, body: m.body, ...(a ? { subjectType: 'LINE', ...lineOf(a) } : { subjectType: 'FILE' }) }
-      run = async () => (saved = threadSaved((await gh.graphql<{ addPullRequestReviewThread?: { thread: NewThread | null } }>(M.thread, { input }, { write: true })).addPullRequestReviewThread?.thread))
+      run = async () => {
+        const thread = await made<NewThread>(M.thread, { input })
+        saved = threadSaved(thread.comments.nodes[0] ? thread : unnamed())
+      }
       break
     }
     case 'single': {
@@ -573,8 +581,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
     case 'reply':
       review = pr.pending?.id
       run = async () => {
-        const c = (await gh.graphql<{ addPullRequestReviewThreadReply?: { comment: RawComment | null } }>(M.reply, { thread: m.threadId, review: review ?? null, body: m.body }, { write: true })).addPullRequestReviewThreadReply?.comment
-        if (c) saved = { id: m.threadId, comments: [comment(c)] }
+        saved = { id: m.threadId, comments: [comment(await made<RawComment>(M.reply, { thread: m.threadId, review: review ?? null, body: m.body }))] }
       }
       check = async () => !!(await listThreads(as, ref)).find((t) => t.id === m.threadId)?.comments.some(sent)
       break
@@ -584,7 +591,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       check = async () => (await listThreads(as, ref)).find((t) => t.id === m.threadId)?.isResolved === (m.op === 'resolve')
       break
     case 'edit':
-      run = () => gh.graphql(M.edit, { id: m.commentId, body: m.body }, { write: true })
+      run = () => made(M.edit, { id: m.commentId, body: m.body })
       check = async () => (await listThreads(as, ref)).some((t) => t.comments.some((c) => c.id === m.commentId && c.body === m.body))
       break
     case 'delete':
@@ -600,10 +607,10 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       const state = SUBMITTED[m.event]
       if (pr.pending) {
         const id = pr.pending.id
-        run = () => gh.graphql(M.submit, { review: id, event: m.event, body: m.body || null }, { write: true })
+        run = () => made(M.submit, { review: id, event: m.event, body: m.body || null })
         check = async () => (await stateOf(id)) === state
       } else {
-        run = () => gh.graphql(M.submitNew, { pr: pr.id, commit: seen.expectedHead, event: m.event, body: m.body || null }, { write: true })
+        run = () => made(M.submitNew, { pr: pr.id, commit: seen.expectedHead, event: m.event, body: m.body || null })
         check = async () => (await submittedReviews(as, ref)).some((r) => r.author?.login === pr.viewer && !before.ids.has(r.id) && r.body === m.body && r.state === state && r.commit?.oid === seen.expectedHead)
       }
       break

@@ -4867,6 +4867,19 @@ if (process.argv[5] === 'gh') {
       assert.equal(after.review?.findings[0]?.[3], 'accepted')
       assert.deepEqual(after.draft, [process.env.DRAFT])
       assert.equal(await ev("document.querySelector('.file[aria-label=\"src/checkout.ts\"] .gh-viewed input')?.checked"), true)
+      // Only the base moved: that 새로고침 starts no read for its diff, and the next one asks GitHub again.
+      await ev(`(() => {
+        const { review } = window.__doc, load = window.__handlers['gh.load']
+        const moved = { baseSha: 'ba5e'.repeat(10), mergeBase: 'ba5e'.repeat(10) }
+        window.__handlers['gh.load'] = async (input) => { const got = await load(input); return { ...got, pr: { ...got.pr, ...moved } } }
+        window.__handlers['gh.fresh'] = async () => ({ review: { ...review, findings: [], github: { ...review.github, ...moved } } })
+      })()`)
+      for (let i = 0; i < 2; i++) {
+        await press('.gh-pr .icon-btn[aria-label="GitHub에서 새로고침"]')
+        for (let n = 0; n < 80 && (await ev(`!!document.querySelector('[aria-busy="true"]')`)); n++) await sleep(250)
+        assert.equal(await ev('window.__doc.review.github.baseSha.slice(0, 4)'), 'ba5e')
+      }
+      assert.deepEqual((await ev('window.__loads')).map((x) => x.carry !== undefined), [false, true, false, false], 'threads read once are not used for a later 새로고침')
     }
   }
   const scrollTo = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) if (!${JSON.stringify(text ?? '')} || e.textContent.includes(${JSON.stringify(text ?? '')})) { e.scrollIntoView({ block: 'center' }); return true } return false })()`)
@@ -6380,6 +6393,7 @@ if (process.argv[5] === 'gh') {
       api['gh.reload'] = async (input) => {
         const got = structuredClone(await reload(input))
         await new Promise(resolve => window.__reads.push(resolve))
+        if (window.__offline) { window.__offline = false; throw new Error('\\u2063i18n:gh.err.network{"detail":"Seeded outage"}') }
         return got
       }
       api['gh.mutate'] = async (input) => {
@@ -6471,6 +6485,33 @@ if (process.argv[5] === 'gh') {
     await ev('window.__reads[6]()')
     await sleep(300)
     assert.equal(await ev("[...document.querySelectorAll('.gh-thread .gh-c')].filter(e => e.innerText.includes('마지막에 한 번만')).length"), 1)
+
+    // The read lands with the focus on a verdict: it stays there, and Escape still closes the dialog.
+    const made = '#' + await ev("[...document.querySelectorAll('.gh-thread .gh-c')].find(e => e.innerText.includes('마지막에 한 번만')).closest('.gh-thread').id")
+    const answer = async (text) => { await press(made + ' .gh-reply textarea'); await type(text); await key('Enter', 'Enter', MOD) }
+    await answer('Verdict next')
+    await saved(8)
+    await reads(8)
+    await press('[data-anchor="btn.ghSubmit"]')
+    await press('.gh-submit .gh-radio', '승인')
+    await ev('window.__reads[7]()')
+    await wait(`!document.querySelector('${primary}').disabled`)
+    assert.equal(await ev('document.activeElement?.value'), 'APPROVE', 'the verdict keeps the focus')
+    await key('Escape', 'Escape')
+    await wait("!document.querySelector('.gh-submit')")
+
+    // The read behind one reply fails: the next saved reply is followed by a read all the same.
+    await answer('Offline')
+    await saved(9)
+    await reads(9)
+    await ev('window.__offline = true; window.__reads[8]()')
+    await wait("document.querySelector('.gh-banner.err')")
+    await answer('Back')
+    await saved(10)
+    await reads(10)
+    await ev('window.__reads[9]()')
+    await sleep(300)
+    assert.equal(await ev("document.querySelector('.gh-banner.err')"), null)
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   }
   // AVATARS=fail makes the first read fail. Advance the timer without redrawing the review.

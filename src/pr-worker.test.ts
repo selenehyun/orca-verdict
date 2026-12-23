@@ -184,7 +184,7 @@ test('two editors sharing an Orca panel id keep the self-review question and PR 
 if (query.includes('addPullRequestReviewThread')) {
   const { body, path, line, side, pullRequestReviewId } = variables.input
   return body === 'PR comment' && path === 'src/a.ts' && line === 2 && side === 'RIGHT' && pullRequestReviewId === 'DRAFT'
-    ? api({ data: { addPullRequestReviewThread: { thread: { id: 'PR-LINE-2', comments: { nodes: [] } } } } })
+    ? api({ data: { addPullRequestReviewThread: { thread: { id: 'PR-LINE-2', comments: { nodes: [{ id: 'C' }] } } } } })
     : [1, '', 'unexpected thread location']
 }
 const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
@@ -241,7 +241,7 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
           ...prFrame, key, id: 'fixture-comment', expectedHead: headSha, diff: { head: headSha, baseSha }, pending: meta.pending ?? null, viewer: meta.viewer,
           mutation: { op: 'thread' as const, path: 'src/a.ts', body: 'PR comment', anchor: { line: 2, side: 'RIGHT' as const } }
         }
-        assert.deepEqual(await worker.request('gh.mutate', comment, editor), { pendingId: 'DRAFT', saved: { id: 'PR-LINE-2', comments: [] } })
+        assert.deepEqual(await worker.request('gh.mutate', comment, editor), { pendingId: 'DRAFT', saved: { id: 'PR-LINE-2', comments: [{ id: 'C' }] } })
       } finally {
         await worker.deactivate()
       }
@@ -855,6 +855,7 @@ test('Viewed and review writes pass the real worker checks independently', async
     resolveWorkspace: async () => ws, openInEditor: async () => {}, tabWs: async () => ws
   })
   const panel = { panel: { id: 'tab' } }
+  const replied = { saved: { id: 'T', comments: [{ id: 'C', body: 'comment', createdAt: '', url: '', state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true }] } }
   const headSha = 'a'.repeat(40), baseSha = 'b'.repeat(40)
   const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha, baseSha }
   try {
@@ -872,7 +873,7 @@ if (query.startsWith('mutation') && query.includes('addPullRequestReviewThreadRe
     const wait = new Int32Array(new SharedArrayBuffer(4))
     for (let i = 0; i < 100 && !fs.existsSync(${JSON.stringify(releaseReply)}); i++) Atomics.wait(wait, 0, 0, 100)
   }
-  return api({ data: {} })
+  return api({ data: { addPullRequestReviewThreadReply: { comment: { id: 'C', body: 'comment', createdAt: '', url: '', state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true } } } })
 }
 if (query.startsWith('mutation') && query.includes('addPullRequestReview')) return api({ data: { addPullRequestReview: { pullRequestReview: { id: 'S' } } } })
 const viewer = { login: 'alice' }
@@ -889,7 +890,7 @@ return api({ data: { viewer, repository: { pullRequest: {
         const reply = { ...seen, id: 'reply', mutation: { op: 'reply', threadId: 'T', body: 'comment' } }
         await assert.rejects(handlers['gh.mutate']!({ ...reply, id: 'wrong-head', expectedHead: 'c'.repeat(40) }, panel), /gh.err.stale/)
         await assert.rejects(handlers['gh.mutate']!({ ...reply, id: 'wrong-account', viewer: 'bob' }, panel), /gh.err.account/)
-        assert.deepEqual(await handlers['gh.mutate']!(reply, panel), {})
+        assert.deepEqual(await handlers['gh.mutate']!(reply, panel), replied)
         assert.deepEqual(await handlers['gh.mutate']!({ ...seen, id: 'submit', mutation: { op: 'submit', event: 'COMMENT', body: 'Summary' } }, panel), {})
       } finally {
         await writeFile(release, '')
@@ -905,7 +906,7 @@ return api({ data: { viewer, repository: { pullRequest: {
           mutation: { op: 'resolve', threadId: 'T' } }, panel), /gh.err.busy/)
       } finally {
         await writeFile(releaseReply, '')
-        assert.deepEqual(await reply, {})
+        assert.deepEqual(await reply, replied)
       }
     })
   } finally {

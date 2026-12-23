@@ -680,8 +680,8 @@ let wantFull = false
 let uncorrected = false
 /** Submit and discard compare the whole pending review, which only that read brings. After a failed one the worker's own check decides. */
 const settling = () => uncorrected && !error
-/** 새로고침 read this PR just before it put the diff of `source` in: that load is used for it. */
-let carry: { source: string; key: string } | undefined
+/** Set only while 새로고침 puts a new diff in: the load it read just before, used for that diff. */
+let carry: string | undefined
 async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   const review = r()
   if (!review) return
@@ -703,11 +703,9 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const tag = diskTags()[0]
     const pr = picked?.pr
     const previous = load
-    const carried = carry?.source === here ? carry.key : undefined
-    carry = undefined
     const next: GhLoad & { view?: GhView } =
       all || !previous
-        ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carried ? { carry: carried } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
+        ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carry ? { carry } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
     if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
@@ -942,10 +940,11 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
         return !!apart && (host.flash(t('gh.refreshedApart')), true)
       }
       freshened = nextDiff // before adopted runs: this swap is not another tab's
-      if (load) carry = { source: loadSource(next), key: load.key }
+      carry = load?.key
       host.replace(next, changed, previouslyViewed) // the boxes follow it too (adopted)
       snapshotHead = next.github!.headSha
       sync(next)
+      carry = undefined // no read when only the base moved
       const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
       host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
       return true
@@ -1153,6 +1152,7 @@ function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?:
 function put({ saved, pendingId }: Applied, seen: { key: string; expectedHead: string }) {
   if (!saved || !loadHere() || load!.key !== seen.key) return false
   ++started // a read from before the write was saved
+  error = '' // of an earlier read: the one behind this write says it again if it fails too
   const made = saved.comments?.[0]
   const known = made && threads.some((x) => x.comments.some((c) => c.id === made.id))
   threads = withSaved(threads, saved)
@@ -1985,11 +1985,10 @@ function renderKeepingAnchor(draw = () => host.render()) {
   const was = document.activeElement as HTMLElement | null
   const anchor = was?.dataset.anchor
   draw()
-  if (document.activeElement !== document.body) return
-  if (anchor) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
-  // The submit dialog is drawn anew. After ⌘↵ pressed while it waited, keepTyping no longer gives the caret back.
-  const box = was?.closest('.overlay') && was instanceof HTMLTextAreaElement ? document.querySelector<HTMLTextAreaElement>('.gh-submit textarea') : null
-  if (box) box.focus({ preventScroll: true }), box.setSelectionRange((was as HTMLTextAreaElement).selectionStart, (was as HTMLTextAreaElement).selectionEnd)
+  if (!anchor || document.activeElement !== document.body) return
+  const now = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)
+  now?.focus({ preventScroll: true })
+  if (was instanceof HTMLTextAreaElement && now instanceof HTMLTextAreaElement) now.setSelectionRange(was.selectionStart, was.selectionEnd)
 }
 
 /** V and both Viewed checkboxes use the same per-file write. */
@@ -2210,7 +2209,7 @@ function overlay(): HTMLElement | null {
   const pending = load.pr.pending?.count ?? 0
   const submit = () => void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
   const radio = (ev: Desk['submitEvent']) => {
-    const input = h('input', { type: 'radio', name: 'gh-event', value: ev }) as HTMLInputElement
+    const input = h('input', { type: 'radio', name: 'gh-event', value: ev, 'data-anchor': `submit.${ev}` }) as HTMLInputElement
     input.checked = desk.submitEvent === ev
     input.addEventListener('change', () => {
       on.submitEvent = ev
@@ -2218,12 +2217,14 @@ function overlay(): HTMLElement | null {
     })
     return h('label', { class: 'gh-radio' }, input, h('span', {}, h('b', {}, t(`gh.event.${ev}`)), h('small', {}, t(`gh.eventDesc.${ev}`))))
   }
+  const summary = textBox('submit', t('gh.submitPlaceholder'), submit)
+  summary.dataset.anchor = 'submit.text'
   const dialog = h(
     'div',
     { class: 'gh gh-submit', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('gh.submitTitle') },
     h('h2', {}, t('gh.submitTitle')),
     h('p', { class: 'gh-hint' }, pending ? t('gh.submitPending', { n: pending }) : t('gh.submitNoPending')),
-    textBox('submit', t('gh.submitPlaceholder'), submit),
+    summary,
     h('div', { class: 'gh-radios', role: 'radiogroup' }, radio('COMMENT'), radio('APPROVE'), radio('REQUEST_CHANGES')),
     desk.notice ? h('p', { class: 'gh-banner err', role: 'alert' }, textOf(desk.notice)) : null,
     h(
@@ -2238,7 +2239,7 @@ function overlay(): HTMLElement | null {
           })
         : null,
       h('span', { class: 'spacer' }),
-      btn(t('action.cancel'), { class: 'btn' }, () => ((desk.submitOpen = false), host.render())),
+      btn(t('action.cancel'), { class: 'btn', 'data-anchor': 'submit.cancel' }, () => ((desk.submitOpen = false), host.render())),
       busyBtn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', disabled: !!busy }, settling(), submit)
     )
   )
