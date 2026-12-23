@@ -152,6 +152,8 @@ if (mode === 'steady') {
 const some = (n, text) => Array.from({ length: n }, (_, i) => text + (i + 1))
 // One file per place a box can have in split view. `rows` is how many rows the two sides need side by side, header included.
 export const boxCases = mode !== 'boxes' ? [] : [
+  // First, so that there is page to scroll below it.
+  { name: 'below-removed', lines: [' a', ...some(30, '-o'), ' a line that both sides have', '+n1', '+n2', ' c', ' d'], rows: 37, ask: ['RIGHT', 4] },
   { name: 'added', lines: [' a', ' b', '+n1', '+n2', '+n3', '+n4', '+n5', '+n6', ' c'], rows: 10, ask: ['RIGHT', 5] },
   { name: 'two-in-added', lines: [' a', ' b', '+n1', '+n2', '+n3', '+n4', ' c'], rows: 8, ask: ['RIGHT', 4], thread: ['RIGHT', 6] },
   { name: 'deleted', lines: [' a', ' b', '-o1', '-o2', '-o3', '-o4', ' c'], rows: 8, ask: ['LEFT', 4], thread: ['LEFT', 6] },

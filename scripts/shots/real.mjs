@@ -4732,6 +4732,15 @@ if (process.argv[5] === 'gh') {
     await view(1400, 1500)
     await frames(10)
     await check('wide again', ['added', 'deleted', 'more-added'])
+    await key('f', 'KeyF')
+    await frames(10)
+    const { height } = await open('folds')
+    const folds = await ev("window.__boxes('folds')")
+    const pairs = [[12, 12], [13, 16]].filter(([o, n]) => folds.LEFT[o]?.[0] !== folds.RIGHT[n]?.[0])
+    if (pairs.length || !folds.LEFT[12] || folds.LEFT[1]) failed['folds, focus view'] = [JSON.stringify(folds)]
+    console.log('BOX SPACE folds', height, JSON.stringify(folds))
+    await key('f', 'KeyF')
+    await frames(10)
     // The review is written anew with other lines, as an agent's fix does, while the boxes are open and one answer grows.
     const rewrite = async (next) => {
       for (const c of cases) if (next[c.name]) [c.lines, c.rows] = next[c.name]
@@ -4784,13 +4793,32 @@ if (process.argv[5] === 'gh') {
     await press('.gh-compose button', 'Cancel')
     const left = wrong({ ...cases.find((c) => c.name === 'comment'), comment: undefined }, await open('comment', false))
     if (left.length) failed['comment, closed'] = left
-    await key('f', 'KeyF')
+    // One line between the removed ones and the box changes: until the new diff is in, the page keeps the rows it has.
+    const still = async (view, text) => {
+      await open('below-removed')
+      const seen = await ev(`new Promise((done) => {
+        const file = document.querySelector('.file[aria-label="below-removed.yaml"]'), probe = document.body.appendChild(document.createElement('div')), seen = []
+        const doc = JSON.parse(window.__text)
+        doc.files.find((f) => f.path === 'below-removed.yaml').hunks[0].lines.find((l) => l.newNo === 3).text = '${text}'
+        probe.style.cssText = 'position: fixed; width: 1px'
+        new ResizeObserver(() => seen.push([Math.round(file.querySelector('.gh-asked').getBoundingClientRect().top), file.querySelector('.track').offsetHeight])).observe(probe)
+        let n = 0
+        const next = () => {
+          probe.style.height = 1 + n % 2 + 'px'
+          if (n === 5) setTimeout(() => window.__replace(JSON.stringify(doc))) // a task of its own, as from Orca
+          n++ < 60 ? requestAnimationFrame(next) : (probe.remove(), done(seen))
+        }
+        next()
+      })`)
+      const places = seen.filter((x, i) => String(x) !== String(seen[i - 1]))
+      console.log('BOX SPACE refreshed', view, 'box top, file height:', JSON.stringify(places))
+      assert.ok(seen.length > 30 && await ev(`document.querySelector('.file[aria-label="below-removed.yaml"] .editor.modified').textContent.includes('${text}')`), 'the new line is drawn')
+      if (places.length > 1) failed[`below-removed, refreshed in ${view}`] = places
+    }
+    await still('split', 'second')
+    await key('s', 'KeyS')
     await frames(10)
-    const { height } = await open('folds')
-    const folds = await ev("window.__boxes('folds')")
-    const pairs = [[12, 12], [13, 16]].filter(([o, n]) => folds.LEFT[o]?.[0] !== folds.RIGHT[n]?.[0])
-    if (pairs.length || !folds.LEFT[12] || folds.LEFT[1]) failed['folds, focus view'] = [JSON.stringify(folds)]
-    console.log('BOX SPACE folds', height, JSON.stringify(folds))
+    await still('unified', 'third')
     assert.deepEqual(failed, {})
     console.log('PASS box-space')
     process.exit(0)

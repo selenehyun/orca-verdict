@@ -189,6 +189,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
           updateEditor(s, file, r, news)
         } catch (e) {
           reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
+          s.sig = undefined
           return
         }
       }
@@ -415,7 +416,6 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     s.sides = buildSides(file)
     s.models!.original.setValue(s.sides.original)
     s.models!.modified.setValue(s.sides.modified)
-    ed.setModel(s.models!) // Drops the old text's diff, and one still being computed: their lines may not be in this text.
   }
   const sides = s.sides
   colorDiff(s, file, r)
@@ -1033,11 +1033,13 @@ function placeZones(s: Section, path: string, r: Review) {
  *  Monaco's own filler there grows by the card's height. */
 function layTwins(s: Section) {
   const orig = s.editor!.getOriginalEditor()
+  const { original } = s.models!
+  // After a refresh this is the old text's diff until the new one comes and calls this again: its lines may be past the end.
   const changes = s.editor!.getLineChanges() ?? hunkChanges(s.sides)
   for (const [side, ed] of [['new', orig], ['old', s.editor!.getModifiedEditor()]] as const) {
     const moved = s.mates.filter((m) => {
       if (m.side !== side) return false
-      const line = splitRow(changes, m.line, side, (n) => s.models!.original.getLineMaxColumn(n))
+      const line = splitRow(changes, m.line, side, (n) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity)
       const px = line ? m.card.heightInPx! : 0
       if (m.zone.heightInPx === px && (!line || m.zone.afterLineNumber === line)) return false
       m.zone.heightInPx = px
