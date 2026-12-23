@@ -1229,7 +1229,8 @@ export function bindKeys() {
       const key = e.key
       const files = listTab() === 'files'
       // A folded file hides the finding these keys would decide: it opens first.
-      if (/^[aAdDrR1-9]$/.test(key) && !walk && !selected.size && current() && fileFolded(review!, current()!.file)) once(() => focusFinding(currentId))
+      // With findings picked, D and A act on those, but A on a fix that waits for its verdict acts on this one.
+      if (/^[aAdDrR1-9]$/.test(key) && !walk && !(selected.size && (/[dD]/.test(key) || (/[aA]/.test(key) && !fixPending(current()!)))) && current() && fileFolded(review!, current()!.file)) once(() => focusFinding(currentId))
       else if (files && (key === 'j' || key === 'k')) stepFile(key === 'j' ? 1 : -1)
       else if (key === 'j') stepFinding(1)
       else if (key === 'k') stepFinding(-1)

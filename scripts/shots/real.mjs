@@ -8495,6 +8495,33 @@ if (process.argv[5] === 'gh') {
         assert.deepEqual(await ev("[window.__seen['src/api/client.ts'], window.__seen['src/api/index.ts']]"), [[true], [false]])
         await shot('viewed-fold-local')
       })
+      await test('a file folded before its lines are read opens when they change', async () => {
+        // As a review an agent wrote: its lines are read after it opens, and `changed` is what a later read finds.
+        await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+          history.replaceState(null, '', location.href.replace('&nohunks=&', '&nohunks=1&'))
+          const get = window.fetch
+          window.fetch = async (url, ...rest) => {
+            const answer = await get(url, ...rest)
+            if (!sessionStorage.getItem('changed') || !String(url).includes('sample')) return answer
+            const review = await answer.json()
+            review.files.find((f) => f.path === 'src/api/client.ts').hunks[0].lines[0].text = '// Changed since'
+            return new Response(JSON.stringify(review))
+          }` })
+        const lines = async () => { await wait("document.querySelector('.file .view-line')"); await sleep(600) }
+        await load({}, true)
+        assert.equal(await ev("document.querySelector('.file .view-line')"), null, 'the lines are not read yet')
+        await press(name('src/api/client.ts'))
+        assert.equal(await folded('src/api/client.ts'), true)
+        await press(name('src/api/index.ts'))
+        await lines()
+        await load()
+        await lines()
+        assert.equal(await folded('src/api/client.ts'), true, 'the same lines')
+        await ev("sessionStorage.setItem('changed', '1')")
+        await load()
+        await lines()
+        assert.equal(await folded('src/api/client.ts'), false, 'new lines')
+      })
       process.exit(failed.length ? 1 : 0)
     }
     await test('Viewed folds at once and opens again, from the header, the list and V', async () => {
@@ -8546,13 +8573,73 @@ if (process.argv[5] === 'gh') {
       const viewed = { [w(0)]: 'VIEWED', [w(2)]: 'VIEWED', [w(3)]: 'DISMISSED' }
       await load({ viewed }, true)
       const seen = () => ev(`[window.__seen['${w(0)}'], window.__seen['${w(2)}'], window.__seen['${w(3)}']]`)
-      assert.deepEqual(await seen(), [[true], [true], [false]], 'the first visit')
+      assert.deepEqual([await folded(w(0)), await folded(w(2)), await folded(w(3))], [true, true, false], 'the first visit')
       await shot('viewed-fold-first')
       await load({ viewed, hold: true })
       assert.deepEqual((await seen()).slice(0, 2), [[true], [true]], 'later, before GitHub answers')
       await ev('window.__loadPr(); true')
       await sleep(900)
       assert.deepEqual((await seen()).slice(0, 2), [[true], [true]], 'and after')
+    })
+    await test('the first visit shows the code at once, and keeps its place when the folds arrive', async () => {
+      const viewed = { [w(0)]: 'VIEWED', [w(1)]: 'VIEWED', [w(2)]: 'VIEWED' }
+      for (const wheel of [false, true]) {
+        await load({ viewed, hold: true }, true)
+        await press('[data-anchor="tab.files"]')
+        if (wheel) {
+          await sleep(1200) // the opening settles on the finding for 1.5 s
+          await ev(`document.querySelector('.diff').scrollTop += ${await top(file(w(4)))} + 300`)
+          await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 500, deltaX: 0, deltaY: 100 })
+          await sleep(400)
+        }
+        assert.equal(await ev("getComputedStyle(document.querySelector('.diff')).opacity"), '1', 'shown before GitHub answers')
+        assert.deepEqual([await folded(w(0)), await folded(w(2))], [false, false])
+        const at = await top(file(w(4)))
+        await ev('window.__loadPr(); true')
+        await wait(`document.querySelector('${file(w(2))}').classList.contains('collapsed')`)
+        await sleep(600)
+        assert.deepEqual(await ev(`[0, 1, 2].map(n => window.__seen['src/widget-0' + n + '.tsx'].slice(-2))`), [[false, true], [false, true], [false, true]], 'each folds once')
+        if (wheel) assert.ok(Math.abs(await top(file(w(4))) - at) <= 1, `the file on screen stays: ${at}, ${await top(file(w(4)))}`)
+        else assert.ok(Math.abs(await top(`${file(w(2))} .file-head`)) <= 1, 'the file on screen folds under its header')
+      }
+    })
+    await test('a file with a question being typed on its finding stays open', async () => {
+      await load({}, true)
+      await press('[data-anchor="row.seed"]')
+      await sleep(500)
+      await key('?', 'Slash')
+      await wait("document.activeElement?.matches('.ask-more textarea')")
+      await cdp('Input.insertText', { text: 'Half a' })
+      await ev(`window.__gh.viewed['${w(2)}'] = window.__gh.viewed['${w(1)}'] = 'VIEWED'; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+      await wait(`document.querySelector('${box(w(2))}').checked`)
+      await sleep(500)
+      await cdp('Input.insertText', { text: ' thought' })
+      assert.deepEqual([await folded(w(1)), await folded(w(2))], [true, false])
+      assert.equal(await ev("document.querySelector('.ask-more textarea')?.value"), 'Half a thought')
+    })
+    const decided = () => ev('window.__doc?.review.findings.map(f => f.decision?.choice ?? f.decision?.state ?? null) ?? [null, null]')
+    await test('a dismiss begun before the fold is not finished in a folded file', async () => {
+      await load({ options: true }, true)
+      await press('[data-anchor="row.seed"]')
+      await sleep(500)
+      await key('d', 'KeyD')
+      await press(name(w(2)))
+      assert.equal(await folded(w(2)), true)
+      await key('1', 'Digit1')
+      assert.deepEqual([await decided(), await folded(w(2))], [[null, null], false])
+    })
+    await test('an option is not picked in a folded file while another finding is selected', async () => {
+      await load({ options: true }, true)
+      await press('[data-anchor="row.seed"]')
+      await sleep(500)
+      await key('x', 'KeyX')
+      await press('[data-anchor="row.choice"]')
+      await sleep(500)
+      await press(name(w(3)))
+      await key('2', 'Digit2')
+      assert.deepEqual([await decided(), await folded(w(3))], [[null, null], false])
+      await key('2', 'Digit2')
+      assert.deepEqual(await decided(), [null, 'Second'])
     })
     await test('a choice by hand outlives a reload', async () => {
       const viewed = { [w(1)]: 'VIEWED', [w(2)]: 'VIEWED' }
@@ -8607,7 +8694,20 @@ if (process.argv[5] === 'gh') {
           await press(name(w(n)))
         }
       }
-      // One in the middle of the screen, and back open.
+      // The files left are shorter than the pane.
+      await load({ short: true, viewed: { [w(0)]: 'VIEWED', [w(1)]: 'VIEWED' } }, true)
+      await press('[data-anchor="tab.files"]')
+      await sleep(900)
+      await ev(`document.querySelector('.diff').scrollTop += ${await top(file(w(2)))} + 1500`)
+      await sleep(400)
+      await press(box(w(2)))
+      await frames(20)
+      assert.ok(Math.abs(await top(`${file(w(2))} .file-head`)) <= 1, 'also in a short PR')
+    })
+    await test('a file in the middle of the screen folds and opens in place', async () => {
+      await load({}, true)
+      await press('[data-anchor="tab.files"]')
+      await sleep(900)
       await ev(`document.querySelector('.diff').scrollTop += ${await top(file(w(9)))} - 300`)
       await sleep(400)
       const before = await top(`${file(w(9))} .file-head`)

@@ -23,6 +23,7 @@ if (mode === 'left-zone' || mode === 'conversation') {
 }
 // LOCAL=viewed (scene viewed-fold): what GitHub says and which file a push changed, kept by the scene over a reload.
 const seed = JSON.parse(sessionStorage.getItem('seed') ?? '{}')
+if (seed.short) files.splice(3)
 for (const file of files) if (seed.pushed?.includes(file.path)) file.hunks[0].lines[0].text = '// Pushed since'
 const github = { owner: 'fixture', repo: 'widgets', number: 42, url: 'https://github.com/fixture/widgets/pull/42', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
 const findings = ['undrawn', 'slow-diff', 'walk'].includes(mode) ? [{
@@ -37,6 +38,7 @@ const source = params.get('gh') === 'checkout'
   ? { repo: { base: github.baseSha, head: github.headSha, headSha: github.headSha, mergeBase: github.baseSha } }
   : { github }
 if (mode === 'viewed') findings.push({ id: 'seed', file: path(2), line: 70, severity: 'blocking', title: 'Check the seeded widget', message: 'Review this widget.', thread: [] })
+if (seed.options) findings.push({ id: 'choice', file: path(3), line: 5, severity: 'minor', title: 'Pick a label', message: 'Pick one.', thread: [], options: ['First', 'Second'] })
 export const review = { version: 4, title: 'Widget cleanup', status: 'open', ...source, files, findings, notes: [] }
 export const recording = {
   pr: { ...github, mergeBase: github.baseSha, id: 'seed-pr', title: review.title, state: 'OPEN', isDraft: false, viewer: 'reviewer', author: 'contributor' },

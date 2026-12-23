@@ -693,9 +693,10 @@ function followReview(was: Review, now: Review) {
   shownAt = undefined
   leaveReview(was)
 }
-/** Whether a comment or ask box is drawn now: on the open card (its file not folded), or on the walkthrough's step it was opened at. */
+/** Whether a dismiss, comment or ask box is drawn now: on the open card (its file not folded), or on the walkthrough's step it was opened at. */
 function boxShown(m: Mode) {
   if (review && !draftFits(m, review)) return false
+  if (m.kind === 'dismiss' && review && !walk) return !(current() && fileFolded(review, current()!.file))
   if (m.kind !== 'comment' && m.kind !== 'more') return true
   if (!review || m.review !== reviewKey(review)) return false
   const stop = m.kind === 'more' ? m.stop : undefined
@@ -971,13 +972,16 @@ function viewedRefused(path: string, viewed: boolean) {
 }
 /** Keeps what GitHub says is Viewed for the next first draw, and drops choices made on another diff or Viewed state. */
 function noteViewed(r: Review) {
-  if (!hub.active()) return
-  if (!prefs.folds) (prefs.folds = {}), savePrefs()
-  let left = FOLDS_MAX - Object.keys(prefs.folds!).length
-  const boxes = new Set(hub.boxPaths())
+  const known = hub.active()
+  if (!known && !prefs.folds) return
+  let left = FOLDS_MAX - Object.keys(prefs.folds ?? {}).length
+  const boxes = new Set([...hub.boxPaths(), ...(mode.kind !== 'none' && mode.kind !== 'finish' ? [current()?.file] : [])])
   for (const file of r.files) {
+    let fold = foldAt(file.path)
+    // Chosen before the lines were read: about these lines from now on, so that a later change drops it.
+    if (fold && !fold.diff && file.hunks) putFold(file.path, fold = { ...fold, diff: diffTag(file) })
+    if (!known) continue
     const viewed = hub.viewedOf(file.path) === 'VIEWED'
-    const fold = foldAt(file.path)
     if (fold ? fold.viewed === viewed && sameDiff(fold, file) : !viewed) continue
     if (viewed && !fold && left-- <= 0) continue
     // Marked elsewhere while something is being written in the file: it stays open.
@@ -1071,13 +1075,14 @@ let mapArrival: (() => void) | undefined
 diffEl.addEventListener('scrollend', () => mapArrival?.())
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
   cancelAnswerJump() // here, before the key handler below can stop the event
-  diffEl.classList.remove('unread')
   mapArrival = undefined
   if (restore) endRestore()
 }, { capture: true, passive: true })
 
 /** Makes room to scroll to `top` near the end of the diff as well. */
 function roomBelow(top: number) {
+  // A diff shorter than the pane gives the pane's height as its own, but not with this much below it.
+  if (diffEl.scrollHeight <= diffEl.clientHeight) diffEl.style.paddingBottom = `${top + diffEl.clientHeight}px`
   const pad = Number.parseFloat(diffEl.style.paddingBottom) || 48
   const needed = Math.max(48, top + diffEl.clientHeight - diffEl.scrollHeight + pad)
   if (Math.abs(needed - pad) > 0.5) diffEl.style.paddingBottom = `${needed}px`
@@ -1087,7 +1092,9 @@ function roomBelow(top: number) {
 function keepTopFile(r: Review) {
   const jumps = leaving
   leaving = false
-  if (jumps || restore || performance.now() < settleUntil || ![...sections].some(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path))) return
+  const turns = [...sections].filter(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path)).map(([path]) => path)
+  // An opening still settles on the current finding, until that one's file folds.
+  if (jumps || restore || !turns.length || (performance.now() < settleUntil && current() && !turns.includes(current()!.file))) return
   const edge = () => diffEl.getBoundingClientRect().top
   const from = edge()
   const s = [...sections.values()].map((x) => ({ x, box: x.section.getBoundingClientRect() }))
@@ -1523,6 +1530,7 @@ export function render() {
   // Keys act on the current finding, so a walkthrough is always that one's: whatever moved on (a decision, J/K, N, a row) leaves it. So does one whose
   // steps are gone: before the boxes settle, as its question goes to the card.
   if ((!walk?.answer && walk?.id !== currentId) || !stopNow()) leaveWalk()
+  noteViewed(review) // before the box: one in a file marked Viewed elsewhere stays
   settleBox()
   counts.renders++
   const refocus = keepPopupFocus()
@@ -1593,8 +1601,6 @@ export function render() {
   redrawWalkAfterPress = !!walkPress && walkPress.review === r && walkPress.walk === walk && walkPress.button.isConnected
   if (!redrawWalkAfterPress) renderWalk()
   // Monaco needs the visible diff width before swapping models or laying out its zones.
-  noteViewed(r)
-  if (!hub.loading()) diffEl.classList.remove('unread')
   if (!diffEl.hidden) {
     const settle = keepTopFile(r)
     renderDiff(r, returningFromWalk, resizeCard)
@@ -1897,11 +1903,6 @@ function drawOpen(another: boolean) {
   if ((first || another) && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS) restoreScroll(prefs.scroll)
   // A PR opened by URL names its PR; a checkout review needs its workspace first (loads).
   if (review.github) hub.sync(review)
-  // Never read here: its Viewed files are not known, so the diff shows once GitHub answers, or soon after, and none folds on screen.
-  if (review.github && !prefs.folds && hub.loading()) {
-    diffEl.classList.add('unread')
-    window.setTimeout(() => diffEl.classList.remove('unread'), 1500)
-  }
   cursor?.signal({ kind: 'review-opened', returning })
   void loads() // or when the bind ends
 }
