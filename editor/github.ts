@@ -3779,6 +3779,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     const out = await (finding ? ofTab(ask) : ask([]))
     if (!here()) return out
     looks++
+    lookedFor = prOf(r()!) // its agent is known: nothing waits for the lookup any more
     session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()

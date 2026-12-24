@@ -9495,24 +9495,49 @@ if (process.argv[5] === 'gh') {
       await is('.gh-compose .gh-th-head', want, `${why}: the session a question resumes, not the chosen agent`)
       await shot(`ask-mark-lines-${why}-${state}`)
     }
-    // An agent opened while the lookup on open still waits: the lookup's late answer does not take its place.
+    // While the lookup on open waits, the header's button is off. A question goes out all the same and names its session:
+    // the button is on again, and the lookup's late answer does not take that session's place.
     await ev(`sessionStorage.setItem('agent-next', '{"next":"codex"}'); sessionStorage.setItem('agent-hold', '1')`)
     await cdp('Page.reload')
     await until("!!document.querySelector('.gh-thread') && !!window.__answerLookup")
     await agents()
     await choose('claude')
     await until("document.querySelector('.agent-chip').textContent.includes('Claude')")
-    await select()
-    await key('?', 'Slash', 8)
-    await until("document.activeElement.matches('.gh-compose textarea')")
+    const chip = () => ev("(() => { const el = document.querySelector('.agent-chip'); return [el.querySelector('.agent-chip-label').textContent.split(' ')[0], !!el.querySelector('.agent-dot'), el.getAttribute('aria-disabled')] })()")
+    const question = async () => {
+      await select()
+      await key('?', 'Slash', 8)
+      await until("document.activeElement.matches('.gh-compose textarea')")
+    }
+    await question()
     await is('.gh-compose .gh-th-head', nobody, 'the lookup has not answered yet')
+    await until("document.querySelector('.bar .starting')?.textContent === '준비 중: 에이전트'")
     await ev("document.querySelector('.agent-chip').click()")
+    await sleep(300)
+    assert.deepEqual(await chip(), ['Claude', false, 'true'], 'a press opens nothing meanwhile')
+    await type(TEXT)
+    await key('Enter', 'Enter', MOD)
     await until("!!document.querySelector('.agent-dot')")
-    await is('.gh-compose .gh-th-head', agent('grok.svg', 'Grok'), 'the opened agent takes it')
+    assert.deepEqual([await chip(), await ev("document.querySelector('.bar .starting')")], [['Claude', true, null], null], 'its agent is known: the button is on')
     await ev('window.__answerLookup()')
     await sleep(500)
-    assert.deepEqual(await mark('.gh-compose .gh-th-head'), agent('grok.svg', 'Grok'), 'the opened agent still takes it after the late answer')
-    assert.equal(await ev("!!document.querySelector('.agent-dot')"), true, 'the header still shows the opened agent')
+    assert.deepEqual(await chip(), ['Claude', true, null], 'the late answer does not take its place')
+    // The session is gone by the next question, which looks again: an agent opened before that lookup's answer stays too.
+    await ev(`(() => {
+      const attach = window.__handlers['agent.attach']
+      window.__answerLookup = undefined
+      window.__handlers['agent.attach'] = async (input) => (input.start || await new Promise((go) => { window.__answerLookup = go }), attach(input))
+      window.__handlers['agent.ask'] = async () => { throw new Error('\u2063i18n:agent.questionNoSession') }
+    })()`)
+    await question()
+    await type(TEXT)
+    await key('Enter', 'Enter', MOD)
+    await until('!!window.__answerLookup')
+    await ev("document.querySelector('.agent-chip').click()")
+    await until("document.querySelector('.agent-chip').textContent.includes('Grok')")
+    await ev('window.__answerLookup()')
+    await sleep(500)
+    assert.deepEqual(await chip(), ['Grok', true, null], 'the opened agent stays after the late answer')
     console.log('PASS ask-mark')
     process.exit(0)
   }
