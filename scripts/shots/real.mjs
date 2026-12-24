@@ -289,8 +289,8 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
 /** For a page's own `setTimeout(fn, ms)`: the wait before a failed read of GitHub is made again (editor/github.ts readFailed). It is 3 s less
- *  the time since that failure, so 2999 when the clock passes a millisecond in between. */
-const FIRST_TRY = 'ms > 2000 && ms <= 3000'
+ *  the time since that failure, so 2999 when the clock passes a millisecond in between. Not 2500: the stub's `skills.list` takes that long. */
+const FIRST_TRY = 'ms > 2500 && ms <= 3000'
 /** Opens the conversation tab, and with `resolved` its folded threads. */
 const conversation = async (resolved = false) => {
   await ev(`document.querySelector('[data-anchor="tab.conversation"]').click()`)
