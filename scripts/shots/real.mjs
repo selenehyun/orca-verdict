@@ -1475,11 +1475,18 @@ if (process.argv[5] === 'settling') {
     code: await run(byCode),
     wheel: await run(([x, y]) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -300 })),
     press: await run(async ([x, y]) => { await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'middle', buttons: 4, clickCount: 1 }); await byCode() }),
-    key: await run(async () => { await key('Shift', 'ShiftLeft', 8); await byCode() })
+    key: await run(async () => { await key('PageUp', 'PageUp'); await byCode() }),
+    // These scroll nothing: a key that is no scroll key, and a press in the list.
+    other: await run(async () => {
+      const [x, y] = await ev(`(() => { const b = document.querySelector('.list-slot').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+      await key('Shift', 'ShiftLeft', 8)
+      await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'middle', buttons: 4, clickCount: 1 })
+      await byCode()
+    })
   }
   console.log('SETTLING', JSON.stringify(seen))
   for (const [how, { opened, left }] of Object.entries(seen)) assert.ok(left < opened - 100, `${how}: the page was scrolled`)
-  assert.ok(Math.abs(seen.code.after - seen.code.opened) < 100, "a scroll of the page's own does not end the settling")
+  for (const how of ['code', 'other']) assert.ok(Math.abs(seen[how].after - seen[how].opened) < 100, `${how}: only the person's scroll ends the settling`)
   for (const how of ['wheel', 'press', 'key']) assert.equal(seen[how].after, seen[how].left, `${how}: the page stays where the person left it`)
   console.log('PASS settling')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)

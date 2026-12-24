@@ -1336,10 +1336,18 @@ diffEl.addEventListener('scrollend', () => {
   if (diffEl.scrollTop !== jumpedFrom) jumpedAt = -Infinity // where the jump began, it is the end of the scroll before it
   mapArrival?.()
 })
-for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
+const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']
+/** Input that scrolls the diff: the wheel, a finger, the middle button or the scrollbar (a press on the scroller itself), and the keys for it. */
+function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
+  const at = e.target as Node
+  if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || diffEl.contains(at))
+  return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || (e as PointerEvent).pointerType === 'touch')
+}
+for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
-  endRestore() // and an opening's settling, which goes on without a restore too
+  // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
+  if (restore || scrollsDiff(e)) endRestore()
 }, { capture: true, passive: true })
 
 /** Makes room to scroll to `top` near the end of the diff as well. */
@@ -2654,6 +2662,7 @@ export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolea
 function showLine(path: string, side: 'old' | 'new', line: number, mark = false) {
   hub.closeWide()
   leaveWalk()
+  endRestore() // nor may an opening's settling scroll back from there
   unfold(path)
   openFileSection(path)
   currentLine = { file: path, line }
