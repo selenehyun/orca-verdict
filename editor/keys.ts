@@ -48,6 +48,7 @@ function record(a?: Action) {
   recording = a
   if (a) notes.delete(a)
   update()
+  if (a) document.getElementById(`keys-note-${a}`)?.closest('.keys-row')?.scrollIntoView({ block: 'nearest' }) // what it says too, not the key alone
 }
 async function save(actions: Action[], value: string) {
   for (const a of actions) notes.delete(a)
@@ -68,9 +69,10 @@ function row(a: Action) {
   updates.push(() => {
     const on = recording === a
     const now = keyOf(a)
+    const at = document.activeElement // before one is hidden: the browser may take its focus at once
     badge.hidden = reset.hidden = !isChanged(a)
     remove.hidden = !now
-    if ([reset, remove].some((b) => b.hidden && b === document.activeElement)) key.focus()
+    if ([reset, remove].some((b) => b.hidden && b === at)) key.focus()
     key.replaceChildren(...(on ? [t('keys.press')] : now ? now.match(/(Ctrl|Alt|Meta)\+|[⌘⌃⌥⇧]|.+/g)!.map((x) => h('kbd', {}, x.length > 1 ? x.replace('+', '') : x)) : [t('keys.none')]))
     key.ariaPressed = String(on)
     key.ariaLabel = on ? `${action}: ${t('keys.press')}` : t('keys.change', { action, key: now ?? t('keys.none') })
@@ -81,7 +83,7 @@ function row(a: Action) {
     if (note.textContent !== text) note.textContent = text // spoken once
     note.classList.toggle('bad', !!bad)
   })
-  return h('div', { class: 'keys-row', role: 'group', 'aria-label': action }, h('div', { class: 'keys-name' }, action, badge, note), reset, remove, key)
+  return h('div', { class: 'keys-row', role: 'group', 'aria-label': action }, h('div', { class: 'keys-name' }, action, badge, note), remove, reset, key)
 }
 
 function build() {

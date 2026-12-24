@@ -11680,7 +11680,7 @@ if (process.argv[5] === 'keys-window') {
   const row = (a) => ev(`(() => { const b = document.querySelector('${chip(a)}'), r = b.closest('.keys-row'); return [b.innerText.replace(/\\s+/g, ''), r.querySelector('.gh-badge').checkVisibility(), r.querySelector('small').textContent] })()`)
   const focused = () => ev(`document.activeElement.dataset.key ?? document.activeElement.className`)
   // What the review's keys change: decisions and folds in the document, the list, the layout, the diff's place, a walkthrough or a box.
-  const page = () => ev(`(() => { const r = JSON.parse(__text); return JSON.stringify([r.findings.map((f) => [f.decision, f.thread]), document.querySelector('header.top button').ariaExpanded, [...document.querySelectorAll('.ac-menu [aria-checked]')].map((e) => e.ariaChecked), document.querySelector('.ac-menu .btn').textContent, document.querySelector('main.diff').scrollTop, document.querySelector('main.walk').hidden, document.querySelectorAll('.compose, .ask-more, .summary').length, document.querySelector('.panel [aria-current="true"]')?.textContent, window.__opened ?? 0]) })()`)
+  const page = () => ev(`(() => { const r = JSON.parse(__text); return JSON.stringify([r.findings.map((f) => [f.decision, f.thread]), document.querySelector('header.top button').ariaExpanded, [...document.querySelectorAll('.ac-menu [aria-checked]')].map((e) => e.ariaChecked), document.querySelector('.ac-menu .btn').textContent, document.querySelector('main.diff').scrollTop, document.querySelector('main.walk').hidden, document.querySelectorAll('.compose, .ask-more, .summary').length, document.querySelector('[id^="card-"]')?.id, window.__opened ?? 0]) })()`)
   for (let i = 0; i < 200 && !(await ev(`!!document.querySelector('[data-anchor="btn.accept"]')`)); i++) await sleep(50)
   await sleep(1000)
   await press('Escape', 'Escape')
@@ -12180,7 +12180,7 @@ if (process.argv[5] === 'popup') {
         const { left, right } = menu.getBoundingClientRect()
         return { labels, edges, swatchRows, inFrame: left >= 0 && right <= innerWidth }
       })()`)
-      check(layout.labels.length === 10 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
+      check(layout.labels.length === 11 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
       check(new Set(layout.edges).size === 1 && layout.inFrame, `cursor descriptions share a left edge inside the frame: ${layout.edges}`)
       check(layout.swatchRows === 1, 'cursor colour swatches stay on one row')
       if (process.argv[6] === 'cursor-menu') {

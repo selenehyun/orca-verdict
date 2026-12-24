@@ -675,7 +675,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-head { position: relative; display: grid; gap: 4px; padding: 16px 24px 12px; }
 .keys-head h2 { font-size: 15px; }
 .keys-head .gh-url { margin-top: 8px; height: 32px; }
-.keys-head .icon-btn { position: absolute; top: 12px; right: 16px; font-size: 16px; }
+.keys-head .icon-btn { position: absolute; top: 12px; right: 16px; font-size: 15px; }
 .keys-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 24px 16px; border-top: 1px solid var(--line); }
 .keys-list h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
 .keys-box { border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; }
@@ -686,7 +686,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-name small { display: block; font-size: 11px; line-height: 16px; color: var(--orca-muted-foreground); }
 .keys-name small.bad { color: var(--tone-caution); }
 .keys-win:lang(ko) :is(small, .gh-hint) { word-break: keep-all; }
-.keys-row .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); font-size: 14px; }
+.keys-row .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); font-size: 15px; }
 @media (hover: hover) { .keys-row:not(:hover, :focus-within) .keys-remove { opacity: 0; } }
 .keys-rec { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: var(--ctl-h); padding: 0 6px; margin-right: -6px; border: 1px solid transparent; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .keys-rec:hover { border-color: var(--ctl-line); background: var(--ctl-hover); }
