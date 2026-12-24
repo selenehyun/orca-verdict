@@ -13077,19 +13077,21 @@ if (process.argv[5] === 'return-read') {
   await recover()
 
   // 11. Hidden for the account: a read that fails for another reason does not bring the PR back.
+  const threads = `document.querySelectorAll('[id^="ght-"]').length` // not the card that keeps the unsent reply
+  assert.ok(await ev(threads), 'threads are on screen')
   for (const code of ['gh.err.auth', 'gh.err.account']) {
     await check(code, async () => {
       await fail(coded(code, { detail: 'other' }))
       await skip(61_000)
       await look('visible')
       await tried(++n)
-      assert.equal(await ev(`!!document.querySelector('.gh-thread')`), false, 'hidden')
+      assert.equal(await ev(threads), 0, 'hidden')
       await fail(offline)
       await skip(10_000)
       await look('visible')
       await tried(++n)
       assert.match(await ev(banner), /GitHub에 연결하지 못했어요/)
-      assert.equal(await ev(`!!document.querySelector('.gh-thread')`), false, 'still hidden')
+      assert.equal(await ev(threads), 0, 'still hidden')
     })
     await recover()
   }
