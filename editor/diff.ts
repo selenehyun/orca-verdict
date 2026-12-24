@@ -373,7 +373,7 @@ const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
   minimap: { enabled: false },
   scrollBeyondLastLine: false,
   // The page scrolls, not each editor: the wheel passes through (sideways scrolling: see the host's wheel handler).
-  scrollbar: { vertical: 'hidden', horizontal: 'auto', alwaysConsumeMouseWheel: false, handleMouseWheel: false },
+  scrollbar: { vertical: 'hidden', horizontal: 'auto', useShadows: false, alwaysConsumeMouseWheel: false, handleMouseWheel: false },
   overviewRulerLanes: 0,
   renderOverviewRuler: false,
   renderLineHighlight: 'none',
@@ -820,7 +820,7 @@ export function fitHeight(s: Section, aligned = false) {
   const height = Math.min(content, Math.max(200, diffEl.clientHeight - stick))
   if (s.track.style.height !== `${content}px`) s.track.style.height = `${content}px`
   if (s.host.style.height !== `${height}px`) s.host.style.height = `${height}px`
-  s.host.style.top = `${stick}px`
+  s.track.style.setProperty('--stick', `${stick}px`)
   ed.layout({ width, height })
   syncScroll(s)
   // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the

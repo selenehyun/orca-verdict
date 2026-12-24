@@ -12195,6 +12195,120 @@ if (process.argv[5] === 'gh') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
     await press('button', '해결'); await sleep(900); await shot('resolved')
   }
+  // GH=remote ... thread-scroll split|unified gh title-line (LOCAL=title-line): the code box shows its whole top line and both corners right under
+  // the file's title row at every zoom: at rest, with the row stuck, and while a file's end or a short file goes by under it. Read from
+  // the painted pixels.
+  if (scene === 'title-line') {
+    const assert = (await import('node:assert/strict')).default
+    const top = ev, page = await top('location.href')
+    await cdp('Page.navigate', { url: `${site}/thread-scroll.js` })
+    await top(`document.body.innerHTML = '<iframe style="position: fixed; inset: 0; border: 0; width: 1400px; height: 900px"></iframe>'; document.querySelector('iframe').src = ${JSON.stringify(page)}`)
+    { // From here on in the frame.
+    const ev = (code) => top(`frames[0].eval(${JSON.stringify(code)})`)
+    for (let i = 0; !await ev(`!!document.querySelector('.file[aria-label="src/widget-26.tsx"] .gh-top .gh-thread')`); i++) { assert.ok(i < 100, 'the page loads'); await sleep(100) }
+    const split = process.argv[4] === 'split'
+    const [long, short] = [24, 25].map((n) => `.file[aria-label="src/widget-${n}.tsx"]`)
+    const failed = []
+    assert.equal(await ev(`(() => { const file = document.querySelector('.file[aria-label="src/widget-26.tsx"]'); return file.querySelector('.gh-top .gh-thread').getBoundingClientRect().top - file.querySelector('.file-head').getBoundingClientRect().bottom })()`), 4, 'a gap between the title row and a comment on the whole file')
+    const look = async (file, d, name, picture) => {
+      const at = await ev(`(() => {
+        const of = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom } }
+        const host = document.querySelector('${file} .host')
+        return { box: of(host), head: of(document.querySelector('${file} .file-head')), radius: parseFloat(getComputedStyle(host).borderTopLeftRadius), split: !!host.querySelector('.side-by-side'), half: host.querySelector('.editor.modified').getBoundingClientRect().left }
+      })()`)
+      assert.equal(at.split, split, 'the asked view')
+      assert.ok(Math.abs(at.head.bottom - at.head.top - 44) < 0.1, `${name}: the title row keeps its height`)
+      const { data } = await cdp('Page.captureScreenshot')
+      const got = await ev(`(async () => {
+        const image = await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob())
+        const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d', { willReadFrequently: true })
+        const css = (color) => { pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data] }
+        const root = getComputedStyle(document.documentElement), page = css(root.getPropertyValue('--orca-background')), edge = css(root.getPropertyValue('--orca-border'))
+        pen.drawImage(image, 0, 0)
+        const d = ${d}, { left, right } = ${JSON.stringify(at.box)}, top = ${at.head.bottom}, r = ${at.radius}
+        const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+        const pixel = (x, y) => [...pen.getImageData(x, y, 1, 1).data]
+        // How much of the edge's colour the best pixel of an area has: 1 is all of it, 0 the page or anything else.
+        const line = (x0, x1, y0, y1) => { let best = 0; for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) best = Math.max(best, 1 - far(pixel(x, y), edge) / far(page, edge)); return best }
+        let whole = 1
+        // The browser puts the box on whole pixels before it draws: the straight part starts a radius in from there, not from its place in the layout.
+        const [x0, x1] = [Math.ceil(Math.round(left * d) + r * d), Math.floor(Math.round(right * d) - r * d)], column = (x) => line(x, x + 1, (top - 1) * d - 0.5, top * d)
+        for (let x = x0; x < x1; x++) whole = Math.min(whole, column(x))
+        // A second line across the box, below the top one.
+        let second = 0
+        for (let y = Math.ceil((top + 2) * d); y < (top + r + 4) * d; y++) { let row = 1; for (let x = Math.ceil((left + r) * d); x < (right - r) * d - 1; x += 7) row = Math.min(row, line(x, x + 1, y, y + 1)); second = Math.max(second, row) }
+        // On the round edge at 45 degrees, and the page outside it: a square corner has the whole line there, a round one at most its blur.
+        const arc = (r + 0.5) * Math.SQRT1_2, corner = (x, way, last) => {
+          const cx = (x + way * (r - arc)) * d, cy = (top + r - arc) * d
+          // Also its last pixel before the straight part: no gap where they meet.
+          return { round: Math.min(line(cx - 1, cx + 1, cy - 1, cy + 1), column(last)), outside: far(pixel(Math.floor(x * d + way * 0.5), Math.floor(top * d + 0.5)), page) / far(page, edge) }
+        }
+        // No shadow under the top line (in the right half's empty gutter), nor on the left half's first row before the divider.
+        const at = (x, y) => pixel(Math.round((x + ${at.half}) * d), Math.round((top + y) * d))
+        const shade = Math.max(far(at(6, 2), page), ${split && name.endsWith('long rest')} ? far(at(-3, 8), at(-14, 8)) : 0)
+        // The box's side lines, gone up beside the title row.
+        const beside = Math.max(...[left - 2, right - 1].map((x) => line(x * d, (x + 3) * d, (top - 20) * d, (top - 10) * d)))
+        return { whole, second, shade, beside, left: corner(left, 1, x0 - 1), right: corner(right, -1, x1) }
+      })()`)
+      console.log(name, JSON.stringify(got))
+      if (got.whole < 0.9) failed.push(`${name}: the top line is cut (${got.whole.toFixed(2)})`)
+      if (got.second > 0.4) failed.push(`${name}: a second line under the top one (${got.second.toFixed(2)})`)
+      if (got.beside > 0.1) failed.push(`${name}: a line beside the title row (${got.beside.toFixed(2)})`)
+      if (got.shade > 2) failed.push(`${name}: a shadow in the box (${got.shade.toFixed(1)})`)
+      for (const side of ['left', 'right']) {
+        if (got[side].round < 0.4) failed.push(`${name}: no ${side} corner (${got[side].round.toFixed(2)})`)
+        if (got[side].outside > 0.5) failed.push(`${name}: something outside the ${side} corner`)
+      }
+      if (picture) {
+        const clip = await cdp('Page.captureScreenshot', { clip: { x: at.box.left - 22, y: at.head.top - 8, width: at.box.right - at.box.left + 44, height: at.head.bottom - at.head.top + 60, scale: 1 } })
+        writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}title-line-${process.argv[4]}-${process.env.THEME ?? 'dark'}-${picture}.png`), Buffer.from(clip.data, 'base64'))
+      }
+    }
+    /** How far an edge of the file's code is below a title row stuck to the top. */
+    const under = (file, edge) => `(document.querySelector('${file} .track').getBoundingClientRect().${edge} - document.querySelector('.diff').getBoundingClientRect().top - 44)`
+    const places = [
+      ['long rest', long, 'top', 156], ['long stuck', long, 'top', -1], ['long far', long, 'top', -1200.5],
+      ['long end', long, 'bottom', 60], ['long last', long, 'bottom', 24.5], ['long leaving', long, 'bottom', 5],
+      ['short stuck', short, 'top', -30], ['short last', short, 'bottom', 24.5], ['short leaving', short, 'bottom', 5]
+    ]
+    // [zoom, pixels per point]: the browser's zoom steps on a plain and a retina screen. A zoomed frame is
+    // laid out as in a zoomed window, its lines in whole pixels; deviceScaleFactor shrinks the finished picture and blurs them.
+    for (const [zoom, dpr] of [[1, 2], [1, 1], [0.9, 1], [1.1, 1], [1.25, 1], [1.5, 1], [0.9, 2], [1.1, 2], [1.25, 2]]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: dpr, mobile: false })
+      await cdp('Runtime.evaluate', { expression: `Object.assign(document.querySelector('iframe').style, { zoom: ${zoom}, width: '${1400 / zoom}px', height: '${900 / zoom}px' })` })
+      for (const [place, file, edge, y] of places) {
+        // Editors draw late: until the place holds.
+        for (let i = 0, held = 0; held < 5; i++) {
+          assert.ok(i < 200, 'the place holds')
+          held = await ev(`new Promise((done) => {
+            const off = ${under(file, edge)} - ${y}
+            document.querySelector('.diff').scrollBy({ top: off, behavior: 'instant' })
+            setTimeout(() => done(Math.abs(off) < 1), 30)
+          })`) ? held + 1 : 0
+        }
+        await look(file, zoom * dpr, `zoom ${zoom} at ${dpr}x, ${place}`, zoom === 1 && dpr === 2 && place.replace(' ', '-'))
+      }
+      // Pixel by pixel to the end: the row waits, then goes up with the box, without a jump.
+      if (zoom === 1 && dpr === 1) for (const file of [long, short]) {
+        const tops = await ev(`(async () => {
+          const d = document.querySelector('.diff'), tops = []
+          d.scrollBy({ top: ${under(file, 'bottom')} - 60, behavior: 'instant' })
+          for (let i = 0; i < 90; i++) {
+            await new Promise(requestAnimationFrame)
+            tops.push(document.querySelector('${file} .file-head').getBoundingClientRect().top - d.getBoundingClientRect().top)
+            d.scrollBy({ top: 1, behavior: 'instant' })
+          }
+          return tops
+        })()`)
+        assert.ok(tops[0] === 0 && tops.at(-1) < -20 && tops.every((y, i) => !i || (tops[i - 1] - y >= 0 && tops[i - 1] - y <= 1)), `the row jumps: ${tops}`)
+      }
+    }
+    assert.deepEqual(failed, [])
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    console.log(`PASS title-line ${process.argv[4]} ${process.env.THEME ?? 'dark'}`)
+    process.exit(0)
+    }
+  }
   if (scene === 'viewed-fold') {
     // GH=remote PERSIST=1 LOCAL=viewed ... thread-scroll: the PR cases. PERSIST=1 ... sample: a review without a PR.
     // Every case starts from a fresh load and runs, so one failure does not hide the next.
