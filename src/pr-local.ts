@@ -10,7 +10,7 @@ import { MCP_NAME } from './build.mjs'
 import { inWorkspace, launch, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
 import { execProgram, lineOf } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
-import { byName, hidesLabels, IN_PROGRESS_SETTING, inProgressLabels, rehide } from './pr-labels'
+import { byName, hidesLabels, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from './pr-labels'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 
@@ -593,6 +593,9 @@ export function sidebarRequests(
   // The sidebar run is disposable. Keep its last view and each tab in worker memory, and the tabs in storage for the next worker.
   let knownRemotes: Remotes = new Map()
   let reviewRevision = 0
+  /** PRs merged here. GitHub Search lists one as open for some seconds more, a read under way may hold it, and none ever opens again. */
+  const merged = new Set<string>()
+  const unmerged = (project: PrProject) => withoutMerged(project, merged)
   let cachedAccount = ''
   let cachedView: PrView | undefined
   const cachedPages: Partial<Record<PrListKey, Kept>> = {}
@@ -774,11 +777,12 @@ export function sidebarRequests(
       guard()
       post(items.map(({ group, i }) => {
         const project = projects.find(p => p.key === group.key) ?? blank(group.key, nameOf(group), coded('prs.unreadable'))
-        const old = previous.get(group.key)
+        const before = previous.get(group.key)
+        const old = before && unmerged(before)
         const next = out[i] = project.error && old?.rows.length ? { ...old, error: project.error } : project
         // Pages loaded earlier stay on screen until they are read again below.
         return !next.error && next.next && old && old.rows.length > next.rows.length
-          ? appendPrPage(next, { ...old, count: next.count, rows: old.rows.slice(next.rows.length) }) : next
+          ? appendPrPage(next, { ...old, rows: old.rows.slice(next.rows.length) }) : next
       }))
     }
     const load = async (wanted: Item[]): Promise<void> => {
@@ -788,6 +792,7 @@ export function sidebarRequests(
       let slow: ReturnType<typeof setTimeout> | undefined
       try {
         const answer = fetchBatch(io.gh, account, tab, labels, items.map(({ group }) => ({ group, after: null })), first)
+          .then(projects => projects.map(unmerged))
         const projects = items.length === 1 ? await answer :
           await Promise.race([answer, new Promise<null>(resolve => { slow = setTimeout(resolve, SLOW_MS, null) })])
         if (projects) return take(items, projects)
@@ -837,15 +842,18 @@ export function sidebarRequests(
     for (const [i, first] of page.projects.entries()) {
       const group = batch.find(({ key }) => key === first.key)
       if (!group) continue
-      const target = previous.get(group.key)?.rows.length ?? 0
+      // At least one: the only row read may have been a merged PR.
+      const target = previous.get(group.key)?.rows.length || 1
       let loaded = first
       const cursors = new Set<string>()
       while (!loaded.error && loaded.next && loaded.rows.length < target && !cursors.has(loaded.next) && !isHidden(group.key)) {
         guard()
         cursors.add(loaded.next)
-        const [next] = await fetchBatch(io.gh, account, tab, labels, [{ group, after: loaded.next }])
-        if (!next || next.error) throw new Error(next?.error ?? coded('prs.unreadable'))
-        page.projects[i] = appendPrPage(loaded, next)
+        const [answer] = await fetchBatch(io.gh, account, tab, labels, [{ group, after: loaded.next }])
+        if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
+        const next = unmerged(answer)
+        // The merged PR may be on one page only, and GitHub counts it on each.
+        page.projects[i] = appendPrPage(loaded, { ...next, count: Math.min(loaded.count, next.count) })
         if (!fitsPrAnswer(read)) {
           page.projects[i] = loaded
           page.warning = coded('prs.truncated')
@@ -857,8 +865,8 @@ export function sidebarRequests(
     if (batch.length && await accountNow() !== account) throw new Error(coded('prs.account'))
     guard()
     page.at = kept?.offset === offset && (reuse || (batch.length && !out.some(p => !p.error))) ? kept.page.at : Date.now()
-    // Hidden or shown again, here or in another window, while this ran.
-    page.projects = rehide(page.projects, hiddenAtStart, hidden)
+    // Hidden, shown again or merged, here or in another window, while this ran.
+    page.projects = rehide(page.projects, hiddenAtStart, hidden).map(unmerged)
     if (revision !== reviewRevision || out.some(project => project.error && project.rows.length)) page.stale = true
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
     if (cachedAccount === account) {
@@ -874,9 +882,10 @@ export function sidebarRequests(
     const labels = await labelsNow()
     const kept = cachedAccount === account ? cachedPages[tab] : undefined
     const group = { key, projects: [{ id: '', name: key, path: '' }] }
-    const [next] = await fetchBatch(io.gh, account, tab, labels, [{ group, after }])
-    if (!next || next.error) throw new Error(next?.error ?? coded('prs.unreadable'))
+    const [answer] = await fetchBatch(io.gh, account, tab, labels, [{ group, after }])
+    if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
     if (await accountNow() !== account || signal.aborted) throw new Error(coded('prs.account'))
+    const next = unmerged(answer)
     if (kept && cachedAccount === account && cachedPages[tab] === kept) {
       const page = { ...kept.page, projects: kept.page.projects.map(project =>
         project.key === key && project.next === after ? appendPrPage(project, next) : project) }
@@ -926,7 +935,20 @@ export function sidebarRequests(
     lastOpen = key ? { workspace, key } : undefined
     orca.panels.post('prs.active', key, { panel: 'pull-requests' })
   }
-  const reviewed = (ref: PrRef, viewer: string) => {
+  const reviewed = (ref: PrRef, viewer: string, isMerged: boolean) => {
+    if (isMerged) {
+      merged.add(idOf(ref))
+      // Also from the stored lists, which this worker may not have read yet.
+      void listsLoaded().then(() => {
+        for (const tab of tabs) {
+          const kept = cachedPages[tab]
+          const projects = kept?.page.projects.map(unmerged)
+          if (!kept || projects!.every((p, i) => p === kept.page.projects[i])) continue
+          cachedPages[tab] = { ...kept, page: { ...kept.page, projects: projects! } }
+          saveList(tab)
+        }
+      })
+    }
     const account = viewer.toLowerCase()
     if (account !== cachedAccount) return
     reviewRevision++
@@ -935,7 +957,7 @@ export function sidebarRequests(
       const page = cachedPages[tab]
       if (page?.page.projects.some(p => p.key === key)) cachedPages[tab] = { ...page, page: { ...page.page, stale: true } }
     }
-    orca.panels.post('prs.reviewed', { account, key }, { panel: 'pull-requests' })
+    orca.panels.post('prs.reviewed', { account, key, ...(isMerged && { merged: ref.number }) }, { panel: 'pull-requests' })
   }
   const openedPr = (ref: PrRef) => {
     const key = idOf(ref).split('#')[0]!
