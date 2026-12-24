@@ -2,7 +2,7 @@ import { readFile, rm } from 'node:fs/promises'
 import { afterEach, assert, test } from 'orca/testing'
 import { parseReview, serializeReview, type Review } from '../src/format'
 import { mergeReview } from '../src/merge'
-import { cancelRun, finishSkill, startRun } from '../src/skills'
+import { cancelRun, finishSkill, holdSkill, parseSkillRun, startRun } from '../src/skills'
 import { makeRepo, strict } from '../src/test-repo'
 import { callTool, updateReview } from './tools'
 
@@ -151,4 +151,72 @@ test('review_skill_done without its run id never ends a run that has one, and is
   await updateReview(file, (r) => ({ ...r, skillRun: { session: 'term-1', items: [{ name: 'code-review', status: 'running' }] } }))
   assert.equal((await call(root, 'review_skill_done', { path: file, name: 'code-review' })).next, null)
   assert.deepEqual((await read(file)).skillRun!.items.map((x) => x.status), ['done'])
+})
+
+/** A review with the finding CAPS in which `names` run, the first one now. */
+async function running(names: string[], extra: Record<string, unknown> = {}) {
+  const { root } = await makeRepo()
+  dirs.push(root)
+  const file = (await call(root, 'review_create', { id: 'none', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [CAPS], ...extra })).path as string
+  await updateReview(file, (r) => startRun(r, 'term-1', names, [], 'run1'))
+  const end = (name: string, more: Record<string, unknown> = {}) => call(root, 'review_skill_done', { path: file, name, run: 'run1', ...more })
+  const items = async () => (await read(file)).skillRun!.items
+  return { root, file, end, items }
+}
+
+test('review_skill_done: a skill that added no finding is known to have none, and its closing lines stay with it, not with the review', async () => {
+  const { root, file, end, items } = await running(['a', 'b', 'c'], { verdict: 'Fix 1 first.', notChecked: 'The deploy.' })
+  await call(root, 'review_import', { into: file, skill: 'a', data: [] })
+  await end('a') // an older session
+  await call(root, 'review_create', { into: file, skill: 'b', findings: [] })
+  await end('b', { verdict: ' Ready to merge.\nThe\u001b limit holds. ', notChecked: 'x'.repeat(600) })
+  await end('c', { status: 'failed', reason: 'no such skill', verdict: 'Fine.' })
+  assert.deepEqual(await items(), [
+    { name: 'a', status: 'done', none: true },
+    { name: 'b', status: 'done', verdict: 'Ready to merge. The� limit holds.', notChecked: `${'x'.repeat(499)}…`, none: true },
+    { name: 'c', status: 'failed', note: 'no such skill' }
+  ])
+  const r = await read(file)
+  assert.deepEqual([r.verdict, r.notChecked], ['Fix 1 first.', 'The deploy.'])
+})
+
+test('review_skill_done never says a skill found nothing when findings were sent or the count is not known', async () => {
+  const found = { ...CAPS, id: 'new', title: 'Lower case reads calmer', message: 'Another finding on the same line.' }
+  const cases: [string, (at: { root: string; file: string }) => Promise<unknown>][] = [
+    ['without the skill\'s name', ({ root, file }) => call(root, 'review_create', { into: file, findings: [found] })],
+    ['under another name', ({ root, file }) => call(root, 'review_create', { into: file, skill: 'other', findings: [found] })],
+    ['a duplicate, dropped', ({ root, file }) => call(root, 'review_create', { into: file, skill: 'a', findings: [CAPS] })],
+    ['a duplicate, dropped, without the name', ({ root, file }) => call(root, 'review_create', { into: file, findings: [CAPS] })],
+    ['outside the diff', ({ root, file }) => call(root, 'review_import', { into: file, skill: 'a', data: [{ file: 'src/gone.ts', line: 900, summary: 'far away', failure_scenario: 'x', severity: 'nit' }] }).catch(() => null)],
+    ['a report without a readable list', ({ root, file }) => call(root, 'review_import', { into: file, skill: 'a', data: { schema: 'self-review-report/1', target: 't' } })],
+    ['a failed import', ({ root, file }) => assert.rejects(call(root, 'review_import', { into: file, skill: 'a', data: {} }))],
+    ['a failed import without the name', ({ root, file }) => assert.rejects(call(root, 'review_import', { into: file, data: {} }))],
+    ['an import still running', ({ file }) => updateReview(file, (r) => holdSkill(r, 'a', '\u2063i18n:skills.importing{"name":"a"}'))],
+    ['a run an older Verdict wrote', ({ file }) => updateReview(file, (r) => ({ ...r, skillRun: { ...r.skillRun!, items: [{ name: 'a', status: 'running' }] } }))]
+  ]
+  for (const [what, send] of cases) {
+    const at = await running(['a'])
+    await send(at)
+    await at.end('a', { verdict: 'Done.' })
+    assert.deepEqual(await at.items(), [{ name: 'a', status: 'done', verdict: 'Done.' }], what)
+  }
+  // Sent after the end: taken back.
+  const late = await running(['a'])
+  await late.end('a')
+  assert.equal((await late.items())[0].none, true)
+  await call(late.root, 'review_create', { into: late.file, findings: [found] })
+  assert.equal((await late.items())[0].none, undefined)
+})
+
+test('two skills: the findings of one leave the other with none', async () => {
+  const { root, file, end, items } = await running(['a', 'b'])
+  await call(root, 'review_create', { into: file, skill: 'a', findings: [{ ...CAPS, id: 'new', title: 'Lower case reads calmer', message: 'Another finding on the same line.' }] })
+  await end('a')
+  await end('b')
+  assert.deepEqual((await items()).map((x) => [x.name, x.none]), [['a', undefined], ['b', true]])
+})
+
+test('closing lines that are not text are left out of a file, never a reason to refuse it', () => {
+  const run = parseSkillRun({ session: 's', items: [{ name: 'a', status: 'done', verdict: 3, notChecked: ' ', none: 'yes', had: 'x' }, { name: 'b', status: 'failed', verdict: 'Fine.', none: true }] })
+  assert.deepEqual(run, { session: 's', items: [{ name: 'a', status: 'done' }, { name: 'b', status: 'failed' }] })
 })

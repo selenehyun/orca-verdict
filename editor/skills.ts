@@ -3,7 +3,7 @@
 // the run live in the review file (the MCP tools and the worker write them); this module only reads them.
 import { MCP_NAME } from '../src/build.mjs'
 import type { Finding, Review } from '../src/format'
-import { mergeSkills, runActive, runningSkill, type Skill, type SkillStatus } from '../src/skills'
+import { mergeSkills, runActive, runningSkill, type Skill, type SkillSaid, type SkillStatus } from '../src/skills'
 import type { ReviewMdDraft, SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, focusSoon, h } from './github'
@@ -62,7 +62,7 @@ export function mountSkills(next: SkillsHost) {
   setInterval(() => {
     if (drafts?.draft?.kind === 'writing' && document.visibilityState === 'visible' && innerWidth > 0) void lookDraft()
   }, 15_000)
-  return { button, chips, filtered, sessionLooked: (pressed?: boolean) => (void lookDraft(), sessionLooked(pressed)), notice }
+  return { button, chips, said, filtered, sessionLooked: (pressed?: boolean) => (void lookDraft(), sessionLooked(pressed)), notice }
 }
 
 const whereOf = (tags: string[]): SkillsWhere => ({ ...host.where(), review: { tags } })
@@ -381,24 +381,34 @@ function chips(): HTMLElement | null {
   const held = code === 'skills.waitFocus' ? active : undefined
   const statusNote = held || code === 'skills.importing' || code === 'skills.importFailed' ? note : undefined
   const showIn = held ? r.skillRun!.session : failedIn
+  const shows = items.map((x) => {
+    const status = codeOf(x.note) === 'skills.importFailed' ? 'failed' : x.status
+    const none = status === 'done' && !!x.none && !r.findings.some((f) => f.skill === x.name)
+    return { x, status, none, label: t(`skills.status.${none ? 'none' : status}`) }
+  })
   return h(
     'span',
-    { class: 'skill-chips', role: 'group', 'aria-label': t('skills.chipsAria') },
-    ...items.map((x) => {
-      const note = 'note' in x ? x.note : undefined
-      const status = codeOf(note) === 'skills.importFailed' ? 'failed' : x.status
-      return btn(
-        [status === 'running' && x !== held ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'ic', 'aria-hidden': 'true' }, x === held ? ICON.queued : ICON[status]), x.name],
-        { class: `skill-chip ${status}`, 'aria-pressed': String(filter === x.name), title: [t('skills.chipTitle', { name: x.name, status: t(`skills.status.${status}`) }), textOf(note)].filter(Boolean).join('\n') },
+    { class: 'skill-chips', role: 'group', 'aria-label': t('skills.chipsAria'), 'data-say': r.skillRun && !queued ? shows.filter(({ x }) => r.skillRun!.items.includes(x)).map(({ x, label }) => `${x.name} · ${label}`).join(', ') : undefined },
+    ...shows.map(({ x, status, none, label }) =>
+      btn(
+        [status === 'running' && x !== held ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'ic', 'aria-hidden': 'true' }, x === held ? ICON.queued : ICON[status]), none ? `${x.name} · ${label}` : x.name],
+        { class: `skill-chip ${status}`, 'aria-pressed': String(filter === x.name), title: [t('skills.chipTitle', { name: x.name, status: label }), textOf(x.note)].filter(Boolean).join('\n') },
         () => ((filter = filter === x.name ? undefined : x.name), host.filtered())
       )
-    }),
+    ),
     statusNote ? h('span', { class: 'hint', 'data-say': true }, textOf(statusNote)) : null,
     queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, presses.busy('cancel'), cancel) : null,
     // A failed skill: its chip's tooltip says why (with the session's last lines); its terminal shows the rest.
     showIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(showIn, host.flash)) : null,
     queued ? failNote(presses, 'cancel', cancel) : null
   )
+}
+
+/** What the agent said at a skill's end: of the pressed chip's skill, else of the last one that left a line. Named when it could be taken for another's. */
+function said(r: Review): (SkillSaid & { name?: string }) | undefined {
+  const items = r.skillRun?.items ?? []
+  const x = items.slice().reverse().find((x) => (filter ? x.name === filter : x.verdict || x.notChecked))
+  return x && { verdict: x.verdict, notChecked: x.notChecked, ...(items.length > 1 || r.verdict || r.notChecked ? { name: x.name } : {}) }
 }
 
 const cancel = () => {

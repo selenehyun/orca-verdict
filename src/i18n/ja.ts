@@ -887,6 +887,7 @@ export const ja: Catalog = {
   'skills.status.queued': "待機中",
   'skills.status.running': "実行中",
   'skills.status.done': "完了",
+  'skills.status.none': "指摘なし",
   'skills.status.failed': "失敗",
   'skills.status.cancelled': "取り消し済み",
   'git.noPath': "{path} は {ref} にありません",

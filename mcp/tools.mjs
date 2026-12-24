@@ -895,6 +895,7 @@ var en = {
   "skills.status.queued": "Queued",
   "skills.status.running": "Running",
   "skills.status.done": "Done",
+  "skills.status.none": "No findings",
   "skills.status.failed": "Failed",
   "skills.status.cancelled": "Cancelled",
   "git.noPath": "{path} is not in {ref}",
@@ -1844,6 +1845,7 @@ var es = {
   "skills.status.queued": "En cola",
   "skills.status.running": "En ejecuci\xF3n",
   "skills.status.done": "Hecho",
+  "skills.status.none": "Sin hallazgos",
   "skills.status.failed": "Fall\xF3",
   "skills.status.cancelled": "Cancelado",
   "git.noPath": "{path} no est\xE1 en {ref}",
@@ -2793,6 +2795,7 @@ var fr = {
   "skills.status.queued": "En attente",
   "skills.status.running": "En cours",
   "skills.status.done": "Termin\xE9",
+  "skills.status.none": "Aucun constat",
   "skills.status.failed": "\xC9chec",
   "skills.status.cancelled": "Annul\xE9",
   "git.noPath": "{path} n'est pas dans {ref}",
@@ -3742,6 +3745,7 @@ var ja = {
   "skills.status.queued": "\u5F85\u6A5F\u4E2D",
   "skills.status.running": "\u5B9F\u884C\u4E2D",
   "skills.status.done": "\u5B8C\u4E86",
+  "skills.status.none": "\u6307\u6458\u306A\u3057",
   "skills.status.failed": "\u5931\u6557",
   "skills.status.cancelled": "\u53D6\u308A\u6D88\u3057\u6E08\u307F",
   "git.noPath": "{path} \u306F {ref} \u306B\u3042\u308A\u307E\u305B\u3093",
@@ -4691,6 +4695,7 @@ var ko = {
   "skills.status.queued": "\uB300\uAE30",
   "skills.status.running": "\uC2E4\uD589 \uC911",
   "skills.status.done": "\uC644\uB8CC",
+  "skills.status.none": "\uC9C0\uC801 \uC5C6\uC74C",
   "skills.status.failed": "\uC2E4\uD328",
   "skills.status.cancelled": "\uCDE8\uC18C",
   "git.noPath": "{path}\uC774(\uAC00) {ref}\uC5D0 \uC5C6\uC5B4\uC694",
@@ -5640,6 +5645,7 @@ var pt = {
   "skills.status.queued": "Na fila",
   "skills.status.running": "Em execu\xE7\xE3o",
   "skills.status.done": "Conclu\xEDdo",
+  "skills.status.none": "Sem achados",
   "skills.status.failed": "Falhou",
   "skills.status.cancelled": "Cancelado",
   "git.noPath": "{path} n\xE3o est\xE1 em {ref}",
@@ -6589,6 +6595,7 @@ var zh = {
   "skills.status.queued": "\u6392\u961F\u4E2D",
   "skills.status.running": "\u8FD0\u884C\u4E2D",
   "skills.status.done": "\u5B8C\u6210",
+  "skills.status.none": "\u65E0\u53D1\u73B0",
   "skills.status.failed": "\u5931\u8D25",
   "skills.status.cancelled": "\u5DF2\u53D6\u6D88",
   "git.noPath": "{ref} \u4E2D\u6CA1\u6709 {path}",
@@ -6868,7 +6875,17 @@ var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var STATUSES = ["queued", "running", "done", "failed", "cancelled"];
 var NAME_MAX = 120;
 var DESC_MAX = 300;
+var SAID_MAX = 500;
 var typable = (text2) => text2.replace(/\r\n?/g, "\n").replace(/\t/g, "  ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "\uFFFD");
+function saidOf(raw) {
+  const out = {};
+  for (const k of ["verdict", "notChecked"]) {
+    const v = raw[k];
+    const chars = typeof v === "string" ? [...typable(v).replace(/\s+/g, " ").trim()] : [];
+    if (chars.length) out[k] = chars.length > SAID_MAX ? `${chars.slice(0, SAID_MAX - 1).join("")}\u2026` : chars.join("");
+  }
+  return out;
+}
 var oneLine = (v) => typable(v) === v && !v.includes("\n");
 var isName = (v) => typeof v === "string" && !!v.trim() && v.length <= NAME_MAX && oneLine(v) && !/[`"]/.test(v);
 var isSession = (v) => typeof v === "string" && !!v.trim() && v.length <= 200 && oneLine(v) && !v.includes('"');
@@ -6893,14 +6910,21 @@ function parseSkillRun(raw) {
   const items = [];
   for (const [i, x] of raw.items.entries()) {
     if (!isObj(x) || !isName(x.name) || !STATUSES.includes(x.status)) return `items[${i}]: expected { name, status: ${STATUSES.join("|")} }`;
-    items.push({ name: x.name, status: x.status, ...x.typed === true ? { typed: true } : {}, ...typeof x.note === "string" && x.note.trim() ? { note: x.note.slice(0, 300) } : {} });
+    items.push({ name: x.name, status: x.status, ...x.typed === true ? { typed: true } : {}, ...typeof x.note === "string" && x.note.trim() ? { note: x.note.slice(0, 300) } : {}, ...x.status === "done" ? saidOf(x) : {}, ...Number.isInteger(x.had) ? { had: x.had } : {}, ...x.status === "done" && x.none === true ? { none: true } : {} });
   }
   return { session: raw.session, ...typeof raw.id === "string" && /^[a-z0-9]{1,20}$/.test(raw.id) ? { id: raw.id } : {}, items };
 }
 var runningSkill = (r) => r.skillRun?.items.find((x) => x.status === "running");
+var had = (r) => r.findings ? { had: r.findings.length } : {};
 var noted = ({ note: _was, ...x }, note) => ({ ...x, ...note?.trim() ? { note: note.trim().slice(0, 300) } : {} });
 var holdSkill = (r, name, note, run2) => !r.skillRun || run2 && run2 !== r.skillRun.id ? r : { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => x.name === name && x.status === "running" ? noted(x, note) : x) } };
-function finishSkill(r, name, status, note, run2) {
+function sentFindings(r, skill) {
+  const items = r.skillRun?.items ?? [];
+  const nobody = !runningSkill(r) && !items.some((x) => x.name === skill);
+  const doubted = (x) => (x.had !== void 0 || x.none) && (nobody || x.status === "running" || x.name === skill);
+  return items.some(doubted) ? { ...r, skillRun: { ...r.skillRun, items: items.map((x) => doubted(x) ? { ...x, had: void 0, none: void 0 } : x) } } : r;
+}
+function finishSkill(r, name, status, note, run2, said2 = {}) {
   if (run2 && run2 !== r.skillRun?.id) return { review: r };
   const items = r.skillRun?.items ?? [];
   const at2 = items.findIndex((x) => x.name === name && x.status === "running");
@@ -6908,15 +6932,18 @@ function finishSkill(r, name, status, note, run2) {
   if (at2 < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? "none"})`;
   if (!run2 && r.skillRun?.id) return `run: required for ${name}; pass the run id from the prompt that asked for this skill. If that prompt named none, it was for an earlier run: stop here`;
   const nextAt = items.findIndex((x) => x.status === "queued");
-  const next = items.map((x, i) => i === at2 ? { ...noted(x, note), status } : i === nextAt ? { ...x, status: "running" } : x);
+  const { had: before, ...ended } = items[at2];
+  const none = status === "done" && before !== void 0 && before === r.findings?.length && !r.findings.some((f) => f.skill === name) && codeOf(ended.note) !== "skills.importing";
+  const next = items.map((x, i) => i === at2 ? { ...noted(ended, note), status, ...status === "done" ? saidOf(said2) : {}, ...none ? { none: true } : {} } : i === nextAt ? { ...x, status: "running", ...had(r) } : x);
   return { review: { ...r, skillRun: { ...r.skillRun, items: next } }, ...nextAt >= 0 ? { next: items[nextAt].name, ...items[nextAt].typed ? { nextTyped: true } : {} } : {} };
 }
 var at = (path, review, workspace, key = "path") => `${workspace ? `workspace: "${workspace}", ` : ""}${key}: "${path}"${review ? `, review: "${review}"` : ""}`;
-var doneCall = (path, name, review, workspace, run2) => `review_skill_done { ${at(path, review, workspace)}, name: "${name}"${run2 ? `, run: "${run2}"` : ""}, status: "done" }`;
+var doneCall = (path, name, review, workspace, run2) => `review_skill_done { ${at(path, review, workspace)}, name: "${name}"${run2 ? `, run: "${run2}"` : ""}, status: "done", verdict, notChecked }`;
+var SAID_HOW = "verdict is the skill's conclusion and notChecked what it could not check, each one or two sentences in the user's language (leave out one that has nothing to say); Verdict shows both on the review. Anything worth knowing that is not a finding belongs in verdict.";
 var runSkillPrompt = (path, name, review, workspace, run2) => [
   `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base...head, or its files), reviewing only, without changing code.`,
   `Put its findings into that review: review_import { ${at(path, review, workspace, "into")}, skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${at(path, review, workspace, "into")}, skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
-  `When it has finished, also with no findings, call ${doneCall(path, name, review, workspace, run2)}.`,
+  `When it has finished, also with no findings, call ${doneCall(path, name, review, workspace, run2)}. ${SAID_HOW}`,
   `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
   "Its result names the next skill to run, if any; run nothing else."
 ].join(" ");
@@ -8575,8 +8602,12 @@ var SECTION_KIND = { fix: "defect", decide: "decide", note: "improvement" };
 function fromSelfReview(r) {
   const skipped = [];
   const findings = [];
+  if (!Array.isArray(r.items)) skipped.push("items: not a list");
   for (const it of Array.isArray(r.items) ? r.items : []) {
-    if (!isObj3(it)) continue;
+    if (!isObj3(it)) {
+      skipped.push("an item that is not an object");
+      continue;
+    }
     const n = it.n;
     const locations = (Array.isArray(it.locations) ? it.locations.filter(isObj3) : []).filter((l) => typeof l.path === "string" && Number.isInteger(l.line));
     const loc = locations[0];
@@ -9193,7 +9224,7 @@ async function reviewSkillDone(args, ctx) {
   const saved = await update((r) => {
     const active = runningSkill(r);
     const note = status === "failed" && active?.name === name && codeOf(active.note) === "skills.importFailed" ? active.note : reason;
-    const out = finishSkill(r, name, status, note, run2);
+    const out = finishSkill(r, name, status, note, run2, args);
     if (typeof out === "string") return out;
     next = out.next;
     typed = !!out.nextTyped;
@@ -9637,7 +9668,7 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 - A finding question sent to your terminal names a review file, review selector, findingId and requestId. Use review_get_explain_requests with those arguments. For kind "trace", call review_add_explain_steps with the same path, review, findingId and workspace (if present), the walkthrough steps, and the exact requestId in answers. For other attached questions, use review_answer with the same arguments and your answer as text.
 - A question from Verdict's inline box names an id: answer it with review_reply. On a GitHub thread, also suggest the reply to post there in githubReply, as the question asks.
 - Asked for your review skills: report them with review_skills_report.
-- Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop.
+- Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop. ${SAID_HOW}
 `;
 var TOOLS = [
   {
@@ -9877,10 +9908,10 @@ var TOOLS = [
   },
   {
     name: "review_skill_done",
-    description: "A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.",
+    description: "A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). With done, also give verdict and notChecked: the person reads them on the review, not your terminal. The result names the next skill to run with its instruction, or says to stop.",
     inputSchema: {
       type: "object",
-      properties: { ...LOCATE, name: { type: "string" }, run: { type: "string", description: "The run id given with name; required when one was." }, status: { enum: ["done", "failed"] }, reason: { type: "string", description: "With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person." } },
+      properties: { ...LOCATE, name: { type: "string" }, run: { type: "string", description: "The run id given with name; required when one was." }, status: { enum: ["done", "failed"] }, reason: { type: "string", description: "With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person." }, verdict: { type: "string", description: `With done: the skill's conclusion, one or two sentences in the user's language (at most ${SAID_MAX} characters). Anything worth knowing that is not a finding belongs here.` }, notChecked: { type: "string", description: `With done: what it could not check, one or two sentences in the user's language (at most ${SAID_MAX} characters).` } },
       required: ["name"]
     }
   }
@@ -9907,26 +9938,33 @@ async function callTool(name, args, ctx) {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`);
   if (args !== void 0 && !isObj4(args)) fail("arguments: expected an object");
   const input = args ?? {};
-  if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string" || typeof input.skill !== "string") return handler(input, ctx);
+  if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string") return handler(input, ctx);
   const skill = input.skill;
   const { review, update } = await locate({ ...pick(input, ["workspace", "review"]), path: input.into }, ctx);
-  if (runningSkill(review)?.name !== skill) return handler(input, ctx);
+  if (!review.skillRun) return handler(input, ctx);
   let pending;
   await update((r) => {
     pending = void 0;
-    if (runningSkill(r)?.name !== skill) return;
+    if (typeof skill !== "string" || runningSkill(r)?.name !== skill) return;
     pending = coded("skills.importing", { name: skill, call: randomUUID2() });
     return holdSkill(r, skill, pending);
   });
   let failure;
+  let empty = false;
   try {
-    return await handler(input, ctx);
+    const out = await handler(input, ctx);
+    empty = !out.added.length && !out.skipped && !out.dropped && !out.warnings;
+    return out;
   } catch (e) {
     const [first, detail] = String(e.message).split("\n");
     failure = coded("skills.importFailed", { reason: (detail || first).trim().slice(0, 120) });
     throw e;
   } finally {
-    if (pending) await update((r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : void 0).catch(() => void 0);
+    await update((r) => {
+      const told = pending && runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r;
+      const next = empty ? told : sentFindings(told, skill);
+      return next === r ? void 0 : next;
+    }).catch(() => void 0);
   }
 }
 export {
