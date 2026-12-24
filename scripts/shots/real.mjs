@@ -4663,6 +4663,252 @@ if (process.argv[5] === 'finish-command') {
   console.log('PASS finish-command')
   process.exit(0)
 }
+// A text box whose card or thread leaves the screen (GH=remote HOME_WS=1 PERSIST=marks node real.mjs off sandbox-pr1-finding unified|split hidden-box):
+// what the person types goes on in it, and the page moves only then.
+if (process.argv[5] === 'hidden-box') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(`${expr}: ${await ev('document.activeElement.outerHTML.slice(0, 200)')} ${logs.join(' ')}`)
+  }
+  const thread = '#ght-PRRT_kwDOWX9GK87F8EU-', reply = `${thread} .gh-reply textarea`
+  const wheel = (dy) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 900, y: 420, deltaX: 0, deltaY: dy })
+  const press = async (sel) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.right - 12, r.y + 12] })()`)
+    await click(x, y)
+    await until(`document.activeElement === document.querySelector('${sel}')`)
+  }
+  const type = async (text) => {
+    for (const c of text) {
+      const at = { key: c, code: 'Key' + c.toUpperCase(), windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0) }
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...at, text: c, unmodifiedText: c })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...at })
+    }
+  }
+  const compose = (text) => cdp('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  const scroll = () => ev("Math.round(document.querySelector('.diff').scrollTop)")
+  const inView = (sel) => ev(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return r.height > 0 && r.bottom > d.top && r.top < d.bottom })()`)
+  const box = (sel) => ev(`(() => { const t = document.querySelector('${sel}'); return [t.value, t.selectionStart, document.activeElement === t] })()`)
+  /** The box is off the screen, and nothing moves by itself. */
+  const gone = async (sel, why) => {
+    for (let i = 0; i < 60 && await inView(sel); i++) await sleep(50)
+    await sleep(600)
+    const top = await scroll()
+    await sleep(500)
+    assert.deepEqual([await inView(sel), await scroll()], [false, top], why + ': out of view, and the page stands still')
+    return top
+  }
+  const away = async (sel, why) => {
+    for (let i = 0; i < 12 && await inView(sel); i++) { await wheel(-300); await sleep(120) }
+    return gone(sel, why)
+  }
+  const back = async (sel, value, caret, why) => {
+    await sleep(300)
+    assert.deepEqual([...await box(sel), await inView(sel)], [value, caret, true, true], why)
+  }
+  await until(`!!document.querySelector('${reply}')?.getBoundingClientRect().height`)
+  await sleep(1200)
+
+  // 1. The agent's answer makes the card above grow. The caret is inside the word.
+  for (let i = 0; i < 12; i++) {
+    const by = await ev(`(() => { const t = document.querySelector('${reply}').closest('.gh-reply').getBoundingClientRect(); return t.height ? Math.round(t.bottom - document.querySelector('.diff').getBoundingClientRect().bottom + 12) : 300 })()`)
+    if (Math.abs(by) < 3) break
+    await wheel(by)
+    await sleep(200)
+  }
+  await press(reply)
+  await type('hello')
+  await ev(`document.querySelector('${reply}').setSelectionRange(3, 3)`)
+  const answer = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n')
+  await ev(`(() => { const r = JSON.parse(window.__text); r.findings[0].thread = [{ id: 'h1', from: 'human', text: 'Why?', at: '2026-12-18T09:00:00Z' }, { id: 'a1', from: 'agent', text: ${JSON.stringify(answer)}, at: '2026-12-18T10:00:00Z' }]; window.__replace(JSON.stringify(r)) })()`)
+  await until(`document.querySelector('.diff').textContent.includes('Line 40 of the answer.')`)
+  await gone(reply, 'answer')
+  await type('axc')
+  await back(reply, 'helaxclo', 6, 'answer')
+  assert.equal(await ev('JSON.parse(window.__text).findings.some((f) => f.decision)'), false, 'a accepted nothing')
+
+  // 2. Scrolled away. A syllable that starts there is one composition, and one that is scrolled away goes on.
+  await ev(`window.__starts = 0; addEventListener('compositionstart', () => window.__starts++, true)`)
+  await away(reply, 'syllable')
+  for (const x of ['ㅎ', '하', '한']) await compose(x)
+  await back(reply, 'helaxc한lo', 7, 'syllable')
+  await away(reply, 'in a syllable')
+  await compose('핝')
+  await cdp('Input.insertText', { text: '한' })
+  await back(reply, 'helaxc한lo', 7, 'in a syllable')
+  assert.equal(await ev('window.__starts'), 1, 'one composition')
+
+  // 3. Paste, and an arrow.
+  await ev(`document.querySelector('${reply}').setSelectionRange(0, 3)`)
+  await key('c', 'KeyC', MOD)
+  await ev(`document.querySelector('${reply}').setSelectionRange(9, 9)`)
+  await away(reply, 'paste')
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', modifiers: MOD, commands: ['paste'] })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', modifiers: MOD })
+  await back(reply, 'helaxc한lohel', 12, 'paste')
+  await away(reply, 'arrow')
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
+  await back(reply, 'helaxc한lohel', 11, 'arrow')
+
+  // 4. A redraw while it is away.
+  const top = await away(reply, 'redraw')
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), title: 'Redrawn' }))`)
+  await until("document.querySelector('h1').textContent === 'Redrawn'")
+  assert.equal(await gone(reply, 'redraw'), top, 'a redraw does not move the page')
+  await type('b')
+  await back(reply, 'helaxc한lohebl', 12, 'redraw')
+
+  // 5. A much lower window.
+  const size = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height, deviceScaleFactor: 1, mobile: false })
+  await ev(`(() => { const d = document.querySelector('.diff'); d.scrollTop += document.querySelector('${reply}').getBoundingClientRect().bottom - d.getBoundingClientRect().bottom + 20 })()`)
+  await sleep(300)
+  await size(420)
+  await gone(reply, 'lower window')
+  await type('d')
+  await back(reply, 'helaxc한lohebdl', 13, 'lower window')
+  await size(900)
+  await sleep(500)
+
+  // 6. Esc, or a click elsewhere: the box is left, and the page stays. The click is one that would keep the focus, as on the cursor's buttons.
+  await ev("document.querySelector('h1').addEventListener('mousedown', (e) => e.preventDefault())")
+  for (const how of ['Esc', 'click']) {
+    if (how === 'click') await press(reply)
+    const value = (await box(reply))[0]
+    const at = await away(reply, how)
+    how === 'Esc' ? await key('Escape', 'Escape') : await ev(`(() => { const r = document.querySelector('h1').getBoundingClientRect(); return [r.x + 4, r.y + 4] })()`).then((p) => click(...p))
+    await sleep(200)
+    await type('z')
+    await sleep(300)
+    assert.deepEqual([(await box(reply))[0], (await box(reply))[2], await scroll()], [value, false, at], how)
+    for (let i = 0; i < 12 && !await inView(reply); i++) { await wheel(300); await sleep(150) }
+  }
+
+  // 7. The question box in a finding's card, and a new comment's box.
+  for (const [k, code, sel] of [['?', 'Slash', '.card .ask-more textarea'], ['c', 'KeyC', '.gh-compose textarea']]) {
+    await ev('document.activeElement.blur()')
+    await ev(`document.querySelector('.row[data-anchor^="row."]').click()`)
+    await sleep(600)
+    await key(k, code, k === '?' ? 8 : 0)
+    await until(`document.activeElement.matches('${sel}')`)
+    await type('why')
+    await sleep(300)
+    for (let i = 0; i < 12 && await inView(sel); i++) { await wheel(400); await sleep(120) }
+    await gone(sel, sel)
+    await compose('ㅇ')
+    await cdp('Input.insertText', { text: '왜' })
+    await back(sel, 'why왜', 4, sel)
+    await key('Escape', 'Escape')
+    await sleep(300)
+  }
+
+  // 8. A long card has its own scroll: the page stays when only that hides the box.
+  const question = '.card .ask-more textarea'
+  const pressRow = async () => {
+    await click(...await ev(`(() => { const r = document.querySelector('.row[data-anchor^="row."]').getBoundingClientRect(); return [r.x + 30, r.y + r.height / 2] })()`))
+    await sleep(600)
+  }
+  const openQuestion = async () => {
+    await pressRow()
+    await key('?', 'Slash', 8)
+    await until(`document.activeElement.matches('${question}')`)
+    await sleep(300)
+  }
+  const seen = (sel) => ev(`(() => { const t = document.querySelector('${sel}').getBoundingClientRect(), b = document.querySelector('${sel}').closest('.card-body')?.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return t.height > 0 && t.bottom - 16 > Math.max(d.top, b?.top ?? 0) && t.top + 16 < Math.min(d.bottom, b?.bottom ?? 1e6) })()`)
+  const cover = async () => {
+    await ev(`(() => { const b = document.querySelector('.card .card-body'), t = document.querySelector('${question}').getBoundingClientRect(), v = b.getBoundingClientRect(); b.scrollTop = b.scrollTop + t.top - v.top > (b.scrollHeight - v.height) / 2 ? 0 : 1e6 })()`)
+    await sleep(300)
+    assert.equal(await seen(question), false, 'the card covers its question box')
+  }
+  await openQuestion()
+  await ev(`document.querySelector('${question}').select(); document.execCommand('delete')`)
+  await cover()
+  const still = await scroll()
+  await type('w')
+  await sleep(300)
+  assert.deepEqual([...await box(question), await seen(question), await scroll()], ['w', 1, true, true, still], 'only the card scrolls')
+
+  // 9. Tab and Shift+Tab go on from the box.
+  for (const [sel, mods] of [[reply, 0], [reply, 8]]) {
+    for (let i = 0; i < 20 && !await inView(sel); i++) { await wheel(300); await sleep(150) }
+    await press(sel)
+    await away(sel, 'Tab')
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: mods })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: mods })
+    await sleep(400)
+    assert.deepEqual(await ev(`(() => { const a = document.activeElement; return [a.matches('button, a, summary, [tabindex]'), a.closest('.gh-thread')?.id, a.matches('textarea')] })()`), [true, thread.slice(1), false], `Tab ${mods}`)
+    assert.equal(await inView(`${thread} :focus`), true, `Tab ${mods}: in view`)
+  }
+
+  // 10. A key that sends only shows a box out of view. The next press sends, once.
+  await ev(`(() => {
+    window.__sends = []
+    window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
+    window.__handlers['agent.ask'] = async () => { window.__sends.push('agent.ask'); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
+    const mutate = window.__handlers['gh.mutate']
+    window.__handlers['gh.mutate'] = async (x) => { window.__sends.push(x.mutation.op); return mutate(x) }
+  })()`)
+  await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
+  await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`)
+  const sends = async (sel, press, op, why, hide) => {
+    await ev('window.__sends.length = 0')
+    await (hide ?? (() => away(sel, why)))()
+    const value = await ev(`document.querySelector('${sel}').value`)
+    await press()
+    await sleep(500)
+    assert.deepEqual([await ev('window.__sends'), await ev(`document.querySelector('${sel}').value`), await seen(sel)], [[], value, true], why + ': the first press shows it')
+    await press()
+    await until('window.__sends.length')
+    await sleep(500)
+    assert.deepEqual(await ev('window.__sends'), [op], why + ': the second sends it once')
+  }
+  const modEnter = () => key('Enter', 'Enter', MOD)
+  // Only its border shows at the lower edge: nothing of the text can be read.
+  for (let i = 0; i < 20 && !await inView(reply); i++) { await wheel(300); await sleep(150) }
+  await press(reply)
+  await type('ok')
+  await sends(reply, modEnter, 'reply', 'a strip of the reply', async () => {
+    const strip = `(() => { const d = document.querySelector('.diff'); return Math.round(d.getBoundingClientRect().bottom - document.querySelector('${reply}').getBoundingClientRect().top) })()`
+    await ev(`document.querySelector('.diff').scrollTop -= ${strip} - 6`)
+    await sleep(400)
+    assert.equal(await ev(strip), 6, 'a strip of 6 px')
+  })
+  for (const syllable of [false, true]) {
+    const to = async () => {
+      await type('ok')
+      if (syllable) await compose('한')
+    }
+    for (let i = 0; i < 20 && !await inView(reply); i++) { await wheel(300); await sleep(150) }
+    await press(reply)
+    await to()
+    await sends(reply, modEnter, 'reply', `reply, syllable ${syllable}`)
+    await pressRow()
+    await key('c', 'KeyC')
+    await until(`document.activeElement.matches('.gh-compose textarea')`)
+    await to()
+    await sends('.gh-compose textarea', modEnter, 'thread', `comment, syllable ${syllable}`)
+    await sleep(500)
+  }
+  for (const [text, k, code, mods] of [['', '1', 'Digit1', 0], ['', 'Enter', 'Enter', 0], ['why', 'Enter', 'Enter', MOD]]) {
+    await openQuestion()
+    await ev(`document.querySelector('${question}').select(); document.execCommand('delete')`)
+    await type(text)
+    await sends(question, () => key(k, code, mods), 'agent.ask', `question, ${mods ? 'Mod+' : ''}${k}`, cover)
+  }
+
+  // 11. A thread on the whole file is in no editor, as those in the Conversation tab: the browser does it alone.
+  const plain = '#ght-PRRT_kwDOWX9GK87F8EWF .gh-reply textarea'
+  await ev(`document.querySelector('${plain}').scrollIntoView({ block: 'center' })`)
+  await sleep(300)
+  await press(plain)
+  await away(plain, 'file thread')
+  await type('e')
+  await back(plain, 'e', 1, 'file thread')
+  console.log('PASS hidden-box')
+  process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+}
 // The last undecided finding (node real.mjs normal|off sample unified last-decision [after|github], PERSIST=marks): its card closes, the code stays,
 // the finish button has the focus, and the bar says what is next until it is done.
 if (process.argv[5] === 'last-decision') {

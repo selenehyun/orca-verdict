@@ -1281,6 +1281,38 @@ export function showInZone(el: Element) {
   return true
 }
 
+/** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */
+export function outOfView(box: Element) {
+  const s = box.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(box))
+  if (!s) return
+  const { top, bottom } = box.getBoundingClientRect()
+  const room = roomIn(s, true)
+  const body = box.closest('.card-body')?.getBoundingClientRect()
+  const edge = 16 // of its border and padding alone nothing can be read
+  return bottom - edge <= Math.max(room.top, body?.top ?? room.top) || top + edge >= Math.min(room.top + room.height, body?.bottom ?? Infinity) ? s : undefined
+}
+/** Scrolls to the box typed in when it is out of view, as a browser does outside Monaco: a long card first, and the page only if that is not enough. */
+export function backToBox(box: Element) {
+  const s = outOfView(box)
+  if (!s) return
+  const body = box.closest('.card-body')
+  if (body) {
+    const [at, view] = [box.getBoundingClientRect(), body.getBoundingClientRect()]
+    if (at.top < view.top || at.bottom > view.bottom) body.scrollTop += at.top - view.top - (view.height - at.height) / 2
+    if (!outOfView(box)) return
+  }
+  const card = box.closest<HTMLElement>('.zone-inner > *')!
+  scrollToZone(s, card, () => card.offsetHeight)
+  showInZone(box)
+}
+/** Focuses a box, also in a zone that Monaco has hidden (style.ts keeps it alive from then on). The page does not move. */
+export function focusUnseen(box: HTMLElement) {
+  const zone = box.closest('.zone')
+  zone?.classList.add('keep-focus')
+  box.focus({ preventScroll: true })
+  zone?.classList.remove('keep-focus')
+}
+
 // ---- Monaco theme from Orca's --orca-* variables ----
 const probe = h('span', { style: 'display:none' })
 /** The diff's listeners and the theme probe, once the page skeleton is in place. */
