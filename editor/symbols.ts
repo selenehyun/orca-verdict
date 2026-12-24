@@ -394,7 +394,7 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   ].filter(Boolean).join(' ')
 }
 const rangeAt = (line: number, col: number, len: number) => ({ startLineNumber: line, startColumn: col, endLineNumber: line, endColumn: col + len })
-const refOf = (l: Listing, p: SymbolPlace) => ({ uri: uriOf(l.spot.ref, p.path), range: rangeAt(p.line, p.col, p.len) })
+const refOf = (l: Listing, p: SymbolPlace) => ({ uri: uriOf(l.spot.ref, p.path), range: rangeAt(p.line, p.col, p.name.length) })
 /** What the peek starts from: Monaco builds its model from what a provider answers. */
 let firstRefs: ReturnType<typeof refOf>[] = []
 /** As VSCode opens it, or as the person last left it. */
@@ -548,7 +548,7 @@ function pick(l: Listing, { uri, range }: Pick<PeekRef, 'uri' | 'range'>, keep =
   l.at = Math.max(0, l.places.findIndex((p) => p.path === to.path && p.line === range.startLineNumber && p.col === range.startColumn))
   const p = l.places[l.at]
   // A double click elsewhere in the preview goes to that line.
-  return go(p.path === to.path && p.line === range.startLineNumber ? p : { path: to.path, line: range.startLineNumber, col: range.startColumn, len: 0, name: '', text: '' }, l, keep)
+  return go(p.path === to.path && p.line === range.startLineNumber ? p : { path: to.path, line: range.startLineNumber, col: range.startColumn, name: '', text: '' }, l, keep)
 }
 /** F4, ⇧F4: the next or previous place, the peek with it. */
 function step(next: boolean) {
@@ -747,8 +747,9 @@ export function wireSymbols() {
     const el = e.target as Element
     const inPeek = !!el.closest?.('.peekview-widget')
     if (['Meta', 'Control', 'Shift', 'Alt'].includes(e.key)) return
-    moves++
-    if (!shown && e.key !== 'Escape') endSearch()
+    // A key held down is one press: F12 repeats while the search it started runs.
+    if (!e.repeat) moves++
+    if (!e.repeat && !shown && e.key !== 'Escape') endSearch()
     // It may have faded by itself: Esc is free again then.
     const spoken = document.querySelector('.monaco-editor-overlaymessage:not(.fadeOut)') ? message : undefined
     spoken?.closeMessage()

@@ -198,6 +198,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   else await wait(`${previewed}.includes('taxFor(cart.region)')`)
   await sleep(300)
   await capture('peek')
+  // A row is its line, with the name in it marked and nothing else.
+  assert.deepEqual(await ev(`(() => { const row = document.querySelector('${peek} .monaco-list-row.selected'); return [row.innerText.replaceAll('\\u00a0', ' ').trim(), [...row.querySelectorAll('.highlight')].map((x) => x.textContent)] })()`), ["import { taxFor } from './billing/tax'", ['taxFor']])
   for (let i = 0; i < 2; i++) await down()
   await enter() // opens the file's rows
   await wait(`document.querySelectorAll('${peek} .monaco-list-row').length === 7`)
@@ -298,7 +300,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await wait(`${chosen}?.includes('taxFor(cart.region)')`)
   await sleep(300)
   await key('F4', 'F4')
-  await ev(`(async () => { for (let n = 0; n < 6; n++) { for (const tell of __pon['symbols.live']) tell({ id: ${JSON.stringify(search)}, rows: [{ path: 'src/admin/report.ts', line: 2, col: 22 + n, len: 1, name: 't', text: "export const north = taxFor('north')" }], searched: 4, files: 4, unsure: 0 }); await new Promise((go) => setTimeout(go, 60)) } return true })()`)
+  await ev(`(async () => { for (let n = 0; n < 6; n++) { for (const tell of __pon['symbols.live']) tell({ id: ${JSON.stringify(search)}, rows: [{ path: 'src/admin/report.ts', line: 2, col: 22 + n, name: 't', text: "export const north = taxFor('north')" }], searched: 4, files: 4, unsure: 0 }); await new Promise((go) => setTimeout(go, 60)) } return true })()`)
   await sleep(600)
   assert.deepEqual(await ev(`[...document.querySelectorAll('${peek}')].map((x) => x.closest('.file')?.getAttribute('aria-label'))`), ['src/invoice/total.ts'])
   await key('Escape', 'Escape')
@@ -321,6 +323,20 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await inDiff()
   assert.match(await ev(`document.querySelector('.plist .frow.cur').innerText`), /notes/)
   await ev(`document.querySelector('.file').scrollIntoView(), true`)
+
+  // F12 held down is one press, however long the search takes: its repeats do not end it.
+  await click(...(await at('taxFor(cart.region)', 'taxFor')))
+  await ev('window.__hold = true')
+  for (let i = 0; i < 12; i++) {
+    await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F12', code: 'F12', windowsVirtualKeyCode: 123, autoRepeat: i > 0 })
+    await sleep(35)
+  }
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F12', code: 'F12', windowsVirtualKeyCode: 123 })
+  await sleep(600)
+  await ev('window.__hold = false; window.__go?.(), true')
+  await reader('src/billing/tax.ts:65')
+  await key('Escape', 'Escape')
+  await inDiff()
 
   // A name jumped to is still the one asked about when the keyboard has left the code.
   await follow(await at('taxFor(cart.region)', 'taxFor'))

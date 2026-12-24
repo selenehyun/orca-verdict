@@ -133,6 +133,13 @@ test('uncommitted lines under review are read as the review shows them', async (
   assert.equal('text' in shown && shown.text.split('\n')[3], 'export function taxFor(region: string) {')
 })
 
+test('uncommitted deletions at the end of a file are not searched', async () => {
+  const text = 'export const seed = 1\nexport const a = seed\nexport const b = seed\n'
+  const lines = [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'export const seed = 1' }, { type: 'ctx', oldNo: 2, newNo: 2, text: 'export const a = seed' }, { type: 'del', oldNo: 3, text: 'export const b = seed' }]
+  await open({ repo: { base: 'feature', head: 'feature' }, files: [{ path: 'src/seed.ts', hunks: [{ header: '@@ -1,3 +1,2 @@', lines }] }] }, { 'src/seed.ts': text })
+  assert.deepEqual((await find('usages', 'src/seed.ts', 1, 'seed', { where: { ref: 'HEAD' } })).rows, ['src/seed.ts:2'])
+})
+
 test('hunks that do not add up to a file leave the file as committed', async () => {
   const shown = async (newNo: number, text: string) => {
     const lines = [{ type: 'ctx', oldNo: 1, newNo, text }, { type: 'add', newNo: newNo + 1, text: 'const x = 1' }]
@@ -326,6 +333,85 @@ test('two files of a folder are read by the project each belongs to', async () =
   const { definition } = engine(files)
   assert.equal(await definition('vite.ts', 'v = 1', 'v'), 'vite.ts:1')
   assert.equal(await definition('main.ts', '= x', 'x'), 'src/x.ts:1')
+})
+
+/** Two apps with a project each, and a package both can use. */
+const APPS = {
+  'package.json': '{ "workspaces": ["packages/*", "apps/*"] }', 'packages/kit/package.json': '{ "name": "@x/kit" }', 'packages/kit/src/index.ts': 'export type Opts = {\n  mode: number }\nexport function make(o: Opts) { return o }\n',
+  'apps/a/tsconfig.json': '{ "include": ["**/*"] }', 'apps/b/tsconfig.base.json': '{ "include": ["src", "types/*.d.ts"] }', 'apps/b/tsconfig.json': '{ "extends": "./tsconfig.base.json" }'
+}
+const GLOBALS: [string, string, string, string, string][] = [
+  ['declare const ENV: { api: string }\n', 'export const x = ENV.api\n', 'ENV.api', 'ENV', 'apps/b/types/g.d.ts:2'],
+  ['interface Window { config: { url: string } }\n', 'export const x = window.config.url\n', 'config.url', 'url', 'apps/b/types/g.d.ts:2'],
+  ['interface ImportMetaEnv { KEY: string }\ninterface ImportMeta { env: ImportMetaEnv }\n', 'export const x = import.meta.env.KEY\n', 'env.KEY', 'KEY', 'apps/b/types/g.d.ts:2'],
+  ['export {}\ndeclare global { const ENV: { api: string } }\n', 'export const x = ENV.api\n', 'ENV.api', 'ENV', 'apps/b/types/g.d.ts:3']
+]
+test('a global is the one of the project that holds the file, not of another app', async () => {
+  for (const [text, use, at, word, want] of GLOBALS) {
+    const files = { ...APPS, 'apps/a/g.d.ts': text, 'apps/a/main.ts': use, 'apps/b/types/g.d.ts': `\n${text}`, 'apps/b/src/main.ts': use }
+    assert.equal(await engine(files).definition('apps/b/src/main.ts', at, word), want, text)
+    assert.deepEqual(await engine(files).usages(['apps/b/src/main.ts', at, word]), { rows: ['apps/b/src/main.ts:1'], unsure: 0 }, text)
+  }
+  // Included by a project the nearest config only refers to, or by one further up.
+  const [text, use, at, word] = GLOBALS[0]
+  const referred = { 'web/tsconfig.json': '{ "files": [], "references": [{ "path": "./app.json" }] }', 'web/app.json': '{ "include": ["src"] }', 'web/src/env.d.ts': text, 'web/other.d.ts': text, 'web/src/main.ts': use }
+  assert.equal(await engine(referred).definition('web/src/main.ts', at, word), 'web/src/env.d.ts:1')
+  const above = { 'tsconfig.json': '{ "include": ["types", "lib/test"] }', 'types/env.d.ts': text, 'lib/tsconfig.json': '{ "include": ["src"] }', 'lib/src/g.d.ts': text, 'lib/test/main.ts': use }
+  assert.equal(await engine(above).definition('lib/test/main.ts', at, word), 'types/env.d.ts:1')
+})
+
+test('a stand-in another app declares for a package does not hide the package', async () => {
+  const files = { ...APPS, 'apps/a/shim.d.ts': "declare module '@x/kit' {\n  export function make(o: any): any\n}\n", 'apps/b/src/main.ts': "import { make } from '@x/kit'\nmake({ mode: 1 })\n" }
+  assert.equal(await engine(files).definition('apps/b/src/main.ts', 'make({', 'make'), 'packages/kit/src/index.ts:3')
+  assert.equal(await engine(files).definition('apps/b/src/main.ts', 'mode: 1', 'mode'), 'packages/kit/src/index.ts:2')
+})
+
+test('each file is searched as its own project reads it', async () => {
+  const files = {
+    ...APPS, 'packages/kit/tsconfig.json': '{}', 'apps/a/tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./lib/*"] } } }', 'apps/b/tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }',
+    'apps/a/lib/kit.ts': "export { make } from '@x/kit'\n", 'apps/a/main.ts': "import { make } from '@/kit'\nmake({ mode: 1 })\n", 'apps/b/src/kit.ts': 'export function make() {}\n', 'apps/b/main.ts': "import { make } from '@/kit'\nmake()\n"
+  }
+  assert.deepEqual(await engine(files).usages(['packages/kit/src/index.ts', 'function make', 'make']), { rows: ['apps/a/lib/kit.ts:1', 'apps/a/main.ts:1', 'apps/a/main.ts:2'], unsure: 0 })
+})
+
+test('code that adds to a module nobody here imports is still told', async () => {
+  const files = {
+    'src/index.ts': "export * from './app'\n", 'src/app.ts': 'export interface Vars {}\nexport class App { go() {} }\n',
+    'src/mw.ts': "import { App } from './app'\ndeclare module '.' {\n  interface Vars { t: number }\n}\nexport const mw = (a: App) => a.go()\n",
+    'src/use.ts': "import { mw } from './mw'\nimport { App } from './app'\nconst app = new App()\nmw(app)\n"
+  }
+  assert.equal(await engine(files).definition('src/use.ts', 'new App', 'App'), 'src/app.ts:2')
+  assert.equal(await engine(files).definition('src/mw.ts', 'a.go', 'go'), 'src/app.ts:2')
+  assert.deepEqual(await engine(files).usages(['src/app.ts', 'go() {}', 'go']), { rows: ['src/mw.ts:5'], unsure: 0 })
+})
+
+/** `k` is not installed. What the name means here only if `k` holds nothing that changes it. */
+const LOST: [string, string, string][] = [
+  ["import { Task } from 'k'\nexport const f = (b: B) => b instanceof Task ? b.id : 0", 'b.id', 'id'],
+  ["import type { A } from 'k'\ninterface M extends A, B {}\nexport const f = (c: M) => c.id", 'c.id', 'id'],
+  ["import type { O } from 'k'\nexport const o: O = { mode: 1 }", 'mode', 'mode'],
+  ["import { make } from 'k'\nmake({ mode: 1 })", 'mode', 'mode'],
+  ["import type { A } from 'k'\ntype P = A extends number ? B : C\nexport const f = (c: P) => c.id", 'c.id', 'id'],
+  ["import make from 'k'\nmake(() => ({ a: [{ mode: 1 }] }))", 'mode', 'mode'],
+  ["import K = require('k')\nK.make({ mode: 1 })", 'mode', 'mode'],
+  ["import type { A } from './star'\ninterface M extends A, B {}\nexport const f = (c: M) => c.id", 'c.id', 'id'],
+  ["import { assert } from 'k'\nexport const f = (b: B) => { assert(b instanceof D); return b.id }", 'b.id', 'id'],
+  ["import { isTask } from 'k'\nexport const f = (b: B) => isTask(b) ? b.id : 0", 'b.id', 'id'],
+  ["import { o } from 'k'\ndeclare function f<T>(o: { kind: 'a' }, t: T): B\ndeclare function f<T>(o: { kind: 'b' }, t: T): C\nf(o, 1).id", ').id', 'id']
+]
+test('a name whose meaning a package that is not installed can change has no answer', async () => {
+  const types = { 'package.json': '{ "dependencies": { "k": "1" } }', 'star.ts': "export * from 'k'\n", 't.ts': 'export interface B { id: number }\nexport interface C { id: 2 }\nexport class D { id = 3 }\n' }
+  for (const [code, at, word] of LOST) assert.equal(await engine({ ...types, 'm.ts': `${code}\nimport { D, type B, type C } from './t'\n` }).definition('m.ts', at, word), 'unknown', code)
+  // Nor is it a confirmed usage.
+  assert.deepEqual(await engine({ ...types, 'm.ts': `${LOST[0][0]}\nimport type { B } from './t'\n` }).usages(['t.ts', 'id: number', 'id']), { rows: [], unsure: 1 })
+  // What `<a>` takes comes with React's types too, though no import names them. A component of the repository says so itself.
+  const tag = 'const B = (p: { id: string }) => null\nconst x = <a href="" style={{ top: 1 }}><B id="" /></a>\n'
+  for (const [at, word, line] of [['href=', 'href', 'unknown'], ['top:', 'top', 'unknown'], ['id=', 'id', 'm.tsx:1']]) assert.equal(await engine({ ...types, 'm.tsx': tag }).definition('m.tsx', at, word), line, word)
+  assert.equal(await engine({ ...types, 'jsx.d.ts': 'declare namespace JSX {\n  interface IntrinsicElements {\n    a: { href: string; style: object }\n  }\n}\n', 'm.tsx': tag }).definition('m.tsx', 'href=', 'href'), 'jsx.d.ts:3')
+  // What a class has itself is its own, whatever the package's class holds.
+  const own = "import * as K from 'k'\nclass Q extends K.Base<number> {\n  go() {}\n}\nnew Q().go()\n"
+  assert.equal(await engine({ ...types, 'm.ts': own }).definition('m.ts', ').go', 'go'), 'm.ts:3')
+  assert.deepEqual(await engine({ ...types, 'm.ts': own }).usages(['m.ts', 'go() {}', 'go']), { rows: ['m.ts:5'], unsure: 0 })
 })
 
 test('what another commit fills the heap with is let go before a search gives up', async () => {

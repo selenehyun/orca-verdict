@@ -37,10 +37,10 @@ const BATCH = 8
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const wholeWord = (name) => new RegExp(`(?<![\\w$#])${escape(name)}(?![\\w$])`, 'g')
 const packageOf = (spec) => (spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0])
-/** The call a name is the function of. */
-const callOf = (node) => {
-  const at = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node
-  return ts.isCallOrNewExpression(at.parent) && at.parent.expression === at ? at.parent : undefined
+/** Parsed files, shared by the projects of a commit: how a name resolves does not change how a file is parsed. */
+const registry = () => {
+  const all = ts.createDocumentRegistry(true, '/r', ts.JSDocParsingMode.ParseNone)
+  return { ...all, getKeyForCompilationSettings: ({ module }) => String(module) }
 }
 let gc
 /** Whether what is loaded fills the heap. What was let go counts there until it is collected, so that comes first. */
@@ -161,9 +161,17 @@ export class Finder {
     // Only a workspace's own packages stand for their name, and only below it: a fixture or a copy may have the name of a real one.
     this.packages.clear()
     for (const root of dirs) for (const dir of members(root, globsOf(root), [...names.keys()])) this.packages.set(posix.join('/r', root, 'node_modules', names.get(dir)), dir)
-    // Declarations of globals are in no import: read with every file.
-    this.ambient = [...this.tree].filter((p) => AMBIENT.test(p) && !/(^|\/)(vendor|node_modules|dist|build|fixtures|__fixtures__)\//.test(p)).slice(0, this.remote ? 10 : 60)
-    this.registry = ts.createDocumentRegistry(true, '/r', ts.JSDocParsingMode.ParseNone)
+    // Declarations of globals are in no import: read with every file of the project that includes them. As folders, for its patterns.
+    this.declared = new Map()
+    const folder = (d) => this.declared.get(d) ?? this.declared.set(d, { files: [], directories: new Set() }).get(d)
+    for (const p of this.tree) {
+      if (!AMBIENT.test(p) || p.includes('node_modules/')) continue
+      let at = ROOT + p
+      folder(posix.dirname(at)).files.push(posix.basename(at))
+      while ((at = posix.dirname(at)) !== '/r') folder(posix.dirname(at)).directories.add(posix.basename(at))
+    }
+    this.projects = new Map()
+    this.registry = registry()
     const inTree = (f) => (f.startsWith(ROOT) ? f.slice(ROOT.length) : undefined)
     /** An import of a package of this repository reads its folder, as an installed workspace link would. */
     const real = (f) => {
@@ -248,62 +256,79 @@ export class Finder {
     return true
   }
 
-  /** The compiler options of the tsconfig (or jsconfig) that holds the file, following references. Read as data. */
+  /** The project that holds the file: the options of its tsconfig (or jsconfig) and the declaration files that includes. */
+  async project(path) {
+    if (!this.projects.has(path)) {
+      let found
+      for (let i = 0; i < 8; i++) {
+        this.missing.clear()
+        found = this.projectOf(path)
+        if (!this.missing.size) break
+        await this.load([...this.missing])
+      }
+      const { options } = found
+      const { NodeNext, Bundler, Classic } = ts.ModuleResolutionKind
+      const kind = options.moduleResolution
+      const next = {
+        ...(options.paths ? { paths: options.paths, pathsBasePath: options.pathsBasePath } : {}), ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
+        ...(options.customConditions ? { customConditions: options.customConditions } : {}), ...(options.rootDirs ? { rootDirs: options.rootDirs } : {}),
+        strict: options.strict ?? true, jsx: ts.JsxEmit.Preserve, allowJs: true, noEmit: true, skipLibCheck: true, allowImportingTsExtensions: true, resolveJsonModule: true, esModuleInterop: true,
+        target: ts.ScriptTarget.ESNext, lib: ['lib.esnext.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'], libReplacement: false,
+        module: kind >= ts.ModuleResolutionKind.Node16 && kind <= NodeNext ? ts.ModuleKind.NodeNext : ts.ModuleKind.ESNext,
+        moduleResolution: kind === undefined || kind === Classic ? Bundler : kind
+      }
+      // shortcut: 200 declaration files of a project, 10 without a clone; a global of the others stays unknown.
+      const ambient = found.ambient.slice(0, this.remote ? 10 : 200)
+      this.projects.set(path, { options: next, ambient, optionsKey: JSON.stringify(next), key: JSON.stringify([next, ambient]) })
+    }
+    return this.projects.get(path)
+  }
+
+  /** Reads names as the project of the file does. */
   async configure(path) {
-    if (this.configured === path) return
-    let options
-    for (let i = 0; i < 8; i++) {
-      this.missing.clear()
-      options = this.optionsFor(path)
-      if (!this.missing.size) break
-      await this.load([...this.missing])
-    }
-    this.configured = path
-    const { NodeNext, Bundler, Classic } = ts.ModuleResolutionKind
-    const kind = options.moduleResolution
-    const next = {
-      ...(options.paths ? { paths: options.paths, pathsBasePath: options.pathsBasePath } : {}), ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
-      ...(options.customConditions ? { customConditions: options.customConditions } : {}), ...(options.rootDirs ? { rootDirs: options.rootDirs } : {}),
-      strict: options.strict ?? true, jsx: ts.JsxEmit.Preserve, allowJs: true, noEmit: true, skipLibCheck: true, allowImportingTsExtensions: true, resolveJsonModule: true, esModuleInterop: true,
-      target: ts.ScriptTarget.ESNext, lib: ['lib.esnext.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'], libReplacement: false,
-      module: kind >= ts.ModuleResolutionKind.Node16 && kind <= NodeNext ? ts.ModuleKind.NodeNext : ts.ModuleKind.ESNext,
-      moduleResolution: kind === undefined || kind === Classic ? Bundler : kind
-    }
-    const key = JSON.stringify(next)
-    if (key === this.optionsKey) return
-    this.optionsKey = key
-    this.options = next
+    const { options, ambient, optionsKey } = await this.project(path)
+    this.ambient = ambient
+    if (optionsKey === this.optionsKey) return
+    this.optionsKey = optionsKey
+    this.options = options
     this.start()
   }
 
-  optionsFor(path) {
+  /** As VSCode looks for it: the nearest config above the file that holds it, by itself or by a reference. Read as data. */
+  projectOf(path) {
     const file = ROOT + path
-    // Whether a config holds this one file, without listing the repository.
+    // What a config includes of this one file and the declaration files, without listing the repository.
     const only = (dir) => {
       const at = dir.endsWith('/') ? dir : dir + '/'
       const rest = file.startsWith(at) ? file.slice(at.length) : undefined
       const cut = rest?.indexOf('/') ?? -1
-      return { files: rest !== undefined && cut < 0 ? [rest] : [], directories: cut < 0 ? [] : [rest.slice(0, cut)] }
+      const { files = [], directories = [] } = this.declared.get(at.slice(0, -1)) ?? {}
+      return { files: [...new Set([...files, ...(rest !== undefined && cut < 0 ? [rest] : [])])], directories: [...new Set([...directories, ...(cut < 0 ? [] : [rest.slice(0, cut)])])] }
     }
     const host = { ...this.fs, readDirectory: (root, extensions, excludes, includes, depth) => ts.matchFiles(root, extensions, excludes, includes, true, '/r', depth, only, (x) => x) }
     const parse = (name) => ts.getParsedCommandLineOfConfigFile(name, {}, host)
+    const as = ({ options, fileNames }) => ({ options, ambient: fileNames.map((f) => f.slice(ROOT.length)).filter((p) => AMBIENT.test(p) && this.tree.has(p)) })
+    let nearest
     for (let dir = posix.dirname(file); dir.startsWith('/r'); dir = posix.dirname(dir)) {
       const name = ['tsconfig.json', 'jsconfig.json'].map((n) => `${dir}/${n}`).find(this.fs.fileExists)
       const config = name && parse(name)
       if (!config) continue
-      if (config.fileNames.includes(file)) return config.options
+      if (config.fileNames.includes(file)) return as(config)
       for (const reference of config.projectReferences ?? []) {
         const at = ts.resolveProjectReferencePath(reference)
         const child = this.fs.fileExists(at) && parse(at)
-        if (child && child.fileNames.includes(file)) return child.options
+        if (child && child.fileNames.includes(file)) return as(child)
       }
-      return config.options
+      nearest ??= as(config)
     }
-    return {}
+    // No config at all: every declaration file that is not somebody else's or built.
+    return nearest ?? { options: {}, ambient: [...this.tree].filter((p) => AMBIENT.test(p) && !/(^|\/)(vendor|node_modules|dist|build|fixtures|__fixtures__)\//.test(p)) }
   }
 
   start() {
-    this.svc?.dispose()
+    // The last one holds the parsed files until this one has them too.
+    this.before?.dispose()
+    this.before = this.svc
     this.imports.clear()
     this.version++
     this.cache = ts.createModuleResolutionCache('/r', (x) => x, this.options)
@@ -340,6 +365,11 @@ export class Finder {
     }, this.registry)
   }
 
+  dispose() {
+    for (const svc of [this.svc, this.before]) svc?.dispose()
+    this.svc = this.before = undefined
+  }
+
   /** Whether the heap is full even without the other commit. */
   full() {
     if (!heavy()) return false
@@ -349,11 +379,11 @@ export class Finder {
 
   /** Too much is loaded: the next read starts over with an empty project. */
   reset(keep = []) {
-    this.svc?.dispose()
+    this.dispose()
     const kept = [...this.texts].filter(([p]) => p.endsWith('.json'))
     this.texts = new Map(kept)
     this.roots = new Set(keep.length ? [...keep, ...this.ambient] : [])
-    this.registry = ts.createDocumentRegistry(true, '/r', ts.JSDocParsingMode.ParseNone)
+    this.registry = registry()
     this.start()
   }
 
@@ -367,6 +397,13 @@ export class Finder {
     const rest = name.slice(packageOf(name).length)
     for (const base of rest ? [`${dir}/src${rest}`, `${dir}${rest}`, `${dir}/src${rest}/index`, `${dir}${rest}/index`] : [`${dir}/src/index`, `${dir}/index`, `${dir}/src/main`])
       for (const extension of ['.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs']) if (this.tree.has(base + extension)) return { resolvedFileName: ROOT + base + extension, extension, isExternalLibraryImport: false }
+  }
+
+  /** Files TypeScript asked for, as files of the project: `declare module './x'` asks for x, but does not bring it in. */
+  async join(paths) {
+    await this.load(paths)
+    for (const p of paths) this.roots.add(p)
+    this.version++
   }
 
   /** The repository files a loaded file imports. */
@@ -414,15 +451,16 @@ export class Finder {
 
   /** What `look` finds, and what TypeScript asked for on the way and did not get: `unread` files of the repository (an answer is
    *  only trusted without any), `apart` when an import leads to nothing that can be read here. A checker keeps what it once
-   *  found missing without asking again, so each look has its own. */
-  asking(look) {
+   *  found missing without asking again, so each look has its own. `stand`: a file in place of an import that leads to nothing. */
+  asking(look, stand, files = []) {
     const program = this.svc.getProgram()
     const unread = new Set()
     const met = { unread, apart: false }
     const checker = ts.createTypeChecker({
       ...program,
+      ...(stand ? { getSourceFiles: () => [...program.getSourceFiles(), ...files] } : {}),
       getSourceFile: (f) => {
-        const file = program.getSourceFile(f)
+        const file = files.find((x) => x.fileName === f) ?? program.getSourceFile(f)
         const path = f.slice(ROOT.length)
         if (f.startsWith(ROOT) && this.tree.has(path)) (!file || this.big.has(path)) && unread.add(path)
         else if (!file) met.apart = true
@@ -430,12 +468,91 @@ export class Finder {
       },
       getResolvedModule: (...at) => {
         const found = program.getResolvedModule(...at)
-        if (!found?.resolvedModule) met.apart = true
-        return found
+        if (found?.resolvedModule) return found
+        met.apart = true
+        return stand ? { resolvedModule: { resolvedFileName: stand(at[1]).fileName, extension: '.d.ts', isExternalLibraryImport: false } } : found
       }
     })
     program.getTypeChecker = () => checker
+    met.apart = false // what only starting asked for, as the packages whose types the repository adds to
     return Object.assign(met, look())
+  }
+
+  /** `look` again, twice, with something in place of what no import here leads to: a type that can be called, extended and compared
+   *  with, has every one of `names`, and narrows what it is given. What is found each time does not depend on what is missing. */
+  otherwise(names, look) {
+    const program = this.svc.getProgram()
+    const [lost, all, inside, required] = [new Set(), new Set(), new Set(), new Set()]
+    let passed = false
+    const tagless = this.tagless()
+    for (const file of program.getSourceFiles()) {
+      if (!file.fileName.startsWith(ROOT)) continue
+      for (const spec of file.imports) {
+        const by = spec.parent
+        const clause = by.importClause
+        const many = clause?.namedBindings ?? by.exportClause
+        const picked = (many?.elements ?? []).map((x) => (x.propertyName ?? x.name).text)
+        for (const n of picked) all.add(n)
+        if (program.getResolvedModule(file, spec.text, program.getModeForUsageLocation(file, spec))?.resolvedModule) continue
+        for (const n of picked) lost.add(n)
+        passed ||= ts.isExportDeclaration(by) && !many
+        const assigned = ts.isExternalModuleReference(by) || ts.isCallExpression(by) ? by.parent.name : undefined
+        if (ts.isExternalModuleReference(by) || (ts.isCallExpression(by) && by.expression.kind !== ts.SyntaxKind.ImportKeyword)) required.add(spec.text)
+        // `React.X`: X of the default export, or of the module.
+        for (const [local, into] of [[clause?.name, inside], [many?.name, lost], [assigned, inside]])
+          for (const m of local?.text ? file.text.matchAll(wholeWord(local.text)) : []) {
+            const member = /^\s*\.\s*([\w$]+)/.exec(file.text.slice(m.index + m[0].length, m.index + m[0].length + 80))?.[1]
+            if (member) into.add(member)
+          }
+      }
+    }
+    const word = (n) => /^[A-Za-z_$][\w$]*$/.test(n) && n !== 'default'
+    const some = '<A = any, B = any, C = any, D = any>'
+    const type = (n) => `export interface ${n}${some} extends $Any {}\n`
+    const has = (list) => [...list].filter(word).map((n) => `${n}: $Any; `).join('')
+    return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any'].map((call) => {
+      const any = `interface $Any { ${has(names)}[key: string]: $Any; ${call}; new ${some}(...all: $Any[]): $Any }\n`
+        + `interface $Default${some} extends $Any {}\ndeclare const $Default: $Any & { ${has(inside)} }\ndeclare namespace $Default {\n${[...inside].filter(word).map(type).join('')}}\n`
+      const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
+        .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, any + rest, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
+      const jsx = ts.createSourceFile('/apart2.d.ts', `${any}declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } }\n`, ts.ScriptTarget.ESNext, true)
+      return this.asking(look, (name) => (required.has(name) ? assigned : module), [module, assigned, ...(tagless ? [Object.assign(jsx, { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])])
+    })
+  }
+
+  /** Whether nothing read here says what `<div>` takes: that comes with a package too (React's types), but no import has to name it. */
+  tagless(file) {
+    const checker = this.svc.getProgram().getTypeChecker()
+    if (file && file.languageVariant !== ts.LanguageVariant.JSX) return false
+    return !checker.resolveName('JSX', undefined, ts.SymbolFlags.Namespace, false) && !(file && checker.getJsxIntrinsicTagNamesAt(file).length)
+  }
+
+  /** Whether the way to the name goes through a function with several forms, given something no import here leads to: which form
+   *  it is cannot be told, and TypeScript just takes one. Asked while `otherwise` looks. */
+  forked(node) {
+    const checker = this.svc.getProgram().getTypeChecker()
+    const seen = new Set()
+    const way = (n) => {
+      if (!n || seen.has(n)) return false
+      seen.add(n)
+      if (ts.isCallOrNewExpression(n)) {
+        const type = checker.getTypeAtLocation(n.expression)
+        const forms = ts.isNewExpression(n) ? type.getConstructSignatures() : type.getCallSignatures()
+        if (forms.length > 1 && !forms[0].declaration?.getSourceFile().fileName.startsWith('/apart') && n.arguments?.some((a) => !ts.isFunctionLike(a) && checker.typeToString(checker.getTypeAtLocation(a), undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any'))) return true
+        return way(n.expression)
+      }
+      if (ts.isIdentifier(n)) {
+        let d = checker.getSymbolAtLocation(n)?.valueDeclaration
+        while (d && ts.isBindingElement(d)) d = d.parent.parent
+        return !!d && ts.isVariableDeclaration(d) && way(d.initializer)
+      }
+      return way(n.expression)
+    }
+    const { parent } = node
+    if (ts.isPropertyAccessExpression(parent) && parent.name === node) return way(ts.isCallOrNewExpression(parent.parent) && parent.parent.expression === parent ? parent.parent : parent.expression)
+    if (ts.isCallOrNewExpression(parent) && parent.expression === node) return way(parent)
+    if (ts.isBindingElement(parent)) return way(ts.findAncestor(parent, ts.isVariableDeclaration)?.initializer)
+    return ts.isObjectLiteralElementLike(parent) && way(ts.findAncestor(parent, (n) => ts.isCallOrNewExpression(n) || ts.isStatement(n)))
   }
 
   /** What a name means with the files loaded so far; `open`: not known, or in the package `library`. */
@@ -460,90 +577,6 @@ export class Finder {
     if (!spec || !ts.isStringLiteralLike(spec)) return
     const file = this.resolve(spec.text, at.getSourceFile().fileName)?.resolvedFileName
     return file?.startsWith(ROOT) && this.tree.has(file.slice(ROOT.length)) ? undefined : this.library(spec.text)
-  }
-
-  /** Whether TypeScript took what a name means from an overload it could only guess: one picked by an argument that cannot be read
-   *  at all, as from a package that is not installed. Follows what the type before the name comes from. */
-  guessed(node, symbol) {
-    const { parent } = node
-    const call = symbol?.declarations.length > 1 ? callOf(node) : undefined
-    const from = call ?? (ts.isPropertyAccessExpression(parent) && parent.name === node ? parent.expression : ts.isBindingElement(parent) && ts.isObjectBindingPattern(parent.parent) && node === (parent.propertyName ?? parent.name) && !parent.dotDotDotToken ? parent.parent.parent
-      : ts.isObjectLiteralElementLike(parent) && parent.name === node ? ts.findAncestor(parent, (n) => ts.isCallOrNewExpression(n) || ts.isStatement(n)) : undefined)
-    if (!from || ts.isStatement(from)) return false
-    const checker = this.svc.getProgram().getTypeChecker()
-    const seen = new Set()
-    let lost = false
-    let steps = 0
-    /** Out of steps is not known either. */
-    const over = () => lost || (++steps > 20_000 && (lost = true))
-    const own = (n) => n.getSourceFile().fileName.startsWith(ROOT) && !n.getSourceFile().fileName.includes('/node_modules/')
-    /** `deep`: inside what an overload is picked by, where every part of the type counts. */
-    const name = (id, deep) => {
-      let symbol = ts.isShorthandPropertyAssignment(id.parent) ? checker.getShorthandAssignmentValueSymbol(id.parent) : checker.getSymbolAtLocation(id)
-      if (symbol && symbol.flags & ts.SymbolFlags.Alias) {
-        symbol = checker.getAliasedSymbol(symbol)
-        if (checker.isUnknownSymbol(symbol)) return void (lost ||= deep)
-      }
-      for (const d of symbol?.declarations ?? []) if (own(d)) declared(d, deep)
-    }
-    const typed = (n) => {
-      if (ts.isTypeReferenceNode(n) || ts.isExpressionWithTypeArguments(n) || ts.isTypeQueryNode(n)) {
-        const id = n.typeName ?? n.exprName ?? n.expression
-        name(ts.isQualifiedName(id) ? id.right : ts.isPropertyAccessExpression(id) ? id.name : id, true)
-      }
-      ts.forEachChild(n, typed)
-    }
-    const declared = (d, deep) => {
-      const key = deep ? d : d.pos + d.getSourceFile().fileName
-      if (seen.has(key) || over()) return
-      seen.add(key)
-      if (ts.isInterfaceDeclaration(d) || ts.isTypeAliasDeclaration(d) || ts.isTypeParameterDeclaration(d)) return deep && typed(d)
-      if (ts.isClassLike(d)) {
-        if (deep) for (const n of [...(d.heritageClauses ?? []), ...d.members]) ts.isHeritageClause(n) ? typed(n) : declared(n, true)
-        return
-      }
-      if (ts.isFunctionLike(d)) {
-        if (deep) for (const p of d.parameters) p.type && typed(p.type)
-        if (d.type) return deep && typed(d.type)
-        if (d.body) ts.isBlock(d.body) ? ts.forEachReturnStatement(d.body, (r) => value(r.expression, deep)) : value(d.body, deep)
-        return
-      }
-      if (d.type) return deep && typed(d.type)
-      if (ts.isExportAssignment(d)) return value(d.expression, deep)
-      if (ts.isShorthandPropertyAssignment(d)) return name(d.name, deep)
-      if (ts.isBindingElement(d)) return declared(d.parent.parent, deep), value(d.initializer, deep)
-      if (ts.isVariableDeclaration(d)) return value(d.initializer ?? (ts.isForOfStatement(d.parent.parent) ? d.parent.parent.expression : undefined), deep)
-      if (ts.isPropertyAssignment(d) || ts.isEnumMember(d) || ts.isPropertyDeclaration(d)) return value(d.initializer, deep)
-      // A callback's parameter: its type comes from the call it is given to.
-      if (ts.isParameter(d)) return value(d.initializer, deep), ts.isCallOrNewExpression(d.parent.parent) && called(d.parent.parent, deep, d.parent)
-    }
-    const called = (call, deep, but) => {
-      value(call.expression, false)
-      const type = checker.getTypeAtLocation(call.expression)
-      const ways = ts.isNewExpression(call) ? type.getConstructSignatures() : type.getCallSignatures()
-      for (const w of ways) if (w.declaration && own(w.declaration)) declared(w.declaration, deep)
-      const gives = new Set(ways.map((w) => checker.typeToString(w.getReturnType())))
-      // One way to call it, or the same result each way: the arguments decide nothing.
-      if (!but && call !== from && gives.size < 2 && !(ways[0]?.getReturnType().flags & (ts.TypeFlags.Conditional | ts.TypeFlags.IndexedAccess))) return
-      if ((but || call === from) && ways.length < 2) return
-      for (const w of ways) for (const p of w.declaration?.parameters ?? []) if (p.type && own(p)) typed(p.type)
-      for (const a of call.arguments ?? []) if (a !== but) value(a, true)
-    }
-    const value = (n, deep) => {
-      if (!n || over()) return
-      if (ts.isIdentifier(n)) return name(n, deep)
-      if (ts.isPropertyAccessExpression(n)) return value(n.expression, false), name(n.name, deep)
-      if (ts.isElementAccessExpression(n)) return value(n.expression, deep)
-      if (ts.isCallOrNewExpression(n)) return called(n, deep)
-      if (ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isSatisfiesExpression(n)) return n.type.getText() === 'const' || ts.isSatisfiesExpression(n) ? value(n.expression, deep) : deep && typed(n.type)
-      if (ts.isConditionalExpression(n)) return value(n.whenTrue, deep), value(n.whenFalse, deep)
-      if (ts.isFunctionLike(n) || ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n)) return declared(n, deep)
-      if (ts.isPropertyAssignment(n)) return value(n.initializer, deep)
-      if (ts.isShorthandPropertyAssignment(n)) return name(n.name, deep)
-      if (ts.isExpression(n) || ts.isSpreadAssignment(n)) ts.forEachChild(n, (c) => value(c, deep))
-    }
-    value(from, false)
-    return lost
   }
 
   /** The package an import names, when the repository or Node says it is one. */
@@ -578,7 +611,8 @@ export class Finder {
         await this.load([to])
         return { state: 'found', module: to }
       }
-      const met = this.asking(() => ({ m: this.meaning(node), defs: this.svc.getDefinitionAtPosition(ROOT + path, pos) ?? [] }))
+      const look = () => ({ m: this.meaning(node), defs: this.svc.getDefinitionAtPosition(ROOT + path, pos) ?? [] })
+      const met = this.asking(look)
       if (met.m.library) return { state: 'library', name: met.m.library }
       if (met.unread.size) {
         if (this.still) throw new Unread()
@@ -591,10 +625,11 @@ export class Finder {
         }
         const next = this.spent || round >= MAX_ROUNDS || this.full() ? [] : [...met.unread].filter((p) => !this.big.has(p)).slice(0, Math.max(0, MAX_FILES - (this.texts.size - before)))
         if (!next.length) return { state: 'unknown', limit: true }
-        await this.load(next)
+        await this.join(next)
         continue
       }
-      const open = met.m.open || this.guessed(node, met.m.symbol)
+      const open = met.m.open
+      met.apart ||= this.tagless(file)
       if (this.still && (this.short || ((met.apart || open) && this.disk && !this.libs))) throw new Unread()
       if ((met.apart || open) && this.disk && !this.libs) {
         // Everything of the repository it takes is read and something is still missing: installed declarations may have it.
@@ -604,7 +639,11 @@ export class Finder {
         // Declarations earlier clicks read fill their room: once more with this one's alone.
         fresh = true
         this.start()
-      } else return open ? { state: 'unknown' } : { state: 'found', defs: met.defs }
+      } else {
+        const places = ({ defs }) => defs.map((d) => `${d.fileName}:${d.textSpan.start}`).sort().join()
+        const moves = () => this.otherwise([node.text], () => ({ ...look(), forked: this.forked(node) })).some((x) => x.forked || places(x) !== places(met))
+        return open || (met.apart && moves()) ? { state: 'unknown' } : { state: 'found', defs: met.defs }
+      }
     }
   }
 
@@ -691,6 +730,8 @@ export class Finder {
     const kept = defs.length === 1 ? [from.path] : [...this.texts.keys()]
     const names = new Set([spot.word, ...defs.map((d) => d.name).filter((n) => /^#?[\w$]+$/.test(n))])
     const declared = new Set(defs.map((d) => `${d.fileName.slice(ROOT.length)}:${d.textSpan.start}`))
+    /** A global of a declaration file: only code of projects that include that file sees it. */
+    const global = this.ambient.includes(from.path) && (!ts.isExternalModule(this.source(from.path)) || !!ts.findAncestor(ts.getTouchingPropertyName(this.source(from.path), from.pos), (n) => n.flags & ts.NodeFlags.GlobalAugmentation))
     const near = (p) => {
       const [a, b] = [from.path.split('/'), p.split('/')]
       let i = 0
@@ -705,13 +746,20 @@ export class Finder {
     const unsure = new Set()
     const self = this
     async function* search(list, again = false) {
-      const todo = [...new Set(list)].filter((p) => (again || !done.has(p)) && CODE.test(p) && self.tree.has(p))
-      for (const p of todo) files.add(p)
-      for (let i = 0; i < todo.length; i += BATCH) {
-        const group = todo.slice(i, i + BATCH)
+      // Each file is read as its own project reads it, one project after the other: another one starts TypeScript over.
+      const projects = new Map()
+      for (const p of new Set(list)) {
+        if ((!again && done.has(p)) || !CODE.test(p) || !self.tree.has(p)) continue
+        const { key, ambient } = await self.project(p)
+        // Another project's code does not see a global of this one, whatever has its name there.
+        if (global && !ambient.includes(from.path)) continue
+        projects.set(key, [...(projects.get(key) ?? []), p])
+        files.add(p)
+      }
+      const groups = [...projects.values()].flatMap((all) => Array.from({ length: Math.ceil(all.length / BATCH) }, (_, i) => all.slice(i * BATCH, (i + 1) * BATCH)))
+      for (const group of groups) {
         const known = names.size
-        // A lookup under another tsconfig may have come between two batches.
-        await self.configure(spot.path)
+        await self.configure(group[0])
         const found = await self.confirm(group, { from, kept, names, declared, carriers, rows, unsure })
         for (const p of group) done.set(p, known)
         yield { rows: found, searched: done.size, files: files.size, unsure: unsure.size }
@@ -755,29 +803,41 @@ export class Finder {
     if (!this.remote) await this.load(group.filter((p) => this.texts.has(p)).flatMap((p) => [...this.deps(p)]).slice(0, MAX_ADDED / 2))
     const at = (p, node) => `${p}:${node.getStart()}`
     // TypeScript follows an import only through files it is asked about: the loaded ones that pass others' names on, too.
-    const look = (paths) => this.asking(() => {
+    const look = (paths) => () => {
       const places = paths.flatMap((p) => [...this.occurrences(p, names)].map((node) => ({ p, node, ...this.meaning(node) })))
       const through = this.svc.getProgram().getSourceFiles().filter((f) => f.fileName.startsWith(ROOT) && this.tree.has(f.fileName.slice(ROOT.length)) && f.statements.some((x) => ts.isExportDeclaration(x))).map((f) => f.fileName)
       return { met: places, found: this.svc.getDocumentHighlights(ROOT + from.path, from.pos, [...new Set([...[from.path, ...carriers, ...paths].map((p) => ROOT + p), ...through])]) ?? [] }
-    })
+    }
+    const sureOf = ({ found }) => new Set(found.flatMap((f) => f.highlightSpans.map((h) => `${f.fileName.slice(ROOT.length)}:${h.textSpan.start}`)))
     let now
     for (let round = 0; ; round++) {
       this.check()
-      now = look(group)
+      now = this.asking(look(group))
       const next = this.spent || round >= MAX_ROUNDS || this.full() ? [] : [...now.unread].filter((p) => !this.big.has(p)).slice(0, Math.max(0, MAX_ADDED - (this.texts.size - before)))
       if (!next.length) break
-      await this.load(next)
+      await this.join(next)
     }
     const { found } = now
     for (const key of [...unsure]) if (group.includes(key.slice(0, key.lastIndexOf(':')))) unsure.delete(key)
     // An import of another package is never the repository's own symbol.
-    for (const { p, node, open, library, symbol } of now.met) if (open ? !library : this.guessed(node, symbol)) unsure.add(at(p, node))
+    for (const { p, node, open, library } of now.met) if (open && !library) unsure.add(at(p, node))
+    if (now.apart || group.some((p) => this.tagless(this.source(p)))) {
+      const one = sureOf(now)
+      const where = (d) => `${d.getSourceFile().fileName}:${d.pos}`
+      const again = () => ({ ...look(group)(), forked: now.met.filter(({ node }) => this.forked(node)) })
+      for (const x of this.otherwise([...names], again)) {
+        for (const key of one.symmetricDifference(sureOf(x))) if (group.includes(key.slice(0, key.lastIndexOf(':')))) unsure.add(key)
+        for (const { p, node } of x.forked) unsure.add(at(p, node))
+        // Partly the symbol, partly the package's.
+        x.met.forEach(({ p, node, symbol }, i) => one.has(at(p, node)) && String(symbol?.declarations?.map(where)) !== String(now.met[i].symbol?.declarations?.map(where)) && unsure.add(at(p, node)))
+      }
+    }
     for (const p of group) if (this.big.has(p)) unsure.add(`${p}:0`)
     if (now.unread.size) {
       // The limit came first: what a missing file can change is not certain, found or not.
-      const sure = new Set(found.flatMap((f) => f.highlightSpans.map((h) => `${f.fileName.slice(ROOT.length)}:${h.textSpan.start}`)))
+      const sure = sureOf(now)
       for (const p of group) {
-        const alone = look([p])
+        const alone = this.asking(look([p]))
         if (alone.unread.size) for (const { node, library } of alone.met) if (!library && (!sure.has(at(p, node)) || this.asking(() => this.meaning(node)).unread.size)) unsure.add(at(p, node))
       }
     }
@@ -879,7 +939,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
   })
   const letGo = (source) => {
     const was = finders.get(source)
-    was.svc?.dispose()
+    was.dispose()
     finders.delete(source)
     if (paused?.finder === was) paused = undefined
   }

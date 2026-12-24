@@ -68,7 +68,7 @@ export type DirectorStatus = { available: boolean; cli?: string; model: string; 
 export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; files?: string[] }
 /** A name where the person sees it, 1-based. */
 export type SymbolSpot = { path: string; line: number; col: number; word: string }
-export type SymbolPlace = { path: string; line: number; col: number; len: number; /** What is written there. */ name: string; /** The line, trimmed. */ text: string }
+export type SymbolPlace = { path: string; line: number; col: number; /** What is written there. */ name: string; /** The line, trimmed. */ text: string }
 export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number; /** Places with that name whose meaning could not be told. */ unsure: number }
 /** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
  *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped

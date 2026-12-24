@@ -86,6 +86,10 @@ test('names in a PR without a clone resolve through its imports, and usages say 
       assert.equal(uses.state === 'found' && uses.scope, 'pr')
       const rows = worker.posts.flatMap((p) => (p.event === 'symbols.live' ? (p.payload as { rows: { path: string; line: number }[] }).rows : []))
       assert.deepEqual(rows.map((r) => `${r.path}:${r.line}`), ['src/cart.ts:1', 'src/cart.ts:2'])
+      // Another PR from the same commit has files of its own.
+      const before = worker.posts.length
+      await worker.request('symbols.find', { id: 'v', want: 'usages', where: { ...where, github: { ...where.github, number: 4 }, files: ['src/elsewhere.ts'] }, spot })
+      assert.ok(worker.posts.slice(before).some((p) => p.event === 'symbols.live' && (p.payload as { rows: { path: string }[] }).rows.some((r) => r.path === 'src/elsewhere.ts')))
     } finally {
       await worker.deactivate()
     }

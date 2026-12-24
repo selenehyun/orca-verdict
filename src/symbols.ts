@@ -85,6 +85,8 @@ function fromGit(top: string, sha: string): Source {
 
 /** A pull request whose commit no local clone has: its own files and their imports, a request each. */
 function fromGithub(gh: GitHub, ref: PrRef, sha: string, own: string[], same: () => Promise<void>): Source {
+  // Two PRs may start from one commit, each with files of its own to search.
+  const files = createHash('sha256').update(JSON.stringify(own)).digest('hex')
   const texts = new Map<string, Promise<string | undefined>>()
   const text = (path: string, room?: Room, keep = 0) => {
     let t = texts.get(path)
@@ -109,7 +111,7 @@ function fromGithub(gh: GitHub, ref: PrRef, sha: string, own: string[], same: ()
     return out
   }
   return {
-    key: JSON.stringify([ref.owner, ref.repo, sha]),
+    key: JSON.stringify([ref.owner, ref.repo, ref.number, sha, files]),
     scope: 'pr',
     tree: async () => {
       const repo = `repos/${ref.owner}/${ref.repo}/git`
@@ -149,6 +151,16 @@ function applyHunks(base: string, hunks: Hunk[]): string | undefined {
   return [...out, ...from.slice(at)].join('\n')
 }
 
+/** Whether the commit has lines the hunks delete: at the end of a file that moves no line the review shows. */
+function stillThere(lines: string[], base: string | undefined, hunks: Hunk[]): boolean {
+  const grown = hunks.flatMap((h) => h.lines).reduce((n, l) => n + (l.type === 'add' ? 1 : l.type === 'del' ? -1 : 0), 0)
+  if (base === undefined || base.split('\n').length + grown === lines.length) return false
+  return hunks.some((h) => {
+    let next = h.lines.find((l) => l.newNo !== undefined)?.newNo ?? 1
+    return h.lines.some((l) => (l.type === 'del' ? lines[next - 1] === l.text.replace(/\r$/, '') : ((next = l.newNo! + 1), false)))
+  })
+}
+
 /** The review's files whose new side is not the commit's: uncommitted lines under review. Null: the review deletes it. */
 async function unsaved(top: string, review: Review, head: string, base: string | undefined): Promise<Map<string, string | null>> {
   const files = review.files.filter((f) => isTreePath(f.path) && (f.hunks?.length || f.content?.head !== undefined || fileStatus(f) === 'deleted'))
@@ -161,7 +173,7 @@ async function unsaved(top: string, review: Review, head: string, base: string |
     if (fileStatus(f) === 'deleted') return void (heads[i] !== undefined && out.set(f.path, null))
     const lines = heads[i]?.split(/\r?\n/)
     const shown = f.content?.head
-    if (shown === undefined && lines && f.hunks!.every((h) => h.lines.every((l) => l.type === 'del' || lines[l.newNo! - 1] === l.text.replace(/\r$/, '')))) return
+    if (shown === undefined && lines && !stillThere(lines, bases[i], f.hunks!) && f.hunks!.every((h) => h.lines.every((l) => l.type === 'del' || lines[l.newNo! - 1] === l.text.replace(/\r$/, '')))) return
     const text = shown ?? applyHunks(bases[i] ?? '', f.hunks!)
     if (text !== undefined && text !== heads[i]) out.set(f.path, text)
     if (text !== undefined && f.previousPath && f.previousPath !== f.path && heads[i] === undefined) out.set(f.previousPath, null)
