@@ -2264,8 +2264,8 @@ function lostTexts(): HTMLElement[] {
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
 type Away = { on: Desk; key: string; text: string; what: string }
-/** Drafts whose box is not on screen stay available: it is folded or closed, or its PR is unavailable. `later`: files drawn
- *  after the ones on screen, whose texts are not asked about yet. */
+/** Drafts whose box is not on screen stay available: it is folded or closed, or its PR is unavailable. A question on
+ *  its way is on its card. `later`: files drawn after the ones on screen, whose texts are not asked about yet. */
 function awayTexts(later?: Set<string>): Away[] {
   const waits = (d: Desk, key: string) => {
     const x = threadOf(key)
@@ -2285,7 +2285,7 @@ function awayTexts(later?: Set<string>): Away[] {
   return [...new Set([desk, ...desks])].flatMap((d) => {
     // A verdict picked with nothing written is the person's too.
     const all = new Map([...(d.submitEvent === 'COMMENT' ? [] : [['submit', ''] as const]), ...d.drafts])
-    return [...all].filter(([key, text]) => !drawn.has(`${d.scope}:${key}`) && !waits(d, key) && !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
+    return [...all].filter(([key, text]) => !drawn.has(`${d.scope}:${key}`) && !waits(d, key) && !isAsking(key, d.drafts) && !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
 }
 /** This PR's and account's comments that are not on GitHub, also those whose box is on screen. Another round's come last. */
@@ -3252,8 +3252,11 @@ function askedEl(a: Asked): HTMLElement {
     const release = startAsk(key, on.drafts)
     const open = on.askOpen.delete(box) // its reply box is back at once
     const sent = await askTurn(a, text).finally(release)
-    if (!sent && open && !(a.thread && askBoxes(a.thread).length)) (on.askOpen.add(box), host.render()) // not beside another one opened meanwhile
-    if (sent && on.drafts.get(key)?.trim() === text) {
+    if (!sent) {
+      if (open && !(a.thread && askBoxes(a.thread).length)) on.askOpen.add(box) // not beside another one opened meanwhile
+      return host.render() // its text is unsent again, also with its box closed
+    }
+    if (on.drafts.get(key)?.trim() === text) {
       dropSent(key, on)
       host.render()
     }
