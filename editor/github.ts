@@ -1453,6 +1453,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     if (inflight) inflight.sent = markIds(history[cursor]!.marks).map((mark) => sent.has(mark) ? '1' : '0').join('')
     edit = undefined
     if (composer?.gh) on.drafts.delete(key) // reopening a finding uses its most recently edited range
+    if (example && composer) composer.example = ta.value === example ? example : undefined
     if (example && ta.value === example) on.drafts.delete(key) // undone back to it
     else on.drafts.set(key, ta.value)
     const from = ta.value ? offer() : undefined

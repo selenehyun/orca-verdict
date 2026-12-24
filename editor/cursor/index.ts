@@ -1003,8 +1003,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
     if (cue?.source === 'tutorial' && cue.text && !guideSaid.has(cue.text)) announce(keyLabel(cue.text), 'guide'), guideSaid.add(cue.text)
-    // An answer on its way waits for the guide's end, unless its bubble is already there.
-    if ((!(cue?.source === 'tutorial' && bubble.hidden) && placeQuestion()) || (answer && answerRenderer === renderer && !card.hidden)) return
+    // An answer on its way waits for the guide's timed steps to end, unless its bubble is already there. A step that waits for the person could hold it forever.
+    if ((!(cue?.source === 'tutorial' && cue.durationMs && bubble.hidden) && placeQuestion()) || (answer && answerRenderer === renderer && !card.hidden)) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
       const point = level !== 'off' && host.orderPoint?.()
@@ -1225,6 +1225,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     const s = shapeFor('label', rect, view, { labelWidth: label.w, labelHeight: label.h || undefined })
     const x = at.x + at.w / 2
     const y = at.y + at.h + TALK_GAP
+    const near = placeClear([{ x, y }], s.w, s.h, view, avoid)
+    if (!avoid.some((a) => overlaps({ ...s, ...near }, a))) return { ...s, ...near }
     const spots = [{ x, y }]
     for (let i = view.x + 4; i < view.x + view.w; i += 16) for (let j = view.y + 4; j < view.y + view.h; j += 8) spots.push({ x: i, y: j })
     spots.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))
@@ -1701,6 +1703,12 @@ export function mountCursor(host: CursorHost): CursorApi {
       drag = undefined
       return false
     }
+    // A walkthrough has its own code and cues, and with the guidance off a selection gets no card. Never seen, the steps come in a later review.
+    if (host.walking() || level === 'off') {
+      if (cue.id === dragIt.id) tut.talk = []
+      engine.pass()
+      return true
+    }
     const open = host.asking()
     // One without code (a finding's own, before any drag) is not the guide's.
     const box = open?.code || cue.id === ask?.id || cue.id === example?.id ? open : undefined
@@ -1714,8 +1722,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (cue.id === ask?.id && !box && !picked) {
       // The press that opens the box drops the selection first: only what is still dropped after it goes back to the drag.
       setTimeout(() => {
-        if (engine.current() !== cue || cue.id !== ask.id || answer || host.asking()) return
-        Object.assign(cue, { id: dragIt.id, text: dragIt.text })
+        if (engine.current() !== cue || cue.id !== ask.id || answer) return
+        if (!host.asking()) Object.assign(cue, { id: dragIt.id, text: dragIt.text })
         draw()
       })
       return false
@@ -1724,8 +1732,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (next === show || next === dragIt) drag ?? showDrag(cue)
     else if (drag) (anchors.drag(), (drag = undefined))
     cue.target = box ? { kind: 'element', id: 'ask.box' } : picked ? { kind: 'lines', path: picked.path!, side: picked.side!, line: picked.line!, endLine: picked.endLine ?? picked.line! } : drag!.at
-    if (cue.id === next.id) return false
-    Object.assign(cue, { id: next.id, text: box && !box.example ? t('tut.own', { step: `${tutorialStep(next.id)}/${tut.total}` }) : next.text })
+    const text = box && !box.example ? t('tut.own', { step: `${tutorialStep(next.id)}/${tut.total}` }) : next.text!
+    if (cue.id === next.id && cue.text === text) return false
+    if (cue.id === next.id) guideSaid.add(text) // the person's own question took the example's place: the step was spoken
+    Object.assign(cue, { id: next.id, text })
     return true
   }
   /** False when there is nothing to show. `only`: the drag and ask steps. */
@@ -1738,8 +1748,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     // A pull-request review may have no findings: its guide shows the GitHub controls instead.
     const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
     const ask = host.canAsk()
-    // With the cursor off a selection gets no card.
-    const code = level !== 'off' && (ask || director?.available) ? codeToDrag() : undefined
+    // With the cursor off a selection gets no card; a walkthrough shows its own code.
+    const code = level !== 'off' && !host.walking() && (ask || director?.available) ? codeToDrag() : undefined
     const cues = tutorialCues({
       ask,
       only,

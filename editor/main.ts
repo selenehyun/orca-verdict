@@ -2634,7 +2634,8 @@ cursor = mountCursor({
     hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote, 'ask', false, sel)
   },
   asking: () => {
-    const box = mode.kind === 'more' ? mode : hub.box()?.action === 'ask' ? hub.box() : undefined
+    // One that came back by itself is not the one the guide asked for, and Esc leaves it.
+    const box = mode.kind === 'more' && !cameBack ? mode : hub.box()?.action === 'ask' ? hub.box() : undefined
     return box && { code: !!box.quote, example: !!box.example }
   },
   closeAsk: hub.closeBox,

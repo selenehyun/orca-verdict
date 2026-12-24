@@ -3414,6 +3414,7 @@ if (process.argv[5] === 'drag-explain') {
 }
 // The guide's drag and ask steps, with a real drag, `?` and send. TUTORIAL=done: only these two, once. TUTORIAL=none: the whole guide, then the
 // example is sent. `draft`: the person's own text on those lines stays. `reduced` (with SELECTION_REDUCED=1): the lines are marked at once, and the code is selected with the keyboard.
+// `edges` (on sample): what the person does instead of the step, each on a fresh page; all are run before it fails.
 if (process.argv[5] === 'tutorial') {
   const assert = (await import('node:assert/strict')).default
   const what = process.argv[6]
@@ -3441,6 +3442,119 @@ if (process.argv[5] === 'tutorial') {
       }).map((e) => e.className)
     })()`)
     assert.deepEqual(hits, [], `${name}: the label covers nothing it speaks about`)
+  }
+  if (what === 'edges') {
+    const failed = []
+    const guide = "[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join(' ')"
+    const mine = 'Is the key kept?'
+    const select = async (from, to) => {
+      const [x1, y1] = await line(from), [, y2, x2] = await line(to)
+      await drag([x1 + 2, y1], [x2 - 2, y2], false)
+      await until(label('2/2'), 'the ask step')
+    }
+    const press = async (anchor) => click(...await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector('[data-anchor="${anchor}"]').getBoundingClientRect())`))
+    const showFinding = async () => {
+      await press('row.post-not-idempotent')
+      await sleep(1200)
+    }
+    const askFinding = async () => {
+      await ev('document.activeElement.blur()')
+      await key('?', 'Slash', 8)
+      await until("document.activeElement.matches('.ask-more textarea')", "the finding's box")
+    }
+    const part = async (name, run) => {
+      if (process.argv[7] && process.argv[7] !== name) return
+      await cdp('Page.reload')
+      await sleep(1000)
+      try {
+        await until(label('1/2'), 'the drag step')
+        await until("!!document.querySelector('.editor.modified .ac-hl')", 'the shown drag')
+        await run()
+        console.log('ok  ', name)
+      } catch (e) {
+        failed.push(name)
+        console.log('FAIL', name, e.message.split('\n')[0])
+        await shot(`edges-${name}`)
+      }
+    }
+    await part('returned-box', async () => {
+      await askFinding()
+      await cdp('Input.insertText', { text: mine })
+      await press('row.abort-listener-leak')
+      await until("!document.querySelector('.ask-more')", 'the box steps aside')
+      await press('row.post-not-idempotent')
+      await until("!!document.querySelector('.ask-more')", 'the box is back')
+      await sleep(600)
+      await until(label('1/2'), 'the drag step waits')
+      await key('Escape', 'Escape')
+      await sleep(400)
+      assert.equal(await ev(guide), '', 'Esc skips the guide')
+      assert.equal(await ev("document.querySelector('.ask-more textarea')?.value"), mine, 'the question stays')
+    })
+    await part('quick-choice', async () => {
+      await showFinding()
+      await select('{ retries: 5 }', '{ retries: 5 }')
+      await until("!!document.querySelector('.ac-selection:not([hidden]) .ac-selection-actions button.primary')", 'the card')
+      await ev("document.querySelector('.ac-selection:not([hidden]) .ac-selection-actions button.primary').click()")
+      await until(`document.querySelector('.ask-more textarea')?.value === '${example}'`, 'the example in the finding\'s box')
+      await ev("window.__handlers['explain.ask'] = (data) => (window.__live = JSON.stringify(data), new Promise(() => {}))")
+      await sleep(300)
+      const words = await ev(guide)
+      await ev("document.querySelectorAll('.ask-more .choices button')[1].click()")
+      await until('window.__live', 'the choice is sent')
+      assert.ok(!(await ev('window.__live')).includes(example), 'the example is not sent with a quick choice')
+      assert.ok(words.includes('예시 질문을'), `the words follow the box: ${words}`)
+      await sleep(600)
+      assert.ok(!(await ev(guide)).includes('/2'), 'sent: the guide is over')
+    })
+    await part('walkthrough', async () => {
+      await key('e', 'KeyE')
+      await until("!!document.querySelector('.walk')", 'the walkthrough')
+      await until(label('1/6'), "the walkthrough's own cursor")
+      assert.ok(!(await ev(guide)).includes('/2'), 'the drag step is over')
+    })
+    await part('answer', async () => {
+      await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+      await ev(`(() => {
+        const edit = (change) => { const r = JSON.parse(window.__text); change(r.findings.find((f) => f.id === 'post-not-idempotent')); window.__replace(JSON.stringify(r)) }
+        const at = { workspace: { id: 'ws1', name: 'sample' } }
+        window.__handlers['agent.attach'] = async () => ({ ...at, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
+        window.__handlers['agent.ask'] = async ({ request }) => (edit((f) => { f.explain.requests.push(request) }), { ...at, terminalId: 't1', agent: 'claude' })
+        document.querySelector('[data-anchor="header.agent"]').click()
+      })()`)
+      await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`, 'the agent is attached')
+      await askFinding()
+      await cdp('Input.insertText', { text: mine })
+      await key('Enter', 'Enter', MOD)
+      await until("!!document.querySelector('.ac-question.waiting:not([hidden])')", 'the question waits at the cursor')
+    })
+    await part('off', async () => {
+      await showFinding()
+      await key('h', 'KeyH')
+      await until(label('1/10'), 'the whole guide')
+      for (let i = 0; i < 4 && await ev("orca.settings.get('cursorLevel')") !== 'off'; i++) { await key('l', 'KeyL'); await sleep(100) }
+      const seen = new Set()
+      for (let i = 0; i < 120 && !seen.has('9/10') && !seen.has('7/10'); i++) {
+        const now = /\d+\/10/.exec(await ev(guide))?.[0]
+        if (now) seen.add(now)
+        await sleep(200)
+        if (['1/10', '2/10', '3/10'].includes(now)) await key('z', 'KeyZ')
+        if (now === '4/10') await key('a', 'KeyA')
+      }
+      assert.ok(seen.has('9/10') && !seen.has('7/10'), `off leaves the drag and ask steps out: ${[...seen]}`)
+    })
+    await part('own-words', async () => {
+      await select('baseDelayMs?: number', 'baseDelayMs?: number')
+      await key('?', 'Slash', 8)
+      await until(`${box}?.value === '${example}'`, 'the example')
+      await until(label('예시 질문을'), 'its words')
+      await cdp('Input.insertText', { text: mine })
+      await sleep(600)
+      assert.ok(await ev(`${label('보내면 답이')} && !${label('예시 질문을')}`), 'the words follow the box')
+    })
+    assert.deepEqual(failed, [])
+    console.log('PASS tutorial', what)
+    process.exit(0)
   }
   await ev(`window.__views = []; window.__handlers['gh.view'] = async ({ view }) => (window.__views.push(view), { ok: true })`)
   await until("!!document.querySelector('.editor.modified .view-line')", 'code')
@@ -3504,7 +3618,7 @@ if (process.argv[5] === 'tutorial') {
   assert.equal(await sent(), 0, 'nothing is sent without a press')
   assert.ok(!(await ev('JSON.stringify(window.__views)')).includes(example), 'the example is no draft')
   if (what === 'full') {
-    await key('Enter', 'Enter', 4)
+    await key('Enter', 'Enter', MOD)
     await until('window.__asked?.length === 1', 'sent')
     assert.ok((await ev('window.__asked[0]')).includes(example))
     await until(label('5/10'), 'sending goes on to the next step')
