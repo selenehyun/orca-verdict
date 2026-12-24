@@ -10,7 +10,7 @@ The look is **monochrome and quiet**: neutral greys carry the screen, and colour
 - Take a grey (muted, accent, border) before a colour.
 - Take a variable before a value.
 
-Older code does not follow all of this yet. New and changed lines do; leave the rest alone.
+Older code does not follow all of this yet. New lines do; leave the rest alone.
 
 ## Colour
 
@@ -62,24 +62,35 @@ Verdict adds these on top. Cards and controls sit one step off the page, in both
 
 Use these and nothing between them. A variable, where there is one, comes before the number.
 
-| | Steps | Use them for |
+<!-- generated:steps (scripts/docs.mjs; do not edit) -->
+
+| | Step | Use it for |
 | --- | --- | --- |
 | Text | 10px | Key chips inside a button or row |
-| | 11px, `--chip-font` | Captions, hints, chips |
-| | 12px, `--ctl-font` | Buttons, labels, times, secondary lines, inline code |
-| | 13px | Everything people read: comments, answers, cards, text fields |
-| | 15px | The title of a finding or a dialog |
+|  | `--chip-font` (11px) | Captions, hints, chips |
+|  | `--ctl-font` (12px) | Buttons, labels, times, secondary lines, inline code |
+|  | 13px | Everything people read: comments, answers, cards, text fields |
+|  | 15px | The title of a finding or a dialog |
 | Radius | 4px | Small things inside a box: key chips, inline code |
-| | 6px | Boxes and rows |
-| | 10px | Menus, popovers, dialogs |
-| | `--ctl-radius`, `--orca-radius` | Buttons and text fields; code blocks and tables |
-| | `--chip-radius`, 50% | Chips; dots and avatars |
+|  | 6px | Boxes and rows |
+|  | 10px | Menus, popovers, dialogs |
+|  | `--ctl-radius` | Buttons and text fields |
+|  | `--orca-radius` | Code blocks and tables |
+|  | `--chip-radius` | Chips |
+|  | 50% | Dots and avatars |
+
+<!-- /generated:steps -->
+
+| | Steps | Use them for |
+| --- | --- | --- |
 | Spacing | 2px, 4px, 6px | Inside a control or a dense row |
 | | 8px, 12px | Inside a box, between its parts |
 | | 16px, 24px | Between boxes, around the page and dialogs |
 | Control | `--ctl-h` (28px) | Buttons, text fields, icon buttons |
 | | `--ctl-h-sm` (24px) | Controls inside a box or a dense bar. 24px is the smallest press area |
 | | `--chip-h` (18px) | Chips |
+
+`scripts/style-policy.mjs`, part of `scripts/check-ci.sh`, fails when a branch adds a raw colour, a text size or radius that is not a step, or an inline `style` that sets one of these. When a value has to stay, say why on its line: `/* style-ok: <reason> */`.
 
 These stay outside the steps for a reason:
 
