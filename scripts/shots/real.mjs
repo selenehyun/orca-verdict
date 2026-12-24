@@ -11132,6 +11132,146 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ev(`document.querySelector('${file}:not(.collapsed) #ght-${id} .gh-c p')?.textContent`), 'kept file 03:58:02')
     console.log('PASS resolved thread opens the folded file from the conversation')
   }
+  // The submit dialog says which written comments it leaves out, and goes to the first one. `boxes`: every kind of box it can go to.
+  if (scene === 'submit-unsent') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 160; i++) { if (await ev(expr)) return; await sleep(50) } await shot('submit-unsent-failed'); throw new Error('Timed out: ' + expr + ' · ' + await ev('document.activeElement.outerHTML.slice(0, 200)')) }
+    const tag = `${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}`
+    const line = '.gh-submit .gh-banner.warn'
+    const said = () => ev(`document.querySelector('${line} > span')?.textContent ?? null`)
+    const open = async () => {
+      await press('[data-anchor="btn.ghSubmit"]')
+      await wait(`document.activeElement.matches('.gh-submit textarea')`)
+    }
+    const close = async () => { await press('.gh-submit button', '취소'); await wait(`!document.querySelector('.gh-submit')`) }
+    /** In that box, all of it on screen, with its text. */
+    const inBox = (sel, text) => wait(`(() => { const e = document.activeElement, b = e.getBoundingClientRect(); return !document.querySelector('.gh-submit') && e.matches('${sel}') && e.value === ${JSON.stringify(text)} && b.height > 0 && b.top >= 0 && b.bottom <= innerHeight && e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)) })()`)
+    const far = process.argv[3] === 'thread-scroll'
+    const [thread, file, old] = far ? ['#ght-below-thread'] : ['#ght-PRRT_kwDOWX9GK87F8EU-', '#ght-PRRT_kwDOWX9GK87F8EWF', '#ght-PRRT_kwDOWX9GK87F8ETg']
+    const reply = `${thread} .gh-reply textarea`
+
+    await open()
+    assert.equal(await said(), null, 'no such comment, no line')
+    assert.equal(await ev(`document.querySelector('.gh-submit').hasAttribute('aria-describedby')`), false)
+    await close()
+    if (far) {
+      await ev(`document.querySelector('[data-anchor="tab.conversation"]').click()`)
+      await sleep(300)
+      await press('[data-anchor="ghrow.below-thread"]')
+      await wait(`document.querySelector('${reply}')?.getBoundingClientRect().height > 0`)
+      await sleep(1200)
+    }
+    if (process.argv[7] !== 'boxes') {
+      await press(reply)
+      await type('Why is this not rounded?')
+    }
+    if (far) {
+      // Its box is far off, in a part of the diff that is not drawn, and the keyboard opens and leaves the dialog.
+      await ev(`document.activeElement.blur(); document.querySelector('.diff').scrollTo(0, 0)`)
+      await sleep(600)
+      assert.equal(await ev(`(() => { const b = document.querySelector('${reply}')?.getBoundingClientRect(); return !!b?.height && b.top < innerHeight })()`), false)
+      await open()
+      await key('Shift', 'ShiftLeft', 8)
+      await ev(`document.querySelector('[data-anchor="submit.unsent"]').focus()`)
+      for (const kind of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type: kind, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(kind === 'keyDown' ? { text: '\r' } : {}) })
+      await inBox(reply, 'Why is this not rounded?')
+      await sleep(800)
+      await inBox(reply, 'Why is this not rounded?')
+      console.log('PASS submit-unsent far')
+      process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+    }
+    const done = () => (console.log('PASS submit-unsent'), process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0))
+    if (process.argv[7] !== 'boxes') {
+      // A second one, a changed comment, and what is no comment: a question.
+      await press(`${thread} button`, '질문')
+      await press(`${thread} .gh-ask textarea`)
+      await type('A question to the agent')
+      await press(`${file} button`, '수정')
+      await type(' and here?')
+      await open()
+      await shot(`submit-unsent-${tag}`)
+      assert.equal(await said(), '보내지 않은 댓글 2개는 이 리뷰에 들어가지 않아요.')
+      const dialog = (await cdp('Accessibility.getFullAXTree')).nodes.find((n) => n.role?.value === 'dialog')
+      assert.equal(dialog.description?.value, '보내지 않은 댓글 2개는 이 리뷰에 들어가지 않아요.')
+      assert.equal(await ev(`!!document.querySelector('.gh-submit').querySelector('[role="alert"], [data-say]')`), false)
+      assert.ok(await ev(`(() => { const d = document.querySelector('.gh-submit'), b = document.querySelector('${line}').getBoundingClientRect(), r = d.getBoundingClientRect(); return d.scrollWidth <= d.clientWidth && b.left >= r.left && b.right <= r.right && r.left >= 0 && r.right <= innerWidth })()`), 'the line fits the dialog')
+      assert.equal(await ev(`document.querySelector('.gh-submit .btn.primary').disabled`), false)
+
+      // To the first one, which the open question folded to one line; the summary and the verdict wait.
+      await type('My summary')
+      await press('.gh-submit .gh-radio', '승인')
+      await press('[data-anchor="submit.unsent"]', '댓글 보기')
+      await inBox(reply, 'Why is this not rounded?')
+      await shot(`submit-unsent-box-${tag}`)
+      assert.equal(await ev(`document.querySelectorAll('${thread} .gh-ask').length`), 0, 'one box at a time: the question gave way to the reply')
+      await open()
+      assert.deepEqual(await ev(`[document.querySelector('.gh-submit textarea').value, document.querySelector('.gh-submit input:checked').value]`), ['My summary', 'APPROVE'])
+
+      // One goes while the dialog is open: the count follows and the caret stays. One on its way is not counted.
+      await ev(`document.activeElement.setSelectionRange(2, 2); window.__write = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async (x) => { await new Promise((go) => { window.__go = go }); return window.__write(x) }`)
+      const caret = () => ev(`[document.activeElement.matches('.gh-submit textarea'), document.activeElement.selectionStart]`)
+      await ev(`document.querySelector('${thread} [data-send^="reply:"]').click()`)
+      await wait(`!!window.__go`)
+      await wait(`document.querySelector('${line} > span')?.textContent === '보내지 않은 댓글 1개는 이 리뷰에 들어가지 않아요.'`)
+      await ev('window.__go()')
+      await wait(`!document.querySelector('.gh-submit .btn.primary').disabled`)
+      assert.equal(await said(), '보내지 않은 댓글 1개는 이 리뷰에 들어가지 않아요.')
+      assert.deepEqual(await caret(), [true, 2])
+      await ev(`[...document.querySelectorAll('${file} .gh-edit button')].find((b) => b.textContent === '취소').click()`)
+      await wait(`!document.querySelector('${line}')`)
+      assert.deepEqual(await caret(), [true, 2])
+      done()
+    }
+
+    // A changed edit counts, one left as it was does not, and its box opens again after the other took its place.
+    await press(`${thread} button`, '수정')
+    await type(' and more')
+    const edited = await ev('document.activeElement.value')
+    await press(`${file} button`, '수정')
+    await open()
+    assert.equal(await said(), '보내지 않은 댓글 1개는 이 리뷰에 들어가지 않아요.')
+    await press('[data-anchor="submit.unsent"]')
+    await inBox(`${thread} .gh-edit textarea`, edited)
+    await press(`${thread} .gh-edit button`, '취소')
+
+    // A new comment on a file, closed with its text kept.
+    await press('button', '파일 댓글')
+    await type('About the whole file')
+    await key('Escape', 'Escape')
+    await wait(`!document.querySelector('.gh-compose')`)
+    await open()
+    await press('[data-anchor="submit.unsent"]')
+    await inBox('.gh-compose textarea', 'About the whole file')
+    await press('.gh-compose button', '취소')
+    await ev(`document.querySelector('#gh-away .fold-toggle').click()`)
+    await ev(`document.querySelector('#gh-away [data-anchor*="new:"][data-anchor^="discard.away:"]').click()`)
+
+    // A thread without a line has its box in the conversation tab, here resolved and folded again.
+    const folded = await ev(`document.body.classList.contains('list-collapsed')`) // a narrow window
+    const list = async () => { await ev(`document.querySelector('[data-anchor="header.list"]').click()`); await sleep(400) }
+    if (folded) await list()
+    await conversation(true)
+    await press(`${old} .gh-disclosure`)
+    await press(`${old} .gh-reply textarea`)
+    await type('Still true')
+    await press(`${old} .gh-disclosure`)
+    await ev(`document.querySelector('[data-anchor="conversation.resolved"]').click(); document.querySelector('[data-anchor="tab.files"]').click()`)
+    if (folded) await list()
+    await open()
+    await press('[data-anchor="submit.unsent"]')
+    await inBox(`.conv ${old} .gh-reply textarea`, 'Still true')
+
+    // Deleted on GitHub: only the list has the text.
+    await ev(`{ const all = window.__gh.threads(); all.splice(all.findIndex((x) => x.id === '${old.slice(5)}'), 1) }`)
+    await ev(`document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+    await wait(`!document.querySelector('${old}')`)
+    await ev(`document.querySelector('#gh-away .fold-toggle[aria-expanded="true"]')?.click()`)
+    await open()
+    await press('[data-anchor="submit.unsent"]')
+    await wait(`document.activeElement.matches('#gh-away [data-anchor^="copy.away:"]') && document.activeElement.closest('section').querySelector('textarea').value === 'Still true'`)
+    await shot(`submit-unsent-list-${tag}`)
+    done()
+  }
   if (scene === 'comment-times') {
     const assert = (await import('node:assert/strict')).default
     const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
