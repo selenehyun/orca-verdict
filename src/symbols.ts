@@ -1,9 +1,9 @@
-// Go to definition and usages: starts the TypeScript service's thread (src/symbols-thread.mjs) on the first search, answers its
-// reads from the reviewed commit through git or GitHub, and lets it go when nobody searches. Results come from what the code
+// Go to definition and usages: starts the TypeScript service (src/symbols-thread.mjs, in a process of its own) on the first search,
+// answers its reads from the reviewed commit through git or GitHub, and lets it go when nobody searches. Results come from what the code
 // means; `git grep` only says which files to look at.
+import { fork, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { Worker } from 'node:worker_threads'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
 import { partsOf } from './gh-model'
@@ -12,8 +12,6 @@ import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf,
 import { coded } from './i18n'
 import type { SymbolAnswer, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
-/** The thread's hard limit: past it the thread ends, not Verdict's worker. It starts over by itself well below (SOFT_HEAP). */
-const HEAP_MB = 768
 /** Typical 300 to 600 MB: given back once nobody has searched for this long. */
 const IDLE_MS = 5 * 60_000
 const CODE = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']
@@ -207,7 +205,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   const sources = new Map<string, Source>()
   /** What each tab's searches loaded into the thread that runs now. */
   const inThread = new Map<string, string>()
-  let thread: Worker | undefined
+  let thread: ChildProcess | undefined
   let count = 0
   let idle: ReturnType<typeof setTimeout> | undefined
   /** The search the thread is on, how many reads it waits for, and the timer that ends it. */
@@ -226,7 +224,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     owed = 0
     clearTimeout(watch)
     inThread.clear()
-    void gone?.terminate()
+    // One that could not start has no pid, and a kill would go to Verdict's own process group.
+    if (gone?.pid) gone.kill('SIGKILL')
   }
   /** Ends the thread for the one search it does not come back from; those waiting behind it get a new one. */
   const stuck = () => {
@@ -234,14 +233,19 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     jobs.delete(turn!)
     end()
     job?.done(cut(job))
-    if (jobs.size) thread = start()
-    for (const { message } of jobs.values()) thread!.postMessage(message)
+    try {
+      if (jobs.size) thread = start()
+    } catch (e) {
+      orca.log(`symbols process: ${(e as Error).message}`)
+      drop()
+    }
+    // No `send`: it could not start, and its error event ends these searches.
+    for (const { message } of jobs.values()) thread!.send?.(message)
   }
   /** A thread that ended by itself, out of memory: that is the search it was on, too. */
-  const fell = (w: Worker) => w === thread && (turn === undefined ? drop() : stuck())
+  const fell = (w: ChildProcess) => w === thread && (turn === undefined ? drop() : stuck())
   /** Ends the thread; a search still in it ends as cut short. */
   const drop = () => {
-    if (!thread) return
     end()
     for (const [id, job] of jobs) (jobs.delete(id), job.done(cut(job)))
   }
@@ -252,9 +256,11 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   life.addEventListener('abort', () => (clearTimeout(idle), drop()), { once: true })
 
   function start() {
-    // Nothing of this process: no flags, no environment. The thread only computes; every read is asked for here.
-    const w = new Worker(fileURLToPath(new URL('./symbols-thread.mjs', import.meta.url)), { workerData: { verdictSymbols: true }, execArgv: [], env: {}, resourceLimits: { maxOldGenerationSizeMb: HEAP_MB } })
+    // Nothing of this process: no flags, no environment but what makes Orca's program run as Node. The thread only computes;
+    // every read is asked for here.
+    const w = fork(fileURLToPath(new URL('./symbols-process.mjs', import.meta.url)), [], { execArgv: [], env: { ELECTRON_RUN_AS_NODE: '1' }, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
     w.unref()
+    w.channel?.unref()
     w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: SymbolAnswer; error?: string }) => {
       if (w !== thread) return
       if (m.type === 'turn') return (turn = m.id), heard()
@@ -267,7 +273,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         const tell = (told: object) => {
           if (w !== thread) return
           owed--
-          w.postMessage({ type: 'told', n: m.n, ...told })
+          w.send?.({ type: 'told', n: m.n, ...told })
           heard()
         }
         void answer.then((value) => tell({ value }), (e: unknown) => tell({ error: e instanceof Error ? e.message : String(e) }))
@@ -290,9 +296,12 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       else job.fail(new Error(m.error))
       rest()
     })
-    // Out of memory ends the thread alone (ERR_WORKER_OUT_OF_MEMORY); the next search starts another.
-    w.on('error', (e) => (orca.log(`symbols thread: ${e.message}`), fell(w)))
-    w.on('exit', () => fell(w))
+    // Out of memory ends that process alone; the next search starts another.
+    w.on('error', (e) => (orca.log(`symbols process: ${e.message}`), fell(w)))
+    w.on('exit', (code, signal) => {
+      if (w === thread) orca.log(`symbols process ended: ${signal ?? code}`)
+      fell(w)
+    })
     return w
   }
 
@@ -363,11 +372,11 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }
     return new Promise<SymbolAnswer>((done, fail) => {
       stop.addEventListener('abort', () => {
-        thread?.postMessage({ type: 'cancel', id: n })
+        thread?.send?.({ type: 'cancel', id: n })
         if (turn === n) heard()
       }, { once: true })
       jobs.set(n, { source, ...(source.scope ? { room: { left: MAX_REMOTE_FILES } } : {}), signal: stop, rows: 0, message, done, fail, send: (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }) })
-      thread!.postMessage(message)
+      thread!.send?.(message)
     }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a))
   })
   /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */
