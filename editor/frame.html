@@ -1,0 +1,5 @@
+<!-- The review editor's page. Orca turns the JSX of every .tsx file into calls to orca/jsx-runtime. Its own components
+     panel (the sidebar) maps that name to Orca's elements; a custom editor's page has no map, so this one maps it to React. -->
+<script type="importmap">{ "imports": { "orca/jsx-runtime": "../vendor/react/jsx-runtime.js" } }</script>
+<div id="root"></div>
+<script type="module" src="./main.ts"></script>

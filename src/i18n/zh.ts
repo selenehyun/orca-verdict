@@ -937,7 +937,7 @@ export const zh: Catalog = {
   'prs.noMatch': "没有匹配的拉取请求",
   'prs.assignedOnly': "仅显示分配给我的 PR",
   'prs.hideInProgress': "排除进行中的 PR",
-  'prs.hideInProgressHint': "勾选后隐藏带有 {labels} 标签的 PR",
+  'prs.hideInProgressHint': "隐藏带有 {labels} 标签的 PR",
   'prs.noneLeft': "排除带有 {labels} 标签的 PR 后，没有剩余的 PR",
   'prs.noReview': "没有等待你审查的 PR",
   'prs.noNeedsReview': "没有需要审查的 PR",

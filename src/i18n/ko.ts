@@ -937,7 +937,7 @@ export const ko: Catalog = {
   'prs.noMatch': "검색에 맞는 PR이 없어요",
   'prs.assignedOnly': "할당된 PR만",
   'prs.hideInProgress': "작업 중인 PR 제외",
-  'prs.hideInProgressHint': "체크하면 {labels} 라벨이 붙은 PR을 숨겨요",
+  'prs.hideInProgressHint': "{labels} 라벨이 붙은 PR을 숨겨요",
   'prs.noneLeft': "{labels} 라벨이 붙은 PR을 빼면 남은 PR이 없어요",
   'prs.noReview': "나에게 할당된 리뷰가 없어요",
   'prs.noNeedsReview': "리뷰가 필요한 PR이 없어요",

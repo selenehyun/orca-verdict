@@ -192,4 +192,4 @@ See the [development commands](docs/reference.md#develop) and [worktree rules](A
 
 ## License
 
-[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), [Marked](vendor/marked/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices. [TypeScript](vendor/typescript/LICENSE) is under the Apache License 2.0.
+[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), [Marked](vendor/marked/LICENSE), [React](vendor/react/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices. [TypeScript](vendor/typescript/LICENSE) is under the Apache License 2.0.
