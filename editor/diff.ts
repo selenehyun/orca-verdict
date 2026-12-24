@@ -10,7 +10,7 @@ import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, late
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
-import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t } from '../src/i18n'
+import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
 import { changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
@@ -34,6 +34,8 @@ export function button(label: Child | Child[], attrs: Record<string, string | bo
 }
 /** The key an action has now, for a button's end; nothing when it has none. */
 export const keyTag = (a: Action) => (keyOf(a) ? h('kbd', {}, keyOf(a)) : null)
+/** Opens the file in Orca's editor, as the key does. */
+export const openFileButton = (path: string) => button([t('file.open'), keyTag('openFile')], { class: 'btn', 'aria-label': t('file.openAria', { path }), 'aria-keyshortcuts': ariaKey('openFile') }, () => openInOrca(path))
 export const now = () => new Date().toISOString()
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
@@ -275,7 +277,7 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
     file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
     // Outside the change: no line counts, and nothing on GitHub to mark viewed.
     ...(away ? [] : [h('span', { class: 'plus' }, `+${plus}`), h('span', { class: 'minus' }, `−${minus}`), ...hub.fileHeadExtras(file.path)]),
-    button([t('file.open'), keyTag('openFile')], { class: 'btn', 'aria-label': t('file.openAria', { path: file.path }), 'aria-keyshortcuts': ariaKey('openFile') }, () => openInOrca(file.path))
+    openFileButton(file.path)
   )
 }
 
@@ -549,7 +551,18 @@ addEventListener('pointerdown', () => ((pressed = ''), setKeyed()), true)
 export const lineComment = () => (keyed && !walk && keyed.at === currentId && keyed.ed.hasTextFocus() ? keyed.comment : undefined)
 const lastLine = (sel: monaco.editor.ISelection) => (sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber)
 
-/** A selection of lines gets a Comment button at its end: a GitHub comment on those lines (pending review).
+/** Lucide message-square and circle-question-mark (ISC). */
+const SEL_ICONS = {
+  comment: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
+  ask: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'
+}
+function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | undefined>, onClick: () => void) {
+  const b = button([], { class: 'btn sm', ...attrs }, onClick)
+  b.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEL_ICONS[icon]}</svg>`
+  return b
+}
+
+/** A selection of lines gets its buttons at its end: a GitHub comment on those lines (pending review; only with GitHub), and Ask.
  *  The modified side is RIGHT (a deleted file's one editor shows the old side: LEFT); split's left is LEFT. */
 function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
   const node = h('div', { class: 'gh-sel' })
@@ -582,16 +595,24 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
       return
     }
     const { anchor, end } = at
-    const action = hub.active() ? undefined : 'ask'
-    node.replaceChildren(
-      typeof anchor === 'string'
-        ? h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'))
-        : button(action ? t('agent.ask') : t('gh.comment'), { class: 'btn primary sm', title: t('gh.commentTitle') }, () => {
-            ed.removeContentWidget(widget)
-            shown = false
-            openBox(s, path, view, sel.startLineNumber, end, anchor, action)
-          })
-    )
+    // One selection has the buttons, this one: the one before it, in another file or on the other side, is cleared.
+    const before = buttonsEd !== ed && buttonsEd?.getPosition()
+    if (before) buttonsEd!.setPosition(before)
+    buttonsEd = ed
+    if (typeof anchor === 'string') drawButtons = undefined, node.replaceChildren(h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
+    else {
+      const open = (action?: 'ask') => () => {
+        ed.removeContentWidget(widget)
+        shown = false
+        openBox(s, path, view, sel.startLineNumber, end, anchor, action)
+      }
+      const ask = t('select.askAgent')
+      drawButtons = () => node.replaceChildren(
+        ...(hub.active() ? [selButton('comment', { 'aria-label': t('gh.comment'), title: t('gh.commentTitle') }, open())] : []),
+        selButton('ask', { 'aria-label': ask, title: withKey(ask, 'ask'), 'aria-keyshortcuts': ariaKey('ask') }, open('ask'))
+      )
+      drawButtons()
+    }
     // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.
     pos = { position: { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }
     if (shown) ed.layoutContentWidget(widget)
@@ -602,6 +623,9 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
 /** The code selection the inline box would open on (? opens it, like the selection's button), only while it is what the
  *  person looks at: the finding it was made on (`at`) still current, its file the one in view, and no walkthrough open. */
 let tookEd: monaco.editor.ICodeEditor | undefined // the code editor the person was in last
+/** The newest selection's buttons again, with the key they name now. */
+export let drawButtons: (() => void) | undefined
+let buttonsEd: monaco.editor.ICodeEditor | undefined // the one whose selection got its buttons last
 export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; path: string; open: () => void } | undefined
 /** Whether ? is about that selection: its editor has the keyboard, and the person has not moved on to another finding or file. */
 export const selHere = () =>

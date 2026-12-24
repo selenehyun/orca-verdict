@@ -22,7 +22,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; labels?: string; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void> } = {}) {
+async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; labels?: string; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void>; /** What GitHub lists as open for Org/App, a page each. */ open?: () => number[][] } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], storage: options.storage, settings: options.labels === undefined ? {} : { inProgressLabels: options.labels }, results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -72,6 +72,13 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     const all = query.includes('pullRequests(')
     data.r0 = all ? { pullRequests: connection(n, variables.after0 === null) } : { id: 'seed' }
     if (!all) data.p0 = { ...connection(n), totalCount: undefined, issueCount: options.count ?? 1 }
+    if (options.open) {
+      const pages = options.open()
+      const at = Number(variables.after0 ?? 0)
+      const page = { totalCount: pages.flat().length, issueCount: pages.flat().length, nodes: pages[at]!.map(node), pageInfo: { hasNextPage: at + 1 < pages.length, endCursor: String(at + 1) } }
+      if (all) data.r0 = { pullRequests: page }
+      else data.p0 = page
+    }
     if (options.metadata) {
       assert.match(query, /createdAt updatedAt/)
       assert.match(query, /totalCommentsCount/)
@@ -99,7 +106,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
   }
   const unavailable = new Set<string>()
   const githubFailures = new Set<string>()
-  let finish!: (repo?: string) => void
+  let finish!: (repo?: string, merged?: boolean, viewer?: string) => void
   let opened!: (owner: string, repo: string) => void
   let setLabels!: (value: string) => Promise<void>
   const worker = await mountWorker({ default: orca => {
@@ -121,7 +128,7 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       await verify()
       opens.push(`${path}#${ref.number}`)
     }, io)
-    finish = (repo = 'app') => sidebar.reviewed({ owner: 'org', repo, number: 1 }, account)
+    finish = (repo = 'app', merged = false, viewer = account) => sidebar.reviewed({ owner: 'Org', repo, number: 1 }, viewer, merged)
     setLabels = value => orca.settings.set('inProgressLabels', value)
     opened = (owner, repo) => sidebar.opened({ owner, repo, number: 1 })
   } }, { host })
@@ -1199,6 +1206,155 @@ test('a pull request of a hidden repository still opens and stays hidden', async
     assert.ok(result.ok)
     assert.ok(!result.value.list.review!.projects.some(p => p.key === 'org/app'))
   } finally {
+    await worker.deactivate()
+  }
+})
+
+/** The panel and the worker together, with PRs 1 and 2 open. GitHub goes on listing the merged one, as its search does for some seconds. */
+async function merging(run: (at: Awaited<ReturnType<typeof seed>> & {
+  view: Awaited<ReturnType<typeof mount>>; hold: () => void; release: () => void; shown: () => unknown[]
+  tell: (merged: boolean, viewer?: string) => Promise<void>
+}) => Promise<void>) {
+  let held = gate()
+  held.open()
+  const seeded = await seed({ open: () => [[1, 2]], onViewer: () => held.wait })
+  const view = await mount(sidebar, { host: seeded.host, locale: 'en' })
+  try {
+    await run({ ...seeded, view, hold: () => { held = gate() }, release: () => held.open(),
+      shown: () => [view.findAll({ type: 'ListItem' }).map(row => /Seed PR \d/.exec(row.text)?.[0]), view.find({ type: 'Badge' })?.text, view.find({ type: 'Tab', label: /^To review/ })?.props.label],
+      tell: async (merged, viewer) => {
+        const before = seeded.worker.posts.length
+        seeded.finish('app', merged, viewer)
+        for (const post of seeded.worker.posts.slice(before)) if (post.event === 'prs.reviewed') await view.post('prs.reviewed', post.payload as never)
+      } })
+  } finally {
+    held.open()
+    await view.unmount()
+    await seeded.worker.deactivate()
+  }
+}
+const both = [['Seed PR 1', 'Seed PR 2'], '2', 'To review 2']
+const left = [['Seed PR 2'], '1', 'To review 1']
+
+test('a merged PR leaves the list and its counts before any GitHub answer, and a late search answer does not bring it back', () => merging(async ({ view, hold, release, shown, tell, host, worker, searches }) => {
+  assert.deepEqual(shown(), both)
+  hold()
+  const told = tell(true)
+  await until(() => shown()[1] !== '2')
+  assert.deepEqual(shown(), left)
+  assert.deepEqual([view.find({ type: 'Spinner' }), view.find({ type: 'Skeleton' })], [null, null])
+  await until(() => !JSON.stringify(host.data().storage['prs.list.review']).includes('Seed PR 1'))
+  const before = searches.length
+  const posts = worker.posts.length
+  release()
+  await told
+  await until(() => searches.length > before)
+  await view.rerender()
+  assert.deepEqual(shown(), left)
+  const arrived = worker.posts.slice(posts).flatMap(post => post.event === 'prs.part' ? (post.payload as PrPart).projects : []).filter(p => p.rows.length)
+  assert.deepEqual(arrived.map(p => [p.count, p.rows.map(pr => pr.number)]), [[1, [2]]])
+  const kept = await worker.request('prs.cache', { tab: 'review' })
+  assert.deepEqual(kept.page?.projects[0]?.rows.map(pr => pr.number), [2])
+  assert.equal(kept.page?.projects[0]?.count, 1)
+}))
+
+test('a merged PR leaves a hidden panel, and stays away when it is shown', () => merging(async ({ view, shown, tell, searches }) => {
+  await view.setVisible(false)
+  const before = searches.length
+  await tell(true)
+  assert.equal(searches.length, before)
+  assert.equal(shown()[2], 'To review 1')
+  await view.setVisible(true)
+  assert.deepEqual(shown(), left)
+}))
+
+test('a sent review, or a merge by another account than the listed one, takes no row away', () => merging(async ({ shown, tell }) => {
+  await tell(false)
+  assert.deepEqual(shown(), both)
+  await tell(true, 'someone-else')
+  assert.deepEqual(shown(), both)
+}))
+
+test('a PR merged during a read is not in its answer or the kept list', async () => {
+  let checks = 0
+  const last = gate()
+  const { worker, finish } = await seed({ open: () => [[1, 2]], onViewer: async () => { if (++checks === 3) await last.wait } })
+  try {
+    await worker.request('prs.account', {})
+    assert.ok((await worker.request('prs.read', { tab: 'review', account: 'dev' })).ok)
+    // Its rows are in, and GitHub is asked for the account once more.
+    const reading = worker.request('prs.read', { tab: 'review', account: 'dev', read: 2 })
+    await until(() => checks === 3)
+    finish('app', true)
+    last.open()
+    const answer = await reading
+    assert.ok(answer.ok)
+    const app = answer.value.list.review!.projects[0]!
+    assert.deepEqual([app.count, app.rows.map(pr => pr.number)], [1, [2]])
+    assert.deepEqual((await worker.request('prs.cache', { tab: 'review' })).page?.projects[0]?.rows.map(pr => pr.number), [2])
+  } finally {
+    last.open()
+    await worker.deactivate()
+  }
+})
+
+test('a merged PR counts once over several pages, wherever GitHub still lists it', async () => {
+  for (const pages of [[[1, 2], [3, 4]], [[2, 3], [1, 4]], [[1], [2, 3, 4]]]) {
+    const { worker, finish } = await seed({ open: () => pages })
+    try {
+      await worker.request('prs.account', {})
+      assert.ok((await worker.request('prs.read', { tab: 'review', account: 'dev' })).ok)
+      assert.ok((await worker.request('prs.more', { account: 'dev', tab: 'review', key: 'org/app', after: '1' })).ok)
+      finish('app', true)
+      const answer = await worker.request('prs.read', { tab: 'review', account: 'dev', read: 2 })
+      assert.ok(answer.ok)
+      const app = answer.value.list.review!.projects[0]!
+      assert.deepEqual([app.count, app.rows.map(pr => pr.number).sort()], [3, [2, 3, 4]])
+      const part = partsOf(worker, 2).slice(1).flatMap(part => part.projects).find(p => p.key === 'org/app')
+      assert.equal(part?.count, 3)
+    } finally {
+      await worker.deactivate()
+    }
+  }
+})
+
+test('a merge before this worker has read the stored lists takes the PR out of them', async () => {
+  const first = await seed({ open: () => [[1, 2]] })
+  await first.worker.request('prs.account', {})
+  assert.ok((await first.worker.request('prs.read', { tab: 'all' })).ok)
+  await until(() => JSON.stringify(first.host.data().storage).includes('Seed PR 1'))
+  const saved = structuredClone(first.host.data().storage) as Record<string, JsonValue>
+  await first.worker.deactivate()
+  const { worker, finish, host } = await seed({ storage: saved })
+  try {
+    finish('app', true)
+    await until(() => !JSON.stringify(host.data().storage).includes('Seed PR 1'))
+    assert.match(JSON.stringify(host.data().storage), /Seed PR 2/)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('after a worker restart a merge still reaches the open panel, and only the list of its account', async () => {
+  const rows = [1, 2].map(number => ({ number, title: `Seed PR ${number}`, author: 'dev' }))
+  const list = { review: { at: Date.now(), warning: null, projects: [{ key: 'org/app', name: 'App', count: 2, next: null, error: null, rows }] } }
+  const view = await mount(sidebar, { locale: 'en', host: mockHost({ requests: {
+    'prs.account': { ok: true, value: 'dev' }, 'prs.read': { ok: true, value: { account: 'dev', current: null, list } }
+  } }) })
+  // Nothing has asked this worker for the account or a list yet.
+  const { worker, finish } = await seed()
+  const count = async (viewer: string) => {
+    const before = worker.posts.length
+    finish('app', true, viewer)
+    for (const post of worker.posts.slice(before)) if (post.event === 'prs.reviewed') await view.post('prs.reviewed', post.payload as never)
+    return view.find({ type: 'Tab', label: /^To review/ })?.props.label
+  }
+  try {
+    await view.setVisible(false) // no read follows
+    assert.equal(await count('someone-else'), 'To review 2')
+    assert.equal(await count('dev'), 'To review 1')
+  } finally {
+    await view.unmount()
     await worker.deactivate()
   }
 })
