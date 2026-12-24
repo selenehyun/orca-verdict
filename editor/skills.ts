@@ -7,7 +7,7 @@ import { mergeSkills, runActive, runningSkill, type Skill, type SkillSaid, type 
 import type { ReviewMdDraft, SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, focusSoon, h } from './github'
-import { focusTerminal, ofTab, onFrame, pendingActions, sent, tab, why } from './pending'
+import { focusTerminal, ofTab, onFrame, pendingActions, sent, tab, why, store } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -138,7 +138,7 @@ const loadCache = (p: Place): Promise<void> =>
 function remember(p: Place, agent: string, list: Skill[]) {
   if (!p.key || !p.cache || JSON.stringify(p.cache[agent]?.list) === JSON.stringify(list)) return
   p.cache = { ...p.cache, [agent]: { list, at: new Date().toISOString() } }
-  void orca.storage.set(p.key, p.cache).catch(() => null)
+  void store(p.key, p.cache).catch(() => null)
 }
 /** No session: the background call reports what claude can invoke in the review's workspace. */
 async function background(force = false) {

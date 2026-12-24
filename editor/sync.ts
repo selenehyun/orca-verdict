@@ -6,6 +6,7 @@ import { diffSource } from '../src/gh-model'
 import { choiceLabel, questionLabel } from '../src/explain'
 import { coded, codeOf, t } from '../src/i18n'
 import type { EditorSession } from 'orca/frame'
+import { store } from './pending'
 
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
 // the file (Orca marks the tab clean when the buffer equals the disk text it loaded).
@@ -302,9 +303,9 @@ export async function keep<T extends object>(key: string, of: Review, value: T):
   try {
     for (const piece of text.match(PIECE)!) {
       pieces.push(`${key}.p${pieces.length}-${newSend()}`)
-      await storage.set(pieces.at(-1)!, piece)
+      await store(pieces.at(-1)!, piece)
     }
-    await storage.set(key, pieces)
+    await store(key, pieces)
   } catch (e) {
     const saved = await storage.get(key).catch(() => pieces)
     if (JSON.stringify(saved) !== JSON.stringify(pieces)) await Promise.allSettled(pieces.map((piece) => storage.delete(piece)))
@@ -550,8 +551,8 @@ export async function adoptKept(r: Review, was: Review): Promise<void> {
     try {
       const value = await orca.storage.get(k)
       if (value === null) continue
-      if (kind === 'view') await orca.storage.set(`view-migrated:${r.id}`, value)
-      else if ((await orca.storage.get(to)) === null) await orca.storage.set(to, value)
+      if (kind === 'view') await store(`view-migrated:${r.id}`, value)
+      else if ((await orca.storage.get(to)) === null) await store(to, value)
       await orca.storage.delete(k)
     } catch (e) {
       console.warn('kept state not moved to the review id', e)
@@ -668,7 +669,7 @@ export function draftSlot<T>(scope: string, failed: (error: unknown) => void, re
       else {
         const json = JSON.stringify({ scope: owner, value: next, savedAt: Date.now() })
         if (new TextEncoder().encode(json).length > DRAFT_BYTES) throw new Error(t('draft.tooLong'))
-        await orca.storage.set(target, JSON.parse(json))
+        await store(target, JSON.parse(json))
       }
       for (const stale of old) {
         if (replaced.delete(stale)) {

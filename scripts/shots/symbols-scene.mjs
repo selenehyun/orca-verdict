@@ -259,6 +259,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await key('Escape', 'Escape')
   await closed()
   await onName('Mode')
+  await sleep(600)
+  assert.deepEqual(await tops('original', ['2', '3', '7']), await tops('modified', ['4', '5', '11']), 'the two numbers are level again after the peek')
 
   // Peek at one definition without leaving.
   await click(...(await at('taxFor(cart.region)', 'taxFor')))
@@ -376,9 +378,12 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await closed()
 
   // A name jumped to is still the one asked about when the keyboard has left the code.
+  await press('mouseMoved', await at('taxFor(cart.region)', 'taxFor'), MOD)
+  await wait(`${linked} === 'taxFor'`)
   await follow(await at('taxFor(cart.region)', 'taxFor'))
   await reader('src/billing/tax.ts:65')
   await onName('taxFor')
+  await sleep(400) // read for a moment: Monaco measures the line of the link meanwhile, in the hidden diff, and the name is still followed below
   await ev(`document.querySelector('header button').focus(), true`)
   await key('F12', 'F12', 8)
   await wait(`${files}.length === 3`)

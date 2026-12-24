@@ -1,5 +1,5 @@
 import type { PluginRequestInput } from 'orca'
-import { frameRequest, onFrame, sent, tab } from './pending'
+import { frameRequest, onFrame, sent, tab, store } from './pending'
 import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
@@ -12,7 +12,7 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -71,12 +71,16 @@ export type Section = {
   split: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
   diffed?: boolean
+  /** The height it had at the last visit, held until its diff is in. */
+  tall?: number
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
   sig?: string
   syntaxContent?: ReviewFile['content']
   drawn?: Hunk[]
 }
 export const sections = new Map<string, Section>()
+/** Open files without their editor yet: a return draws the ones on screen first (drawSeen), the others once those show (drawRest). */
+export const undrawn = new Set<string>()
 
 const lineHeight = () => (typography.lineHeight ?? 0) >= 8 ? typography.lineHeight! : Math.round((typography.fontSize ?? 13) * 1.5)
 
@@ -141,13 +145,15 @@ export const fileFolded = (r: Review, path: string) => foldKept(r, path) ?? !(op
 
 const splitOnScreen = (path: string) => splitRoom() && isSplit(path)
 
-export function renderDiff(r: Review, returning = false, resizeCard?: string) {
+/** `first`: a return's first draw, given the heights the files had. Only what is on screen gets its editor. */
+export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
   const files = filesShown(r)
   const changes = delta()
   const fixed = new Set(changes.fixed)
   const news = new Set(changes.answered)
+  if (returning) undrawn.clear()
   files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
@@ -182,26 +188,12 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       ...(collapsed ? [] : note ? [h('div', { class: 'hunk-head file-note' }, note), ...cards()] : !file.hunks ? [h('div', { class: 'hunk-head' }, linesNote() ?? t('diff.loading')), ...cards()] : [])
     )
     if (!collapsed && file.hunks && !note) {
-      // A file's editor is only redone when something it shows changed (each redo relays its zones).
-      const sig = sectionSig(file, r, fixed, news)
-      if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
-        // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
-        if (deferFindingCardRedraw(s.host, r)) return
-        try {
-          updateEditor(s, file, r, news)
-        } catch (e) {
-          reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
-          s.sig = undefined
-          return
-        }
+      if (first && !s.editor) {
+        undrawn.add(file.path)
+        s.tall = first[r.files.indexOf(file)]
+        s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
       }
-      s.sig = sig
-      s.drawn = file.hunks
-      s.syntaxContent = file.content
-      if (returning) {
-        revealAnchors(s, file.path)
-        fitHeight(s)
-      }
+      if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning)
     }
   })
   for (const [path, s] of sections)
@@ -211,6 +203,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       s.models?.modified.dispose()
       s.section.remove()
       sections.delete(path)
+      undrawn.delete(path)
     }
   refreshBehaviorWidgets()
   if (keyed && keyed.at !== currentId) setKeyed()
@@ -224,6 +217,61 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
     layOut(card)
     card.querySelector<HTMLElement>('.card-resize')?.focus({ preventScroll: true })
   }
+}
+
+/** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */
+function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false) {
+  const sig = sectionSig(file, r, fixed, news)
+  if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
+    // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
+    if (deferFindingCardRedraw(s.host, r)) return
+    try {
+      updateEditor(s, file, r, news)
+    } catch (e) {
+      reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
+      s.sig = undefined
+      return
+    }
+  }
+  s.sig = sig
+  s.drawn = file.hunks
+  s.syntaxContent = file.content
+  if (returning) {
+    revealAnchors(s, file.path)
+    fitHeight(s)
+  }
+}
+/** Draws the undrawn file that starts nearest to the top of the screen, of those `among` takes. */
+function drawNext(among: (box: DOMRect, screen: DOMRect) => boolean): boolean {
+  if (!review || diffEl.hidden) return false
+  const screen = diffEl.getBoundingClientRect()
+  const next = [...undrawn].map((path) => ({ path, box: sections.get(path)!.track.getBoundingClientRect() })).filter(({ box }) => among(box, screen))
+    .sort((a, b) => Math.abs(a.box.top - screen.top) - Math.abs(b.box.top - screen.top))[0]
+  if (!next) return false
+  undrawn.delete(next.path)
+  const s = sections.get(next.path)!
+  const file = filesShown(review).find((f) => f.path === next.path)
+  const changes = delta()
+  if (file && !s.host.hidden) drawFile(s, file, review, new Set(changes.fixed), new Set(changes.answered))
+  if (!undrawn.size) window.setTimeout(allDrawn) // after the press or the redraw this may be part of
+  return true
+}
+/** The undrawn files on screen; `place` puts the screen back where it was, as each one drawn can move the others. */
+export function drawSeen(place = () => {}) {
+  const from = undrawn.size
+  do place()
+  while (drawNext((box, screen) => box.bottom > screen.top && box.top < screen.bottom))
+  if (undrawn.size !== from) refreshBehaviorWidgets()
+}
+let restTimer = 0
+/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free; `now`: all of
+ *  them, for a press that may go to any. Under a walkthrough none is drawn: leaving it draws them all. */
+export function drawRest(now = false) {
+  clearTimeout(restTimer)
+  if (!undrawn.size) return
+  if (!now) return void (restTimer = window.setTimeout(() => drawNext(() => true) && (refreshBehaviorWidgets(), drawRest())))
+  while (drawNext(() => true));
+  refreshBehaviorWidgets()
 }
 
 /** A failed read of the files' lines, in each such file head with 다시 시도. Quiet: the bar announces it once
@@ -322,7 +370,7 @@ const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
   minimap: { enabled: false },
   scrollBeyondLastLine: false,
   // The page scrolls, not each editor: the wheel passes through (sideways scrolling: see the host's wheel handler).
-  scrollbar: { vertical: 'hidden', horizontal: 'auto', alwaysConsumeMouseWheel: false, handleMouseWheel: false },
+  scrollbar: { vertical: 'hidden', horizontal: 'auto', useShadows: false, alwaysConsumeMouseWheel: false, handleMouseWheel: false },
   overviewRulerLanes: 0,
   renderOverviewRuler: false,
   renderLineHighlight: 'none',
@@ -764,12 +812,12 @@ export function fitHeight(s: Section, aligned = false) {
   // Monaco fits its filler to a changed card in its next task. Until then one side is short, and the page would scroll to
   // make up for that and back.
   if (s.diffed && orig !== mod && !aligned) return void setTimeout(() => s.editor === ed && fitHeight(s, true))
-  const content = Math.max(mod, orig)
+  const content = s.diffed ? Math.max(mod, orig) : (s.tall ?? Math.max(mod, orig))
   const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)
   const height = Math.min(content, Math.max(200, diffEl.clientHeight - stick))
   if (s.track.style.height !== `${content}px`) s.track.style.height = `${content}px`
   if (s.host.style.height !== `${height}px`) s.host.style.height = `${height}px`
-  s.host.style.top = `${stick}px`
+  s.track.style.setProperty('--stick', `${stick}px`)
   ed.layout({ width, height })
   syncScroll(s)
   // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the
@@ -779,6 +827,23 @@ export function fitHeight(s: Section, aligned = false) {
   else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (performance.now() < settleUntil) scrollToCurrent('auto') })
 }
 
+/** After the diff was hidden, each file's lines are drawn anew once it is on screen: Monaco keeps the width it measures shortly after
+ *  it draws a line, 0 while hidden, and then takes a press on the line's code for one past its end. All at once took over a second for 60 files. */
+export const measureAgain = new IntersectionObserver((seen) => {
+  for (const { target, isIntersecting } of seen) {
+    if (!isIntersecting) continue
+    measureAgain.unobserve(target)
+    const s = [...sections.values()].find((x) => x.section === target)
+    if (!s?.editor || s.host.hidden) continue
+    for (const ed of s.split ? [s.editor.getOriginalEditor(), s.editor.getModifiedEditor()] : [s.editor.getModifiedEditor()]) {
+      // Only a line that looks different is drawn anew.
+      const other = ed.createDecorationsCollection([{ range: new monaco.Range(1, 1, (ed.getModel()?.getLineCount() ?? 0) + 1, 1), options: { inlineClassName: 'drawn-anew' } }])
+      ed.render(true)
+      other.clear()
+    }
+  }
+})
+
 export const DIFF_PAD = 16 // .diff's top padding; the sticky file head sits that far above the visible top
 /** The editor shows the part of its track that is under the sticky line, like the page had scrolled it. */
 export function syncScroll(s: Section) {
@@ -786,7 +851,8 @@ export function syncScroll(s: Section) {
   const ed = s.editor.getModifiedEditor()
   const max = ed.getContentHeight() - s.host.offsetHeight
   const want = max <= 0 ? 0 : Math.min(max, Math.max(0, s.host.getBoundingClientRect().top - s.track.getBoundingClientRect().top))
-  if (ed.getScrollTop() !== want) ed.setScrollTop(want)
+  // The old side too: Monaco can put it back at an earlier place when it grows, and a new side with no room to scroll does not follow.
+  for (const side of [s.editor.getOriginalEditor(), ed]) if (side.getScrollTop() !== want) side.setScrollTop(want)
 }
 
 /** The part of the diff that code can show in: under the file's sticky head when `head`. */
@@ -1198,6 +1264,19 @@ export function addZone(
   return { id, zone }
 }
 
+/** Scrolls the page alone so that `el`, in a card on the diff, is below its file's head: by the least, or to its start when it is too long.
+ *  scrollIntoView scrolls Monaco's own boxes too, which it then undoes. False: `el` is not on the diff. */
+export function showInZone(el: Element) {
+  const s = el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
+  if (!s) return false
+  for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
+  const box = el.getBoundingClientRect()
+  const { top, height } = roomIn(s, true)
+  const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
+  if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
+  return true
+}
+
 // ---- Monaco theme from Orca's --orca-* variables ----
 const probe = h('span', { style: 'display:none' })
 /** The diff's listeners and the theme probe, once the page skeleton is in place. */
@@ -1210,13 +1289,7 @@ export function wireDiff() {
   addEventListener('keydown', (e) => {
     if (e.key === 'Tab') requestAnimationFrame(() => {
       const el = document.activeElement!
-      const s = !e.defaultPrevented && !el.matches('[tabindex="-1"]') && el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
-      if (!s) return
-      for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
-      const box = el.getBoundingClientRect()
-      const { top, height } = roomIn(s, true)
-      const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
-      if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
+      if (!e.defaultPrevented && !el.matches('[tabindex="-1"]')) showInZone(el)
     })
   })
   document.body.append(probe, overflow.overflowWidgetsDomNode)
@@ -1450,6 +1523,8 @@ export function mountReviewOrder(host: {
     }, 400)
   })
   let touched = false
+  /** When the first frame with this diff was drawn: a slow start is not time to read. */
+  let drawnAt: number | undefined
   /** The order shown was not kept from an earlier visit. */
   let fresh = true
   for (const event of ['pointerdown', 'keydown', 'wheel']) addEventListener(event, () => { touched = true }, { capture: true, passive: true })
@@ -1511,7 +1586,7 @@ export function mountReviewOrder(host: {
     if (!read || at !== key || !files) return
     if (read.draftable) (draftable = true), host.draw()
     const same = () => (order.review ?? '') === read.hash
-    const early = fresh && !touched && performance.now() - orderStarted < SETTLE_MS
+    const early = fresh && !touched && (drawnAt === undefined || performance.now() - drawnAt < SETTLE_MS)
     // A jump under way, or the old place being put back, would end off its file when others land above it: late rules wait until the diff is at rest.
     for (let from; read.rules && !same() && !early && (restore || from !== diffEl.scrollTop);) {
       from = diffEl.scrollTop
@@ -1582,7 +1657,7 @@ export function mountReviewOrder(host: {
   function endGuide() {
     done = true
     guide = undefined
-    void orca.storage.set(GUIDE_KEY, true).catch(() => {})
+    void store(GUIDE_KEY, true).catch(() => {})
   }
 
   function changeMap(next: boolean) {
@@ -1843,6 +1918,8 @@ export function mountReviewOrder(host: {
         guidanceOf = base
         orderReason = undefined
         orderStarted = performance.now()
+        drawnAt = undefined
+        requestAnimationFrame(() => { if (key === head) drawnAt ??= performance.now() })
         turn++
         files = undefined
         open = host.map()?.open === true

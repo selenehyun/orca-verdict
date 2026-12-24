@@ -38,6 +38,17 @@ test('remote citations skip an exact directory and resolve a unique file at the 
   await assert.rejects(citedFileAt(new GitHub(exec), ref, 'cart.ts', sha, false), /git\.notFile.*cart\.ts/)
 })
 
+test('a shortened remote citation names every match, also of a list GitHub cut off, and says when there is none', async () => {
+  const read = (paths: string[], truncated = false) => citedFileAt(new GitHub(fake(({ path }) =>
+    path.includes('/git/commits/') ? http(200, { tree: { sha: 'b'.repeat(40) } })
+      : path.includes('/git/trees/') ? http(200, { truncated, tree: [{ path: 'docs/cart.md', type: 'tree' }, ...paths.map((path) => ({ path, type: 'blob' }))] })
+      : { stdout: http(404, { message: 'Not Found' }) }).exec), ref, 'cart.md', 'a'.repeat(40), true)
+  assert.deepEqual(await read(['a/cart.md', 'b/cart.md', 'b/smart-cart.md']), { path: 'cart.md', text: '', matches: ['a/cart.md', 'b/cart.md'] })
+  assert.deepEqual(await read(['a/cart.md'], true), { path: 'cart.md', text: '', matches: ['a/cart.md'], partial: true })
+  assert.deepEqual(await read([], true), { path: 'cart.md', text: '', matches: [], partial: true })
+  await assert.rejects(read(['a/other.md']), /cited\.none\{"path":"cart\.md"\}/)
+})
+
 const comment = (id: string, body = id, author = 'me', createdAt = '2026-12-18T00:00:00Z') => ({ id, body, createdAt, url: `https://github.com/o/r/pull/7#${id}`, state: 'SUBMITTED', viewerCanUpdate: true, viewerCanDelete: true, diffHunk: '@@ -1 +1 @@', author: { login: author } })
 const threadNode = (id: string, comments: unknown[], hasNext = false, extra = {}) => ({ id, path: 'a.ts', subjectType: 'LINE', line: 2, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 2, originalStartLine: null, isResolved: false, isOutdated: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: false, comments: { nodes: comments, pageInfo: { hasNextPage: hasNext, endCursor: hasNext ? `${id}-c1` : null } }, ...extra })
 const pr: PrMeta = { id: 'PR_1', owner: 'o', repo: 'r', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: 'OPEN', isDraft: true, reviewDecision: null, baseSha: 'b'.repeat(40), headSha: 'a'.repeat(40), viewer: 'me' }

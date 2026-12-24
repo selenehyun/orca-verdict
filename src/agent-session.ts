@@ -45,6 +45,8 @@ type Deps = {
   tabWs: (panel: string) => Promise<Ws>
   peekWorkspace?: (review?: string, tag?: string) => string | undefined
   sessionWrite: typeof updateReview
+  /** Notes a cached answer as one of the review with this ledger (storage.ts), so that it goes with it. */
+  shares: (ledger: string | undefined, key: string) => void
 }
 export type SessionAgent = { terminalId: string; agent: string; state: string }
 
@@ -643,8 +645,20 @@ type BehaviorRun = { controller: AbortController; waiting: number; ready: (check
 const behaviorRuns = new Map<string, BehaviorRun>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
+/** The agent, model, effort and CLI the settings choose for a role. The claude CLI path keeps its old key (directorCliPath); codex has its own. */
+export async function runnerOf(orca: OrcaWorkerApi, role: Role, author?: string, checkout?: string) {
+  const setting = (key: string) => orca.settings.get(key).catch(() => undefined)
+  const { agent, note } = resolveAgent(await setting('agentRunner'), role, author)
+  if (note) orca.log(note)
+  const { model = '', effort } = resolveModel(agent, role, migrateModel(role, await setting(`${role}Model`)), await setting(`${role}Effort`))
+  const path = await setting(agent === 'codex' ? 'codexCliPath' : 'directorCliPath')
+  const set = typeof path === 'string' ? path.trim() : ''
+  const cli = await findCli(set, undefined, agent, checkout)
+  return { agent, model, effort, cli, missing: coded('cli.notFound', { agent, where: set || 'PATH, ~/.local/bin, /opt/homebrew/bin' }) }
+}
+
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
-export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' | 'tabFile' | 'sessionWrite'>) {
+export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' | 'tabFile' | 'sessionWrite' | 'shares'>) {
   /** Traces hold code: for the owner only, and outside every checkout, where no .gitignore or link of a branch reaches them. */
   const writeTrace = async (t: NonNullable<Session['trace']>) => {
     try {
@@ -661,18 +675,13 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   }
   /** Each editor's review author (its brief), for the runner setting's `auto`. */
   const authors = new Map<string, string | undefined>()
-  /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). The claude CLI
-   *  path keeps its old key (directorCliPath); codex has its own. Every role needs the review's checkout, confirmed: without
+  /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). Every role needs the review's checkout, confirmed: without
    *  one, or with the CLI inside it, there is no CLI. */
   const runnerFor = async (panel: string, role: Role, checkout: string | undefined, author = authors.get(panel)) => {
-    const { agent, note } = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), role, author)
-    if (note) orca.log(note)
-    const stored = await orca.settings.get(`${role}Model`).catch(() => undefined)
-    const { model = '', effort } = resolveModel(agent, role, migrateModel(role, stored), await orca.settings.get(`${role}Effort`).catch(() => undefined))
-    const found = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent, checkout)
+    const { cli: found, ...runner } = await runnerOf(orca, role, author, checkout)
     const cli = found && checkout && outside(found, checkout) ? found : null
-    const missing = !checkout ? coded('worker.noWorkspace') : found && !cli ? coded('cli.inCheckout', { cli: found }) : coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
-    return { agent, model, effort, cli, missing }
+    const missing = !checkout ? coded('worker.noWorkspace') : found && !cli ? coded('cli.inCheckout', { cli: found }) : runner.missing
+    return { ...runner, cli, missing }
   }
   const logOrder = (reason: string, ms: number, files: number) => orca.log(`review order: ${reason} ${ms} ms ${files} files`)
   orca.panels.handle('review.orderStatus', async (input) => {
@@ -825,7 +834,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       const cacheKey = `review-order-v1:${digest}`
       const stored = await orca.storage.get(cacheKey).catch(() => null)
       const saved = typeof stored === 'string' ? JSON.parse(stored).result as unknown : null
-      if (saved) return logged('cached', saved)
+      if (saved) return deps.shares(cost, cacheKey), logged('cached', saved)
       const home = await deps.tabWs(panel.id).catch(() => undefined)
       // The tab's verified local workspace guards CLI selection. The process runs outside it and only receives the diff.
       const runner = await runnerFor(panel.id, 'director', home?.path ?? process.cwd(), author)
@@ -840,7 +849,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       begin()
       const { raw, failed } = await askOnce(runner.cli, args, home?.path, prompt, cost)
       const answer = logged(failed ?? (raw ? 'ok' : 'empty_result'), failed ? null : raw ?? null)
-      if (answer.result) await orca.storage.set(cacheKey, JSON.stringify(answer)).catch(() => undefined)
+      if (answer.result) await orca.storage.set(cacheKey, JSON.stringify(answer)).then(() => deps.shares(cost, cacheKey), () => undefined)
       return answer
     })().catch(() => logged('worker_error'))
     orderCalls.set(digest, { work: run, begun })
@@ -1120,7 +1129,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         if (stopped()) return {}
         const stored = await orca.storage.get(key).catch(() => null)
         if (stopped()) return {}
-        if (Array.isArray(stored)) return { checks: validateChecks({ checks: stored }, hunks) }
+        if (Array.isArray(stored)) return deps.shares(cost, key), { checks: validateChecks({ checks: stored }, hunks) }
         const path = await str('directorCliPath', '')
         if (stopped()) return {}
         const cli = await findCli(path, undefined, 'claude', checkout)
@@ -1149,7 +1158,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
           }, undefined, undefined, false, costTo(orca, cost, 'explain'))
         })
         if (stopped() || !result.checks) return {}
-        await orca.storage.set(key, result.checks).catch(() => {})
+        await orca.storage.set(key, result.checks).then(() => deps.shares(cost, key), () => {})
         return stopped() ? {} : result
       }
       run = { controller, waiting: 0, ready, work: work().catch(() => ({})) }

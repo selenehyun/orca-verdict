@@ -66,6 +66,9 @@ export type FixNote = { findingId?: string; reason?: string }
 export type FixVerdict = 'ok' | 'reopened'
 /** One place in the code, as the agent believes it is: `snippet` is the exact text it expects there. */
 export type CodePlace = { path: string; ref: CodeRef; line: number; endLine?: number; note: string; snippet?: string; unconfirmed?: true }
+/** A cited file as it was read. `matches`: several files end with the cited path, so the text is empty and one of them is to be
+ *  read. `partial`: GitHub sent only part of its file list, so there may be others (or `matches` is empty). */
+export type CitedFile = { path: string; text: string; matches?: string[]; partial?: true }
 export type CitationOrigin = Pick<CodePlace, 'path' | 'ref' | 'line' | 'endLine'>
 export type Hop = CodePlace & { id?: string; symbol?: string }
 /** An explanation step, from a fixed catalog the editor knows how to draw. `live`: written by the
