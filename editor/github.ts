@@ -97,11 +97,12 @@ export function askMark(finding?: string) {
   showAsker(el, finding)
   return el
 }
-/** The agent of the header's button (sessionChip), once it is known; until then the mark is empty and as wide. */
+/** The agent the worker gives it to (deliver): the running session's, else the closed one's it resumes, else the one chosen in the
+ *  header. Until that is known, the mark is empty and as wide. */
 function showAsker(el: HTMLElement, text = el.closest('.ask-more, .gh-compose')?.querySelector('textarea')?.value) {
   // A finding's question without a session, or one that asks for a check, goes to a background call (askLive), whose agent the editor does not know.
   const background = el.dataset.finding !== undefined && (!sessionReady() || routeMode(text) === 'investigate')
-  const agent = background ? '' : session.agent?.agent ?? (picker && lookedFor === prOf(r()!) ? shownChoice().id : '')
+  const agent = background ? '' : session.agent?.agent ?? session.next ?? (session.next === null && picker ? shownChoice().id : '')
   const name = agent && displayAgent(agent)
   if (el.dataset.agent === agent && el.title === name) return
   el.dataset.agent = agent
@@ -3105,7 +3106,7 @@ function askedEl(a: Asked): HTMLElement {
 }
 
 // ---- the agent session: "에이전트 열기" and questions with context (src/agent-session.ts) ----
-type Session = { workspace?: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; error?: string; asked?: string }
+type Session = { workspace?: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; next?: string | null; error?: string; asked?: string }
 let session: Session = {}
 /** The review the session on screen was looked up for (prOf): an answer for another one's does not land here. */
 let sessionOf = ''
@@ -3460,7 +3461,7 @@ async function lookSession(start: boolean) {
   try {
     const out = await tab('agent.attach', ask, start ? LONG : undefined).finally(() => { if (of && here()) lookedFor = of })
     if (!here()) return
-    session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
+    session = { workspace: out.workspace, next: out.next, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
     if (!here()) {
       if (start) throw e // kept for when that review is back

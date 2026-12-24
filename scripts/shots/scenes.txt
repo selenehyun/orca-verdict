@@ -237,8 +237,8 @@
 12 GH=remote AGENT=working LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh conversation
 25 GH=remote AGENT=working LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh answer-look
 25 GH=remote AGENT=working LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh answer-look
-25 GH=remote THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-mark
-25 GH=remote THEME=light node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-mark
+35 GH=remote THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-mark
+35 GH=remote THEME=light node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-mark
 12 GH=remote THEME=dark node scripts/shots/real.mjs off sandbox-pr1-finding unified gh ask-mark
 12 GH=remote THEME=light node scripts/shots/real.mjs off sandbox-pr1-finding unified gh ask-mark
 25 PERSIST=1 GH=remote AGENT=working LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh one-box

@@ -8834,10 +8834,11 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual((await typed()).slice(0, 2), [TEXT, 3], `${name}: the text and the caret stay`)
       await shot(`ask-mark-${name}-session-${state}`)
     }
-    await ev(`Object.assign(window.__handlers, {
-      'agent.attach': async ({ start }) => ({ workspace: { id: 'ws1', name: 'sample' }, ...(start ? { agent: { terminalId: 't1', agent: 'grok', state: 'done' } } : {}) }),
+    const agents = () => ev(`Object.assign(window.__handlers, {
+      'agent.attach': async ({ start }) => ({ workspace: { id: 'ws1', name: 'sample' }, ...(start ? { agent: { terminalId: 't1', agent: 'grok', state: 'done' } } : { next: null }) }),
       'agent.picker': async () => ({ choice: { id: window.__pick }, agents: [['claude', 'Claude'], ['codex', 'Codex'], ['grok', 'Grok']].map(([id, name]) => ({ id, name, default: id === 'claude' })) })
     })`)
+    await agents()
     if (process.argv[3].includes('finding')) {
       await scrollTo('article.card')
       await sleep(400)
@@ -8883,6 +8884,20 @@ if (process.argv[5] === 'gh') {
     await until("document.activeElement.matches('.gh-thread .gh-ask textarea')")
     await is('.gh-thread .gh-ask .gh-hint', agent('claude.svg', 'Claude'), 'a question about a thread')
     await shot(`ask-mark-thread-${state}`)
+    // Reopened without a running session: the closed one that a question resumes comes before the chosen agent.
+    for (const [next, want, why] of [['{"next":"codex"}', agent('codex.svg', 'Codex'), 'closed'], ['{}', nobody, 'unread']]) {
+      await ev(`sessionStorage.setItem('agent-next', '${next}')`)
+      await cdp('Page.reload')
+      await until("!!document.querySelector('.gh-thread') && !!document.querySelector('.agent-chip')")
+      await agents()
+      await choose('claude')
+      await until("document.querySelector('.agent-chip').textContent.includes('Claude')")
+      await select()
+      await key('?', 'Slash', 8)
+      await until("document.activeElement.matches('.gh-compose textarea')")
+      await is('.gh-compose .gh-th-head', want, `${why}: the session a question resumes, not the chosen agent`)
+      await shot(`ask-mark-lines-${why}-${state}`)
+    }
     console.log('PASS ask-mark')
     process.exit(0)
   }

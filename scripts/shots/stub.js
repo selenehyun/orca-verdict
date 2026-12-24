@@ -272,7 +272,7 @@ const handlers = {
   'skills.draft': async () => JSON.parse(sessionStorage.getItem('draft-answer') ?? '{}'),
   // A checkout review whose branch has no PR (gh-stub.js replaces this with the recorded sandbox PR).
   'gh.load': async () => { throw new Error('\u2063i18n:gh.err.noPr') },
-  'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' } })
+  'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' }, next: null })
 }
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
