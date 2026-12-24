@@ -1825,21 +1825,25 @@ if (process.argv[5] === 'order') {
 
       // A key, or a wheel turn over the left list, ends the restore before the lines are in: the line that was read is still kept, and the list's own new place.
       const listTop = "Math.round(document.querySelector('.plist').scrollTop)"
-      for (const what of ['a key while the lines load', 'the list scrolled while the lines load']) {
+      for (const what of ['a key while the lines load', 'B opens the list while the lines load', 'the list scrolled while the lines load']) {
+        // B with the list folded, in a high window: elsewhere its new width scrolls the page by itself, and a scrolled page has a new place.
+        await size(what.startsWith('B') ? 900 : 300)
         await start(80)
+        if (what.startsWith('B')) await key('b', 'KeyB')
         await scrollTo(fileTop, -900)
         await scrollTo(lineTop(50), 100)
         was = await ev(lineTop(50))
         const read = await ev('JSON.stringify(JSON.parse(window.__text).files)')
         await back('for (const file of review.files) delete file.hunks')
-        if (what.startsWith('a key')) await key('Shift', 'ShiftLeft', 0)
+        if (what.startsWith('B')) await key('b', 'KeyB')
+        else if (what.startsWith('a key')) await key('Shift', 'ShiftLeft', 0)
         else {
           const [x, y] = await ev("(() => { const b = document.querySelector('.plist').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()")
           await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 60 })
         }
         await sleep(700)
         const list = await ev(listTop)
-        assert.equal(list > 0, !what.startsWith('a key'), `The list is at ${list}`)
+        assert.equal(list > 0, what.startsWith('the list'), `The list is at ${list}`)
         await ev('window.__cut = true')
         await back(`review.files = ${read}`)
         await check(what, lineTop(50), was)
