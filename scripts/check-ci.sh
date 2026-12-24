@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shared by the GitHub docs check and the full local check.
+# Shared by the GitHub docs check and the full check.
 set -e
 cd "$(dirname "$0")/.."
 
