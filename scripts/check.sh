@@ -33,8 +33,8 @@ orca plugin check . --json
 # A frame entry that is missing, or that a module imports (Orca answers that import with HTML: a blank editor); check does not say so.
 node scripts/frame-entries.mjs
 node scripts/dev.mjs
-orca plugin validate .dev-plugin --json
-orca plugin validate . --json
+node scripts/validate.mjs .dev-plugin
+node scripts/validate.mjs
 # Reads HEAD's files as an install does, so commit first: file names, name collisions, the 2,000-file and 50 MiB limits.
 orca plugin release-entry . --json
 # CI runs the scenes in shards beside this script (.github/workflows/full-check.yml).

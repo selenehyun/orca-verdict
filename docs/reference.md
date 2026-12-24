@@ -570,7 +570,7 @@ node scripts/shots/scenes.mjs 3/12 # one shard of its browser scenes, as GitHub'
 npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 orca plugin check . --json
-orca plugin validate . --json       # must show no warnings: src/validate.test.ts fails the tests otherwise
+node scripts/validate.mjs           # orca plugin validate on every loaded file, in groups: no warning but its own file limit
 orca plugin release-entry . --json  # what an install of HEAD would refuse: symlinks, file names, size limits
 scripts/build-mcp.sh               # mcp/server.mjs (stable entry) + mcp/tools.mjs (reloaded by a running server on change)
 node scripts/smoke.mjs             # the bundled server over stdio, against a temp git repo
@@ -628,7 +628,7 @@ Before merging a PR, pass the [related checks](../AGENTS.md#checks) and follow t
 
 Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Verdict. All development copies share that key, but each generated manifest names its own server file. Load only the owner’s copy. Live checks in Orca happen on `main` after the PR is merged.
 
-`orca plugin validate` checks host calls only in the first 64 files the entries load (it does not follow a folder import such as `./cursor`), and the repo is at that limit: `src/validate.test.ts` fails on the warning. A change that adds a loaded file folds a small helper into its neighbour instead.
+`orca plugin validate` checks host calls only in the first 64 files and 512 imports the entries load (it does not follow a folder import such as `./cursor`), and warns when it left some out. `scripts/validate.mjs` accepts that one warning and validates all loaded files again in groups, as temporary plugins outside the repo; `src/validate.test.ts` fails on any other finding.
 
 ## Releasing
 
