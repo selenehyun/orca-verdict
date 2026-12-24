@@ -429,7 +429,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       const failure = request && codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession'))
         : hostCode === 'invalid_params' || hostCode === 'too_large' || OUTSIDE.test((e as Error).message) ? new Error(coded('handoff.notTyped'))
         // Orca's answer to the typing was lost: the agent may have it.
-        : typing && !(e as { untyped?: true }).untyped && !codeOf((e as Error).message) ? new Error(coded('agent.askUnknown')) : e
+        : codeOf((e as Error).message) ? e
+        : typing && !(e as { untyped?: true }).untyped ? new Error(coded('agent.askUnknown'))
+        // Coded, or the review takes a plain failure for a lost answer.
+        : new Error(coded('agent.gaveUp', { what: coded('handoff.notTyped'), how: (e as Error).message }))
       return unblock(failure).catch(async (err: unknown) => {
         const at = recorded
         if (at && findingId && request) {

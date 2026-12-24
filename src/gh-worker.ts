@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
@@ -713,16 +713,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
   }
   orca.panels.handle('gh.peek', (input, { panel }) => load(input, panel.id, true))
-  orca.panels.handle('gh.load', async (input, { panel }) => (await load(input, panel.id))!)
+  orca.panels.handle('gh.load', async (input, { panel }) => partsOf((await load(input, panel.id))!))
 
   orca.panels.handle('gh.asks', async ({ review }, { panel }) => {
     const path = await deps.tabPath?.(panel.id)
     const asks = path && viewAt('', path, review)
-    return asks ? { view: asks.view } : {}
+    return partsOf(asks ? { view: asks.view } : {})
   })
   orca.panels.handle('gh.view', async (input, { panel }) => {
     const { key, review, view, at } = unpack(input, panel.id, 'gh.view')
-    const e = key === undefined ? undefined : entry(key)
+    // A key this worker does not know (it was restarted): as a page without a load.
+    const e = key === undefined ? undefined : cache.get(key)
     const ws = await deps.tabWs(panel.id, false)
     const path = await deps.tabPath?.(panel.id)
     if (path && view && typeof view === 'object' && (!e || e.scope && ws.id === e.workspace) && Number.isFinite(at) && typeof review === 'string' && review.length <= 512 &&
@@ -730,6 +731,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       Array.isArray(view.drafts) && view.drafts.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === 'string')) &&
       typeof view.picker === 'boolean' &&
       (view.more === undefined || Array.isArray(view.more) && view.more.every((id) => typeof id === 'string')) &&
+      (view.sizes === undefined || Array.isArray(view.sizes) && view.sizes.every((s) => Array.isArray(s) && typeof s[0] === 'string' && Number.isFinite(s[1]) && Number.isFinite(s[2]))) &&
       (view.askOpen === undefined || Array.isArray(view.askOpen) && view.askOpen.every((id) => typeof id === 'string')) &&
       (view.questions === undefined || Array.isArray(view.questions) && view.questions.every((q) => q && q.review &&
         typeof q.path === 'string' && typeof q.context === 'string' && typeof q.title === 'string' &&
@@ -744,8 +746,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
           const slot = changeDeskKey(path, review, e.ref, e.viewer)
           // Only this process knows how a question on its way ends: a copy that outlives it would wait for ever.
           const questions = view.questions?.map((q) => ({ ...q, turns: q.turns.filter((turn) => !view.sending?.some((x) => x.id === turn.id)) })).filter((q) => q.turns.some((turn) => turn.proposal))
-          if (questions?.length) await orca.storage.set(slot, JSON.parse(JSON.stringify({ at, questions })))
-          else if (await orca.storage.get(slot)) await orca.storage.delete(slot)
+          try {
+            if (questions?.length) await orca.storage.set(slot, JSON.parse(JSON.stringify({ at, questions })))
+            else if (await orca.storage.get(slot)) await orca.storage.delete(slot)
+          } catch (err) {
+            orca.log(`questions not stored for a later worker: ${String(err)}`) // this one has them
+          }
         }
       }
       return { ok: true }
@@ -952,6 +958,32 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const data = await avatars.get(url)
     if (!data) avatars.delete(url)
     return data ? { data } : {}
+  })
+
+  // Attached pictures: four read at a time, over all tabs. The last used, up to 16 MiB, are there at once when a tab comes back.
+  const pictures = new Map<string, Picture>()
+  const queue: (() => void)[] = []
+  let reading = 0
+  orca.panels.handle('gh.picture', async ({ id, asset }) => {
+    const key = `${id} ${asset}`
+    let got: Picture | null | undefined = pictures.get(key)
+    if (!got) {
+      if (reading < 4) reading++
+      else await new Promise<void>((go) => queue.push(go))
+      got = await fetchPicture(githubCom(ghExec(undefined, 20_000)), id, asset)
+      const next = queue.shift()
+      next ? next() : reading--
+    }
+    if (!got) return got === null ? { never: true as const } : {}
+    pictures.delete(key)
+    pictures.set(key, got)
+    let size = [...pictures.values()].reduce((sum, p) => sum + p.data.length, 0)
+    for (const [old, p] of pictures) {
+      if (size <= 16 * 1024 * 1024) break
+      pictures.delete(old)
+      size -= p.data.length
+    }
+    return partsOf(got)
   })
 
   // Re-reads only the threads and Viewed states (after a write), keeping the key, and keeps them for the tab's next draw.

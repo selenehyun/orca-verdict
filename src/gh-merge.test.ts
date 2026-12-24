@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { REVIEW_EXT } from './build.mjs'
 import { parseReview, serializeReview } from './format'
 import { GhError, GitHub, mutate, readMerge, type Exec, type Seen } from './github'
-import type { MergeInfo, MergeMethod } from './gh-model'
+import type { GhLoad, MergeInfo, MergeMethod } from './gh-model'
 import { usedVerdictHost as mockHost, makeRepo, tagsOf } from './test-repo'
 import * as main from './worker'
 
@@ -272,7 +272,7 @@ else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullReque
       const keys: string[] = []
       for (const tab of tabs) {
         await worker.request('review.bind', { ...tab, id: review.id, title: review.title, findingIds: [], tags: await tagsOf(file) }, editor)
-        keys.push((await worker.request('gh.load', { ...tab, github }, editor)).key)
+        keys.push((await worker.request('gh.load', { ...tab, github }, editor) as GhLoad).key)
       }
       await go({
         send: (i, id) => worker.request('gh.mutate', { ...tabs[i]!, key: keys[i]!, id, ...seen, mutation: squash }, editor).then(() => 'merged', (e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0]),
