@@ -5862,6 +5862,12 @@ if (process.argv[5] === 'gh') {
     } else await click(...p)
     await sleep(700)
   }
+  /** For a button that a send moves (the line of unsent texts, 38 px, comes or goes): pressed once more, as a person would, only when the click did not reach it. */
+  const pressMoving = async (sel) => {
+    await ev(`window.__missed = true; addEventListener('click', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
+    await press(sel)
+    if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
+  }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
   // The line that counts unsent texts comes only for one whose box is not drawn, so typing moves nothing.
   if (scene === 'unsent-line') {
@@ -6858,12 +6864,6 @@ if (process.argv[5] === 'gh') {
         api['ask.replies'] = (input) => (window.__looked = input, { replies: Object.fromEntries(input.ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
         api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input))
       })()`)
-      // The line of unsent texts can move the button 38 px between the look and the press: pressed once more, as a person would.
-      const send = async (sel) => {
-        await ev(`addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
-        await press(sel)
-        if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
-      }
       let asked = 0
       const answer = async (text, githubReply) => {
         await wait(`window.__asked?.length === ${++asked}`)
@@ -6874,11 +6874,11 @@ if (process.argv[5] === 'gh') {
       await press(`${at} .gh-foot button`, '질문')
       await wait("document.activeElement.dataset.key === 'ask:apart-3'")
       await type('Is it used?')
-      await send(`${at} button[data-send^="ask:"]`)
+      await pressMoving(`${at} button[data-send^="ask:"]`)
       await answer('It is.', 'Yes, the header uses it.')
       await press(`${at} [data-anchor^="more:"]`)
       await type('Only there?')
-      await send(`${at} .gh-asked .gh-ask button.primary`)
+      await pressMoving(`${at} .gh-asked .gh-ask button.primary`)
       // Answered by a session whose review_reply has no githubReply yet: the reply ends its text, and the worker's own code takes it out.
       // The person is in the empty box meanwhile.
       await wait(`window.__asked?.length === ${++asked}`)
@@ -9455,7 +9455,7 @@ if (process.argv[5] === 'gh') {
       await ev("window.__send = window.__handlers['agent.ask']; window.__handlers['agent.ask'] = () => new Promise((_, no) => { window.__fail = () => no(new Error('sample failure')) })")
       await key('Enter', 'Enter', MOD)
       await wait('!!window.__fail')
-      await press('[data-anchor="btn.more"]')
+      await pressMoving('[data-anchor="btn.more"]')
       await wait(inFinding)
       await type('쓰는 중')
       await ev("window.__fail?.(); window.__handlers['agent.ask'] = window.__send")
