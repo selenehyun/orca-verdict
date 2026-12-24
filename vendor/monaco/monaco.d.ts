@@ -19,6 +19,9 @@ export declare namespace editor {
     getLineCount(): number
     getLineMaxColumn(line: number): number
     getLineContent(line: number): string
+    getLineFirstNonWhitespaceColumn(line: number): number
+    getOffsetAt(position: { lineNumber: number; column: number }): number
+    getPositionAt(offset: number): { lineNumber: number; column: number }
     getValueInRange(range: IRange): string
     getWordAtPosition(position: { lineNumber: number; column: number }): { word: string; startColumn: number; endColumn: number } | null
   }

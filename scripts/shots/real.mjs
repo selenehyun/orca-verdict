@@ -467,9 +467,17 @@ if (process.argv[6] === 'thread-reopen') {
       }
     }` })
 }
+// How wide the guide's shown drag was, frame by frame, and what was spoken: it plays before a scene can look.
+if (process.argv[5] === 'tutorial') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__shown = new Set(); window.__said = []
+new MutationObserver((all) => all.forEach((m) => m.target.nodeType === 1 && m.target.closest('[aria-live], [role=status]') && window.__said.push(m.target.textContent))).observe(document, { subtree: true, childList: true })
+;(function look() {
+  const w = [...document.querySelectorAll('.editor.modified .ac-hl')].reduce((sum, e) => sum + e.getBoundingClientRect().width, 0)
+  if (w) window.__shown.add(Math.round(w) + ' ' + document.querySelector('.ac').style.transform)
+  requestAnimationFrame(look)
+})()` })
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
-await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&tutorial=${process.env.TUTORIAL ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 if (process.argv[5] === 'symbols') {
   await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   process.exit(0)
@@ -3402,6 +3410,120 @@ if (process.argv[5] === 'drag-explain') {
     window.__dragPlans.length === window.__beforeSignOut[1] + 1 &&
     ${bubble}?.includes('CLI에 로그인하지 않았어요') && !${retry}?.hidden`), 'signed out shows reason and Retry')
   assert.deepEqual(failures, [])
+  process.exit(0)
+}
+// The guide's drag and ask steps, with a real drag, `?` and send. TUTORIAL=done: only these two, once. TUTORIAL=none: the whole guide, then the
+// example is sent. `draft`: the person's own text on those lines stays. `reduced` (with SELECTION_REDUCED=1): the lines are marked at once, and the code is selected with the keyboard.
+if (process.argv[5] === 'tutorial') {
+  const assert = (await import('node:assert/strict')).default
+  const what = process.argv[6]
+  const example = '이 코드는 왜 필요한가요?'
+  const until = async (expr, name) => {
+    for (let i = 0; i < 300; i++) { if (await ev(expr)) return; await sleep(30) }
+    assert.fail(`${name}: ${await shown()}\n${logs.slice(-8).join('\n')}`)
+  }
+  const shot = async (name) => { await sleep(500); writeFileSync(join(OUT, `tutorial-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')) }
+  const label = (text) => `[...document.querySelectorAll('.ac.lbl .ac-txt.in')].some((e) => e.textContent.includes(${JSON.stringify(text)}))`
+  const box = `document.querySelector('.gh-compose textarea, .ask-more textarea')`
+  const sent = () => ev('window.__asked?.length ?? 0')
+  const line = (text) => ev(`(() => { const r = [...document.querySelectorAll('.editor.modified .view-line > span')].find((e) => e.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)})).getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.right] })()`)
+  const dragCode = async () => {
+    const [x1, y1] = await line('// Quantities below zero'), [, y2, x2] = await line('return items.reduce')
+    await drag([x1 + 16, y1], [Math.min(x2 - 2, (process.env.W ?? 1400) - 80), y2], false) // past the view it would scroll sideways
+  }
+  const clear = async (name) => {
+    const hits = await ev(`(() => {
+      const r = (e) => e.getBoundingClientRect()
+      const l = r([...document.querySelectorAll('.ac.lbl')].find((e) => !e.hidden))
+      return [...document.querySelectorAll('.ac-selection:not([hidden]), .gh-sel, .editor.modified .selected-text, .gh-compose')].filter((e) => {
+        const a = r(e)
+        return a.width && a.height && a.left < l.right - 1 && l.left < a.right - 1 && a.top < l.bottom - 1 && l.top < a.bottom - 1
+      }).map((e) => e.className)
+    })()`)
+    assert.deepEqual(hits, [], `${name}: the label covers nothing it speaks about`)
+  }
+  await ev(`window.__views = []; window.__handlers['gh.view'] = async ({ view }) => (window.__views.push(view), { ok: true })`)
+  await until("!!document.querySelector('.editor.modified .view-line')", 'code')
+  const total = what === 'mini' || what === 'reduced' ? 2 : 10
+  const at = total === 2 ? 1 : 3
+  if (what === 'draft') {
+    await dragCode()
+    await until("!!document.querySelector('.ac-selection:not([hidden])')", 'card')
+    await key('?', 'Slash', 8)
+    await until(`document.activeElement === ${box}`, 'own box')
+    await cdp('Input.insertText', { text: 'My own question' })
+    await key('Escape', 'Escape')
+    await until(`!${box}`, 'own box closed')
+    await ev('document.activeElement.blur()')
+    await key('h', 'KeyH')
+  }
+  if (total === 10) {
+    for (const step of ['1/10', '2/10']) { await until(label(step), step); await key('z', 'KeyZ') }
+  }
+  await until(label(`${at}/${total}`), 'the drag step')
+  assert.ok(await ev(`${label('드래그해 보세요')} && !!document.querySelector('.editor.modified .ac-hl') ${what === 'draft' ? '' : "&& !document.querySelector('.editor.modified .selected-text')"}`), 'the lines are marked, not selected')
+  const widths = new Set((await ev('[...window.__shown]')).map((e) => e.split(' ')[0]))
+  if (what === 'reduced') assert.equal(widths.size, 1, 'the lines are marked at once')
+  if (what === 'mini') assert.ok(widths.size > 5 && await ev('new Set([...window.__shown].map((e) => e.slice(e.indexOf(" ")))).size > 5'), 'the cursor moves along the drag')
+  assert.equal(await ev(`window.__log.filter((e) => e.plan === 'select').length`), what === 'draft' ? 1 : 0, 'the show asks no model')
+  if (what !== 'draft') await clear('drag') // its own first selection is still there
+  await shot(`${what}-1`)
+  if (what === 'reduced') {
+    await ev(`document.querySelector('.editor.modified textarea.inputarea, .editor.modified .native-edit-context').focus()`)
+    // Past the @@ row, then two lines.
+    for (const modifiers of [0, 8, 8]) for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers })
+  } else await dragCode()
+  await until(label(`${at + 1}/${total}`), 'the ask step')
+  assert.ok(await ev(label('?를 눌러')))
+  await until(`document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')`, 'the explanation')
+  await sleep(600)
+  await clear('ask')
+  assert.ok(await ev(`+getComputedStyle([...document.querySelectorAll('.ac.lbl')].find((e) => !e.hidden)).opacity === 1`), 'the pointer the drag ended with does not fade the label')
+  await shot(`${what}-2`)
+  if (what === 'mini') {
+    await key('Escape', 'Escape')
+    await until(label('1/2'), 'Esc on the card closes it: the drag step is back')
+    await dragCode()
+    await until(label('2/2'), 'the ask step again')
+  }
+  await key('?', 'Slash', 8)
+  await until(`document.activeElement === ${box}`, 'the ask box')
+  const text = await ev(`(({ value, selectionStart: a, selectionEnd: b }) => [value, value.slice(a, b)])(${box})`)
+  if (what === 'draft') {
+    assert.equal(text[0], 'My own question', 'the own draft is kept')
+    await until(label('보내면 답이'), 'its words')
+    assert.ok(!(await ev(label('예시 질문'))))
+    console.log('PASS tutorial', what)
+    process.exit(0)
+  }
+  assert.deepEqual(text, [example, example], 'the example is there, selected')
+  await until(label('예시 질문을'), 'the box words')
+  await sleep(400)
+  await clear('box')
+  await shot(`${what}-3`)
+  assert.equal(await sent(), 0, 'nothing is sent without a press')
+  assert.ok(!(await ev('JSON.stringify(window.__views)')).includes(example), 'the example is no draft')
+  if (what === 'full') {
+    await key('Enter', 'Enter', 4)
+    await until('window.__asked?.length === 1', 'sent')
+    assert.ok((await ev('window.__asked[0]')).includes(example))
+    await until(label('5/10'), 'sending goes on to the next step')
+    console.log('PASS tutorial', what)
+    process.exit(0)
+  }
+  await key('Escape', 'Escape')
+  await until(`!${box}`, 'Esc closes the box')
+  await until("!document.querySelector('.ac.lbl .ac-txt.in')", 'the mini guide ends')
+  assert.equal(await sent(), 0)
+  assert.equal(await ev(`orca.storage.get('cursor.tutorial')`), 'asked')
+  const said = await ev('window.__said.join()')
+  for (const words of ['드래그해 보세요', '?를 눌러', '예시 질문을']) assert.ok(said.includes(words), `spoken: ${words}`)
+  await cdp('Page.reload')
+  await sleep(1000)
+  await until("!!document.querySelector('.editor.modified .view-line')", 'code again')
+  await sleep(2500)
+  assert.ok(!(await ev(label('/2'))), 'it does not come back')
+  console.log('PASS tutorial', what)
   process.exit(0)
 }
 if (process.argv[5] === 'step-selection') {
@@ -11344,7 +11466,14 @@ if (process.argv[5] === 'focus-view') {
     const [at, total] = await step()
     if (at && at === total - 1) break
     assert.ok(i < 60, 'the guide never reached the step before the last: ' + (await label()))
-    await key(at === 4 ? 'a' : 'ArrowDown', at === 4 ? 'KeyA' : 'ArrowDown') // the finding's step waits for a decision
+    if ((await label()).includes('드래그해 보세요')) { // done as a person does it: drag, ask, close the box
+      const [x1, x2, y] = await ev(`(() => { const r = [...document.querySelectorAll('.editor.modified .ac-hl')].at(-1).getBoundingClientRect(); return [r.left + 2, r.right - 2, r.top + r.height / 2] })()`)
+      await drag([x1, y], [x2, y], false)
+      for (let n = 0; n < 60 && !(await label()).includes('?를 눌러'); n++) await sleep(100)
+      await key('?', 'Slash', 8)
+      for (let n = 0; n < 60 && !(await label()).includes('예시 질문을'); n++) await sleep(100)
+      await key('Escape', 'Escape')
+    } else await key(at === 4 ? 'a' : 'ArrowDown', at === 4 ? 'KeyA' : 'ArrowDown') // the finding's step waits for a decision
     await sleep(500)
   }
   const text = await label()
@@ -11667,7 +11796,7 @@ if (process.argv[5] === 'view-settings') {
     await key('h', 'KeyH')
     await sleep(1200)
     const label = await ev(`(() => { const x = [...document.querySelectorAll('.ac.lbl .ac-txt')].find((e) => e.textContent); return x && [x.textContent, x.scrollHeight, x.clientHeight] })()`)
-    if (!label || !/\(M\).*1\/8/.test(label[0]) || label[1] > label[2]) cut.push(`${locale} guide: ${JSON.stringify(label)}`)
+    if (!label || !/\(M\).*1\/10/.test(label[0]) || label[1] > label[2]) cut.push(`${locale} guide: ${JSON.stringify(label)}`)
     await key('Escape', 'Escape')
   }
   assert.deepEqual(cut, [], 'nothing is cut in any language')

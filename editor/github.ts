@@ -58,6 +58,8 @@ export type HubHost = {
   /** Shows a file of the diff at a line of it (none: at its head), in front of the walkthrough. */
   showCode(path: string, at?: { side: DiffSide; line: number }): void
   finding(): string | undefined
+  /** The guide's question for an ask box opened now. */
+  example(): string | undefined
   /** The changed behaviors on the diff; `open`: its note is. */
   behaviors(): BehaviorPlace[]
   /** The tab shows this review, drawn: what is pressed is about it. */
@@ -326,7 +328,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>)
 // ---- state ----
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
-type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: Quote; selection?: SelectionRange; inlineSelection?: true }
+type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: Quote; selection?: SelectionRange; inlineSelection?: true; /** The guide's question: in the box until the person types, never a draft. */ example?: string }
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -472,7 +474,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -1382,7 +1384,8 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   const on = desk
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation, 'data-box-scope': on.scope }) as HTMLTextAreaElement
-  ta.value = on.drafts.get(key) ?? ''
+  const example = on.drafts.has(key) ? undefined : composer?.example
+  ta.value = on.drafts.get(key) ?? example ?? ''
   /** What a dismissed suggestion is remembered by. */
   const offer = () => composer ?? replyTurn(key)
   const ghost = () => {
@@ -1450,7 +1453,8 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     if (inflight) inflight.sent = markIds(history[cursor]!.marks).map((mark) => sent.has(mark) ? '1' : '0').join('')
     edit = undefined
     if (composer?.gh) on.drafts.delete(key) // reopening a finding uses its most recently edited range
-    on.drafts.set(key, ta.value)
+    if (example && ta.value === example) on.drafts.delete(key) // undone back to it
+    else on.drafts.set(key, ta.value)
     const from = ta.value ? offer() : undefined
     if (from) dismissedSuggestions.delete(from)
     showGhost()
@@ -1487,7 +1491,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     const give = (tries: number) => focusSoon(() => {
       if (!ta.isConnected || document.activeElement === ta) return
       ta.focus({ preventScroll: true })
-      if (document.activeElement === ta) ta.setSelectionRange(ta.value.length, ta.value.length)
+      if (document.activeElement === ta) ta.setSelectionRange(ta.value === example ? 0 : ta.value.length, ta.value.length)
       else if (tries) give(tries - 1)
     })
     give(30)
@@ -1885,9 +1889,10 @@ function composerEl(c: Composer): HTMLElement {
     void write(on, single ? 'single' : 'thread', m, key, () => sameBox() && (on.composer = undefined))
   }
   const canAsk = c.action === 'ask' && !!c.quote
+  const written = () => on.drafts.has(composerKey(c)) ? draftOf(composerKey(c), on) : c.example ?? ''
   const ask = async () => {
     const owner = on.drafts
-    const text = draftOf(key, on)
+    const text = written()
     if (!text || !c.quote || isAsking(key, owner) || !here()) return
     if (c.finding) {
       if (host.ask(c.finding, c.quote, text)) dropSent(key, on), close()
@@ -1900,7 +1905,7 @@ function composerEl(c: Composer): HTMLElement {
       host.render() // the button shows it is on its way
       // Its key when the answer comes: 새로고침 may have moved the box meanwhile.
       const sent = await askAgent(text, askContext(placeOf(c), c.quote.text), undefined, undefined, () => desk === on && on.composer === c).finally(() => (release(), host.render()))
-      if (sent && draftOf(composerKey(c), on) === text) dropSent(composerKey(c), on), close()
+      if (sent && written() === text) dropSent(composerKey(c), on), close()
       return
     }
     // The card takes the box's place at once; a refused send puts the box and its text back.
@@ -1930,7 +1935,7 @@ function composerEl(c: Composer): HTMLElement {
   const off = !!busy || !!blocked
   return h(
     'section',
-    { class: 'gh gh-compose', 'data-now': 'compose', 'aria-label': t('gh.composeAria', { where }) },
+    { class: 'gh gh-compose', 'data-now': 'compose', 'data-anchor': canAsk ? 'ask.box' : undefined, 'aria-label': t('gh.composeAria', { where }) },
     h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', 'data-say': true }, blocked) : null,
     textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
@@ -1990,6 +1995,8 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   if (anchor && found) next.suggestionPlace = prior ? open?.suggestionPlace : suggestionPlace(found)
   const key = composerKey(next)
   if (adjusted && (was === key || desk.drafts.get(key))) return
+  const example = posts || before || desk.drafts.get(key) ? undefined : host.example()
+  if (example) (next.example = example, desk.drafts.delete(key)) // an emptied box's draft is ''
   if (adjusted && dismissedSuggestions.has(open)) dismissedSuggestions.add(next)
   if (adjusted && was) {
     const recorded = desk.findingLocations.get(was)

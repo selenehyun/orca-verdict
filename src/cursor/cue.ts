@@ -54,6 +54,7 @@ export const ELEMENT_ANCHORS = {
   'btn.deltaNext': 'button Next new (N): steps through what changed since the person last looked',
   'header.checks': 'the project checks in the header (passed, n failed, running); click for the list',
   'btn.more': 'link Ask (?): ask about the finding or a step, or ask for a check',
+  'ask.box': 'the open ask box',
   bar: 'the bottom bar',
   'bar.keys': 'the key legend in the bottom bar',
   'bar.message': 'the last action message in the bottom bar (toast)',

@@ -88,7 +88,7 @@ if (q.has('order')) {
 let diffReads = 0
 let selectionTimedOut = false
 // ?persist=1: storage outlives a reload, as orca.storage outlives an editor tab Orca tore down (scene tabswitch).
-const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
+const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': q.get('tutorial') === 'none' ? undefined : q.get('tutorial') || 'asked', 'cursor.tagSeen': 3, focusMode: false }
 // ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
 if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경한 코드에서 잘못된 동작을 찾아요.' }, { name: 'simplify', description: '코드를 재사용하거나 단순화할 방법을 제안해요.' }] } }
 if (!q.has('order')) mem['verdict.reviewOrder.guide'] = true

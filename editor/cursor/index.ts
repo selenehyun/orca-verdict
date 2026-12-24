@@ -65,6 +65,12 @@ export type CursorHost = AnchorHost & {
   reveal(ref: AnchorRef): void
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
   ask(quote: Quote, selection?: SelectionRange): void
+  /** The open ask box; `code`: about quoted code, `example`: the guide's question was put in it. */
+  asking(): { code: boolean; example: boolean } | undefined
+  /** Closes the inline ask box. */
+  closeAsk(): void
+  /** An agent can take a question (or may: the list is not read yet). */
+  canAsk(): boolean
   /** A short message in the bottom bar. */
   flash(text: string): void
   questionAnswer(finding: Finding, request: ExplainRequest): HTMLElement | undefined
@@ -95,6 +101,8 @@ export type CursorApi = {
   forgetQuestion(id: string): void
   /** The settled selection as a quote for the ask box, while its ask offer shows. */
   selectionQuote(): Quote | undefined
+  /** The guide's question for an ask box opened now, while it asks the person to open one. */
+  example(): string | undefined
   /** What was selected left the screen (another walkthrough step): no offer, no quote. */
   dropSelection(): void
   /** PR mode: a file was checked Viewed (the start card goes). */
@@ -109,7 +117,7 @@ let asks = 0
 
 const LEVEL_KEY = 'cursorLevel'
 const COLOR_KEY = 'cursorColor'
-const TUTORIAL_KEY = 'cursor.tutorial' // 'done' | 'skipped' | 'told'; absent = never seen
+const TUTORIAL_KEY = 'cursor.tutorial' // 'done' (before it had the drag and ask steps) | 'asked' (with them) | 'skipped' | 'told'; absent = never seen
 const TAG_KEY = 'cursor.tagSeen'
 const TAG_TIMES = 3
 /** Events the director is asked about; the rest are handled by rules alone. PR mode's idle and skim are
@@ -120,6 +128,8 @@ const PR_FACTS_WAIT_MS = 5000
 /** PR mode: the second `director.open`, which waits for the warm-up (the worker gives that up after 60 s). */
 const PR_WARM_WAIT_MS = 90_000
 const PREFETCH_AFTER_MS = 2000
+/** The guide's label under selected code: far enough that the pointer the drag ended with does not fade it. */
+const TALK_GAP = 52 // over the renderer's NEAR_PX
 
 export function mountCursor(host: CursorHost): CursorApi {
   const style = document.createElement('style')
@@ -136,10 +146,14 @@ export function mountCursor(host: CursorHost): CursorApi {
     log({ ev: 'drop', id: c.id, source: c.source, form: c.form, reason: why })
   })
   let tutorial: string | null | undefined // undefined until loaded
-  /** The guide's sentence spoken last: its label is hidden from screen readers. */
-  let guideSaid = ''
-  /** The running guide's step count and last cue (the script depends on the review). */
-  let tut = { total: 0, last: '', manual: false }
+  /** The guide's sentences spoken so far: its label is hidden from screen readers. */
+  const guideSaid = new Set<string>()
+  /** The running guide's step count and last cue (the script depends on the review), and its drag and ask cues: show, drag, ask, example. */
+  let tut = { total: 0, last: '', manual: false, only: false, talk: [] as Cue[] }
+  /** The drag being shown: its lines and where the cursor is on them. */
+  let drag: { at: AnchorRef; tip: Rect | null } | undefined
+  /** The explanation card's place: the guide's label keeps off it. */
+  let cardBox: Rect | undefined
   let tagSeen = TAG_TIMES
   let director: DirectorStatus | null = null
   /** The warm-up's summaries, by the hunk each was written about (hunkKey). */
@@ -652,6 +666,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }, true)
   function closeSelectionAnswer() {
     answer = undefined
+    cardBox = undefined
     card.hidden = true
     if (answerRenderer) {
       answerRenderer.el.style.visibility = ''
@@ -701,6 +716,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     answerDot = dot
     const shape = { x, y, w, h, r1: !above && !right ? 0 : 12, r2: !above && right ? 0 : 12, r3: above && right ? 0 : 12, r4: above && !right ? 0 : 12, fill: 1, op: 1 }
     answerRenderer.selection(shape, dot, { x: tx, y: ty, w: 0, h: 0 }, answerRenderer === fork && renderer.visible ? renderer.box() : undefined)
+    cardBox = { x, y, w, h }
+    if (talking()) draw()
   }
   function selectionMark(sel: Selected, r: Review) {
     const { path, side, line, endLine = line, col, endCol } = sel
@@ -721,7 +738,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const picked = old ? sel : !sel.side && stop?.ref === 'base' ? stop : undefined
     const origin = picked?.path && picked.line ? { path: picked.path, ref: 'base' as const, line: picked.line, endLine: picked.endLine } : undefined
     const head = r ? headOf(r) : ''
-    const busy = questions.length || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
+    const busy = questions.length || engine.has('tutorial') || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
@@ -981,11 +998,13 @@ export function mountCursor(host: CursorHost): CursorApi {
       const t = startedAt.get(e.cue)
       log({ ev: 'end', id: e.cue.id, source: e.cue.source, form: e.cue.form, reason: e.reason, heldMs: t === undefined ? null : Math.round(performance.now() - t), by: cue?.id ?? null })
     }
+    if (followTalk(cue)) return draw()
     clearTimeout(wake)
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
-    if (cue?.source === 'tutorial' && cue.text && cue.text !== guideSaid) announce(keyLabel(guideSaid = cue.text), 'guide')
-    if (placeQuestion() || (answer && answerRenderer === renderer && !card.hidden)) return
+    if (cue?.source === 'tutorial' && cue.text && !guideSaid.has(cue.text)) announce(keyLabel(cue.text), 'guide'), guideSaid.add(cue.text)
+    // An answer on its way waits for the guide's end, unless its bubble is already there.
+    if ((!(cue?.source === 'tutorial' && bubble.hidden) && placeQuestion()) || (answer && answerRenderer === renderer && !card.hidden)) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
       const point = level !== 'off' && host.orderPoint?.()
@@ -1032,7 +1051,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   const offscreenLines = (c: Planned) => {
-    if (c.source === 'walk' || c.target.kind !== 'lines' || c.form === 'idle' || c.form === 'scroll-hint') return false
+    if (c.source === 'walk' || talking() || c.target.kind !== 'lines' || c.form === 'idle' || c.form === 'scroll-hint') return false
     const r = anchors.rect(c.target)
     // A tutorial target with no layout yet waits for the editor.
     return r ? !!edgeOf(r, anchors.view()) : c.source !== 'tutorial'
@@ -1046,6 +1065,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** Where a cue lands: its target's box (a guide: the view's edge until its target is reached). */
   function resolve(cue: Planned): Resolved | null {
     if (cue.phase) return guide(cue)
+    if (cue.id === tut.talk[0]?.id && drag?.tip) return { form: 'pointer', rect: drag.tip }
     if (cue.form === 'scroll-hint') {
       const edge = cue.target.kind === 'viewport' ? cue.target.edge : (anchors.offscreen(cue.target) ?? 'bottom')
       return { form: 'scroll-hint', rect: anchors.view(), edge }
@@ -1184,6 +1204,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   /** The form's box; a label moves above or below what it would cover, or null when nothing is clear. */
   function place(form: Cue['form'], rect: Rect, label?: { w: number; h: number }, edge?: 'top' | 'bottom', ref?: AnchorRef) {
+    if (form === 'label' && label && ref && talking()) return placeTalk(rect, label, ref)
     const beside = form === 'label' && ref?.kind === 'lines' ? besideFor(ref) : undefined
     const view = form === 'scroll-hint' || form === 'idle' ? anchors.view() : windowRect()
     const s = shapeFor(form, rect, view, { labelWidth: label?.w, labelHeight: label?.h || undefined, edge, beside })
@@ -1193,6 +1214,21 @@ export function mountCursor(host: CursorHost): CursorApi {
     const spots = [{ x: s.x, y: rect.y - s.h - 8 }, { x: s.x, y: rect.y + rect.h + 8 }, ...avoid.flatMap((a) => [{ x: s.x, y: a.y - s.h - 6 }, { x: s.x, y: a.y + a.h + 6 }])]
     const p = placeClear(spots, s.w, s.h, anchors.view(), avoid)
     return avoid.some((a) => overlaps({ ...s, ...p }, a)) ? null : { ...s, ...p }
+  }
+
+  /** The drag and ask steps wait for the person, so their label always has a place: the nearest one under the code or the ask box
+   *  that leaves these, the explanation card and the selection's button clear. */
+  function placeTalk(rect: Rect, label: { w: number; h: number }, ref: AnchorRef) {
+    const at = anchors.text(ref)?.text ?? rect
+    const view = anchors.view()
+    const avoid = [at, ...(cardBox ? [cardBox] : []), ...[...document.querySelectorAll('.gh-sel')].map((el) => toRect(el.getBoundingClientRect()))]
+    const s = shapeFor('label', rect, view, { labelWidth: label.w, labelHeight: label.h || undefined })
+    const x = at.x + at.w / 2
+    const y = at.y + at.h + TALK_GAP
+    const spots = [{ x, y }]
+    for (let i = view.x + 4; i < view.x + view.w; i += 16) for (let j = view.y + 4; j < view.y + view.h; j += 8) spots.push({ x: i, y: j })
+    spots.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))
+    return { ...s, ...placeClear(spots, s.w, s.h, view, avoid) }
   }
 
   function hide() {
@@ -1623,30 +1659,109 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   // ---- tutorial ----
-  function startTutorial(manual: boolean) {
-    if (level === 'off' && !manual) return
+  /** The guide is at its drag or ask step. */
+  const talking = () => tut.talk.some((c) => c.id === engine.current()?.id)
+  /** Changed code to show a drag on: two short lines on screen, else one, else the review's first. */
+  function codeToDrag(): LineTarget | undefined {
+    const lines = (host.review()?.files ?? []).flatMap((f) => {
+      const old = fileStatus(f) === 'deleted'
+      return (f.hunks ?? []).flatMap((x) => x.lines).flatMap((l) => {
+        const line = old ? l.oldNo : l.type === 'add' ? l.newNo : undefined
+        return line && l.text.trim() ? [{ path: f.path, side: old ? ('old' as const) : ('new' as const), line, short: l.text.length <= 60 }] : []
+      })
+    })
+    const seen = anchors.visible()
+    const here = lines.filter((l) => seen.some((v) => v.path === l.path && v.side === l.side && l.line > v.from && l.line < v.to))
+    const two = here.find((l, i) => l.short && here[i + 1]?.short && here[i + 1]!.path === l.path && here[i + 1]!.line === l.line + 1)
+    const at = two ?? here.find((l) => l.short) ?? here[0] ?? lines[0]
+    return at && { kind: 'lines', path: at.path, side: at.side, line: at.line, endLine: at.line + (two ? 1 : 0) }
+  }
+  /** Shows a drag over changed code: the cursor moves along it, or (reduced motion, or shown before) it is marked at once. */
+  function showDrag(cue: Planned) {
+    const at = codeToDrag() ?? cue.target
+    const moves = cue.id === tut.talk[0]!.id
+    if (moves && (!anchors.rect(at) || anchors.offscreen(at))) host.reveal(at)
+    const mine = (drag = { at, tip: null as Rect | null })
+    const t0 = performance.now()
+    const step = () => {
+      if (drag !== mine) return
+      const ms = performance.now() - t0
+      const k = moves && !renderer.reduced ? Math.max(0, Math.min(1, (ms - 350) / 1000)) : 1
+      mine.tip = anchors.drag(at, k)
+      draw()
+      if (k < 1 || (!mine.tip && ms < 5000)) requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+  /** The drag and ask steps' label follows what is on screen: the person's selection, its card, the ask box. True: it moved on. */
+  function followTalk(cue: Planned | null): boolean {
+    const [show, dragIt, ask, example] = tut.talk
+    if (!cue || !show || !dragIt || !talking()) {
+      if (drag) anchors.drag()
+      drag = undefined
+      return false
+    }
+    const open = host.asking()
+    // One without code (a finding's own, before any drag) is not the guide's.
+    const box = open?.code || cue.id === ask?.id || cue.id === example?.id ? open : undefined
+    const sel = answer?.event.sel
+    const picked = sel?.where === 'code' && sel.how !== 'click' && sel.path && sel.side && sel.line ? sel : undefined
+    // Sent or closed: the ask step is done. Without an agent the drag is the last of the two.
+    if (cue.id === example?.id ? !box : (box || picked) && (cue.id === show.id || !ask)) {
+      engine.pass()
+      return true
+    }
+    if (cue.id === ask?.id && !box && !picked) {
+      // The press that opens the box drops the selection first: only what is still dropped after it goes back to the drag.
+      setTimeout(() => {
+        if (engine.current() !== cue || cue.id !== ask.id || answer || host.asking()) return
+        Object.assign(cue, { id: dragIt.id, text: dragIt.text })
+        draw()
+      })
+      return false
+    }
+    const next = box ? example! : picked ? ask! : cue.id === show.id ? show : dragIt
+    if (next === show || next === dragIt) drag ?? showDrag(cue)
+    else if (drag) (anchors.drag(), (drag = undefined))
+    cue.target = box ? { kind: 'element', id: 'ask.box' } : picked ? { kind: 'lines', path: picked.path!, side: picked.side!, line: picked.line!, endLine: picked.endLine ?? picked.line! } : drag!.at
+    if (cue.id === next.id) return false
+    Object.assign(cue, { id: next.id, text: box && !box.example ? t('tut.own', { step: `${tutorialStep(next.id)}/${tut.total}` }) : next.text })
+    return true
+  }
+  /** False when there is nothing to show. `only`: the drag and ask steps. */
+  function startTutorial(manual: boolean, only = false): boolean {
+    if (level === 'off' && !manual) return false
     const r = host.review()
-    if (!r) return
+    if (!r) return false
     if (!menu.hidden) openMenu(false) // it would cover the guide
     const f = host.current()
     // A pull-request review may have no findings: its guide shows the GitHub controls instead.
     const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
+    const ask = host.canAsk()
+    // With the cursor off a selection gets no card.
+    const code = level !== 'off' && (ask || director?.available) ? codeToDrag() : undefined
     const cues = tutorialCues({
+      ask,
+      only,
+      ...(code ? { code } : {}),
       todo: progress(r).total - progress(r).decided,
       ...(f ? { finding: { file: f.file, line: f.line, endLine: f.endLine } } : {}),
       ...(r.github ? { pr: plus ? { line: plus } : {} } : {})
     })
-    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id, manual }
+    if (!cues.length) return false
+    const talk = cues.filter((c) => code && c.target === code)
+    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id, manual, only, talk }
     engine.cancel('tutorial')
-    guideSaid = ''
-    engine.offer(cues, 'tutorial')
+    guideSaid.clear()
+    engine.offer(cues.filter((c) => !talk.slice(2).includes(c)), 'tutorial') // the drag's label turns into these (followTalk)
     draw()
+    return true
   }
 
   function onEnded(cue: Planned, reason: string) {
     if (cue.source !== 'tutorial') return
-    if (cue.id === tut.last && (reason === 'done' || reason === 'until')) saveTutorial('done')
-    else if (reason === 'cancelled' && tutorial !== 'done') saveTutorial('skipped')
+    if (cue.id === tut.last && (reason === 'done' || reason === 'until')) saveTutorial(tut.talk.length || tutorial === 'asked' ? 'asked' : 'done')
+    else if (reason === 'cancelled' && tutorial !== 'done' && tutorial !== 'asked') saveTutorial('skipped')
   }
   function saveTutorial(v: string) {
     tutorial = v
@@ -1866,6 +1981,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (e.repeat) return
       clearSelection()
       if (!menu.hidden) openMenu(false)
+      else if (talking() && host.asking()) host.closeAsk()
       else if (engine.has('tutorial')) {
         engine.cancel('tutorial')
         draw()
@@ -1947,11 +2063,15 @@ export function mountCursor(host: CursorHost): CursorApi {
         told = codeNow()
         void openDirector()
         // First open: the tutorial, once the page has settled. Skipped before: one pointer to the settings menu.
-        window.setTimeout(function first() {
+        // Finished before it had the drag and ask steps: these two, once there is code (its lines may still be on their way).
+        window.setTimeout(function first(tries = 10) {
           if (tutorial === undefined) return void window.setTimeout(first, 100)
           if (engine.has('tutorial')) return
           if (tutorial === null && level !== 'off') startTutorial(false)
-          else if (tutorial === 'skipped' && level !== 'off') {
+          else if (tutorial === 'done' && level !== 'off') {
+            if (!holdBack() && startTutorial(false, true)) saveTutorial('asked')
+            else if (tries) window.setTimeout(first, 1000, tries - 1)
+          } else if (tutorial === 'skipped' && level !== 'off') {
             engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')
             saveTutorial('told')
             draw()
@@ -1982,12 +2102,13 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (keys === changedKeys()) return // only what View settings says of one
       keys = changedKeys()
       if (!offer.hidden) showOffer()
-      if (engine.has('tutorial')) startTutorial(tut.manual)
+      if (engine.has('tutorial')) startTutorial(tut.manual, tut.only)
       else engine.cancelActive()
       draw()
       if (director) reopenDirector()
     },
     user: onUser,
+    example: () => (tut.talk[2] && engine.current()?.id === tut.talk[2].id ? t('tut.question') : undefined),
     dropSelection: () => (signals.drop(), clearSelection()),
     selectionQuote: () => {
       const q = quote()

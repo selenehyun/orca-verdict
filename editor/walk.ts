@@ -380,7 +380,7 @@ export function sendMore(choice: ExplainChoice = 'more') {
   if (mode.kind !== 'more' || !drawn) return // not on screen yet (act): the text stays
   const f = review?.findings.find((x) => x.id === (mode as { id: string }).id)
   if (!f) return
-  const text = draft.trim()
+  const text = (draft || mode.example || '').trim()
   const quote = mode.quote
   const { stepId } = mode
   const origin = mode.stop ? stopNow() : undefined
