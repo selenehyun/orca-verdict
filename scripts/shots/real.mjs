@@ -6518,6 +6518,12 @@ if (process.argv[5] === 'gh') {
         api['ask.replies'] = (input) => (window.__looked = input, { replies: Object.fromEntries(input.ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
         api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input))
       })()`)
+      // The line of unsent texts can move the button 38 px between the look and the press: pressed once more, as a person would.
+      const send = async (sel) => {
+        await ev(`addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
+        await press(sel)
+        if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
+      }
       let asked = 0
       const answer = async (text, githubReply) => {
         await wait(`window.__asked?.length === ${++asked}`)
@@ -6528,11 +6534,11 @@ if (process.argv[5] === 'gh') {
       await press(`${at} .gh-th-head button`, '질문')
       await wait("document.activeElement.dataset.key === 'ask:apart-3'")
       await type('Is it used?')
-      await press(`${at} button[data-send^="ask:"]`)
+      await send(`${at} button[data-send^="ask:"]`)
       await answer('It is.', 'Yes, the header uses it.')
       await press(`${at} [data-anchor^="more:"]`)
       await type('Only there?')
-      await press(`${at} .gh-asked .gh-ask button.primary`)
+      await send(`${at} .gh-asked .gh-ask button.primary`)
       // Answered by a session whose review_reply has no githubReply yet: the reply ends its text, and the worker's own code takes it out.
       // The person is in the empty box meanwhile.
       await wait(`window.__asked?.length === ${++asked}`)
@@ -7467,6 +7473,39 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(await ev('window.__applied'), [], `${name}: a second Enter approves nothing`)
       assert.deepEqual(await ev(`window.__on2.filter((x) => x === '${ids[0]}')`), [], `${name}: not for a moment on the other`)
       await ev('window.__on2 = undefined')
+    }
+    // A long comment of a thread on the diff can be read to its last line in the list too, beside the open entry and without it; so can what ends the list and the open entry.
+    const [end, last] = ['The very last line.', (sel) => `[...document.querySelectorAll('${sel}')].filter((e) => e.checkVisibility()).at(-1)`]
+    const long = Array.from({ length: 40 }, (_, i) => `Paragraph ${i}. The label is read by the list and by the form.`).join('\n\n') + '\n\n```ts\nconst one = 1\n```\n\n' + end
+    await ev(`window.__gh.threads().find((x) => x.id === 'seed-thread').comments[0].body = ${JSON.stringify(long)}`)
+    await refresh()
+    /** Turns the wheel over `box` until all of `target` is in its visible part. */
+    const reach = async (box, target, what) => {
+      const seen = () => ev(`(() => { const e = ${target}, b = document.querySelector('${box}').getBoundingClientRect(); if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= b.top && r.bottom <= Math.min(b.bottom, innerHeight) && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })()`)
+      await ev(`document.querySelector('${box}').scrollTop = 0`)
+      const [x, y] = await ev(`(() => { const r = document.querySelector('${box}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+      await mouse('mouseMoved', x, y)
+      for (let i = 0; i < 80 && !await seen(); i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 }); await sleep(60) }
+      assert.ok(await seen(), `${what}: the wheel reaches it`)
+    }
+    const listed = '.conv [data-id="seed-thread"]'
+    for (const wide of [false, true]) {
+      if (await open()) { await press('[data-anchor="wide.close"]'); await sleep(300) }
+      if (wide) await pressWide('seed-thread')
+      const what = wide ? 'beside the open entry' : 'list alone'
+      await ev(`document.querySelector('${listed}').scrollIntoView({ block: 'start' })`)
+      await sleep(300)
+      await shot(`wide-entry-cut-${wide ? 'open' : 'list'}-${tag}`)
+      assert.ok(await ev(`document.querySelector('${listed} .conv-more')?.checkVisibility() ?? false`), `${what}: a cut comment has More`)
+      await press(`${listed} .conv-more`)
+      await reach('.plist', last(`${listed} .md p`), `${what}, last line`)
+      assert.equal(await ev(`${last(`${listed} .md p`)}.textContent`), end)
+      await shot(`wide-entry-whole-${wide ? 'open' : 'list'}-${tag}`)
+      await press(`${listed} .conv-more`)
+      await reach('.plist', last('.plist button'), `${what}, end of the list`)
+      if (!wide) continue
+      await reach('.wide', last('.wide .gh-reply textarea'), 'open entry, reply box')
+      await reach('.wide', last('.wide button'), 'open entry, last button')
     }
     console.log('PASS wide-entry')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
@@ -8736,7 +8775,7 @@ if (process.argv[5] === 'gh') {
     if (gh) {
       await press('.gh-sel button:not([aria-keyshortcuts])')
       await until("document.querySelector('.gh-compose textarea') === document.activeElement")
-      assert.ok(await ev("!!document.querySelector('.gh-compose .gh-mark')"), 'comment opens the GitHub comment box')
+      assert.ok(await ev("!!document.querySelector('.gh-compose .gh-mark:not(.ask-mark)')"), 'comment opens the GitHub comment box')
       await key('Escape', 'Escape')
       await sleep(400)
       await select()
@@ -8744,7 +8783,7 @@ if (process.argv[5] === 'gh') {
     await press('.gh-sel button[aria-keyshortcuts="?"]')
     await until("document.querySelector('.gh-compose textarea') === document.activeElement")
     const pressed = await box()
-    assert.ok(await ev("!document.querySelector('.gh-compose .gh-mark')"), 'ask opens the question box')
+    assert.ok(await ev("!!document.querySelector('.gh-compose .ask-mark') && !document.querySelector('.gh-compose .gh-mark:not(.ask-mark)')"), 'ask opens the question box')
     await key('Escape', 'Escape')
     await sleep(400)
     await select()
