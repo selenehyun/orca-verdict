@@ -1624,7 +1624,7 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
   }
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]
   const firstWords = folded ? markdown(firstLine) : undefined
-  firstWords?.querySelector('.md-code')?.remove() // a fence alone: its header is no words of the comment
+  firstWords?.querySelector('.md-code-head button')?.remove() // a fence alone: its language's name stays, "Copy" is no word of the comment
   const heading = [
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
@@ -2138,7 +2138,7 @@ function awayEl(list: Away[]): HTMLElement {
       { class: 'gh gh-thread gh-lost', 'aria-label': what },
       h('header', { class: 'gh-th-head' }, h('b', {}, whose(on)), h('span', { class: 'gh-where' }, what)),
       text.trim() ? ta : null,
-      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm' }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm', disabled: !!busy && on.inflight?.key === key }, discard))
+      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': `copy.away:${on.scope}:${key}` }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm', 'data-anchor': `discard.away:${on.scope}:${key}`, disabled: !!busy && on.inflight?.key === key }, discard))
     )
   }
   const title = t('gh.away', { n: list.length })
@@ -2849,20 +2849,20 @@ export function announceDrawn() {
   })
   announce([...new Set(fresh)].join(' · '), 'drawn')
 }
-/** The proposal the keyboard is in, by its question, and the button's text there: a redraw takes both off the page. */
-let changeFocus: { id: string; label: string } | undefined
+/** The proposal the keyboard is in, by its question, and the button there, by its anchor or else its text: a redraw takes both off the page. */
+let changeFocus: { id: string; label: string; anchor?: string } | undefined
 addEventListener('pointerdown', () => { changeFocus = undefined }, true)
 addEventListener('focusin', ({ target }) => {
   const el = target as HTMLElement, box = el.closest<HTMLElement>('[data-change]')
-  changeFocus = box ? { id: box.dataset.change!, label: el === box ? '' : el.textContent! } : undefined
+  changeFocus = box ? { id: box.dataset.change!, label: el === box ? '' : el.textContent!, anchor: el.dataset.anchor } : undefined
 })
 function changeGroup(turn: Turn, cls: string, label: string, ...content: Parameters<typeof h>[2][]) {
   const box = h('div', { class: cls, role: 'group', 'aria-label': label, 'data-change': turn.id, tabindex: '-1' }, ...content)
   // Monaco lays a card out some frames later.
   const give = (tries: number) => requestAnimationFrame(() => {
     if (changeFocus?.id !== turn.id || !document.hasFocus() || box.contains(document.activeElement)) return
-    const { label } = changeFocus
-    if (box.isConnected) ([...box.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].find((x) => x.textContent === label) ?? box).focus({ preventScroll: true })
+    const { label, anchor } = changeFocus
+    if (box.isConnected) ([...box.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].find((x) => anchor ? x.dataset.anchor === anchor : x.textContent === label) ?? box).focus({ preventScroll: true })
     if (tries) give(tries - 1)
   })
   if (changeFocus?.id === turn.id) give(30)

@@ -6289,6 +6289,26 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(tab, diff, 'both places have the same colours')
     assert.ok(tab.filter((c) => !was.includes(c)).length >= 4, `other colours: ${was} | ${tab}`) // all but plain text's, a variable the harness keeps
     assert.equal(await ev(`document.querySelector('${places.tab} .gh-asked .md pre').textContent`), code)
+    // Two unsent texts, each with its own Copy and Discard.
+    for (const id of ['apart-3', 'apart-4']) {
+      await press(`.conv [data-id="${id}"] .gh-reply textarea`)
+      await type(`For ${id}`)
+    }
+    await ev(`document.querySelector('.gh-pr button:last-child').click()`)
+    await wait(`!!document.querySelector('#gh-away .fold-toggle')`)
+    await press('#gh-away .fold-toggle')
+    const onText = () => ev(`[[...document.querySelectorAll('#gh-away section')].findIndex((e) => e.contains(document.activeElement)), document.activeElement.textContent]`)
+    // Resolved and folded, a comment that opens with a code block is named by the block's kind, not by its fence.
+    for (const [fence, name, label] of [['suggestion', '제안된 변경', '복사'], ['ts', 'TypeScript', '글 버리기']]) {
+      await key('Shift', 'ShiftLeft', 8) // by keyboard from here on
+      await ev(`window.__awayWas = document.querySelector('#gh-away'); [...window.__awayWas.querySelectorAll('section')].at(-1).querySelectorAll('button').forEach((b) => b.textContent === '${label}' && b.focus())`)
+      assert.deepEqual(await onText(), [1, label])
+      await ev(`Object.assign(window.__gh.threads().find((x) => x.id === 'seed-thread'), { isResolved: true }).comments[0].body = ${JSON.stringify('```' + fence + '\nconst a = 1\n```')}`)
+      await ev(`document.querySelector('.gh-pr button:last-child').click()`)
+      await wait(`document.querySelector('.diff #ght-seed-thread.folded .gh-sum')?.textContent === 'reviewer: ${name}'`)
+      await sleep(400)
+      assert.deepEqual([await ev('window.__awayWas.isConnected'), await onText()], [false, [1, label]], 'the focus stays on its own text')
+    }
     console.log('PASS answer-look')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
@@ -7641,6 +7661,8 @@ if (process.argv[5] === 'gh') {
         for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
       }
       const follow = async (q, count) => {
+        await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('.gh-asked .gh-ask').getBoundingClientRect().top - 400)`) // `press` alone gets only 30 px closer a try
+        await sleep(500)
         await press('.gh-asked .gh-ask textarea')
         await type(q)
         await press('.gh-asked .gh-ask button', '질문')
@@ -7763,7 +7785,7 @@ if (process.argv[5] === 'gh') {
       assert.equal(await sessions(), 1)
       await press('.gh-asked button', '세션에서 보기')
       await until("window.__shown === 't-work'")
-      await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes('sample-work') ? { 'sample-work': { text: '할인 계산을 정리했고 검사를 통과했어요.' } } : {} })`)
+      await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes('sample-work') ? { 'sample-work': { text: '할인 계산을 정리했고 검사를 통과했어요.\\n\\n\`\`\`ts\\nFIRST()\\n\`\`\`\\n\\n\`\`\`ts\\nSECOND()\\n\`\`\`' } } : {} })`)
       await until("document.querySelector('.gh-change').textContent.includes('검사를 통과했어요')")
       assert.equal(await sessions(), 1)
       await shot('change-result')
@@ -7773,7 +7795,11 @@ if (process.argv[5] === 'gh') {
       await follow('이름도 바꿔줘', 4)
       assert.notEqual(await ev('window.__asks.at(-1).terminalId'), 't-work')
       assert.match(await ev('window.__asked.at(-1)'), /Result of the approved edit: 할인 계산을 정리했고/)
+      // Pressed with the mouse, the second block's Copy keeps the focus over the answer's redraw.
+      await press('.gh-change .md-code ~ .md-code .md-code-head button')
       await prepare(`${box}?.innerText.includes('PR이 바뀌었어요')`)
+      await sleep(600)
+      assert.equal(await ev("document.activeElement.closest('.md-code')?.querySelector('pre').textContent"), 'SECOND()', 'the focus stays on its own Copy')
       await show('이름도 바꿔줘')
       assert.equal(await ev(enabled('')), false)
       assert.equal(await ev("!!document.querySelector('.gh-asked .gh-ask textarea')"), true)
