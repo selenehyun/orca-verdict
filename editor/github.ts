@@ -5,7 +5,7 @@
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline, type Picture } from '../src/markdown'
@@ -45,6 +45,8 @@ export type HubHost = {
   chooseBox(box: string): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
+  /** Monaco draws the card's zone where the page is now; one it has put away can still have a rectangle (split view). */
+  zoneIsDrawn(card: Element): boolean
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
   ask(id: string, quote: Quote, text: string): boolean
   selectionWaiting(id: string, range: SelectionRange): void
@@ -127,10 +129,17 @@ function refNodes(text: string, jump: Jump | undefined, refs: ReturnType<typeof 
   }
   return [...nodes, text.slice(at)]
 }
-/** Attached pictures by asset, for as long as the tab is open: null is one that stays a link (it failed, or moves where the person
- *  wants less motion). Kept decoded, so one shown once is there in the very draw that makes its comment again. */
+/** Attached pictures by asset, for as long as the tab is open: null is one that stays a link (it can never show, or moves where the
+ *  person wants less motion). Kept decoded, so one shown once is there in the very draw that makes its comment again. */
 const pictures = new Map<string, HTMLImageElement | null>()
 const pictureReads = new Map<string, Promise<void>>()
+/** When a picture could not be read: a link, until Refresh, or a draw a minute later, asks again (as avatars do). */
+const pictureFailed = new Map<string, number>()
+const failedLately = (asset: string) => Date.now() - (pictureFailed.get(asset) ?? -Infinity) < 60_000
+function retryPictures() {
+  pictureFailed.clear()
+  for (const a of document.querySelectorAll('.md a[data-anchor^="pic."]:not(:has(img))')) pictureSeen.observe(a)
+}
 /** Their real sizes where the comment gives none (GhView). */
 const pictureSizes = new Map<string, [number, number]>()
 /** shortcut: the tab keeps 64 MiB of pictures (about 400 usual ones) and leaves the rest links; let go of far ones if a PR needs more. */
@@ -138,8 +147,9 @@ let pictureRoom = 64 * 1024 * 1024
 const PICTURE_HEIGHT = 360
 async function readPicture(id: string, asset: string) {
   let img: HTMLImageElement | null = null
+  const { data, moves, never } = pictureRoom > 0 ? await whole('gh.picture', { id, asset }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined })) : { never: true }
+  if (!data && !never) return void (pictureFailed.set(asset, Date.now()), pictureReads.delete(asset))
   try {
-    const { data, moves } = pictureRoom > 0 ? await whole('gh.picture', { id, asset }, LONG) : {}
     if (data && !(moves && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
       const got = Object.assign(new Image(), { decoding: 'sync' })
       await new Promise((ok, no) => Object.assign(got, { onload: ok, onerror: no, src: data }))
@@ -162,7 +172,7 @@ function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id
   const alt = a.textContent!
   a.dataset.anchor = `pic.${id}.${asset}`
   const draw = () => {
-    const img = pictures.get(asset)
+    const img = pictures.has(asset) ? pictures.get(asset) : failedLately(asset) ? null : undefined
     if (img && !(width && height)) pictureSizes.set(asset, [img.naturalWidth, img.naturalHeight])
     const [w, h] = width && height ? [width, height] : pictureSizes.get(asset) ?? [0, 1]
     const wide = img === null ? 0 : Math.min(width ?? (height ? height * w / h : w), PICTURE_HEIGHT * w / h)
@@ -172,21 +182,21 @@ function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id
     if (img) a.replaceChildren(Object.assign(img.cloneNode() as HTMLImageElement, { alt }))
   }
   draw()
-  if (pictures.has(asset)) return
+  if (pictures.get(asset)) return
   nearPicture.set(a, () => {
-    if (!pictureReads.has(asset)) pictureReads.set(asset, readPicture(id, asset))
-    void pictureReads.get(asset)!.then(() => {
+    if (!pictures.has(asset) && !failedLately(asset) && !pictureReads.has(asset)) pictureReads.set(asset, readPicture(id, asset))
+    void Promise.resolve(pictureReads.get(asset)).then(() => {
       const card = a.closest('.zone-inner')
       if (!card) return draw()
       // Monaco has put the card away since: drawn once it is back, or the card would grow under the person's eyes.
-      if (!a.getClientRects().length) return pictureSeen.observe(a)
+      if (!a.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(a)
       const code = card.closest('.host')!.getBoundingClientRect()
       const above = a.getBoundingClientRect().bottom <= code.top && code.bottom > card.closest('.diff')!.getBoundingClientRect().top
       draw()
       card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
     })
   })
-  pictureSeen.observe(a)
+  if (!pictures.has(asset) && !failedLately(asset)) pictureSeen.observe(a)
 }
 /** `said`: the GitHub comment the text is of, whose pictures show in place. */
 function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string): (Node | string)[] {
@@ -486,7 +496,7 @@ function keepView(immediate = false) {
   const name = viewName(review)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.anchor
   const view = {
-    resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), ...(pictureSizes.size ? { sizes: [...pictureSizes].slice(-100).map(([asset, [w, h]]): [string, number, number] => [asset, w, h]) } : {}), picker: !!pickerPanel, drafts: [...desk.drafts],
+    resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), picker: !!pickerPanel, drafts: [...desk.drafts],
     ...(desk.askOpen.size ? { askOpen: [...desk.askOpen] } : {}),
     ...(desk.asked.length ? { questions: desk.asked.flatMap((a) => {
       const turns = a.turns.filter((x) => x.sent)
@@ -498,8 +508,10 @@ function keepView(immediate = false) {
     ...(focused ? { focus: focused } : {}),
     ...(focusKey ? { draftFocus: focusKey } : {})
   }
+  // Too long a view is lost whole (the worker keeps 48,000 characters): the pictures' sizes only where there is room, never at the cost of a draft.
+  const roomy = pictureSizes.size && jsonSize(view).bytes < 40_000
   // Question turns can change while this save is waiting, and the bridge rejects undefined fields.
-  const encoded = JSON.stringify(view)
+  const encoded = JSON.stringify({ ...view, ...(roomy ? { sizes: [...pictureSizes].slice(-100).map(([asset, size]) => [asset, ...size]) } : {}) })
   const signature = JSON.stringify([key, name, encoded])
   if (keptView === signature) return
   const at = performance.timeOrigin + performance.now()
@@ -917,6 +929,7 @@ function logRestore(request: 'gh.peek' | 'agent.peek' | 'gh.fresh', error: unkno
 const freshen = () => {
   const at = r()
   if (!at) return
+  retryPictures()
   // The press is about this review of this PR: shown another meanwhile (another round of the PR too), it ends with nothing read in or swapped.
   const pr = loadHere()?.pr
   const choice = choiceVersion

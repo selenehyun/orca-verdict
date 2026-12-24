@@ -225,14 +225,14 @@ test('an attached picture is read only from its own signed GitHub address, by it
   assert.match((await type('\xff\xd8\xff'))!.data, /^data:image\/jpeg;/)
   assert.match((await type('RIFF1234WEBPVP8 '))!.data, /^data:image\/webp;/)
   assert.deepEqual([(await type('GIF89a'))!.moves, (await type('RIFF1234WEBPVP8X____ANIM'))!.moves, (await type(PNG + '____acTL'))!.moves, (await type('RIFF1234WEBPVP8 '))!.moves], [true, true, true, undefined])
-  for (const other of ['<svg xmlns="http://www.w3.org/2000/svg">', '\0\0\0 ftypmp42', '<html>']) assert.equal(await type(other), undefined, other)
+  for (const other of ['<svg xmlns="http://www.w3.org/2000/svg">', '\0\0\0 ftypmp42', '<html>']) assert.equal(await type(other), null, other)
 
   const MiB = 1024 * 1024
   assert.equal((await read(good, () => new Response(imageBytes(PNG, 5 * MiB)))).got?.data.length, 6_990_530)
   let sent = 0
   let stopped = false
   const endless = new ReadableStream<Uint8Array>({ pull: (c) => (sent++, c.enqueue(imageBytes(PNG, MiB))), cancel: () => void (stopped = true) })
-  assert.equal((await read(good, () => new Response(endless))).got, undefined)
+  assert.equal((await read(good, () => new Response(endless))).got, null)
   assert.ok(stopped && sent <= 8, `reading stops over the limit: ${sent} MiB`)
   assert.equal((await read(good, () => new Response(imageBytes(PNG, 9), { status: 404 }))).got, undefined)
   assert.equal((await read(good, () => Promise.reject(new TypeError('redirect')))).got, undefined)

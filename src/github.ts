@@ -250,17 +250,18 @@ const comment = (c: RawComment): GhComment => ({ ...said(c), createdAt: c.create
 
 /** What the editor frame shows of a picture (its CSP allows only 'self' and data: images); `moves`: it can be animated. */
 export type Picture = { data: string; moves?: true }
-/** The picture in an answer: png, jpeg, gif or webp by its first bytes, whatever the server calls it. Reading stops past `max` bytes. */
-async function pictureIn(r: Response, max: number): Promise<Picture | undefined> {
+/** The picture in an answer: png, jpeg, gif or webp by its first bytes, whatever the server calls it. Reading stops past `max` bytes.
+ *  null: it can never show (another kind of file, too large); undefined: it could not be read now. */
+async function pictureIn(r: Response, max: number): Promise<Picture | null | undefined> {
   if (!r.ok || !r.body) return void (await r.body?.cancel())
   let bin = ''
   for await (const part of r.body) {
-    if (bin.length + part.length > max) return undefined // leaving the loop ends the download
-    for (const byte of part) bin += String.fromCharCode(byte)
+    if (bin.length + part.length > max) return null // leaving the loop ends the download
+    bin += Buffer.from(part).toString('latin1')
   }
   const head = bin.slice(0, 4096)
   const type = head.startsWith('\x89PNG\r\n\x1a\n') ? 'png' : head.startsWith('\xff\xd8\xff') ? 'jpeg' : /^GIF8[79]a/.test(head) ? 'gif' : /^RIFF[^]{4}WEBP/.test(head) ? 'webp' : undefined
-  if (!type) return undefined
+  if (!type) return null
   const moves = type === 'gif' || (type === 'webp' && head.includes('ANIM')) || (type === 'png' && head.includes('acTL'))
   return { data: `data:image/${type};base64,${btoa(bin)}`, ...(moves ? { moves } : {}) }
 }
@@ -277,9 +278,9 @@ export async function fetchAvatar(url: string, get: (url: string) => Promise<Res
   }
 }
 
-/** A picture attached to the comment `id`, at most 5 MiB; undefined when it cannot be read. GitHub's HTML of the comment
+/** A picture attached to the comment `id`, at most 5 MiB; null or undefined without one, as pictureIn says. GitHub's HTML of the comment
  *  has an address for it that works five minutes without a token. That address is used here once, never kept or logged. */
-export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<Picture | undefined> {
+export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<Picture | null | undefined> {
   if (typeof id !== 'string' || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(asset)) return undefined
   try {
     const { node } = await gh.graphql<{ node: { bodyHTML?: string } | null }>('query($id: ID!) { node(id: $id) { ... on Comment { bodyHTML } } }', { id }, { noWait: true })

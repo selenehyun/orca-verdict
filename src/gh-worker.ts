@@ -932,7 +932,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   let reading = 0
   orca.panels.handle('gh.picture', async ({ id, asset }) => {
     const key = `${id} ${asset}`
-    let got = pictures.get(key)
+    let got: Picture | null | undefined = pictures.get(key)
     if (!got) {
       if (reading < 4) reading++
       else await new Promise<void>((go) => queue.push(go))
@@ -940,7 +940,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const next = queue.shift()
       next ? next() : reading--
     }
-    if (!got) return {}
+    if (!got) return got === null ? { never: true as const } : {}
     pictures.delete(key)
     pictures.set(key, got)
     let size = [...pictures.values()].reduce((sum, p) => sum + p.data.length, 0)

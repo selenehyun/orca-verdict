@@ -1,4 +1,5 @@
 // Only the Node APIs this plugin's worker, MCP server and tests use: the plugin ships no @types/node.
+declare const Buffer: { from(bytes: Uint8Array): { toString(encoding: 'latin1'): string } }
 declare module 'node:child_process' {
   export function execFile(file: string, args: string[], callback: (error: Error | null, stdout: string, stderr: string) => void): unknown
   export function execFile(

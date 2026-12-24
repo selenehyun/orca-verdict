@@ -167,8 +167,8 @@ declare module 'orca' {
     'gh.openPr': { input: { url: string; /** The standalone form: in the focused workspace. Otherwise the tab's file's workspace. */ focused?: true; /** One of those the branch fits: kept as its pick. */ picked?: true; /** The workspace that supplied those choices. */ workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
     'gh.avatar': { input: { url: string }; output: { data?: string } }
-    /** A picture attached to the comment `id` (src/github.ts fetchPicture); no `data` when it cannot be shown. `moves`: it can be animated. */
-    'gh.picture': { input: { id: string; asset: string }; output: { data?: string; moves?: true } | Parts }
+    /** A picture attached to the comment `id` (src/github.ts fetchPicture); without `data` it could not be read now, or `never` shows (another kind of file, too large). `moves`: it can be animated. */
+    'gh.picture': { input: { id: string; asset: string }; output: { data?: string; moves?: true; never?: true } | Parts }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */

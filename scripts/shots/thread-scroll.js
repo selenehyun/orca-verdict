@@ -183,7 +183,7 @@ if (mode === 'pictures') {
   recording.posts = [
     post('plain', 1, `The list now:\n\n![The widget list](${url(1)})`),
     post('sized', 2, `Before the change:\n\n<img width="1200" height="800" alt="The old list" src="${url(2)}" />`),
-    post('failed', 3, `This one is gone:\n\n![A lost picture](${url(3)})`),
+    post('failed', 3, `This one is gone:\n\n![A lost picture](${url(3)})\n\n![Not a picture](${url(9)})`),
     post('video', 4, `A recording:\n\n${url(4)}`),
     post('moving', 5, `And it moves:\n\n![A short loop](${url(5)})`),
     post('elsewhere', 6, '![From elsewhere](https://example.com/shot.png)'),
