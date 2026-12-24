@@ -377,7 +377,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .fix-hunk.loose { box-shadow: inset 3px 0 0 var(--tone-caution); }
 .fix-hunk.loose .hunk-note { color: var(--tone-caution); font-weight: 600; }
 .brief { display: grid; gap: 2px; padding: 8px 16px 8px; font-size: 12.5px; line-height: 1.5; border-bottom: 1px solid var(--orca-border); background: var(--orca-card); }
-.brief p { margin: 0; display: flex; gap: 10px; max-width: 1100px; }
+.brief p { margin: 0; display: flex; gap: 10px; max-width: 1100px; overflow-wrap: anywhere; }
 .brief b { flex: none; width: 9.5em; color: var(--orca-muted-foreground); font-weight: 600; }
 .brief .verdict span { font-weight: 600; }
 .thread { margin-top: 12px; display: grid; gap: 8px; }
@@ -474,9 +474,8 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
   .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
-.summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }
-/* A wait on an agent that asks for input: the text, then the way to its terminal at the right. */
-.summary .hint:has(.btn) { display: flex; align-items: center; gap: 8px; } .summary .hint:has(.btn) .btn { margin-left: auto; flex: none; }
+/* A hand-off on its way: the spinner, the text, then the way to the terminal of an agent that asks for input at the right. */
+.summary .hint { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); } .summary .hint .spin { flex: none; } .summary .hint .btn { margin-left: auto; }
 /* Block notices only: the 확인 후 변경됨 chips also carry .warn and must not take this margin/padding. */
 .warn:where(:not(.badge, .gh-badge)) { padding: 8px; border-radius: var(--orca-radius); background: color-mix(in srgb, var(--tone-caution) 14%, transparent); margin-bottom: 16px; }
 .summary .handoff .warn { grid-column: 1 / span 3; margin: 8px 0 0; }
@@ -499,7 +498,6 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
 .summary .actions { display: flex; flex-wrap: wrap; gap: 16px; justify-content: flex-end; margin-top: 16px; }
 .summary .primary { min-height: 32px; }
-.summary .send-review:disabled { opacity: .45; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
    severity colour, the author first. */
@@ -613,6 +611,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
 .gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
 .gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-row { display: none; }
+.gh-input.one-line { width: 100%; min-height: 0; height: var(--ctl-h); padding-inline: var(--ctl-px); border: 1px solid color-mix(in srgb, var(--orca-foreground) 50%, transparent); resize: none; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--orca-muted-foreground); }
 /* A suggested reply lies over the empty box, which grows with it; the placeholder under it is the same text, for screen readers. */
 .gh-box { display: grid; margin: 6px 0; }
 .gh-box > * { grid-area: 1 / 1; min-width: 0; margin: 0; }
@@ -775,6 +774,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .skill-chip.done .ic { color: var(--add); } .skill-chip.failed .ic { color: var(--tone-critical, var(--del)); font-weight: 700; }
 .skill-chip.queued, .skill-chip.cancelled { color: var(--orca-muted-foreground); } .skill-chip.cancelled { text-decoration: line-through; }
 .gh-ask { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }
+.msg > :is(.gh-ask, .gh-row) { margin: 8px 0 0; padding: 0; background: none; }
 .gh-thread .gh-ask { padding: 0; background: none; } /* as wide as the reply box below it */
 .file-note { color: var(--orca-muted-foreground); padding: 8px 12px; }
 .file-status.renamed { font-family: var(--code-font); }

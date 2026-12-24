@@ -9,7 +9,7 @@ import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, 
 import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
-import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
+import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
 import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl } from './conversation'
@@ -1378,7 +1378,7 @@ function sliceMarks(ranges: MarkRange[], start: number, end: number): MarkRange[
 }
 const markIds = (ranges: MarkRange[]) => ranges.flatMap(({ first, size }) => Array.from({ length: size }, (_, i) => first + i))
 
-function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void, operation?: string, composer?: Composer) {
+function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void, operation?: string, composer?: Composer, /** Esc in the empty box. */ leave?: () => void) {
   const on = desk
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation, 'data-box-scope': on.scope }) as HTMLTextAreaElement
@@ -1479,7 +1479,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
       }
     }
     if (modKey(e) && e.key === 'Enter' && !e.repeat) onSubmit()
-    if (e.key === 'Escape' && !e.repeat) onEscape ? onEscape() : ta.blur()
+    if (e.key === 'Escape' && !e.repeat) onEscape ? onEscape() : leave && !ta.value.trim() ? leave() : ta.blur()
   })
   if (focusKey === key) {
     // Given back already, its caret too (editor/main.ts keepTyping)? Then this does nothing.
@@ -1624,6 +1624,13 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
   const readOnly = x.isResolved && remote() && !hasCheckout()
   const checkoutError = readOnly && checkoutFailure?.source === loadSource(r()!) ? checkoutFailure.message : ''
   const replyKey = `reply:${x.id}`
+  const mine = cards().filter((a) => a.thread === x.id)
+  const boxes = askBoxes(x.id)
+  // Never under the words being typed or sent.
+  const oneLine = boxes.length > 0 && focusKey !== replyKey && on.inflight?.key !== replyKey
+  // A card with no follow-up of its own (its last answer is late, or its change waits for the person) leaves asking to the header.
+  // Length first: a card whose only question just failed to send has none for one draw.
+  const answered = mine.some((a) => takesMore(a) || (a.turns.length > 1 && a.turns.at(-1)!.answer === undefined && !a.turns.at(-1)!.late))
   const reply = () => {
     const text = draftOf(replyKey)
     if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
@@ -1658,27 +1665,28 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
       tab ? placeEl(x) : null,
       tab && tab.reason !== 'noFile' && !nowAt(x) ? h('span', { class: 'gh-hint' }, t('gh.toFile')) : null,
       ...(disclosure ? [disclosure] : [...heading, h('span', { class: 'spacer' })]),
-      folded ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)) }, () => (on.askOpen.has(x.id) ? on.askOpen.delete(x.id) : (on.askOpen.add(x.id), (focusKey = `ask:${x.id}`)), host.render())),
+      folded || answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? showBox(x.id) : showBox(x.id, x.id, `ask:${x.id}`))),
       x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
       x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
     ),
     ...(folded
-      ? cards().filter((a) => a.thread === x.id).map(askedEl) // a question in flight stays in view when the thread folds
+      ? mine.map(askedEl) // a question in flight stays in view when the thread folds
       : [
           checkoutError ? h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, textOf(checkoutError)), btn(t('action.retry'), { class: 'btn sm' }, () => void checkCheckout())) : readOnly ? h('p', { class: 'gh-hint' }, t('gh.resolvedReadOnly')) : null,
           tab?.code,
           ...x.comments.map((c) => commentEl(c, readOnly)),
-          ...cards().filter((a) => a.thread === x.id).map(askedEl),
+          ...mine.map(askedEl),
           on.askOpen.has(x.id) ? askBox(x.id, t('agent.askPlaceholder'), () => {
             const thread = active() ? threads.find((y) => y.id === x.id) : undefined
             return thread && { review: nameOf(r()!), path: thread.path, thread: thread.id, title: t('ask.aboutThread'), context: threadContext(thread), turns: [] }
-          }) : null,
+          }, undefined, () => (showBox(x.id), focusAnchor(`ask:${x.id}`))) : null,
           !readOnly && x.viewerCanReply
             ? h(
                 'div',
                 { class: 'gh-reply' },
+                ...(oneLine ? [btn(draftOf(replyKey) ? t('gh.replyKept') : t(load?.pr.pending ? 'gh.replyPending' : 'gh.replyNow'), { class: 'gh-input one-line' }, () => showBox(x.id, undefined, replyKey))] : [
                 replyBox(textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply)),
-                h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-write': true, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))
+                h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-write': true, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))])
               )
             : null
         ])
@@ -1707,7 +1715,7 @@ export function placeEl(x: GhThread): HTMLElement {
   return btn(lineLabel(x), { class: 'link gh-where', title: t(p.kind !== 'apart' ? 'gh.toCode' : nowAt(x) ? 'gh.toCodeNow' : 'gh.toFile'), 'data-anchor': `ghrow.${x.id}` }, () => reveal(x.id))
 }
 /** What a thread drawn whole in the conversation tab goes by: it is drawn again when this changes, and only then. */
-export const threadSig = (x: GhThread) => JSON.stringify([desk.scope, x, placementOf(x), nowAt(x), cards().filter((a) => a.thread === x.id), proposalsOf(cards().filter((a) => a.thread === x.id)), openResolved.has(x.id), desk.askOpen.has(x.id), x.comments.some((c) => c.id === desk.editing) && [desk.editing, desk.editFrom],
+export const threadSig = (x: GhThread) => JSON.stringify([desk.scope, x, placementOf(x), nowAt(x), cards().filter((a) => a.thread === x.id), proposalsOf(cards().filter((a) => a.thread === x.id)), openResolved.has(x.id), askBoxes(x.id), x.comments.some((c) => c.id === desk.editing) && [desk.editing, desk.editFrom],
   x.isResolved && [busy === 'unresolve', hasCheckout(), checkoutFailure], desk.inflight?.key === `reply:${x.id}`, cuts.get(x.path), sessionReady() && session.agent?.agent, load?.pr.pending?.id, load?.pr.author, locale()])
 /** The code such a thread was written on: its last lines, or (`whole`) all of it. The snippet is kept for as long as each draw asks for it. */
 export function writtenOn(x: GhThread, whole: boolean) {
@@ -1747,8 +1755,20 @@ function hover(id: string | undefined) {
   hotStyle.textContent = hot ? `.host .monaco-editor .gh-range.${markClass(hot)} { --gh-k: 1; }` : ''
 }
 
+/** A card's follow-up box in `askOpen`, beside the threads' and behaviors' own. */
+const moreId = (a: Asked) => `more:${a.turns[0]?.id}`
+const takesMore = (a: Asked) => a.turns.at(-1)?.answer !== undefined && changeSettled(a.turns.at(-1)!)
+/** The question boxes open in a thread. While there is one, its reply box is one line. */
+const askBoxes = (thread: string) => [thread, ...cards().filter((a) => a.thread === thread && takesMore(a)).map(moreId)].filter((id) => desk.askOpen.has(id))
+/** Shows this question box of a thread alone, or (none) its reply box; `key` takes the focus. */
+function showBox(thread: string, box?: string, key?: string) {
+  for (const id of askBoxes(thread)) desk.askOpen.delete(id)
+  if (box) desk.askOpen.add(box)
+  if (key) focusKey = key
+  host.render()
+}
 /** "질문" on a thread or a changed behavior: the person's question with that as context (`about`), to the agent session. */
-function askBox(id: string, placeholder: string, about: () => Asked | undefined, onEscape?: () => void): HTMLElement {
+function askBox(id: string, placeholder: string, about: () => Asked | undefined, onEscape?: () => void, cancel?: () => void): HTMLElement {
   const key = `ask:${id}`
   const on = desk
   const send = async () => {
@@ -1761,14 +1781,14 @@ function askBox(id: string, placeholder: string, about: () => Asked | undefined,
     on.asked.push(card)
     on.askOpen.delete(id)
     const sent = await askTurn(card, text).finally(release)
-    if (!sent) return void (drop(card), on === desk && on.askOpen.add(id), host.render())
+    if (!sent) return void (drop(card), on === desk && !askBoxes(id).length && on.askOpen.add(id), host.render())
     if (draftOf(key, on) === text) dropSent(key, on)
   }
   return h(
     'div',
     { class: 'gh-ask' },
-    textBox(key, placeholder, () => void send(), '', onEscape),
-    h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')), h('span', { class: 'spacer' }), btn([t('agent.send'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void send()))
+    textBox(key, placeholder, () => void send(), '', onEscape, undefined, undefined, cancel),
+    h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')), h('span', { class: 'spacer' }), cancel ? btn(t('action.cancel'), { class: 'btn sm' }, cancel) : null, btn([t('agent.send'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void send()))
   )
 }
 
@@ -2023,7 +2043,7 @@ function findingButton(f: Finding): HTMLElement | null {
   const on = desk
   // A finding outside the PR's files (a pre-existing one, or one at large): GitHub has no place there for a comment.
   if (!active() || !drawnFor?.files.some((x) => x.path === f.file)) return null
-  return btn([t('action.comment'), h('kbd', {}, 'C')], { class: 'btn', title: t('gh.toPr'), 'data-anchor': 'btn.toPr', 'aria-keyshortcuts': 'C' }, () => {
+  return btn([t('action.comment'), keyOf('comment') && h('kbd', {}, keyOf('comment'))], { class: 'btn', title: t('gh.toPr'), 'data-anchor': 'btn.toPr', 'aria-keyshortcuts': ariaKey('comment') }, () => {
     if (on !== desk || !host.shows(drawnFor) || fileDiff(r()!, f.file) !== fileDiff(drawnFor, f.file)) return
     const now = r()!.findings.find((x) => x.id === f.id)
     if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed) return
@@ -2989,6 +3009,7 @@ function changeBox(card: Asked, turn: Turn) {
 }
 function askedEl(a: Asked): HTMLElement {
   const key = `ask-more:${a.turns[0]?.id}`
+  const box = moreId(a)
   const on = desk
   const last = a.turns[a.turns.length - 1]
   // One way to a session on the card: the approved work's once it went out, else the one that answered.
@@ -2999,13 +3020,28 @@ function askedEl(a: Asked): HTMLElement {
     const text = draftOf(key)
     if (!text || isAsking(key, on.drafts)) return
     const release = startAsk(key, on.drafts)
+    const open = on.askOpen.delete(box) // its reply box is back at once
     const sent = await askTurn(a, text).finally(release)
+    if (!sent && open && !(a.thread && askBoxes(a.thread).length)) (on.askOpen.add(box), host.render()) // not beside another one opened meanwhile
     if (sent && on.drafts.get(key)?.trim() === text) {
       dropSent(key, on)
       host.render()
     }
   }
+  const open = () => {
+    // Words for the thread's own box, which the answer took the button from, go on in this one.
+    const own = `ask:${a.thread}`
+    if (!on.drafts.get(key) && on.drafts.get(own) && !isAsking(own, on.drafts)) (on.drafts.set(key, on.drafts.get(own)!), on.drafts.delete(own))
+    showBox(a.thread!, box, key)
+  }
+  const back = () => (showBox(a.thread!), focusAnchor(box))
+  // Only in a thread is there a reply box beside it.
+  const follow = !takesMore(a) ? null
+    : a.thread && !on.askOpen.has(box) ? h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), btn(t('ask.followUp'), { class: 'btn sm', 'data-anchor': box }, open))
+    : h('div', { class: 'gh-ask' }, textBox(key, t(earlier(a.turns).length <= EARLIER_ROOM ? 'ask.more' : 'ask.button'), () => void more(), '', undefined, undefined, undefined, a.thread ? back : undefined),
+        h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), a.thread ? btn(t('action.cancel'), { class: 'btn sm' }, back) : null, btn([t('agent.ask'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void more())))
   const turnEl = (x: Turn) => {
+    const change = changeBox(a, x)
     const { review: source, origin } = turnSources.get(x)!
     const steps = !source || x.answer === undefined ? [] : answerPlaces(x.answer, source.files, x.steps, origin)
     const reply = x.answer === undefined ? undefined : answerMarkdown(x.answer, x.steps, source, origin, `thread-answer:${x.id}`)
@@ -3018,8 +3054,10 @@ function askedEl(a: Asked): HTMLElement {
         reply ?? (x.late
           ? h('div', { class: 'gh-late' }, agentWho(x.recipientId), h('span', { 'data-say': true }, t(a.stale ? 'ask.lateRestart' : 'ask.late')), terminalId && !work ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
           : h('div', { class: 'gh-waiting', 'data-say': `${answerAgentName(x.recipientId)} · ${t('ask.waitingReply')}` }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))),
-        reply && source && (x.steps?.length || steps.length >= 2) ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source)) : null),
-      changeBox(a, x)
+        reply && source && (x.steps?.length || steps.length >= 2) ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source)) : null,
+        x === last && !change ? follow : null),
+      change,
+      x === last && change ? follow : null
     )
   }
   return h(
@@ -3039,10 +3077,7 @@ function askedEl(a: Asked): HTMLElement {
       })
     ),
     a.behavior ? h('p', { class: 'gh-behavior' }, a.behavior) : null,
-    ...a.turns.map(turnEl),
-    last?.answer !== undefined && changeSettled(last)
-      ? h('div', { class: 'gh-ask' }, textBox(key, t(earlier(a.turns).length <= EARLIER_ROOM ? 'ask.more' : 'ask.button'), () => void more()), h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), btn([t('agent.ask'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void more())))
-      : null
+    ...a.turns.map(turnEl)
   )
 }
 
@@ -3597,6 +3632,11 @@ let formStatus: HTMLElement | undefined
 onFrame('gh.localStep', ({ step }) => formBusy && formStatus && (formStatus.textContent = t(`gh.local.step.${step}`)))
 type PrInfo = Awaited<ReturnType<typeof lookUp>>
 const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
+/** The welcome tab's row of review keys; drawn again when one changes (main.ts). */
+export function welcomeKeys() {
+  const keys = [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]].filter(([key]) => key)
+  return h('div', { class: 'welcome-keys' }, h('strong', {}, t('welcome.keys')), ...keys.map(([key, label]) => h('span', {}, h('kbd', {}, key), ' ', label)))
+}
 /** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
  *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
 function openForm(text: string): HTMLElement {
@@ -3724,7 +3764,6 @@ function openForm(text: string): HTMLElement {
       e.preventDefault()
       void orca.shell?.openExternal(docs.getAttribute('href')!).catch(() => null)
     })
-    const keys = [['A', t('action.accept')], ['D', t('action.dismiss')], ['C', t('keys.comment')], ['?', t('agent.ask')], [keyLabel('⌘↵'), t('finish')]]
     return h('main', { class: 'gh welcome' },
       h('h1', {}, t('welcome.title')), h('p', {}, t('welcome.desc')),
       h('div', { class: 'welcome-cards' },
@@ -3732,7 +3771,7 @@ function openForm(text: string): HTMLElement {
           h('h2', { id: 'welcome-pr' }, t('welcome.github')), h('p', {}, t('welcome.ghDesc')),
           h('div', { class: 'welcome-actions' }, input, remote), preview, status, ghStatus),
         welcomeAgent(welcome)),
-      h('div', { class: 'welcome-keys' }, h('strong', {}, t('welcome.keys')), ...keys.map(([key, label]) => h('span', {}, h('kbd', {}, key), ' ', label))),
+      welcomeKeys(),
       h('footer', {}, h('span', {}, t('welcome.reopen', { command: `${STATUS_PREFIX}Verdict: get started` })), docs))
   }
   const first = showChoices(options ?? '')

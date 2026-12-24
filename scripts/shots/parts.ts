@@ -1,7 +1,7 @@
 // Harness only: the parts of the review screen in their named states, drawn by the product's own functions with invented data.
 // parts.sh bundles this in place of editor/main.ts; it starts the real editor (on the stub, with thread-scroll.js's PR) and then
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
-import { kbtn, renderBar, renderCard, renderSummary } from '../../editor/cards'
+import { keyBtn, renderBar, renderCard, renderSummary } from '../../editor/cards'
 import { answerMarkdown, btn, busyBtn, commentEl, failNote, h, markdown, threadEl } from '../../editor/github'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
 import { pendingActions } from '../../editor/pending'
@@ -82,7 +82,7 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     Small: () => states({ class: 'btn sm' }),
     'In text and comment heads': () => states({ class: 'link' }),
     'Deletes written text': () => [...states({ class: 'btn danger' }), ...states({ class: 'link danger' })],
-    'With its key': () => kbtn('Accept', 'A', {}, nothing),
+    'With its key': () => keyBtn('Accept', 'accept', {}, nothing),
     'Waiting, then failed': async () => {
       await failed.run('save', () => Promise.reject(new Error('GitHub did not answer.')))
       return [busyBtn('Save', { class: 'btn' }, true, nothing), busyBtn('Save', { class: 'btn' }, false, nothing), failNote(failed, 'save', nothing)!]
