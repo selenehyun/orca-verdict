@@ -1,8 +1,8 @@
 # What each zone of the review screen promises
 
-The review screen moves from `h()` to React zone by zone. This is what a move must keep, read from the code and the scenes at `c44343ee`. `node scripts/shots/compare.mjs` ([How to run it](reference.md#same-screen-check)) finds a broken promise only where a scene goes, so write a scene for each **No scene** line of a zone on `main` before that zone moves. When a promise changes on purpose, change it here in the same PR.
+The review screen moves from `h()` to React zone by zone. This is what a move must keep, read from the code and the scenes at `58946b59`. `node scripts/shots/compare.mjs` ([How to run it](reference.md#same-screen-check)) finds a broken promise only where a scene goes, so write a scene for each **No scene** line of a zone on `main` before that zone moves. When a promise changes on purpose, change it here in the same PR.
 
-"No scene" means that no command in `scripts/shots/scenes.txt` presses that key or reaches that state. A unit test may still cover the rule behind it. `real.mjs` also has scenes that `scenes.txt` does not run, such as `skills`, `draft-owner` and `draft-send`: run them once by hand, and add them when they pass.
+"No scene" means that no command in `scripts/shots/scenes.txt` presses that key or reaches that state. A unit test may still cover the rule behind it. `real.mjs` also has scenes that `scenes.txt` does not run, such as `skills` and `draft-send`: run them once by hand, and add them when they pass.
 
 ## What every zone relies on
 
@@ -18,7 +18,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | Exactly one box has the current outline (`data-now`); its row has `aria-current`. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
 | New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for up to 10 s. A newer line of the same kind takes its place at once; an answer that arrived never gives way. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
 | Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; **no scene** for `N`, `O`, `⇧K` |
-| The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys` |
+| The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys`, `keys-window` |
 | A tab return, a reload or a restart brings back layout, folds, current finding and scroll (scroll within an hour). They are saved 300 ms after a change and on page hide, as `view:<review>`. | `savePrefs`, `loadPrefs`, `restoreScroll` | `reopened`, `tabswitch-cache`, `focus-view` |
 | The file or line that was being read comes back to its place on screen, also when a file above it opened, the file order changed, or the tab closed while lines were loading. | `takePlace`, `placeRead`, `lineLate` | `order review-md return` |
 | Unsent text comes back in its box, or under **Unsent text** when the box is gone. | `keepBox`, `recoverBoxes`, `lostBoxes` | `gh draft-remount`, `disk-recovery` |
@@ -61,11 +61,11 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 - **Drawn by:** `conversation.ts`, inside the left list; its wide view covers the code. The entries are `threadEl` and `commentEl` of `github.ts`, the same as on the code.
 - **Keys:** `Esc` and the review keys close the wide view (`bindKeys`); in a reply box `⌘↵` sends and `Tab` takes the suggested reply.
-- **Focus:** an entry drawn again gives it back to the same control; closing the wide view gives it to the row that opened it, else to the tab, else to `≡`.
+- **Focus:** any entry opens wide, and its boxes and buttons are then only there: the list keeps its first comment and says it is open on the right. An entry drawn again gives the focus back to the same control; closing the wide view gives it to the row that opened it, else to the tab, else to `≡`.
 - **Kept:** an entry is drawn again only when its content or the theme changed, so unsent text, open details and scroll stay.
 - **Said:** a failed read of comments or summaries (`role=alert`).
 - **State:** its own `root`, `draw`, `wideAt`, `entries`, `parts`; reads `focusKey`, `picked`, `shownWhole` of `github.ts`.
-- **Scenes:** `gh conversation`, `gh wide-code`, `gh resolved-thread`, `gh thread-reopen`, `gh comment-times`, `gh markdown`, `gh answer-look`.
+- **Scenes:** `gh conversation`, `gh wide-code`, `gh resolved-thread`, `gh thread-reopen`, `gh comment-times`, `gh markdown`, `gh answer-look`, `gh wide-entry`.
 - **No scene:** the list folded (`B`) while the wide view closes.
 
 ## Bottom bar
@@ -84,10 +84,12 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** `renderSummary` in `cards.ts` (finish), `overlay` and `mergeDialog` in `github.ts` (submit, merge), and the Open PR form (`openForm`), which runs without a review.
 - **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
+- **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
+- **Shortcuts window** (`keys.ts`): no review key acts while it is open. `Esc` or a click elsewhere ends the wait for a key, a key in use is refused with the reason, and the focus stays in the row.
 - **Kept:** the submit text, the chosen verdict and the armed **Discard**; the dialog is open again after a tab return.
 - **Said:** hand-off result and refused write (`role=alert`, `data-say`).
 - **State:** finish reads `review`, `prefs`, `currentLine`, `handoff`, `sending`. Submit and merge read and write `desk`, `merge`, `busy`.
-- **Scenes:** `finish-dialog`, `finish-command`, `gh merge`, `gh resolved-thread`, `answer-recovery`, `welcome`.
+- **Scenes:** `finish-dialog`, `finish-command`, `gh merge`, `gh resolved-thread`, `answer-recovery`, `welcome`, `gh submit-unsent`, `keys-window`.
 - **No scene:** the chosen verdict after a return to its review.
 
 ## Code
@@ -117,12 +119,13 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** `threadEl`, `composerEl`, `behaviorNote`, `askedEl` and `changeBox` in `github.ts`, as zones from `hub.zones`.
 - **Keys:** `C` on a line writes a comment; in a box `⌘↵`, `Esc` and `Tab` (suggestion). `Esc` in an empty question box gives the reply box back. Text boxes stop every other key.
 - **Focus:** `focusKey` names the box that takes it when drawn; `focusSoon` gives up when the person has gone on (`focusEpoch`).
+- **Selection:** the newest one has two icon buttons at its end, comment and question (`?`), each with its own draft. A question box starts with the icon of the agent that gets it, empty until that is known (`askMark`).
 - **One box:** a thread shows one question box or its reply box, never both; the reply box is one line meanwhile, and no typed word is lost (`showBox`, `askBoxes`).
 - **Pictures:** one attached to a comment loads near the screen, in the room its size gives; one that arrives above the reading place does not move it. One that cannot show stays a link (`showPicture`).
 - **Kept:** each review round's `desk` (texts, open boxes, question cards, verdict), over a refresh to a new head and in the worker's memory while the editor tab lives.
 - **Said:** an answer, a suggested reply, an edit that waits for approval, sending.
-- **State:** `desk`, `threads`, `posts`, `load`, `busy`, `picked`, `focusKey`, `viewed`: 75 `let` in `github.ts`, 2 of them read elsewhere. It calls the rest through `HubHost`.
-- **Scenes:** `gh draft-remount`, `gh box-space`, `gh change-approval`, `gh line-answers`, `gh optimistic`, `gh saved-at-once`, `gh reply-suggestion`, `gh finding-ghost`, `gh review-md-draft`, `gh thread-scroll`, `gh thread-steady`, `gh selection-marks`, `gh threadask`, `gh one-box`, `gh answer-look`, `gh pictures`, `pr-intent`.
+- **State:** `desk`, `threads`, `posts`, `load`, `busy`, `picked`, `focusKey`, `viewed`: 76 `let` in `github.ts`, 2 of them read elsewhere. It calls the rest through `HubHost`.
+- **Scenes:** `gh draft-remount`, `gh box-space`, `gh change-approval`, `gh line-answers`, `gh optimistic`, `gh saved-at-once`, `gh reply-suggestion`, `gh finding-ghost`, `gh review-md-draft`, `gh thread-scroll`, `gh thread-steady`, `gh selection-marks`, `gh threadask`, `gh one-box`, `gh answer-look`, `gh pictures`, `gh select-buttons`, `gh ask-mark`, `gh draft-owner`, `pr-intent`.
 - **No scene:** none found.
 
 ## Walkthrough
@@ -141,12 +144,12 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates.
 - **Keys:** `H`, `M`, `L`, `Esc`; `Enter` jumps to what the guide points at; on a remark `Tab` opens it, then goes to its quote.
 - **Focus:** it takes none, except the quote of an opened remark and View settings.
-- **Kept:** tutorial and level in `orca.storage` and settings; the last shown cue is not said twice (`guideSaid`).
+- **Kept:** tutorial and level in `orca.storage` and settings; the guide starts by itself only once, also when it was left early; the last shown cue is not said twice (`guideSaid`).
 - **Shown once:** an answer is open in its card, or in the bubble while the card is out of sight, never in both (`inSight`). It counts as read only while the window has the focus.
 - **Said:** the tutorial's text.
 - **State:** its own only; it reads the review through `CursorHost`. **Every other zone owes it its `data-anchor` names.**
 - **Scenes:** `remark-keys`, `explanation-toggle-copy`, `view-settings`, `answer-place`, `keys`, `focus-view`, `gh selection-mark-group`.
-- **No scene:** the tutorial from its first to its last step.
+- **No scene:** the tutorial from its first to its last step (`tutorial-once` covers its start).
 
 ## Order of the move
 
