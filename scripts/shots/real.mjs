@@ -3458,6 +3458,8 @@ if (process.argv[5] === 'pr-intent') {
         const other = { url: 'https://github.com/selenehyun/verdict-sandbox/pull/2', owner, repo, number: 2, title: 'Another PR', state }
         window.__handlers['gh.load'] = async (input) => {
           if (input.ask) throw new Error('\\u2063i18n:gh.err.whichPr' + JSON.stringify({ prs: JSON.stringify([{ url, owner, repo, number, title, state }, other]) }))
+          ;(window.__picked ??= []).push(input.pick?.number)
+          if (window.__picked.length === 1) throw new Error('\\u2063i18n:gh.err.network{"detail":"offline"}')
           if (input.pick) Object.assign(window.__gh.pr, other, { body: 'Another reason' })
           return load(input)
         }
@@ -3465,6 +3467,12 @@ if (process.argv[5] === 'pr-intent') {
       assert.ok(await press(`b.title === "이 브랜치의 다른 PR 선택"`), 'no button to change the PR')
       await until(`document.querySelectorAll('.gh-choice').length === 2`, 'the PRs are not listed')
       await press(`b.matches('.gh-choice') && b.textContent.includes('Another PR')`)
+      // Its first read fails: said at once, the PR before is not there to write on, and the next read is of the one picked.
+      await until(`document.querySelector('.gh-banner.err')?.textContent.includes('offline')`, 'the failed read of the picked PR is not said')
+      assert.equal(await ev(`!!document.querySelector('[data-anchor="btn.ghSubmit"]')`), false, 'the PR before can still be written on')
+      assert.ok(await press(`b.matches('.gh-banner.err .btn')`), 'no retry button')
+      await until('window.__picked.length === 2', 'the PR was not read again')
+      assert.deepEqual(await ev('window.__picked'), [2, 2], 'the picked PR was dropped')
       await until('window.__opens === 2', 'another PR kept the director')
       assert.deepEqual(await planned(), { opens: 2, pr: { url: 'https://github.com/selenehyun/verdict-sandbox/pull/2', title: 'Another PR', body: 'Another reason' } })
     }
@@ -9643,8 +9651,12 @@ if (process.argv[5] === 'gh') {
     await test('a failed read over a saved copy does not end what the person did before the answer', async () => {
       await load({ hold: true, copy: true }, true)
       await press('[data-anchor="tab.files"]')
-      await ev("window.__loadPr(Promise.reject(new Error('\\u2063i18n:gh.err.network{}'))); true")
-      await sleep(300)
+      await ev(`(() => { // the read is not made again by itself here
+        const later = window.setTimeout
+        window.setTimeout = (fn, ms, ...args) => ms === 3000 ? ((window.__again = true), 0) : later(fn, ms, ...args)
+        window.__loadPr(Promise.reject(new Error('\\u2063i18n:gh.err.network{}')))
+      })()`)
+      await wait('window.__again')
       assert.equal(await ev("document.querySelector('.gh-banner')"), null, 'it may pass: no warning yet')
       await press(`[data-anchor="file.${w(3)}"] .fname`)
       await ev(`window.__gh.viewed['${w(3)}'] = window.__gh.viewed['${w(4)}'] = 'VIEWED'; window.__handlers['gh.load'] = window.__handlers['gh.reload']; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
@@ -11444,7 +11456,10 @@ if (process.argv[5] === 'reopened') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
     Object.defineProperty(window, 'orca', { value: v, writable: true })
     const later = window.setTimeout
-    window.setTimeout = (fn, ms, ...args) => later(fn, [3000, 7000, 15000].includes(ms) ? 0 : ms, ...args) // the waits before a failed read is made again
+    window.setTimeout = (fn, ms, ...args) => later(fn, ms === 3000 ? ((skipped += 30_000), 0) : ms, ...args) // the wait before a failed read is made again, and its quiet time
+    const now = Date.now
+    let skipped = 0
+    Date.now = () => now() + skipped
     const load = window.__handlers['gh.load']
     window.__loads = 0
     window.__held = new Promise((ok) => (window.__release = ok))
@@ -11516,14 +11531,14 @@ if (process.argv[5] === 'return-read') {
   const banner = `(document.querySelector('.gh-banner.err')?.textContent ?? '')`
   // The waits before another try, and the clock, are the scene's: nothing here waits for real.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-    const later = window.setTimeout, clear = window.clearTimeout, now = Date.now
+    const later = window.setTimeout, clear = window.clearTimeout, start = Date.now()
     window.__skip = 0
-    Date.now = () => now() + window.__skip
+    Date.now = () => start + window.__skip
     window.__timers = new Map()
     let id = 1e9
     window.setTimeout = (fn, ms, ...args) => [3000, 7000, 15000].includes(ms) || ms >= 60000 ? (window.__timers.set(++id, { fn, ms }), id) : later(fn, ms, ...args)
     window.clearTimeout = (x) => window.__timers.delete(x) || clear(x)
-    window.__tick = (least) => { for (const [x, { fn, ms }] of [...window.__timers]) if (ms >= least && ms < least * 1.5) window.__timers.delete(x), fn() }
+    window.__tick = (least) => { for (const [x, { fn, ms }] of [...window.__timers]) if (ms >= least && ms < least * 1.5) window.__timers.delete(x), (window.__skip += ms), fn() }
     window.__state = 'visible'
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__state })
     window.__look = (state) => { window.__state = state; document.dispatchEvent(new Event('visibilitychange')); if (state === 'visible') dispatchEvent(new Event('focus')) }
@@ -11559,6 +11574,9 @@ if (process.argv[5] === 'return-read') {
   const tried = async (n, held = false) => { await wait(`window.__loads === ${n} && ${held || `window.__done === ${n}`}`, `read ${n}`); await sleep(60) }
   const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}return-read-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   let n = await loads()
+  // One that fails does not hide the next ones.
+  const broken = []
+  const check = (name, run) => run().catch((e) => { console.log(`FAIL ${name}: ${e.message.split('\n').slice(0, 8).join(' ')}`); broken.push(name) })
 
   // 1. The read fails while nobody looks; the person returns.
   await look('hidden')
@@ -11652,7 +11670,7 @@ if (process.argv[5] === 'return-read') {
   await sleep(150)
   assert.equal(await loads(), n, 'the limit is not over')
   await fail()
-  await skip(600_000)
+  await skip(120_000)
   await ev('window.__tick(400000)')
   await tried(++n)
   assert.equal(await ev(banner), '')
@@ -11678,6 +11696,102 @@ if (process.argv[5] === 'return-read') {
   }
   await conversation()
   await wait(`document.body.textContent.includes('Landed with the read')`)
+
+  // 8. What the person pressed says at once that it failed, also when they looked away while it read.
+  const hold = () => ev('window.__held = new Promise((ok) => (window.__release = ok)); true')
+  const land = async () => { await ev('window.__release()'); await wait(`window.__done === ${n}`); await sleep(100) }
+  const recover = async () => { await fail(); await skip(61_000); await look('visible'); await wait(`!${banner} && !!document.querySelector('.gh-thread')`); await sleep(100); n = await loads() }
+  await check('refresh', async () => {
+    await fail(offline)
+    await hold()
+    await skip(61_000)
+    await ev(`document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+    await tried(++n, true)
+    await look('hidden'); await look('visible')
+    await land()
+    assert.match(await ev(banner), /GitHub에 연결하지 못했어요/, 'a failed 새로고침 is said')
+  })
+  await recover()
+  await check('conversation', async () => {
+    await ev(`window.__gh.postsFailed = { comments: ${JSON.stringify(offline)} }; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+    const again = `[...document.querySelectorAll('.conv button')].find((b) => b.textContent.includes('다시 시도'))`
+    await wait(`!!${again}`)
+    n = await loads()
+    await fail(offline)
+    await ev(`${again}.click()`)
+    await tried(++n)
+    assert.match(await ev(banner), /GitHub에 연결하지 못했어요/, 'so is a failed 다시 시도 in the Conversation tab')
+  })
+  await ev('delete window.__gh.postsFailed')
+  await recover()
+
+  // 9. Offline, back every 5 s: said once 25 s are over. Back after a longer absence, the tries come first again.
+  await check('returns', async () => {
+    await fail(offline)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    const told = []
+    for (let i = 0; i < 5; i++) {
+      await skip(5000)
+      await look('hidden'); await look('visible')
+      await tried(++n)
+      told.push(!!await ev(banner))
+    }
+    assert.deepEqual(told, [false, false, false, false, true])
+    await fail()
+    await skip(5000)
+    await look('visible')
+    await tried(++n)
+    await fail(offline)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    await look('hidden')
+    await skip(3_600_000)
+    await look('visible')
+    await tried(++n)
+    assert.deepEqual([await ev(banner), await timers()], ['', [3000]], 'an hour later one failure is no warning')
+  })
+  await recover()
+
+  // 10. A write refused for the branch's PR: the reason and a button for each PR, also while a failed read is still quiet.
+  await check('which', async () => {
+    const pr = { owner: 'selenehyun', repo: 'verdict-sandbox', state: 'OPEN' }
+    const which = coded('gh.err.whichPr', { detail: 'two', gone: 'none', full: 'none', shown: 0, prs: JSON.stringify([{ ...pr, number: 1, title: 'one' }, { ...pr, number: 2, title: 'two' }]) })
+    for (const quiet of [false, true]) {
+      if (quiet) {
+        await fail(offline)
+        await skip(61_000)
+        await look('visible')
+        await tried(++n)
+      }
+      await ev(`window.__mutate ??= window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async () => { throw new Error(${JSON.stringify(which)}) }; true`)
+      await ev(`${box}.focus(); true`)
+      await cdp('Input.insertText', { text: 'x' })
+      await ev(`document.querySelector('.gh-thread .gh-reply [data-send]').click()`)
+      await wait(`document.querySelectorAll('.gh-banner.err .gh-choice').length === 2`, 'a button for each PR')
+      await recover()
+    }
+    // Refused for another reason while the quiet try reads: the write dropped that read, so it is made again.
+    await fail(offline)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    await hold()
+    await ev('window.__tick(3000)')
+    await tried(++n, true)
+    await ev(`window.__handlers['gh.mutate'] = async () => { throw new Error(${JSON.stringify(coded('gh.err.forbidden', { detail: 'no' }))}) }; true`)
+    await cdp('Input.insertText', { text: 'y' })
+    await ev(`document.querySelector('.gh-thread .gh-reply [data-send]').click()`)
+    await wait(`window.__done === ${n - 1} && !document.querySelector('.gh-thread .gh-reply [data-send][disabled]')`)
+    await sleep(150)
+    await fail()
+    await ev('window.__release()')
+    await wait(`(window.__loads + (window.__reloads ?? 0)) > ${n}`, 'the read a refused write dropped is made again')
+  })
+  await ev(`window.__handlers['gh.mutate'] = window.__mutate ?? window.__handlers['gh.mutate']; true`)
+  assert.deepEqual(broken, [], 'checks 8 to 10')
   assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
   console.log('PASS return-read')
   ws.close(); chrome.kill(); process.exit(0)
@@ -11706,7 +11820,10 @@ if (process.argv[5] === 'tabswitch-cache') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     window.__tabFrames = []
     const later = window.setTimeout
-    window.setTimeout = (fn, ms, ...args) => later(fn, [3000, 7000, 15000].includes(ms) ? 0 : ms, ...args) // the waits before a failed read is made again
+    window.setTimeout = (fn, ms, ...args) => later(fn, ms === 3000 ? ((skipped += 30_000), 0) : ms, ...args) // the wait before a failed read is made again, and its quiet time
+    const now = Date.now
+    let skipped = 0
+    Date.now = () => now() + skipped
     const tick = () => {
       const header = document.querySelector('header.top')
       if (header) window.__tabFrames.push({

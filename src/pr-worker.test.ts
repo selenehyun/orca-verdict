@@ -272,13 +272,13 @@ test('a gh that does not say its account after a read is a failed read, not anot
     githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ws, openInEditor: async () => {}, tabWs: async () => ws })
     const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: '1'.repeat(40), baseSha: '2'.repeat(40) }
     const codes: (string | undefined)[] = []
-    for (const later of ["[1, '', 'killed']", "[0, 'other']"])
+    for (const [later, viewer] of [["[1, '', 'killed']", 'me'], ["[0, 'other']", 'me'], ["[1, '', 'killed']", 'other']])
       await withGh(`const none = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
 if (args[0] === 'config') { const again = fs.existsSync(log + 'c'); fs.writeFileSync(log + 'c', ''); return again ? ${later} : [0, 'me'] }
-return api(args.includes('graphql') ? { data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'P', number: 3, url: '${github.url}', title: 'T', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: '${github.baseSha}', headRefOid: '${github.headSha}', reviews: { nodes: [] }, reviewThreads: none, files: none, comments: none } } } } : [])`, async () => {
+return api(args.includes('graphql') ? { data: { viewer: { login: '${viewer}' }, repository: { pullRequest: { id: 'P', number: 3, url: '${github.url}', title: 'T', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: '${github.baseSha}', headRefOid: '${github.headSha}', reviews: { nodes: [] }, reviewThreads: none, files: none, comments: none } } } } : [])`, async () => {
         codes.push(await handlers['gh.load']!({ github, mode: 'force' }, { panel: { id: 'tab' } }).then(() => 'read', (e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0] ?? e.message))
       })
-    assert.deepEqual(codes, ['gh.err.network', 'gh.err.account'])
+    assert.deepEqual(codes, ['gh.err.network', 'gh.err.account', 'gh.err.account'])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

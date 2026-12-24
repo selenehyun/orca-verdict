@@ -673,8 +673,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         : account ? await readSnapshot(scope, 8_000, async () => {
           const value = await read(true)
           const now = await githubAccount(exec)
-          if (!now) throw new GhError('network', 'the gh account could not be read') // a gh that did not answer is no other account
-          if (account !== value.pr.viewer.toLowerCase() || account !== now) throw new GhError('account', value.pr.viewer)
+          const same = account === value.pr.viewer.toLowerCase()
+          if (same && !now) throw new GhError('network', 'the gh account could not be read') // a gh that did not answer is no other account
+          if (!same || account !== now) throw new GhError('account', value.pr.viewer)
           if (isChanged(value.binding.ref, began) || writeTo(value.binding.ref)) throw new GhError('changed', 'review updated')
           return value
         }, mode)

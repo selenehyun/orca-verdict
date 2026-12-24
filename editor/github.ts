@@ -598,8 +598,8 @@ function sync(review: Review, again?: 'failed' | 'all') {
   if (key === source) return void ((provisional || again === 'all' || (again && error)) && refresh(true, provisional || again === 'all' ? 'restore' : 'force'))
   viewedWrites.clear()
   source = key
-  warned = false
-  tries = 0
+  error = ''
+  since = 0
   void checkCheckout()
   void refresh(true, 'restore')
 }
@@ -681,8 +681,7 @@ async function takePr({ owner, repo, number }: PrName) {
   }
   pick = { of: prOf(review), pr }
   status = 'loading'
-  warned = false
-  await refresh(true)
+  await readNow()
   host.picked()
 }
 /** One button per PR, with what tells them apart. */
@@ -715,10 +714,12 @@ let uncorrected = false
 const settling = () => uncorrected && !error
 /** Set only while 새로고침 puts a new diff in: the load it read just before, used for that diff. */
 let carry: string | undefined
-/** Quiet tries after a failure that may pass, while the page is looked at; then the warning (`warned`), until a read succeeds. */
-const WAITS = [3_000, 7_000, 15_000]
-let tries = 0
-let warned = false
+/** A failure that may pass is quiet and read again this long after the first one in a row; one after the last of them is said.
+ *  Any other `error` is said at once, and what was said stays until a read succeeds. */
+const TRIES = [3_000, 10_000, 25_000]
+let since = 0
+let quiet = ''
+const warned = () => !!error && error !== quiet
 let reading = 0
 let readAt = 0
 let againTimer = 0
@@ -732,7 +733,7 @@ function readIn(ms: number) {
   }, ms)
 }
 const limitedUntil = (msg: string) => (codeOf(msg) === 'gh.err.rateLimited' && Number(paramsOf(msg).until)) || 0
-/** Plans the next try after a failed read, or warns. */
+/** Plans the next try after a failed read. Whether the failure may pass. */
 function readFailed(msg: string) {
   const code = codeOf(msg) ?? ''
   const { detail, code: hostCode } = paramsOf(msg)
@@ -740,26 +741,28 @@ function readFailed(msg: string) {
   const passing = ['gh.err.network', 'gh.err.graphql', 'gh.err.changed', 'error.host.timeout'].includes(code) ||
     (code === 'gh.readFailed' && hostCode !== 'invalid_params') || (code === 'gh.err.notFound' && detail === 'refresh the PR first')
   const until = limitedUntil(msg)
-  const wait = until ? Math.max(until - Date.now(), 60_000) : passing ? WAITS[tries] : undefined
-  if (until || wait === undefined) warned = true
-  if (wait === undefined || !looking()) return
-  tries++
-  readIn(wait)
+  if (looking()) since ||= Date.now()
+  const gone = since && Date.now() - since
+  const next = passing ? TRIES.find((ms) => ms > gone) : undefined
+  quiet = next && !warned() ? msg : ''
+  if (looking() && (until || next)) readIn(until ? Math.max(until - Date.now(), 60_000) : next! - gone)
+  return passing
 }
 /** The person is back, or the network is: one read when the last one failed or is over a minute old. */
 function comeBack() {
   if (!looking() || !(error || (active() && !provisional))) return
-  tries = 0
   if (reading) return
+  // Back after a while, or with the warning up already: the quiet tries start over.
+  if (warned() || Date.now() - readAt > 60_000) since = 0
   const wait = (error ? limitedUntil(error) || readAt + 2_000 : readAt + 60_000) - Date.now()
   if (error || wait <= 0) readIn(Math.max(wait, 0))
 }
 for (const type of ['focus', 'online']) addEventListener(type, comeBack)
 document.addEventListener('visibilitychange', comeBack)
-/** 다시 시도 and 새로고침 say at once that they failed. */
+/** What the person pressed says at once that it failed. */
 function readNow() {
-  if (!active()) warned = false
-  tries = WAITS.length
+  if (!loadHere()) error = ''
+  since = 1
   return refresh(true)
 }
 async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
@@ -786,7 +789,7 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
   }
   wantFull ||= full || !loadedHere(review)
   const all = wantFull
-  if (!loadHere() && !warned) (status = 'loading'), host.render()
+  if (!loadHere() && !warned()) (status = 'loading'), host.render()
   try {
     const { github, repo } = review
     const tag = diskTags()[0]
@@ -811,15 +814,15 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
     if (late()) return
-    if (picked === pick) pick = undefined
     const msg = why(e)
     // No PR for the branch is not a failure: the review is simply not linked.
     const code = codeOf(msg)
-    if (code === 'gh.err.noPr') warned = false
-    else readFailed(msg)
-    if (!warned && active() && !settling()) return void (error = msg) // nothing on screen changes
-    status = code === 'gh.err.noPr' ? 'off' : loadHere() && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : warned ? 'error' : 'loading'
-    error = status === 'off' ? '' : msg
+    const passing = code !== 'gh.err.noPr' && readFailed(msg)
+    if (picked === pick && !passing) pick = undefined
+    if (quiet === msg && active() && !settling()) return void (error = msg) // nothing on screen changes
+    error = code === 'gh.err.noPr' ? '' : msg
+    // A PR picked and not read yet: the one before is not there to write on.
+    status = !error ? 'off' : loadHere() && !(picked && pick) && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : warned() ? 'error' : 'loading'
     host.render()
   }
 }
@@ -833,7 +836,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   delete next.first
   delete next.stale
   delete next.view
-  const equivalent = loadHere() && status === 'ready' && !warned &&
+  const equivalent = loadHere() && status === 'ready' && !warned() &&
     JSON.stringify([load!.key, load!.pr, load!.unpushed ?? 0, threads, viewed, posts, postsFailed]) ===
     JSON.stringify([next.key, next.pr, next.unpushed ?? 0, got.threads, Object.fromEntries(got.viewed), got.posts, failed])
   const beforePr = active() ? loadHere()?.pr : undefined
@@ -877,8 +880,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   if (!threads.some((x) => x.comments.some((c) => c.id === desk.editing))) desk.editing = undefined // deleted on GitHub: its text goes to lostTexts
   status = 'ready'
   error = ''
-  warned = false
-  tries = 0
+  since = 0
   uncorrected = false
   if (!samePr(beforePr, next.pr)) host.picked()
   if (!openedOnce) (openedOnce = true), host.openFiles([...new Set(threads.filter((x) => !x.isResolved).map((x) => x.path))])
@@ -1246,8 +1248,8 @@ function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?:
   ++started // An earlier page can still be on its way when this write begins.
   busy = label
   desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
-  // This write dropped the read behind the one before it: read again, also when it failed.
-  return (sending = send(desk, m, draftKey, done).finally(() => { if (settling()) void refresh(false) }))
+  // This write dropped the read behind the one before it, or a quiet try: read again, also when it failed.
+  return (sending = send(desk, m, draftKey, done).finally(() => { if (settling() || (error && !warned())) void refresh(false) }))
 }
 /** Puts what GitHub answered a saved write with in its place. False: nothing to put, so only a read shows the write. */
 function put({ saved, pendingId }: Applied, seen: { key: string; expectedHead: string }) {
@@ -2518,7 +2520,7 @@ function header(): HTMLElement | null {
 function banners(): HTMLElement[] {
   const out: HTMLElement[] = []
   const review = r()
-  if (error && warned && (status === 'error' || active())) out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('b', {}, 'GitHub'), h('span', {}, active() ? `${t('gh.cachedReadFailed')}${codeOf(error) === 'gh.readFailed' ? '' : ` ${textOf(error).split('\n')[0]}`}` : textOf(error)), ...choiceBtns(error, (pr) => void takePr(pr)), btn(t('gh.retry'), { class: 'btn sm' }, () => void readNow())))
+  if (warned() && (status === 'error' || active())) out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('b', {}, 'GitHub'), h('span', {}, active() ? `${t('gh.cachedReadFailed')}${codeOf(error) === 'gh.readFailed' ? '' : ` ${textOf(error).split('\n')[0]}`}` : textOf(error)), ...choiceBtns(error, (pr) => void takePr(pr)), btn(t('gh.retry'), { class: 'btn sm' }, () => void readNow())))
   if (review && choosing?.of === prOf(review))
     out.push(h('div', { class: 'gh-banner', role: 'region', 'aria-label': t('gh.changePr') }, h('span', {}, allRead(choosing.which) ? t('gh.pickPr') : textOf(choosing.which)), ...choiceBtns(choosing.which, (pr) => void takePr(pr)), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((choosing = undefined), host.render()))))
   const unasked = failNote(pending, chooseKey(), () => void changePr())
@@ -2551,7 +2553,7 @@ function banners(): HTMLElement[] {
 function conversation(): { count?: number; el(): HTMLElement } | undefined {
   if (!active()) return remote() ? { el: () => h('p', { class: 'gh-sub', 'data-say': true }, t(status === 'error' ? 'gh.failed' : 'gh.loading')) } : undefined
   const rows = conversationOf(threads, posts)
-  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void refresh(true), draw: host.render, by: load?.pr.author }) }
+  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author }) }
 }
 
 /** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at
