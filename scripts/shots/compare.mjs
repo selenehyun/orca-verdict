@@ -55,6 +55,11 @@ export function pictureDiff(olds, news) {
     const area = (areas[is] ??= { n: 0, left: Infinity, top: Infinity, right: 0, bottom: 0 }), x = at % width, y = (at - x) / width
     area.n++; area.left = Math.min(area.left, x); area.right = Math.max(area.right, x); area.top = Math.min(area.top, y); area.bottom = Math.max(area.bottom, y)
   }
+  // Chrome draws the edge of a round corner now this way, now that: a few pixels in some plays are its own.
+  if (areas.varies?.n <= 4) {
+    areas.unsteady ??= areas.varies
+    delete areas.varies
+  }
   return Object.fromEntries(Object.entries(areas).map(([is, { n, left, right, top, bottom }]) => [is, `${n} pixels, x ${left}-${right}, y ${top}-${bottom}`]))
 }
 

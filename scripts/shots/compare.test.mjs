@@ -32,11 +32,15 @@ test('a difference in every play is found, one that a commit has with itself is 
 })
 
 test('what only the new side does now and then is no noise', () => {
-  const good = play(step())
+  const good = play(step()), row = (n) => [0, n, n, n, n, n, n], tall = (n) => png(row(n), row(n), row(n))
   for (const [name, bad] of [
-    ['focus after key j', play(step({ focus: 'nothing' }))], ['picture after key j', play(step({ picture: light }))],
+    ['focus after key j', play(step({ focus: 'nothing' }))],
     ['sent review.status', play(step({ sent: ['review.status {}', 'review.status {}'] }))], ['end', { ...good, exit: 'fails: AssertionError' }]
   ]) assert.deepEqual(names(differences([good, good], [bad, good])), { varies: [name] })
+  assert.deepEqual(pictureDiff([tall(10), tall(10)], [tall(90), tall(10)]), { varies: '6 pixels, x 0-1, y 0-2' })
+  // An edge Chrome draws in two ways is a few pixels, and only in some plays.
+  assert.deepEqual(pictureDiff([dark, dark], [light, dark]), { unsteady: '2 pixels, x 0-1, y 0-0' })
+  assert.deepEqual(pictureDiff([dark, dark], [light, light]), { found: '2 pixels, x 0-1, y 0-0' })
   // No new picture is like the old one, though the new ones differ from each other.
   assert.deepEqual(pictureDiff([dark, dark], [grey(50), light]), { found: '2 pixels, x 0-1, y 0-0' })
 })

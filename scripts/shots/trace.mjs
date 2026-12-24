@@ -56,7 +56,7 @@ function page() {
   for (const type of ['scroll', 'focusin', 'focusout']) addEventListener(type, touch, true)
   addEventListener('DOMContentLoaded', () => {
     const style = new CSSStyleSheet()
-    style.replaceSync('* { caret-color: transparent !important } .monaco-editor .cursors-layer { visibility: hidden !important }')
+    style.replaceSync('* { caret-color: transparent !important } /* the ruler shows only where the caret is */ .monaco-editor :is(.cursors-layer, .decorationsOverviewRuler) { visibility: hidden !important }')
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, style]
   })
   const body = (value) => (JSON.stringify(value) ?? '').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '<id>').replace(/("(?:\w*[mM]s|at)":)[\d.]+/g, '$1<time>').replace(/\b1[78]\d{11}(\.\d+)?\b/g, '<time>')
@@ -86,11 +86,11 @@ function page() {
   requestAnimationFrame(look)
   let held = []
   globalThis.__trace = {
-    // At rest: nothing changed for longer than the 300 ms after which the editor saves its view state.
-    // At the end the page's timers go on, and what a scene did not wait for gets the time to come.
+    // At rest: nothing changed for longer than the short timers: 300 ms until the view state is saved, 400 ms until a slow start is said.
+    // At the end the page's timers go on, and what a scene did not wait for gets the time to come. Below 1 s: a wait counts its seconds.
     async rest(step, end) {
       if (!end) record(true)
-      const until = performance.now() + (end ? 8000 : 2500), quiet = end ? 1500 : 350
+      const until = performance.now() + (end ? 4000 : 2500), quiet = end ? 900 : 600
       while (performance.now() < until && (performance.now() - last < quiet || moving().some((a) => !endless(a)))) await new Promise((r) => setTimeout(r, 25))
       const restless = performance.now() >= until || undefined
       record(true)
