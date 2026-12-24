@@ -19,6 +19,8 @@ export type SkillsHost = {
   session(): { terminalId: string; agent: string } | undefined
   /** 에이전트 열기: focuses the session, or launches one. */
   openAgent(): Promise<void>
+  /** A button that needs the session: off until the first look for it ends. */
+  needsAgent(el: HTMLElement): HTMLElement
   /** 에이전트 열기 is on its way (the chip's press or this popover's). */
   opening(): boolean
   /** Why the last 에이전트 열기 failed (until the next press). */
@@ -319,20 +321,19 @@ function popover(r: Review): HTMLElement {
     if (!s && !pending)
       pop.append(
         h('p', { class: 'hint' }, t('skills.noSession')),
-        h('div', { class: 'skills-foot' }, openFailed ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(openFailed)) : null, h('span', { class: 'spacer' }), busyBtn(t(openFailed ? 'action.retry' : 'agent.open'), { class: 'btn sm primary' }, host.opening(), () => void host.openAgent()))
+        h('div', { class: 'skills-foot' }, openFailed ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(openFailed)) : null, h('span', { class: 'spacer' }), host.needsAgent(busyBtn(t(openFailed ? 'action.retry' : 'agent.open'), { class: 'btn sm primary' }, host.opening(), () => void host.openAgent())))
       )
     pop.append(draftRow())
     return pop
   }
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))
   const sending = presses.busy(runKey())
-  const runBtn = busyBtn(h('span', {}), { class: 'btn sm primary' }, sending, run) as HTMLButtonElement
+  const runBtn = host.needsAgent(busyBtn(h('span', {}), { class: 'btn sm primary', title: runActive(r) ? t('skills.running') : undefined }, sending, run)) as HTMLButtonElement
   const mine = picked() // of the review drawn here: the next one's may be current before it is drawn
   const paint = () => {
     const n = list.filter((x) => mine.has(x.name)).length
     runBtn.lastElementChild!.textContent = t('skills.run', { n })
     runBtn.disabled = !n || sending || runActive(r)
-    runBtn.title = runActive(r) ? t('skills.running') : ''
   }
   const ul = h('ul', { class: 'skills-list' })
   for (const sk of list) {

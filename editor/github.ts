@@ -27,7 +27,6 @@ export type HubHost = {
   render(): void
   /** The tab's bind to its file is over, bound or refused. */
   opened(): boolean
-  drawBar(): void
   /** Viewed was pressed on a file; `queued`: while an earlier press is still on its way. */
   foldViewed(path: string, viewed: boolean, queued: boolean): void
   /** GitHub did not take it: the file is `viewed` again. */
@@ -472,7 +471,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -1582,7 +1581,7 @@ export function commentEl(c: GhComment, readOnly: boolean): HTMLElement {
         'div',
         { class: 'gh-edit' },
         textBox(key, t('gh.editPlaceholder'), () => save(), c.body),
-        h('div', { class: 'gh-row' }, btn(t('gh.save'), { class: 'btn primary sm', disabled: !!busy, 'data-write': true }, () => save()), btn(t('action.cancel'), { class: 'btn sm' }, () => ((desk.editing = undefined), desk.drafts.delete(key), host.render())))
+        h('div', { class: 'gh-row' }, needs('pr', btn(t('gh.save'), { class: 'btn primary sm', disabled: !!busy, 'data-write': true }, () => save())), btn(t('action.cancel'), { class: 'btn sm' }, () => ((desk.editing = undefined), desk.drafts.delete(key), host.render())))
       )
     : c.hidden !== undefined
       ? h('details', {}, h('summary', {}, t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })), markdown(c.body, undefined, false, undefined, `comment:${c.id}`))
@@ -1608,7 +1607,7 @@ export function commentEl(c: GhComment, readOnly: boolean): HTMLElement {
       c.state === 'PENDING' ? h('span', { class: 'gh-badge pending' }, t('gh.pendingBadge')) : null,
       h('span', { class: 'spacer' }),
       own && !isEditing && c.viewerCanUpdate ? btn(t('gh.edit'), { class: 'link', disabled: !!busy, 'data-write': true }, () => (untouched(desk, `edit:${desk.editing}`) && desk.drafts.delete(`edit:${desk.editing}`), (desk.editing = c.id), (desk.editFrom = c.body), (focusKey = key), host.render())) : null,
-      own && !isEditing && c.viewerCanDelete ? btn(t('gh.delete'), { class: 'link danger', disabled: !!busy, 'data-write': true }, () => void write(on, 'delete', { op: 'delete', commentId: c.id, was })) : null
+      own && !isEditing && c.viewerCanDelete ? needs('pr', btn(t('gh.delete'), { class: 'link danger', disabled: !!busy, 'data-write': true }, () => void write(on, 'delete', { op: 'delete', commentId: c.id, was }))) : null
     ),
     // Edited on GitHub while its box is open here: that text too, as saving replaces it.
     isEditing && desk.editFrom !== c.body ? markdown(c.body, undefined, false, undefined, `comment:${c.id}`) : null,
@@ -1666,8 +1665,8 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
       tab && tab.reason !== 'noFile' && !nowAt(x) ? h('span', { class: 'gh-hint' }, t('gh.toFile')) : null,
       ...(disclosure ? [disclosure] : [...heading, h('span', { class: 'spacer' })]),
       folded || answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? showBox(x.id) : showBox(x.id, x.id, `ask:${x.id}`))),
-      x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
-      x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
+      x.viewerCanResolve && !x.isResolved ? needs('pr', btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id }))) : null,
+      x.viewerCanUnresolve && x.isResolved && !readOnly ? needs('pr', busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id }))) : null
     ),
     ...(folded
       ? mine.map(askedEl) // a question in flight stays in view when the thread folds
@@ -1686,7 +1685,7 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
                 { class: 'gh-reply' },
                 ...(oneLine ? [btn(draftOf(replyKey) ? t('gh.replyKept') : t(load?.pr.pending ? 'gh.replyPending' : 'gh.replyNow'), { class: 'gh-input one-line' }, () => showBox(x.id, undefined, replyKey))] : [
                 replyBox(textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply)),
-                h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-write': true, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))])
+                h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), needs('pr', busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-write': true, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply)))])
               )
             : null
         ])
@@ -2271,7 +2270,7 @@ function viewedPaths(): string[] {
 function fileHeadExtras(path: string): HTMLElement[] {
   if (!active()) return []
   const state = viewed[path]
-  const box = h('input', { type: 'checkbox', 'data-anchor': `header.viewed.${path}`, disabled: !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement
+  const box = needs('pr', h('input', { type: 'checkbox', 'data-anchor': `header.viewed.${path}`, disabled: !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement)
   box.checked = state === 'VIEWED'
   box.addEventListener('click', (e) => e.stopPropagation())
   box.addEventListener('change', () => toggleViewed(path, box.checked))
@@ -2596,16 +2595,16 @@ function overlay(): HTMLElement | null {
       'div',
       { class: 'gh-row' },
       load.pr.pending
-        ? btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, 'data-anchor': 'submit.discard', disabled: !!busy || settling() }, () => {
+        ? needs('pr', btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, 'data-anchor': 'submit.discard', disabled: !!busy || settling() }, () => {
             const key = armKey()
             if (!key || desk.discardArmed !== key) return (desk.discardArmed = key), host.render()
             desk.discardArmed = ''
             void write(on, 'discard', { op: 'discard' }, undefined, () => (on.submitOpen = false))
-          })
+          }))
         : null,
       h('span', { class: 'spacer' }),
       btn(t('action.cancel'), { class: 'btn', 'data-anchor': 'submit.cancel' }, () => ((desk.submitOpen = false), host.render())),
-      busyBtn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', disabled: !!busy }, settling(), submit)
+      needs('pr', busyBtn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', disabled: !!busy }, settling(), submit))
     )
   )
   dialog.addEventListener('keydown', (e) => {
@@ -2627,7 +2626,7 @@ function sig(path: string): string {
   const asking = host.behaviors().some((p) => p.open && p.path === path && desk.askOpen.has(behaviorId(p))) && [sessionReady() && session.agent?.agent]
   if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), sending, cut, asking]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, proposalsOf(mine), sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
+  return JSON.stringify([desk.scope, mine, proposalsOf(mine), sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), signDue && startWaits().pr, load?.pr.pending?.id, hasCheckout(), checkoutFailure])
 }
 
 // ---- questions about selected lines, answered in place ----
@@ -3461,20 +3460,41 @@ let lookedFor = ''
 let signTimer = 0
 let signDue = false
 let signSaid = ''
-/** Names it at the bar's right once it took 400 ms. Read out once: a name that drops out is no news. */
-function startSign() {
+function startWaits() {
   const review = r()!
   const of = prOf(review)
   const opened = host.opened()
   // Before the bind a PR's read is still to come; after it only one that was asked for counts.
   const pr = prRead !== of && (opened ? prAsked === of : !!(review.github ?? review.repo))
-  const agent = lookedFor !== of && (pr || !!sessionLooked)
+  return { opened, pr, agent: lookedFor !== of && (pr || !!sessionLooked) }
+}
+/** A control that needs what the start still waits for: a press is refused at once, and it looks off while the sign shows.
+ *  aria-disabled, not disabled: it keeps the focus. */
+function needs<T extends HTMLElement>(what: 'pr' | 'agent', el: T): T {
+  const waits = () => !!r() && startWaits()[what]
+  if (!waits()) return el
+  const reason = t(what === 'pr' ? 'gh.notReady' : 'agent.loadingList')
+  if (signDue) {
+    el.setAttribute('aria-disabled', 'true')
+    el.title = reason
+  }
+  el.addEventListener('click', (e) => {
+    if (!waits()) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (!signDue) host.flash(reason)
+  }, true)
+  return el
+}
+/** Names it at the bar's right once it took 400 ms. Read out once: a name that drops out is no news. */
+function startSign() {
+  const { opened, pr, agent } = startWaits()
   if (opened && !pr && !agent) {
     clearTimeout(signTimer)
     ;[signTimer, signDue, signSaid] = [0, false, '']
     return null
   }
-  signTimer ||= window.setTimeout(() => (signDue = true, host.drawBar(), announceDrawn()), 400)
+  signTimer ||= window.setTimeout(() => (signDue = true, host.render()), 400)
   if (!signDue) return null
   const names = [opened ? '' : t('bar.starting.file'), pr ? 'GitHub' : '', agent ? t('who.agent').toLowerCase() : '']
   const text = t('bar.starting', { names: names.filter(Boolean).join(', ') })
@@ -3514,13 +3534,13 @@ function sessionChip(): HTMLElement | null {
   const label = a ? t('agent.chip', { agent: displayAgent(a.agent), state: t(`agent.state.${(['working', 'blocked', 'waiting', 'done'].includes(a.state) ? a.state : 'done') as 'working' | 'blocked' | 'waiting' | 'done'}`) }) : t('agent.openChoice', { agent: name })
   const title = a ? t('agent.chipTitle', { workspace: session.workspace?.name ?? '' }) : session.error ? textOf(session.error) : t('agent.openTitle', { workspace: session.workspace?.name ?? '' })
   const opening = pending.busy(openKey())
-  const open = busyBtn([
+  const open = needs('agent', busyBtn([
     agentIcon(a?.agent ?? choice.id),
     a ? h('span', { class: `agent-dot ${a.state}`, 'aria-hidden': 'true' }) : null,
     h('span', { class: 'agent-chip-label' }, label, !a && choice.model ? ` · ${model?.label ?? choice.model}` : null),
     !a && effort ? h('span', { class: 'agent-chip-effort' }, effort) : null
-  ], { class: 'btn agent-chip', title: `${label}${!a && choice.model ? ` · ${model?.label ?? choice.model}` : ''} · ${title}`, 'data-anchor': 'header.agent' }, opening, () => void openSession())
-  const toggle = agentToggle()
+  ], { class: 'btn agent-chip', title: `${label}${!a && choice.model ? ` · ${model?.label ?? choice.model}` : ''} · ${title}`, 'data-anchor': 'header.agent' }, opening, () => void openSession()))
+  const toggle = needs('agent', agentToggle())
   if (showPicker || returnFocus) {
     const show = showPicker, anchor = returnFocus
     showPicker = false

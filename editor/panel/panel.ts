@@ -144,6 +144,8 @@ export type PanelHost = {
   files(): FileRow[]
   /** Sets GitHub Viewed for a file (only an explicit check does); undefined when the review is not linked. */
   toggleViewed?(path: string): void
+  /** Its Viewed box, off until the PR's first read ends. */
+  needsPr?(el: HTMLElement): void
 }
 export type ListTab = 'findings' | 'files' | 'conversation'
 export type FileRow = { path: string; plus: number; minus: number; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
@@ -325,6 +327,7 @@ function fileTree(rows: FileRow[], directories = true): HTMLElement {
           const c = h('input', { type: 'checkbox', 'data-anchor': `file.viewed.${f.path}`, 'aria-label': t('files.viewedAria', { path: f.path }), title: t('files.viewedAria', { path: f.path }) }) as HTMLInputElement
           c.checked = f.viewed === 'VIEWED'
           c.addEventListener('change', () => host!.toggleViewed!(f.path))
+          host!.needsPr?.(c)
           return h('label', { class: 'cb' }, c)
         })()
       : h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○')
