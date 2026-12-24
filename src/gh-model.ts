@@ -362,6 +362,13 @@ export function lineNow(file: ReviewFile, t: GhThread): { side: DiffSide; line: 
   return same.length === 1 && line ? { side, line } : undefined
 }
 
+/** The drafts (editor/github.ts Desk, by box) that are comments GitHub does not have: new ones, replies, and edits that change what
+ *  the comment says (`bodyOf`). Not the review's summary, a question to an agent, a blank text or the one being sent. */
+export const unsentComments = (drafts: Iterable<readonly [string, string]>, sending: string | undefined, bodyOf: (comment: string) => string | undefined): string[] => {
+  const said = (text?: string) => text?.replace(/\r\n?/g, '\n').trim()
+  return [...drafts].filter(([key, text]) => key !== sending && said(text) && /^(?:(?:finding:[^:]*:)?new|reply|edit):/.test(key) && !(key.startsWith('edit:') && said(text) === said(bodyOf(key.slice(5))))).map(([key]) => key)
+}
+
 /** What the conversation tab lists, oldest first as on github.com (a review's text before its threads), the resolved threads apart. */
 export function conversationOf(threads: readonly GhThread[], posts: readonly GhComment[]): { open: (GhThread | GhComment)[]; resolved: GhThread[]; /** Hidden comments are not counted, replies are part of their thread. */ count: number } {
   const at = (x: GhThread | GhComment) => {

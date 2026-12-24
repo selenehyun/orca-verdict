@@ -718,6 +718,8 @@ export const en = {
   'gh.submitTitle': "Submit review",
   'gh.submitPending': "{n, plural, one {# pending comment is} other {# pending comments are}} published with it.",
   'gh.submitNoPending': "No pending comments: only the summary below is posted.",
+  'gh.submitUnsent': "{n, plural, one {# unsent comment is} other {# unsent comments are}} not part of this review.",
+  'gh.submitUnsentShow': "View comment",
   'gh.submitPlaceholder': "Summary (optional for Comment; Markdown)",
   'gh.event.COMMENT': "Comment",
   'gh.event.APPROVE': "Approve",

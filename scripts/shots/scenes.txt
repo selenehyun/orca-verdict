@@ -188,6 +188,11 @@
 67 GH=remote PERSIST=1 LOCAL=viewed node scripts/shots/real.mjs off thread-scroll unified gh viewed-fold
 15 PERSIST=1 node scripts/shots/real.mjs off sample unified gh viewed-fold
 9 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
+20 GH=checkout THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified gh submit-unsent
+20 GH=checkout THEME=light W=480 node scripts/shots/real.mjs off sandbox-pr1 unified gh submit-unsent
+20 GH=checkout THEME=light node scripts/shots/real.mjs off sandbox-pr1 unified gh submit-unsent boxes
+20 GH=checkout THEME=dark W=480 node scripts/shots/real.mjs off sandbox-pr1 unified gh submit-unsent boxes
+12 GH=remote LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh submit-unsent
 9 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 9 GH=remote HOME_WS=1 PREFIX=remote- node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
 10 GH=checkout HOME_WS=1 PREFIX=checkout- node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread

@@ -46,7 +46,7 @@ A grey outline shows the box you are on. From a thread, a note or a comment open
 
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
 
-In a GitHub PR, mark changed files Viewed to fold them away. Files stay folded or open the way you left them until their code changes. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. Once the PR is approved, merge it from the header with a method the repository allows. Verdict only posts or merges when you tell it to.
+In a GitHub PR, mark changed files Viewed to fold them away. Files stay folded or open the way you left them until their code changes. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. If you wrote comments but never sent them, the dialog says how many are left out and **View comment** goes to the first one. Once the PR is approved, merge it from the header with a method the repository allows. Verdict only posts or merges when you tell it to.
 
 ## If you get stuck
 

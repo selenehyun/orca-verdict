@@ -706,6 +706,8 @@ export const pt: Catalog = {
   'gh.submitTitle': "Enviar revisão",
   'gh.submitPending': "{n, plural, one {# comentário pendente é publicado} other {# comentários pendentes são publicados}} junto.",
   'gh.submitNoPending': "Não há comentários pendentes: só o resumo abaixo é publicado.",
+  'gh.submitUnsent': "{n, plural, one {# comentário não enviado não faz} other {# comentários não enviados não fazem}} parte desta revisão.",
+  'gh.submitUnsentShow': "Ver comentário",
   'gh.submitPlaceholder': "Resumo (opcional para Comentar; Markdown)",
   'gh.event.COMMENT': "Comentar",
   'gh.event.APPROVE': "Aprovar",

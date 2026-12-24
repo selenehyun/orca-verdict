@@ -1411,6 +1411,14 @@ export const hub = mountGithub({
     const file = review?.files.find((f) => f.path === path)
     showLine(path, at.side === 'LEFT' ? 'old' : 'new', at.line, !!file && !inDeletedZone(file, at.side, at.line))
   },
+  showConversation: () => {
+    hub.closeWide()
+    prefs.conversation = true
+    if (!tiny()) prefs.listCollapsed = false
+    listForced = true
+    savePrefs()
+    render()
+  },
   ask: (id, quote, text) => {
     const f = review?.findings.find((finding) => finding.id === id)
     if (!f) return false
@@ -2489,7 +2497,7 @@ function showLine(path: string, side: 'old' | 'new', line: number, mark = false)
   render()
   revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark)
 }
-function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number) {
+function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
   cancelAnswerJump()
   const jump = answerJump
   const source = review
@@ -2503,7 +2511,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   diffEl.style.overflowAnchor = 'none'
   let moving = true
   const anchored = () => { if (jump === answerJump && !moving) diffEl.style.overflowAnchor = '' }
-  const arrived = () => { moving = false; anchored() }
+  const arrived = () => { moving = false; anchored(); then?.() }
   let y: number | undefined
   let top = 0
   let placing = false

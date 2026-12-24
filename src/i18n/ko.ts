@@ -706,6 +706,8 @@ export const ko: Catalog = {
   'gh.submitTitle': "리뷰 제출",
   'gh.submitPending': "보류 중 댓글 {n}개가 함께 게시돼요.",
   'gh.submitNoPending': "보류 중 댓글이 없어요. 아래 요약만 게시돼요.",
+  'gh.submitUnsent': "보내지 않은 댓글 {n}개는 이 리뷰에 들어가지 않아요.",
+  'gh.submitUnsentShow': "댓글 보기",
   'gh.submitPlaceholder': "요약 (선택, Markdown)",
   'gh.event.COMMENT': "의견 남기기",
   'gh.event.APPROVE': "승인",
