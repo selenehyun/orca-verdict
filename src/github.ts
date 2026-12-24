@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { coded } from './i18n'
 import { DIFF, execProgram, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
-import { bothSides, type Review, type ReviewFile } from './format'
+import { bothSides, type CitedFile, type Review, type ReviewFile } from './format'
 import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, MERGE_METHODS, type MergeInfo, type MergeMethod, type PostsFailed, type PrChoice, type PrMeta, type Saved, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
@@ -903,8 +903,8 @@ export async function smallFileAt(gh: GitHub, repo: Pick<PrRef, 'owner' | 'repo'
   return new TextDecoder().decode(Uint8Array.from(atob(entry.content), (c) => c.charCodeAt(0)))
 }
 
-/** Read the exact path first. Resolve a suffix only against a complete tree at the same commit. */
-export async function citedFileAt(gh: GitHub, ref: PrRef, path: string, sha: string, resolveSuffix: boolean) {
+/** Read the exact path first, then as gitFileAt does, in the tree at the same commit. */
+export async function citedFileAt(gh: GitHub, ref: PrRef, path: string, sha: string, resolveSuffix: boolean): Promise<CitedFile> {
   try {
     const entry = await gh.rest<{ type?: string; encoding?: string; content?: string; submodule_git_url?: string }>(contentsAt(ref, path, sha), { accept: 'application/vnd.github.object+json' })
     if (entry?.type !== 'file' || entry.submodule_git_url) {
@@ -920,11 +920,11 @@ export async function citedFileAt(gh: GitHub, ref: PrRef, path: string, sha: str
     const repo = `repos/${ref.owner}/${ref.repo}/git`
     const commit = await gh.rest<{ tree: { sha: string } }>(`${repo}/commits/${sha}`)
     const tree = await gh.rest<{ truncated: boolean; tree: { path: string; type: string }[] }>(`${repo}/trees/${encodeURIComponent(commit.tree.sha)}?recursive=1`)
-    const matches = tree.tree.filter((item) => item.type === 'blob' && item.path.endsWith('/' + path))
-    if (matches.length > 1) throw new GhError('invalid', `More than one file matches ${path}`)
-    if (tree.truncated) throw new GhError('invalid', 'The repository tree is incomplete')
-    if (!matches.length) throw e
-    const at = matches[0].path
+    const matches = tree.tree.flatMap((item) => item.type === 'blob' && item.path.endsWith('/' + path) ? [item.path] : [])
+    if (tree.truncated) return { path, text: '', matches, partial: true }
+    if (!matches.length) throw new Error(coded('cited.none', { path }))
+    if (matches.length > 1) return { path, text: '', matches }
+    const at = matches[0]
     return { path: at, text: await fileAt(gh, ref, at, sha) }
   }
 }

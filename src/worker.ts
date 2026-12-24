@@ -13,7 +13,7 @@ import { constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
-import { ghChecks, isRepoPath, isRepoSlug, isTreePath, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
+import { type CitedFile, ghChecks, isRepoPath, isRepoSlug, isTreePath, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
 import { FRAME_KEY } from './protocol'
@@ -408,7 +408,7 @@ export default function activate(host: OrcaWorkerApi): void {
 
   orca.panels.handle('file.read', async ({ ref, path, github, resolveSuffix }, { panel }) => {
     const readLocal = (ws: { path: string }) => gitFileAt(ws.path, ref, path, resolveSuffix)
-    const result = (file: { path: string; text: string }) => partsOf({ text: file.text, ...(resolveSuffix ? { path: file.path } : {}) })
+    const result = ({ path, ...file }: CitedFile) => partsOf({ ...file, ...(resolveSuffix ? { path } : {}) })
     if (!github) {
       const ws = await tabWs(panel.id)
       const read = () => readLocal(ws)

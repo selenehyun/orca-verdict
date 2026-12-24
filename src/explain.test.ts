@@ -2,7 +2,7 @@ import { parseMarkdown } from './markdown'
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { answerPlaces as blockPlaces, citationPlace, citationRevision, diagramRefs, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
+import { answerPlaces as blockPlaces, citationPlace, citationRevision, diagramRefs, liftLiveSteps, openRequests, questionLabel, questionOrigin, rankMatches, repeatOf, verifyPlace, walkStops } from './explain'
 
 const answerPlaces = (text: string, files: ReviewFile[], steps?: Step[], origin?: CitationOrigin) => blockPlaces(parseMarkdown(text), files, steps, origin)
 
@@ -26,7 +26,7 @@ const head = (path: string) => review.files.find((f) => f.path === path)?.conten
 test('citations in a base-side answer use the base, including outside the selected range', () => {
   assert.deepEqual(answerPlaces('See `cart.ts:4` and `src/cart.ts:20`.', [], [], { path: 'src/cart.ts', ref: 'base', line: 3, endLine: 5 }), [
     { id: 'base:cart.ts:4', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 4, note: 'cart.ts:4', preferred: [{ path: 'cart.ts', ref: 'base' }] },
-    { id: 'base:src/cart.ts:20', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 20, note: 'src/cart.ts:20', resolveSuffix: true }
+    { id: 'base:src/cart.ts:20', kind: 'code', path: 'src/cart.ts', ref: 'base', line: 20, note: 'src/cart.ts:20', resolveSuffix: true, near: 'src/cart.ts' }
   ])
   const github = { url: 'https://github.com/o/r/pull/1', owner: 'o', repo: 'r', number: 1, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
   assert.equal(citationRevision({ ...review, github }, 'base'), `the merge base of ${'b'.repeat(40)} and ${'a'.repeat(40)}`)
@@ -222,4 +222,20 @@ test('migration: live steps appended to the chain move into an answer, content k
   const read = parseReview(serializeReview({ ...review, findings: [f] }))
   assert.ok(read.ok && read.repaired?.length)
   if (read.ok) assert.deepEqual([read.review.findings[0].explain!.steps, read.review.findings[0].explain!.answers?.map((a) => a.id)], [chain, ['answer-0f3a9c2e-1111-2222']])
+})
+
+test('the likeliest file of a shortened path: one the PR changes, then the longest shared folders', () => {
+  const matches = ['a/model.md', 'app/web/model.md', 'app/api/users/model.md', 'app/api/model.md', 'z/model.md']
+  const files = [{ path: 'z/model.md' }, { path: 'app/web/x/page.ts' }]
+  assert.deepEqual(rankMatches(matches, files, 'app/api/users/service.ts'), ['z/model.md', 'app/api/users/model.md', 'app/api/model.md', 'app/web/model.md', 'a/model.md'])
+  assert.deepEqual(rankMatches(matches, files), ['z/model.md', 'app/web/model.md', 'app/api/users/model.md', 'app/api/model.md', 'a/model.md'])
+})
+
+test('a relative link goes by its address, which may be shortened, not by its label', () => {
+  const ids = (text: string) => answerPlaces(text, []).map((s) => s.kind === 'code' && [s.path, s.line, !!s.resolveSuffix])
+  assert.deepEqual(ids('[model.md:160](users/domain/model.md#L12)'), [['users/domain/model.md', 12, true]])
+  assert.deepEqual(ids('[model.md:42-51](docs/model.md#L42-51)'), [['docs/model.md', 42, true]])
+  assert.deepEqual(ids('[`model.md:160`](./my%20docs/model.md)'), [['my docs/model.md', 160, true]])
+  assert.deepEqual(ids('[model.md:160](../model.md#L12)'), [['model.md', 160, true]], 'outside the repository: the label is all there is')
+  assert.deepEqual(ids('[the notes](docs/notes.md)'), [])
 })

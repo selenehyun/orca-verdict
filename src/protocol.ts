@@ -1,5 +1,5 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
-import type { AnswerAgentId, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
+import type { AnswerAgentId, CitedFile, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
 import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
 import type { InvestigateResult } from './investigator'
@@ -103,7 +103,7 @@ declare module 'orca' {
     /** One file's whole text at a git ref, for the walkthrough. A pinned PR can also read from GitHub. */
     'file.read': {
       input: { ref: string; path: string; resolveSuffix?: boolean; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }
-      output: { text: string; path?: string } | Parts
+      output: Omit<CitedFile, 'path'> & { /** With `resolveSuffix`. */ path?: string } | Parts
     }
     /** Go to definition, or usages, of a name: by meaning, in the reviewed commit (src/symbols.ts). Usages arrive as
      *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. */

@@ -1896,6 +1896,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   document.addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement
     if (el.matches?.('textarea, input') && !el.classList.contains('inputarea')) return
+    // The letters that find an entry in a list, as in bindKeys (editor/cards.ts).
+    if (e.key !== 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && el.matches?.('select')) return
     if (e.key === 'Escape') {
       if (e.repeat) return
       clearSelection()

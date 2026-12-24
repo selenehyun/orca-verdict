@@ -349,7 +349,7 @@ process.on('uncaughtException', async (error) => {
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5]?.match(/^tabswitch(-first)?$/) ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 if (process.argv[5] === 'answer-agents') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Date.now = () => Date.parse('2026-12-18T09:00:00Z')" })
 }
@@ -469,10 +469,40 @@ if (process.argv[6] === 'thread-reopen') {
 }
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
+// The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
+if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
+  let orca
+  const held = new Promise((go) => (window.__answerSettings = go))
+  Object.defineProperty(window, 'orca', { configurable: true, get: () => orca, set: (v) => {
+    const { get } = v.settings, { session } = v.document, { host } = v
+    v.settings.get = async (...a) => (window.__asked.push('settings'), await held, get(...a))
+    v.document.session = (...a) => (window.__asked.push('document'), session.call(v.document, ...a))
+    v.host = { has: (n) => n === 'editor.readTypography' || host.has(n), call: (n, ...a) => (window.__asked.push(n), host.call(n, ...a)) }
+    orca = v
+  } })
+  window.Worker = class extends Worker { constructor(url, o) { super(url, o); window.__asked.push('diff worker') } }` })
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 if (process.argv[5] === 'parts') {
   await (await import('./parts-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, theme: process.env.THEME ?? 'dark', only: process.argv[6] })
   process.exit(0)
+}
+// node real.mjs quiet sample unified start-together: nothing at the start waits for an answer that it does not need.
+if (process.argv[5] === 'start-together') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => { for (let i = 0; i < 100 && !(await ev(expr)); i++) await sleep(50) }
+  await until("window.__asked?.includes('settings')")
+  await sleep(300)
+  assert.deepEqual((await ev('window.__asked')).sort(), ['diff worker', 'document', 'editor.readTypography', 'settings'], 'all are asked for before the first answer')
+  assert.equal(await ev("document.querySelectorAll('.file').length"), 0, 'the review waits for the keys')
+  // Zoomed while the answers are on their way: newer than the size that was read.
+  await ev("window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Menlo, monospace', fontSize: 16, lineHeight: 24, fontLigatures: false, wordWrap: 'off' }))")
+  await ev('window.__answerSettings()')
+  await until("document.querySelector('.diff .view-line')")
+  assert.ok(await ev("!!document.querySelector('.diff .view-line')"), 'the review draws once they are in')
+  assert.equal(await ev("window.__asked.filter((x) => x === 'diff worker').length"), 1, 'the editors use the worker that was started')
+  assert.equal(await ev("document.documentElement.style.getPropertyValue('--code-size')"), '16px', 'a zoom during the start is kept')
+  console.log('PASS start-together')
+  ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'symbols') {
   await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
@@ -4893,9 +4923,10 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
         document.querySelector(${JSON.stringify(selector)}).addEventListener('click', () => window.__walkClicks++)
         window.__finishWalkCheck()
         window.__verdict.renders`)
-      await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
+      await sleep(100)
       await mouse('mouseReleased', x, y, 1, 0)
       if (await ev('window.__walkClicks') !== 1) throw new Error(`${selector} lost its click during verification`)
+      await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
     }
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
@@ -8597,6 +8628,197 @@ if (process.argv[5] === 'gh') {
     console.log('ASK ?', JSON.stringify(await box())); await shot('ask-key')
     if (process.env.SEND) { await press('.gh-compose button', '질문'); await sleep(1200); console.log('ASK sent', JSON.stringify(await box()), await ev(`[...document.querySelectorAll('.ask-q, .q, .card .quote, blockquote')].map(e => e.textContent.trim().slice(0, 80)).join(' | ')`)); await shot('ask-sent') }
   }
+  // The page redraws by itself while the pointer or Space is down: a drag keeps its range, a press acts once.
+  if (scene === 'redraw-press') {
+    const wrong = []
+    const check = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`), console.log(wrong.at(-1)); else console.log('ok', what) }
+    const card = '#card-negative-total', doc = 'JSON.parse(window.__ackBuffer())'
+    const title = () => ev("document.querySelector('h1').textContent")
+    let n = 0
+    // An agent reports: its message changes the finding's card, and with it everything drawn in that file's editor.
+    const report = () => ev(`(() => {
+      const doc = ${doc}
+      doc.title = 'Report ${++n}'
+      doc.findings[0].thread.push({ id: 'report-${n}', from: 'agent', at: new Date().toISOString(), text: 'Report ${n} from the agent.' })
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    const landed = async (what) => {
+      for (let i = 0; i < 30 && await title() !== `Report ${n}`; i++) await sleep(50)
+      check(`the redraw after ${what}`, [await title(), await ev(`document.querySelector('${card}').textContent.includes('Report ${n} from the agent.')`)], [`Report ${n}`, true])
+    }
+    const dragWith = async ([x1, y1], [x2, y2], during) => {
+      await click(x1, y1); await sleep(400)
+      await mouse('mousePressed', x1, y1)
+      for (let i = 1; i <= 10; i++) {
+        await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10); await sleep(16)
+        if (i === 5) await during?.()
+      }
+      await sleep(100)
+      await mouse('mouseReleased', x2, y2, 1, 0)
+      await sleep(900)
+    }
+
+    // Code: the range, its buttons, and the lines the ask button takes.
+    await scrollTo('.editor.modified .view-line', 'item.price'); await sleep(500)
+    const line = 'item.price * Math.max'
+    const code = async (during) => {
+      await dragWith(await at(line, 'item'), await at(line, 'max', true), during)
+      return ev(`[document.querySelectorAll('.gh-sel button').length, [...document.querySelectorAll('.editor.modified .selected-text')].reduce((w, e) => w + Math.round(e.getBoundingClientRect().width), 0)]`)
+    }
+    const plain = await code()
+    await shot('redraw-code-plain')
+    check('code dragged through a redraw', await code(report), plain)
+    await shot('redraw-code')
+    await landed('a drag over code')
+    await press('.gh-sel button[aria-keyshortcuts="?"]')
+    check('the ask box after the drag', await ev("/\\b5\\b/.exec(document.querySelector('.gh-compose .gh-where')?.textContent)?.[0]"), '5')
+    await key('Escape', 'Escape'); await sleep(400)
+
+    // Text of a card.
+    const words = 'clamps TEN, but VIP and HALF'
+    const ends = () => ev(`(() => {
+      const walk = document.createTreeWalker(document.querySelector('${card}'), NodeFilter.SHOW_TEXT)
+      for (let t; (t = walk.nextNode());) {
+        const i = t.data.indexOf(${JSON.stringify(words)})
+        if (i < 0) continue
+        const r = document.createRange(), box = (k) => (r.setStart(t, k), r.setEnd(t, k + 1), r.getBoundingClientRect())
+        const a = box(i), b = box(i + ${words.length - 1})
+        return [[a.left + 1, a.top + a.height / 2], [b.right, b.top + b.height / 2]]
+      }
+    })()`)
+    await ev(`document.querySelector('${card}').scrollIntoView({ block: 'center' })`); await sleep(600)
+    const text = async (during) => { const [a, b] = await ends(); await dragWith(a, b, during); return ev("[getSelection().toString(), [...document.querySelectorAll('.ac-ask')].some(e => e.checkVisibility())]") }
+    const said = await text()
+    await shot('redraw-text-plain')
+    check('card text dragged through a redraw', await text(report), said)
+    check('the card text and its ask button', said, [words, true])
+    await shot('redraw-text')
+    await landed('a drag over a card')
+    await click(...await ev("(() => { const r = [...document.querySelectorAll('.ac-ask')].find(e => e.checkVisibility()).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")); await sleep(500)
+    check('the ask box after the drag over a card', await ev(`document.querySelector('${card} .ask-more')?.textContent.includes(${JSON.stringify(words)})`), true)
+    await key('Escape', 'Escape'); await sleep(400)
+
+    // Buttons.
+    const writes = () => ev('window.__gh.writes.length')
+    const decision = () => ev(`${doc}.findings[0].decision?.state ?? null`)
+    const thread = await ev(`[...document.querySelectorAll('.gh-thread button[data-write]')].find(b => b.textContent.startsWith('해결') && b.checkVisibility())?.closest('.gh-thread').id`)
+    await press(`#${thread} button[data-write]`, '해결', report)
+    check('Resolve pressed through a redraw', await writes(), 1)
+    await landed('a press on Resolve')
+    await press(`${card} button`, '수락', report)
+    check('Accept pressed through a redraw', await decision(), 'accepted')
+    const undo = async () => { await key('u', 'KeyU'); await sleep(700); check('undone', await decision(), null) }
+    await undo() // a decided card shows no messages
+    await landed('a press on Accept')
+    await ev(`document.querySelector('${card} [data-anchor="btn.accept"]').focus()`)
+    const space = (type) => cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'keyDown' ? { text: ' ' } : {}) })
+    await space('keyDown')
+    await report(); await sleep(200)
+    await space('keyUp'); await sleep(700)
+    check('Accept pressed with Space through a redraw', await decision(), 'accepted')
+    await undo()
+    await landed('Space on Accept')
+    // The press never ends on the button: what waited is drawn all the same, and nothing is accepted.
+    for (const [how, end] of [
+      ['cancelled', () => ev("dispatchEvent(new PointerEvent('pointercancel'))")],
+      ['left with the window', () => ev("dispatchEvent(new Event('blur'))")],
+      ['released outside the window', () => mouse('mouseMoved', 700, 300, 0, 0)]
+    ]) {
+      const accept = `${card} [data-anchor="btn.accept"]`
+      let p
+      for (let i = 0; i < 10 && !p; i++) {
+        await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${accept}').getBoundingClientRect().top - 500)`); await sleep(400)
+        p = await rectOf(accept)
+      }
+      if (!p) throw new Error('Accept is not on screen')
+      const [x, y] = p
+      await mouse('mousePressed', x, y)
+      await report(); await sleep(200)
+      check(`the page during a press that is ${how}`, await title(), `Report ${n - 1}`)
+      await end()
+      await landed(`a press ${how}`)
+      await mouse('mouseReleased', 700, 300, 1, 0)
+      check(`the decision after a press ${how}`, await decision(), null)
+    }
+
+    // The popover of the review skills closes on the press, which redraws: the button under it still gets its click.
+    await ev(`(() => {
+      const doc = ${doc}
+      doc.findings[0].explain = { steps: [{ id: 'walk', kind: 'trace', hops: [10, 11, 12].map((line) => ({ path: 'src/cart.ts', line, ref: 'head', note: 'Stop at ' + line })) }], requests: [] }
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await sleep(500)
+    await press(`${card} [data-anchor="btn.explain"]`)
+    const stop = () => ev("document.querySelector('.walk-note')?.textContent.match(/Stop at \\d+/)?.[0]")
+    check('the walkthrough', await stop(), 'Stop at 10')
+    await press('.skills-btn')
+    check('the skills popover', await ev("!!document.querySelector('.skills-pop')"), true)
+    await press('[data-anchor="walk.next"]')
+    check('Next pressed while the skills popover is open', [await stop(), await ev("!!document.querySelector('.skills-pop')")], ['Stop at 11', false])
+    await key('Escape', 'Escape'); await sleep(500)
+
+    // A read of the PR ends while Submit is held: the comment it brings was not in the dialog, so nothing goes out.
+    const submits = () => ev("window.__gh.writes.filter(w => w.op === 'submit').length")
+    const addDraft = () => ev(`window.__handlers['gh.mutate']({ expectedHead: window.__gh.pr.headSha, mutation: { op: 'reply', threadId: window.__gh.threads()[0].id, body: 'A draft from github.com' } })`)
+    const refresh = () => ev("document.querySelector('[data-anchor=\"btn.ghRefresh\"]').click()")
+    await addDraft(); await refresh(); await sleep(1200)
+    await press('[data-anchor="btn.ghSubmit"]')
+    const count = () => ev("document.querySelector('.gh-submit .gh-hint')?.textContent.match(/\\d+/)?.[0]")
+    check('the comments in the dialog', await count(), '1')
+    // Asked before the press, answered during it.
+    const holdRead = async () => {
+      await ev(`(() => {
+        const answered = new Promise((go) => { window.__answerRead = go })
+        for (const name of ['gh.load', 'gh.reload']) { const read = window.__handlers[name]; window.__handlers[name] = async (input) => (await answered, read(input)) }
+      })()`)
+      await refresh()
+    }
+    await holdRead()
+    await press('.gh-submit button.primary', '', async () => { await addDraft(); await ev('window.__answerRead()'); await sleep(1200) })
+    check('Submit held while a comment came', [await submits(), await count(), await ev("!!document.querySelector('.gh-submit [role=alert]')")], [0, '2', true])
+    await shot('redraw-submit')
+    await press('.gh-submit button.primary')
+    check('Submit pressed again', await submits(), 1)
+    await sleep(1200)
+
+    // The read brings a new commit instead, with nothing pending: what was pressed was drawn for the old one, so nothing goes to the new one.
+    await ev("Object.assign(window.__gh.pr, { isDraft: false, reviewDecision: 'APPROVED', baseRef: 'main' }); window.__merge = { methods: ['SQUASH'], method: 'SQUASH', approvals: 1, checks: { passed: 1, running: 0, failing: [] } }")
+    await refresh(); await sleep(1200)
+    const sent = (op) => ev(`window.__gh.writes.filter(w => w.op === '${op}').length`)
+    const shownHead = () => ev(`${doc}.github.headSha[0]`)
+    for (const [what, op, sel, digit, open] of [
+      ['Approve', 'submit', '.gh-submit button.primary', 'a', async () => { await press('[data-anchor="btn.ghSubmit"]'); await press('[data-anchor="submit.APPROVE"]') }],
+      ['Merge', 'merge', '[data-anchor="merge.go"]', 'e', () => press('[data-anchor="btn.ghMerge"]')],
+      ['Viewed over the file', 'viewed', '[data-anchor="header.viewed.src/cart.ts"]', 'c', () => {}],
+      ['Viewed in the list', 'viewed', '[data-anchor="file.viewed.src/cart.ts"]', 'd', () => press('[data-anchor="tab.files"]')]
+    ]) {
+      await open()
+      const before = await sent(op)
+      await holdRead()
+      await press(sel, '', async () => {
+        await ev(`(() => {
+          window.__gh.pr.headSha = '${digit}'.repeat(40)
+          window.__handlers['gh.fresh'] = async ({ key }) => {
+            const next = ${doc}
+            next.github.headSha = '${digit}'.repeat(40)
+            next.files.find(f => f.path === 'src/cart.ts').hunks[0].lines[0].text = '// Pushed ${digit}'
+            return { review: { ...next, findings: [] }, ...(key && { key }) }
+          }
+          window.__answerRead()
+        })()`)
+        for (let i = 0; i < 60 && await shownHead() !== digit; i++) await sleep(100)
+        await sleep(300)
+      })
+      await shot(`redraw-head-${digit}`)
+      check(`${what} held while a new commit came`, [await shownHead(), await sent(op) - before], [digit, 0])
+      await key('Escape', 'Escape'); await sleep(600)
+    }
+    await press('[data-anchor="file.viewed.src/cart.ts"]')
+    check('Viewed pressed again', await sent('viewed'), 1)
+    if (wrong.length) throw new Error(wrong.join('\n'))
+    console.log('PASS a redraw in the middle of a drag or a press')
+    process.exit(0)
+  }
   // The buttons at the end of a selection: comment (GitHub only) and ask, and one ask button on screen wherever the selection is.
   if (scene === 'select-buttons') {
     const assert = (await import('node:assert/strict')).default
@@ -9250,6 +9472,93 @@ if (process.argv[5] === 'gh') {
         await press(`${card} .answer-ref`, 'outside.ts:100')
         assert.ok(await ev(`!!document.querySelector('.walk:not([hidden]) .hintbar:not([hidden])')`), 'An unattached line without a pinned revision shows a warning')
         assert.equal(await ev('!!window.__floatingRead'), false, 'An unattached line never reads from a mutable branch')
+        process.exit(0)
+      }
+      if (test === 'matches') {
+        // Paths several files end with, one only GitHub's cut-off list could tell, one no file has, and a link with an address of its own.
+        await ev(`window.__handlers['file.read'] = async ({ path, resolveSuffix }) => {
+          (window.__reads ??= []).push(path)
+          const matches = { 'domain/model.md': ['admin/domain/model.md', 'docs/domain/model.md', 'src/users/domain/model.md'], 'short.md': ['docs/short.md', 'src/short.md'], 'checkout.ts': ['lib/checkout.ts', 'src/checkout.ts'], 'cut.md': [] }[path]
+          if (resolveSuffix && path === 'gone.md') throw new Error('\u2063i18n:cited.none{"path":"gone.md"}')
+          if (resolveSuffix && matches) return { path, text: '', matches, ...(path === 'cut.md' ? { partial: true } : {}) }
+          return { text: Array(path === 'src/short.md' ? 5 : 20).fill('Text of ' + path).join('\\n') }
+        }
+        window.__replies = { ${JSON.stringify(id)}: 'See domain/model.md:12, short.md:12, checkout.ts:3, gone.md:3 and cut.md:3, or [model.md:12](docs/domain/model.md#L12).' }`)
+        const until = async (expr) => {
+          for (let i = 0; i < 150; i++, await sleep(100)) if (await ev(expr)) return
+          throw new Error('Timed out: ' + expr)
+        }
+        await until(`!!document.querySelector('${card} .answer-ref')`)
+        const list = `document.querySelector('.walk .hintbar:not([hidden]) select')`
+        await ev(`orca.shell = { openExternal: async (u) => (window.__opened.push(u), { opened: true }) }`)
+        const code = (path) => until(`document.querySelector('.walk-host').style.opacity !== '0' && document.querySelector('.walk-host .view-lines')?.textContent.replace(/\\s+/g, ' ').includes(${JSON.stringify('Text of ' + path)}) === true`)
+        const notice = () => ev(`document.querySelector('.walk .hintbar:not([hidden])')?.innerText`)
+        const letter = async (k) => { // with its text, which the list goes by
+          await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: `Key${k.toUpperCase()}`, text: k })
+          await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: `Key${k.toUpperCase()}` })
+        }
+        const spoken = (path) => until(`[...document.querySelectorAll('.question-status > div')].some((x) => x.textContent.endsWith(${JSON.stringify('지금 보는 파일: ' + path)}))`)
+        const open = async (text) => { await openAnswer(); await press(`${card} .answer-ref`, text) }
+
+        await open('domain/model.md:12')
+        await code('src/users/domain/model.md')
+        assert.match(await notice(), /domain\/model\.md로 끝나는 파일이 3개/)
+        await spoken('src/users/domain/model.md')
+        assert.equal(await ev(`${list}.value`), 'src/users/domain/model.md', 'The file nearest to the question opens first')
+        await shot('cited-matches')
+        // By keyboard: the list's own letter, which is Dismiss elsewhere in the review.
+        await ev(`${list}.focus()`)
+        await letter('d')
+        await code('docs/domain/model.md')
+        await spoken('docs/domain/model.md')
+        assert.equal(await ev(`document.activeElement === ${list}`), true, 'The list keeps the focus')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /docs\/domain\/model\.md:12/)
+        // Its popup is the system's own, so the mouse's choice is made as the popup makes it.
+        await ev(`(() => { const list = ${list}; list.value = 'admin/domain/model.md'; list.dispatchEvent(new Event('change')) })()`)
+        await code('admin/domain/model.md')
+        await shot('cited-matches-picked')
+        await key('Escape', 'Escape')
+        await until(`document.querySelector('.walk').hidden`)
+
+        await open('domain/model.md:12')
+        await code('admin/domain/model.md')
+        assert.equal(await ev(`${list}.value`), 'admin/domain/model.md', 'The same link opens the file chosen before')
+        await key('Escape', 'Escape')
+
+        await open('short.md:12')
+        await code('docs/short.md')
+        assert.equal(await ev(`${list}.value`), 'docs/short.md', 'A nearer file without the cited line gives way')
+        await key('Escape', 'Escape')
+
+        await open('checkout.ts:3')
+        await code('src/checkout.ts')
+        assert.equal(await ev(`${list}.value`), 'src/checkout.ts', 'A guess among several says so, also when the diff has the file')
+        // The guide's own key for its level, elsewhere in the review.
+        await ev(`${list}.focus()`)
+        await letter('l')
+        await code('lib/checkout.ts')
+        await key('Escape', 'Escape')
+
+        for (const [ref, says, picture] of [['gone.md:3', /이 커밋에는 gone\.md로 끝나는 파일이 없어요/, 'cited-none'], ['cut.md:3', /일부만 보냈고/, 'cited-cut']]) {
+          await open(ref)
+          await until(`document.querySelector('.walk .hintbar:not([hidden]) button')`)
+          assert.match(await notice(), says)
+          assert.doesNotMatch(await notice(), /거부|다시 시도/, 'GitHub refused nothing, and trying again cannot help')
+          await shot(picture)
+          await ev(`window.__opened = []`)
+          await press('.walk .hintbar button', 'GitHub에서 파일 찾아보기')
+          const { github } = JSON.parse(readFileSync(join(here, `sandbox-pr1${REVIEW_EXT}`), 'utf8'))
+          assert.deepEqual(await ev('window.__opened'), [`https://github.com/${github.owner}/${github.repo}/tree/${github.headSha}`])
+          await key('Escape', 'Escape')
+        }
+
+        await ev('window.__reads = []')
+        await openAnswer()
+        await ev(`[...document.querySelectorAll('${card} .answer-ref')].find(e => e.textContent === 'model.md:12').click()`)
+        await code('docs/domain/model.md')
+        assert.ok(!(await ev('window.__reads')).includes('model.md'), 'The address of a link decides, not its words')
+        assert.equal(await ev(`!!${list}`), false)
+        console.log('PASS cited files: the first guess, the switch by keyboard and by choice, the choice kept, its speech, a missing cited line, no match, a cut-off list and a relative link')
         process.exit(0)
       }
       const answer = test === 'sequence' ? '시각은 12:30, 비율은 1:1.\n\n```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n Note over A: Read src/audit.ts:2\n B-->>A: src/cart.ts:10\n```' : '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
@@ -14606,6 +14915,56 @@ if (process.argv[5] === 'tabswitch-cache') {
     throw e
   })
   console.log('PASS tabswitch-cache', JSON.stringify({ first, bound }))
+  ws.close(); chrome.kill(); process.exit(0)
+}
+// A return draws the files on screen first (PERSIST=1 node real.mjs quiet sample unified tabswitch-first): when the diff
+// shows, only they have an editor, computed and in place. The others follow without moving anything, or at once on a key,
+// and a scroll in the meantime is not taken back.
+if (process.argv[5] === 'tabswitch-first') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 100; i++) if (await ev(expr)) return; else await sleep(50)
+    throw new Error(expr)
+  }
+  const look = `(() => { const d = document.querySelector('main.diff'); if (!d || !window.__verdict?.renders) return null
+    const screen = d.getBoundingClientRect(), files = [...d.querySelectorAll('.file:has(.track)')].filter((f) => f.querySelector('.track').offsetHeight)
+    const seen = (el) => { const b = el.getBoundingClientRect(); return b.height && b.bottom > screen.top && b.top < screen.bottom }
+    return { editors: window.__verdict.editors, open: files.length, seen: files.filter((f) => seen(f.querySelector('.track'))).length,
+      lines: files.flatMap((f) => [...f.querySelectorAll('.view-line')].filter((l) => seen(l) && l.textContent.trim()).map((l) => Math.round(l.getBoundingClientRect().top) + ' ' + l.textContent.trim())).sort() } })()`
+  // The first look is at the moment the diff stops being transparent, before anything else runs; then one a frame.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__shown = []
+    const frame = () => { const v = ${look}; if (v) window.__shown.push(v); requestAnimationFrame(frame) }
+    new MutationObserver((_, watch) => {
+      const d = document.querySelector('main.diff')
+      if (d?.style.opacity === '0') window.__hidden = true
+      if (!window.__hidden || d.style.opacity === '0') return
+      watch.disconnect()
+      window.__shown.push(${look})
+      if (sessionStorage.getItem('press')) (dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' })), (window.__pressed = ${look}))
+      if (sessionStorage.getItem('scroll')) (window.__to = d.scrollTop -= 100)
+      requestAnimationFrame(frame)
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })` })
+  // The next file well below the window, whatever the fonts: the first draw comes before the bar at the bottom, so it has more room.
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += d.querySelectorAll('.file .track')[1].getBoundingClientRect().top - innerHeight - 200 })()`)
+  await sleep(1200) // saved 300 ms after the scroll
+  const was = await ev(look)
+  assert.ok(was.open > was.seen && was.lines.length > 3 && await ev("document.querySelector('main.diff').scrollTop > 100"), `the sample has a file below the screen: ${JSON.stringify(was)}`)
+  const back = async () => {
+    await cdp('Page.reload')
+    await wait(`window.__shown?.length && window.__verdict.editors >= ${was.open}`)
+    await sleep(500)
+    return ev('({ shown: window.__shown, pressed: window.__pressed })')
+  }
+  const { shown } = await back()
+  assert.equal(shown[0].editors, was.seen, 'at first only the files on screen have an editor')
+  assert.equal(shown.at(-1).editors, was.open, 'then each other open file got one, once')
+  for (const { lines } of shown) assert.deepEqual(lines, was.lines, 'the lines on screen are there from the first shown frame on, and stay')
+  await ev("sessionStorage.setItem('press', '1')")
+  assert.equal((await back()).pressed.editors, was.open, 'a key finds every file drawn')
+  await ev("sessionStorage.removeItem('press'); sessionStorage.setItem('scroll', '1')")
+  await back()
+  assert.deepEqual(await ev("[window.__to > 0, document.querySelector('main.diff').scrollTop - window.__to]"), [true, 0], 'a scroll once the diff shows is not taken back')
+  console.log('PASS tabswitch-first', JSON.stringify({ open: was.open, seen: was.seen, lines: was.lines.length }))
   ws.close(); chrome.kill(); process.exit(0)
 }
 // The guide starts by itself at most once, and never on a doubt (PERSIST=1): a reload stands for leaving the tab and

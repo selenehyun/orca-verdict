@@ -58,6 +58,7 @@
 31 node scripts/shots/real.mjs normal sample unified focus-view
 41 node scripts/shots/real.mjs normal sample unified view-settings
 9 node scripts/shots/real.mjs off sample unified storage-full
+3 node scripts/shots/real.mjs quiet sample unified start-together
 32 GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
 13 PERSIST=1 WRAP=on W=900 node scripts/shots/real.mjs off sample unified list-toggle
 6 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-toggle
@@ -65,6 +66,7 @@
 20 THEME=dark node scripts/shots/real.mjs off sample unified keys-window
 20 THEME=light W=420 node scripts/shots/real.mjs off sample unified keys-window
 29 GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
+15 PERSIST=1 node scripts/shots/real.mjs quiet sample unified tabswitch-first
 36 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
@@ -168,6 +170,7 @@
 16 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh select-buttons
 40 GH=remote AGENT=working PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh select-buttons one
 20 PERSIST=marks node scripts/shots/real.mjs quiet sample unified gh select-buttons
+30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh redraw-press
 18 HOME=$SCENE_HOME GH=remote PERSIST=marks AGENT=working ANSWER_BOX=1 node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh selection-question
 60 GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
 6 THEME=dark W=1000 node scripts/shots/real.mjs off sample unified gh skill-none
@@ -176,6 +179,7 @@
 13 GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=edited PREFIX=edited- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
 13 GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=unpinned PREFIX=unpinned- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
 27 GH=remote AGENT=working ANSWER_TEST=sequence PREFIX=sequence- node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
+20 GH=remote AGENT=working ANSWER_TEST=matches PREFIX=matches- node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
 20 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh draft-owner
 19 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
 13 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-redraw

@@ -71,12 +71,16 @@ export type Section = {
   split: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
   diffed?: boolean
+  /** The height it had at the last visit, held until its diff is in. */
+  tall?: number
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
   sig?: string
   syntaxContent?: ReviewFile['content']
   drawn?: Hunk[]
 }
 export const sections = new Map<string, Section>()
+/** Open files without their editor yet: a return draws the ones on screen first (drawSeen), the others once those show (drawRest). */
+export const undrawn = new Set<string>()
 
 const lineHeight = () => (typography.lineHeight ?? 0) >= 8 ? typography.lineHeight! : Math.round((typography.fontSize ?? 13) * 1.5)
 
@@ -141,13 +145,15 @@ export const fileFolded = (r: Review, path: string) => foldKept(r, path) ?? !(op
 
 const splitOnScreen = (path: string) => splitRoom() && isSplit(path)
 
-export function renderDiff(r: Review, returning = false, resizeCard?: string) {
+/** `first`: a return's first draw, given the heights the files had. Only what is on screen gets its editor. */
+export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
   const files = filesShown(r)
   const changes = delta()
   const fixed = new Set(changes.fixed)
   const news = new Set(changes.answered)
+  if (returning) undrawn.clear()
   files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
@@ -182,26 +188,12 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       ...(collapsed ? [] : note ? [h('div', { class: 'hunk-head file-note' }, note), ...cards()] : !file.hunks ? [h('div', { class: 'hunk-head' }, linesNote() ?? t('diff.loading')), ...cards()] : [])
     )
     if (!collapsed && file.hunks && !note) {
-      // A file's editor is only redone when something it shows changed (each redo relays its zones).
-      const sig = sectionSig(file, r, fixed, news)
-      if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
-        // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
-        if (deferFindingCardRedraw(s.host, r)) return
-        try {
-          updateEditor(s, file, r, news)
-        } catch (e) {
-          reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
-          s.sig = undefined
-          return
-        }
+      if (first && !s.editor) {
+        undrawn.add(file.path)
+        s.tall = first[r.files.indexOf(file)]
+        s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
       }
-      s.sig = sig
-      s.drawn = file.hunks
-      s.syntaxContent = file.content
-      if (returning) {
-        revealAnchors(s, file.path)
-        fitHeight(s)
-      }
+      if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning)
     }
   })
   for (const [path, s] of sections)
@@ -211,6 +203,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       s.models?.modified.dispose()
       s.section.remove()
       sections.delete(path)
+      undrawn.delete(path)
     }
   refreshBehaviorWidgets()
   if (keyed && keyed.at !== currentId) setKeyed()
@@ -224,6 +217,60 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
     layOut(card)
     card.querySelector<HTMLElement>('.card-resize')?.focus({ preventScroll: true })
   }
+}
+
+/** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */
+function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false) {
+  const sig = sectionSig(file, r, fixed, news)
+  if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
+    // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
+    if (deferFindingCardRedraw(s.host, r)) return
+    try {
+      updateEditor(s, file, r, news)
+    } catch (e) {
+      reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
+      s.sig = undefined
+      return
+    }
+  }
+  s.sig = sig
+  s.drawn = file.hunks
+  s.syntaxContent = file.content
+  if (returning) {
+    revealAnchors(s, file.path)
+    fitHeight(s)
+  }
+}
+/** Draws the undrawn file that starts nearest to the top of the screen, of those `among` takes. */
+function drawNext(among: (box: DOMRect, screen: DOMRect) => boolean): boolean {
+  if (!review || diffEl.hidden) return false
+  const screen = diffEl.getBoundingClientRect()
+  const next = [...undrawn].map((path) => ({ path, box: sections.get(path)!.track.getBoundingClientRect() })).filter(({ box }) => among(box, screen))
+    .sort((a, b) => Math.abs(a.box.top - screen.top) - Math.abs(b.box.top - screen.top))[0]
+  if (!next) return false
+  undrawn.delete(next.path)
+  const s = sections.get(next.path)!
+  const file = filesShown(review).find((f) => f.path === next.path)
+  const changes = delta()
+  if (file && !s.host.hidden) drawFile(s, file, review, new Set(changes.fixed), new Set(changes.answered))
+  return true
+}
+/** The undrawn files on screen; `place` puts the screen back where it was, as each one drawn can move the others. */
+export function drawSeen(place = () => {}) {
+  const from = undrawn.size
+  do place()
+  while (drawNext((box, screen) => box.bottom > screen.top && box.top < screen.bottom))
+  if (undrawn.size !== from) refreshBehaviorWidgets()
+}
+let restTimer = 0
+/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free; `now`: all of
+ *  them, for a press that may go to any. Under a walkthrough none is drawn: leaving it draws them all. */
+export function drawRest(now = false) {
+  clearTimeout(restTimer)
+  if (!undrawn.size) return
+  if (!now) return void (restTimer = window.setTimeout(() => drawNext(() => true) && (refreshBehaviorWidgets(), drawRest())))
+  while (drawNext(() => true));
+  refreshBehaviorWidgets()
 }
 
 /** A failed read of the files' lines, in each such file head with 다시 시도. Quiet: the bar announces it once
@@ -764,7 +811,7 @@ export function fitHeight(s: Section, aligned = false) {
   // Monaco fits its filler to a changed card in its next task. Until then one side is short, and the page would scroll to
   // make up for that and back.
   if (s.diffed && orig !== mod && !aligned) return void setTimeout(() => s.editor === ed && fitHeight(s, true))
-  const content = Math.max(mod, orig)
+  const content = s.diffed ? Math.max(mod, orig) : (s.tall ?? Math.max(mod, orig))
   const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)
   const height = Math.min(content, Math.max(200, diffEl.clientHeight - stick))
   if (s.track.style.height !== `${content}px`) s.track.style.height = `${content}px`
