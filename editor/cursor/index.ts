@@ -513,7 +513,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (q.finding && !answerRow(q.id)) host.showQuestionFinding(q.finding)
     const row = answerRow(q.id)
     const focus = bubble.contains(document.activeElement)
-    if (!inSight(row)) row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    if (!inSight(row)) row?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' }) // the nearest edge of a long answer is its end
     const finish = () => {
       questionFlight = undefined
       questions.shift()

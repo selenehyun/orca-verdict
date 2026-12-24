@@ -218,15 +218,6 @@ export function markEntry(id: string | undefined, show = false) {
 
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
-// The browser's page is the whole pane: the lines behind the head and the foot would be skipped. This one is what shows between them, less a line.
-wideEl.addEventListener('keydown', (e) => {
-  const foot = wideEl.querySelector('.gh-foot')
-  const space = e.key === ' ' && !(e.target as Element).closest('button, summary')
-  if (!foot || !(space || e.key === 'PageDown' || e.key === 'PageUp') || e.metaKey || e.ctrlKey || e.altKey) return
-  e.preventDefault()
-  const page = Math.min(foot.getBoundingClientRect().top, wideEl.getBoundingClientRect().bottom) - wideEl.querySelector('.wide-head')!.getBoundingClientRect().bottom - 24
-  wideEl.scrollBy(0, e.key === 'PageUp' || (space && e.shiftKey) ? -page : page)
-})
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
 let wideAt: { id: string; go?: boolean } | undefined
 export const wideId = () => wideAt?.id

@@ -1752,9 +1752,14 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
     resolve!.focus({ preventScroll: true }) // out of the reply box, or the keyboard would be held for it after it is gone
     void write(on, 'resolve', { op: 'resolve', threadId: x.id }, undefined, tab ? undefined : () => keepFolded(x.id))
   }) : null
+  const openAsk = () => {
+    showBox(x.id, x.id, `ask:${x.id}`)
+    // At the end of the pane its buttons would open below the edge. On the diff the card is in Monaco, which scrolls itself.
+    if (tab) document.querySelector(`[data-key="${CSS.escape(`ask:${x.id}`)}"]`)?.closest('.gh-foot')?.scrollIntoView({ block: 'nearest' })
+  }
   const closeAsk = () => (showBox(x.id), focusAnchor(`ask:${x.id}`))
   const actions = h('div', { class: 'gh-row' },
-    answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? closeAsk() : showBox(x.id, x.id, `ask:${x.id}`))),
+    answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? closeAsk() : openAsk())),
     resolve,
     folded ? null : unresolve)
   // An empty reply box shrinks when it loses the focus: the button would move from under the pointer before the click.
@@ -3150,7 +3155,6 @@ function askedEl(a: Asked): HTMLElement {
     const own = `ask:${a.thread}`
     if (!on.drafts.get(key) && on.drafts.get(own) && !isAsking(own, on.drafts)) (on.drafts.set(key, on.drafts.get(own)!), on.drafts.delete(own))
     showBox(a.thread!, box, key)
-    document.querySelector('.wide .gh-asked .gh-ask')?.scrollIntoView({ block: 'nearest' }) // clear of the foot, which lies over the thread there
   }
   const back = () => (showBox(a.thread!), focusAnchor(box))
   // Only in a thread is there a reply box beside it.
