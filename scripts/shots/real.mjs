@@ -6265,13 +6265,15 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(ask, reply, `${name}: the question box lines up with the reply box`)
 
       // Another answer while the keyboard is on the second block's button: it stays there, not on the first with the same words.
+      // On the diff `press` alone gets only 30 px closer a try, and this card is taller than the screen.
+      if (name === 'diff') { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${at} .gh-asked .gh-ask').getBoundingClientRect().top - 500)`); await sleep(700) }
       await press(`${at} .gh-asked .gh-ask textarea`)
       await type('And the path?')
       await press(`${at} .gh-asked .gh-ask button.primary`)
       await wait(`window.__asked?.length === ${++asked}`)
-      await ev(`document.querySelectorAll('${at} .gh-asked .md-code button')[1].focus()`)
+      await ev(`document.querySelectorAll('${at} .gh-asked .md-code-head button')[1].focus()`)
       await key('Shift', 'ShiftLeft', 8) // by keyboard from here on
-      await ev(`document.activeElement.blur(); document.querySelectorAll('${at} .gh-asked .md-code button')[1].focus()`)
+      await ev(`document.activeElement.blur(); document.querySelectorAll('${at} .gh-asked .md-code-head button')[1].focus()`)
       const chart = '%%{init: {}}%%\nflowchart LR\n  A[' + 'wide '.repeat(60) + ']' // Verdict does not draw this one: its source is all there is
       await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = ${JSON.stringify({ text: '```mermaid\n' + chart + '\n```', at: '', agentId: 'claude' })}`)
       await wait(`!!document.querySelector('${at} .answer-diagram pre')?.checkVisibility()`)
