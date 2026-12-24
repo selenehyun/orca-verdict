@@ -949,7 +949,7 @@ export const en = {
   'prs.noMatch': "No matching pull requests",
   'prs.assignedOnly': "Only PRs assigned to me",
   'prs.hideInProgress': "Hide work in progress",
-  'prs.hideInProgressHint': "When checked, hides PRs labelled {labels}",
+  'prs.hideInProgressHint': "Hides PRs labelled {labels}",
   'prs.noneLeft': "No PRs left after hiding those labelled {labels}",
   'prs.noReview': "No reviews waiting for you",
   'prs.noNeedsReview': "No pull requests need a review",

@@ -830,7 +830,7 @@ test('a slow saved checkbox is never drawn or read in the other state, and a pre
         assert.match(await firstFrame, /Reading pull requests/)
         assert.equal(boxes(frames)[0], copy ?? undefined)
         // The other box has no copy yet, so its space is kept either way.
-        assert.ok(frames[0]!.includes('"width":224'))
+        assert.match(frames[0]!, /"height":24\b/)
         assert.equal(/"height":20\b/.test(frames[0]!), copy === null)
         if (pressed) change('Checkbox', !saved)
         release()
@@ -1032,33 +1032,24 @@ test('what 0.9.0 saved for "PRs in progress" does not change the new checkbox or
   }
 })
 
-test('the line under "Hide work in progress" names the labels of the setting, the first three of many', async () => {
-  const { host } = countedHost()
-  const view = await mount(sidebar, { host, locale: 'en' })
-  const line = () => drawn(sidebar.default(), 'Checkbox', 'Hide work in progress')?.props.description
-  try {
-    assert.equal(line(), 'When checked, hides PRs labelled WIP, DMG')
-    await view.toggle(hiding)
-    assert.equal(line(), 'When checked, hides PRs labelled WIP, DMG')
-    await settings.set('inProgressLabels', 'On hold, wip, Blocked, Later, x')
-    await view.settled()
-    assert.equal(line(), 'When checked, hides PRs labelled On hold, wip, Blocked +2')
-  } finally {
-    await view.unmount()
-  }
-})
-
-test('both checkboxes share one row that may wrap', async () => {
+test('an info icon right after "Hide work in progress" names the labels of the setting, a few of many', async () => {
   const view = await mount(sidebar, { host: countedHost().host, locale: 'en' })
+  const row = (node: TreeSnapshot | string = view.tree() as TreeSnapshot): TreeSnapshot | undefined => typeof node === 'string' ? undefined
+    : node.children?.some(child => typeof child !== 'string' && child.props?.label === 'Hide work in progress') ? node : node.children?.map(row).find(Boolean)
+  const drawnRow = () => row()?.children?.map(child => typeof child === 'string' ? child : [child.type, child.props?.description, child.props?.icon, child.props?.size, child.props?.label])
+  const pair = (tip: string) => [['Checkbox', undefined, undefined, undefined, 'Hide work in progress'], ['IconButton', undefined, 'info', 'xs', tip]]
   try {
-    const row = (node: TreeSnapshot): TreeSnapshot | undefined => {
-      const children = (node.children ?? []).filter(child => typeof child !== 'string')
-      return children.some(child => child.type === 'Checkbox') ? node : children.map(row).find(Boolean)
-    }
-    const found = row(view.tree() as TreeSnapshot)
-    assert.equal(found?.type, 'Row')
-    assert.equal(found?.props?.wrap, true)
-    assert.deepEqual(found?.children?.map(child => typeof child !== 'string' && child.props?.label), ['Only PRs assigned to me', 'Hide work in progress'])
+    assert.equal(row()?.type, 'Row')
+    assert.ok(!row()?.props?.wrap)
+    assert.deepEqual(drawnRow(), pair('Hides PRs labelled WIP, DMG'))
+    await view.toggle(hiding)
+    assert.deepEqual(drawnRow(), pair('Hides PRs labelled WIP, DMG'))
+    await settings.set('inProgressLabels', ['wip', 'needs-design-review-first', 'Blocked', ...'abcdefg'].join())
+    await view.settled()
+    assert.deepEqual(drawnRow(), pair('Hides PRs labelled wip, needs-design-re…, Blocked +7'))
+    await settings.set('inProgressLabels', ',')
+    await view.settled()
+    assert.equal(view.find({ type: 'IconButton', label: /Hides PRs/ }), null)
   } finally {
     await view.unmount()
   }
@@ -1149,7 +1140,7 @@ test('without labels the checkbox is not offered, from the first draw on, and th
   const view = await mounting
   try {
     await firstFrame
-    assert.ok(!frames.some(frame => frame.includes('Hide work in progress') || frame.includes('"width":224')))
+    assert.ok(!frames.some(frame => frame.includes('Hide work in progress') || frame.includes('"info"') || /"height":24\b/.test(frame)))
     assert.equal(view.find(hiding), null)
     assert.ok(view.find({ type: 'ListItem', text: requested[0]! }))
     await settings.set('inProgressLabels', 'WIP')
