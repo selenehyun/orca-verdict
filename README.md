@@ -97,7 +97,7 @@ The **Conversation** tab lists the PR's comments, review summaries and threads. 
 
 You can open a PR in a worktree to work on it locally. You can also ask for an edit in a PR question card: when the agent proposes one, approve it there. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
 
-When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file.
+When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.
 
 The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The grouped **Files** tab follows the same order.
 

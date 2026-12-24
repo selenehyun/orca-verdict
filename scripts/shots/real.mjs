@@ -8582,8 +8582,14 @@ if (process.argv[5] === 'gh') {
     await answer('Offline')
     await saved(9)
     await reads(9)
-    await ev('window.__offline = true; window.__reads[8]()')
-    await wait("document.querySelector('.gh-banner.err')")
+    await ev(`(() => { // the read is not made again by itself here
+      const later = window.setTimeout
+      window.setTimeout = (fn, ms, ...args) => ms === 3000 ? ((window.__again = true), 0) : later(fn, ms, ...args)
+      window.__offline = true
+      window.__reads[8]()
+    })()`)
+    await wait('window.__again')
+    assert.equal(await ev("document.querySelector('.gh-banner.err')"), null, 'it may pass: no warning yet')
     await answer('Back')
     await saved(10)
     await reads(10)
@@ -9638,7 +9644,8 @@ if (process.argv[5] === 'gh') {
       await load({ hold: true, copy: true }, true)
       await press('[data-anchor="tab.files"]')
       await ev("window.__loadPr(Promise.reject(new Error('\\u2063i18n:gh.err.network{}'))); true")
-      await wait("document.querySelector('.gh-banner')")
+      await sleep(300)
+      assert.equal(await ev("document.querySelector('.gh-banner')"), null, 'it may pass: no warning yet')
       await press(`[data-anchor="file.${w(3)}"] .fname`)
       await ev(`window.__gh.viewed['${w(3)}'] = window.__gh.viewed['${w(4)}'] = 'VIEWED'; window.__handlers['gh.load'] = window.__handlers['gh.reload']; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
       await wait(`document.querySelector('${box(w(3))}')?.checked`)
@@ -11436,6 +11443,8 @@ if (process.argv[5] === 'reopened') {
   // The same tab, mounted anew with its first read held.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
     Object.defineProperty(window, 'orca', { value: v, writable: true })
+    const later = window.setTimeout
+    window.setTimeout = (fn, ms, ...args) => later(fn, [3000, 7000, 15000].includes(ms) ? 0 : ms, ...args) // the waits before a failed read is made again
     const load = window.__handlers['gh.load']
     window.__loads = 0
     window.__held = new Promise((ok) => (window.__release = ok))
@@ -11494,6 +11503,185 @@ if (process.argv[5] === 'reopened') {
   console.log('PASS reopened')
   ws.close(); chrome.kill(); process.exit(0)
 }
+// The person comes back to a review whose GitHub read failed, or is old: it is read again without a click.
+if (process.argv[5] === 'return-read') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr, what = expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr).catch(() => false)) return
+      await sleep(30)
+    }
+    assert.fail(`Timed out: ${what} ${JSON.stringify(await ev(`({ banner: ${banner}, loads: window.__loads, timers: [...window.__timers.values()].map((x) => x.ms) })`))}`)
+  }
+  const banner = `(document.querySelector('.gh-banner.err')?.textContent ?? '')`
+  // The waits before another try, and the clock, are the scene's: nothing here waits for real.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const later = window.setTimeout, clear = window.clearTimeout, now = Date.now
+    window.__skip = 0
+    Date.now = () => now() + window.__skip
+    window.__timers = new Map()
+    let id = 1e9
+    window.setTimeout = (fn, ms, ...args) => [3000, 7000, 15000].includes(ms) || ms >= 60000 ? (window.__timers.set(++id, { fn, ms }), id) : later(fn, ms, ...args)
+    window.clearTimeout = (x) => window.__timers.delete(x) || clear(x)
+    window.__tick = (least) => { for (const [x, { fn, ms }] of [...window.__timers]) if (ms >= least && ms < least * 1.5) window.__timers.delete(x), fn() }
+    window.__state = 'visible'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__state })
+    window.__look = (state) => { window.__state = state; document.dispatchEvent(new Event('visibilitychange')); if (state === 'visible') dispatchEvent(new Event('focus')) }
+    window.__press = () => (window.__pon['gh.reopened'] ?? []).forEach((fn) => fn({ owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }))
+    Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+      Object.defineProperty(window, 'orca', { value: v, writable: true })
+      const load = window.__handlers['gh.load'], skills = window.__handlers['skills.list']
+      window.__handlers['skills.list'] = (input) => Promise.resolve(skills(input)).finally(() => (window.__skills = true))
+      window.__loads = window.__done = 0
+      window.__handlers['gh.load'] = async (input) => {
+        window.__loads++
+        try {
+          await window.__held
+          if (window.__fail) throw Object.assign(new Error(window.__fail), window.__failCode ? { code: window.__failCode } : {})
+          return await load(input)
+        } finally { window.__done++ }
+      }
+    } })
+  })()` })
+  const url = await ev('location.href')
+  await cdp('Page.navigate', { url: 'about:blank' })
+  await cdp('Page.navigate', { url })
+  await wait(`!!document.querySelector('.gh-thread .gh-reply textarea')`)
+  await wait('window.__skills') // a new tab's last lookup: drawn once more after it
+  await sleep(100)
+  const coded = (code, params) => '\u2063i18n:' + code + (params ? JSON.stringify(params) : '')
+  const offline = coded('gh.err.network', { detail: 'error connecting to api.github.com\ncheck your internet connection' })
+  const fail = (message = '', code = '') => ev(`window.__fail = ${JSON.stringify(message)}; window.__failCode = ${JSON.stringify(code)}; true`)
+  const look = (state) => ev(`window.__look('${state}')`)
+  const loads = () => ev('window.__loads')
+  const skip = (ms) => ev(`window.__skip += ${ms}`)
+  const timers = () => ev(`[...window.__timers.values()].filter((x) => x.ms <= 15000).map((x) => x.ms)`)
+  const tried = async (n, held = false) => { await wait(`window.__loads === ${n} && ${held || `window.__done === ${n}`}`, `read ${n}`); await sleep(60) }
+  const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}return-read-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  let n = await loads()
+
+  // 1. The read fails while nobody looks; the person returns.
+  await look('hidden')
+  await fail(offline)
+  await ev('window.__press()')
+  await tried(++n)
+  assert.deepEqual(await timers(), [], 'nothing is read again while nobody looks')
+  await fail()
+  await skip(10_000)
+  await look('visible')
+  await sleep(300)
+  await shot('returned')
+  await tried(++n)
+  assert.equal(await ev(banner), '', 'the warning is gone without a click')
+
+  // 2. A recent read is not made again; an old one is, once, with nothing redrawn.
+  await look('hidden'); await look('visible')
+  await sleep(150)
+  assert.equal(await loads(), n, 'read a moment ago')
+  await ev(`window.__nodes = ['.gh-thread', '[data-anchor="btn.ghRefresh"]', '.gh-reply textarea'].map((x) => document.querySelector(x)); true`)
+  await skip(61_000)
+  for (let i = 0; i < 5; i++) await look('hidden'), await look('visible')
+  await tried(++n)
+  assert.deepEqual(await ev('window.__nodes.map((x) => x.isConnected)'), [true, true, true], 'unchanged data is not drawn again')
+
+  // 3. It passes by itself: never a warning.
+  for (const [message, code] of [[offline], [coded('gh.err.graphql', { detail: 'Something went wrong' })], [coded('gh.err.changed', { detail: 'review updated' })],
+    [coded('gh.err.notFound', { detail: 'refresh the PR first' })], ['Request timed out', 'timeout'], ['worker gone']]) {
+    await fail(message, code)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    assert.deepEqual([await ev(banner), await timers()], ['', [3000]], message)
+    await fail()
+    await ev('window.__tick(3000)')
+    await tried(++n)
+    assert.deepEqual([await ev(banner), await timers()], ['', []], message)
+  }
+  assert.deepEqual(await ev('window.__nodes.map((x) => x.isConnected)'), [true, true, true], 'nor is a try that failed')
+
+  // 4. Still failing: the warning comes after the tries, with the reason.
+  await fail(offline)
+  await skip(61_000)
+  await look('visible')
+  for (const ms of [3000, 7000, 15000]) {
+    await tried(++n)
+    assert.deepEqual([await ev(banner), await timers()], ['', [ms]])
+    await ev(`window.__tick(${ms})`)
+  }
+  await tried(++n)
+  const said = await ev(banner)
+  assert.match(said, /새로 읽지 못했어요.*GitHub에 연결하지 못했어요: error connecting to api\.github\.com다시 시도$/s)
+  assert.deepEqual(await timers(), [], 'no more tries')
+  await shot('failed')
+  // Quick switching: no pile of reads.
+  for (let i = 0; i < 8; i++) await look('hidden'), await look('visible')
+  await sleep(150)
+  assert.ok(await loads() <= n + 1, 'at most one read')
+  await skip(10_000)
+  await fail()
+  await ev(`dispatchEvent(new Event('online'))`)
+  await wait(`!${banner}`, 'back online: the warning is gone')
+  n = await loads()
+  await shot('back')
+
+  // 5. Not signed in: said at once, and no tries.
+  await fail(coded('gh.err.auth'))
+  await skip(61_000)
+  await look('visible')
+  await wait(`${banner}.includes('gh auth login')`)
+  n++
+  await sleep(150)
+  assert.deepEqual([await loads(), await timers()], [n, []])
+  await skip(10_000)
+  await ev('window.__held = new Promise((ok) => (window.__release = ok)); true')
+  await look('visible')
+  await tried(++n, true)
+  assert.match(await ev(banner), /gh auth login/, 'the warning stays until a read succeeds')
+  await fail()
+  await ev('window.__release()')
+  await wait(`!${banner} && !!document.querySelector('.gh-thread .gh-reply textarea')`)
+
+  // 6. The rate limit: nothing before its time.
+  await fail(coded('gh.err.rateLimited', { detail: 'API rate limit exceeded', at: '10:20', until: await ev('Date.now()') + 61_000 + 600_000 }))
+  await skip(61_000)
+  await look('visible')
+  await tried(++n)
+  assert.match(await ev(banner), /10:20/)
+  await skip(120_000)
+  await look('hidden'); await look('visible')
+  await sleep(150)
+  assert.equal(await loads(), n, 'the limit is not over')
+  await fail()
+  await skip(600_000)
+  await ev('window.__tick(400000)')
+  await tried(++n)
+  assert.equal(await ev(banner), '')
+
+  // 7. The read lands while a reply is being typed.
+  const box = `document.querySelector('.gh-thread .gh-reply textarea')`
+  await ev(`${box}.scrollIntoView({ block: 'center' }); ${box}.focus(); true`)
+  await cdp('Input.insertText', { text: 'Unsent reply' })
+  await ev(`${box}.setSelectionRange(6, 6); document.querySelector('.diff').scrollTop -= 7; true`)
+  await sleep(200)
+  const place = `[${box}.value, ${box}.selectionStart, document.activeElement === ${box}, document.querySelector('.diff').scrollTop]`
+  for (const changed of [false, true]) {
+    const [text, caret, , top] = await ev(place)
+    await ev('window.__held = new Promise((ok) => (window.__release = ok)); true')
+    await skip(61_000)
+    await look('visible')
+    await tried(++n, true)
+    await cdp('Input.insertText', { text: ' more' })
+    if (changed) await ev(`(() => { const x = window.__gh.threads().at(-1); x.comments.push({ ...x.comments[0], id: 'landed', body: 'Landed with the read' }) })()`)
+    await ev('window.__release()')
+    await sleep(400)
+    assert.deepEqual(await ev(place), [text.slice(0, caret) + ' more' + text.slice(caret), caret + 5, true, top], `text, caret and scroll stay (${changed ? 'new' : 'same'} data)`)
+  }
+  await conversation()
+  await wait(`document.body.textContent.includes('Landed with the read')`)
+  assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
+  console.log('PASS return-read')
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'tabswitch-cache') {
   const assert = (await import('node:assert/strict')).default
   const initial = await ev(`location.href`)
@@ -11517,6 +11705,8 @@ if (process.argv[5] === 'tabswitch-cache') {
   const agent = { picker: { choice: { id: 'claude', model: 'opus' }, agents: [{ id: 'claude', name: 'Claude', default: true }] }, models: [{ id: 'opus', label: 'Opus 5.6', efforts: [] }] }
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     window.__tabFrames = []
+    const later = window.setTimeout
+    window.setTimeout = (fn, ms, ...args) => later(fn, [3000, 7000, 15000].includes(ms) ? 0 : ms, ...args) // the waits before a failed read is made again
     const tick = () => {
       const header = document.querySelector('header.top')
       if (header) window.__tabFrames.push({
@@ -11545,14 +11735,14 @@ if (process.argv[5] === 'tabswitch-cache') {
       }
       const source = ${JSON.stringify(initial)}
       const same = ({ github }) => github?.number === cache.pr.number && github?.headSha === cache.pr.headSha
-      const observed = () => new Promise((ok) => setTimeout(ok, 3000))
+      const observed = () => new Promise((ok) => later(ok, 3000))
       handlers['gh.peek'] = async (input) => {
         if (!same(input)) return null
         const { view, ...publicData } = structuredClone(cache)
         return { ...publicData, stale: true }
       }
       handlers['gh.load'] = async (input) => {
-        await observed()
+        if (!window.__tabOffline) await observed()
         if (window.__tabOffline) throw new Error('Offline')
         return same(input) && location.href === source ? structuredClone(window.__tabLatest ?? cache) : null
       }
