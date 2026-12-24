@@ -18,10 +18,11 @@ import { ToolError, updateReview } from '../mcp/tools'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. It names the review, not only the
  *  file: a prompt may wait in the agent's queue, and review_get_decisions refuses when another review has the file by then. */
-export const FIX_PROMPT = (file: string, id?: string) =>
+/** `at`: the review's workspace and the agent's own checkout, when they are not the same one. */
+export const FIX_PROMPT = (file: string, id?: string, at?: { workspace: string; checkout: string }) =>
   [
     `The human finished judging the code review ${file}.`,
-    `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''} } for that file. ${id ? 'Pass the same path and review to every other Verdict tool you call for it. ' : ''}If one says the file holds another review now, stop and tell the human.`,
+    `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''}${at ? `, workspace: "${at.workspace}"` : ''} } for that file. ${id ? `Pass the same path${at ? ', workspace' : ''} and review to every other Verdict tool you call for it. ` : ''}${at ? `The review is in another folder than the code: make the fixes in your own checkout, ${at.checkout}, and pass checkout: "${at.checkout}" to review_attach_fix. ` : ''}If one says the file holds another review now, stop and tell the human.`,
     'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones, unless their suggestion says what dismissing them changes. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
     'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
@@ -39,13 +40,18 @@ export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
   ].join(' ')
 
 /** 다시 리뷰 요청: the same agent session reviews the branch again as a new round, linked to the last one: by id, and by its file, whose name or folder need not be its id's. */
-export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefined) =>
+/** `workspace`: the earlier round's, when the agent is in another folder. */
+export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefined, workspace?: string) =>
   [
     `The human judged the code review ${file} and the fixes are in. Review this branch again, as it is now (HEAD and the working tree), as a new round.`,
-    `Call the ${MCP_NAME} MCP tool review_get_ledger first: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.`,
-    `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, previousPath "${file}", with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
+    `Call the ${MCP_NAME} MCP tool review_get_ledger first${workspace ? ` with previousWorkspace "${workspace}"` : ''}: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.`,
+    `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, previousPath "${file}",${workspace ? ` previousWorkspace "${workspace}" (that file is in another folder than the code),` : ''} with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
     'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
   ].join(' ')
+
+/** For a next round's new agent in a folder not known to be the PR's: the code as it is now, not the commit of the earlier round. */
+export const AGAIN_NOTE = (folder: string, pr: string) =>
+  `This folder, ${folder}, may not be on the PR's branch. If it is not, fetch the current head of ${pr} and review the code there, not HEAD and the working tree here. Do not switch this folder's branch or change its files.`
 
 /** Folders a review file is not looked for in: dependencies, build output, VCS. */
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'coverage', '.next'])
@@ -221,11 +227,15 @@ export type HandoffOptions = {
   resend?: boolean
   /** Writes the review's submitted decisions to the ledger. */
   record?: (r: Review) => Promise<unknown>
+  /** Whose the review is, when its agent need not be in the review's workspace (a PR's): asked before anything is marked. */
+  target?: (r: Review) => Promise<Target | undefined>
 }
 export type { HandoffResult }
 
 type Ws = { id: string; name: string; path: string }
-const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
+/** The agent a prompt about a PR's review goes to: its workspace, and the session there (none: a new agent). */
+export type Target = { ws: Ws } & Pick<DeliverOptions, 'terminalId' | 'sessionId' | 'agent' | 'onlyNamed' | 'note' | 'show' | 'focused'> & { /** Of the live one. */ state?: string }
+export const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
 
 /** Waits for the saved file to say `submitted`, then hands the fix over once for that submission; the same decisions go
  *  out once more only when the agent stopped with answers still owed (canAskAgain), never while it works on them. */
@@ -258,9 +268,12 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   let key = submissionKey(review) // also when it goes out again after an older build's hand-off: never that build's key
   if (last && got(review)) {
     if (!canAskAgain(review, last, Date.now())) return { ...last, file, already: true }
-    const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
-    const busy = agents.find((a) => (a.terminalId === last.terminalId || (!!last.sessionId && a.sessionId === last.sessionId)) && (a.state === 'working' || ASKS.has(a.state)))
+    // Wherever it is: the PR may have got a checkout of its own since.
+    const busy = (await liveAgents(orca)).find((a) => (a.terminalId === last.terminalId || (!!last.sessionId && a.sessionId === last.sessionId)) && (a.state === 'working' || ASKS.has(a.state)))
     if (busy) throw new Error(coded('handoff.working', { agent: busy.agent ?? last.agent }))
+  }
+  const { ws: to, ...who }: Target = (await o.target?.(review)) ?? {
+    ws, focused: o.focused, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {})
   }
 
   // A delivery of these same decisions that never recorded its end: the agent may have them. An earlier worker went away
@@ -296,7 +309,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     key = next
   }
   const at = new Date().toISOString()
-  const sent = await deliver(orca, ws, FIX_PROMPT(file, selector), { ...o, before, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
+  const sent = await deliver(orca, to, FIX_PROMPT(file, selector, to.path !== ws.path ? { workspace: ws.path, checkout: to.path } : undefined), { ...o, ...who, before }).catch(async (e: unknown) => {
     // Nobody knows whether it went (Orca's answer was lost): the mark stays, and the person confirms before it goes again.
     if (!(e as { untyped?: true }).untyped) {
       orca.log(`handoff: ${String(e)}`)
@@ -310,7 +323,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     }
     throw e
   })
-  const handoff: Handoff = { at, workspace: ws.name, key, send, ...sent }
+  const handoff: Handoff = { at, workspace: to.name, key, send, ...sent }
 
   // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it; an agent write
   // meanwhile (it may already be answering) is kept.
@@ -328,6 +341,12 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
   agent?: string
   /** Asked once the agent is ready, right before it gets the prompt: a rejection sends nothing. */
   before?: () => Promise<unknown>
+  /** Last, right before the text is typed (never for a launch, which needs no focus): shows the agent's workspace. Resolves with the way back. */
+  show?: () => Promise<(() => Promise<void>) | undefined>
+  /** Without a terminalId or sessionId: a new agent, never one already there or the newest session. */
+  onlyNamed?: true
+  /** What a new agent is told after the prompt: its folder is not where the PR is. */
+  note?: string
   /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
   anyLive?: boolean
   /** Terminals `anyLive` passes over (changeWork). */
@@ -347,6 +366,8 @@ export const readiest = <A extends { terminalId?: string | null; state: string; 
 export const nothingTyped = (e: Error) => Promise.reject(Object.assign(e, { untyped: true as const }))
 /** Orca's codes for a call it turned away without running it (host API, Errors). */
 const REFUSED = new Set(['invalid_request', 'invalid_params', 'unknown_method', 'capability_denied', 'consent_required', 'not_permitted', 'rate_limited', 'unavailable', 'too_large'])
+/** Orca's words for a terminal it does not type into: its workspace is not the focused one. */
+export const OUTSIDE = /outside the active worktree|no active worktree/
 const codeOfCall = (e: Error) => String((e as { code?: unknown }).code)
 
 // The only two ways text reaches an agent's terminal (typeInto, launch), so both make it typable.
@@ -364,7 +385,7 @@ export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, termina
   const now = agents.find((a) => a.terminalId === terminalId)
   if (!takes(now?.state)) return nothingTyped(now ? asksPerson(now) : new Error(coded('skills.noSession')))
   // Orca's own words for a terminal it does not type into (its workspace lost the focus): thrown, not `accepted: false`.
-  const sent = await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true }).catch((e: Error) => REFUSED.has(codeOfCall(e)) || /outside the active worktree|no active worktree/.test(e.message) ? nothingTyped(e) : Promise.reject(e))
+  const sent = await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true }).catch((e: Error) => REFUSED.has(codeOfCall(e)) || OUTSIDE.test(e.message) ? nothingTyped(e) : Promise.reject(e))
   if (!sent.accepted) return nothingTyped(new Error(coded('handoff.notTyped')))
 }
 // Orca 1.4.315's plugin MCP launch wiring and Settings → MCP servers file integrations.
@@ -567,6 +588,11 @@ export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: s
   return { ...out, agent: choice.id }
 }
 
+export const localWorkspaces = async (orca: OrcaWorkerApi) => (await orca.host.call('workspace.list')).workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
+/** The live agents of every local workspace: agents.list tells of one at a time. */
+export const liveAgents = async (orca: OrcaWorkerApi, local?: Awaited<ReturnType<typeof localWorkspaces>>) =>
+  (await Promise.all((local ?? (await localWorkspaces(orca))).map(async (ws) => (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.map((a) => ({ ...a, ws }))))).flat()
+
 export const CHANGE_SENT = 'change-send:'
 /** The approved edits that went out (gh.changeApply). Questions pass over their terminals, and over the worktrees made for
  *  them: otherwise a question about the PR would go to the agent that edits it, and take the person to its workspace. */
@@ -606,10 +632,11 @@ export const asksPerson = (a: { terminalId: string | null; agent: string | null 
  *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
   const to = await reach(orca, ws, o).catch(nothingTyped)
-  if (!to) return { path: 'launch', ...await launch(orca, ws.id, prompt, o.fixAgent, o.before) }
+  if (!to) return { path: 'launch', ...await launch(orca, ws.id, o.note ? `${prompt}\n\n${o.note}` : prompt, o.fixAgent, o.before) }
   await o.before?.().catch(nothingTyped) // reach can wait minutes
+  const back = await o.show?.().catch(nothingTyped)
   // A pinned agent can exit while before() saves the request, leaving a shell in the same panel.
-  await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined)
+  await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined).finally(() => back?.())
   return to
 }
 /** The closed session a prompt resumes: the named one, else the workspace's newest that no terminal runs. */
@@ -619,6 +646,7 @@ export async function closedSession(orca: OrcaWorkerApi, workspaceId: string, se
 }
 /** The session deliver types into, live or resumed, ready for it; undefined: a new agent is needed. */
 async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Sent | undefined> {
+  if (o.onlyNamed && !o.terminalId && !o.sessionId) return
   const poll = o.pollMs ?? 1000
   // Checked before anything starts, so a refusal leaves no resumed agent without its prompt.
   const canType = async () => {

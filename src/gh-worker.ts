@@ -6,7 +6,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { mkdir, lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
-import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion } from './protocol'
+import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView } from './protocol'
 import { IDLE, typable } from './skills'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState } from './gh-model'
@@ -16,7 +16,7 @@ import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
 import { changeContextFile, changeProposal, takeReplies, writeAtomic, type ChangeProposal } from './ask-reply'
 import { codeOf, coded, t } from './i18n'
-import { remotesOf } from './agent-session'
+import { prAgent, remotesOf } from './agent-session'
 import { cachedSnapshot, CHANGE_SENT, changeWork, forgetSnapshots, launch, readSnapshot, rememberSnapshot, sessionIn, STARTING_MS, unpack } from './handoff'
 import { holdAutoOpen, openPrLocally, prInfo, pullSpec, reviewMdDrafts, reviewMdProject, type LocalCheckout, type PrInfo } from './pr-local'
 
@@ -34,6 +34,22 @@ type Deps = {
 }
 type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string; viewer?: string; unpushed?: number }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][]; posts: GhComment[]; postsFailed?: PostsFailed }
+
+/** What a page shows, by its PR scope; with none, its questions alone (`unread`: kept without a load of the PR; `blind`: under
+ *  one read before the tab had its file, so the page never had what was kept before). */
+type KeptView = { at: number; view: GhView; unread?: true; blind?: boolean }
+const VIEW_MAX = 400_000
+const NO_VIEW: GhView = { resolved: [], picker: false, drafts: [] }
+const viewSlot = (scope: string, path: string, review: string) => `gh-view:${JSON.stringify([scope, path, review])}`
+const viewAt = (scope: string, path: string, review: string) => cachedSnapshot<KeptView>(viewSlot(scope, path, review), true)?.value
+/** A draft key of a question, not of a GitHub comment (editor/github.ts composerKey, askBox). */
+const isAsk = (key = '') => /^(finding:[^:]*:)?(q|ask|ask-more):/.test(key)
+const asksOf = ({ drafts, composer, box, askOpen, questions, sending, failed }: GhView): GhView =>
+  ({ ...NO_VIEW, drafts: drafts.filter(([key]) => isAsk(key)), ...(isAsk(composer) ? { composer, box } : {}), askOpen, questions, sending, failed })
+const withAsks = (view = NO_VIEW, asks: GhView): GhView => ({
+  ...view, ...(isAsk(view.composer) ? { composer: undefined, box: undefined } : {}), ...asks, resolved: view.resolved, picker: view.picker,
+  drafts: [...view.drafts.filter(([key]) => !isAsk(key)), ...asks.drafts]
+})
 
 const revParse = (cwd: string, ref: string) =>
   isSafeRef(ref)
@@ -685,8 +701,16 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const saved = path ? await orca.storage.get(changeDeskKey(path, review!, binding.ref, pr.viewer)) as { questions: GhQuestion[] } | null : null
       if (isChanged(binding.ref, began) || (account && writeTo(binding.ref))) throw new GhError('changed', 'review updated')
       if (peek) binding.choice?.check()
+      else if (pr.headRef) await prAgent(orca, binding.ref, { headRef: pr.headRef })
       if (!peek && account && review && tag && (pinned || repo?.workspacePath === ws?.path)) rememberSnapshot(warmScope(account), scope, 300_000)
-      const view = path ? cachedSnapshot<{ view: PluginRequests['gh.view']['input']['view'] }>(`gh-view:${JSON.stringify([scope, path, review])}`, true)?.value.view ?? (saved ? { resolved: [], picker: false, drafts: [], questions: saved.questions } : undefined) : undefined
+      const kept = path ? viewAt(scope, path, review!) : undefined
+      // Kept since by a page without a load: its questions are the newer ones.
+      const asks = path ? viewAt('', path, review!) : undefined
+      // That page may never have had the others: the stored ones when this worker kept no view of the PR, or a blind one.
+      const others = (kept ? asks?.blind && kept.view.questions : saved?.questions) || []
+      const view = asks?.unread && asks.at > (kept?.at ?? 0)
+        ? withAsks(kept?.view, { ...asks.view, questions: [...others.filter((q) => !asks.view.questions?.some((x) => x.turns[0]!.id === q.turns[0]!.id)), ...(asks.view.questions ?? [])] })
+        : kept?.view ?? (saved ? { ...NO_VIEW, questions: saved.questions } : undefined)
       cache.set(key, { ...binding, unpushed, ...(ws ? { scope, workspace: ws.id, viewer: pr.viewer } : {}), ...(account ? { account } : {}) })
       return { key, ...(view ? { view } : {}), ...pagesOf(lists), pr, threads: count, files: lists.viewed.length, ...(unpushed ? { unpushed } : {}), ...(result.stale ? { stale: true as const } : {}) }
     } catch (e) {
@@ -696,14 +720,22 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
   }
   orca.panels.handle('gh.peek', (input, { panel }) => load(input, panel.id, true))
-  orca.panels.handle('gh.load', async (input, { panel }) => (await load(input, panel.id))!)
+  orca.panels.handle('gh.load', async (input, { panel }) => partsOf((await load(input, panel.id))!))
 
-  orca.panels.handle('gh.view', async ({ key, review, view, at }, { panel }) => {
-    const e = entry(key)
+  orca.panels.handle('gh.asks', async ({ review }, { panel }) => {
+    const path = await deps.tabPath?.(panel.id)
+    const asks = path && viewAt('', path, review)
+    return partsOf(asks ? { view: asks.view } : {})
+  })
+  orca.panels.handle('gh.view', async (input, { panel }) => {
+    const { key, review, view, at } = unpack(input, panel.id, 'gh.view')
+    // A key this worker does not know (it was restarted), or of a load without a workspace (before the tab had its file): as a page without a load.
+    const known = key === undefined ? undefined : cache.get(key)
+    const e = known?.scope ? known : undefined
     const ws = await deps.tabWs(panel.id, false)
     const path = await deps.tabPath?.(panel.id)
-    if (path && view && typeof view === 'object' && e.scope && ws.id === e.workspace && Number.isFinite(at) && typeof review === 'string' && review.length <= 512 &&
-      JSON.stringify(view).length <= 48_000 && Array.isArray(view.resolved) && view.resolved.every((id) => typeof id === 'string') &&
+    if (path && view && typeof view === 'object' && (!e || ws.id === e.workspace) && Number.isFinite(at) && typeof review === 'string' && review.length <= 512 &&
+      JSON.stringify(view).length <= VIEW_MAX && Array.isArray(view.resolved) && view.resolved.every((id) => typeof id === 'string') &&
       Array.isArray(view.drafts) && view.drafts.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === 'string')) &&
       typeof view.picker === 'boolean' &&
       (view.more === undefined || Array.isArray(view.more) && view.more.every((id) => typeof id === 'string')) &&
@@ -714,18 +746,25 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         Array.isArray(q.turns) && q.turns.length && q.turns.every((turn) => turn && typeof turn.id === 'string' && typeof turn.q === 'string' && Number.isFinite(turn.since)))) &&
       [view.focus, view.draftFocus, view.composer, view.editing].every((part) => part === undefined || typeof part === 'string') &&
       (view.submit === undefined || ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(view.submit))) {
-      const slot = `gh-view:${JSON.stringify([e.scope, path, review])}`
-      if ((cachedSnapshot<{ at: number }>(slot, true)?.value.at ?? 0) <= at) {
-        rememberSnapshot(slot, { at, view }, 300_000)
-        if (e.viewer) {
+      if ((viewAt('', path, review)?.at ?? 0) <= at) {
+        // The questions apart too, for a page whose load does not come (offline, signed out).
+        rememberSnapshot(viewSlot('', path, review), { at, view: asksOf(view), ...(e ? {} : { unread: true, blind: !!known }) }, 300_000)
+        if (e) rememberSnapshot(viewSlot(e.scope!, path, review), { at, view }, 300_000)
+        if (e?.viewer) {
           const slot = changeDeskKey(path, review, e.ref, e.viewer)
-          const questions = view.questions?.filter((q) => q.turns.some((turn) => turn.proposal))
-          if (questions?.length) await orca.storage.set(slot, JSON.parse(JSON.stringify({ at, questions })))
-          else if (await orca.storage.get(slot)) await orca.storage.delete(slot)
+          // Only this process knows how a question on its way ends: a copy that outlives it would wait for ever.
+          const questions = view.questions?.map((q) => ({ ...q, turns: q.turns.filter((turn) => !view.sending?.some((x) => x.id === turn.id)) })).filter((q) => q.turns.some((turn) => turn.proposal))
+          try {
+            if (questions?.length) await orca.storage.set(slot, JSON.parse(JSON.stringify({ at, questions })))
+            else if (await orca.storage.get(slot)) await orca.storage.delete(slot)
+          } catch (err) {
+            orca.log(`questions not stored for a later worker: ${String(err)}`) // this one has them
+          }
         }
       }
+      return { ok: true }
     }
-    return { ok: true as const }
+    return { ok: false }
   })
 
   orca.panels.handle('gh.readFailed', ({ request, code, ms }) => {

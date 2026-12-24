@@ -173,10 +173,10 @@
 16 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh select-buttons
 40 GH=remote AGENT=working PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh select-buttons one
 20 PERSIST=marks node scripts/shots/real.mjs quiet sample unified gh select-buttons
-16 GH=remote HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified gh file-ask
-16 GH=remote HOME_WS=1 PERSIST=1 THEME=light W=700 node scripts/shots/real.mjs off sandbox-pr1 unified gh file-ask
-14 HOME_WS=1 PERSIST=1 THEME=dark W=760 node scripts/shots/real.mjs off sample unified gh file-ask
-14 HOME_WS=1 PERSIST=1 THEME=light node scripts/shots/real.mjs off sample unified gh file-ask
+32 GH=remote HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified gh file-ask
+32 GH=remote HOME_WS=1 PERSIST=1 THEME=light W=700 node scripts/shots/real.mjs off sandbox-pr1 unified gh file-ask
+34 HOME_WS=1 PERSIST=1 THEME=dark W=760 node scripts/shots/real.mjs off sample unified gh file-ask
+34 HOME_WS=1 PERSIST=1 THEME=light node scripts/shots/real.mjs off sample unified gh file-ask
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh redraw-press
 18 HOME=$SCENE_HOME GH=remote PERSIST=marks AGENT=working ANSWER_BOX=1 node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh selection-question
 60 GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
@@ -190,6 +190,7 @@
 20 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh draft-owner
 19 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
 13 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-redraw
+15 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-left
 45 GH=remote AGENT=working WRAP=on PREFIX=suggest- node scripts/shots/real.mjs off sandbox-pr1 unified gh reply-suggestion
 12 GH=remote AGENT=working LOCAL=conversation THEME=dark W=320 node scripts/shots/real.mjs off thread-scroll unified gh conversation
 12 GH=remote AGENT=working LOCAL=conversation THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh conversation

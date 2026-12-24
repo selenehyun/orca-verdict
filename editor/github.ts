@@ -3,7 +3,8 @@
 // the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
-import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
+import type { PluginRequestOutput } from 'orca'
+import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
@@ -496,6 +497,9 @@ type Desk = {
   /** The pending review (armKey) 폐기 was armed for: another one by the second press arms again, not discards. */
   discardArmed: string
   asked: Asked[]
+  /** Questions whose outcome is not known yet, and why the last one of a box was not sent (by draft key). */
+  sending: GhSending[]
+  failed: Map<string, string>
   askOpen: Set<string>
   notice: string
   /** One marker per UTF-16 code unit: the text already on its way follows edits and moves. */
@@ -508,7 +512,7 @@ type Desk = {
   into?: Desk
 }
 let deskNumber = 0
-const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
+const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], sending: [], failed: new Map(), askOpen: new Set(), notice: '', held: new Map() })
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const asksHere = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
 const cards = () => asksHere().filter((a) => !a.selection || a.inlineSelection || a.fallback || a.turns.some((turn) => turn.late))
@@ -536,13 +540,16 @@ let restoredView = ''
 let keptView = ''
 let viewTimer = 0
 let provisional = false
+/** The review whose question state (gh.asks) this page has read, so that a save without a load drops nothing of it. */
+let asksRead = ''
 let showPicker = false
 let returnFocus = ''
-const sentAsks = (asked: Asked[]) => asked.flatMap((a) => {
-  const turns = a.turns.filter((x) => x.sent)
+/** The question cards with a question that was sent, or is on its way (`sending`). */
+const sentAsks = (asked: Asked[], sending: GhSending[] = []) => asked.flatMap((a) => {
+  const turns = a.turns.filter((x) => x.sent || sending.some((s) => s.id === x.id))
   return turns.length ? [{ ...a, turns }] : []
 })
-/** Without a PR there is no gh.view: the question cards are kept by review. A selection's answer is saved in the review itself. */
+/** Without a PR the worker keeps the question cards only while it runs (gh.view): the sent ones are stored by review too. A selection's answer is saved in the review itself. */
 let asksKept = { key: '', text: '' }
 const asksKey = (x: Review) => ASKS_DESK + ledgerKey(x)
 /** Which lines a file has in the review; '' while they are not read: that says nothing about a change. */
@@ -550,10 +557,12 @@ const linesTag = (review: Review, path: string) => {
   const files = review.files.filter((f) => f.path === path)
   return files.some((f) => !f.hunks) ? '' : textTag(diffKey(files))
 }
+/** Cards on lines with what their file had: another diff on return is told by it. */
+const tagged = (review: Review, asked: Asked[]) => asked.map((a) => (a.anchor ? { ...a, diff: linesTag(review, a.path) } : a))
 function keepAsks(review: Review) {
   const key = asksKey(review)
-  if (asksKept.key !== key) return void (asksKept.key && readAsks(review)) // another review since, or its new id; '': the first read is still to come
-  const text = JSON.stringify(sentAsks(asksHere().filter((a) => !a.selection)).map((a) => (a.anchor ? { ...a, diff: linesTag(review, a.path) } : a)))
+  if (asksKept.key !== key) return void (asksKept.key && readKeptAsks(review)) // another review since, or its new id; '': the first read is still to come
+  const text = JSON.stringify(tagged(review, sentAsks(asksHere().filter((a) => !a.selection))))
   if (text === asksKept.text) return
   const kept = asksKept
   kept.text = text
@@ -562,17 +571,18 @@ function keepAsks(review: Review) {
     console.warn('question cards not saved', e)
   })
 }
-async function readAsks(review: Review) {
+async function readKeptAsks(review: Review) {
   const key = asksKey(review)
   if (asksKept.key === key) return
+  await readAsks().catch(() => {}) // first: only the worker has a question still on its way
   const kept = (await orca.storage.get(key).catch(() => null)) as { questions: Asked[] } | null
   const now = r()
   if (asksKept.key === key || !now || asksKey(now) !== key || loadHere()) return
   asksKept = { key, text: JSON.stringify(kept?.questions ?? []) }
-  restoreAsks(kept?.questions ?? [], now)
+  restoreCards(kept?.questions ?? [], now)
   host.render()
 }
-function restoreAsks(questions: Asked[], now: Review) {
+function restoreCards(questions: Asked[], now: Review) {
   for (const question of questions) {
     if (!sameReview(question.review, now) || desk.asked.some((a) => a.turns[0]?.id === question.turns[0]?.id)) continue
     // Its file can have a new name, and its line can be another one in the diff there is now: the card stays with the file.
@@ -590,37 +600,58 @@ function restoreAsks(questions: Asked[], now: Review) {
   }
   if (waiting().length) poll()
 }
-function keepView(immediate = false) {
+/** Resolves to why the worker did not keep it, or '' once it has. Without a load of its own (offline, signed out, still a warm copy) the
+ *  page keeps its questions all the same, once it has read those it had. */
+async function keepView(immediate = false): Promise<string> {
   clearTimeout(viewTimer)
   const review = r()
   if (review && !loadHere()) keepAsks(review)
-  if (!review || !active() || !load || provisional) return
-  const { key } = load
+  const key = active() && !provisional ? load?.key : undefined
+  if (!review || (!key && asksRead !== viewSource(review))) return coded('agent.notKept')
   const name = viewName(review)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.anchor
   const view = {
     resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), picker: !!pickerPanel, drafts: [...desk.drafts],
     ...(desk.askOpen.size ? { askOpen: [...desk.askOpen] } : {}),
-    ...(desk.asked.length ? { questions: sentAsks(desk.asked) } : {}),
-    ...(desk.composer ? { composer: composerKey(desk.composer) } : {}),
+    ...(desk.asked.length ? { questions: key ? sentAsks(desk.asked, desk.sending) : tagged(review, sentAsks(desk.asked, desk.sending)) } : {}),
+    ...(desk.composer ? { composer: composerKey(desk.composer), box: desk.composer } : {}),
+    ...(desk.sending.length ? { sending: desk.sending } : {}),
+    ...(desk.failed.size ? { failed: [...desk.failed] } : {}),
     ...(desk.editing ? { editing: desk.editing } : {}),
     ...(desk.submitOpen ? { submit: desk.submitEvent } : {}),
     ...(focused ? { focus: focused } : {}),
     ...(focusKey ? { draftFocus: focusKey } : {})
   }
-  // Too long a view is lost whole (the worker keeps 48,000 characters): the pictures' sizes only where there is room, never at the cost of a draft.
+  // Too long a view is lost whole (the worker keeps 400,000 characters): the pictures' sizes only where there is room, never at the cost of a draft.
   const roomy = pictureSizes.size && jsonSize(view).bytes < 40_000
   // Question turns can change while this save is waiting, and the bridge rejects undefined fields.
   const encoded = JSON.stringify({ ...view, ...(roomy ? { sizes: [...pictureSizes].slice(-100).map(([asset, size]) => [asset, ...size]) } : {}) })
   const signature = JSON.stringify([key, name, encoded])
-  if (keptView === signature) return
+  if (keptView === signature) return ''
   const at = performance.timeOrigin + performance.now()
-  const save = () => {
+  const save = async () => {
     keptView = signature
-    void tab('gh.view', { key, review: name, view: JSON.parse(encoded), at }).catch(() => { if (keptView === signature) keptView = '' })
+    const not = await sent('gh.view', { ...(key ? { key } : {}), review: name, view: JSON.parse(encoded), at })
+      .then(({ ok }) => (ok ? '' : coded('agent.notKept')), (e: unknown) => (codeOf(why(e)) ? why(e) : coded('agent.notKept')))
+    if (not && keptView === signature) keptView = ''
+    return not
   }
-  if (immediate) save()
-  else viewTimer = window.setTimeout(save, 200)
+  if (immediate) return save()
+  viewTimer = window.setTimeout(save, 200)
+  return ''
+}
+const viewSource = (review: Review) => JSON.stringify([source, viewName(review)])
+/** The questions a page before this one had, for a page without a load of its own. */
+async function readAsks() {
+  const review = r()
+  if (!review) return
+  const from = viewSource(review)
+  if (asksRead === from) return
+  const { view } = await whole('gh.asks', { review: viewName(review) })
+  if (!r() || viewSource(r()!) !== from || asksRead === from || (active() && !provisional)) return
+  asksRead = from
+  if (view) restoreAsks(view, r()!)
+  host.render()
 }
 addEventListener('pagehide', () => { viewedWrites.clear(); keepView(true) })
 addEventListener('focusin', () => keepView())
@@ -724,6 +755,8 @@ function seat() {
     for (const [key, x] of was.about) desk.about.set(key, x)
     desk.composer ??= was.composer
     desk.asked.push(...was.asked)
+    desk.sending.push(...was.sending)
+    for (const [key, x] of was.failed) desk.failed.set(key, x)
     for (const [path, x] of was.held) if (!desk.held.has(path)) desk.held.set(path, x)
   } else if (unsent && was.named && desk.named && was.of.split('@')[0] === of.split('@')[0] && same) desk.notice = coded('gh.err.account', { detail: load!.pr.viewer })
 }
@@ -983,7 +1016,7 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const previous = load
     const next: GhLoad & { view?: GhView } =
       all || !previous
-        ? await readGithub('gh.load', () => tab('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carry ? { carry } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
+        ? await readGithub('gh.load', () => whole('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carry ? { carry } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
     if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
@@ -994,6 +1027,7 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const stale = next.stale
     const wasProvisional = provisional
     provisional = false
+    keptView = '' // the worker may be a new one, without what the last save held
     const retryViewed = reconcileViewed(next, got, no)
     const waited = (desk.submitOpen || !!mergeHere()) && settling()
     if (applyLoad(next, got, r()!, all) || wasProvisional || waited) host.render()
@@ -1007,11 +1041,11 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const code = codeOf(msg)
     const again = code !== 'gh.err.noPr' && readFailed(msg)
     if (picked === pick && !again) pick = undefined
-    if (quiet === msg && active() && !settling()) return (error = msg), void (ended && host.render()) // nothing else on screen changes
+    if (quiet === msg && active() && !provisional && !settling()) return (error = msg), void (ended && host.render()) // nothing else on screen changes
     error = code === 'gh.err.noPr' ? '' : msg
     // Only a read that succeeds brings back a PR that is hidden: for its account, or for another one picked.
     status = !error ? 'off' : active() && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : warned() ? 'error' : 'loading'
-    if (!loadHere()) void readAsks(review)
+    if (!active() || provisional) void (loadHere() ? readAsks() : readKeptAsks(review)).catch(() => {})
     host.render()
   }
 }
@@ -1048,12 +1082,9 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       showPicker = view.picker
       returnFocus = view.focus ?? ''
       focusKey = view.draftFocus ?? ''
-      if (view.composer) desk.composer = boxOf(view.composer)
       desk.editing = view.editing
       if (view.submit) (desk.submitOpen = true), (desk.submitEvent = view.submit)
-      for (const id of view.askOpen ?? []) desk.askOpen.add(id)
-      restoreAsks(view.questions ?? [], now)
-      for (const [key, text] of view.drafts) keep(desk, key, text)
+      restoreAsks(view, now)
       redrawEntries()
     }
   }
@@ -1065,6 +1096,17 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   if (!samePr(beforePr, next.pr)) host.picked()
   if (!openedOnce) (openedOnce = true), host.openFiles([...new Set(threads.filter((x) => !x.isResolved).map((x) => x.path))])
   return !equivalent
+}
+
+/** The boxes, texts and question cards of a view; what this page already has of them stays as it is. */
+function restoreAsks(view: GhView, now: Review) {
+  if (view.composer) desk.composer ??= (view.box as Composer | undefined) ?? boxOf(view.composer)
+  for (const id of view.askOpen ?? []) desk.askOpen.add(id)
+  restoreCards(view.questions ?? [], now)
+  // A page that read them before this load has them, maybe typed on since.
+  for (const [key, text] of view.drafts) if (asksRead !== viewSource(now) || !desk.drafts.has(key)) keep(desk, key, text)
+  for (const [key, why] of view.failed ?? []) desk.failed.set(key, why)
+  for (const ask of view.sending ?? []) if (!desk.sending.some((x) => x.id === ask.id)) desk.sending.push(ask), void pickUp(ask)
 }
 
 /** A frame is recreated on a file-tab switch. Read only worker memory before the first review draw. */
@@ -1387,6 +1429,7 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     desk.findingLocations.delete(x.key)
   }
   const on = desk.inflight?.key
+  desk.failed = new Map([...desk.failed].map(([key, why]) => [moved.find((x) => x.key === key)?.into ?? key, why]))
   for (const x of moved) {
     const at = keep(desk, x.into, x.text)
     if (!at && x.recorded) desk.findingLocations.set(x.into, x.recorded)
@@ -2024,6 +2067,11 @@ function hover(id: string | undefined) {
   hotStyle.textContent = hot ? `.host .monaco-editor .gh-range.${markClass(hot)} { --gh-k: 1; }` : ''
 }
 
+/** Why the question in this box was not sent, until it is sent again. */
+const notSent = (key: string) => {
+  const why = draftOf(key) && desk.failed.get(key)
+  return why ? h('p', { class: 'gh-banner err', role: 'alert' }, textOf(why)) : null
+}
 /** A card's follow-up box in `askOpen`, beside the threads' and behaviors' own. */
 const moreId = (a: Asked) => `more:${a.turns[0]?.id}`
 const takesMore = (a: Asked) => a.turns.at(-1)?.answer !== undefined && changeSettled(a.turns.at(-1)!)
@@ -2049,13 +2097,14 @@ function askBox(id: string, placeholder: string, about: () => Asked | undefined,
     const release = startAsk(key, on.drafts)
     on.asked.push(card)
     on.askOpen.delete(id)
-    const sent = await askTurn(card, text).finally(release)
-    if (!sent) return void (drop(card), on === desk && !askBoxes(id).length && on.askOpen.add(id), host.render())
+    const sent = await askTurn(card, text, { key }).finally(release)
+    if (!sent) return void (drop(card), on === desk && !askBoxes(id).length && on.askOpen.add(id), keepView(), host.render())
     if (draftOf(key, on) === text) dropSent(key, on)
   }
   return h(
     'div',
     { class: 'gh-ask' },
+    notSent(key),
     textBox(key, placeholder, () => void send(), '', onEscape, undefined, undefined, cancel),
     h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, askMark(), sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')), h('span', { class: 'spacer' }), cancel ? btn(t('action.cancel'), { class: 'btn sm' }, cancel) : null, btn([t('agent.send'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void send()))
   )
@@ -2148,6 +2197,20 @@ function suggestionOf(c: Composer): string | undefined {
   return findingDraft(finding, review?.findings.map((f) => f.id), review?.scale?.map((level) => level.label))
 }
 const fileDiff = (review: Review, path: string) => diffSource({ ...review, files: review.files.filter((f) => f.path === path) })
+/** A question about lines or a whole file that was not sent: its card goes, and the box is back with the text. */
+function putBack(card: Asked, text: string, c: Composer, on: Desk) {
+  drop(card)
+  // Where the card is now: 새로고침 may have moved its lines meanwhile.
+  const back: Composer = { ...c, path: card.path, anchor: card.anchor, quote: JSON.stringify(card.anchor) === JSON.stringify(c.anchor) || !c.quote ? c.quote : { text: c.quote.text, where: placeOf(card) } }
+  const at = live(on)
+  const key = composerKey(back)
+  const why = at.failed.get(composerKey(c))
+  if (why && key !== composerKey(c)) at.failed.delete(composerKey(c)), at.failed.set(key, why)
+  keep(at, key, text)
+  // A box opened since stays, and so does the finding's question box the person is in: this text is back when its lines are picked again.
+  if (!at.composer && (at !== desk || (!gone(card.path) && !document.activeElement?.closest('.ask-more')))) at.composer = back
+  keepView()
+}
 function composerEl(c: Composer): HTMLElement {
   const key = composerKey(c)
   const on = desk
@@ -2195,20 +2258,11 @@ function composerEl(c: Composer): HTMLElement {
     dropSent(key, on) // the card holds the question now
     let sent: boolean
     try {
-      sent = await askTurn(card, text)
+      sent = await askTurn(card, text, { key, box: c })
     } finally {
       release()
     }
-    if (!sent) {
-      drop(card)
-      // Where the card is now: 새로고침 may have moved its lines meanwhile.
-      const back: Composer = { ...c, path: card.path, anchor: card.anchor, ...(c.gh ? { gh: c.gh } : {}), quote: card.anchor === c.anchor || !c.quote ? c.quote : { text: c.quote.text, where: placeOf(card) } }
-      const at = live(on)
-      keep(at, composerKey(back), text)
-      // A box opened since stays, and so does the finding's question box the person is in: this text is back when its lines are picked again.
-      if (!at.composer && (at !== desk || (!gone(card.path) && !document.activeElement?.closest('.ask-more')))) at.composer = back
-      return host.render()
-    }
+    if (!sent) putBack(card, text, c, on)
     host.render()
   }
   const primary = posts ? () => post(false) : ask
@@ -2218,6 +2272,7 @@ function composerEl(c: Composer): HTMLElement {
     { class: 'gh gh-compose', 'data-now': 'compose', 'aria-label': gh ? t('gh.composeAria', { where }) : title },
     h('header', { class: 'gh-th-head' }, gh ? ghMark() : askMark(c.finding && draftOf(key)), h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', 'data-say': true }, blocked) : null,
+    notSent(key),
     textBox(key, t(posts ? 'gh.composePlaceholder' : whole ? 'gh.askFilePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
     h(
       'div',
@@ -2988,9 +3043,9 @@ function sig(path: string): string {
   const mine = cards().filter((x) => x.path === path)
   const cut = cuts.get(path)
   const asking = host.behaviors().some((p) => p.open && p.path === path && desk.askOpen.has(behaviorId(p))) && [sessionReady() && session.agent?.agent]
-  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), cut, asking]) : ''
+  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), cut, asking, [...desk.failed]]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, proposalsOf(mine), cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure, threads.some((x) => x.path === path && x.id === wideId()) && wideId()])
+  return JSON.stringify([desk.scope, mine, proposalsOf(mine), cut, [...desk.failed], threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure, threads.some((x) => x.path === path && x.id === wideId()) && wideId()])
 }
 
 // ---- questions about selected lines, answered in place ----
@@ -3007,7 +3062,7 @@ const saidIn = (x: GhThread) => x.comments.map((c) => `- ${c.author ?? 'ghost'}:
 /** What to ask for the thread's reply box; nothing where no reply can be posted. */
 const replyAsk = (x?: GhThread) => x?.viewerCanReply && !x.isResolved ? replyRequest(x, loadHere()!.pr) : ''
 /** Sends one question of a card (the first, or a follow-up with the earlier ones as context). */
-async function askTurn(card: Asked, q: string): Promise<boolean> {
+async function askTurn(card: Asked, q: string, from: { key: string; box?: Composer }): Promise<boolean> {
   const threadHere = () => !card.thread || (active() && threads.some((x) => x.id === card.thread))
   const stays = () => asksHere().includes(card) && threadHere()
   if (!threadHere()) {
@@ -3020,7 +3075,6 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const head = loadHere()?.pr.headSha
   const turn: Turn = { id: `q-${crypto.randomUUID()}`, q, since: Date.now(), order: nextOrder(),
     ...(head && head === (source.github?.headSha ?? readHead(source.repo)) ? { prHead: head } : {}) }
-  const choice = shownChoice()
   // Thread questions use the thread's place at the time of asking, including its diff side.
   const live = card.thread ? threads.find((x) => x.id === card.thread) : undefined
   const anchor = card.anchor
@@ -3051,22 +3105,61 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments.
   const front = place + (before.length > EARLIER_ROOM && said.length <= COMMENT_ROOM ? said + talk : talk + said)
   const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
-  const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length, suggest)
-  if (!out) {
-    if (card.selection) host.selectionCancelled(turn.id)
-    card.turns.splice(card.turns.indexOf(turn), 1)
-    host.render()
-    return false
-  }
+  turn.choice = shownChoice()
+  const ask: GhSending = { id: turn.id, key: from.key, text: q, ...(from.box ? { box: { ...from.box, selection: undefined } } : {}) } // the card has the selection
+  const out = await askAgent(q, front + end, { ask, on: desk }, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length, suggest)
+  if (!out) return unasked(card, turn), false
+  landed(card, turn, out)
+  return true
+}
+function unasked(card: Asked, turn: Turn) {
+  if (card.selection) host.selectionCancelled(turn.id)
+  card.turns.splice(card.turns.indexOf(turn), 1)
+  host.render()
+}
+/** The agent has the question: its card waits for the answer. */
+function landed(card: Asked, turn: Turn, out: { terminalId: string; agent: string }) {
   if (card.terminalId !== out.terminalId) card.stale = undefined // another session: look again
   card.terminalId = out.terminalId
   turn.since = Date.now()
   turn.recipientId = answerAgentId(out.agent)
-  turn.choice = out.agent === choice.id ? choice : { id: out.agent }
+  if (turn.choice?.id !== out.agent) turn.choice = { id: out.agent }
   turn.sent = true
   poll()
+  keepView()
   host.render()
-  return true
+}
+/** A question a frame before this one sent and never heard of (Orca drops the frame of a tab not shown): the worker says how
+ *  it ended. Nothing is sent again. */
+async function pickUp(ask: GhSending) {
+  const on = desk
+  const release = startAsk(ask.key, on.drafts)
+  const card = on.asked.find((a) => a.turns.some((x) => x.id === ask.id))
+  const turn = card?.turns.find((x) => x.id === ask.id)
+  let error = ''
+  const out = await outcomeOf(ask.id).catch((e: unknown) => void (error = why(e)))
+  release()
+  const at = live(on)
+  at.sending = at.sending.filter((x) => x.id !== ask.id)
+  if (out) {
+    if (card && turn) landed(card, turn, out)
+    else if (at === desk) host.flash(t('agent.sentTerminal', { agent: out.agent }))
+    if (!ask.box && draftOf(ask.key, at) === ask.text) {
+      dropSent(ask.key, at)
+      if (at.composer && composerKey(at.composer) === ask.key) at.composer = undefined
+    }
+  } else {
+    at.failed.set(ask.key, error)
+    if (card && turn) unasked(card, turn)
+    if (card && ask.box) putBack(card, ask.text, { ...(ask.box as Composer), ...(card.selection ? { selection: card.selection } : {}) }, on)
+    else if (card && !card.turns.length) {
+      drop(card)
+      const id = ask.key.slice(4)
+      if (ask.key.startsWith('ask:') && !askBoxes(id).length) at.askOpen.add(id)
+    } else if (card?.thread && !askBoxes(card.thread).length) at.askOpen.add(moreId(card)) // a follow-up: its box, with why
+  }
+  keepView()
+  host.render()
 }
 /** Every question card, those of a PR not on screen too: their answers come all the same. */
 const allAsked = () => [...desks].flatMap((d) => d.asked)
@@ -3386,7 +3479,7 @@ function askedEl(a: Asked): HTMLElement {
     if (!text || isAsking(key, on.drafts)) return
     const release = startAsk(key, on.drafts)
     const open = on.askOpen.delete(box) // its reply box is back at once
-    const sent = await askTurn(a, text).finally(release)
+    const sent = await askTurn(a, text, { key }).finally(release)
     if (!sent) {
       if (open && !(a.thread && askBoxes(a.thread).length)) on.askOpen.add(box) // not beside another one opened meanwhile
       return host.render() // its text is unsent again, also with its box closed
@@ -3406,7 +3499,7 @@ function askedEl(a: Asked): HTMLElement {
   // Only in a thread is there a reply box beside it.
   const follow = !takesMore(a) ? null
     : a.thread && !on.askOpen.has(box) ? h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), btn(t('ask.followUp'), { class: 'btn sm', 'data-anchor': box }, open))
-    : h('div', { class: 'gh-ask' }, textBox(key, t(earlier(a.turns).length <= EARLIER_ROOM ? 'ask.more' : 'ask.button'), () => void more(), '', undefined, undefined, undefined, a.thread ? back : undefined),
+    : h('div', { class: 'gh-ask' }, notSent(key), textBox(key, t(earlier(a.turns).length <= EARLIER_ROOM ? 'ask.more' : 'ask.button'), () => void more(), '', undefined, undefined, undefined, a.thread ? back : undefined),
         h('div', { class: 'gh-row' }, askMark(), h('span', { class: 'spacer' }), a.thread ? btn(t('action.cancel'), { class: 'btn sm' }, back) : null, btn([t('agent.ask'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void more())))
   const turnEl = (x: Turn) => {
     const change = changeBox(a, x)
@@ -3937,8 +4030,13 @@ function agentToggle() {
   })
   return toggle
 }
+type AboutFinding = { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }
+/** How the question sent under `id` ended, however long that takes. */
+const outcomeOf = (id: string) => answered(() => tab('agent.asked', { id }, LONG), 'agent.askUnknown')
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
-async function askAgent(question: string, context: string, finding?: { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }, replyId?: string, stays = () => true, revision?: string, canPropose = false, /** How much of the context's end may be cut. */ cuttable = context.length, suggest = ''): Promise<{ terminalId: string; agent: string } | undefined> {
+async function askAgent(question: string, context: string, about: AboutFinding | { /** A question of a box, remembered until its outcome is known. */ ask: GhSending; on: Desk }, replyId?: string, stays = () => true, revision?: string, canPropose = false, /** How much of the context's end may be cut. */ cuttable = context.length, suggest = ''): Promise<{ terminalId: string; agent: string } | undefined> {
+  const finding = 'ask' in about ? undefined : about
+  const box = 'ask' in about ? about : undefined
   const review = r()
   const on = desk
   const owner = on.drafts
@@ -3970,10 +4068,23 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     }
     const ask = (tags: string[]) => {
       dispatched = false
-      const about = active() ? loadHere()?.pr : undefined
-      return sent('agent.ask', { ...where, prompt, ...(about ? { pr: { title: about.title, body: about.body, keep: prompt.length - cuttable } } : {}), ...(terminalId ? { terminalId } : {}), ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) }, LONG, () => { dispatched = true }, stillHere)
+      const prNow = active() ? loadHere()?.pr : undefined
+      return sent('agent.ask', { ...where, prompt, ...(box ? { id: box.ask.id } : {}), ...(prNow ? { pr: { title: prNow.title, body: prNow.body, keep: prompt.length - cuttable } } : {}), ...(terminalId ? { terminalId } : {}), ...(finding ? { review: { tags }, findingId: finding.id, ...(finding.request ? { request: finding.request } : {}) } : {}) }, LONG, () => { dispatched = true }, stillHere)
     }
-    const out = await (finding ? ofTab(ask) : ask([]))
+    if (box) {
+      box.on.failed.delete(box.ask.key)
+      box.on.sending.push(box.ask)
+      // The frame may go while Orca shows the agent's workspace: nothing is sent that a new one could not pick up.
+      if (!active() || provisional) await readAsks().catch(() => {})
+      const notKept = await keepView(true)
+      if (notKept) throw new Error(notKept)
+    }
+    const out = await (finding ? ofTab(ask) : ask([]).catch((e: unknown) => {
+      const code = (e as { code?: unknown } | null)?.code
+      // No answer, or the worker went away: only the worker knows whether it was sent.
+      if (!dispatched || codeOf(why(e)) && code !== 'timeout' || code === 'consent_required') throw e
+      return outcomeOf(box!.ask.id)
+    }))
     if (!here()) return out
     looks++
     session = { ...session, error: undefined, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
@@ -3989,8 +4100,15 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     if (finding?.failed) finding.failed(error, dispatched)
     else if (here()) host.flash(textOf(error))
     else live(on).notice = error
+    if (box) live(box.on).failed.set(box.ask.key, error) // stays at the box, also when the tab is opened again
     if (here() && codeOf(error) === 'agent.questionNoSession') void lookSession(false)
     return undefined
+  } finally {
+    if (box) {
+      const at = live(box.on)
+      at.sending = at.sending.filter((x) => x.id !== box.ask.id)
+      keepView()
+    }
   }
 }
 function threadContext(x: GhThread, source?: Review): string {
