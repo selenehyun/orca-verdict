@@ -1129,12 +1129,12 @@ export function renderSummary(r: Review) {
   const first = s.undecided ? orderFindings(r).find((f) => !f.decision && needsDecision(f)) : undefined
   const nextFile = nextUncheckedFile(r, s.unopenedFiles, currentLine?.file ?? current()?.file)
   const jumpFile = (path: string) => { cancel(); showFile(path) }
-  const hasWork = !!(first || nextFile)
+  const off = !!blocked() && !again()
   const handOff = button(sendLabel(t('summary.handOff')), {
-    class: hasWork ? 'link send-review' : 'btn primary send-review',
-    'data-autofocus': !hasWork,
+    class: first ? 'btn send-review' : 'btn primary send-review',
+    'data-autofocus': !first,
     'data-anchor': 'finish.send',
-    disabled: !!blocked() && !again()
+    disabled: off
   }, () => finish())
   const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments]] as const
   return h(
@@ -1149,14 +1149,14 @@ export function renderSummary(r: Review) {
         [...counts.map(([kind, n]) => `${t(`summary.${kind}`)} ${n}`),
           ...(s.acceptedWithSuggestion ? [t('summary.suggested', { n: s.acceptedWithSuggestion })] : [])].join(' · ')
       ),
-      hasWork ? h('div', { class: 'summary-remaining' },
+      first || nextFile ? h('div', { class: 'summary-remaining' },
         first ? h('div', { class: 'summary-row' },
           `${t('summary.undecided')} ${s.undecided}`,
           button(t('summary.undecidedJump'), { class: 'btn primary', 'data-autofocus': true, 'data-anchor': 'finish.finding' }, () => { cancel(); focusFinding(first.id) })
         ) : null,
         nextFile ? h('div', { class: 'summary-row' },
           t('summary.unseen', { n: s.unopenedFiles.length }),
-          button(t('summary.nextUnchecked'), { class: first ? 'link' : 'btn primary', 'data-autofocus': !first, 'data-anchor': 'finish.nextFile' }, () => jumpFile(nextFile))
+          button(t('summary.nextUnchecked'), { class: 'btn', 'data-autofocus': !first && off, 'data-anchor': 'finish.nextFile' }, () => jumpFile(nextFile))
         ) : null,
         nextFile ? uncheckedFiles(r, s.unopenedFiles, jumpFile) : null
       ) : null,

@@ -172,7 +172,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `M` | Cycle Explains through dots (default), highlight and off (also in View settings) |
 | `H` | Replay the agent cursor tutorial (also in View settings) |
 | `L` | Cycle how often the agent cursor steps in: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also in View settings, with the cursor's colour) |
-| `⌘↵` | Finish: summary, then **에이전트에게 고치게 하기** (marks every decision `submitted`, status `submitted`) or **저장만** (keeps drafts) |
+| `⌘↵` | Finish: summary, then **에이전트에게 전달** (marks every decision `submitted`, status `submitted`). It is the main button also with files left unopened; while a finding is undecided, the main button jumps to that finding. `⌘↵` or `Enter` presses the main button, and a held key does not |
 
 **View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 

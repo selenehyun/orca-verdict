@@ -2432,8 +2432,16 @@ if (process.argv[5] === 'finish-dialog') {
     await shot(scenario)
     await press('.summary details > summary')
     await shot(`${scenario}-expanded`)
+    await ready(true)
+    await shot(`${scenario}-files`)
+    const withFiles = await ev('window.__text')
     await ready()
     await shot(`${scenario}-ready`)
+    await ev(`window.__replace(${JSON.stringify(withFiles)}); window.__handlers['review.handoff'] = () => new Promise(() => {})`)
+    await until("!!document.querySelector('[data-anchor=\"finish.nextFile\"]')")
+    await press('.summary .send-review')
+    await until("!!document.querySelector('.summary .spin')")
+    await shot(`${scenario}-sending`)
     process.exit(0)
   }
   const layout = (primary, undecided) => ev(`(() => {
@@ -2444,6 +2452,7 @@ if (process.argv[5] === 'finish-dialog') {
       (dialog.innerText.match(/판정 전/g) ?? []).length === ${undecided} &&
       bounds.top >= 0 && bounds.bottom <= innerHeight && dialog.scrollWidth === dialog.clientWidth
   })()`)
+  const looks = () => ev(`Object.fromEntries(['finding', 'nextFile', 'send'].map((x) => [x, document.querySelector('[data-anchor="finish.' + x + '"]')?.className ?? null]))`)
   const jumped = (path) => until(`(() => {
     const file = document.querySelector(${JSON.stringify(`.file[aria-label="${path}"]:not(.collapsed)`)})
     const y = file?.getBoundingClientRect().top
@@ -2451,6 +2460,7 @@ if (process.argv[5] === 'finish-dialog') {
   })()`)
   if (!scenario || scenario === 'files') {
     assert.equal(await layout('finish.finding', 1), true, 'one focused next action and one undecided label')
+    assert.deepEqual(await looks(), { finding: 'btn primary', nextFile: 'btn', send: 'btn send-review' }, 'an undecided finding: the jump to it is the one primary button')
     assert.equal(await ev("document.querySelector('.summary details > summary')?.textContent"), '파일 16개 보기')
     assert.equal(await ev("document.querySelector('.summary details').open"), false)
     assert.equal(await ev("document.querySelector('.summary').innerText.includes('src/fixtures')"), false)
@@ -2571,13 +2581,28 @@ if (process.argv[5] === 'finish-dialog') {
   }
   if (scenario === 'ready') {
     await ready(true)
-    assert.equal(await layout('finish.nextFile', 0), true)
-    await key('Enter', 'Enter')
+    assert.equal(await layout('finish.send', 0), true)
+    assert.deepEqual(await looks(), { finding: null, nextFile: 'btn', send: 'btn primary send-review' }, 'only unopened files: handing over is the primary button')
+    // The key press that opens the dialog, held down, does not hand over.
+    for (const modifiers of [0, process.platform === 'darwin' ? 4 : 2]) {
+      await key('Escape', 'Escape')
+      await close()
+      await ev(`document.querySelector('[data-anchor="bar.send"]').focus()`)
+      const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers }
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...enter })
+      await until("document.activeElement.dataset.anchor === 'finish.send'")
+      for (let i = 0; i < 3; i++) await cdp('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', autoRepeat: true, ...enter })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...enter })
+      await sleep(200)
+      assert.deepEqual(await ev("[window.__doc.review.status, document.activeElement.dataset.anchor, !!document.querySelector('.summary .spin')]"), ['open', 'finish.send', false], 'a held key only opens the dialog')
+    }
+    await press('[data-anchor="finish.nextFile"]')
     await close()
     await jumped('src/fixtures/client/case-1.ts')
     await open()
     await ready()
     assert.equal(await layout('finish.send', 0), true)
+    assert.deepEqual(await looks(), { finding: null, nextFile: null, send: 'btn primary send-review' }, 'nothing left')
     const update = `const review = JSON.parse(window.__text)
       review.whatItDoes = (review.whatItDoes ?? '') + ' Updated.'
       window.__replace(JSON.stringify(review))`
@@ -2594,9 +2619,9 @@ if (process.argv[5] === 'finish-dialog') {
       review.files.push({ ...review.files.at(-1), path: 'src/fixtures/pending.ts' })
       window.__replace(JSON.stringify(review))
     })()`)
-    await until("document.activeElement.dataset.anchor === 'finish.nextFile'")
+    await until(`!!document.querySelector('[data-anchor="finish.nextFile"]') && document.activeElement.dataset.anchor === 'finish.send'`)
     await ev(`window.__replace(${JSON.stringify(readyText)})`)
-    await until("document.activeElement.dataset.anchor === 'finish.send'")
+    await until(`!document.querySelector('[data-anchor="finish.nextFile"]') && document.activeElement.dataset.anchor === 'finish.send'`)
     await ev(`(() => {
       const cancel = document.querySelector('[data-anchor="finish.cancel"]')
       cancel.focus()
@@ -2614,6 +2639,25 @@ if (process.argv[5] === 'finish-dialog') {
     await open()
     await key('Enter', 'Enter')
     await until('window.__readySent')
+    await until("!!document.querySelector('.summary .spin')")
+    assert.equal(await ev(`(() => {
+      const spin = document.querySelector('.summary .spin')
+      spin.style.animation = 'none' // turned, its box is wider
+      const text = document.createRange()
+      text.selectNodeContents(spin.nextSibling)
+      return Math.round(text.getBoundingClientRect().left - spin.getBoundingClientRect().right)
+    })()`), 8, 'the gap between the spinner and its text')
+    // Opened again while it is on its way: its button is off, so the first focus is on the next file.
+    await ev(`(() => {
+      const review = JSON.parse(window.__text)
+      review.files.push({ ...review.files.at(-1), path: 'src/fixtures/pending.ts' })
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await until(`!!document.querySelector('[data-anchor="finish.nextFile"]')`)
+    await key('Escape', 'Escape')
+    await close()
+    await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+    await until("document.activeElement.dataset.anchor === 'finish.nextFile'")
   }
   assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
