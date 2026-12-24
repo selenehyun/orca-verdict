@@ -653,6 +653,7 @@ sh scripts/shots/build.sh                          # bundles editor/main.ts into
 sh scripts/shots/shots.sh before-                  # every GitHub surface: .shots/before-<scene>-*.png (dark, narrow, light)
 sh scripts/shots/align.sh align-before             # row alignment probe and 2x row shots
 sh scripts/shots/inputs.sh before-                 # every text input and textarea, dark and light
+sh scripts/shots/parts.sh [name] [--dark|--light]  # single parts in their states, and a sheet of them: .shots/parts/
 PREFIX=x- GH=remote node scripts/shots/real.mjs quiet sandbox-pr1.orcareview unified gh comment   # one scene
 PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch x /tmp/out   # leave the tab and come back: frame log, render count, shots
 ```
