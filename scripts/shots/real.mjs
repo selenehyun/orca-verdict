@@ -288,6 +288,9 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
 }
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
+/** For a page's own `setTimeout(fn, ms)`: the wait before a failed read of GitHub is made again (editor/github.ts readFailed). It is 3 s less
+ *  the time since that failure, so 2999 when the clock passes a millisecond in between. */
+const FIRST_TRY = 'ms > 2000 && ms <= 3000'
 /** Opens the conversation tab, and with `resolved` its folded threads. */
 const conversation = async (resolved = false) => {
   await ev(`document.querySelector('[data-anchor="tab.conversation"]').click()`)
@@ -12236,7 +12239,7 @@ if (process.argv[5] === 'gh') {
     await reads(9)
     await ev(`(() => { // the read is not made again by itself here
       const later = window.setTimeout
-      window.setTimeout = (fn, ms, ...args) => ms === 3000 ? ((window.__again = true), 0) : later(fn, ms, ...args)
+      window.setTimeout = (fn, ms, ...args) => ${FIRST_TRY} ? ((window.__again = true), 0) : later(fn, ms, ...args)
       window.__offline = true
       window.__reads[8]()
     })()`)
@@ -13458,7 +13461,7 @@ if (process.argv[5] === 'gh') {
       await press('[data-anchor="tab.files"]')
       await ev(`(() => { // the read is not made again by itself here
         const later = window.setTimeout
-        window.setTimeout = (fn, ms, ...args) => ms === 3000 ? ((window.__again = true), 0) : later(fn, ms, ...args)
+        window.setTimeout = (fn, ms, ...args) => ${FIRST_TRY} ? ((window.__again = true), 0) : later(fn, ms, ...args)
         window.__loadPr(Promise.reject(new Error('\\u2063i18n:gh.err.network{}')))
       })()`)
       await wait('window.__again')
@@ -16430,7 +16433,7 @@ if (process.argv[5] === 'reopened') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
     Object.defineProperty(window, 'orca', { value: v, writable: true })
     const later = window.setTimeout
-    window.setTimeout = (fn, ms, ...args) => later(fn, ms === 3000 ? ((skipped += 30_000), 0) : ms, ...args) // the wait before a failed read is made again, and its quiet time
+    window.setTimeout = (fn, ms, ...args) => later(fn, ${FIRST_TRY} ? ((skipped += 30_000), 0) : ms, ...args) // the wait before a failed read is made again, and its quiet time
     const now = Date.now
     let skipped = 0
     Date.now = () => now() + skipped
@@ -16845,7 +16848,7 @@ if (process.argv[5] === 'tabswitch-cache') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     window.__tabFrames = []
     const later = window.setTimeout
-    window.setTimeout = (fn, ms, ...args) => later(fn, ms === 3000 ? ((skipped += 30_000), 0) : ms, ...args) // the wait before a failed read is made again, and its quiet time
+    window.setTimeout = (fn, ms, ...args) => later(fn, ${FIRST_TRY} ? ((skipped += 30_000), 0) : ms, ...args) // the wait before a failed read is made again, and its quiet time
     const now = Date.now
     let skipped = 0
     Date.now = () => now() + skipped
