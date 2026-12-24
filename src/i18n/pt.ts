@@ -262,6 +262,8 @@ export const pt: Catalog = {
   'keys.comment': 'Comentar',
   'keys.undo': 'Desfazer',
   'bar.status': '{selected, plural, =0 {} one {# selecionado · } other {# selecionados · }}Decididos {decided} · faltam {left}',
+  'bar.starting': 'Preparando: {names}',
+  'bar.starting.file': 'arquivo de revisão',
   'cost.label': 'Custo est.',
   'cost.estimate': 'Estimativa pelo preço de tabela da API, como o claude CLI informa. Numa assinatura, não é o valor cobrado.',
   'cost.aria': 'Detalhamento do custo estimado',

@@ -11323,6 +11323,175 @@ if (process.argv[5] === 'popup') {
   await noteSubmission(check, 'watch')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
+// What a start still waits for, at the bottom bar's right. The bind, the PR's read and the look for the agent are held one by one, and
+// the 400 ms before it shows run out only when the scene says so.
+if (process.argv[5] === 'starting') {
+  const assert = (await import('node:assert/strict')).default
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.protocol === 'http:') (() => {
+    const later = new Map(), after = window.setTimeout, stop = window.clearTimeout
+    window.setTimeout = (fn, ms, ...args) => ms === 400 ? (later.set(-1 - later.size, fn), -later.size) : after(fn, ms, ...args)
+    window.clearTimeout = (id) => (later.has(id) ? later.set(id, () => {}) : stop(id))
+    window.__due = () => { for (const [id, fn] of later) later.set(id, () => {}), fn() }
+    const seed = JSON.parse(sessionStorage.getItem('starting') ?? '{}')
+    const read = window.fetch
+    if (seed.bare) window.fetch = async (...args) => {
+      const got = await read(...args)
+      return String(args[0]).endsWith('${REVIEW_EXT}') ? new Response(JSON.stringify({ ...await got.json(), repo: undefined })) : got
+    }
+    window.__signs = []
+    window.__said = []
+    new MutationObserver((changes) => {
+      const sign = document.querySelector('.bar .starting')?.textContent
+      if (sign && window.__signs.at(-1) !== sign) window.__signs.push(sign)
+      for (const { target, addedNodes } of changes) if (target.matches?.('.question-status')) for (const x of addedNodes) if (x.textContent.includes('준비 중')) window.__said.push(x.textContent)
+    }).observe(document, { childList: true, subtree: true })
+    Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+      Object.defineProperty(window, 'orca', { value: v, writable: true })
+      const H = window.__handlers, coded = (code) => new Error('\\u2063i18n:' + code)
+      const load = H['gh.load'], attach = H['agent.attach']
+      window.__open = {}
+      window.__asked = {}
+      const held = async (name) => {
+        window.__asked[name] = (window.__asked[name] ?? 0) + 1
+        if (seed.hold?.includes(name) || window.__holdAll) await new Promise((ok) => (window.__open[name] = ok))
+      }
+      H['review.bind'] = async () => {
+        await held('bind')
+        if (seed.refused) throw coded('handoff.reopen{"files":"sample"}')
+        return { workspacePath: '/ws/sample', file: '/ws/sample/.orca/reviews/sample${REVIEW_EXT}' }
+      }
+      if (load) H['gh.load'] = async (input) => {
+        await held('gh')
+        if (seed.gh) throw coded(seed.gh)
+        const next = await load(input)
+        return seed.other ? { ...next, pr: { ...next.pr, number: 99 } } : next
+      }
+      if (seed.kept) H['gh.peek'] = async () => load({})
+      H['agent.attach'] = async (input) => (await held('agent'), attach ? attach(input) : { workspace: { id: 'ws1', name: 'sample' } })
+    } })
+  })()` })
+  const wait = async (expr) => {
+    for (let i = 0; i < 200; i++) {
+      if (await ev(expr).catch(() => false)) return
+      await sleep(40)
+    }
+    throw new Error(`Timed out: ${expr}\n${logs.slice(-5).join('\n')}`)
+  }
+  const sign = () => ev("document.querySelector('.bar .starting')?.textContent ?? null")
+  const open = async (seed, { file = 'sandbox-pr1', gh = 'remote' } = {}) => {
+    await ev(`sessionStorage.setItem('starting', ${JSON.stringify(JSON.stringify(seed))})`)
+    const url = new URL(await ev('location.href'))
+    url.searchParams.set('file', file + REVIEW_EXT)
+    url.searchParams.set('gh', gh)
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await cdp('Page.navigate', { url: url.href })
+    await wait("!!document.querySelector('.bar .send') && !!window.__asked?.bind")
+  }
+  const answer = (name) => ev(`(window.__open.${name}(), new Promise((ok) => setTimeout(ok, 350)))`)
+  const due = () => ev("(window.__due(), new Promise((ok) => setTimeout(ok, 50)))")
+  // Where everything else is: the page above the bar, the counts and the button.
+  const places = () => ev(`['.diff', '.bar', '.bar .st', '.bar .send'].map((x) => { const { x: left, y, width, height } = document.querySelector(x).getBoundingClientRect(); return [left, y, width, height].map(Math.round).join() })`)
+  const none = async (why) => {
+    await sleep(300)
+    await due()
+    assert.equal(await sign(), null, why)
+    await sleep(300)
+    assert.equal(await sign(), null, why)
+  }
+  const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}starting-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+
+  // Slow: named while awaited, each name gone with its answer.
+  await open({ hold: ['bind', 'gh', 'agent'] })
+  assert.equal(await sign(), null, 'not before the delay')
+  const before = await places()
+  await shot('before')
+  await due()
+  assert.equal(await sign(), '준비 중: 리뷰 파일, GitHub, 에이전트')
+  assert.deepEqual(await places(), before, 'nothing moves for it')
+  await shot('all')
+  // Redrawn, the spinner is as far round as if it had never been replaced.
+  for (let i = 0; i < 2; i++) {
+    await sleep(230)
+    assert.ok(await ev(`(async () => {
+      const old = document.querySelector('.starting .spin')
+      window.__on.theme.forEach((fn) => fn())
+      const spin = document.querySelector('.starting .spin')
+      await new Promise(requestAnimationFrame)
+      const off = Math.abs(spin.getAnimations()[0].effect.getComputedTiming().progress - document.timeline.currentTime % 1000 / 1000)
+      return spin !== old && Math.min(off, 1 - off) < 0.1
+    })()`), 'a redraw does not restart the spinner')
+  }
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  assert.deepEqual(await ev("[document.querySelector('.starting .spin').getAnimations().length, document.querySelector('.starting').textContent]"), [0, '준비 중: 리뷰 파일, GitHub, 에이전트'])
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
+  assert.ok((await spoken()).some((x) => x.includes('준비 중: 리뷰 파일, GitHub, 에이전트')), 'a screen reader finds the words at any width')
+  assert.equal(await ev("document.querySelectorAll('.starting :is(button, a, [tabindex]), .starting[tabindex]').length"), 0)
+  await answer('bind')
+  assert.equal(await sign(), '준비 중: GitHub, 에이전트')
+  await shot('github')
+  await answer('gh')
+  assert.equal(await sign(), '준비 중: 에이전트')
+  await shot('agent')
+  await answer('agent')
+  assert.equal(await sign(), null)
+  assert.deepEqual((await places()).slice(1), before.slice(1), 'the bar stays as it goes') // the PR's own header can be a line taller
+  await shot('ready')
+  assert.deepEqual(await ev('window.__said'), ['준비 중: 리뷰 파일, GitHub, 에이전트'], 'said once')
+  console.log('PASS slow start')
+  if (process.env.OPEN_ONLY) process.exit(0)
+
+  // Later reads: the same PR again, and the refresh button.
+  await ev(`window.__holdAll = true; window.__pon['gh.reopened'].forEach((fn) => fn({ owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }))`)
+  await wait('window.__asked.gh === 2')
+  await none('a later read is not the start')
+  await answer('gh')
+  await ev(`document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+  await wait('window.__asked.gh === 3')
+  await none('neither is a press of refresh')
+  console.log('PASS later reads')
+
+  await open({})
+  await wait(`!!document.querySelector('.gh-viewed input:not(:disabled)')`)
+  await none('ready before the delay')
+  assert.deepEqual(await ev('window.__signs'), [])
+  console.log('PASS fast start')
+
+  // Back on the tab: the kept copy is on screen, and a press is refused until the read lands.
+  await open({ kept: true, hold: ['gh'] })
+  await wait(`!!document.querySelector('.gh-viewed input:not(:disabled)')`)
+  await sleep(500)
+  await due()
+  assert.equal(await sign(), '준비 중: GitHub')
+  await ev("document.querySelector('.gh-viewed input').click()")
+  await wait("document.querySelector('.bar .msg-line').textContent.includes('GitHub를 아직 불러오지 않았어요')")
+  assert.equal(await sign(), '준비 중: GitHub')
+  await shot('kept')
+  await answer('gh')
+  assert.equal(await sign(), null)
+  console.log('PASS tab return')
+
+  // Each way a wait ends without what it waited for. The sign is on screen first, so it is seen to go.
+  for (const [name, seed, at, last] of [
+    ['a failed read', { hold: ['gh'], gh: 'gh.err.auth' }, {}, 'gh'],
+    ['a failed read over the kept copy', { hold: ['gh'], kept: true, gh: 'gh.err.network' }, {}, 'gh'],
+    ['an answer for another PR', { hold: ['gh'], other: true }, {}, 'gh'],
+    ['no PR for the branch', { hold: ['gh'], gh: 'gh.err.noPr' }, { file: 'sample', gh: 'checkout' }, 'gh'],
+    ['a refused bind', { hold: ['bind'], refused: true }, {}, 'bind'],
+    ['a refused bind of a checkout with a kept copy', { hold: ['bind'], refused: true, kept: true }, { file: 'sample', gh: 'checkout' }, 'bind'],
+    ['a review without a repository', { hold: ['bind'], bare: true }, { file: 'sample', gh: '' }, 'bind']
+  ]) {
+    await open(seed, at)
+    await wait(`!!window.__open.${last}`)
+    await due()
+    assert.match(await sign() ?? '', seed.bare ? /^준비 중: 리뷰 파일, 에이전트$/ : /^준비 중: .*GitHub/, `${name}: shown while it waits`)
+    await answer(last)
+    await none(name)
+    console.log('PASS', name)
+  }
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [])
+  console.log('PASS starting')
+  ws.close(); chrome.kill(); process.exit(0)
+}
 // The PR metadata and threads replay the recording. Refresh, line mapping and answer parts run in the worker.
 if (process.argv[5] === 'refresh-pinned') {
   const assert = (await import('node:assert/strict')).default

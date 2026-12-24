@@ -262,6 +262,8 @@ export const fr: Catalog = {
   'keys.comment': 'Commenter',
   'keys.undo': 'Annuler',
   'bar.status': '{selected, plural, =0 {} one {# sélectionnée · } other {# sélectionnées · }}Décidées {decided} · {left} restantes',
+  'bar.starting': 'Préparation : {names}',
+  'bar.starting.file': 'fichier de revue',
   'cost.label': 'Coût est.',
   'cost.estimate': "Estimation au prix catalogue de l'API, tel que claude CLI l'indique. Avec un abonnement, ce n'est pas ce qui vous est facturé.",
   'cost.aria': 'Détail du coût estimé',
