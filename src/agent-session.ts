@@ -88,14 +88,13 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   return local.find((w, i) => heads[i] && heads[i] === o.headSha && !not.has(w))
 }
 
-type PrAgent = { headRef?: string; terminalId?: string; /** How the agent in that terminal was opened: `sessionId`, the closed session resumed there. */ opened?: { agent: string; sessionId?: string; at: number } }
 /** What is known of a PR beside its review: its head branch, for who asks without GitHub's answer (signed out, the status item),
  *  and the agent last started for it, which no review names. */
-export async function prAgent(orca: OrcaWorkerApi, { owner, repo, number }: PrWhere, more: PrAgent = {}): Promise<PrAgent> {
+export async function prAgent(orca: OrcaWorkerApi, { owner, repo, number }: PrWhere, more: { headRef?: string; terminalId?: string } = {}): Promise<{ headRef?: string; terminalId?: string }> {
   if (!number) return more
   // shortcut: one small record per PR, never swept; sweep them as change records are if people review thousands.
   const key = `pr-agent:${owner}/${repo}#${number}`.toLowerCase()
-  const was = (await orca.storage.get(key).catch(() => undefined)) as PrAgent | null | undefined
+  const was = (await orca.storage.get(key).catch(() => undefined)) as { headRef?: string; terminalId?: string } | null | undefined
   const now = { ...was, ...more }
   if (JSON.stringify(now) !== JSON.stringify(was ?? {})) await orca.storage.set(key, now).catch((e: unknown) => orca.log(`agent of a PR not kept: ${String(e)}`))
   return now
@@ -137,6 +136,15 @@ function fitQuestion(text: string, limit: number): string {
 }
 
 export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSignal) {
+  /** The agents Verdict just opened, by terminal, until they report: Orca lists a terminal before its agent, and one whose agent
+   *  ended looks the same. `sessionId`: the closed session resumed there. */
+  const opening = new Map<string, { agent: string; sessionId?: string; at: number }>()
+  const justOpened = (terminalId?: string) => {
+    const o = opening.get(terminalId ?? '')
+    return o && Date.now() - o.at < STARTING_MS ? o : undefined
+  }
+  const reported = orca.events.on('agent.status.changed', (e) => void opening.delete(e.terminalId ?? ''))
+  signal.addEventListener('abort', () => reported.dispose(), { once: true })
   /** The PR's branch: its head, or the `pr-<n>` of a checkout Verdict made. */
   const onPr = (github: PrWhere, branch?: string | null) => {
     const name = branch?.replace(/^refs\/heads\//, '')
@@ -161,7 +169,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const handed = r?.handoff?.path === 'resume' ? undefined : r?.handoff
     const sessions = new Set(chosen ? [] : [r?.createdBy?.sessionId, handed?.sessionId])
     const author = chosen ? undefined : r?.createdBy?.sessionId
-    const chat = handsOver && author && kept.opened?.sessionId !== author ? kept.terminalId : undefined
+    const soon = justOpened(kept.terminalId) // before the agents are read: one that reports meanwhile is waited for all the same
+    const chat = handsOver && author && soon?.sessionId !== author ? kept.terminalId : undefined
     const terminals = new Set(chosen ? [chosen] : [r?.skillRun?.session, handed?.terminalId, chat ? undefined : kept.terminalId])
     const to = (at: Ws, who: Omit<Target, 'ws' | 'focused' | 'show'>): Target => at.id === home.id ? { ws: at, focused: () => isFocused(home), ...who } : {
       ws: at, ...who,
@@ -183,17 +192,15 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       return local.find((_, i) => open[i])
     }
     if (chosen) return to((await holder(chosen)) ?? ws, { terminalId: chosen })
-    // Past that time its agent has ended, and only the shell is left.
-    const { terminalId, opened } = kept
-    const at = terminalId && opened && Date.now() - opened.at < STARTING_MS && !agents.some((a) => a.terminalId === terminalId) ? await holder(terminalId) : undefined
-    const starting = at && to(at, { terminalId, agent: opened!.agent, state: 'working' })
-    if (starting && !chat) return starting
+    const at = soon && !agents.some((a) => a.terminalId === kept.terminalId) ? await holder(kept.terminalId!) : undefined
+    const opened = at && to(at, { terminalId: kept.terminalId, agent: soon!.agent, state: 'working' })
+    if (opened && !chat) return opened
     const places = [...new Set([ws.id, home.id, local.find((w) => w.name === handed?.workspace)?.id])].flatMap((id) => local.find((w) => w.id === id) ?? [])
     const past = (await Promise.all(places.map(async (w) => (await orca.host.call('agent.listSessions', { workspaceId: w.id, limit: 50 })).sessions.map((s) => ({ ...s, ws: w }))))).flat()
     const closed = past.filter((s) => sessions.has(s.sessionId) && !s.running && RESUMABLE.has(s.agent))
     if (chat && !closed.some((s) => s.sessionId === author)) {
       const started = agents.find((a) => a.terminalId === chat)
-      if (started || starting) return started ? live(started) : starting!
+      if (started || opened) return started ? live(started) : opened!
     }
     if (closed[0]) return to(closed[0].ws, { sessionId: closed[0].sessionId, agent: closed[0].agent })
     const others = new Set([...work.map((w) => w.terminalId), ...past.filter((s) => s.branch && s.branch !== 'HEAD' && s.branch !== ws.branch?.replace(/^refs\/heads\//, '') && !onPr(github, s.branch)).map((s) => s.sessionId)])
@@ -313,11 +320,13 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     }
     if (to?.sessionId) {
       const { terminalId } = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: to.agent as never, sessionId: to.sessionId })
-      if (github) await prAgent(orca, github, { terminalId, opened: { agent: to.agent!, sessionId: to.sessionId, at: Date.now() } })
+      opening.set(terminalId, { agent: to.agent!, sessionId: to.sessionId, at: Date.now() })
+      if (github) await prAgent(orca, github, { terminalId })
       return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: to.agent!, state: 'working' }, launched: true }
     }
     const { terminalId, agent } = await launch(orca, ws.id, [SESSION_PROMPT(pr ?? ws.name), to?.note].filter(Boolean).join('\n\n'))
-    if (github) await prAgent(orca, github, { terminalId, opened: { agent, at: Date.now() } })
+    opening.set(terminalId, { agent, at: Date.now() })
+    if (github) await prAgent(orca, github, { terminalId })
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent, state: 'working' }, launched: true }
   })
 
@@ -385,6 +394,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const tag = `agent.ask ${request?.id ?? panel.id}`
     let target = terminalId
     let recipientId: ReturnType<typeof answerAgentId>
+    let soon: ReturnType<typeof justOpened>
     let recorded: Awaited<ReturnType<typeof locate>> | undefined
     let typing = false
     const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request?.id))
@@ -397,9 +407,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       if (request && (!at || !/^[\w-]{1,80}$/.test(request.id))) throw new Error(coded('agent.findingGone'))
       if (request) {
         if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
-        target ??= to ? to.terminalId : readiest((await orca.host.call('agents.list', { workspaceId: ws.id })).agents.filter((a) => !skip.has(a.terminalId ?? '')))?.terminalId ?? undefined
-        if (!target) throw new Error(coded('agent.questionNoSession'))
-        recipientId = answerAgentId((await sessionReady(orca, ws.id, target)).agent)
+        soon = justOpened(target ?? to?.terminalId)
+        const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
+        target ??= to ? to.terminalId : readiest(agents.filter((a) => !skip.has(a.terminalId ?? '')))?.terminalId ?? undefined
+        const recipient = (target && agents.find((agent) => agent.terminalId === target)) || soon
+        if (!recipient) throw new Error(coded('agent.questionNoSession'))
+        recipientId = answerAgentId(recipient.agent)
       }
       // Persist the request after resolving its recipient, before sending text that the agent can answer immediately.
       const before = at ? async () => {
@@ -439,17 +452,19 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         await back?.()
         throw new Error(coded('live.cancelled'))
       }
+      if (soon) await before?.() // deliver waits for its agent: the question is in the file meanwhile, and says why if none comes
       typing = true
       const sent = await deliver(orca, ws, text, { ...(to ?? { anyLive: true, skip }), ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), focused: async () => true, show, idleWaitMs: 0 })
       orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
-      if (github && sent.path === 'launch') await prAgent(orca, github, { terminalId: sent.terminalId, opened: { agent: sent.agent, at: Date.now() } })
+      if (sent.path === 'launch') opening.set(sent.terminalId, { agent: sent.agent, at: Date.now() })
+      if (github && sent.path === 'launch') await prAgent(orca, github, { terminalId: sent.terminalId })
       if (at && findingId && request)
         void watchQuestion(at, sent.terminalId, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
       return { ...sent, workspace: { id: ws.id, name: ws.name } }
     } catch (e) {
       orca.log(`${tag}: failed${target ? ` in ${target}` : ''}: ${String(e)}`)
       const hostCode = (e as { code?: string }).code
-      const failure = request && codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession'))
+      const failure = codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession'))
         : hostCode === 'invalid_params' || hostCode === 'too_large' || OUTSIDE.test((e as Error).message) ? new Error(coded('handoff.notTyped'))
         : hostCode === 'consent_required' ? new Error(coded('error.host.consent'))
         // Orca's answer to the typing was lost: the agent may have it.
@@ -1331,7 +1346,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     hit?.cancel()
     if (!hit) explainers.get(panel.id)?.explainer.cancel(requestId)
     // It may still be getting ready (settings, workspace): it stops before it starts.
-    if (!hit) (cancelled.add(requestId), setTimeout(() => cancelled.delete(requestId), 60_000))
+    if (!hit) (cancelled.add(requestId), setTimeout(() => cancelled.delete(requestId), 2 * STARTING_MS)) // longer than a question waits for its agent
     if (finding) {
       const at = await deps.tabFile(panel.id, finding.tags)
       await deps.sessionWrite(at.file, (r) => reduce(r, { type: 'requestError', id: finding.id, requestId, error: coded('live.cancelled') }).review)
