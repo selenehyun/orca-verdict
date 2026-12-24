@@ -248,7 +248,7 @@ function parseKey(text: string): string | undefined {
 }
 const withMods = (has: (m: string) => boolean, key: string) => [...['Meta', 'Control', 'Alt', 'Shift'].filter(has), key].join('+')
 
-type Bound = { key: string; /** Its key went to this action. */ lost?: { key: string; to: Action }; /** What its setting says, when that is no key. */ unread?: string }
+type Bound = { key: string; /** Its setting says another key than the default, or one that cannot be used. */ changed: boolean; /** Its key went to this action. */ lost?: { key: string; to: Action }; /** What its setting says, when that is no key. */ unread?: string }
 /** Each action's key: a chosen one wins over a default, and of two chosen ones the first in the table. */
 function resolveKeys(settings: Record<string, unknown>): Map<Action, Bound> {
   const wants = IDS.map((a) => {
@@ -260,10 +260,10 @@ function resolveKeys(settings: Record<string, unknown>): Map<Action, Bound> {
   })
   const owner = new Map<string, Action>()
   const out = new Map<Action, Bound>()
-  for (const { a, key, unread } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
+  for (const { a, key, chosen, unread } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
     const to = key ? owner.get(key) : undefined
     if (key && !to) owner.set(key, a)
-    out.set(a, { ...(to ? { key: '', lost: { key, to } } : { key }), ...(unread ? { unread } : {}) })
+    out.set(a, { ...(to ? { key: '', lost: { key, to } } : { key }), changed: chosen || !!unread, ...(unread ? { unread } : {}) })
   }
   return out
 }
@@ -279,7 +279,7 @@ export function setKeys(settings: Record<string, unknown> | undefined): boolean 
   keysRead = !!settings
   bound = resolveKeys(settings ?? Object.fromEntries(IDS.map((a) => [settingOf(a), 'none'])))
   const was = keyStamp
-  const changed = IDS.filter((a) => bound.get(a)!.unread || bound.get(a)!.key !== parseKey(ACTIONS[a][0]))
+  const changed = IDS.filter((a) => bound.get(a)!.changed || bound.get(a)!.key !== parseKey(ACTIONS[a][0]))
   keyStamp = changed.map((a) => `${a}=${JSON.stringify(bound.get(a))}`).join()
   return keyStamp !== was
 }
@@ -301,28 +301,50 @@ export function ariaKey(a: Action): string | undefined {
 }
 /** A tooltip with its key: `Fold the list (B)`. */
 export const withKey = (label: string, a: Action) => (keyOf(a) ? `${label} (${keyOf(a)})` : label)
+export const isChanged = (a: Action) => bound.get(a)!.changed
 /** Actions whose key another one took. */
 export const lostKeys = () => IDS.flatMap((a) => { const { lost } = bound.get(a)!; return lost ? [{ action: a, key: show(lost.key), to: lost.to }] : [] })
 /** Settings that cannot be used, for `keys.unread`: the text cut to one short line, and the key that works instead. */
 export const unreadKeys = () => IDS.flatMap((a) => {
   const text = [...(bound.get(a)!.unread ?? '').replace(/[\p{C}\s]+/gu, ' ').trim()]
-  return text.length ? [{ action: t(ACTIONS[a][1]), text: text.length > 12 ? `${text.slice(0, 11).join('').trim()}…` : text.join(''), key: keyOf(a) ?? 'none' }] : []
+  return text.length ? [{ id: a, action: t(ACTIONS[a][1]), text: text.length > 12 ? `${text.slice(0, 11).join('').trim()}…` : text.join(''), key: keyOf(a) ?? 'none' }] : []
 })
 /** What a person changed, for the director's prompt: '' while every key is its own. */
 export const changedKeys = () => IDS.filter((a) => bound.get(a)!.key !== parseKey(ACTIONS[a][0])).map((a) => `${t(ACTIONS[a][1], {}, 'en')}: ${keyOf(a) ?? 'no key'}`).join('; ')
 
 type Press = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'> & { getModifierState?: (k: string) => boolean }
+/** The letter or symbol printed at a key's place on a US keyboard. */
+const placed = (code: string) => (/^Key[A-Z]$/.test(code) ? code[3].toLowerCase() : BASE[CODES.indexOf(code)] ?? '')
+/** What a press is, written as the bound keys are; '' for one that can be no key. */
+function heard(e: Press): string {
+  const f = /^F\d+$/.test(e.key)
+  if (!(e.metaKey || e.ctrlKey || e.altKey || f)) return e.key
+  if (!mac() && e.getModifierState?.('AltGraph')) return '' // AltGr types a character
+  // Option types another character, and a non-Latin layout has no Latin letter: the key's place says which it is.
+  const key = f ? e.key : /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : placed(e.code)
+  return key && withMods((m) => ({ Meta: e.metaKey, Control: e.ctrlKey, Alt: e.altKey, Shift: e.shiftKey })[m]!, key)
+}
 /** The action this press is the key of. A letter with Shift is its plain key's too, unless something is on Shift+letter. */
 export function actionOf(e: Press): Action | undefined {
-  let key = e.key
-  const f = /^F\d+$/.test(key)
-  if (e.metaKey || e.ctrlKey || e.altKey || f) {
-    if (!mac() && e.getModifierState?.('AltGraph')) return undefined // AltGr types a character
-    // Option types another character, and a non-Latin layout has no Latin letter: the key's place says which it is.
-    if (!f) key = /^[a-z]$/i.test(key) ? key.toLowerCase() : /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : BASE[CODES.indexOf(e.code)] ?? ''
-    if (!key) return undefined
-    key = withMods((m) => ({ Meta: e.metaKey, Control: e.ctrlKey, Alt: e.altKey, Shift: e.shiftKey })[m]!, key)
-  }
+  const key = heard(e)
+  if (!key) return undefined
   const find = (k: string) => IDS.find((a) => bound.get(a)!.key === k)
   return find(key) ?? (/^[A-Z]$/.test(key) ? find(key.toLowerCase()) : undefined)
+}
+
+const NAMES: Record<string, string> = { ' ': 'Space', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }
+/** A press while `a`'s key is recorded: the text for its setting, or why it cannot be. Undefined: not a key yet (a modifier alone, composing). */
+export function recordKey(a: Action, e: Press & { isComposing?: boolean; keyCode?: number }): { setting: string } | { why: string } | undefined {
+  if (e.isComposing || e.keyCode === 229 || /^(Shift|Control|Alt|AltGraph|Meta|CapsLock|Fn|FnLock|Hyper|Super)$/.test(e.key)) return undefined
+  let key = heard(e)
+  // With Hangul or another script on, the key's place says which letter it is. A Latin letter that is not A-Z (é, ñ) is a key of its own.
+  if (/^\p{L}$/u.test(key) && !/^\p{Script=Latin}$/u.test(key)) key = placed(e.code)
+  if (/^[a-z]$/i.test(key)) key = e.shiftKey ? key.toUpperCase() : key.toLowerCase() // whatever Caps Lock says
+  const setting = key.replace(/^[A-Z]$/, 'Shift+$&').replace('Meta+', 'Cmd+').replace('Control+', 'Ctrl+').replace(/[a-z]$/, (c) => c.toUpperCase())
+  if (!key || parseKey(setting) !== key) {
+    const fixed = kept().includes(key) ? show(key) : (/^[1-9 ]$/.test(key) || /^(Escape|Tab|Enter|Arrow\w+)$/.test(e.key)) && (NAMES[e.key] ?? e.key)
+    return { why: fixed ? t('keys.fixed', { key: fixed }) : t('keys.unusable') }
+  }
+  const other = IDS.find((x) => x !== a && bound.get(x)!.key === key)
+  return other ? { why: t('keys.inUse', { key: show(key), other: t(ACTIONS[other][1]) }) } : { setting }
 }

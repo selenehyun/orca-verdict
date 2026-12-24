@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, isKeySetting, keyOf, lostKeys, setKeys, setLocale, t, withKey, unreadKeys } from '../i18n'
+import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, isKeySetting, keyOf, lostKeys, recordKey, setKeys, setLocale, t, withKey, unreadKeys } from '../i18n'
 
 type Mods = Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>>
 const hit = (key: string, mods: Mods = {}, code = /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : '') =>
@@ -130,4 +130,31 @@ test('texts name the key an action has now, and do without one it has not', () =
   setKeys({ keyUndo: 'none', keyMarks: 'none', keyAccept: 'none' })
   assert.deepEqual(said(), ['Chose: x', 'Choose how to show explains on code you dragged', '“Accept” to accept if it holds, D to dismiss if not. Try one now 1/5', 'Accept and go to the next finding'])
   setKeys({})
+})
+
+test('a recorded press is saved as a text that means the same press', () => {
+  const rec = (key: string, code: string, mods: Mods & { isComposing?: boolean; keyCode?: number } = {}) => {
+    const e = { key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods }
+    const got = recordKey('accept', e)
+    return got && ('why' in got ? got.why : got.setting)
+  }
+  setLocale('en')
+  setKeys({})
+  const shiftKey = true
+  on('MacIntel', () => {
+    assert.deepEqual([rec('g', 'KeyG'), rec('G', 'KeyG', { shiftKey }), rec('G', 'KeyG'), rec('#', 'Digit3', { shiftKey }), rec('+', 'Equal', { shiftKey }), rec('F7', 'F7')], ['G', 'Shift+G', 'G', '#', '+', 'F7'], 'Caps Lock is no Shift')
+    // Hangul and Cyrillic: the key's place. AZERTY and QWERTZ: the letter printed on the key, which is the one the review hears.
+    assert.deepEqual([rec('ㅁ', 'KeyA'), rec('ㅃ', 'KeyQ', { shiftKey }), rec('ф', 'KeyA'), rec('q', 'KeyA'), rec('z', 'KeyY')], ['A', 'Shift+Q', 'A', 'Q', 'Z'])
+    assert.deepEqual([rec('ㅏ', 'KeyK', { metaKey: true, shiftKey }), rec('÷', 'Slash', { altKey: true }), rec('+', 'Equal', { ctrlKey: true, shiftKey })], ['Cmd+Shift+K', 'Alt+/', 'Ctrl+Shift+='])
+    // Not a key yet.
+    assert.deepEqual([rec('Shift', 'ShiftLeft', { shiftKey }), rec('Meta', 'MetaLeft', { metaKey: true }), rec('CapsLock', 'CapsLock'), rec('ㅁ', 'KeyA', { isComposing: true }), rec('Process', 'KeyA', { keyCode: 229 })], [undefined, undefined, undefined, undefined, undefined])
+    const fixed = (key: string) => `${key} always does the same thing in a review. Press another key.`
+    assert.deepEqual([rec('Escape', 'Escape', { shiftKey }), rec('Tab', 'Tab'), rec('Enter', 'Enter', { metaKey: true }), rec(' ', 'Space'), rec('ArrowUp', 'ArrowUp'), rec('1', 'Digit1'), rec('F12', 'F12'), rec('-', 'Minus', { ctrlKey: true })], ['Esc', 'Tab', 'Enter', 'Space', '↑', '1', 'F12', '⌃-'].map(fixed))
+    const unusable = "This key can't be used. Press a letter, a symbol or F1–F24."
+    assert.deepEqual([rec('é', 'Digit2'), rec('ñ', 'Semicolon'), rec('Dead', 'BracketLeft'), rec('Delete', 'Delete'), rec('5', 'Numpad5', { metaKey: true })], [unusable, unusable, unusable, unusable, unusable])
+    assert.deepEqual([rec('j', 'KeyJ'), rec('ㅓ', 'KeyJ', { shiftKey }), rec('a', 'KeyA')], ['J is used for Next finding. Press another key.', '⇧J is used for Next file. Press another key.', 'A'], 'its own key is not taken')
+  })
+  on('Win32', () => {
+    assert.deepEqual([rec('k', 'KeyK', { ctrlKey: true }), rec('k', 'KeyK', { metaKey: true }), rec('[', 'Digit8', { ctrlKey: true, altKey: true, getModifierState: (k: string) => k === 'AltGraph' } as Mods)], ['Ctrl+K', "This key can't be used. Press a letter, a symbol or F1–F24.", "This key can't be used. Press a letter, a symbol or F1–F24."])
+  })
 })

@@ -60,6 +60,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
 | `editor/cards.ts` | The finding cards, comment and dismiss boxes, the bottom bar, 마치기 and the hand-off, and the editor's keys |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기) and the indicators: 예상 비용, 검사, 마지막으로 본 이후 |
+| `editor/keys.ts` | The window that [changes the keys](#changing-keys) |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.ts` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`) |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
@@ -198,18 +199,28 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 
 ### Changing keys
 
-The letters and `?` in the table are defaults. Each one has a `Key: …` setting under Settings → Plugins → Verdict. A change applies at once in open reviews, to the keys, the buttons, the tooltips and the guide.
+The letters and `?` in the table are defaults. A change applies at once in open reviews, to the keys, the buttons, the tooltips and the guide.
+
+Choose **Change shortcuts…** (`단축키 바꾸기…`) in View settings. The window lists every action in groups, with a search by name or key. Press an action's key, then the new one: it is saved at once.
+
+- **While it waits for a key,** `Esc` or a click elsewhere cancels, and a modifier alone does nothing. No review key acts while the window is open.
+- **A key that another action uses,** or one that is not changeable, is not saved. The row says why and waits for another key.
+- **With Hangul or another non-Latin script on,** the key's place counts: the `ㅁ` key gives `A`. The single letters still work in a review only with Latin input on.
+- **`↺`** goes back to the default key and **`×`** leaves the action without one. **Reset all** resets every changed key.
+- **If Orca can't save a key,** the row says so and shows the key that works.
+
+Each action also has a `Key: …` setting under Settings → Plugins → Verdict, which holds the same key as text:
 
 - **What to type:** one letter or symbol (`A`, `?`), or a key with Shift, Cmd, Ctrl or Alt (`Shift+J`, `Cmd+Shift+K`, `Alt+Slash`). `F1` to `F24` work too. Case and spaces do not matter. `Cmd` is Ctrl on Windows and Linux. Type the letter in Latin script: `ㅁ` is not read as `A`. Symbols with Shift, Cmd, Ctrl or Alt follow the US keyboard. A symbol your keyboard types with AltGr or Option, such as `[` on a German one, does not work as a key.
 - **When Orca does not answer** (it limits how often a plugin may ask), Verdict keeps the last keys it read and asks again. A review that has read none yet has no letter keys until Orca answers; its buttons work.
 - **No key:** type `none`. An empty box, or one with only spaces, means the default.
-- **A text Verdict cannot use** leaves the default key working: one it cannot read, or a key that is not changeable. Orca's settings show no error for it; View settings in the review says which one.
+- **A text Verdict cannot use** leaves the default key working: one it cannot read, or a key that is not changeable. Orca's settings show no error for it; View settings and the shortcuts window say which one.
 - **Two actions on one key:** a key you chose wins over a default. Of two you chose, the first in the settings list keeps it. The other action has no key, and View settings says why.
 - **Shift and a letter** does what the letter does, unless an action has that Shift key. With `Shift+J` moved elsewhere, `⇧J` is `J`.
 - **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵`, `⇧⌘↵`, and the keys for [definitions and usages](#definitions-and-usages): `F12`, `⇧F12`, `⌥F12`, `F4`, `⇧F4`, and on macOS `⌃-` and `⌃⇧-`.
 - Keys that Orca uses itself, such as `Cmd+B` and `Cmd+P`, never reach the review.
 
-**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. The menu ends with where to change the keys. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
+**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**.
 

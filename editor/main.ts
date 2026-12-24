@@ -13,6 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
+import { keysDialog, keysOpen, openKeys } from './keys'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
 import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
@@ -245,13 +246,43 @@ document.documentElement.lang = locale()
 // The keys people chose (src/i18n.ts): read before the first render, and again when one changes in Orca's settings.
 // Orca can refuse the read (its message limit): it is asked again until it answers, and setKeys says which keys work meanwhile.
 let keysTimer = 0
+let keysAsked = 0
+let keysRead: Record<string, unknown> | undefined
+/** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
+const keysSaving: Record<string, string> = {}
+function applyKeys() {
+  if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render())
+}
 async function readKeys() {
+  const asked = ++keysAsked
   const settings = await orca.settings.get().catch((e: { retryAfterMs?: number }) => {
     console.warn('keys not read', e)
     clearTimeout(keysTimer)
     keysTimer = window.setTimeout(readKeys, e.retryAfterMs ?? 1000)
   })
-  if (setKeys(settings ?? undefined)) (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render())
+  if (asked !== keysAsked) return // a later read knows more
+  if (settings) keysRead = settings
+  applyKeys()
+}
+/** Saves key settings, in force at once; one Orca refuses goes back. Returns those that were not saved. */
+export async function saveKeys(values: Record<string, string>): Promise<string[]> {
+  if (!keysRead) return Object.keys(values) // what they would take the place of is not known
+  Object.assign(keysSaving, values)
+  applyKeys()
+  const failed: string[] = []
+  await Promise.all(Object.entries(values).map(async ([key, value]) => {
+    try {
+      await orca.settings.set(key, value)
+      keysRead = { ...keysRead, [key]: value }
+    } catch (e) {
+      console.warn('key not saved', e)
+      failed.push(key)
+    }
+    if (keysSaving[key] === value) delete keysSaving[key]
+  }))
+  applyKeys()
+  void readKeys()
+  return failed
 }
 /** The agent cursor; mounted once the page skeleton exists (bottom of this file). */
 export let cursor: CursorApi | undefined
@@ -1827,7 +1858,9 @@ export function render() {
   updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())
   const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
-  slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
+  const over = [mode.kind === 'finish' ? renderSummary(r) : keysDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
+  // The shortcuts window is one element, kept attached: its focus and scroll stay.
+  if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   coverPage(modal)
@@ -2595,6 +2628,7 @@ cursor = mountCursor({
   toggleLayout: () => toggleLayout(),
   toggleFocus: () => toggleFocus(),
   setMarks,
+  openKeys,
   cost: () => costKey,
   current,
   walking: () => !!walk,
@@ -2602,7 +2636,7 @@ cursor = mountCursor({
     const f = walkFinding()
     return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
-  blocked: () => mode.kind === 'finish' || !hub.wideEl.hidden,
+  blocked: () => mode.kind === 'finish' || keysOpen() || !hub.wideEl.hidden,
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
   // A focused text box counts too: a thread reply or any box the person is writing in.
   composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
