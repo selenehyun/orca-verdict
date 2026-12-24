@@ -348,13 +348,13 @@ process.on('uncaughtException', async (error) => {
 })
 await cdp('Runtime.enable')
 await cdp('Page.enable')
-if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 if (process.argv[5] === 'answer-agents') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Date.now = () => Date.parse('2026-12-18T09:00:00Z')" })
 }
 // GitHub comments say how long ago they were: start the page on one fixed day, so its captures stay the same.
-if (process.argv[5] === 'gh' && !process.env.LIVE) {
+if ((process.argv[5] === 'gh' && !process.env.LIVE) || process.argv[5] === 'parts') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
     const D = Date, start = D.now()
     globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(Date.now()) } }
@@ -477,7 +477,11 @@ new MutationObserver((all) => all.forEach((m) => m.target.nodeType === 1 && m.ta
 })()` })
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
-await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&tutorial=${process.env.TUTORIAL ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&tutorial=${process.env.TUTORIAL ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'parts') {
+  await (await import('./parts-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, theme: process.env.THEME ?? 'dark', only: process.argv[6] })
+  process.exit(0)
+}
 if (process.argv[5] === 'symbols') {
   await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   process.exit(0)
@@ -1698,6 +1702,211 @@ if (process.argv[5] === 'order') {
     const open = async (id) => {
       if (await ev(`document.querySelector('[data-order-group="step:${id}"] > button').getAttribute('aria-expanded')`) !== 'true') await press(`[data-order-group="step:${id}"] > button`)
     }
+    const size = (height, width = Number(process.env.W ?? 1400)) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    // To another tab and back (a fresh load with the saved view): what was being read is where it was on screen, also when a finding moved its file.
+    if (process.argv[7] === 'return') {
+      const [lock, order] = ['yarn.lock', domain].map((path) => `document.querySelector('.file[aria-label="${path}"]')`)
+      const edge = "document.querySelector('.diff').getBoundingClientRect().top"
+      const fileTop = `Math.round(${lock}.getBoundingClientRect().top - ${edge})`
+      const lineTop = (n) => `(() => { const line = [...${lock}.querySelectorAll('.editor.modified .view-line')].find((el) => el.textContent.replace(/\\u00a0/g, ' ').includes('seeded-${n}@')); return line ? Math.round(line.getBoundingClientRect().top - ${edge}) : null })()`
+      const px = "Math.round(document.querySelector('.diff').scrollTop)"
+      // Each frame in which the diff shows, from the page's start: where yarn.lock is.
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seen = []; const look = () => {
+        const diff = document.querySelector('.diff')
+        if (diff && diff.style.opacity !== '0' && ${lock}) window.__seen.push(${fileTop})
+        requestAnimationFrame(look)
+      }; requestAnimationFrame(look)` })
+      const back = async (change = '') => {
+        await ev(`(() => { const review = JSON.parse(window.__text); ${change}; sessionStorage.setItem('away', JSON.stringify(review)) })()`)
+        await cdp('Page.reload')
+        await settled("document.querySelectorAll('.diff .file').length === 8 && document.querySelector('.diff').style.opacity !== '0'")
+        await sleep(700)
+      }
+      // `__cut`: Orca removes the webview, so the page gets no word that it goes. A listener from before the page's own.
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "for (const type of ['pagehide', 'visibilitychange']) addEventListener(type, (e) => window.__cut && e.stopImmediatePropagation(), { capture: true })" })
+      const finding = (id, file, line) => `review.findings.push({ id: '${id}', file: '${file}', line: ${line}, title: '${id}', severity: 'major', message: 'Seeded.' })`
+      const start = async (lines = 0) => {
+        await cdp('Page.navigate', { url: `${site}/wire.mjs` }) // the page saves as it leaves: cleared after it
+        await sleep(200)
+        await ev('sessionStorage.clear()')
+        await cdp('Page.navigate', { url: `${site}/index.html?${here}` })
+        await settled("document.querySelectorAll('.diff .file').length === 8")
+        await sleep(1000)
+        if (lines) {
+          await back(`review.files.find((f) => f.path === 'yarn.lock').hunks = [{ header: '@@ -0,0 +1,${lines} @@', lines: Array.from({ length: ${lines} }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'seeded-' + (i + 1) + '@' })) }]`)
+          await sleep(500)
+        }
+      }
+      const scrollTo = async (measure, y) => {
+        for (let i = 0; i < 2; i++) await ev(`document.querySelector('.diff').scrollTop += ${await ev(measure)} - ${y}`), await sleep(500)
+        await sleep(400) // saved 300 ms after the scroll
+      }
+      const results = []
+      const check = async (what, measure, was, jump = true) => {
+        const now = await ev(measure)
+        const seen = jump ? await ev('[...new Set(window.__seen)]') : []
+        await shot(`return-${what.replaceAll(' ', '-')}`)
+        results.push({ what, was, now, seen, ok: Math.abs(now - was) <= 2 && now !== null && (!jump || Math.max(...seen) - Math.min(...seen) <= 2) })
+      }
+      const here = (await ev('location.search')).slice(1)
+      await size(300)
+      await start()
+      await scrollTo(fileTop, 55)
+      let was = await ev(fileTop)
+      await shot('return-before')
+      await back()
+      await check('no finding', fileTop, was)
+      await ev(`(() => { const review = JSON.parse(window.__text); ${finding('present', 'yarn.lock', 2)}; window.__replace(JSON.stringify(review)) })()`)
+      await sleep(900)
+      assert.equal((await diffOrder()).at(-1), 'yarn.lock', 'It stays while it is read')
+      was = await ev(fileTop)
+      await back()
+      assert.notEqual((await diffOrder()).at(-1), 'yarn.lock', 'It moves to its step on the return')
+      await check('finding while present', fileTop, was)
+      await back()
+      await check('and back again', fileTop, was)
+
+      await start()
+      await scrollTo(fileTop, 55)
+      was = await ev(fileTop)
+      await back(finding('away', 'yarn.lock', 2))
+      assert.notEqual((await diffOrder()).at(-1), 'yarn.lock')
+      await check('finding while away', fileTop, was)
+
+      // A file above the chosen one folds, opens or gets a card: the code moves without a scroll, and stays there on the return.
+      await size(900)
+      await start()
+      const below = 'apps/shop-admin/src/views/OrderDetail.tsx'
+      const [first, chosen] = [domain, below].map((path) => `Math.round(document.querySelector('.file[aria-label="${path}"]').getBoundingClientRect().top - ${edge})`)
+      const head = `document.querySelector('.file[aria-label="${service}"] .file-head .name').click()`
+      await open(2)
+      for (const [what, change] of [
+        ['file above folds', head],
+        ['file above opens', head],
+        ['card in a file above', `(() => { const review = JSON.parse(window.__text); ${finding('card', service, 2)}; window.__replace(JSON.stringify(review)) })()`]
+      ]) {
+        if (what.startsWith('card')) await start(), await open(2)
+        await ev(`document.querySelector('.frow[data-anchor="file.${below}"]').scrollIntoView({ block: 'center' })`)
+        await press(`.frow[data-anchor="file.${below}"] .fname`)
+        await sleep(900)
+        await scrollTo(first, 10)
+        const [from, scrolled] = [await ev(chosen), await ev(px)]
+        await ev(change)
+        await sleep(900)
+        was = await ev(chosen)
+        assert.ok(Math.abs(was - from) > 20, `${what}: the code moved from ${from} to ${was}`)
+        assert.equal(await ev(px), scrolled, `${what}: without a scroll`)
+        await ev('window.__cut = true')
+        await back()
+        await check(what, chosen, was, false)
+      }
+
+      // Left again while it still loads: the place from before stays.
+      await size(300)
+      await start()
+      await scrollTo(fileTop, 55)
+      was = await ev(fileTop)
+      await ev("sessionStorage.setItem('hold-cost', '1')")
+      await cdp('Page.reload')
+      await sleep(600)
+      assert.equal(await ev("document.querySelectorAll('.diff .file').length"), 0, 'The review is still loading')
+      await ev("sessionStorage.removeItem('hold-cost')")
+      await back()
+      await check('left while loading', fileTop, was)
+
+      // The diff's lines come after the page is shown, for the files above too.
+      await start()
+      await scrollTo(fileTop, 55)
+      was = await ev(fileTop)
+      const files = await ev(`JSON.stringify(JSON.parse(window.__text).files.map((file) => ({ ...file, hunks: [{ header: '@@ -0,0 +1,20 @@', lines: Array.from({ length: 20 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'late' })) }] })))`)
+      const heights = "[...document.querySelectorAll('.diff .file')].slice(0, -1).reduce((sum, el) => sum + el.offsetHeight, 0)"
+      await back(`${finding('late', 'yarn.lock', 2)}; review.files = review.files.map(({ hunks, ...file }) => file)`)
+      const short = await ev(heights)
+      await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), files: ${files} }))`)
+      await sleep(900)
+      assert.ok(await ev(heights) > short + 100, 'The files got their lines after the page was shown')
+      await check('lines drawn late', fileTop, was)
+
+      // Deep in a long file: the line stays, with the new card above it.
+      await start(80)
+      await scrollTo(fileTop, -900) // near line 50, which is drawn then
+      await scrollTo(lineTop(50), 100)
+      was = await ev(lineTop(50))
+      await back(finding('above', 'yarn.lock', 3))
+      await check('finding above the line', lineTop(50), was)
+
+      // A key, or a wheel turn over the left list, ends the restore before the lines are in: the line that was read is still kept, and the list's own new place.
+      const listTop = "Math.round(document.querySelector('.plist').scrollTop)"
+      for (const what of ['a key while the lines load', 'the list scrolled while the lines load']) {
+        await start(80)
+        await scrollTo(fileTop, -900)
+        await scrollTo(lineTop(50), 100)
+        was = await ev(lineTop(50))
+        const read = await ev('JSON.stringify(JSON.parse(window.__text).files)')
+        await back('for (const file of review.files) delete file.hunks')
+        if (what.startsWith('a key')) await key('Shift', 'ShiftLeft', 0)
+        else {
+          const [x, y] = await ev("(() => { const b = document.querySelector('.plist').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()")
+          await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 60 })
+        }
+        await sleep(700)
+        const list = await ev(listTop)
+        assert.equal(list > 0, !what.startsWith('a key'), `The list is at ${list}`)
+        await ev('window.__cut = true')
+        await back(`review.files = ${read}`)
+        await check(what, lineTop(50), was)
+        await check(`${what}, the list`, listTop, list, false)
+      }
+
+      // The file is gone: the pixels, as before.
+      const pixels = await ev(px)
+      await back("review.files = review.files.map((f) => f.path === 'yarn.lock' ? { ...f, path: 'other.lock' } : f); review.findings = []")
+      await check('file gone', px, pixels, false)
+
+      // An older build's saved state, and the top of the page: the pixels.
+      await start()
+      await scrollTo(fileTop, 55)
+      was = await ev(px)
+      await cdp('Page.navigate', { url: `${site}/wire.mjs` })
+      await sleep(200)
+      await ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')), view = mem['view:seed-review-order']; view.scroll = { diff: view.scroll.diff, list: view.scroll.list, at: view.scroll.at }; sessionStorage.setItem('mem', JSON.stringify(mem)) })()`)
+      await cdp('Page.navigate', { url: `${site}/index.html?${here}` })
+      await sleep(2500)
+      await check('older saved state', px, was, false)
+      await ev("document.querySelector('.diff').scrollTop = 0")
+      await sleep(700)
+      await back(finding('top', 'yarn.lock', 2))
+      await check('top of the page', px, 0, false)
+
+      // A card partly above the screen, with nothing moved.
+      await start()
+      await ev(`(() => { const review = JSON.parse(window.__text); ${finding('card', domain, 2)}; window.__replace(JSON.stringify(review)) })()`)
+      await sleep(900)
+      const card = `Math.round((${order}.querySelector('article.card')?.getBoundingClientRect().top ?? NaN) - ${edge})`
+      await scrollTo(card, -20)
+      was = await ev(card)
+      assert.equal(was, -20)
+      await back()
+      await check('a card', card, was)
+
+      // The person scrolls while the place is put back: theirs wins.
+      await start()
+      await scrollTo(fileTop, 55)
+      await cdp('Page.reload')
+      await settled("document.querySelector('.diff')?.style.opacity === '0' && document.querySelectorAll('.diff .file').length === 8")
+      const box = await ev("(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()")
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box[0], y: box[1], deltaX: 0, deltaY: -100 })
+      await sleep(400)
+      const theirs = await ev(px)
+      await sleep(1500)
+      await check('their own scroll', px, theirs, false)
+      results.at(-1).ok &&= Math.abs(await ev(fileTop) - 55) > 20
+
+      for (const { ok, ...result } of results) console.log(ok ? 'ok  ' : 'FAIL', JSON.stringify(result))
+      assert.ok(results.every(({ ok }) => ok), 'What was being read moved')
+      console.log(`PASS return to the tab ${tag}`)
+      process.exit(0)
+    }
     // Stored rules: there from the start, the cursor off and no agent asked.
     assert.deepEqual(await steps(), ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것'])
     assert.deepEqual(await ev('({ ask: __rulesAsked.ask, base: __rulesAsked.base ?? null, pr: !!__rulesAsked.github })'), { ask: false, base: process.env.GH ? null : 'main', pr: !!process.env.GH })
@@ -1711,7 +1920,6 @@ if (process.argv[5] === 'order') {
     assert.equal(await ev("document.querySelector('.review-order-step:last-child').title"), '훑어봐도 되는 것')
     await shot('steps')
     // A finding on a route takes it out of skim, whatever REVIEW.md says. The file being read, below it, stays under the eye.
-    const size = (height, width = Number(process.env.W ?? 1400)) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     await size(360)
     await press('.review-order-step:nth-child(4)')
     await sleep(600)
@@ -4252,6 +4460,17 @@ if (process.argv[5] === 'decision-autosave') {
     await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
     await ev('document.activeElement.blur()')
   }
+  // Waits for the state, and says what was on screen when it does not come.
+  const until = async (condition, message) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(condition)) return
+      await sleep(100)
+    }
+    throw new Error(`${message}: ${await ev(`JSON.stringify({
+      walk: document.querySelector('.walk:not([hidden])')?.innerText.slice(0, 300) ?? null, focus: document.activeElement.outerHTML.slice(0, 120), sent: window.__questionSent
+    })`)} ${logs.join(' ')}`)
+  }
+  const note = `!!document.querySelector('.walk:not([hidden]) .walk-note')`
   await ev(`window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't-1', agent: 'claude', state: 'done' } })`)
   await press('[data-anchor="header.agent"]')
   await sleep(200)
@@ -4278,8 +4497,7 @@ if (process.argv[5] === 'decision-autosave') {
   const autoSavedTag = textTag(await ev('window.__ackBuffer()'))
   await press('[data-anchor="row.magic-retries"]')
   await key('e', 'KeyE')
-  await sleep(500)
-  if (!await ev(`!!document.querySelector('.walk-note')`)) throw new Error('No walkthrough to dismiss from')
+  await until(note, 'No walkthrough to dismiss from')
   await key('d', 'KeyD')
   await key('1', 'Digit1')
   await ev('window.__ackBuffer()')
@@ -4300,12 +4518,12 @@ if (process.argv[5] === 'decision-autosave') {
   })()`)
   await press('[data-anchor="row.sleep-already-aborted"]')
   await key('e', 'KeyE')
-  await sleep(250)
+  await until(note, 'No walkthrough to ask from')
   await key('?', 'Slash', 8)
-  await sleep(200)
+  await until(`document.activeElement.matches('.walk .ask-more textarea')`, 'The question box did not open')
   await cdp('Input.insertText', { text: '이 줄을 설명해 주세요' })
   await key('Enter', 'Enter', MOD)
-  await sleep(450)
+  await until(`window.__questionSent && ${note}`, 'The question did not go out from the walkthrough')
   const proof = await ev(`{
     const decisions = window.__doc.review.findings.filter((f) => ['post-not-idempotent', 'abort-listener-leak', 'magic-retries'].includes(f.id)).map((f) => f.decision?.state)
     JSON.stringify({ decisions, sent: window.__questionSent, walk: !!document.querySelector('.walk-note'), banner: document.body.textContent.includes('디스크에서 다시 불러오기') })
@@ -6233,6 +6451,180 @@ if (process.argv[5] === 'gh') {
     await still('unified', 'third')
     assert.deepEqual(failed, {})
     console.log('PASS box-space')
+    process.exit(0)
+  }
+  // Pictures attached to comments: in place of their link once near the screen, and the reading place stays.
+  if (scene === 'pictures') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const asset = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`
+    const link = (n, inside = '.conv') => `document.querySelector('${inside} .md a[href$="${asset(n)}"]')`
+    const height = (n, inside) => ev(`${link(n, inside)}.getBoundingClientRect().height`)
+    const has = (n, inside) => `!!${link(n, inside)}?.querySelector('img')?.naturalWidth`
+    const asks = () => ev('(window.__pictureAsks ?? []).map(([id, asset]) => id + " " + asset[0])')
+    const holding = 'window.__pictureHeld = new Promise((go) => { window.__letGo = go }); true'
+    const hold = () => ev(holding)
+    const letGo = () => ev('window.__letGo(); true')
+    const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
+    const reduced = !!process.env.SELECTION_REDUCED
+    // Drawn here: a seeded screen of labels. 3 cannot be read at first, 9 can never show, and nothing may ask for 4 (a video).
+    const seedPictures = () => ev(`(() => {
+      const draw = (w, h, color) => {
+        const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d')
+        g.fillStyle = '#f6f8fa'; g.fillRect(0, 0, w, h)
+        g.fillStyle = color; g.fillRect(0, 0, w, h / 8)
+        g.fillStyle = '#57606a'; for (let y = h / 5; y < h - 20; y += h / 8) { g.fillRect(w / 20, y, w / 3, h / 30); g.fillRect(w / 2, y, w / 4, h / 30) }
+        return { data: c.toDataURL('image/png') }
+      }
+      const of = { 1: draw(800, 500, '#0969da'), 2: draw(1200, 800, '#8250df'), 5: { ...draw(400, 200, '#bf3989'), moves: true }, 6: draw(300, 200, '#1a7f37'), 7: draw(700, 420, '#cf222e'), 8: draw(600, 400, '#1a7f37'), 9: { never: true } }
+      window.__pictures = Object.fromEntries(Object.entries(of).map(([n, p]) => [n.repeat(8) + '-1111-4111-8111-111111111111', p]))
+    })()`)
+    await seedPictures()
+    await hold()
+    await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
+    if (process.env.W) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
+    await conversation()
+    await wait('window.__pictureAsks?.length >= 5')
+    await sleep(300)
+
+    assert.deepEqual([...new Set(await asks())].filter((x) => !x.startsWith('seed-')).sort(), ['failed 3', 'failed 9', 'moving 5', 'plain 1', 'sized 2'], 'only pictures near the screen are read: no video, nothing from elsewhere, none far below')
+    assert.equal(await ev(`${link(1)}.textContent`), 'The widget list', 'the link of before until it arrives')
+    const room = await height(2)
+    assert.ok(room > 100, 'the size in the comment keeps the room: ' + room)
+
+    if (process.env.W) {
+      await letGo()
+      await wait(has(1))
+      for (const id of ['plain', 'sized']) await ev(`document.querySelector('.conv [data-id="${id}"] .conv-more')?.click()`)
+      await wait(has(2))
+      await sleep(300)
+      await shot(`pictures-${tag}`)
+      assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
+      process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+    }
+
+    // The person reads on: the picture above has no size in its comment, and arrives now.
+    await ev(`document.querySelector('.conv [data-id="plain"] .conv-more').click()`)
+    await ev(`(() => { const list = document.querySelector('.plist'); list.scrollTop += document.querySelector('.conv [data-id="failed"]').getBoundingClientRect().top - list.getBoundingClientRect().top - 5 })()`)
+    await sleep(200)
+    const place = () => ev(`document.querySelector('.conv [data-id="video"]').getBoundingClientRect().top`)
+    const [before, small] = [await place(), await height(1)]
+    await letGo()
+    await wait(has(1))
+    await sleep(300)
+    assert.ok(await height(1) > small + 80, 'the picture took room')
+    assert.ok(Math.abs(await place() - before) <= 1, `the reading place stays: ${JSON.stringify([before, await place()])}`)
+    assert.equal(await height(2), room, 'the kept room is the room it takes')
+    assert.deepEqual(await ev(`[3, 9, 4].map((n) => { const a = document.querySelector('.conv .md a[href*="/' + n + n + '"]'); return [a.textContent, a.className, a.querySelector('img')] })`),
+      [['A lost picture', '', null], ['Not a picture', '', null], [`https://github.com/user-attachments/assets/${asset(4)}`, '', null]], 'one that failed and a video are links')
+    assert.equal(await ev(has(5)), !reduced, 'one that moves stays a link where the person wants less motion')
+
+    // Alt text, keyboard and press, as the link has them.
+    await ev(`document.querySelector('.plist').scrollTop = 0`)
+    await ev(`window.__opened = []; orca.shell = { openExternal: async (u) => (window.__opened.push(u), { opened: true }) }`)
+    const { nodes } = await cdp('Accessibility.getFullAXTree')
+    assert.ok(nodes.some((n) => n.role?.value === 'link' && n.name?.value === 'The widget list'), 'its alt text names the link')
+    await click(...await rectOf('.conv [data-id="plain"] .md a'))
+    await key('Tab', 'Tab')
+    await key('Tab', 'Tab', 8)
+    assert.ok(await ev(`document.activeElement === ${link(1)} && getComputedStyle(${link(1)}).outlineStyle === 'solid'`), 'the keyboard reaches it, with a ring')
+    await shot(`pictures-focus-${tag}`)
+    await key('Enter', 'Enter')
+    await cdp('Input.dispatchKeyEvent', { type: 'char', text: '\r' })
+    await wait('window.__opened.length >= 1')
+    assert.ok((await ev('window.__opened')).every((u) => u.endsWith(asset(1))), 'it opens in the browser')
+
+    // Refresh draws the comment again: the picture is there in that very draw, the focus stays, and only the one that could not be read is asked for again.
+    const read = await asks()
+    assert.deepEqual(read.filter((x) => x.startsWith('failed')).sort(), ['failed 3', 'failed 9'], 'no second try by itself')
+    await ev(`window.__pictures['${asset(3)}'] = window.__pictures['${asset(8)}']`)
+    await ev(`(() => {
+      window.__gh.posts.find((c) => c.id === 'plain').body += '\\n\\nEdited since.'
+      window.__drawn = []
+      new MutationObserver(() => { const a = ${link(1)}, img = a?.querySelector('img'); window.__drawn.push([!!img?.complete && img.naturalWidth, Math.round(a?.getBoundingClientRect().height)]) }).observe(document.querySelector('.conv'), { childList: true, subtree: true })
+    })()`)
+    const tall = Math.round(await height(1))
+    await ev(`document.querySelector('.gh-pr button:last-child').click()`)
+    await wait(`document.querySelector('.conv [data-id="plain"]').textContent.includes('Edited since.')`)
+    const drawn = await ev('window.__drawn')
+    assert.ok(drawn.length && drawn.every(([w, h]) => w === 800 && h === tall), 'no draw without it: ' + JSON.stringify([tall, drawn]))
+    assert.ok(await ev(`document.activeElement === ${link(1)}`), 'the focus stays')
+    await ev(`${link(3)}.scrollIntoView({ block: 'center' })`)
+    await wait(has(3))
+    await sleep(300)
+    assert.deepEqual(await asks(), [...read, 'failed 3'], 'asked once more, and nothing else')
+    await ev(`document.querySelector('.plist').scrollTop = 0`)
+    await shot(`pictures-${tag}`)
+
+    // In a thread on the diff, read past its pictures while they are on their way.
+    // The size of the thread's picture is forgotten at each reload, so its room is not kept before it arrives.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `${holding}; { const v = JSON.parse(sessionStorage.getItem('gh-view')); if (v?.sizes) sessionStorage.setItem('gh-view', JSON.stringify({ ...v, sizes: v.sizes.filter(([a]) => a !== '${asset(7)}') })) }` })
+    const card = '#ght-seed-thread'
+    const openThread = async () => {
+      await cdp('Page.reload')
+      await sleep(300)
+      await wait(`!!${link(1)}?.classList.contains('pic')`)
+      await seedPictures()
+      // The tab is new: the size it saw before keeps the room of a picture whose comment has none.
+      assert.deepEqual([Math.round(await height(1)), await ev(has(1))], [tall, false], 'the room is there before the picture')
+      await wait("!!document.querySelector('.diff .view-line') && !document.querySelector('.diff').style.opacity")
+      await sleep(500)
+      await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').scrollIntoView({ block: 'center' })`)
+      await click(...await rectOf('[data-anchor="ghrow.seed-thread"]'))
+      await wait(`window.__pictureAsks?.some(([id]) => id === 'seed-comment-0') && window.__pictureAsks.some(([id]) => id === 'seed-comment-1')`)
+      await sleep(1200)
+    }
+    await openThread()
+    // Back up to the code before they arrive: the card is far below, put away by Monaco, and may not move what is read.
+    await ev(`document.querySelector('.diff').scrollTop -= 1500`)
+    await sleep(500)
+    await ev(`(() => {
+      const diff = document.querySelector('.diff'), top = diff.getBoundingClientRect().top
+      const code = [...diff.querySelectorAll('.editor.modified .view-line')].find((l) => l.textContent.trim() && l.getBoundingClientRect().top > top + 100)
+      window.__code = []
+      const each = () => { setTimeout(() => window.__code.push([diff.scrollTop, code.isConnected && Math.round(code.getBoundingClientRect().top)].join())); requestAnimationFrame(each) }
+      requestAnimationFrame(each)
+    })()`)
+    await letGo()
+    await sleep(800)
+    const read1 = await ev('[...new Set(window.__code)]')
+    assert.ok(read1.length === 1 && !read1[0].endsWith('false'), 'the code stays while pictures arrive in a card far below: ' + JSON.stringify(read1))
+    await ev(`document.querySelector('.diff').scrollTop += 1500`)
+    await wait(`${has(7, card)} && ${has(8, card)}`)
+    await openThread()
+    const third = `document.querySelector('${card} [id="ghc-seed-comment-2"]')`
+    await ev(`(() => { const diff = document.querySelector('.diff'); diff.scrollTop += ${third}.getBoundingClientRect().top - diff.getBoundingClientRect().top + 40 })()`)
+    await sleep(500)
+    const line = () => ev(`${third}.querySelectorAll('.md p')[6].getBoundingClientRect().top`)
+    const [from, card7] = [await line(), await height(7, card)]
+    assert.equal(await ev(has(7, card)), false, 'not here yet')
+    // As each frame was painted (Monaco draws late in it), not only at the end.
+    await ev(`(() => { window.__line = []; const at = ${third}.querySelectorAll('.md p')[6]; const each = () => { setTimeout(() => window.__line.push(at.getBoundingClientRect().top)); requestAnimationFrame(each) }; requestAnimationFrame(each) })()`)
+    await letGo()
+    await wait(`${has(7, card)} && ${has(8, card)}`)
+    await sleep(500)
+    assert.ok(await height(7, card) > card7 + 80)
+    assert.ok(Math.abs(await line() - from) <= 1, `the reading place in the thread stays: ${JSON.stringify([from, await line()])}`)
+    assert.deepEqual(await ev(`window.__line.filter((y) => Math.abs(y - ${from}) > 1)`), [], 'nor does it jump for a frame')
+    await ev(`document.querySelector('${card} .gh-th-head').scrollIntoView({ block: 'start' })`)
+    await sleep(500)
+    assert.ok(await ev(`(() => { const zone = document.querySelector('${card}').closest('.zone-inner').parentElement.getBoundingClientRect(), box = document.querySelector('${card}').getBoundingClientRect(); return box.bottom <= zone.bottom + 1 && [...document.querySelectorAll('${card} a.pic')].every((a) => { const r = a.getBoundingClientRect(); return r.height <= 361 && r.right <= box.right }) })()`), 'the card holds them')
+    await shot(`pictures-thread-${tag}`)
+
+    // The worker drops a view over 48,000 characters whole: the pictures' sizes make room for a long draft.
+    const saved = () => ev(`(() => { const view = sessionStorage.getItem('gh-view'), v = JSON.parse(view); return [view.length, Math.max(0, ...v.drafts.map(([, text]) => text.length)), JSON.stringify({ ...v, sizes: undefined }).length] })()`)
+    const write = async (n) => {
+      await ev(`(() => { const box = document.querySelector('${card} textarea'); box.value = 'x'.repeat(${n}); box.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+      await sleep(600)
+      return saved()
+    }
+    const [short, , bare] = await write(1000)
+    assert.ok(short > bare, 'the sizes are kept with a short draft')
+    const long = 1000 + 47_990 - bare
+    const [length, draft] = await write(long)
+    assert.deepEqual([length <= 48_000, draft], [true, long], `the draft is kept: ${length}`)
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    console.log('PASS pictures', mode)
     process.exit(0)
   }
   if (scene === 'conversation') {
@@ -9455,6 +9847,8 @@ if (process.argv[5] === 'gh') {
     await type('Verdict for the first review')
     await ev(`window.__loadPr = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('Offline') }`)
     await open('second-round')
+    // The PR read before stays on screen, so the unsent texts wait folded under their count.
+    await press('#gh-away .fold-toggle[aria-expanded="false"]')
     const parked = await ev(`[...document.querySelectorAll('#gh-away textarea')].map(box => [box.value, box.getAttribute('aria-label')])`)
     assert.equal(parked.find(([value]) => value === 'Verdict for the first review')?.[1].includes('selenehyun/verdict-sandbox#1'), true)
     assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value ?? null"), null)
@@ -9480,8 +9874,7 @@ if (process.argv[5] === 'gh') {
     await press('.gh-asked [data-anchor^="more:"]')
     await type('Discard this follow-up')
     if (await ev('!!document.querySelector(\'#gh-away .fold-toggle[aria-expanded="false"]\')')) await press('#gh-away .fold-toggle')
-    await ev(`[...document.querySelectorAll('#gh-away textarea')].find(box => box.value === 'Discard this follow-up').closest('section').setAttribute('data-discard-this', '')`)
-    await press('#gh-away [data-discard-this] button', '글 버리기')
+    await press('#gh-away [data-anchor^="discard.away:"][data-anchor*=":ask-more:"]')
     assert.equal(await ev("document.querySelector('.gh-asked textarea')?.value"), '')
   }
   if (scene === 'draft-send') {
