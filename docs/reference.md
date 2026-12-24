@@ -76,8 +76,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
 | `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally. Set `PR_BODY` to check a proposed PR body. |
 | `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks. GitHub runs it as the full check (next rows). |
-| `scripts/shots/scenes.txt`, `scripts/shots/scenes.mjs` | The browser scenes of the full check, one command per line, and their runner. `check.sh` runs them all; the GitHub `full-check` runs one shard per job, balanced by the seconds in the list. Add a new scene to the list only |
-| `.github/workflows/full-check.yml` | The full check: every step of `check.sh`, on Linux, so it does not cover the Mac's Cmd keys and Apple fonts. Runs on each push to `main`, and on a branch's head when [started by hand](#develop). It does not run on PRs by itself; [Checks](../AGENTS.md#checks) says when to start it. A failed scene's log and pictures are in the run's artifacts. The file pins the Orca version and its checksum, and says how to update them |
+| `scripts/shots/scenes.txt`, `scripts/shots/scenes.mjs` | The browser scenes of the full check, one command per line, and their runner. `check.sh` runs them all; the GitHub `full-check` runs one shard per job, about five minutes each by the seconds in the list, and can run only [chosen scenes](#develop). Add a new scene to the list only |
+| `.github/workflows/full-check.yml` | The full check: every step of `check.sh`, on Linux, so it does not cover the Mac's Cmd keys and Apple fonts. Runs on pushes to `main`, where a newer push replaces a run that is still waiting, and on a branch's head when [started by hand](#develop), with all scenes or chosen ones. A run of chosen scenes has a title that starts with `Scenes:` and is not a full check. The summary of a run lists its scenes. It does not run on PRs by itself; [Checks](../AGENTS.md#checks) says when to start it. A failed scene's log and pictures are in the run's artifacts. The file pins the Orca version and its checksum, and says how to update them |
 | `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
 | `assets/` | The plugin icon, the images of the plugin's Orca page (drawn by `scripts/docs.mjs`), and the README's composed pictures in `assets/readme/` (committed by hand) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
@@ -620,7 +620,9 @@ Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` fi
 ```sh
 orca plugin types .                # generate the types tsc needs in a fresh clone
 sh scripts/check-ci.sh             # the shared CI checks, on the committed files
-gh workflow run full-check.yml --ref <branch>   # the full check, on GitHub, on the pushed head of the branch
+SCENES='last-decision,viewed' node scripts/shots/scenes.mjs plan   # list the scenes that match one of these regular expressions
+gh workflow run full-check.yml --ref <branch> -f scenes='last-decision,viewed'   # on GitHub, on the pushed head: these scenes and every other step
+gh workflow run full-check.yml --ref <branch>   # the full check: the same with every scene
 npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
 # Only some test files, through the loader inside the Orca app (macOS path), since `orca plugin test` takes only the whole plugin:
@@ -706,7 +708,7 @@ Before bumping the version or creating the tag, run `node scripts/flow.mjs` once
 
 If it fails, read the failing step and log lines. For a product or tool connection problem, stop the release and fix the cause. If the logs show that the model simply skipped an expected tool call (such as `review_add_explain_steps`), retry once. If the retry fails or the cause is unclear, stop the release and notify the owner.
 
-The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and pass the [full check](#develop) on that exact head, so it covers that commit plus the release PR's own changes. If `main` moves or the release PR changes before the merge, rebase if needed and run it again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
+The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and pass the [full check](#develop), with every scene, on that exact head, so it covers that commit plus the release PR's own changes. If `main` moves or the release PR changes before the merge, rebase if needed and run it again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
 
 After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Confirm it selects the new version and prints an approval prompt.
 
