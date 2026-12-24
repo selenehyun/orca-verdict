@@ -1264,8 +1264,8 @@ function keepTopFile(r: Review) {
   const head = x.head.getBoundingClientRect().top
   return () => {
     const turned = x.section.classList.contains('collapsed') !== was
-    // On screen, as the line of unsent texts may have moved the diff itself. A head stuck to its top stays stuck.
-    const want = turned ? Math.max(head - edge(), Math.min(head - from, 0)) : box.top - edge()
+    // On screen, as the line of unsent texts may have moved the diff itself. A head stuck to the diff's top stays stuck, also when that line goes.
+    const want = !turned ? box.top - edge() : head - from < 1 ? head - from : Math.max(head - edge(), 0)
     let at = 0
     const place = () => {
       const now = (turned ? x.head : x.section).getBoundingClientRect().top - edge()
