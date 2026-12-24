@@ -1,18 +1,19 @@
 // node scripts/validate.mjs [plugin folder]: `orca plugin validate` with no error and no warning, on every file the entries load.
 // Validate reads at most 64 files and 512 imports and then warns that it left some out. That one warning is accepted, and the
 // files are validated again in groups small enough to be read whole: temporary plugins with the same manifest, the group's files
-// as they are, and what those import emptied. A group that gets the warning too, or a file in no group, fails.
+// as they are, and what those import emptied. A group that gets the warning too, a file in no group, or an import that validate
+// cannot follow fails.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix, resolve } from 'node:path'
+import ts from '../vendor/typescript/typescript.cjs'
 
 const LEFT_OUT = /^host calls were checked in the first \d+ files \(.*\) the entries load; the rest were not checked$/
 // Below Orca's 64 files and 512 imports, which also count each group's entries.
 const MAX_FILES = 56, MAX_IMPORTS = 400
-// How Orca finds the files (its src/shared/plugins/authoring/plugin-host-call-checks.ts).
-const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\(\s*)['"](\.{1,2}\/[^'"\s]+)['"]/g
-const SCRIPT = /<script[^>]*\ssrc\s*=\s*["']?(?![a-z][\w+.-]*:|\/\/)([^"'\s>]+)/gi
+const SCRIPT = /<script([^>]*)>([^]*?)<\/script/gi, SRC = /\ssrc\s*=\s*["']?(?![a-z][\w+.-]*:|\/\/)([^"'\s>]+)/i
+// The endings Orca tries for an import, in order (its src/shared/plugins/authoring/plugin-host-call-checks.ts).
 const SUFFIXES = ['', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.jsx', '/index.js']
 const GUARD = /\bhost\s*\??\.\s*has\s*(?:\?\.\s*)?\([^)]*\)/g
 
@@ -38,7 +39,13 @@ const texts = new Map()
 const read = (file) => texts.get(file) ?? texts.set(file, readFileSync(join(root, file), 'utf8')).get(file)
 const find = (from, name) => SUFFIXES.map((suffix) => posix.join(name.startsWith('/') ? '.' : posix.dirname(from), name.split(/[?#]/)[0] + suffix))
   .find((file) => !file.startsWith('../') && existsSync(join(root, file)) && statSync(join(root, file)).isFile())
-const importsOf = (file) => [...read(file).matchAll(IMPORT), ...(isHtml(file) ? read(file).matchAll(SCRIPT) : [])].map((m) => find(file, m[1])).filter(Boolean)
+const namesIn = (code) => ts.preProcessFile(code, true, true).importedFiles.map((x) => x.fileName).filter((name) => /^\.\.?\//.test(name))
+const problems = []
+const importsOf = (file) => (isHtml(file) ? [...read(file).matchAll(SCRIPT)].flatMap(([, tag, code]) => [SRC.exec(tag)?.[1] ?? [], namesIn(code)].flat()) : namesIn(read(file))).flatMap((name) => {
+  const found = find(file, name)
+  if (!found) problems.push(`${file}: imports ${name}, which validate cannot follow (for a folder, name its index file)`)
+  return found ?? []
+})
 
 /** Each file with the entry that loads it: a call is allowed or not by where it runs. */
 const loaded = [], seen = new Set()
@@ -65,7 +72,7 @@ for (const one of loaded) {
 
 const entries = [...new Set(loaded.map(({ entry }) => entry))]
 // A guard in one file covers a call in another, so each group has them all.
-const guards = [...new Set(loaded.flatMap(({ file }) => read(file).match(GUARD) ?? []))]
+const guards = [...new Set(loaded.flatMap(({ file }) => read(file).replace(/\/\*[^]*?\*\/|\/\/.*/g, '').match(GUARD) ?? []))]
 const { icon, cover, screenshots, ...plain } = manifest
 function validateGroup(group) {
   const folder = mkdtempSync(join(tmpdir(), 'verdict-validate-'))
@@ -89,12 +96,12 @@ function validateGroup(group) {
 }
 
 const start = Date.now()
-const problems = validate(root).filter((text) => !LEFT_OUT.test(text))
+problems.push(...validate(root).filter((text) => !LEFT_OUT.test(text)))
 const whole = Date.now() - start
 groups.forEach((group, i) => problems.push(...validateGroup(group).map((text) => `group ${i + 1} of ${groups.length}: ${text}`)))
 const grouped = new Set(groups.flat().map(({ entry, file }) => `${entry}:${file}`))
 for (const { entry, file } of loaded) if (!grouped.has(`${entry}:${file}`)) problems.push(`${file}: in no group`)
 if (problems.length) {
-  console.error(problems.join('\n'))
+  console.error([...new Set(problems)].join('\n'))
   process.exitCode = 1
 } else console.log(`validate: no problem in ${new Set(loaded.map(({ file }) => file)).size} files, in ${groups.length} groups (${whole} ms for the whole, ${Date.now() - start - whole} ms for the groups)`)
