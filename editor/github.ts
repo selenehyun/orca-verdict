@@ -19,7 +19,7 @@ import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, parseExplain, parseReview, readHead, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
+import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 export type BehaviorPlace = { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean }
 export type HubHost = {
@@ -246,6 +246,8 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, 
   return parts.flatMap((p): (Node | string)[] => {
     if (p.t === 'br') return [h('br')]
     if ('text' in p) {
+      const { file } = p
+      if (jump && file && isRepoPath(file.path)) return [btn(file.label, { class: 'link answer-ref', title: file.path }, () => jump(file.path, file.line))]
       const contents = jump ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
       return p.t === 'code' ? [h('code', {}, ...contents)] : contents
     }

@@ -257,7 +257,8 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 .seg:hover { color: var(--orca-foreground); }
 .seg[aria-checked="true"] { background: var(--orca-background); color: var(--orca-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
-.hintbar:has(.btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hintbar:has(.btn, .gh-pick):not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hintbar .gh-pick { flex: 0 1 auto; min-width: 0; max-width: 100%; height: var(--ctl-h-sm); min-height: 0; font: 12px var(--code-font); color: var(--orca-foreground); }
 .hintbar.draft-ready { color: var(--orca-foreground); }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
 .checks-wrap { position: relative; }
