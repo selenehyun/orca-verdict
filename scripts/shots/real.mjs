@@ -3764,10 +3764,11 @@ if (process.argv[5] === 'tutorial') {
       await cdp('Input.insertText', { text: mine })
       await ev("[...document.querySelectorAll('.editor.modified .view-line')].find((e) => e.textContent.replaceAll('\\u00a0', ' ').includes('{ retries: 5 }')).scrollIntoView({ block: 'center' })")
       await sleep(600)
-      await select('{ retries: 5 }', '{ retries: 5 }')
-      await until(label('?를 눌러'), "the ask step's words, not those of the finding's box")
+      const [x1, y, x2] = await line('{ retries: 5 }') // no card while a question is open: the drag step waits
+      await drag([x1 + 2, y], [x2 - 2, y], false)
       await key('?', 'Slash', 8)
-      await until(`document.activeElement.matches('.gh-compose textarea') && document.activeElement.value === '${example}'`, 'the example in the box on the code')
+      await until("document.activeElement.matches('.gh-compose textarea')", 'the box on the code')
+      await until(label('보내면 답이'), 'its words')
       assert.ok(await ev("!document.querySelector('.ask-more')"), "the finding's question steps aside")
       await key('Escape', 'Escape')
       await until(`!document.querySelector('.gh-compose') && document.querySelector('.ask-more textarea')?.value === '${mine}'`, "the finding's question is back")
@@ -3833,7 +3834,7 @@ if (process.argv[5] === 'tutorial') {
       }
       assert.ok(seen.has('9/10') && !seen.has('7/10'), `off leaves the drag and ask steps out: ${[...seen]}`)
     })
-    await part('own-words', async () => {
+    for (const way of ['send', 'cancel']) await part(`own-words-${way}`, async () => {
       await select('baseDelayMs?: number', 'baseDelayMs?: number')
       await key('?', 'Slash', 8)
       await until(`${box}?.value === '${example}'`, 'the example')
@@ -3841,6 +3842,11 @@ if (process.argv[5] === 'tutorial') {
       await cdp('Input.insertText', { text: mine })
       await sleep(600)
       assert.ok(await ev(`${label('보내면 답이')} && !${label('예시 질문을')}`), 'the words follow the box')
+      await ev(`window.__handlers['agent.ask'] = async ({ prompt }) => (window.__asked = [...(window.__asked ?? []), prompt], { terminalId: 't1', agent: 'claude', workspace: { id: 'ws1', name: 'sample' } })`)
+      await key(...(way === 'send' ? ['Enter', 'Enter', MOD] : ['Escape', 'Escape']))
+      await until(`!${box}`, 'the box closes')
+      if (way === 'send') await until(`window.__asked?.length === 1 && window.__asked[0].includes('${mine}') && !window.__asked[0].includes('${example}')`, 'the own words are sent')
+      await until(`!${label('/2')}`, 'the guide is over')
     })
     assert.deepEqual(failed, [])
     console.log('PASS tutorial', what)
@@ -14573,7 +14579,7 @@ if (process.argv[5] === 'tabswitch-cache') {
 // coming back. `storage` says what Orca does on the next load, `state` what is stored before it.
 if (process.argv[5] === 'tutorial-once') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
-    let host, reads = 0
+    let host, reads = 0, saves = 0
     const how = sessionStorage.getItem('storage')
     Object.defineProperty(window, 'orca', { configurable: true, get: () => host, set(value) {
       host = value
@@ -14586,7 +14592,7 @@ if (process.argv[5] === 'tutorial-once') {
         return get(key)
       }
       host.storage.set = async (key, value) => {
-        if (key === 'cursor.tutorial' && how === 'save refused') throw new Error('storage full')
+        if (key === 'cursor.tutorial' && (how === 'save refused' || (how === 'first save refused' && !saves++))) throw new Error('storage full')
         return set(key, value)
       }
       host.settings.get = async (key) => {
@@ -14632,6 +14638,44 @@ if (process.argv[5] === 'tutorial-once') {
   check(steps.test(text), 'its new steps play', text)
   text = await open('works', undefined, 60)
   check(!steps.test(text), 'left in the middle: not again on return', text)
+  // Seen in the whole guide: not again by themselves either.
+  const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
+  const stored = () => ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
+  // Not the place kept from before: the guide's third and fourth steps show on the finding and its card.
+  const showFinding = async () => {
+    await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').click()`)
+    await sleep(1200)
+  }
+  const toDrag = async () => {
+    for (let i = 0; i < 200; i++) {
+      const at = /\d+\/10/.exec(await label())?.[0]
+      if (at === '7/10') return true
+      if (['1/10', '2/10', '3/10'].includes(at)) await key('z', 'KeyZ')
+      if (at === '4/10') await key('a', 'KeyA')
+      await sleep(200)
+    }
+  }
+  await open('works', null)
+  await showFinding()
+  check(await toDrag(), 'the whole guide gets to the drag step', await label())
+  // One with steps: the guide's A moved on to a finding without.
+  await ev(`document.querySelector('[data-anchor="row.sleep-already-aborted"]').click()`)
+  await sleep(1200)
+  const walks = () => ev(`!!document.querySelector('.walk:not([hidden])')`)
+  for (let i = 0; i < 5 && !(await walks()); i++) { await key('e', 'KeyE'); await sleep(1000) } // the first press may only go back to the finding
+  check(await walks(), 'the walkthrough opens')
+  for (let i = 0; i < 250 && (await stored()) === 'skipped'; i++) await sleep(100)
+  check((await stored()) === 'asked', 'it ends the two steps as seen', await stored())
+  text = await open('works', undefined, 60)
+  check(!steps.test(text), 'seen, then a walkthrough: not again on return', text)
+  await open('first save refused', 'done', 20)
+  await showFinding()
+  await key('h', 'KeyH')
+  check(await toDrag(), 'H shows them', await label())
+  await key('Escape', 'Escape')
+  await sleep(300)
+  text = await open('works', undefined, 60)
+  check(!steps.test(text), 'seen after H, then skipped: not again on return', text)
   for (const storage of ['save refused', 'level refused']) {
     text = await open(storage, null)
     check(!guide.test(text), `never seen, ${storage}: no guide`, text)

@@ -1020,7 +1020,11 @@ export function mountCursor(host: CursorHost): CursorApi {
     clearTimeout(wake)
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
-    if (cue?.source === 'tutorial' && cue.text && !guideSaid.has(cue.text)) announce(keyLabel(cue.text), 'guide'), guideSaid.add(cue.text)
+    if (cue?.source === 'tutorial' && cue.text && !guideSaid.has(cue.text)) {
+      announce(keyLabel(cue.text), 'guide')
+      guideSaid.add(cue.text)
+      if (tutorial === 'done' && cue.id === tut.talk[1]?.id) saveTutorial('asked') // seen in a guide started by hand: not again by itself
+    }
     // An answer on its way waits for the guide's timed steps to end, unless its bubble is already there. A step that waits for the person could hold it forever.
     if ((!(cue?.source === 'tutorial' && cue.durationMs && bubble.hidden) && placeQuestion()) || (answer && answerRenderer === renderer && !card.hidden)) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
@@ -1723,7 +1727,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     // A walkthrough has its own code and cues, and with the guidance off a selection gets no card. Never seen, the steps come in a later review.
     if (host.walking() || level === 'off') {
-      if (cue.id === dragIt.id) tut.talk = []
+      if (cue.id === dragIt.id && !guideSaid.has(dragIt.text!)) tut.talk = []
       engine.pass()
       return true
     }
@@ -1731,7 +1735,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const sel = answer?.event.sel
     const picked = sel?.where === 'code' && sel.how !== 'click' && sel.path && sel.side && sel.line ? sel : undefined
     // One without code (a finding's own, open before the drag) is not the guide's.
-    const box = open?.code || (cue.id === ask?.id && !picked) || cue.id === example?.id ? open : undefined
+    const box = open?.code || cue.id === ask?.id || cue.id === example?.id ? open : undefined
     // Sent or closed: the ask step is done. Without an agent the drag is the last of the two.
     if (cue.id === example?.id ? !box : (box || picked) && (cue.id === show.id || !ask)) {
       engine.pass()
