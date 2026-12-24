@@ -745,7 +745,7 @@ export function fitHeight(s: Section, aligned = false) {
   const height = Math.min(content, Math.max(200, diffEl.clientHeight - stick))
   if (s.track.style.height !== `${content}px`) s.track.style.height = `${content}px`
   if (s.host.style.height !== `${height}px`) s.host.style.height = `${height}px`
-  s.host.style.top = `${stick}px`
+  s.track.style.setProperty('--stick', `${stick}px`)
   ed.layout({ width, height })
   syncScroll(s)
   // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the

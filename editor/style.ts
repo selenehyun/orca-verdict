@@ -90,10 +90,12 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sev); flex: none; display: inline-block; }
 
 /* Monaco diff editors: one per file, as tall as their content; the page scrolls. */
-.track { position: relative; }
-.host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: clip; overflow-clip-margin: 1px; }
-/* The edge lies around the code and is drawn over it: at a zoom such as 90% Monaco's lines can reach half a pixel into it. */
-.host::after { content: ''; position: absolute; inset: -1px; z-index: 6; border: 1px solid var(--orca-border); border-radius: calc(var(--orca-radius) + 1px); pointer-events: none; } /* style-ok: the outer edge of a 1px line around .host */
+/* One grid cell: the top edge below stays under the stuck title row while the code box goes on up behind both. */
+.track:not([hidden]) { position: relative; display: grid; grid-template: 100% / 100%; }
+.track > .host, .track::before { grid-area: 1 / 1; top: var(--stick); }
+/* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
+.track::before { content: ''; position: sticky; z-index: 3; height: var(--orca-radius); margin-bottom: calc(var(--box-end) - var(--orca-radius)); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 0); pointer-events: none; }
+.host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
 /* The halves meet in the box's own line, not in Monaco's shadows. */
 .host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
@@ -300,9 +302,10 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 
 /* Diff */
 .diff { overflow: auto; padding: 16px 24px 48px; min-width: 0; scroll-padding: 64px; }
-.file { margin-bottom: 24px; }
-/* The clear border leaves room for the top line of the code box (.host::after), which lies in the title row's last pixel. */
-.file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 8px 7px; border-bottom: 1px solid transparent; min-height: 44px; background: var(--orca-background) padding-box; font: 12px var(--code-font); color: var(--orca-muted-foreground); }
+/* --box-end: when this much of the code box is left, its top edge and the title row go up with it, so it stays a whole box. */
+.file { --box-end: calc(2 * var(--orca-radius) + 2px); display: flow-root; margin-bottom: 24px; }
+.file-head { margin-bottom: var(--box-end); } .file-head + .gh-top { margin-top: calc(-1 * var(--box-end)); }
+.file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); box-shadow: -2px 0 var(--orca-background), 2px 0 var(--orca-background); /* over the box's side lines */ font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .file.current .file-head { color: var(--orca-foreground); }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
@@ -631,7 +634,6 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-box > .gh-input[data-suggestion]::placeholder { color: transparent; }
 .gh-take { margin-left: 4px; vertical-align: top; pointer-events: auto; }
 .gh-take kbd { vertical-align: top; }
-.gh-top:empty { display: none; }
 .gh-file-threads { padding: 0 0 4px; }
 /* The conversation tab (conversation.ts): entries between rules, the current one marked as a list row is. */
 .conv-item { min-width: 0; margin: 0 6px; padding: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; scroll-margin: 8px; }
@@ -802,6 +804,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 /* High contrast drops backgrounds and shadows: what is current or pressed gets an outline (thicker with the keyboard on it),
    and marks that are only a colour keep it. */
 @media (forced-colors: active) {
+  .host .monaco-diff-editor.side-by-side .editor.modified { border-left: 1px solid; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
   .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
