@@ -1691,6 +1691,7 @@ if (process.argv[5] === 'order') {
         ['file above opens', head],
         ['card in a file above', `(() => { const review = JSON.parse(window.__text); ${finding('card', service, 2)}; window.__replace(JSON.stringify(review)) })()`]
       ]) {
+        if (what.startsWith('card')) await start(), await open(2)
         await ev(`document.querySelector('.frow[data-anchor="file.${below}"]').scrollIntoView({ block: 'center' })`)
         await press(`.frow[data-anchor="file.${below}"] .fname`)
         await sleep(900)
@@ -1739,6 +1740,19 @@ if (process.argv[5] === 'order') {
       was = await ev(lineTop(50))
       await back(finding('above', 'yarn.lock', 3))
       await check('finding above the line', lineTop(50), was)
+
+      // A key ends the restore before the lines are in: the line that was read is still kept.
+      await start(80)
+      await scrollTo(fileTop, -900)
+      await scrollTo(lineTop(50), 100)
+      was = await ev(lineTop(50))
+      const read = await ev('JSON.stringify(JSON.parse(window.__text).files)')
+      await back('for (const file of review.files) delete file.hunks')
+      await key('Shift', 'ShiftLeft', 0)
+      await sleep(700)
+      await ev('window.__cut = true')
+      await back(`review.files = ${read}`)
+      await check('a key while the lines load', lineTop(50), was)
 
       // The file is gone: the pixels, as before.
       const pixels = await ev(px)

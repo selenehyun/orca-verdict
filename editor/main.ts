@@ -84,7 +84,7 @@ const savePrefs = () => {
 }
 /** What is read may have moved without a scroll, as when a file opens above it: its place is taken again. Not before the draw: nothing is there yet. */
 const flushPrefs = () => {
-  if (drawn && prefs.scroll && !diffEl.hidden) takePlace(prefs.scroll.at)
+  if (drawn && prefs.scroll && !diffEl.hidden && !lineLate) takePlace(prefs.scroll.at)
   writePrefs()
 }
 // Best effort: a frame being torn down may not get the write out, hence the short wait above too.
@@ -1163,7 +1163,9 @@ function takePlace(at: number) {
   const read = placeRead()
   prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list: Math.round(plist()?.scrollTop ?? 0), at, ...(read ? { read } : {}) }
 }
-const keepScroll = () => (takePlace(Date.now()), savePrefs())
+const keepScroll = () => ((lineLate = false), takePlace(Date.now()), savePrefs())
+/** The restore ended before the lines of the file being read were in: the saved line stays until the next scroll. */
+let lineLate = false
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
 /** Where a file starts on screen, or a line of it once its editor is in. */
@@ -1199,7 +1201,11 @@ export function putBack(at: ScrollRestore | undefined = restore) {
   if (l) l.scrollTop = at.list
 }
 export function endRestore() {
-  if (restore) savePrefs() // our own scrolls were not kept: the pixels are still those of the order it was left in
+  if (restore) {
+    const { read } = restore
+    lineLate = !!read?.line && !!review?.files.some((f) => f.path === read.file && !f.hunks)
+    savePrefs() // our own scrolls were not kept: the pixels are still those of the order it was left in
+  }
   restore = undefined
   settleUntil = 0 // the opening's settling is over too: it must not scroll to the current finding after all
   diffEl.style.opacity = ''
