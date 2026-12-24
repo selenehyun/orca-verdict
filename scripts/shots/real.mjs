@@ -267,7 +267,7 @@ ws.onmessage = (m) => {
   if (d.method === 'Runtime.exceptionThrown') logs.push('EXC ' + d.params.exceptionDetails.exception?.description + ' @' + JSON.stringify(d.params.exceptionDetails.stackTrace?.callFrames?.slice(0, 3).map((f) => f.functionName + ':' + f.lineNumber)))
 }
 // A hung or dead Chrome never answers: fail the run instead of waiting forever (the longest page wait is 20 s).
-const cdp = (method, params = {}) => new Promise((r) => {
+let cdp = (method, params = {}) => new Promise((r) => {
   const i = ++id
   const t = setTimeout(() => (console.error(`CDP ${method} got no answer in 60 s`), process.exit(1)), 60_000)
   waits.set(i, (d) => (clearTimeout(t), waits.delete(i), r(d.result)))
@@ -348,6 +348,8 @@ process.on('uncaughtException', async (error) => {
 })
 await cdp('Runtime.enable')
 await cdp('Page.enable')
+// scripts/shots/compare.mjs: a record after each step.
+if (process.env.TRACE) cdp = await (await import('./trace.mjs')).traced(process.env.TRACE, cdp)
 if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 if (process.argv[5] === 'answer-agents') {

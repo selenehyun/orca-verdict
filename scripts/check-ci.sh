@@ -43,6 +43,6 @@ fi
 echo '== README blocks, links and image descriptions =='
 node scripts/docs.mjs --check
 echo '== README, screenshot policy and scene shard regression =='
-node --test scripts/docs-policy.test.mjs scripts/dev.test.mjs scripts/shots/scenes.test.mjs
+node --test scripts/docs-policy.test.mjs scripts/dev.test.mjs scripts/shots/scenes.test.mjs scripts/shots/compare.test.mjs
 echo '== The bundled MCP server works =='
 node scripts/smoke.mjs

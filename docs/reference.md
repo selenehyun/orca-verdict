@@ -657,6 +657,21 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 `real.mjs` takes `THEME=light`, `W=<width>`, `DSF=2`, `LOC=<locale>` and more (see the query string it builds). Set `CHROME` when Chrome is not at its macOS default path.
 
+### Same-screen check
+
+`compare.mjs` plays the same scenes on two commits and reports what a person or the worker would notice: after each step the picture, the accessibility tree, the focus, the scroll, and over the scene what is said, what is sent to the worker, what is saved last, how it ends, and the time to the first drawn diff. Use it for a change that must not show, such as [moving a zone to React](zones.md).
+
+```sh
+node scripts/shots/compare.mjs origin/main . finish-dialog        # two commits or folders (. has your unsaved work), then words of a scenes.txt line
+node scripts/shots/compare.mjs origin/main . gh conversation --size=own,light-320
+node scripts/shots/compare.mjs origin/main . all                  # every scene as listed, and in light and dark at 1400 and 320 px: hours
+```
+
+- Both sides play this checkout's scenes, so a scene that names a new control fails on the old side.
+- The page's clock moves one second per step, spinners stand still, carets are hidden, and a colour one step of 255 off counts as the same. What still differs is played again, up to four times. It counts only when no play of one side is like any play of the other. What varies on one commit, such as a moving mark, is listed as not compared; in a picture that is only those pixels.
+- `own` is the theme and width of `scenes.txt`. At another width a scene may give up: `CUT SHORT` says how many steps were compared.
+- It ends with exit code 1 on a difference and keeps both pictures in `.shots/compare/`.
+
 ### README and images
 
 Use the [dark tile PNG](../assets/icon.png) (B-2) by default for the plugin icon, README and social preview. Use the [blue tile PNG](../assets/icon-blue.png) (B-1) only when the dark tile blends into a dark background or stronger colour is needed.
