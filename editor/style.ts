@@ -1,7 +1,7 @@
 // Styles for the review inbox: one focal point at a time. Surfaces, text, focus ring and primary come
 // from Orca's --orca-* variables (live in both themes). Orca has no variables for diff add/remove or for
 // warning/info hues, or for an accent hue (--orca-ring is neutral), so those keep their own light and dark values keyed off `html.dark`.
-// Scale: 8px spacing (4px only inside dense rows); UI text 13px and 11px, plus the code font.
+// Text sizes, radii and spacing: the steps in docs/styleguide.md.
 // Controls share one size set (--ctl-*): buttons, toggles and inputs, and one for chips/badges (--chip-*).
 export const css = String.raw`
 .changed-behavior-head { color: var(--orca-muted-foreground); font-size: 11px; padding: 8px 12px 4px; }
@@ -377,7 +377,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .fix-hunk.loose { box-shadow: inset 3px 0 0 var(--tone-caution); }
 .fix-hunk.loose .hunk-note { color: var(--tone-caution); font-weight: 600; }
 .brief { display: grid; gap: 2px; padding: 8px 16px 8px; font-size: 12.5px; line-height: 1.5; border-bottom: 1px solid var(--orca-border); background: var(--orca-card); }
-.brief p { margin: 0; display: flex; gap: 10px; max-width: 1100px; }
+.brief p { margin: 0; display: flex; gap: 10px; max-width: 1100px; overflow-wrap: anywhere; }
 .brief b { flex: none; width: 9.5em; color: var(--orca-muted-foreground); font-weight: 600; }
 .brief .verdict span { font-weight: 600; }
 .thread { margin-top: 12px; display: grid; gap: 8px; }
@@ -474,9 +474,8 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
   .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
-.summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }
-/* A wait on an agent that asks for input: the text, then the way to its terminal at the right. */
-.summary .hint:has(.btn) { display: flex; align-items: center; gap: 8px; } .summary .hint:has(.btn) .btn { margin-left: auto; flex: none; }
+/* A hand-off on its way: the spinner, the text, then the way to the terminal of an agent that asks for input at the right. */
+.summary .hint { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); } .summary .hint .spin { flex: none; } .summary .hint .btn { margin-left: auto; }
 /* Block notices only: the 확인 후 변경됨 chips also carry .warn and must not take this margin/padding. */
 .warn:where(:not(.badge, .gh-badge)) { padding: 8px; border-radius: var(--orca-radius); background: color-mix(in srgb, var(--tone-caution) 14%, transparent); margin-bottom: 16px; }
 .summary .handoff .warn { grid-column: 1 / span 3; margin: 8px 0 0; }
@@ -499,7 +498,6 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
 .summary .actions { display: flex; flex-wrap: wrap; gap: 16px; justify-content: flex-end; margin-top: 16px; }
 .summary .primary { min-height: 32px; }
-.summary .send-review:disabled { opacity: .45; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
    severity colour, the author first. */
@@ -588,6 +586,10 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .md-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 0 14px; font: 12px var(--orca-font-sans); color: var(--orca-muted-foreground); user-select: none; }
 .md pre code { background: none; box-shadow: none; padding: 0; white-space: pre; line-height: 1.6; }
 .md a { color: var(--focus); }
+.md a.pic { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: top; border-radius: 4px; }
+.md a.pic:not(:has(img)) { background: var(--orca-muted); }
+.md a.pic img { display: block; width: 100%; aspect-ratio: inherit; object-fit: contain; }
+.md a.pic:focus-visible { outline-offset: -2px; } /* a cut comment would clip it */
 .md .md-literal { white-space: pre-wrap; overflow-wrap: anywhere; }
 .md li.md-task { list-style: none; }
 .md .md-task > input { margin: 0 6px 0 -20px; vertical-align: middle; accent-color: var(--focus); }

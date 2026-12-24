@@ -43,16 +43,18 @@ const find = (from, name) => SUFFIXES.map((suffix) => posix.join(name.startsWith
 function namesIn(file, code) {
   const names = []
   const visit = (node) => {
-    const name = ts.isCallExpression(node) ? (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.text === 'require') && node.arguments[0]
+    let name = ts.isCallExpression(node) ? (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.text === 'require') && node.arguments[0]
       : ts.isImportTypeNode(node) ? node.argument.literal : ts.isExternalModuleReference(node) ? node.expression : node.moduleSpecifier
-    if (name && ts.isStringLiteralLike(name) && /^\.\.?\//.test(name.text)) names.push(name.text)
+    // Orca follows any argument that starts with a string, such as './x' as string.
+    while (name && !ts.isStringLiteralLike(name)) name = name.expression ?? name.left
+    if (name && /^\.\.?\//.test(name.text)) names.push(name.text)
     ts.forEachChild(node, visit)
   }
   visit(ts.createSourceFile(file, code, ts.ScriptTarget.Latest))
   return names
 }
 const problems = []
-const importsOf = (file) => (isHtml(file) ? [...read(file).matchAll(SCRIPT)].flatMap(([, tag, code]) => [SRC.exec(tag)?.[1] ?? [], namesIn('page.js', code)].flat()) : namesIn(file, read(file))).flatMap((name) => {
+const importsOf = (file) => (isHtml(file) ? [...read(file).replace(/<!--[^]*?-->/g, '').matchAll(SCRIPT)].flatMap(([, tag, code]) => [SRC.exec(tag)?.[1] ?? [], namesIn('page.js', code)].flat()) : namesIn(file, read(file))).flatMap((name) => {
   const found = find(file, name)
   if (!found) problems.push(`${file}: imports ${name}, which validate cannot follow (for a folder, name its index file)`)
   return found ?? []

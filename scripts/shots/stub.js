@@ -370,7 +370,7 @@ if (q.get('prLauncher')) {
 }
 // ?live=<port>: gh.* go to scripts/shots/live.ts, the worker's real requests against GitHub (a sandbox PR).
 if (q.get('live'))
-  for (const n of ['gh.load', 'gh.reload', 'gh.page', 'gh.mutate', 'gh.fresh', 'gh.avatar', 'answer.part'])
+  for (const n of ['gh.load', 'gh.reload', 'gh.page', 'gh.mutate', 'gh.fresh', 'gh.avatar', 'gh.picture', 'answer.part'])
     handlers[n] = async (input) => {
       const r = await (await fetch(`http://127.0.0.1:${q.get('live')}/${n}`, { method: 'POST', body: JSON.stringify(input ?? {}) })).json()
       if (r.error) throw new Error(r.error)
@@ -402,7 +402,10 @@ globalThis.orca = {
     return mem[k] ?? null
   }, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
-    get: async (k) => settings[k],
+    get: async (k) => {
+      if (k === undefined && window.__refuseSettings) throw Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: 200 })
+      return k === undefined ? { ...settings } : settings[k]
+    },
     set: async (k, v) => setSetting(k, v),
     onDidChange: (fn) => (settingEvents.add(fn), { dispose: () => settingEvents.delete(fn) })
   },

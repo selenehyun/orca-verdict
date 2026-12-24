@@ -19,7 +19,10 @@ let draw = () => {}
 
 /** Long comments are cut (style.ts .conv-cut); the button is there only while something is cut, at the width it has now. */
 const cuts = new ResizeObserver((seen) => {
-  for (const { target } of seen) if (target.isConnected) target.classList.toggle('over', target.scrollHeight > target.clientHeight + 4)
+  for (const { target } of seen) {
+    const box = target.isConnected && target.closest('.conv-cut')
+    if (box) box.classList.toggle('over', box.scrollHeight > box.clientHeight + 4)
+  }
 })
 function cut(el: HTMLElement, c: GhComment, more = true) {
   const text = el.querySelector(':scope > .md')
@@ -29,6 +32,7 @@ function cut(el: HTMLElement, c: GhComment, more = true) {
   text.replaceWith(box)
   box.append(text)
   cuts.observe(box)
+  cuts.observe(text) // a picture that arrives makes only the text taller
   if (!more) return
   const show = (on: boolean) => {
     on ? shownWhole.add(c.id) : shownWhole.delete(c.id)

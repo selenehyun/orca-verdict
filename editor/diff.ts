@@ -10,7 +10,7 @@ import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, late
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
-import { codeOf, locale, t } from '../src/i18n'
+import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
 import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
@@ -32,6 +32,8 @@ export function button(label: Child | Child[], attrs: Record<string, string | bo
   b.addEventListener('click', onClick)
   return b
 }
+/** The key an action has now, for a button's end; nothing when it has none. */
+export const keyTag = (a: Action) => (keyOf(a) ? h('kbd', {}, keyOf(a)) : null)
 export const now = () => new Date().toISOString()
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
@@ -247,6 +249,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     focusMode,
     typography,
     locale(),
+    keyStamp,
     mine && [cur.id, mode, openTexts.has(cur.id), openSuggestions.has(cur.id), checksOf(cur)],
     // Live answer state and the "이전 답" fold are not in the document: without them here the card keeps its last frame.
     r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error, live.progress?.at(-1)]])
@@ -271,7 +274,7 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
     file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
     // Outside the change: no line counts, and nothing on GitHub to mark viewed.
     ...(away ? [] : [h('span', { class: 'plus' }, `+${plus}`), h('span', { class: 'minus' }, `−${minus}`), ...hub.fileHeadExtras(file.path)]),
-    button([t('file.open'), h('kbd', {}, 'O')], { class: 'btn', 'aria-label': t('file.openAria', { path: file.path }), 'aria-keyshortcuts': 'O' }, () => openInOrca(file.path))
+    button([t('file.open'), keyTag('openFile')], { class: 'btn', 'aria-label': t('file.openAria', { path: file.path }), 'aria-keyshortcuts': ariaKey('openFile') }, () => openInOrca(file.path))
   )
 }
 
@@ -1148,7 +1151,18 @@ export function addZone(
     ed.changeViewZones((a) => a.layoutZone(id))
     measured?.(px)
   }
-  inner.addEventListener('finding-card-resize', resize)
+  inner.addEventListener('finding-card-resize', (e) => {
+    const [was, top] = [zone.heightInPx!, diffEl.scrollTop]
+    resize()
+    // It grew above the reading place (github.ts showPicture): the browser keeps that place only outside Monaco. All in this
+    // frame, or the text would jump and come back.
+    const s = (e as CustomEvent).detail === 'above' && [...sections.values()].find((x) => x.host.contains(inner))
+    if (!s) return
+    fitHeight(s, true)
+    if (restore || diffEl.scrollTop !== top) return // held in place there
+    diffEl.scrollTop = top + zone.heightInPx! - was
+    zoneIsDrawn(els[0]!)
+  })
   const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => {
     // Hidden since that report: observe afresh, or a zone shown again at the same size is never measured. The fresh
     // report of a zone still hidden says 0, which ends it.
