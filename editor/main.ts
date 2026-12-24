@@ -1700,7 +1700,7 @@ const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="m
 const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
 const labelOf = (el: Element) => el.getAttribute('aria-label') ?? (el.textContent || el.closest('label')?.textContent)
 const keptName = (el: HTMLElement) =>
-  el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
+  el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box', 'change'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
 const usable = (x: Element) => seen(x) && !x.matches(':disabled')
 const isId = (name: string) => /^\[id="(card|ght)-/.test(name) // a card or a thread
 const firstSeen = (selector: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(selector)].find(seen)

@@ -626,6 +626,7 @@ export const es: Catalog = {
   'gh.lessCode': "Ver menos código",
   'gh.codeLines': "{n, plural, one {# línea de código} other {# líneas de código}}",
   'gh.wide': "Ver en grande",
+  'gh.wideHere': "Abierto a la derecha",
   'gh.backToCode': "Volver al código",
   'gh.unread.comments': "No se pudieron leer los comentarios generales.",
   'gh.unread.reviews': "No se pudieron leer los resúmenes de las revisiones.",

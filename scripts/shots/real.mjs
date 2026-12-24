@@ -536,7 +536,7 @@ if (process.argv[5] === 'syntax') {
   if (scenario === 'thread') {
     await wait("document.querySelector('[data-anchor=\"tab.conversation\"]')")
     await conversation()
-    await ev(`document.querySelector('.conv-code[data-anchor$="."]').click()`)
+    await ev(`document.querySelector('.conv-item:has(.gh-thread .conv-code) .conv-wide').click()`)
     await wait("document.querySelector('.gh-snip .view-line')")
     await sleep(300)
     assert.deepEqual(await ev('window.__syntaxPaths ?? []'), [])
@@ -6731,7 +6731,7 @@ if (process.argv[5] === 'gh') {
     const assert = (await import('node:assert/strict')).default
     const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
     const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
-    const row = (id, nth = 0) => `.conv [data-id="${id}"] .conv-code${nth ? ` ~ .conv-code` : ''}`
+    const row = (id) => `[data-anchor="convwide.${id}"]`
     const refresh = async () => { await ev(`document.querySelector('.gh-pr button:last-child').click()`); await sleep(600) }
     const open = () => ev(`document.querySelector('.wide')?.checkVisibility() ?? false`)
     const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).textContent`)
@@ -6762,19 +6762,19 @@ if (process.argv[5] === 'gh') {
     await press('#ght-seed-thread .gh-reply textarea')
     await type('Half a thought')
     await sleep(500)
-    await ev(`window.__kept = [document.querySelector('#ght-seed-thread .gh-reply textarea'), ...document.querySelectorAll('.diff .monaco-editor')]; document.querySelector('.plist').scrollTop = 0`)
+    await ev(`window.__kept = [...document.querySelectorAll('.diff .monaco-editor')]; document.querySelector('.plist').scrollTop = 0`)
     const [at, editors] = [await place(), await ev('window.__verdict.editors')]
     assert.ok(at > 1000)
     const untouched = async (why) => {
       assert.equal(await place(), at, why + ': the place in the code')
-      assert.deepEqual(await ev(`[window.__kept.every((e) => e.isConnected), window.__kept[0].value]`), [true, 'Half a thought'], why)
+      assert.deepEqual(await ev(`[window.__kept.every((e) => e.isConnected), document.querySelector('#ght-seed-thread .gh-reply textarea').value]`), [true, 'Half a thought'], why)
     }
 
-    // The list: a row for each block, the words and inline code around them.
-    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv [data-id="code"] .conv-code')].map((e) => [e.innerText.replace(/\\s+/g, ' ').trim(), e.ariaLabel])`),
-      [['코드 4줄 넓게 보기', 'reviewer, 코드 4줄 넓게 보기'], ['코드 1줄 넓게 보기', 'reviewer, 코드 1줄 넓게 보기']])
+    // The list: a row for each block, the words and inline code around them. It is plain text: only the entry's own button opens it.
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv [data-id="code"] .conv-code')].map((e) => [e.innerText.trim(), e.localName, e.tabIndex])`), [['코드 4줄', 'div', -1], ['코드 1줄', 'div', -1]])
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv [data-id="code"] button')].map((e) => e.ariaLabel ?? e.textContent).filter((name) => name.includes('넓게 보기'))`), ['넓게 보기, reviewer, 댓글'])
     assert.deepEqual(await ev(`[document.querySelectorAll('.conv pre, .conv .gh-snip').length, document.querySelector('.conv [data-id="code"] .md code').textContent]`), [0, 'withRetry'])
-    assert.match(await text(row('apart-0')), /코드 4줄/)
+    assert.match(await text('.conv [data-id="apart-0"] .conv-code'), /코드 4줄/)
     assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
     await shot(`wide-code-list-${tag}`)
 
@@ -6809,10 +6809,10 @@ if (process.argv[5] === 'gh') {
     assert.equal(await focused(), 'wide.close')
     await untouched('a refresh')
 
-    // Esc: the same code, the focus on the row.
+    // Esc: the same code, the focus on the button.
     await key('Escape', 'Escape')
     await sleep(300)
-    assert.deepEqual([await open(), await focused(), await marked()], [false, 'convcode.code.code.0', ['seed-thread']])
+    assert.deepEqual([await open(), await focused(), await marked()], [false, 'convwide.code', ['seed-thread']])
     await untouched('Esc')
     assert.equal(await ev('window.__verdict.editors'), editors, 'no editor was made again')
 
@@ -7207,6 +7207,204 @@ if (process.argv[5] === 'gh') {
       assert.equal(await value('ask-more'), 'Kept')
     }
     console.log('PASS one-box')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
+  // "넓게 보기" on every entry: all of it over the code, at one place at a time, with its texts, and back.
+  if (scene === 'wide-entry') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr + ' · ' + await ev('document.activeElement.outerHTML.slice(0, 200)')) }
+    const tag = process.env.THEME ?? 'dark'
+    await ev(`(() => {
+      window.__suggest = {}
+      window.__handlers['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
+    })()`)
+    const refresh = async () => { await ev(`document.querySelector('.gh-pr button:last-child').click()`); await sleep(600) }
+    const focused = () => ev(`document.activeElement.dataset.anchor ?? document.activeElement.dataset.key ?? document.activeElement.className`)
+    const open = () => ev(`document.querySelector('.wide')?.checkVisibility() ?? false`)
+    const place = () => ev("document.querySelector('.diff').scrollTop")
+    const button = (id) => `[data-anchor="convwide.${id}"]`
+    const pressWide = async (id) => { await ev(`document.querySelector('${button(id)}').scrollIntoView({ block: 'center' })`); await sleep(200); await click(...await rectOf(button(id))); await sleep(400) }
+    /** How often a thread's answers and boxes are in the page: the one that is shown, and none behind it. */
+    const times = (id) => ev(`['ask-more:', 'reply:'].map((k) => document.querySelectorAll('textarea[data-key^="' + k + '"]' + (k === 'reply:' ? '[data-key$="${id}"]' : '')).length).concat([...document.querySelectorAll('.gh-asked')].filter((e) => e.textContent.includes('is enough')).length, document.querySelectorAll('[id="ght-${id}"]').length)`)
+    await conversation()
+
+    // Every entry has it, on its first line at the right, in the narrow list.
+    const all = await ev(`[...document.querySelectorAll('.conv-item')].map((e) => {
+      const b = e.querySelector('.conv-wide'), box = b?.getBoundingClientRect(), item = e.getBoundingClientRect(), first = e.querySelector('.gh-where, .gh-meta')?.getBoundingClientRect()
+      return [e.dataset.id, !!b && b.textContent === '넓게 보기' && b.ariaLabel.length > 12 && item.right - box.right + parseFloat(getComputedStyle(b).paddingRight) < 12 && box.top < first.top + 24]
+    })`)
+    await shot(`wide-entry-list-${tag}`)
+    assert.ok(all.length > 9)
+    assert.deepEqual(all.filter(([, ok]) => !ok), [])
+    assert.equal(new Set(await ev(`[...document.querySelectorAll('.conv-item')].map((e) => e.querySelector('.conv-wide').dataset.anchor)`)).size, all.length)
+
+    for (const [name, id] of [['tab', 'apart-3'], ['diff', 'seed-thread']]) {
+      const wide = '.wide .gh-thread', listed = `.conv [data-id="${id}"]`, home = name === 'tab' ? listed : `#ght-${id}`
+      await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+      await wait(`document.querySelector('.diff #ght-seed-thread .gh-reply textarea')?.getBoundingClientRect().height > 0`)
+      await sleep(1500)
+      // Half a reply in its own place, the caret in the middle.
+      await ev(`document.querySelector('${home} .gh-reply').scrollIntoView({ block: 'nearest' })`)
+      await press(`${home} .gh-reply textarea`)
+      await type('Half a reply')
+      await ev('document.activeElement.setSelectionRange(4, 4)')
+      await sleep(300)
+      const [at, editors] = [await place(), await ev('window.__verdict.editors')]
+      await ev(`(() => { const d = document.querySelector('.diff'), seen = window.__moved = []; const see = () => { if (window.__moved !== seen) return; if (d.scrollTop !== ${at}) seen.push(d.scrollTop); requestAnimationFrame(see) }; see() })()`)
+      await pressWide(id)
+      assert.ok(await open(), `${name}: opened`)
+      assert.deepEqual([await focused(), await ev(`document.querySelector('.wide').ariaLabel === document.querySelector('${button(id)}').ariaLabel.replace('넓게 보기, ', '')`)], ['wide', true])
+      assert.deepEqual(await ev(`[...document.querySelectorAll('${wide} .gh-reply textarea')].map((e) => [e.value, e.selectionStart])`), [['Half a reply', 4]], `${name}: the reply came along`)
+      // The list keeps the comment and one line.
+      assert.deepEqual(await ev(`(() => { const e = document.querySelector('${listed}'); return [e.querySelectorAll('.gh-c').length, e.querySelectorAll('textarea, .gh-asked, .gh-reply').length, e.lastElementChild.textContent, e.querySelector('.conv-wide').ariaExpanded] })()`), [1, 0, '오른쪽에서 보는 중', 'true'], name)
+
+      // Asked and answered there.
+      await press(`${wide} .gh-th-head button`, '질문')
+      assert.match(await focused(), /^ask:/)
+      await key('Escape', 'Escape')
+      await sleep(300)
+      assert.deepEqual([await open(), await focused()], [true, `ask:${id}`], `${name}: Esc in the empty box leaves the box alone`)
+      await press(`${wide} .gh-th-head button`, '질문')
+      await type('Which one is needed?')
+      await press(`${wide} button[data-send^="ask:"]`)
+      await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = { text: '\\\`loading\\\` is enough. ' + 'It follows the request. '.repeat(30), at: '', agentId: 'claude' }`)
+      await wait(`document.querySelector('${wide}').textContent.includes('is enough')`)
+      assert.deepEqual(await times(id), [0, 1, 1, 1], `${name}: once in the page`)
+      assert.ok(await ev(`[...document.querySelectorAll('${wide} .md p')].every((e) => e.offsetWidth <= 860)`), 'a width that reads well')
+      await shot(`wide-entry-${name}-${tag}`)
+
+      // Half a follow-up over a refresh that changes the thread; the box and the caret stay.
+      await press(`${wide} button`, '이어서 질문')
+      await type('Half a question')
+      await ev(`document.activeElement.setSelectionRange(6, 6); window.__gh.threads().find((x) => x.id === '${id}').comments.at(-1).body += ' Edited.'`)
+      await refresh()
+      await wait(`document.querySelector('${wide}').textContent.includes('Edited.')`)
+      assert.deepEqual([await focused().then((k) => k.replace(/:.*/s, '')), await ev('[document.activeElement.value, document.activeElement.selectionStart]')], ['ask-more', ['Half a question', 6]], name)
+      // Nothing new: nothing drawn again.
+      await ev(`window.__same = document.querySelector('${wide}')`)
+      await refresh()
+      assert.ok(await ev(`window.__same === document.querySelector('${wide}')`), `${name}: the same data draws nothing`)
+
+      // Esc in the box with words leaves the box; the next one goes back to the code, and to the button.
+      await key('Escape', 'Escape')
+      await sleep(200)
+      assert.ok(await open())
+      await key('Escape', 'Escape')
+      await sleep(400)
+      assert.deepEqual([await open(), await focused(), await place()], [false, `convwide.${id}`, at], `${name}: back`)
+      assert.deepEqual([await ev('window.__moved'), await ev('window.__verdict.editors')], [[], editors], `${name}: the code did not move`)
+      assert.deepEqual(await ev(`[...document.querySelectorAll('${home} textarea')].map((e) => e.value)`), ['Half a question'], `${name}: its box is back at home`)
+      await ev(`document.querySelector('${home} .one-line').click()`)
+      await sleep(200)
+      assert.equal(await ev(`document.querySelector('${home} .gh-reply textarea').value`), 'Half a reply')
+
+      // The bar's button too, and another entry's button switches at once.
+      await pressWide(id)
+      await pressWide('general')
+      assert.deepEqual([await open(), await ev(`[...document.querySelectorAll('.conv [aria-current]')].map((e) => e.dataset.id)`), await ev(`document.querySelectorAll('.wide .gh-thread').length`)], [true, ['general'], 0])
+      assert.deepEqual(await times(id), [0, 1, 1, 1], `${name}: at home again`)
+      if (name === 'tab') await shot(`wide-entry-comment-${tag}`)
+      await press('[data-anchor="wide.close"]')
+      await sleep(300)
+      assert.deepEqual([await open(), await focused()], [false, 'convwide.general'])
+      await press(`${home} .gh-asked button[aria-label="닫기"]`)
+      await sleep(300)
+    }
+    // Two comments of the person: an answer or a new reply leaves the focus on the Delete it is on.
+    await ev(`(() => { const all = window.__gh.threads().find((x) => x.id === 'seed-thread').comments; for (const i of [1, 3]) Object.assign(all[i], { viewerCanUpdate: true, viewerCanDelete: true }) })()`)
+    await refresh()
+    await pressWide('seed-thread')
+    await key('Shift', 'ShiftLeft', 8)
+    await ev(`document.querySelectorAll('.wide .link.danger')[1].focus()`)
+    const mine = () => ev(`[document.activeElement.textContent, [...document.querySelectorAll('.wide .gh-c')].findIndex((e) => e.contains(document.activeElement))]`)
+    assert.deepEqual(await mine(), ['삭제', 3])
+    await ev(`window.__gh.threads().find((x) => x.id === 'seed-thread').comments[0].body += ' Again.'`)
+    await refresh()
+    await wait(`document.querySelector('.wide').textContent.includes('Again.')`)
+    assert.deepEqual(await mine(), ['삭제', 3], 'the focus stays on its own Delete')
+
+    // Resolved from there, by keyboard: it stays open with the focus in it, and with the PR in a worktree it can be opened again and replied to.
+    await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: true })`)
+    await pressWide('apart-3')
+    await key('Shift', 'ShiftLeft', 8)
+    await ev(`(() => { const b = [...document.querySelectorAll('.wide .gh-th-head button')].find((e) => e.textContent === '해결'); b.focus(); b.click() })()`)
+    await wait(`[...document.querySelectorAll('.wide .gh-th-head button')].some((e) => e.textContent === '해결 취소') && !!document.querySelector('.wide .gh-reply')`)
+    await sleep(600)
+    assert.deepEqual([await open(), await ev(`document.querySelectorAll('.wide .gh-c').length > 0 && document.querySelector('.wide').contains(document.activeElement)`)], [true, true])
+    // Its worktree goes, and comes back: the view says so each time the window has the focus again.
+    for (const ok of [false, true]) {
+      await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: ${ok} }); window.dispatchEvent(new Event('focus'))`)
+      await wait(`!!document.querySelector('.wide .gh-reply') === ${ok}`)
+    }
+    await key('Escape', 'Escape')
+    await sleep(300)
+    assert.equal(await open(), false)
+    // A folded file is not drawn while the view is open: the words written meanwhile are in the thread's own box after.
+    await cdp('Page.reload')
+    await sleep(2500)
+    await conversation()
+    const own = `document.querySelector('.diff #ght-seed-thread .gh-reply textarea')`
+    const fold = `[...document.querySelectorAll('.file-head .name')].find((e) => e.textContent.includes('widget-24.tsx'))`
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+    await wait(`${own}?.getBoundingClientRect().height > 0`)
+    await wait(`window.__text.includes('"skills"')`) // the stub's agent writes the file once, which draws every file again
+    await sleep(800)
+    await ev(`${fold}.click()`)
+    await wait(`${fold}.ariaExpanded === 'false'`)
+    await pressWide('seed-thread')
+    await press('.wide .gh-reply textarea')
+    await key('End', 'End')
+    await type(', and the rest')
+    await ev(`document.querySelector('.wide [data-anchor="ghrow.seed-thread"]').click()`)
+    await wait(`${own}?.getBoundingClientRect().height > 0`)
+    await sleep(800)
+    assert.match(await ev(`${own}.value`), /, and the rest$/, 'the words are not left behind')
+    // Two proposals wait in one thread: the focus on the second's Approve never touches the first's, over a redraw and an approval.
+    await ev(`(() => {
+      window.__suggest = {}
+      window.__applied = []
+      Object.assign(window.__handlers, {
+        'ask.replies': ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) }),
+        'gh.changePrepare': ({ id }) => ({ token: id, projects: [], branch: 'sample/label', existing: { id: 'sample', name: 'sample/label' } }),
+        'gh.changeApply': ({ token }) => (window.__applied.push(token), { state: 'sent', workId: 'work', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/label', agent: 'claude', since: Date.now(), branch: 'sample/label' })
+      })
+      const focus = HTMLElement.prototype.focus
+      HTMLElement.prototype.focus = function (o) { focus.call(this, o); const id = document.activeElement.closest('[data-change]')?.dataset.change; if (id) window.__on2?.push(id) }
+    })()`)
+    for (const [name, id, at] of [['wide', 'seed-thread', '.wide .gh-thread'], ['list', 'apart-3', '.conv [data-id="apart-3"]']]) {
+      if (name === 'wide') await pressWide(id)
+      const ids = []
+      for (const q of ['Edit ONE', 'Edit TWO']) {
+        const n = await ev('window.__asked?.length ?? 0')
+        await ev(`document.querySelector('${at} .gh-th-head').scrollIntoView({ block: 'center' })`)
+        await press(`${at} .gh-th-head button`, '질문')
+        await type(q)
+        await press(`${at} button[data-send^="ask:"]`)
+        await wait(`window.__asked?.length === ${n + 1}`)
+        ids.push(await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`))
+        await ev(`window.__suggest['${ids.at(-1)}'] = { text: 'I can do that.', at: '', agentId: 'claude', proposal: { changes: ['${q}'], commit: false, push: false } }`)
+        await wait(`!!document.querySelector('${at} [data-change="${ids.at(-1)}"] .primary:not(:disabled)')`)
+      }
+      await key('Shift', 'ShiftLeft', 8)
+      await ev(`document.querySelector('${at} [data-change="${ids[1]}"] .primary').focus(); window.__on2 = []`)
+      await ev(`window.__gh.threads().find((x) => x.id === '${id}').comments[0].body += ' Once more.'`)
+      await refresh()
+      await wait(`document.querySelector('${at}').textContent.includes('Once more.')`)
+      const now = () => ev(`[document.activeElement.closest('[data-change]')?.dataset.change, document.activeElement.matches('.primary')]`)
+      assert.deepEqual(await now(), [ids[1], true], `${name}: the focus stays on its own Approve`)
+      const enter = async () => {
+        for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+        await sleep(600)
+      }
+      await enter()
+      assert.deepEqual(await ev('window.__applied.splice(0)'), [ids[1]])
+      assert.equal((await now())[0], ids[1], `${name}: the focus stays in the approved one`)
+      await enter()
+      assert.deepEqual(await ev('window.__applied'), [], `${name}: a second Enter approves nothing`)
+      assert.deepEqual(await ev(`window.__on2.filter((x) => x === '${ids[0]}')`), [], `${name}: not for a moment on the other`)
+      await ev('window.__on2 = undefined')
+    }
+    console.log('PASS wide-entry')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
   if (scene === 'thread-steady') {
@@ -7872,7 +8070,7 @@ if (process.argv[5] === 'gh') {
     console.log('RANGE picked', await count()); await shot('range-picked')
     if (process.env.LEFT) { await scrollTo('.gh-c', 'left range'); await ev(`document.querySelector('.diff').scrollBy(0, -160)`); await sleep(600); await shot('range-left') }
     await press('#ght-PRRT_kwDOWX9GK87F8ETg .gh-disclosure'); await sleep(900)
-    await press('#ght-PRRT_kwDOWX9GK87F8ETg .conv-code'); await sleep(800)
+    await press('[data-anchor="convwide.PRRT_kwDOWX9GK87F8ETg"]'); await sleep(800)
     console.log('RANGE snippet', await ev(`[...document.querySelectorAll('.gh-snip .view-overlays .gh-range')].length + ' marked lines'`)); await shot('range-apart')
   }
   // LEFT card (LEFT=1 ... gh leftcard): the thread on deleted old 4-5 sits under "for (const item of items)".
