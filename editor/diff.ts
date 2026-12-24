@@ -379,6 +379,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     mod.onDidContentSizeChange(fit)
     const positionBehavior = () => {
       for (const { editor, widget } of s.behaviorWidgets?.widgets ?? []) editor.layoutContentWidget(widget)
+      placeColumns(s)
       fitBehaviorBox(s)
     }
     mod.onDidLayoutChange(positionBehavior)
@@ -974,8 +975,16 @@ function revealAnchors(s: Section, path: string) {
 
 /** Last measured zone heights, so a re-render starts at the right height and nothing jumps. */
 const zoneHeights = new Map<string, number>()
+/** Split: where each side's code starts and how wide it is, for the layer over both columns. `--new-x` counts from `--code-left`. */
+function placeColumns(s: Section) {
+  const old = s.editor!.getOriginalEditor().getLayoutInfo()
+  const now = s.editor!.getModifiedEditor().getLayoutInfo()
+  const px = { 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
+  for (const [name, value] of Object.entries(px)) s.layer.style.setProperty(`--${name}`, `${value}px`)
+}
 function fitBehaviorBox(s: Section) {
-  for (const box of s.host.querySelectorAll<HTMLElement>('.changed-behavior-box, .about-behavior')) {
+  // Split: the note's own column limits it (style.ts).
+  for (const box of s.host.querySelectorAll<HTMLElement>(s.split ? '.about-behavior' : '.changed-behavior-box, .about-behavior')) {
     const right = Math.min(s.track.getBoundingClientRect().right, diffEl.getBoundingClientRect().right)
     box.style.maxWidth = `${Math.max(0, right - box.getBoundingClientRect().left - (box.matches('.asking, .about-behavior') ? 0 : 8))}px`
   }
@@ -1021,7 +1030,7 @@ function placeZones(s: Section, path: string, r: Review) {
     style: `${sevVar(cur)}; --x: ${lay.decorationsLeft + 2}px; --w: ${lay.contentLeft - lay.decorationsLeft - 2}px; --y: ${y}px`
   })
   s.layer.replaceChildren()
-  s.layer.style.setProperty('--code-left', `${s.editor!.getOriginalEditor().getLayoutInfo().contentLeft}px`)
+  placeColumns(s)
   const orig = s.editor!.getOriginalEditor()
   // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals).
   s.mates = []

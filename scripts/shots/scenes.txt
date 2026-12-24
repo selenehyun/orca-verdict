@@ -28,6 +28,9 @@
 9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior ask-delete
 9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=light W=760 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior ask-delete
 9 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior ask-twins
+10 GH=remote HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior column
+10 GH=remote HOME_WS=1 PERSIST=1 THEME=light node scripts/shots/real.mjs normal sandbox-pr1-finding split changed-behavior column
+8 GH=remote HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1-finding unified changed-behavior column
 7 THEME=dark W=1400 node scripts/shots/real.mjs off get-started unified welcome
 6 THEME=light W=1400 node scripts/shots/real.mjs off get-started unified welcome
 7 THEME=dark W=600 node scripts/shots/real.mjs off get-started unified welcome
@@ -65,6 +68,9 @@
 5 GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
 6 GH=remote PICKER_PR=fail W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
 5 GH=remote PICKER_PR=slow SELECTION_REDUCED=1 W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
+24 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified starting
+6 GH=remote THEME=light OPEN_ONLY=1 node scripts/shots/real.mjs off sandbox-pr1 unified starting
+6 GH=remote W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off sandbox-pr1 unified starting
 9 THEME=dark W=1400 node scripts/shots/real.mjs off sample unified order dense
 9 THEME=dark W=1000 node scripts/shots/real.mjs off sample unified order dense
 9 THEME=dark W=620 node scripts/shots/real.mjs off sample unified order dense

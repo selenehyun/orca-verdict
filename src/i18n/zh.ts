@@ -288,6 +288,8 @@ export const zh: Catalog = {
   'keys.comment': '评论',
   'keys.undo': '撤销',
   'bar.status': '{selected, plural, =0 {} other {已选 # 条 · }}已判断 {decided} · 剩余 {left}',
+  'bar.starting': '准备中：{names}',
+  'bar.starting.file': '评审文件',
   'cost.label': '预估费用',
   'cost.estimate': '基于 claude CLI 报告的 API 标价估算。订阅套餐下并非实际账单。',
   'cost.aria': '预估费用明细',

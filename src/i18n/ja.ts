@@ -288,6 +288,8 @@ export const ja: Catalog = {
   'keys.comment': 'コメント',
   'keys.undo': '元に戻す',
   'bar.status': '{selected, plural, =0 {} other {#件選択 · }}判断 {decided} · 残り {left}',
+  'bar.starting': '準備中: {names}',
+  'bar.starting.file': 'レビューファイル',
   'cost.label': '推定費用',
   'cost.estimate': 'claude CLI が報告した API 定価にもとづく推定です。サブスクリプションでは実際の請求額ではありません。',
   'cost.aria': '推定費用の内訳',
