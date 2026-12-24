@@ -104,6 +104,8 @@ export class Finder {
     this.version = 0
     this.imports = new Map()
     this.missing = new Set()
+    this.names = new WeakMap()
+    this.forms = new WeakMap()
     this.packages = new Map()
     this.libFiles = new Map()
     /** The declaration files the project holds now. */
@@ -521,7 +523,7 @@ export class Finder {
     const has = (list) => [...list].filter(word).map((n) => `${n}: $Any; `).join('')
     return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any'].map((call) => {
       const any = `interface $Any { ${has(names)}[key: string]: $Any; ${call}; new ${some}(...all: $Any[]): $Any }\n`
-        + `interface $Default${some} extends $Any {}\ndeclare const $Default: $Any & { ${has(inside)} }\ndeclare namespace $Default {\n${[...inside].filter(word).map(type).join('')}}\n`
+        + `interface $Default${some} extends $Any {}\ninterface $AnyDefault extends $Any { ${has(inside)} }\ndeclare const $Default: $AnyDefault\ndeclare namespace $Default {\n${[...inside].filter(word).map(type).join('')}}\n`
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
         .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, any + rest, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
       const jsx = ts.createSourceFile('/apart2.d.ts', `${any}declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } }\n`, ts.ScriptTarget.ESNext, true)
@@ -536,30 +538,54 @@ export class Finder {
     return !checker.resolveName('JSX', undefined, ts.SymbolFlags.Namespace, false) && !(file && checker.getJsxIntrinsicTagNamesAt(file).length)
   }
 
-  /** Whether what a form of a function takes names, itself or through types of the repository, something no import here leads to. */
-  lacks({ declaration, parameters }) {
+  /** What the types written in a declaration name: symbols of the repository, or `lost`, something no import here leads to. Each
+   *  declaration is walked once per checker: a call of `app.get` alone asks about hundreds, for every one of its forms. */
+  named(node) {
     const checker = this.svc.getProgram().getTypeChecker()
-    const seen = new Set()
-    const names = (n) => {
-      if (ts.isBlock(n)) return false
+    if (!this.names.has(checker)) this.names.set(checker, new Map())
+    const known = this.names.get(checker)
+    if (known.has(node)) return known.get(node)
+    const found = { lost: false, symbols: new Set() }
+    known.set(node, found)
+    const walk = (n) => {
+      if (found.lost || ts.isBlock(n)) return
       const name = ts.isTypeReferenceNode(n) ? n.typeName : ts.isExpressionWithTypeArguments(n) ? n.expression : ts.isTypeQueryNode(n) ? n.exprName : ts.isImportTypeNode(n) ? (n.qualifier ?? n.argument) : undefined
       if (name) {
         let symbol = checker.getSymbolAtLocation(name)
         if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)
-        if (!symbol || checker.isUnknownSymbol(symbol)) return true
-        if (!seen.has(symbol)) {
-          seen.add(symbol)
-          for (const d of symbol.declarations ?? []) {
-            const { fileName } = d.getSourceFile()
-            if (fileName.startsWith('/apart') || (fileName.startsWith(ROOT) && !ts.isSourceFile(d) && names(d))) return true
-          }
-        }
+        if (!symbol || checker.isUnknownSymbol(symbol)) return void (found.lost = true)
+        found.symbols.add(symbol)
       }
-      return !!ts.forEachChild(n, names)
+      ts.forEachChild(n, walk)
     }
-    return [...(declaration.typeParameters ?? []), ...declaration.parameters].some(names)
-      // The type a form is given by what it belongs to: `set(x: T)` of a `Store<Lost>`.
-      || parameters.some((x) => checker.typeToString(checker.getTypeOfSymbol(x), undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any'))
+    walk(node)
+    return found
+  }
+
+  /** Whether one of `types`, or what `nodes` declare, has something no import here leads to in it, itself or through types of
+   *  the repository. A named type prints as its name alone, so its declarations are followed. */
+  lacks(types, nodes = []) {
+    const checker = this.svc.getProgram().getTypeChecker()
+    const seen = new Set(types)
+    const symbols = new Set()
+    for (const type of seen) {
+      if (checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any')) return true
+      for (const symbol of [type.symbol, type.aliasSymbol]) if (symbol) symbols.add(symbol)
+      const parts = type.isUnionOrIntersection() ? type.types : type.objectFlags & ts.ObjectFlags.Reference ? checker.getTypeArguments(type) : type.objectFlags & ts.ObjectFlags.ObjectLiteral ? type.getProperties().map((x) => checker.getTypeOfSymbol(x)) : []
+      for (const part of [...parts, ...(type.aliasTypeArguments ?? [])]) seen.add(part)
+    }
+    const add = (node) => {
+      const { lost, symbols: more } = this.named(node)
+      for (const symbol of more) symbols.add(symbol)
+      return lost
+    }
+    if (nodes.some(add)) return true
+    for (const symbol of symbols)
+      for (const d of symbol.declarations ?? []) {
+        const { fileName } = d.getSourceFile()
+        if (fileName.startsWith('/apart') || (fileName.startsWith(ROOT) && !ts.isSourceFile(d) && add(d))) return true
+      }
+    return false
   }
 
   /** Whether the way to the name goes through something that what no import here leads to decides, and TypeScript just takes one:
@@ -572,13 +598,15 @@ export class Finder {
       if (!n || seen.has(n)) return false
       seen.add(n)
       const type = n !== node && ts.isExpression(n) && checker.getTypeAtLocation(n)
-      if (type && type.isIntersection() && type.types.some((x) => x.symbol?.name === '$Any')) return true
+      if (type && (type.isUnion() ? type.types : [type]).some((x) => x.isIntersection() && x.types.some((y) => y.symbol?.name === '$Any'))) return true
       if (ts.isCallOrNewExpression(n)) {
         const called = checker.getTypeAtLocation(n.expression)
         const forms = ts.isNewExpression(n) ? called.getConstructSignatures() : called.getCallSignatures()
-        const given = () => n.arguments?.some((a) => !ts.isFunctionLike(a) && checker.typeToString(checker.getTypeAtLocation(a), undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any'))
+        const given = () => this.lacks((n.arguments ?? []).filter((a) => !ts.isFunctionLike(a)).map((a) => checker.getTypeAtLocation(a)))
+        // Kept too: every `app.get(...)` of a file asks about the same forms.
+        const takes = (f) => this.forms.get(f) ?? this.forms.set(f, this.lacks(f.parameters.map((x) => checker.getTypeOfSymbol(x)), [...(f.declaration.typeParameters ?? []), ...f.declaration.parameters])).get(f)
         const from = (root) => (f) => f.declaration?.getSourceFile().fileName.startsWith(root)
-        if (forms.length > 1 && !from('/apart')(forms[0]) && (forms.some((f) => from(ROOT)(f) && this.lacks(f)) || given())) return true
+        if (forms.length > 1 && !from('/apart')(forms[0]) && (forms.some((f) => from(ROOT)(f) && takes(f)) || given())) return true
         return way(n.expression)
       }
       if (ts.isIdentifier(n)) {
@@ -592,7 +620,8 @@ export class Finder {
     if (ts.isPropertyAccessExpression(parent) && parent.name === node) return way(ts.isCallOrNewExpression(parent.parent) && parent.parent.expression === parent ? parent.parent : parent.expression)
     if (ts.isCallOrNewExpression(parent) && parent.expression === node) return way(parent)
     if (ts.isBindingElement(parent)) return way(ts.findAncestor(parent, ts.isVariableDeclaration)?.initializer)
-    return ts.isObjectLiteralElementLike(parent) && way(ts.findAncestor(parent, (n) => ts.isCallOrNewExpression(n) || ts.isStatement(n)))
+    // The function called decides what a key means, never what the value beside it does.
+    return ts.isObjectLiteralElementLike(parent) && parent.name === node && way(ts.findAncestor(parent, (n) => ts.isCallOrNewExpression(n) || ts.isStatement(n)))
   }
 
   /** What a name means with the files loaded so far; `open`: not known, or in the package `library`. */

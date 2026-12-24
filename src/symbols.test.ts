@@ -407,7 +407,11 @@ const LOST: [string, string, string][] = [
   ["import { E } from 'k'\ndeclare const e: { all: B[] }\ne instanceof E ? e.all[0].id : 0", '].id', 'id'],
   ["import { isE } from 'k'\ndeclare const e: { b: B }\nisE(e) ? e.b.id : 0", 'b.id', 'id'],
   ["import { E } from 'k'\ndeclare const e: { b: B }\nif (e instanceof E) { const b = e.b; b.id }", ' b.id', 'id'],
-  ["import { E } from 'k'\ndeclare const e: { b: B }\nif (e instanceof E) { const { b } = e; b.id }", ' b.id', 'id']
+  ["import { E } from 'k'\ndeclare const e: { b: B }\nif (e instanceof E) { const { b } = e; b.id }", ' b.id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { b: B; p: 1 } | { b: { id: string } }\ne instanceof E ? e.b.id : 0", 'b.id', 'id'],
+  // The package's type is inside a type of the repository that is given.
+  ["import type { K } from 'k'\ninterface Ctx { log: K }\ndeclare function f(o: { log: string }): B\ndeclare function f(o: object): C\ndeclare const c: Ctx\nf(c).id", 'f(c).id', 'id'],
+  ["import type { K } from 'k'\ninterface In { log: K[] }\ninterface Ctx { in: In }\ndeclare function f(o: { c: { in: { log: string[] } }[] }): B\ndeclare function f(o: object): C\ndeclare const c: Ctx\nf({ c: [c] }).id", '}).id', 'id']
 ]
 test('a name whose meaning a package that is not installed can change has no answer', async () => {
   const types = { 'package.json': '{ "dependencies": { "k": "1" } }', 'star.ts': "export * from 'k'\n", 't.ts': 'export interface B { id: number }\nexport interface C { id: 2 }\nexport class D { id = 3 }\n' }
@@ -427,6 +431,31 @@ test('a name whose meaning a package that is not installed can change has no ans
   const own = "import * as K from 'k'\nclass Q extends K.Base<number> {\n  go() {}\n}\nnew Q().go()\n"
   assert.equal(await engine({ ...types, 'm.ts': own }).definition('m.ts', ').go', 'go'), 'm.ts:3')
   assert.deepEqual(await engine({ ...types, 'm.ts': own }).usages(['m.ts', 'go() {}', 'go']), { rows: ['m.ts:5'], unsure: 0 })
+})
+
+test('what the code states itself has an answer next to a package that is not installed', async () => {
+  // Without React's types: every search in such a file looks for what is missing.
+  const files = { 'package.json': '{ "dependencies": { "k": "1" } }', 't.ts': 'export interface B { id: number }\n', 'n.ts': 'export const total = 1\n' }
+  const forms = "import type { K } from 'k'\ndeclare function f(o: { by: K }): 1\ndeclare function f(o: { by: number }): 2\n"
+  for (const [code, at, word, want] of [
+    ["import React from 'k'\nconst r = React.useContext(1) as B\nr.id", '\nr.id', 'id', 't.ts:1'],
+    ["import ax from 'k'\nconst r: B = ax.get()\nr.id", '\nr.id', 'id', 't.ts:1'],
+    ["import ax from 'k'\nax.post({ a: total })", 'a: total', 'total', 'n.ts:1'],
+    // What a function does with a value does not change what the value is.
+    [`${forms}f({ by: total })`, 'by: total', 'total', 'n.ts:1'],
+    [`${forms}f({ ...total })`, '...total', 'total', 'n.ts:1']
+  ]) assert.equal(await engine({ ...files, 'm.tsx': `${code}\nimport type { B } from './t'\nimport { total } from './n'\n` }).definition('m.tsx', at.trim(), word), want, code)
+  assert.deepEqual(await engine({ ...files, 'm.tsx': "import ax from 'k'\nimport { total } from './n'\nax.post({ a: total })\n" }).usages(['n.ts', 'total', 'total']), { rows: ['m.tsx:2', 'm.tsx:3'], unsure: 0 })
+})
+
+test('usages of a function with many forms are found before the time runs out', async () => {
+  // Each form names many types, as a router's do. Walked again for every call, this takes minutes. A .tsx file without
+  // React's types is always looked at once more.
+  const each = (text: (i: number) => string) => Array.from({ length: 2000 }, (_, i) => text(i)).join('\n')
+  const files: Record<string, string> = { 'on.ts': `${each((i) => `interface T${i} { a: 1 }`)}\ninterface All {\n${each((i) => `  t${i}: T${i}`)}\n}\nexport interface App {\n${Array.from({ length: 40 }, (_, i) => `  on(at: '${i}', t?: All): void`).join('\n')}\n}\nexport declare const app: App\n` }
+  for (let i = 10; i < 30; i++) files[`u${i}.tsx`] = `import { app } from './on'\n${"app.on('39')\n".repeat(8)}`
+  const { rows, unsure } = await engine(files).usages(['on.ts', "on(at: '0'", 'on'])
+  assert.deepEqual([rows.filter((x) => x.startsWith('u')).length, unsure], [160, 0])
 })
 
 test('settings the read limit cut off are read by the next search', async () => {
