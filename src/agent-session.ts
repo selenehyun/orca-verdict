@@ -260,9 +260,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     if (!path) return miss('workspace_unknown')
     try {
       const ws = await deps.resolveWorkspace(path)
-      const picker = await agentPicker(orca, ws.id, undefined, 'peek')
+      const picker = await agentPicker(orca, ws.id, 'peek')
       if (!picker.agents) return miss('cache_miss')
-      const models = cachedModels(ws.id, picker.choice.id)
+      const models = picker.choice && cachedModels(ws.id, picker.choice.id)
       orca.log(`agent.peek ${models ? 'cache_hit' : 'model_miss'} ${Math.round(performance.now() - started)} ms`)
       return { picker, ...(models ? { models } : {}) }
     } catch {
@@ -272,7 +272,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
 
   orca.panels.handle('agent.picker', async ({ choice, restore, workspacePath }, { panel }) => catalogRequest('picker', async () => {
     const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
-    const current = await agentPicker(orca, ws.id, undefined, choice ? undefined : restore)
+    const current = await agentPicker(orca, ws.id, choice ? undefined : restore)
     if (!choice) return current
     if (!current.agents?.some((a) => a.id === choice.id)) throw new Error(coded('agent.choiceUnavailable', { agent: choice.id }))
     if (choice.model) {
@@ -285,7 +285,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
 
   orca.panels.handle('agent.models', async ({ agent, restore, workspacePath }, { panel }) => catalogRequest('models', async () => {
     const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
-    const { agents } = await agentPicker(orca, ws.id, undefined, restore)
+    const { agents } = await agentPicker(orca, ws.id, restore)
     if (!agents?.some((a) => a.id === agent)) return {}
     const { value: models, stale } = await modelCatalog(orca, ws.id, agent, restore)
     return { models, ...(stale ? { stale } : {}) }

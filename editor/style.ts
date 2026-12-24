@@ -390,7 +390,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .question-response .btn { margin-top: 6px; } .question-response .md-code-head .btn { margin-top: 0; }
 .question-progress { color: var(--orca-muted-foreground); font-size: 12px; }
 .question-elapsed { display: inline-block; min-width: 4ch; font-variant-numeric: tabular-nums; }
-.question-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.question-status, .keys-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .msg .who { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); margin-right: 8px; }
 .agent-who { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .agent-who .agent-picker-mark { width: 12px; height: 12px; }
@@ -679,6 +679,32 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }
+/* The shortcuts window (editor/keys.ts). A row's look follows Orca's ShortcutCommandBlock. */
+.keys-win { width: min(620px, calc(100vw - 32px)); height: min(740px, calc(100dvh - 32px)); padding: 0; gap: 0; }
+.keys-win [hidden] { display: none; }
+.keys-head { position: relative; display: grid; gap: 4px; padding: 16px 24px 12px; }
+.keys-head h2 { font-size: 15px; }
+.keys-head .gh-url { margin-top: 8px; height: 32px; }
+.keys-head .icon-btn { position: absolute; top: 12px; right: 16px; font-size: 15px; }
+.keys-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 24px 16px; border-top: 1px solid var(--line); }
+.keys-list h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
+.keys-box { border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; }
+.keys-row { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 4px 0; }
+.keys-row:not([hidden]) ~ .keys-row { border-top: 1px solid var(--line); }
+.keys-name { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: anywhere; }
+.keys-name .gh-badge { margin-left: 8px; vertical-align: top; }
+.keys-name small { display: block; font-size: 11px; line-height: 16px; color: var(--orca-muted-foreground); }
+.keys-name small.bad { color: var(--tone-caution); }
+.keys-win:lang(ko) :is(small, .gh-hint) { word-break: keep-all; }
+.keys-row .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); font-size: 15px; }
+@media (hover: hover) { .keys-row:not(:hover, :focus-within) .keys-remove { opacity: 0; } }
+.keys-rec { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: var(--ctl-h); padding: 0 6px; margin-right: -6px; border: 1px solid transparent; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
+.keys-rec:hover { border-color: var(--ctl-line); background: var(--ctl-hover); }
+.keys-rec[aria-pressed="true"] { padding: 0 10px; border-color: var(--orca-ring); outline: 2px solid transparent; background: var(--orca-accent); color: var(--orca-accent-foreground); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 30%, transparent); }
+.keys-rec kbd { min-width: 22px; height: 22px; background: var(--ctl); color: var(--orca-popover-foreground); }
+.keys-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 24px; border-top: 1px solid var(--line); }
+.keys-foot .gh-hint { flex: 1 1 200px; }
+@media (max-width: 520px) { .keys-head, .keys-list, .keys-foot { padding-inline: 16px; } }
 .gh-merge p { margin: 0; overflow-wrap: anywhere; } #gh-merge-facts { display: flex; flex-direction: column; gap: 8px; }
 .gh-merge-warn { font-size: 12px; color: var(--orca-foreground); }
 .gh-merge-warn::before { content: '⚠ '; content: '⚠ ' / ''; }

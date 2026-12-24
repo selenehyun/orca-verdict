@@ -236,11 +236,16 @@ export default function activate(host: OrcaWorkerApi): void {
   void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`))
   const { adopt, target } = sessionRequests(orca, sessionDeps, life.signal)
 
-  orca.panels.handle('review.openFile', async ({ path }, { panel }) => {
+  orca.panels.handle('review.openFile', async ({ path, shown }, { panel }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
     const ws = await tabWs(panel.id)
     const inside = await pathInWorkspace(ws.path, path)
     if (!inside) throw new Error(coded('error.outsideWorkspace', { path, workspace: ws.name }))
+    if (shown !== undefined) {
+      // The checkout may be on another commit, or this may be a workspace without the reviewed code at all.
+      const text = await readFile(join(ws.path, inside), 'utf8').catch((e: { code?: string }) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? undefined : Promise.reject(e)))
+      if (text === undefined || textTag(text.replace(/\r\n/g, '\n')) !== shown) return { opened: false as const, disk: text === undefined ? 'missing' as const : 'differs' as const }
+    }
     await openInEditor(orca, ws, inside)
     return { opened: true as const }
   })
