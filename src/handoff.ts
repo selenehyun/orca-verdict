@@ -328,6 +328,8 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
   agent?: string
   /** Asked once the agent is ready, right before it gets the prompt: a rejection sends nothing. */
   before?: () => Promise<unknown>
+  /** Last, right before the text is typed (never for a launch, which needs no focus): shows the agent's workspace. */
+  show?: () => Promise<unknown>
   /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
   anyLive?: boolean
   /** Terminals `anyLive` passes over (changeWork). */
@@ -347,6 +349,8 @@ export const readiest = <A extends { terminalId?: string | null; state: string; 
 export const nothingTyped = (e: Error) => Promise.reject(Object.assign(e, { untyped: true as const }))
 /** Orca's codes for a call it turned away without running it (host API, Errors). */
 const REFUSED = new Set(['invalid_request', 'invalid_params', 'unknown_method', 'capability_denied', 'consent_required', 'not_permitted', 'rate_limited', 'unavailable', 'too_large'])
+/** Orca's words for a terminal it does not type into: its workspace is not the focused one. */
+export const OUTSIDE = /outside the active worktree|no active worktree/
 const codeOfCall = (e: Error) => String((e as { code?: unknown }).code)
 
 // The only two ways text reaches an agent's terminal (typeInto, launch), so both make it typable.
@@ -364,7 +368,7 @@ export async function typeInto(orca: OrcaWorkerApi, workspaceId: string, termina
   const now = agents.find((a) => a.terminalId === terminalId)
   if (!takes(now?.state)) return nothingTyped(now ? asksPerson(now) : new Error(coded('skills.noSession')))
   // Orca's own words for a terminal it does not type into (its workspace lost the focus): thrown, not `accepted: false`.
-  const sent = await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true }).catch((e: Error) => REFUSED.has(codeOfCall(e)) || /outside the active worktree|no active worktree/.test(e.message) ? nothingTyped(e) : Promise.reject(e))
+  const sent = await orca.host.call('terminal.sendText', { terminalId, text: typable(text), enter: true }).catch((e: Error) => REFUSED.has(codeOfCall(e)) || OUTSIDE.test(e.message) ? nothingTyped(e) : Promise.reject(e))
   if (!sent.accepted) return nothingTyped(new Error(coded('handoff.notTyped')))
 }
 // Orca 1.4.315's plugin MCP launch wiring and Settings → MCP servers file integrations.
@@ -608,6 +612,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   const to = await reach(orca, ws, o).catch(nothingTyped)
   if (!to) return { path: 'launch', ...await launch(orca, ws.id, prompt, o.fixAgent, o.before) }
   await o.before?.().catch(nothingTyped) // reach can wait minutes
+  await o.show?.().catch(nothingTyped)
   // A pinned agent can exit while before() saves the request, leaving a shell in the same panel.
   await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined)
   return to

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { workspaceForPr } from './agent-session'
 import { isPrForm, parseReview, serializeReview } from './format'
-import { partOf, whichPrs } from './gh-model'
+import { type GhLoad, partOf, whichPrs } from './gh-model'
 import { paramsOf, text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
 import { run } from './git'
@@ -329,7 +329,7 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
         await assert.rejects(worker.request('review.diskText', { ...prFrame, tags: selfTags }, editor), (error: unknown) => error instanceof Error && error.message.includes(prFile) && !error.message.includes(selfFile))
         assert.ok(worker.posts.some((event) => event.event === 'review.diskChanged' && event.panel === 'test-panel' && (event.payload as { verdictFrame: string }).verdictFrame === prFrame.verdictFrame), JSON.stringify(worker.posts))
         const load = { ...prFrame, github: gitHub }
-        const { key, pr: meta } = await worker.request('gh.load', load, editor)
+        const { key, pr: meta } = await worker.request('gh.load', load, editor) as GhLoad
         const comment = {
           ...prFrame, key, id: 'fixture-comment', expectedHead: headSha, diff: { head: headSha, baseSha }, pending: meta.pending ?? null, viewer: meta.viewer,
           mutation: { op: 'thread' as const, path: 'src/a.ts', body: 'PR comment', anchor: { line: 2, side: 'RIGHT' as const } }
@@ -1093,6 +1093,10 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
     assert.equal(await handlers['gh.peek']!({ ...early, tag: 'different' }, unbound), null)
     assert.deepEqual((await handlers['gh.load']!(early, bound))?.view, view)
     assert.equal((await handlers['gh.load']!(early, { panel: { id: 'copy' } }))?.view, undefined)
+    // A tab that went to another workspace, still with the first one's load: its view is not saved over anything there.
+    const moved = { panel: { id: 'other-workspace' } }, stray = { ...view, drafts: [['q:a.ts:RIGHT-1', 'Not of this workspace']] }
+    assert.deepEqual(await handlers['gh.view']!({ key: saved!.key, review: early.review, view: stray, at: 2 }, moved), { ok: false })
+    assert.deepEqual((await handlers['gh.asks']!({ review: early.review }, moved) as unknown as { view: typeof view }).view.drafts, [])
     const next = await handlers['gh.load']!({ github, mode: 'force' }, { panel: { id: 'next-frame' } })
     assert.equal(reads.length, 2)
     await handlers['gh.mutate']!({ key: next!.key, id: 'resolve-cached', viewer: 'alice', expectedHead: 'a', diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, { panel: { id: 'next-frame' } })

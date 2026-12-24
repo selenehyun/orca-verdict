@@ -186,6 +186,7 @@
 20 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh draft-owner
 19 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
 13 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-redraw
+15 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-left
 45 GH=remote AGENT=working WRAP=on PREFIX=suggest- node scripts/shots/real.mjs off sandbox-pr1 unified gh reply-suggestion
 12 GH=remote AGENT=working LOCAL=conversation THEME=dark W=320 node scripts/shots/real.mjs off thread-scroll unified gh conversation
 12 GH=remote AGENT=working LOCAL=conversation THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh conversation
