@@ -2141,6 +2141,22 @@ if (process.argv[5] === 'order') {
       assert.deepEqual(await steps(), all.slice(1), 'a review write during the scroll')
     }
     await size(900)
+    // A slow start: the page is busy past SETTLE_MS before it first shows the diff. The rules, there right after, still order it as if there first.
+    await cdp('Page.navigate', { url: `${site}/wire.mjs` })
+    await sleep(200)
+    await ev('sessionStorage.clear()')
+    const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, seen) => {
+      if (!document.querySelector('.review-order-step')) return
+      seen.disconnect()
+      window.__slowStart = !window.__rulesAsked
+      for (const end = performance.now() + 1700; performance.now() < end;);
+    }).observe(document, { subtree: true, childList: true })` })
+    await cdp('Page.navigate', { url })
+    await settled("window.__rulesAsked && document.querySelector('.review-order-step:last-child .review-order-count').textContent.endsWith('/3')")
+    assert.equal(await ev('window.__slowStart'), true, 'The page was busy before the rules were asked for')
+    assert.deepEqual(await steps(), all, 'a slow start')
+    assert.deepEqual((await diffOrder()).slice(0, 2), [domain, service], 'a slow start')
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
     // A long path as the reason wraps: the list never scrolls sideways.
     await cdp('Page.navigate', { url: `${site}/wire.mjs` })
     await sleep(200)
