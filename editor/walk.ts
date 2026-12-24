@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/format'
-import { answerOf, answersOf, type Check, type CitationPlace, citationRef, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
+import { answerOf, answersOf, type Check, type CitationPlace, citationRef, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
 import { diffSource } from '../src/gh-model'
@@ -21,7 +21,8 @@ import { sameReview } from '../src/merge'
 import { LONG, answerMarkdown } from './github'
 
 // ---- explanations: whole files, checks, the walkthrough ----
-type FileText = { text?: string; error?: string; path?: string; ref?: CodeRef; preferred?: true }
+/** `matches`: every file the citation can mean, the likeliest first; `path` is the one read. */
+type FileText = { text?: string; error?: string; path?: string; ref?: CodeRef; preferred?: true; matches?: string[]; partial?: true }
 /** Whole-file text read from git per (workspace, actual ref, path), for this editor session only; a failed
  *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
 const fileCache = new Map<string, { pending: Promise<FileText>; text?: string }>()
@@ -67,6 +68,7 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
   if (!where || !at) {
     const files = source?.files ?? []
     const matches = resolveSuffix && !files.some((file) => file.path === path) ? files.filter((file) => file.path.endsWith('/' + path)) : []
+    if (matches.length > 1) return Promise.resolve({ matches: matches.map((file) => file.path) })
     const match = matches.length === 1 ? matches[0] : undefined
     const embedded = match?.content?.[ref]
     return Promise.resolve(match && embedded !== undefined ? { path: match.path, text: embedded } : { error: coded('error.noSource') })
@@ -109,21 +111,38 @@ export const checks = new Map<string, Check | 'pending'>()
 let checksFor = ''
 function missingFile(found: FileText) {
   const key = codeOf(found.error)
-  return key === 'git.noPath' || key === 'gh.err.notFound' || key === 'git.notFile' || key === 'error.noSource'
+  return key === 'cited.none' || key === 'cited.truncated' || key === 'git.noPath' || key === 'gh.err.notFound' || key === 'git.notFile' || key === 'error.noSource'
 }
-export async function readCitation({ path, ref, resolveSuffix, deletedFallback, preferred }: Pick<CitationPlace, 'path' | 'ref' | 'resolveSuffix' | 'deletedFallback' | 'preferred'>, source: Review): Promise<FileText> {
+/** The file a shortened path most likely means (rankMatches), or the one the person chose. */
+async function bestMatch({ path, ref, line, near, pick }: CitationPlace, found: FileText, source: Review): Promise<FileText> {
+  const gone = ref === 'base' ? 'added' : 'deleted'
+  const listed = found.partial ? source.files.filter((f) => f.path.endsWith('/' + path) && fileStatus(f) !== gone).map((f) => f.path) : []
+  const matches = rankMatches([...new Set([...found.matches!, ...listed])], source.files, near)
+  if (!matches.length) return { error: coded('cited.truncated', { path }) }
+  let first: FileText | undefined
+  // shortcut: a file without the cited line gives way to the next, five reads at most; more if the right one is often further down.
+  for (const at of pick ? [pick] : matches.slice(0, 5)) {
+    const file: FileText = { ...await fileText(ref, at, false, source), path: at, matches, ...(found.partial ? { partial: true } : {}) }
+    if (file.text === undefined || verifyPlace({ path: at, ref, line }, file.text).ok) return file
+    first ??= file
+  }
+  return first!
+}
+export async function readCitation(place: CitationPlace, source: Review): Promise<FileText> {
+  const { path, ref, resolveSuffix, deletedFallback, preferred } = place
   for (const exact of preferred ?? []) {
     const found = await fileText(exact.ref, exact.path, false, source)
     if (found.text !== undefined) return { ...found, ...exact, preferred: true }
     if (!missingFile(found)) return found
   }
-  const found = await fileText(ref, path, resolveSuffix, source)
+  const read = await fileText(ref, path, resolveSuffix, source)
+  const found = read.matches ? await bestMatch(place, read, source) : read
   if (!deletedFallback || !missingFile(found)) return found
   const deleted = await fileText('base', deletedFallback, false, source)
   return deleted.text === undefined ? found : { ...deleted, path: deletedFallback, ref: 'base' }
 }
 const sourceOfWalk = (f: Finding) => walk?.answer?.finding === f ? walk.answer.review : undefined
-const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.path, sourceOfWalk(f)), f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed, s.resolveSuffix, s.deletedFallback, s.verification, s.preferred])
+const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.path, sourceOfWalk(f)), f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed, s.resolveSuffix, s.pick, s.deletedFallback, s.verification, s.preferred])
 const verifyStop = (s: Stop, found: FileText) => verifyPlace(found.preferred ? { path: found.path ?? s.path, ref: found.ref ?? s.ref, line: s.line } : { ...s, ...s.verification }, found.text)
 export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(checkKey(f, s)))
 const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()
@@ -236,12 +255,13 @@ function clearWalkMotion() {
 }
 
 const walkWait = h('p', { class: 'hintbar', role: 'status' })
+const walkMatches = h('div', { class: 'hintbar', hidden: true })
 const walkPatch = h('div', { class: 'walk-patch', hidden: true })
 /** The step whose code the editor shows. */
 let walkShown: { track?: string; at: number; key: string } | undefined
 let walkSource = ''
-let walkResolved: Pick<FileText, 'path' | 'ref' | 'preferred'> = {}
-let walkFailed: { key: string; error: string } | undefined
+let walkResolved: Omit<FileText, 'text' | 'error'> = {}
+let walkFailed: FileText & { key: string; error: string } | undefined
 let lastWalkStop: Stop | undefined
 
 export function openWalk(id: string, at = 0, track?: string) {
@@ -800,7 +820,7 @@ export function renderWalk() {
   // The code and an open ask box stay where they are: taken out of the page, even to be put back, they lose the focus and
   // what is being composed.
   let head = walkEl.querySelector<HTMLElement>('.narration')
-  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration', role: 'group', tabindex: '-1' })), walkWait, walkPatch, walkHost)
+  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration', role: 'group', tabindex: '-1' })), walkMatches, walkWait, walkPatch, walkHost)
   head.setAttribute('style', sevVar(f))
   head.setAttribute('aria-label', f.title)
   const previousThread = head.querySelector<HTMLElement>('[data-walk-thread]')
@@ -883,12 +903,47 @@ export function layoutWalk() {
   zone.domNode.firstElementChild?.dispatchEvent(new Event('finding-card-resize'))
   follow()
 }
+/** The person takes another of the files a shortened path can mean, for every step of this answer that cites it. */
+function pickMatch(stop: Stop, pick: string) {
+  const answer = walk?.answer
+  if (!answer) return
+  const { finding } = answer
+  const steps = finding.explain!.steps.map((s) => s.kind === 'code' && s.path === stop.path && s.ref === stop.ref ? { ...s, pick } : s)
+  walk = { ...walk!, answer: { ...answer, finding: { ...finding, explain: { ...finding.explain!, steps } } } }
+  render()
+}
+const stepOf = (f: Finding, stop: Stop) => JSON.stringify([f.id, stop.key])
+let onPick = (_: string) => {}
+/** Which of several files is on screen, and the others to take instead. The list stays the same element, so it keeps the focus. */
+function showMatches({ path, matches, partial }: FileText, f: Finding, stop: Stop) {
+  walkMatches.dataset.step = stepOf(f, stop)
+  walkMatches.hidden = !matches
+  if (!matches) return
+  onPick = (pick) => pickMatch(stop, pick)
+  const says = t(partial ? 'cited.partial' : 'cited.several', { n: matches.length, path: stop.path })
+  const drawn = JSON.stringify([says, matches])
+  if (walkMatches.dataset.drawn !== drawn) {
+    const list = h('select', { class: 'gh-pick', 'aria-label': says }, ...matches.map((at) => h('option', { value: at }, at))) as HTMLSelectElement
+    list.addEventListener('change', () => onPick(list.value))
+    walkMatches.dataset.drawn = drawn
+    walkMatches.replaceChildren(h('span', { 'data-say': true }, says), list)
+  }
+  walkMatches.querySelector('select')!.value = path!
+}
+/** The repository's files on GitHub at the commit the step cites. */
+function browseButton(ref: CodeRef, source: Review | undefined) {
+  const at = source && citationRef(source, ref)?.split('...')[0]
+  if (!at || !source.github) return null
+  const { owner, repo } = source.github
+  return button(t('cited.browse'), { class: 'btn sm' }, () => void orca.shell?.openExternal(`https://github.com/${owner}/${repo}/tree/${at}`).catch(() => null))
+}
 async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const token = ++walkToken
   const pinned = sourceOfWalk(f)
-  const source = JSON.stringify([sourceKey(stop.ref, stop.path, pinned), !!pinned, stop.resolveSuffix, stop.deletedFallback, stop.preferred])
+  const source = JSON.stringify([sourceKey(stop.ref, stop.path, pinned), !!pinned, stop.resolveSuffix, stop.pick, stop.deletedFallback, stop.preferred])
   const active = walkEditor?.getModel()
-  const onScreen = active && source === walkSource ? walkTexts.get(active) : undefined
+  // Among several files the line decides too, so another step asks again.
+  const onScreen = active && source === walkSource && !walkResolved.matches ? walkTexts.get(active) : undefined
   const key = checkKey(f, stop)
   const step = { track: walk!.track, at, key }
   const shown = JSON.stringify(step)
@@ -898,6 +953,8 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     // Another step's code, note and lines are not this one's: gone until its file is read.
     walkStop = undefined
     walkShown = undefined
+    // Taking another of the files keeps the list, and the focus on it.
+    if (walkMatches.dataset.step !== stepOf(f, stop)) walkMatches.hidden = true
     showCode(false)
     const patch = !stop.preferred && previewStop(stop)
     walkPatch.replaceChildren(...(patch ? [patch] : []))
@@ -908,10 +965,14 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const ft: FileText = walkFailed ?? (onScreen === undefined ? await (pinned ? readCitation(stop, pinned) : fileText(stop.ref, stop.path)) : { text: onScreen, ...walkResolved })
   if (token !== walkToken) return
   if (ft.error !== undefined) {
-    walkFailed = { key: shown, error: ft.error }
+    walkFailed = { ...ft, key: shown, error: ft.error }
+    showMatches(ft, f, stop)
+    const why = codeOf(ft.error)
     walkWait.replaceChildren(
       t('walk.unreadable', { ref: stop.ref, path: stop.path, error: textOf(ft.error) }),
-      button(t('action.retry'), { class: 'btn sm' }, () => { walkFailed = undefined; render() })
+      // The commit does not change, so reading it again finds no other file.
+      why === 'cited.none' || why === 'cited.truncated' ? '' : button(t('action.retry'), { class: 'btn sm' }, () => { walkFailed = undefined; render() }),
+      (missingFile(ft) && browseButton(stop.ref, pinned ?? review)) || ''
     )
     return
   }
@@ -919,7 +980,9 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   walkPatch.replaceChildren()
   walkShown = step
   walkSource = source
-  walkResolved = { path: ft.path, ref: ft.ref, preferred: ft.preferred }
+  const { text: _, ...resolved } = ft
+  walkResolved = resolved
+  showMatches(ft, f, stop)
   showCode(true)
   if (!walkEditor) {
     walkEditor = monaco.editor.create(walkHost, { ...typography, ...overflow, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })

@@ -2499,7 +2499,7 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   if (place.preferred) {
     const exact = await readCitation(place, source)
     if (jump !== answerJump || !shows(source)) return
-    if (exact.error) return read(exact.error)
+    if (exact.error && !exact.matches) return read(exact.error)
     if (exact.preferred && exact.path && exact.ref) place = { path: exact.path, ref: exact.ref, line: place.line, note: place.note }
   }
   if (place.unconfirmed) return read()
@@ -2512,9 +2512,10 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
   }
   let file = review.files.find((f) => f.path === place.path)
   if (!file) {
-    const { path, ref } = await readCitation(place, source)
+    const { path, ref, matches } = await readCitation(place, source)
     if (jump !== answerJump || !shows(source)) return
-    if (!unchanged()) return read()
+    // One of several: the reader says so and offers the others.
+    if (matches || !unchanged()) return read()
     if (path) place = { ...place, path, ref: ref ?? place.ref, resolveSuffix: undefined, deletedFallback: undefined }
     file = review?.files.find((f) => f.path === path)
   }

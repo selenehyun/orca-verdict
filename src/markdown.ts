@@ -1,7 +1,9 @@
+import { isRepoPath } from './format'
 import { Lexer, Marked, type Token } from '../vendor/marked/marked.js'
 
 export type Inline =
-  | { t: 'text' | 'code' | 'br'; text: string }
+  /** `file`: the text is a link to a line of the repository, by a relative address. */
+  | { t: 'text' | 'code' | 'br'; text: string; file?: { path: string; line: number; label: string } }
   | { t: 'b' | 'i' | 'del'; children: Inline[] }
   | { t: 'link'; href: string; title?: string; children: Inline[]; picture?: Picture }
 /** A picture attached on GitHub, with the size its comment gives it. */
@@ -24,6 +26,17 @@ export function safeHref(raw: string): string | undefined {
   } catch {
     return undefined
   }
+}
+
+/** The file and line a relative link names, `./` first: that very path. The line may be only in its label. */
+function fileLink(href: string, label: string) {
+  const [, path, hash, colon] = /^(?:\.\/)?([^?#:]+)(?:#L(\d+)(?:C\d+)?(?:-L\d+(?:C\d+)?)?|:(\d+)(?:-\d+)?)?$/.exec(href) ?? []
+  const line = Number(hash ?? colon ?? /:(\d+)(?:-\d+)?`?$/.exec(label)?.[1])
+  if (!path || !Number.isSafeInteger(line) || line < 1) return
+  try {
+    const at = decodeURIComponent(path)
+    return isRepoPath(at) ? { path: './' + at, line, label: label.replace(/^`(.*)`$/, '$1') } : undefined
+  } catch {} // quiet: a broken % in the path, so it stays text
 }
 
 const entities: Record<string, string> = {
@@ -185,7 +198,10 @@ export function parseMarkdown(src: string): Block[] {
             children: hasVisibleText(children) ? children : [{ t: 'text', text: href }],
             ...(picture ? { picture } : {})
           })
-        } else out.push({ t: 'text', text: raw })
+        } else {
+          const file = type === 'link' ? fileLink(decode(part.href ?? ''), decode(text)) : undefined
+          out.push({ t: 'text', text: raw, ...(file ? { file } : {}) })
+        }
       } else if (type === 'codespan') out.push({ t: 'code', text })
       else if (type === 'br') out.push({ t: 'br', text: '\n' })
       else if (type !== 'checkbox') out.push({ t: 'text', text: type === 'text' ? decode(text) : text })

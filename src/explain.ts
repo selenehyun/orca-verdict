@@ -92,7 +92,7 @@ export function questionOrigin(q?: Pick<ExplainRequest, 'origin' | 'text'>, file
   const path = files.some((file) => file.path === location.path) ? location.path : realPath(location.path)
   return isRepoPath(path) ? { ...location, path, ref: 'base' } : undefined
 }
-type CitationRead = { resolveSuffix?: true; deletedFallback?: string; preferred?: Pick<CodePlace, 'path' | 'ref'>[] }
+type CitationRead = { resolveSuffix?: true; /** The file of the thread the citation is in (rankMatches). */ near?: string; /** The file the person chose among several matches. */ pick?: string; deletedFallback?: string; preferred?: Pick<CodePlace, 'path' | 'ref'>[] }
 export type CitationPlace = CodePlace & CitationRead & { verification?: Pick<CodePlace, 'line' | 'endLine' | 'snippet'> }
 
 /** The pinned source of line numbers in an answer. A ref pair fixes its merge base too. */
@@ -152,7 +152,23 @@ export function citationPlace(path: string, line: number, files: ReviewFile[], s
   const suffix = file || exactPath ? [] : files.filter((f) => f.path.endsWith('/' + path))
   if (file && fileStatus(file) === 'deleted') return prefer({ path, line, ref: 'base', note: `${path}:${line}` })
   const deleted = suffix.length === 1 && fileStatus(suffix[0]) === 'deleted' ? suffix[0].path : undefined
-  return prefer({ path, line, ref, note: `${path}:${line}`, ...(oneFile && !oneSide ? { unconfirmed: true } : {}), ...(!file && !exactPath ? { resolveSuffix: true } : {}), ...(deleted && ref === 'head' ? { deletedFallback: deleted } : {}) })
+  return prefer({ path, line, ref, note: `${path}:${line}`, ...(oneFile && !oneSide ? { unconfirmed: true } : {}), ...(!file && !exactPath ? { resolveSuffix: true, ...(origin ? { near: origin.path } : {}) } : {}), ...(deleted && ref === 'head' ? { deletedFallback: deleted } : {}) })
+}
+
+/** The files a shortened path can mean, the likeliest first: one this PR changes, then the one that shares the most leading
+ *  folders with `near`, or without it with a changed file. */
+export function rankMatches(matches: string[], files: ReviewFile[], near?: string): string[] {
+  const changed = new Set(files.flatMap((f) => f.previousPath ? [f.path, f.previousPath] : [f.path]))
+  const folders = [...new Set((near ? [near] : [...changed]).map((path) => path.slice(0, path.lastIndexOf('/') + 1)))].map((folder) => folder.split('/').slice(0, -1))
+  const shared = (path: string) => {
+    const parts = path.split('/').slice(0, -1)
+    return folders.reduce((most, folder) => {
+      const apart = folder.findIndex((name, i) => name !== parts[i])
+      return Math.max(most, apart < 0 ? folder.length : apart)
+    }, 0)
+  }
+  return matches.map((path) => ({ path, changed: Number(changed.has(path)), shared: shared(path) }))
+    .sort((a, b) => b.changed - a.changed || b.shared - a.shared).map((x) => x.path)
 }
 
 export function answerPlaces(blocks: Block[], files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin): (Step & CitationRead)[] {
@@ -160,7 +176,7 @@ export function answerPlaces(blocks: Block[], files: ReviewFile[], steps: Step[]
   const places = new Map<string, Step & CitationRead>()
   const paths = new Set(files.map((file) => file.path))
   const inlineRefs = (parts: Inline[]): ReturnType<typeof diagramRefs> => parts.flatMap(p =>
-    p.t === 'link' ? [] : 'children' in p ? inlineRefs(p.children) : answerRefs(p.text, p.t === 'code', paths))
+    p.t === 'link' ? [] : 'children' in p ? inlineRefs(p.children) : p.file ? [{ ...p.file, text: p.text, at: 0 }] : answerRefs(p.text, p.t === 'code', paths))
   const blockRefs = (block: Block): ReturnType<typeof diagramRefs> => {
     if (block.kind === 'code') return block.lang.toLowerCase() === 'mermaid'
       ? mermaidSourceRefs(block.text, paths)
