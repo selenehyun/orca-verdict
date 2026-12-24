@@ -14,7 +14,7 @@ import { backKey } from '../src/cursor/geometry'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
-import { addZone, button, exposeZones, fitHeight, h, keyTag, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
+import { addZone, button, exposeZones, fitHeight, h, keyTag, measureAgain, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
 import { hunksDiff, keyBtn, renderBar, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
@@ -785,7 +785,7 @@ export function renderWalk() {
     walkEl.hidden = true
     if (!diffEl.hidden) return
     diffEl.hidden = false
-    for (const s of sections.values()) fitHeight(s) // drawn while it was hidden (an outside write): laid out at no size
+    for (const s of sections.values()) (fitHeight(s), measureAgain.observe(s.section)) // drawn while it was hidden (an outside write): laid out at no size
     return
   }
   diffEl.hidden = true
