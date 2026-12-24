@@ -149,12 +149,18 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
   return el
 }
 
-/** The control in `box` that `was` was before a redraw. */
-const sameIn = (box: Element | null, was: HTMLElement) => [...(box?.querySelectorAll<HTMLElement>('button:not(:disabled), a, summary') ?? [])]
-  .find((el) => was.dataset.anchor ? el.dataset.anchor === was.dataset.anchor : el.textContent === was.textContent)
+/** The control in `box` that `was` was before a redraw. By its words only when no other has them, and never one of a proposal. */
+function sameIn(box: Element | null, was: HTMLElement) {
+  const all = [...(box?.querySelectorAll<HTMLElement>(':is(button:not(:disabled), a, summary):not([data-change] *)') ?? [])]
+  if (was.dataset.anchor) return all.find((el) => el.dataset.anchor === was.dataset.anchor)
+  const named = all.filter((el) => el.textContent === was.textContent)
+  return named.length === 1 ? named[0] : undefined
+}
+/** A proposal's focus goes back to that proposal: github.ts changeGroup and main.ts backOn see to it. */
+const inProposal = (was: HTMLElement) => !!was.closest('[data-change]')
 /** Where the focus goes when its entry was drawn again: the same control, else a post's or row's first one. Text boxes are main.ts keepTyping's. */
 function refocus(was: HTMLElement, id: string | undefined) {
-  if (was.isConnected || was.matches('textarea') || !root?.isConnected) return
+  if (was.isConnected || was.matches('textarea') || inProposal(was) || !root?.isConnected) return
   const box = root.querySelector(`[data-id="${CSS.escape(id ?? '')}"]`)
   if (box?.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) return // a box just opened: it takes the focus itself (textBox)
   // In a thread, main.ts backOn knows better: what opened the box that closed, or the thread.
@@ -277,7 +283,7 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
     markEntry(picked)
     wideEl.focus({ preventScroll: true })
     wideEl.scrollTop = 0
-  } else if (within && !was!.isConnected && !was!.matches('textarea') && !wideEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) {
+  } else if (within && !was!.isConnected && !was!.matches('textarea') && !inProposal(was!) && !wideEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) {
     (sameIn(wideEl, was!) ?? wideEl).focus({ preventScroll: true })
   }
 }

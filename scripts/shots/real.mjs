@@ -6691,6 +6691,51 @@ if (process.argv[5] === 'gh') {
     await wait(`${own}?.getBoundingClientRect().height > 0`)
     await sleep(800)
     assert.match(await ev(`${own}.value`), /, and the rest$/, 'the words are not left behind')
+    // Two proposals wait in one thread: the focus on the second's Approve never touches the first's, over a redraw and an approval.
+    await ev(`(() => {
+      window.__suggest = {}
+      window.__applied = []
+      Object.assign(window.__handlers, {
+        'ask.replies': ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) }),
+        'gh.changePrepare': ({ id }) => ({ token: id, projects: [], branch: 'sample/label', existing: { id: 'sample', name: 'sample/label' } }),
+        'gh.changeApply': ({ token }) => (window.__applied.push(token), { state: 'sent', workId: 'work', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/label', agent: 'claude', since: Date.now(), branch: 'sample/label' })
+      })
+      const focus = HTMLElement.prototype.focus
+      HTMLElement.prototype.focus = function (o) { focus.call(this, o); const id = document.activeElement.closest('[data-change]')?.dataset.change; if (id) window.__on2?.push(id) }
+    })()`)
+    for (const [name, id, at] of [['wide', 'seed-thread', '.wide .gh-thread'], ['list', 'apart-3', '.conv [data-id="apart-3"]']]) {
+      if (name === 'wide') await pressWide(id)
+      const ids = []
+      for (const q of ['Edit ONE', 'Edit TWO']) {
+        const n = await ev('window.__asked?.length ?? 0')
+        await ev(`document.querySelector('${at} .gh-th-head').scrollIntoView({ block: 'center' })`)
+        await press(`${at} .gh-th-head button`, '질문')
+        await type(q)
+        await press(`${at} button[data-send^="ask:"]`)
+        await wait(`window.__asked?.length === ${n + 1}`)
+        ids.push(await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`))
+        await ev(`window.__suggest['${ids.at(-1)}'] = { text: 'I can do that.', at: '', agentId: 'claude', proposal: { changes: ['${q}'], commit: false, push: false } }`)
+        await wait(`!!document.querySelector('${at} [data-change="${ids.at(-1)}"] .primary:not(:disabled)')`)
+      }
+      await key('Shift', 'ShiftLeft', 8)
+      await ev(`document.querySelector('${at} [data-change="${ids[1]}"] .primary').focus(); window.__on2 = []`)
+      await ev(`window.__gh.threads().find((x) => x.id === '${id}').comments[0].body += ' Once more.'`)
+      await refresh()
+      await wait(`document.querySelector('${at}').textContent.includes('Once more.')`)
+      const now = () => ev(`[document.activeElement.closest('[data-change]')?.dataset.change, document.activeElement.matches('.primary')]`)
+      assert.deepEqual(await now(), [ids[1], true], `${name}: the focus stays on its own Approve`)
+      const enter = async () => {
+        for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+        await sleep(600)
+      }
+      await enter()
+      assert.deepEqual(await ev('window.__applied.splice(0)'), [ids[1]])
+      assert.equal((await now())[0], ids[1], `${name}: the focus stays in the approved one`)
+      await enter()
+      assert.deepEqual(await ev('window.__applied'), [], `${name}: a second Enter approves nothing`)
+      assert.deepEqual(await ev(`window.__on2.filter((x) => x === '${ids[0]}')`), [], `${name}: not for a moment on the other`)
+      await ev('window.__on2 = undefined')
+    }
     console.log('PASS wide-entry')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
