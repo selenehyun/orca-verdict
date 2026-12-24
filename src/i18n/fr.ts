@@ -841,6 +841,7 @@ export const fr: Catalog = {
   'agent.stoppedHow': "{tail, select, none {Cliquez sur Verdict dans la barre d'état pour ouvrir son terminal et voir pourquoi, puis relancez la demande.} other {Ses dernières lignes : « {tail} ». Cliquez sur Verdict dans la barre d'état pour ouvrir son terminal, puis relancez la demande.}}",
   'agent.gaveUp': "{what}. {how}",
   'agent.questionNoSession': 'La session de l’agent est indisponible. Ouvrez ou démarrez un agent depuis l’en-tête de la revue, puis posez de nouveau la question.',
+  'agent.notKept': "Verdict n'a pas pu conserver cette question pendant qu'Orca affiche l'agent : elle n'a pas été envoyée. Sélectionnez moins de lignes ou fermez des cartes de question, puis reposez-la.",
   'agent.notShown': "Orca n'a pas affiché {workspace}, où se trouve l'agent : la question n'a pas été envoyée. Reposez-la.",
   'agent.askUnknown': "Verdict a perdu la trace de cette question : l'agent l'a peut-être déjà. Regardez son terminal avant de la reposer.",
   'agent.findingGone': "Ce constat n'est plus dans le fichier de revue : la question n'a pas été envoyée. Rouvrez la revue et reposez-la.",

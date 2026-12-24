@@ -158,15 +158,14 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   const bring = async (ws: Ws): Promise<(() => Promise<void>) | undefined> => {
     const from = await deps.resolveWorkspace().catch(() => undefined)
     if (from?.id === ws.id) return
-    // Not to a workspace the person went to meanwhile.
+    // Not out of a workspace the person went to meanwhile. From the review's own too: the switch may still land.
     const back = async () => {
-      if (from && (await isFocused(ws))) await orca.host.call('workspace.open', { workspaceId: from.id }).catch((e: unknown) => orca.log(`review not shown again: ${String(e)}`))
+      if (from && ((await isFocused(ws)) || (await isFocused(from)))) await orca.host.call('workspace.open', { workspaceId: from.id }).catch((e: unknown) => orca.log(`review not shown again: ${String(e)}`))
     }
     await orca.host.call('workspace.open', { workspaceId: ws.id })
     for (const end = Date.now() + SHOW_MS; !(await isFocused(ws)); await new Promise((ok) => setTimeout(ok, 50)))
       if (Date.now() > end) {
-        // Its switch may still land: asked for last, the review is what stays on screen.
-        if (from) await orca.host.call('workspace.open', { workspaceId: from.id }).catch(() => undefined)
+        await back()
         throw new Error(coded('agent.notShown', { workspace: ws.name }))
       }
     return back

@@ -693,6 +693,15 @@ test('a tab that lost sight of its question hears how it ended, and the question
   await assert.rejects(worker!.request('agent.asked', { id: 'q-other' }), /agent\.askUnknown/)
 })
 
+test('a person who went to a third workspace while Orca was slow stays there', async () => {
+  const { focus, host, sent } = await slowSwitch(() => [{ terminalId: 't-1', state: 'done' }], { stuck: true })
+  const asked = assert.rejects(worker!.request('agent.ask', { github: { owner: 'o', repo: 'r' }, prompt: 'why this line?' }), /agent\.notShown/)
+  await until(() => host.callsOf('workspace.open').length === 1, 'the switch was asked for')
+  focus.ctx = { ...inBot, workspaceId: 'ws-third', displayName: 'third' }
+  await asked
+  assert.deepEqual([sent, host.callsOf('workspace.open')], [[], [{ workspaceId: 'ws-repo' }]])
+})
+
 test('a question whose workspace Orca does not show is not sent, says so in the review, and leaves the review on screen', async () => {
   const { bot, file, focus, host, sent } = await slowSwitch(() => [{ terminalId: 't-1', state: 'done' }], { stuck: true })
   const f1 = { id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [] }
