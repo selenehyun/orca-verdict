@@ -25,6 +25,15 @@ export function suggestedReply(value: unknown): string | undefined {
   const text = value.replace(/\r\n?/g, '\n').trim()
   return text.length > 1000 || /[^\P{Cc}\n\t]|(?![\u200c\u200d\ufe0f])[\p{Cf}\p{Zl}\p{Zp}\p{DI}]|[\u200c\u200d\ufe0f]{3}/u.test(text) ? undefined : text
 }
+/** The suggested reply at the very end of an answer, in a fenced github-reply block, and the answer without it: how a session
+ *  whose MCP server is from before `githubReply` sends one. Undefined for anything else, which stays in the answer. */
+function replyBlock(answer: string) {
+  const last = [...answer.matchAll(/^ {0,3}(`{3,})([^`\n]*)\n([\s\S]*?\n)?? {0,3}\1`*[ \t]*$/gm)].at(-1)
+  if (last?.[2]!.trim() !== 'github-reply' || answer.slice(last.index + last[0].length).trim()) return
+  const text = answer.slice(0, last.index).trimEnd()
+  const githubReply = suggestedReply(last[3])
+  return text && githubReply ? { text, githubReply } : undefined
+}
 export type Reply<T = Step[]> = { text: string; at: string; agentId?: AnswerAgentId; steps?: T; proposal?: ChangeProposal; githubReply?: string }
 export const ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
 export const changeContextFile = (home: string, id: string) =>
@@ -53,8 +62,9 @@ export async function writeReply(home: string, id: string, reply: Reply): Promis
 
 /** The replies that arrived for `ids`, in order, up to ~700 kB of answer (Orca's replies stop at 1 MiB): the frame
  *  stops asking for an id once it has its answer, so the rest come on the next look. Files are left for `sweep`,
- *  never removed here: the frame may never receive this answer (a closed tab, a refused reply). */
-export async function takeReplies(home: string, ids: string[]): Promise<Record<string, Reply<unknown>>> {
+ *  never removed here: the frame may never receive this answer (a closed tab, a refused reply).
+ *  `suggest`: the ids whose question asked for a GitHub reply. */
+export async function takeReplies(home: string, ids: string[], suggest: string[] = []): Promise<Record<string, Reply<unknown>>> {
   const out: Record<string, Reply<unknown>> = {}
   let budget = 700_000
   for (const id of ids.filter((x) => ASK_ID_RE.test(x))) {
@@ -68,8 +78,8 @@ export async function takeReplies(home: string, ids: string[]): Promise<Record<s
       budget -= size
       const agentId = r.agentId === 'claude' || r.agentId === 'codex' ? r.agentId : undefined
       const proposal = changeProposal(r.proposal)
-      const githubReply = suggestedReply(r.githubReply)
-      out[id] = { ...(proposal ? { proposal } : {}), ...(githubReply ? { githubReply } : {}), text: r.text, ...(agentId ? { agentId } : {}), at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
+      const { text, githubReply } = (r.githubReply === undefined && suggest.includes(id) && replyBlock(r.text)) || { text: r.text, githubReply: suggestedReply(r.githubReply) }
+      out[id] = { ...(proposal ? { proposal } : {}), ...(githubReply ? { githubReply } : {}), text, ...(agentId ? { agentId } : {}), at: String(r.at ?? ''), ...(Array.isArray(r.steps) ? { steps: r.steps } : {}) }
     } catch {
       continue // half-written by hand: left for the next look
     }

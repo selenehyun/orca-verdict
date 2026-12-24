@@ -1,6 +1,6 @@
 // The cursor's geometry and motion, as plain math: where each form sits for a target rect, the two
 // springs, and code-line rects from Monaco's numbers. Pure, so it is tested without a screen.
-import { t } from '../i18n'
+import { mac, t } from '../i18n'
 import type { Form } from './cue'
 import type { Planned } from './engine'
 
@@ -256,18 +256,24 @@ export function guideFrame(
   return { frame: { form: cue.arrive ?? 'pointer', rect: real }, arrived, px: null }
 }
 
-const mac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '')
 /** The platform's shortcut modifier is down: Cmd on macOS, Ctrl elsewhere. */
 export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (mac() ? e.metaKey : e.ctrlKey)
 /** A shortcut as this platform names it: ⌘ reads Ctrl+ and ⌥ Alt+ off macOS. */
 export const keyLabel = (s: string) => (mac() ? s : s.replace(/⌘/g, 'Ctrl+').replace(/⌥/g, 'Alt+'))
+/** Go back, as VSCode has it: ⌃- on macOS, Alt+← elsewhere. `aria`: as `aria-keyshortcuts` writes it. */
+export const backKey = (aria = false) => (aria ? (mac() ? 'Control+-' : 'Alt+ArrowLeft') : mac() ? '⌃-' : 'Alt+←')
+/** VSCode's: ⌃- and ⌃⇧- on macOS, Alt+← and Alt+→ elsewhere. */
+export const historyKey = (e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }) =>
+  e.metaKey ? undefined
+    : mac() ? (e.ctrlKey && !e.altKey && e.code === 'Minus' ? (e.shiftKey ? 'forward' : 'back') : undefined)
+      : e.altKey && !e.ctrlKey && !e.shiftKey ? (e.key === 'ArrowLeft' ? 'back' : e.key === 'ArrowRight' ? 'forward' : undefined) : undefined
 /** `aria-keyshortcuts` for the modifier with Enter. */
 export const modEnter = () => (mac() ? 'Meta+Enter' : 'Control+Enter')
 /** While a popover, menu or dialog is open, keys are for it, never for the review behind, wherever the focus is (a redraw can
  *  drop it on the page). Ours are there only while open; Monaco keeps its closed find box in the page, so only a key in it counts. */
 export const inPopup = (e: KeyboardEvent) => {
   const at = e.target as Element | null
-  if (at?.closest?.('[role="dialog"], [role="menu"]')) return true
+  if (at?.closest?.('[role="dialog"], [role="menu"], .peekview-widget')) return true
   // A text field outside it (reached with Tab) keeps its own keys: typing, Enter, ⌘↵ (Esc still closes the popover).
   if (e.key !== 'Escape' && at?.matches?.('textarea, input') && !at.classList.contains('inputarea')) return false
   return !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *)')

@@ -28,7 +28,7 @@ export type PrWhere = { owner: string; repo: string; headRef?: string; number?: 
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
 export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
 
-export type GhTurn = { id: string; q: string; since: number; /** Its place among the questions, asked or approved: a clock can go back. */ order?: number; /** Its place before an approval that is still being sent. */ askedOrder?: number; sent?: boolean; answer?: string; /** The GitHub reply its last answer suggests. */ githubReply?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
+export type GhTurn = { id: string; q: string; since: number; /** Its place among the questions, asked or approved: a clock can go back. */ order?: number; /** Its place before an approval that is still being sent. */ askedOrder?: number; sent?: boolean; answer?: string; /** It asked for a GitHub reply. */ suggest?: boolean; /** The GitHub reply its last answer suggests. */ githubReply?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
 export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; /** The changed-behavior sentence it was asked from. */ behavior?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
 export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
 /** What approving a proposal would do now. The card shows it, and the worker sends only while it still holds. */
@@ -64,6 +64,21 @@ export type ReviewMdDraft = { kind: 'writing' | 'ready' | 'stopped'; project: st
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
 
+/** A side of the review as file.read names it, and the review's files: usages in them come first. */
+export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; files?: string[] }
+/** A name where the person sees it, 1-based. */
+export type SymbolSpot = { path: string; line: number; col: number; word: string }
+export type SymbolPlace = { path: string; line: number; col: number; /** What is written there. */ name: string; /** The line, trimmed. */ text: string }
+export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number; /** Places with that name whose meaning could not be told. */ unsure: number }
+/** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
+ *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped
+ *  search the worker no longer holds. `limit`: memory or file limits ended it. */
+export type SymbolAnswer =
+  | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; scope?: 'pr'; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
+  | { state: 'library'; name: string }
+  | { state: 'unknown'; limit?: true; scope?: 'pr' }
+  | { state: 'none' | 'gone' | 'cancelled' }
+
 declare module 'orca' {
   interface PluginRequests {
     /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
@@ -85,6 +100,11 @@ declare module 'orca' {
       input: { ref: string; path: string; resolveSuffix?: boolean; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }
       output: { text: string; path?: string } | Parts
     }
+    /** Go to definition, or usages, of a name: by meaning, in the reviewed commit (src/symbols.ts). Usages arrive as
+     *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. */
+    'symbols.find': { input: { id: string; want: 'definition' | 'usages'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true }; output: SymbolAnswer }
+    /** A file as the review shows it, uncommitted lines included. */
+    'symbols.text': { input: { where: SymbolWhere; path: string }; output: { text: string } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an
      *  agent read out of it, once per content. No `rules`: none stored and `ask` is off, or the agent did not answer. Null: the
@@ -139,7 +159,7 @@ declare module 'orca' {
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
      *  whether the review's diff is the PR's. */
-    'gh.changePrepare': { input: { key: string; id: string; head: string; proposal: ChangeProposal }; output: ChangeTarget | { delivery: ChangeDelivery } | { step: ChangeStep } | { replacement: { proposal?: ChangeProposal; text: string; githubReply?: string } } }
+    'gh.changePrepare': { input: { key: string; id: string; head: string; proposal: ChangeProposal; suggest?: boolean }; output: ChangeTarget | { delivery: ChangeDelivery } | { step: ChangeStep } | { replacement: { proposal?: ChangeProposal; text: string; githubReply?: string } } }
     'gh.changeCancel': { input: { token: string }; output: ChangeDelivery }
     'gh.changeApply': { input: { token: string; projectId?: string; choice: AgentChoice; context: string } | Uploaded; output: ChangeDelivery }
     'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
@@ -185,7 +205,7 @@ declare module 'orca' {
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
-    'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
+    'ask.replies': { input: { ids: string[]; /** Those whose question asked for a GitHub reply. */ suggest?: string[] }; output: { replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
     'skills.ask': { input: SkillsWhere & { session: string; force?: boolean; /** The person just opened this session. Without it or `force`, Orca's focus stays put and a session in an unfocused workspace is not asked. */ pressed?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }
@@ -227,6 +247,7 @@ declare module 'orca' {
     /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
      *  passed the format and no-repeat checks. */
     'cursor.selectionAnswer': { id: string; text: string }
+    'symbols.live': SymbolRows & { id: string }
     'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }
     /** How an investigation ended: a verdict with evidence, or why there is none. */
     'explain.done': { requestId: string; result: InvestigateResult }

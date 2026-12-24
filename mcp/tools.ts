@@ -15,7 +15,7 @@ import { addAgentUsage, agentUsageOf } from '../src/cost'
 import { ASK_ID_RE as ID_RE, writeAtomic, changeContextFile, changeProposal, suggestedReply, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, skillsOf } from '../src/skills'
+import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, SAID_HOW, SAID_MAX, sentFindings, skillsOf } from '../src/skills'
 
 import { coded, codeOf } from '../src/i18n'
 
@@ -643,7 +643,7 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
   const saved = await update((r) => {
     const active = runningSkill(r)
     const note = status === 'failed' && active?.name === name && codeOf(active.note) === 'skills.importFailed' ? active.note : reason
-    const out = finishSkill(r, name, status as 'done' | 'failed', note, run)
+    const out = finishSkill(r, name, status as 'done' | 'failed', note, run, args)
     if (typeof out === 'string') return out
     next = out.next
     typed = !!out.nextTyped
@@ -1165,7 +1165,7 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 - A finding question sent to your terminal names a review file, review selector, findingId and requestId. Use review_get_explain_requests with those arguments. For kind "trace", call review_add_explain_steps with the same path, review, findingId and workspace (if present), the walkthrough steps, and the exact requestId in answers. For other attached questions, use review_answer with the same arguments and your answer as text.
 - A question from Verdict's inline box names an id: answer it with review_reply. On a GitHub thread, also suggest the reply to post there in githubReply, as the question asks.
 - Asked for your review skills: report them with review_skills_report.
-- Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop.
+- Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop. ${SAID_HOW}
 `
 
 export const TOOLS = [
@@ -1425,10 +1425,10 @@ export const TOOLS = [
   {
     name: 'review_skill_done',
     description:
-      'A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.',
+      'A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). With done, also give verdict and notChecked: the person reads them on the review, not your terminal. The result names the next skill to run with its instruction, or says to stop.',
     inputSchema: {
       type: 'object',
-      properties: { ...LOCATE, name: { type: 'string' }, run: { type: 'string', description: 'The run id given with name; required when one was.' }, status: { enum: ['done', 'failed'] }, reason: { type: 'string', description: 'With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person.' } },
+      properties: { ...LOCATE, name: { type: 'string' }, run: { type: 'string', description: 'The run id given with name; required when one was.' }, status: { enum: ['done', 'failed'] }, reason: { type: 'string', description: 'With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person.' }, verdict: { type: 'string', description: `With done: the skill's conclusion, one or two sentences in the user's language (at most ${SAID_MAX} characters). Anything worth knowing that is not a finding belongs here.` }, notChecked: { type: 'string', description: `With done: what it could not check, one or two sentences in the user's language (at most ${SAID_MAX} characters).` } },
       required: ['name']
     }
   }
@@ -1458,25 +1458,33 @@ export async function callTool(name: string, args: unknown, ctx: Context): Promi
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`)
   if (args !== undefined && !isObj(args)) fail('arguments: expected an object')
   const input = (args ?? {}) as Obj
-  if ((name !== 'review_create' && name !== 'review_import') || typeof input.into !== 'string' || typeof input.skill !== 'string') return handler(input, ctx)
+  if ((name !== 'review_create' && name !== 'review_import') || typeof input.into !== 'string') return handler(input, ctx)
   const skill = input.skill
   const { review, update } = await locate({ ...pick(input, ['workspace', 'review']), path: input.into }, ctx)
-  if (runningSkill(review)?.name !== skill) return handler(input, ctx)
+  if (!review.skillRun) return handler(input, ctx)
   let pending: string | undefined
   await update((r) => {
     pending = undefined
-    if (runningSkill(r)?.name !== skill) return
+    if (typeof skill !== 'string' || runningSkill(r)?.name !== skill) return
     pending = coded('skills.importing', { name: skill, call: randomUUID() })
     return holdSkill(r, skill, pending)
   })
   let failure: string | undefined
+  let empty = false
   try {
-    return await handler(input, ctx)
+    const out = (await handler(input, ctx)) as Obj
+    // Nothing added, and nothing dropped, skipped or warned about on the way.
+    empty = !(out.added as string[]).length && !out.skipped && !out.dropped && !out.warnings
+    return out
   } catch (e) {
     const [first, detail] = String((e as Error).message).split('\n')
     failure = coded('skills.importFailed', { reason: (detail || first).trim().slice(0, 120) })
     throw e
   } finally {
-    if (pending) await update((r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : undefined).catch(() => undefined)
+    await update((r) => {
+      const told = pending && runningSkill(r)?.note === pending ? holdSkill(r, skill as string, failure) : r
+      const next = empty ? told : sentFindings(told, skill)
+      return next === r ? undefined : next
+    }).catch(() => undefined)
   }
 }

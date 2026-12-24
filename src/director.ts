@@ -19,6 +19,8 @@ export type ReviewBrief = {
   /** Orca's UI language (BCP-47): the language the cursor's labels are written in. */
   locale?: string
   findings: { id: string; severity: string; title: string; claim: string; file: string; line: number; endLine?: number }[]
+  /** The review keys the person changed (src/i18n.ts changedKeys): the prompt's are the defaults. */
+  keys?: string
   /** The agent that wrote the review (`createdBy.agent`): `auto` runs the plugin's calls on it when it can. */
   agent?: string
   /** The code the review shows (codeKey, src/cursor/pr-signals.ts): another one is another session. */
@@ -68,6 +70,8 @@ const STUCK_MS = 60_000
 
 // ---------- prompt ----------
 
+/** After the prompt, so a person who changed no key has the same prompt as before. */
+const ownKeys = ({ keys }: ReviewBrief) => (keys ? `\n\n## Keys\nThis person changed the keys of these actions: ${keys}. Name these, not the ones above; for an action with no key, name its button.\n` : '')
 const anchorList = Object.entries(ELEMENT_ANCHORS)
   .map(([id, what]) => `- ${id}: ${what}`)
   .concat('- row.<findingId>, group.<findingId>, file.<path>: one finding row, a same-cause group row, a finding-free file row in the last fold (fold.clean)', '- chip.<findingId>: a closed finding card in the diff, under its lines (the open one is card)')
@@ -164,7 +168,7 @@ The app also rate-limits you per level, so a plan may be cut; keep the most usef
 - no action for 20s (normal+): pointer on btn.ask, then a label: "확실하지 않으면 C로 댓글을 남겨 물어보세요".
 - evidence lines scrolled off: one scroll-hint on the finding's lines, arrive "highlight", text
   saying what to look at on them ("withRetry가 같은 body로 다시 보냄") or "". Nothing else.
-- accepted/dismissed with 0 left: pointer on bar.send, then a label "다 했어요. 보낼 내용을 확인하고 ⌘↵".
+- accepted/dismissed with 0 left: only a pointer on bar.send: the bar already says what to do.
 - accepted/dismissed with some left: empty (quiet); pointer on card.title (the next card) (normal+);
   every third decision at active a label on header.status: "N개 남았어요".
 - walkthrough step: pointer on the step's lines, highlight them, label with a few words of the step's
@@ -198,7 +202,7 @@ Snapshot: event: evidence lines scrolled off the top / finding: f1 at src/api/cl
 Plan: {"cues":[{"form":"scroll-hint","target":"L20-28","text":"POST도 withRetry로 다시 보냄","durationMs":3000,"until":"time","arrive":"highlight"}]}
 
 Snapshot: event: accepted finding f5 (0 left) / level: quiet
-Plan: {"cues":[{"form":"pointer","target":"bar.send","text":"","durationMs":800,"until":"time","arrive":""},{"form":"label","target":"bar.send","text":"다 했어요. 보낼 내용을 확인하고 ⌘↵","durationMs":5000,"until":"time","arrive":""}]}
+Plan: {"cues":[{"form":"pointer","target":"bar.send","text":"","durationMs":800,"until":"time","arrive":""}]}
 
 ## This review (stable for the session)
 Title: ${codeLine(brief.title)}
@@ -233,7 +237,7 @@ export function cliArgs(model: string, effort: string, brief: ReviewBrief, custo
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages',
-    '--system-prompt', custom?.system ?? (brief.pr ? systemPromptPr({ ...brief, pr: brief.pr }) : systemPrompt(brief)) + EXPLICIT_SELECTION,
+    '--system-prompt', custom?.system ?? (brief.pr ? systemPromptPr({ ...brief, pr: brief.pr }) : systemPrompt(brief)) + ownKeys(brief) + EXPLICIT_SELECTION,
     '--json-schema', JSON.stringify(custom?.schema ?? (brief.pr ? PR_SCHEMA : PLAN_SCHEMA)),
     '--tools', '',
     '--strict-mcp-config',

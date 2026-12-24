@@ -521,6 +521,7 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-menu :is(button.ac-row, .ac-levels button):is(:hover, :focus-visible) { background: var(--ctl-hover); }
 .ac-menu small { color: var(--orca-muted-foreground); font-size: 11px; overflow-wrap: anywhere; }
 .ac-menu:lang(ko) small { word-break: keep-all; }
+.ac-menu .ac-keys { display: block; padding: 4px 8px; }
 .ac-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .ac-row [aria-expanded]::after { content: '▾'; }
 .ac-row [aria-expanded="true"]::after { content: '▴'; }
@@ -538,7 +539,7 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-swatches button::before { content: ''; position: absolute; inset: -4px; }
 .ac-swatches button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3.5px var(--orca-foreground); }
 .ac-swatches button:focus-visible { outline-offset: 4px; }
-/* PR mode's start card (editor/cursor/start-card.ts): the agent's outline on a popover, top-right of the code. */
+/* PR mode's start card (editor/cursor/index.ts): the agent's outline on a popover, top-right of the code. */
 .ac-start { position: fixed; z-index: 32; width: max-content; max-width: min(360px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px 14px 10px; border-radius: 10px; border: 1.5px solid rgb(var(--agent-line)); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.28); font: 13px/1.4 var(--orca-font-sans); opacity: 0; transform: translateY(-6px); transition: opacity 180ms ease, transform 220ms cubic-bezier(.2,.8,.2,1); }
 .ac-start.in { opacity: 1; transform: none; }
 .ac-start[hidden] { display: none; }

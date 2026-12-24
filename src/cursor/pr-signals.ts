@@ -1,11 +1,10 @@
 // Review browsing: when the person studies a hunk, sits idle, or only skims.
-// Pure, with the clock passed in: editor/cursor/signals.ts runs the timers, the tests run this.
+// Pure, with the clock passed in: editor/cursor/anchors.ts runs the timers, the tests run this.
 import type { GithubSource, Hunk, Review } from '../format'
 import type { AnchorRef, Side } from './cue'
 import type { CursorEvent, Level } from './screen'
-import type { StartRow } from '../pr-digest'
+import { type StartRow, textId } from '../pr-digest'
 import { ledgerKey } from '../cost'
-import { textId } from '../pr-digest'
 
 /** Idle thresholds after the review opened (or after the last activity once the person engaged). The
  *  rules pick by level: quiet waits for the second. */
@@ -111,7 +110,7 @@ export class PrClock {
 // ---------- start-card ----------
 // PR mode's start card (design §4): someone opened a PR and is not reviewing (idle since open, or only
 // skimming), so one card offers up to three files to start with. Shown once per PR head. Pure: the
-// editor (editor/cursor/start-card.ts) draws it, the tests run this.
+// editor (editor/cursor/index.ts) draws it, the tests run this.
 export const START_ROWS = 3
 const REASON_WORDS = 6
 

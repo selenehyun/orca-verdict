@@ -46,7 +46,7 @@ const candidates = (srcset = '') => [...srcset.matchAll(/[,\s]*(\S+)(?:(?<=,)|\s
 const repo = RegExp.escape(new URL(manifest.repository).pathname)
 const published = new RegExp(`^(?:raw\\.githubusercontent\\.com${repo}|github\\.com${repo}/(?:blob|raw))/.+?/(assets/.+)$`, 'i')
 const decode = (url) => { try { return decodeURI(url) } catch { return url } }
-for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md']) {
+for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md', 'docs/styleguide.md', 'docs/ux-review.md']) {
   const tokens = markdown.lexer(read(file))
   const links = new Set(Object.values(tokens.links).map(({ href }) => href))
   markdown.walkTokens(tokens, (token) => {

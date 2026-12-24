@@ -1,21 +1,22 @@
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Tab, Tabs, Text, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
-import { hiddenRepos, IN_PROGRESS_SETTING, inProgressLabels, rehide } from '../src/pr-labels'
+import { hiddenRepos, hidesLabels, IN_PROGRESS_SETTING, inProgressLabels, rehide } from '../src/pr-labels'
 import { codeOf, setLocale, t, text } from '../src/i18n'
 import type { HiddenRepo, PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSnapshot, PrTab, PrView, SidebarPr } from 'orca'
 
 const tabs: PrTab[] = ['review', 'mine', 'all']
-const lists: PrListKey[] = [...tabs, 'needsReview', 'reviewInProgress', 'needsReviewInProgress']
+const lists: PrListKey[] = [...tabs, 'needsReview', 'reviewAll', 'needsReviewAll']
 const view = atom<PrView>({ tab: 'review', search: '', offsets: {}, groups: {} })
 // Not `persist: 'storage'`: Orca holds the panel's first draw until such an atom has loaded.
 const folded = atom<Record<string, boolean>>({})
 // Orca hands `persist: 'plugin'` values over with the message every first draw waits for anyway, so these copies of
 // what was last saved cost no wait. Other windows' changes do not reach them: read them in setup() only.
 const assignedOnly = savedCheckbox('prs.assignedOnly', atom<boolean | null>('prs.lastAssigned', null, { persist: 'plugin' }), true)
-const inProgress = savedCheckbox('prs.inProgress', atom<boolean | null>('prs.lastInProgress', null, { persist: 'plugin' }), false)
+// Not `prs.inProgress`: 0.9.0 saved the opposite choice there, to see only these PRs.
+const hideInProgress = savedCheckbox('prs.hideInProgress', atom<boolean | null>('prs.lastHideInProgress', null, { persist: 'plugin' }), true)
 const lastHidden = atom<HiddenRepo[] | null>('prs.lastHidden', null, { persist: 'plugin' })
 const hidden = savedChoice('prs.hidden', lastHidden, hiddenRepos, hiddenChanged)
 const hiddenOpen = atom(false)
-/** The labels of PRs in progress. Null until known; without any, the checkbox is not offered. */
+/** The labels of PRs being worked on. Null until known; without any, the checkbox is not offered. */
 const labels = atom<string[] | null>('prs.lastLabels', null, { persist: 'plugin' })
 const lastView = atom<Pick<PrView, 'tab' | 'search'> | null>('prs.lastView', null, { persist: 'plugin' })
 const state = atom<PrRead>({ account: '', list: {}, current: null })
@@ -61,9 +62,8 @@ const refreshing = () => read(manual) && read(busy)
 const loading = (page: PrSnapshot) => page.projects.some(p => p.loading)
 function listOf(tab: PrTab): PrListKey {
   if (tab !== 'review') return tab
-  const wider = assignedOnly.value() === false
-  if (inProgress.value() && read(labels)?.length) return wider ? 'needsReviewInProgress' : 'reviewInProgress'
-  return wider ? 'needsReview' : 'review'
+  const list = assignedOnly.value() === false ? 'needsReview' : 'review'
+  return hideInProgress.value() === false ? `${list}All` : list
 }
 
 function showView(value: PrView) {
@@ -244,7 +244,7 @@ export function setup(ctx: PanelContext) {
   hidAt = 0
   // Another window can change any of them.
   ctx.subscriptions.push(storage.onDidChange(({ key }) => {
-    for (const saved of [assignedOnly, inProgress, hidden]) if (key === saved.key) void saved.load()
+    for (const saved of [assignedOnly, hideInProgress, hidden]) if (key === saved.key) void saved.load()
     if (key === 'prs.folded') void loadFolds()
   }))
   // After the saved lists: one read before the change must not come back.
@@ -252,18 +252,18 @@ export function setup(ctx: PanelContext) {
     if (key === IN_PROGRESS_SETTING) void recovery.then(() => loadLabels(true))
   }))
   assignedOnly.start()
-  inProgress.start()
+  hideInProgress.start()
   hidden.start()
   const hiddenBefore = read(lastHidden) ?? []
   set(view, { ...read(view), ...read(lastView) })
   const stored = new Promise<void>(resolve => {
     const late = setTimeout(resolve, SAVED_WAIT_MS)
-    void Promise.all([assignedOnly.load(), inProgress.load(), hidden.load(), loadLabels(), loadFolds(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
+    void Promise.all([assignedOnly.load(), hideInProgress.load(), hidden.load(), loadLabels(), loadFolds(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
   }).then(() => {
     if (ctx.signal.aborted) return
     // Unreadable or stuck storage or settings.
     assignedOnly.settle()
-    inProgress.settle()
+    hideInProgress.settle()
     // The copy may be old: without the saved list nothing stays hidden, so no review request is missed.
     hidden.settle(true)
     if (read(labels) === null) set(labels, inProgressLabels(undefined))
@@ -455,10 +455,10 @@ async function loadLabels(changed = false) {
   const before = read(labels)
   if (setting !== undefined) set(labels, inProgressLabels(setting))
   if (!changed && (!before || String(before) === String(read(labels)))) return
-  const { mine, all } = read(state).list
-  set(state, { ...read(state), list: { ...(mine && { mine }), ...(all && { all }) } })
+  const { review, needsReview, ...list } = read(state).list
+  set(state, { ...read(state), list })
   set(moreError, null)
-  if (visible && read(view).tab === 'review') void refresh()
+  if (visible && hidesLabels(listOf(read(view).tab))) void refresh()
 }
 
 async function open(project: PrProject, pr: SidebarPr) {
@@ -573,12 +573,21 @@ function bar(width: number | `${number}%`, height = 12, radius: 'sm' | 'full' = 
   return <Box width={width} height={height} background="muted" radius={radius} shrink={false} />
 }
 
-function checkbox(box: typeof assignedOnly, label: string, known = true) {
+/** `hint` is the tooltip of an info icon beside it, as Orca's Checkbox has none; null until known. */
+function checkbox(box: typeof assignedOnly, label: string, hint?: string | null) {
   const checked = box.value()
-  // As tall as Orca's one-line Checkbox, so the list below does not move.
-  if (checked === null || !known) return <Box direction="row" gap="sm" align="center" height={20}>{bar(16, 16)}{bar(96)}</Box>
-  return <Checkbox label={label} checked={checked} onChange={box.press} />
+  // As tall as Orca's one-line Checkbox, or its smallest IconButton beside it, so the list below does not move.
+  if (checked === null || hint === null) return <Box direction="row" gap="sm" align="center" height={hint === undefined ? 20 : 24}>{bar(16, 16)}{bar(96)}</Box>
+  const input = <Checkbox label={label} checked={checked} onChange={box.press} />
+  // No onPress, like the info icons in Orca's own settings: hover or keyboard focus shows the tooltip.
+  return hint === undefined ? input : <Row gap="xs">{input}<IconButton icon="info" size="xs" variant="ghost" label={hint} /></Row>
 }
+
+/** The labels for a sentence: the first three, then how many more. Long names are cut: Orca's tooltip does not wrap. */
+const someLabels = (names: string[]) => names.slice(0, 3).map(name => {
+  const letters = Array.from(name)
+  return letters.length > 16 ? `${letters.slice(0, 15).join('')}…` : name
+}).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '')
 
 function placeholderRow(j: number, tall: boolean) {
   return <ListItem key={j}>
@@ -738,18 +747,19 @@ function content(key: PrListKey, value: PrRead, query: string) {
     return group(page, key, value.current, limit, labelCounts)
   })
   const failed = page.projects.filter(project => project.error)
-  const labelled = key === 'reviewInProgress' || key === 'needsReviewInProgress'
   const unread = loading(page)
   const allHidden = !page.projects.length && !groupOffset && !!hidden.value()?.length
-  const names = key !== 'mine' && key !== 'all' && !query && read(labels)?.join(', ')
+  const left = hidesLabels(key) && read(labels)
+  const wider = key === 'needsReview' || key === 'needsReviewAll'
   return <Stack gap="xs">
     {(groupOffset > 0 || page.more) && <Row gap="xs">
       {groupOffset > 0 && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset - 50)}>{t('prs.previous')}</Button>}
       {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
-    {groups.length ? rendered : !!page.at && !unread && <EmptyState description={allHidden ? t('prs.allHiddenHint') : names ? t('prs.inProgressLabels', { labels: names }) : undefined}
-      title={t(allHidden ? 'prs.allHidden' : query ? 'prs.noMatch' : labelled ? 'prs.noInProgress' : key === 'review' ? 'prs.noReview' : key === 'needsReview' ? 'prs.noNeedsReview' : key === 'mine' ? 'prs.noMine' : 'prs.noAll')}>
-      {(key === 'mine' || key === 'needsReview') && !query && !allHidden && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
+    {groups.length ? rendered : !!page.at && !unread && <EmptyState description={allHidden ? t('prs.allHiddenHint') : undefined}
+      title={!allHidden && !query && left && left.length ? t('prs.noneLeft', { labels: someLabels(left) })
+        : t(allHidden ? 'prs.allHidden' : query ? 'prs.noMatch' : wider ? 'prs.noNeedsReview' : key === 'mine' ? 'prs.noMine' : key === 'all' ? 'prs.noAll' : 'prs.noReview')}>
+      {(key === 'mine' || wider) && !query && !allHidden && <Button size="sm" variant="ghost" onPress={() => select('all')}>{t('prs.showAll')}</Button>}
     </EmptyState>}
     {query && unread && read(busy) && <Skeleton lines={1} label={t('prs.loading')} />}
     {page.warning && <Callout tone="warning">{text(page.warning)}</Callout>}
@@ -800,10 +810,8 @@ export default function Sidebar() {
         const count = page?.at && !loading(page) ? page.projects.reduce((n, project) => n + project.count, 0) : undefined
         return <Tab key={key} value={key} label={`${t(`prs.${key}`)}${count === undefined ? '' : ` ${count.toLocaleString(env.locale)}`}`}>
           {selected === key && shown && (key === 'review' ? <Stack gap="xs">
-            <Row gap="md" wrap>
-              {checkbox(assignedOnly, t('prs.assignedOnly'))}
-              {names?.length !== 0 && checkbox(inProgress, t('prs.inProgress'), !!names)}
-            </Row>
+            {checkbox(assignedOnly, t('prs.assignedOnly'))}
+            {names?.length !== 0 && checkbox(hideInProgress, t('prs.hideInProgress'), names && t('prs.hideInProgressHint', { labels: someLabels(names) }))}
             {content(list, value, query)}
           </Stack> : content(key, value, query))}
         </Tab>
