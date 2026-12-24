@@ -977,12 +977,15 @@ test("new conditions: the built-in words do not become the person's own, and 0 P
   }
 })
 
-test('a filter that asks for something else does not keep the count of before', async () => {
-  const held = gate()
+test('a filter that asks for something else does not show the count of before, also when that arrives late', async () => {
+  const counts: (() => void)[] = []
   let slow = false
   const { host } = countedHost({ requests: {
     'prs.ask': { ok: true, value: { changes: [{ id: 'mine', change: { terms: [{ field: 'mentions', values: ['@me'] }] } }] } },
-    'prs.counts': async input => { if (slow) await held.wait; return { ok: true, value: input.lists.map(() => 12) } }
+    'prs.counts': async ({ lists }) => {
+      if (slow) await new Promise<void>(resolve => { counts.push(resolve) })
+      return { ok: true, value: lists.map(({ show }) => show[0]![0]!.field === 'mentions' ? 5 : 12) }
+    }
   } })
   const view = await mount(sidebar, { host, locale: 'en' })
   const mine = () => buttonsIn(now())[1]![0]
@@ -991,14 +994,22 @@ test('a filter that asks for something else does not keep the count of before', 
     await view.press(funnel)
     await view.type(box, 'Mine should be PRs that mention me')
     slow = true
+    // A count for the old conditions is under way when the new ones come.
+    pressNow(/^Hide work/)
+    await reading(counts, 1)
     pressNow(/^Send$/)
     for (let i = 0; i < 20; i++) await turn()
-    assert.equal(mine(), 'Mine …')
-    held.open()
+    assert.equal(mine(), 'Mine')
+    counts[0]!()
+    for (let i = 0; i < 20; i++) await turn()
+    assert.equal(mine(), 'Mine')
+    await reading(counts, 2)
+    counts[1]!()
     await view.settled()
-    assert.equal(mine(), 'Mine 12')
+    assert.equal(mine(), 'Mine 5')
   } finally {
-    held.open()
+    slow = false
+    counts.forEach(answer => answer())
     await view.unmount()
   }
 })

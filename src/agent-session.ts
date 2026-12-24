@@ -648,8 +648,9 @@ export async function runnerOf(orca: OrcaWorkerApi, role: Role, author?: string,
   if (note) orca.log(note)
   const { model = '', effort } = resolveModel(agent, role, migrateModel(role, await setting(`${role}Model`)), await setting(`${role}Effort`))
   const path = await setting(agent === 'codex' ? 'codexCliPath' : 'directorCliPath')
-  const cli = await findCli(typeof path === 'string' ? path : undefined, undefined, agent, checkout)
-  return { agent, model, effort, cli, missing: coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' }) }
+  const set = typeof path === 'string' ? path.trim() : ''
+  const cli = await findCli(set, undefined, agent, checkout)
+  return { agent, model, effort, cli, missing: coded('cli.notFound', { agent, where: set || 'PATH, ~/.local/bin, /opt/homebrew/bin' }) }
 }
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */

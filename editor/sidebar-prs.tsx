@@ -25,7 +25,9 @@ const asking = atom<{ text: string; problem?: string } | null>(null)
 const undoable = atom<{ before: PrFilter[]; after: PrFilter[]; text?: string } | null>(null)
 /** The list shown before the filters changed. It stays on screen, project by project, until the new one has arrived. */
 const behind = atom<{ key: PrListKey; all: boolean } | null>(null)
-/** PRs of each filter of the first group alone, by its id, as GitHub counted them last. `at` is 0 once they may be wrong. */
+/** What a filter asks for by itself. */
+const termsOf = ({ terms }: PrFilter) => searchOf({ show: [terms], narrow: [] })
+/** PRs of each filter of the first group alone, by its `termsOf`, as GitHub counted them last. `at` is 0 once they may be wrong. */
 const counts = atom<{ at: number; of: Record<string, number> }>({ at: 0, of: {} })
 const counting = atom(true)
 const lastHidden = atom<HiddenRepo[] | null>('prs.lastHidden', null, { persist: 'plugin' })
@@ -278,7 +280,7 @@ async function loadCounts(force = false) {
   if (signal.aborted || turn !== countTurn) return
   if (answer?.ok) {
     counted = what
-    set(counts, { at: Date.now(), of: Object.fromEntries(asked.map((filter, i) => [filter.id, answer.value[i]!])) })
+    set(counts, { at: Date.now(), of: Object.fromEntries(asked.map((filter, i) => [termsOf(filter), answer.value[i]!])) })
   } else if (what !== counted) set(counts, { at: 0, of: {} })
   set(counting, false)
 }
@@ -408,17 +410,9 @@ async function loadFilters() {
 
 function filtersChanged(now: PrFilter[], before: PrFilter[]) {
   const [key, old] = [searchOf(setOf(now)), searchOf(setOf(before))]
-  const asks = (all: PrFilter[], id: string) => all.flatMap(filter => filter.id === id && filter.group === 'show' ? searchOf({ show: [filter.terms], narrow: [] }) : [])[0]
-  const others = now.filter(({ id }) => asks(now, id) !== asks(before, id))
-  // The count of what a filter asked for before is not its count now.
-  if (others.some(({ id }) => asks(before, id))) {
-    counted = ''
-    set(counting, true)
-    update(counts, ({ at, of }) => ({ at, of: Object.fromEntries(Object.entries(of).filter(([id]) => !asks(before, id) || !others.some(filter => filter.id === id))) }))
-  }
   if (key === old) {
-    // One that came back or asks for something else has no count. A running refresh counts when it ends.
-    if (visible && !read(busy) && others.length) void loadCounts()
+    // One that came back or asks for something else may have no count. A running refresh counts when it ends.
+    if (visible && !read(busy) && now.some(filter => filter.group === 'show' && read(counts).of[termsOf(filter)] === undefined)) void loadCounts()
     return
   }
   const { list } = read(state)
@@ -894,7 +888,7 @@ function countOf(filter: PrFilter, value: PrRead) {
   const page = value.list[key]
   const { at, of } = read(counts)
   if (page?.at && !page.more && !read(view).groups[key] && !loading(page) && (key === keyNow() || page.at > at)) return total(page).toLocaleString(env.locale)
-  return of[filter.id]?.toLocaleString(env.locale) ?? (read(counting) ? '…' : '')
+  return of[termsOf(filter)]?.toLocaleString(env.locale) ?? (read(counting) ? '…' : '')
 }
 
 /** The filters at hand, and the button that opens the list of all. */

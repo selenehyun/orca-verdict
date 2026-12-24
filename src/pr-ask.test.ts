@@ -25,6 +25,8 @@ test('an answer of several steps becomes checked changes: add, change, delete, r
   ])
   // Empty fields are left out, and words already on screen are not saved as the person's own.
   assert.deepEqual(changes({ do: 'change', id: 'requested', name: 'Review requested', description: '', terms: [], before: '', kept: false }), [{ id: 'requested', change: { kept: false } }])
+  // Conditions repeated as they are change nothing, so the description stays.
+  assert.deepEqual(applied(filters, changes({ do: 'change', id: 'own-1', name: 'Quiet', terms: [{ field: 'comments', not: false, values: ['<=2'] }] })!)![1], { ...filters[1], name: 'Quiet' })
   // The same sentence beside new conditions is said of those: the filter must not end without one.
   const bots = [{ field: 'author' as const, not: true as const, values: ['app/dependabot', 'app/renovate'] }]
   assert.deepEqual(applied(filters, changes({ do: 'change', id: 'own-1', description: 'Few comments', terms: bots })!)![1], { ...filters[1], terms: bots })
@@ -134,24 +136,35 @@ test('without a Claude CLI `auto` asks Codex, and an agent the person chose is n
   await writeFile(codexCliPath, `#!${process.execPath}\n${CODEX}`)
   await chmod(codexCliPath, 0o755)
   const missing = join(dir, 'none')
+  // No `claude` anywhere, whatever this computer has: the real one must not be asked. An ES import of a built-in follows a change once synced.
+  const builtin = (process as unknown as { getBuiltinModule(name: string): Record<string, (...a: unknown[]) => unknown> }).getBuiltinModule
+  const [fs, sync] = [builtin('fs'), () => builtin('module').syncBuiltinESMExports()]
+  const stat = fs.statSync
+  fs.statSync = (path, ...rest) => {
+    if (String(path).endsWith('/claude')) throw new Error('ENOENT')
+    return stat(path, ...rest)
+  }
+  sync()
   try {
     for (const [settings, result] of [
-      [{ directorCliPath: missing, codexCliPath }, 'done'],
-      [{ agentRunner: 'auto', directorCliPath: missing, codexCliPath }, 'done'],
-      [{ agentRunner: 'claude', directorCliPath: missing, codexCliPath }, /cli\.notFound.*claude/],
-      [{ agentRunner: 'codex', directorCliPath: codexCliPath, codexCliPath: missing }, /cli\.notFound.*codex/],
-      [{ directorCliPath: missing, codexCliPath: missing }, /cli\.notFound.*claude/]
-    ] as [Record<string, string>, string | RegExp][]) {
+      [{ codexCliPath }, 'done'],
+      [{ agentRunner: 'auto', directorCliPath: ' ', codexCliPath }, 'done'],
+      // A path that does not work is named, and nothing goes to the other agent.
+      [{ directorCliPath: missing, codexCliPath }, `\u2063i18n:cli.notFound{"agent":"claude","where":"${missing}"}`],
+      [{ agentRunner: 'claude', codexCliPath }, '\u2063i18n:cli.notFound{"agent":"claude","where":"PATH, ~/.local/bin, /opt/homebrew/bin"}'],
+      [{ agentRunner: 'codex', codexCliPath: missing }, `\u2063i18n:cli.notFound{"agent":"codex","where":"${missing}"}`]
+    ] as [Record<string, string>, string][]) {
       const worker = await mountWorker({ default: orca => askRequests(orca) }, { host: mockHost({ capabilities: ['settings:own'], settings }) })
       try {
         const answer = await worker.request('prs.ask', { text: 'Drop small talk', filters })
-        if (result instanceof RegExp) assert.match(answer.ok ? 'done' : answer.error, result, JSON.stringify(settings))
-        else assert.deepEqual(answer, { ok: true, value: { changes: [{ id: 'own-1', gone: true }] } })
+        assert.equal(answer.ok ? 'done' : answer.error, result)
       } finally {
         worker.deactivate()
       }
     }
   } finally {
+    fs.statSync = stat
+    sync()
     await rm(dir, { recursive: true })
   }
 })

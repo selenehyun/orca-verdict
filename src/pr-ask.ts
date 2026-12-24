@@ -121,7 +121,7 @@ export function changesOf(answer: unknown, filters: PrFilter[], newId = () => `o
     // Repeated beside new conditions, it is said of those too.
     if (now && !terms && words.description === now.description) delete words.description
     const change = {
-      ...words, ...(terms && { terms }), ...(step.group !== undefined && { group: step.group as PrFilter['group'] }),
+      ...words, ...(terms && JSON.stringify(terms) !== JSON.stringify(now?.terms) && { terms }), ...(step.group !== undefined && { group: step.group as PrFilter['group'] }),
       ...(step.on !== undefined && { on: step.on as boolean }), ...(step.kept !== undefined && { kept: step.kept as boolean })
     }
     const before = step.before ? { before: ids.get(step.before as string) ?? step.before as string } : {}
@@ -141,8 +141,10 @@ export function changesOf(answer: unknown, filters: PrFilter[], newId = () => `o
  *  shell: its sandbox lets it read this computer's files and change nothing, and the rest is off (src/agents.ts). */
 async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal): Promise<unknown> {
   const chosen = await runnerOf(orca, 'explain')
-  // No review names an agent here, so `auto` is Claude, or Codex on a computer without it. A runner the person set stays.
-  const { agent, model, effort, cli } = chosen.cli ? chosen : await runnerOf(orca, 'explain', 'codex')
+  // No review names an agent here, so `auto` is Claude, or Codex on a computer without it. A runner or a Claude path the person
+  // set stays, also one that does not work: its error is how they learn of it.
+  const path = await orca.settings.get('directorCliPath').catch(() => undefined)
+  const { agent, model, effort, cli } = chosen.cli || (typeof path === 'string' && path.trim()) ? chosen : await runnerOf(orca, 'explain', 'codex')
   if (!cli) throw new Error(chosen.missing)
   signal.throwIfAborted()
   const process = agent === 'codex' ? new CodexProcess([cli], { system: SYSTEM, schema: ANSWER, model: model || undefined, effort })
