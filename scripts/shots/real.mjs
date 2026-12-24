@@ -4816,7 +4816,7 @@ if (process.argv[5] === 'hidden-box') {
     await until(`document.activeElement.matches('${question}')`)
     await sleep(300)
   }
-  const seen = (sel) => ev(`(() => { const t = document.querySelector('${sel}').getBoundingClientRect(), b = document.querySelector('${sel}').closest('.card-body')?.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return t.height > 0 && t.bottom > Math.max(d.top, b?.top ?? 0) && t.top < Math.min(d.bottom, b?.bottom ?? 1e6) })()`)
+  const seen = (sel) => ev(`(() => { const t = document.querySelector('${sel}').getBoundingClientRect(), b = document.querySelector('${sel}').closest('.card-body')?.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return t.height > 0 && t.bottom - 16 > Math.max(d.top, b?.top ?? 0) && t.top + 16 < Math.min(d.bottom, b?.bottom ?? 1e6) })()`)
   const cover = async () => {
     await ev(`(() => { const b = document.querySelector('.card .card-body'), t = document.querySelector('${question}').getBoundingClientRect(), v = b.getBoundingClientRect(); b.scrollTop = b.scrollTop + t.top - v.top > (b.scrollHeight - v.height) / 2 ? 0 : 1e6 })()`)
     await sleep(300)
@@ -4865,8 +4865,18 @@ if (process.argv[5] === 'hidden-box') {
     assert.deepEqual(await ev('window.__sends'), [op], why + ': the second sends it once')
   }
   const modEnter = () => key('Enter', 'Enter', MOD)
+  // Only its border shows at the lower edge: nothing of the text can be read.
+  for (let i = 0; i < 20 && !await inView(reply); i++) { await wheel(300); await sleep(150) }
+  await press(reply)
+  await type('ok')
+  await sends(reply, modEnter, 'reply', 'a strip of the reply', async () => {
+    const strip = `(() => { const d = document.querySelector('.diff'); return Math.round(d.getBoundingClientRect().bottom - document.querySelector('${reply}').getBoundingClientRect().top) })()`
+    await ev(`document.querySelector('.diff').scrollTop -= ${strip} - 6`)
+    await sleep(400)
+    assert.equal(await ev(strip), 6, 'a strip of 6 px')
+  })
   for (const syllable of [false, true]) {
-    const to = async (sel) => {
+    const to = async () => {
       await type('ok')
       if (syllable) await compose('한')
     }

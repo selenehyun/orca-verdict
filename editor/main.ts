@@ -1741,7 +1741,7 @@ addEventListener('keydown', (e) => {
 // A press that keeps the focus (the cursor's buttons) leaves a box out of view all the same; the page's scrollbar does not.
 addEventListener('pointerdown', (e) => {
   const box = document.activeElement
-  if (e.target !== diffEl && box?.matches(BOX) && outOfView(box)) (box as HTMLElement).blur()
+  if (e.target !== diffEl && e.target !== box && box?.matches(BOX) && outOfView(box)) (box as HTMLElement).blur()
 }, true)
 addEventListener('keydown', (e) => {
   const alone = ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)

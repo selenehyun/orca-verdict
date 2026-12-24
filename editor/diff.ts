@@ -1281,14 +1281,15 @@ export function showInZone(el: Element) {
   return true
 }
 
-/** All of the box is out of view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */
+/** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */
 export function outOfView(box: Element) {
   const s = box.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(box))
   if (!s) return
   const { top, bottom } = box.getBoundingClientRect()
   const room = roomIn(s, true)
   const body = box.closest('.card-body')?.getBoundingClientRect()
-  return bottom <= Math.max(room.top, body?.top ?? room.top) || top >= Math.min(room.top + room.height, body?.bottom ?? Infinity) ? s : undefined
+  const edge = 16 // of its border and padding alone nothing can be read
+  return bottom - edge <= Math.max(room.top, body?.top ?? room.top) || top + edge >= Math.min(room.top + room.height, body?.bottom ?? Infinity) ? s : undefined
 }
 /** Scrolls to the box typed in when it is out of view, as a browser does outside Monaco: a long card first, and the page only if that is not enough. */
 export function backToBox(box: Element) {
