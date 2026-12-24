@@ -1037,6 +1037,7 @@ export function renderBar() {
   const p = review ? progress(review) : undefined
   const done = !!p && p.total > 0 && p.decided === p.total
   const left = p ? p.total - p.decided : 0
+  const next = done && !blocked() ? keyLabel(t('cue.allDone')) : undefined
   const opened = currentLine?.file
   const unchecked = review && !currentId && opened && prefs.opened.includes(opened) ? finishSummary(review, new Set(prefs.opened)).unopenedFiles : []
   const nextUnchecked = review && nextUncheckedFile(review, unchecked, opened)
@@ -1052,8 +1053,9 @@ export function renderBar() {
       h('span', { class: 'keys', 'data-anchor': 'bar.keys' }, ...(
         [['J/K', 'keys.finding'], ['⇧J/⇧K', 'keys.file'], ['X', 'keys.select'], ['Enter', 'keys.expand'], ['E', 'keys.explain'], ['C', 'keys.comment'], ['U', 'keys.undo']] as const
       ).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
-      h('span', { class: `msg-line${briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message' }, message),
+      h('span', { class: `msg-line${message && briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message', 'data-say': next }, message || (mode.kind !== 'finish' && next)),
       h('span', { class: 'spacer' }),
+      hub.startSign(),
       costButton(),
       nextUnchecked ? button(t('summary.nextUnchecked'), { class: 'btn sm', 'data-anchor': 'bar.nextUnchecked' }, () => {
         showFile(nextUnchecked)

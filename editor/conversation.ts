@@ -64,7 +64,7 @@ function codeRow(id: string, at: string, lines: number, whose: string): HTMLElem
 function foldCode(said: HTMLElement, id: string, c: GhComment) {
   said.querySelectorAll('.md pre').forEach((pre, i) => {
     const lines = pre.querySelector('code')!.textContent!.replace(/\n$/, '').split('\n').length
-    pre.replaceWith(codeRow(id, `${c.id}.${i}`, lines, c.author ?? t('gh.ghost')))
+    pre.parentElement!.replaceWith(codeRow(id, `${c.id}.${i}`, lines, c.author ?? t('gh.ghost')))
   })
 }
 
@@ -129,7 +129,8 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
   const old = entries.get(x.id)
   const apart = isThread && placementOf(x).kind === 'apart'
   // On the diff its replies and buttons are there: here only what is shown here counts.
-  const sig = apart ? `${shownWhole.has(codeKey(x.id))}${threadSig(x)}` : JSON.stringify([isThread ? [x.comments[0], x.comments.length, x.path, x.line, x.startLine, x.diffSide, x.isResolved, x.isOutdated] : x, o.by, locale()])
+  // The colours of its code are the theme's.
+  const sig = document.documentElement.classList.contains('dark') + (apart ? `${shownWhole.has(codeKey(x.id))}${threadSig(x)}` : JSON.stringify([isThread ? [x.comments[0], x.comments.length, x.path, x.line, x.startLine, x.diffSide, x.isResolved, x.isOutdated] : x, o.by, locale()]))
   if (old?.sig === sig) {
     for (const b of old.el.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = o.busy
     return old.el

@@ -386,8 +386,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     throw new Error(coded('ask.changeNotSaved'))
   })
   const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-  const answerOf = async (id: string) => {
-    const answer = (await takeReplies(homedir(), [id]))[id]
+  const answerOf = async (id: string, suggest = false) => {
+    const answer = (await takeReplies(homedir(), [id], suggest ? [id] : []))[id]
     if (!answer || !(Date.now() - Date.parse(answer.at) < CHANGE_KEPT_MS)) throw new Error(coded('ask.changeExpired'))
     return answer
   }
@@ -442,14 +442,14 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     for (const w of await changeWork(orca))
       if (w.workspaceId === workspaceId && Date.now() - w.since < STARTING_MS && (!w.terminalId || await sessionIn(orca, workspaceId, w.terminalId) === 'starting')) return w.agent
   }
-  orca.panels.handle('gh.changePrepare', async ({ key, id, head, proposal }, { panel }) => {
+  orca.panels.handle('gh.changePrepare', async ({ key, id, head, proposal, suggest }, { panel }) => {
     const { ref } = entry(key)
     const running = applying.get(prKey(ref))
     if (running?.question === id) return { step: running.step }
     const a = { panel: panel.id, source: await getSource(panel.id), ref, head, question: id, proposal, checkout: { expectedHead: head } }
     const delivery = await journalOf(a)
     if (delivery) return { delivery }
-    const answer = await answerOf(id)
+    const answer = await answerOf(id, suggest === true)
     if (!answer.proposal || !sameJson(answer.proposal, changeProposal(proposal))) return { replacement: { text: answer.text, ...(answer.proposal ? { proposal: answer.proposal } : {}), ...(answer.githubReply ? { githubReply: answer.githubReply } : {}) } }
     const { plan } = await planOf(a)
     const busy = running?.agent ?? (plan.existing && await busyIn(plan.existing.id))

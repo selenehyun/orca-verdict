@@ -21,7 +21,7 @@ import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, sp
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
 import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
@@ -53,7 +53,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** The last undecided finding was decided and its card closed: none opens by itself. */ closed?: boolean; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
@@ -369,6 +369,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
     announce(`${panel.place(id)}${lvl(f).label}, ${f.title}`, 'finding')
   }
   prefs.lastFocused = id
+  prefs.closed = false
   savePrefs()
   if (delta().fixed.includes(id) || delta().answered.includes(id)) lookAt({ kind: 'finding', id })
   render()
@@ -502,6 +503,7 @@ export function showFile(path: string, header = false, place?: Behavior) {
 /** Decides and says so (`said`), then moves on to the next undecided row of the list as it was drawn. False: not taken, nothing changed. */
 function decide(action: Action, said: string): boolean {
   const rows = panel.after(currentId)
+  const before = review ? undecided() : 0
   if (!act(action)) return false
   flash(said, 2000, false)
   if (action.type === 'dismiss') (discardBox(mode), mode = { kind: 'none' }) // its note went with it
@@ -509,6 +511,7 @@ function decide(action: Action, said: string): boolean {
   justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
   if (next) focusFinding(next.id)
+  else if (before && !undecided()) closeLast()
   else render()
   return true
 }
@@ -557,6 +560,7 @@ export function undo() {
   const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
   const visible = (f: Finding) => {
     if (walk) return walk.id === f.id
+    if (!currentId && f.id === justDecided) return true // just closed by its decision (closeLast)
     const section = sections.get(f.file)
     const card = (section?.host.hidden ? section.loose : section?.host)?.querySelector(`#card-${CSS.escape(f.id)}`)
     if (!card?.matches('.card')) return false
@@ -568,7 +572,7 @@ export function undo() {
       && Math.max(left, viewport.left, clip.left, 0) < Math.min(right, viewport.right, clip.right, innerWidth)
   }
   const shown = new Set(findings.filter(visible).map((f) => f.id))
-  if (findings.length && (!currentId || !shown.size)) {
+  if (findings.length && ((!currentId && !justDecided) || !shown.size)) {
     const f = findings[0]
     focusFinding(f.id, false)
     return scrollToCard(f.id)
@@ -582,8 +586,24 @@ export function undo() {
   if (next === review) return flash(t('toast.undoStale'), 4000)
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
   setReview(next)
-  if (walk && !undone.includes(walk.id)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+  if (walk ? !undone.includes(walk.id) : !currentId) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
   flash(t('toast.undone'), 2000)
+}
+const undecided = () => {
+  const p = progress(review!)
+  return p.total - p.decided
+}
+/** The last undecided finding was decided: its card closes, and the keyboard is on the finish button. */
+function closeLast() {
+  leaveWalk()
+  prefs.lastFocused = currentId
+  prefs.closed = onFile = true
+  savePrefs()
+  currentId = undefined
+  chosenBoxes = []
+  render()
+  byPointer = false // also after a click the focus is there to stay: redraws keep it (backOn)
+  document.querySelector<HTMLElement>('[data-anchor="bar.send"]')?.focus({ preventScroll: true })
 }
 function scrollToCard(id: string) {
   requestAnimationFrame(() => {
@@ -861,7 +881,7 @@ export function openMode(next: Mode) {
   const f = box && current()
   const at = next.kind !== 'finish' && !walk && current()
   if (at) unfold(at.file) // the box, or the reasons, are in the card: its file opens
-  justDecided = undefined
+  if (currentId) justDecided = undefined
   const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
   if (quote && !draft.trim() && mode.kind === 'more') (discardBox(mode), mode = { kind: 'none' }) // only another quote was picked: nothing typed to keep
   putAside()
@@ -1318,6 +1338,8 @@ export const hub = mountGithub({
   // Another place once a refused tab is bound: its PR and session are looked up again.
   where: () => (refusal ? {} : inWorkspace(review)),
   render: () => render(),
+  opened: () => loaded,
+  drawBar: () => { if (drawn) drawBar() },
   foldViewed,
   viewedRefused,
   afterText: (draw) => { if (!waitsForText(() => { draw(); render() })) draw() },
@@ -1393,7 +1415,8 @@ export const hub = mountGithub({
     if (shows(source)) write()
     else later.push({ of: source, write })
   },
-  snippet
+  snippet,
+  paint
 })
 walkEl.after(hub.wideEl)
 mergesFor({ boxes: () => hub.boxPaths(), tooBig: () => flash(t('error.mergeTooBig'), 12_000, false) })
@@ -2067,6 +2090,7 @@ function drawOpen(another: boolean) {
   shownOnce = true
   const returning = !!prefs.lastFocused
   if (first || another) {
+    if (prefs.closed && !undecided()) onFile = true
     // The same review under another id keeps the finding in view.
     if (!current() && !onFile) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
     settleUntil = performance.now() + 1500
