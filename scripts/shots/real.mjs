@@ -9678,7 +9678,7 @@ if (process.argv[5] === 'gh') {
   }
 
   // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
-  if (['asked', 'line-answers', 'change-approval', 'ask-redraw'].includes(scene)) {
+  if (['asked', 'line-answers', 'change-approval', 'ask-redraw', 'ask-kept'].includes(scene)) {
     const test = process.env.ANSWER_TEST
     const self = scene === 'line-answers' && process.env.ANSWER_SELF
     const card = self ? '.ac-question:not([hidden])' : '.gh-asked'
@@ -9721,6 +9721,44 @@ if (process.argv[5] === 'gh') {
     const show = async (t) => { await ev(`(() => { const c = [...document.querySelectorAll('.gh-asked')].find(e => e.textContent.includes(${JSON.stringify(t)})); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 260) })()`); await sleep(700) }
     const cards = () => ev(`[...document.querySelectorAll('.gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 160))`)
     if (process.env.AGENT) await skillsCame()
+    // PERSIST=1 LOCAL=conversation: Orca removes the frame while a question about lines is on its way, so nobody knows how it ended.
+    if (scene === 'ask-kept') {
+      const assert = (await import('node:assert/strict')).default
+      const until = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+      const TEXT = '이 세 줄은 왜 이렇게 바뀌었나요?', unsent = "document.querySelector('#gh-away .fold-toggle')?.textContent ?? ''"
+      const saved = () => ev("JSON.parse(sessionStorage.getItem('gh-view')).drafts.map(([, text]) => text)")
+      const back = async () => { await cdp('Page.reload'); await until("!!document.querySelector('.gh-viewed input:not(:disabled)')"); await skillsCame(); await sleep(1000) }
+      await ev("window.__handlers['agent.ask'] = () => new Promise(() => { window.__held = true })")
+      await ask('export function discount', "'VIP'", TEXT)
+      await until('window.__held')
+      assert.deepEqual(await ev(`[!!document.querySelector('.gh-compose'), document.querySelector('.gh-asked').textContent.includes('${TEXT}'), ${unsent}]`), [false, true, ''], 'its card has the text')
+      await back()
+      await shot('ask-kept')
+      assert.equal(await ev(unsent), '보내지 않은 글 1개', 'the question is still there')
+      // Its lines picked again have it, and it goes out once.
+      await ask('export function discount', "'VIP'", '')
+      await until('window.__asked?.length')
+      await sleep(600)
+      assert.equal((await ev('window.__asked[0]')).split(TEXT).length, 2, 'the text goes out as it was')
+      assert.deepEqual(await saved(), [], 'a question about lines that was sent')
+      // The same for one about a thread, before anything else is drawn.
+      const thread = '.diff .gh-thread[id^="ght-"]'
+      await ev(`document.querySelector('${thread} .gh-foot [data-anchor^="ask:"]').click()`)
+      await until(`document.querySelector('${thread} .gh-ask textarea')?.getBoundingClientRect().height > 0`)
+      await ev(`document.querySelector('${thread} .gh-ask').scrollIntoView({ block: 'center' })`)
+      await sleep(800)
+      await press(`${thread} .gh-ask textarea`)
+      await type('And this one?')
+      await press(`${thread} button[data-send^="ask:"]`)
+      await until('window.__asked.length === 2')
+      await sleep(600)
+      assert.deepEqual(await saved(), [], 'a question about a thread that was sent')
+      await back()
+      assert.equal(await ev(unsent), '', 'nothing is left behind')
+      assert.equal(await ev("document.querySelectorAll('.gh-asked').length"), 2)
+      console.log('PASS ask-kept')
+      process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+    }
     await ask('export function discount', "'VIP'", scene === 'change-approval' ? '할인 계산을 정리하고 푸시해줘' : '이 세 줄은 왜 이렇게 바뀌었나요?')
     if (scene === 'ask-redraw') {
       const assert = (await import('node:assert/strict')).default

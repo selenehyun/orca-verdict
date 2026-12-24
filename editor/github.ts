@@ -543,7 +543,9 @@ function keepView(immediate = false) {
   const name = viewName(review)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.anchor
   const view = {
-    resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), picker: !!pickerPanel, drafts: [...desk.drafts],
+    resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), picker: !!pickerPanel,
+    // A first question about lines left its box at the press. Until its send is known to have worked, it is saved as that box's text.
+    drafts: [...desk.drafts, ...asksHere().flatMap((a) => (a.thread || a.behavior || !a.turns[0] || a.turns[0].sent ? [] : [[composerKey(a), a.turns[0].q] as [string, string]]))],
     ...(desk.askOpen.size ? { askOpen: [...desk.askOpen] } : {}),
     ...(desk.asked.length ? { questions: desk.asked.flatMap((a) => {
       const turns = a.turns.filter((x) => x.sent)
@@ -2005,7 +2007,7 @@ function askBox(id: string, placeholder: string, about: () => Asked | undefined,
     on.askOpen.delete(id)
     const sent = await askTurn(card, text).finally(release)
     if (!sent) return void (drop(card), on === desk && !askBoxes(id).length && on.askOpen.add(id), host.render())
-    if (draftOf(key, on) === text) dropSent(key, on)
+    if (draftOf(key, on) === text) (dropSent(key, on), host.render()) // the draw saves the view without it
   }
   return h(
     'div',
