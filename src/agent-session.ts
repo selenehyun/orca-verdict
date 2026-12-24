@@ -643,6 +643,18 @@ type BehaviorRun = { controller: AbortController; waiting: number; ready: (check
 const behaviorRuns = new Map<string, BehaviorRun>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
+/** The agent, model, effort and CLI the settings choose for a role. The claude CLI path keeps its old key (directorCliPath); codex has its own. */
+export async function runnerOf(orca: OrcaWorkerApi, role: Role, author?: string, checkout?: string) {
+  const setting = (key: string) => orca.settings.get(key).catch(() => undefined)
+  const { agent, note } = resolveAgent(await setting('agentRunner'), role, author)
+  if (note) orca.log(note)
+  const { model = '', effort } = resolveModel(agent, role, migrateModel(role, await setting(`${role}Model`)), await setting(`${role}Effort`))
+  const path = await setting(agent === 'codex' ? 'codexCliPath' : 'directorCliPath')
+  const set = typeof path === 'string' ? path.trim() : ''
+  const cli = await findCli(set, undefined, agent, checkout)
+  return { agent, model, effort, cli, missing: coded('cli.notFound', { agent, where: set || 'PATH, ~/.local/bin, /opt/homebrew/bin' }) }
+}
+
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
 export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' | 'tabFile' | 'sessionWrite'>) {
   /** Traces hold code: for the owner only, and outside every checkout, where no .gitignore or link of a branch reaches them. */
@@ -661,18 +673,13 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   }
   /** Each editor's review author (its brief), for the runner setting's `auto`. */
   const authors = new Map<string, string | undefined>()
-  /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). The claude CLI
-   *  path keeps its old key (directorCliPath); codex has its own. Every role needs the review's checkout, confirmed: without
+  /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). Every role needs the review's checkout, confirmed: without
    *  one, or with the CLI inside it, there is no CLI. */
   const runnerFor = async (panel: string, role: Role, checkout: string | undefined, author = authors.get(panel)) => {
-    const { agent, note } = resolveAgent(await orca.settings.get('agentRunner').catch(() => undefined), role, author)
-    if (note) orca.log(note)
-    const stored = await orca.settings.get(`${role}Model`).catch(() => undefined)
-    const { model = '', effort } = resolveModel(agent, role, migrateModel(role, stored), await orca.settings.get(`${role}Effort`).catch(() => undefined))
-    const found = await findCli(await str(agent === 'codex' ? 'codexCliPath' : 'directorCliPath', ''), undefined, agent, checkout)
+    const { cli: found, ...runner } = await runnerOf(orca, role, author, checkout)
     const cli = found && checkout && outside(found, checkout) ? found : null
-    const missing = !checkout ? coded('worker.noWorkspace') : found && !cli ? coded('cli.inCheckout', { cli: found }) : coded('cli.notFound', { agent, where: 'PATH, ~/.local/bin, /opt/homebrew/bin' })
-    return { agent, model, effort, cli, missing }
+    const missing = !checkout ? coded('worker.noWorkspace') : found && !cli ? coded('cli.inCheckout', { cli: found }) : runner.missing
+    return { ...runner, cli, missing }
   }
   const logOrder = (reason: string, ms: number, files: number) => orca.log(`review order: ${reason} ${ms} ms ${files} files`)
   orca.panels.handle('review.orderStatus', async (input) => {
