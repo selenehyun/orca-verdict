@@ -376,9 +376,12 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await closed()
 
   // A name jumped to is still the one asked about when the keyboard has left the code.
+  await press('mouseMoved', await at('taxFor(cart.region)', 'taxFor'), MOD)
+  await wait(`${linked} === 'taxFor'`)
   await follow(await at('taxFor(cart.region)', 'taxFor'))
   await reader('src/billing/tax.ts:65')
   await onName('taxFor')
+  await sleep(400) // read for a moment: Monaco measures the line of the link meanwhile, in the hidden diff, and the name is still followed below
   await ev(`document.querySelector('header button').focus(), true`)
   await key('F12', 'F12', 8)
   await wait(`${files}.length === 3`)

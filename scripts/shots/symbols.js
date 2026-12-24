@@ -25,7 +25,7 @@ import { Mode } from './mode'
 import type { Cart } from './cart'
 
 export function checkout(cart: Cart, coupon: Coupon) {
-  const tax = taxFor(cart.region)
+  const tax = taxFor(cart.region) // 지역별 세율
   const total = coupon.apply(cart.total)
   const mode = Mode.live
   return { mode, total: total * (1 + tax) }
