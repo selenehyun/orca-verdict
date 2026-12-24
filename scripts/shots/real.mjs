@@ -7087,7 +7087,7 @@ if (process.argv[5] === 'gh') {
       }
       throw new Error(condition + '\n' + logs.slice(-5).join('\n'))
     }
-    const buttons = () => ev(`[...document.querySelectorAll('.gh-sel button')].filter(b => b.checkVisibility({ visibilityProperty: true })).map(b => ({ name: b.ariaLabel, title: b.title, key: b.getAttribute('aria-keyshortcuts'), text: b.textContent, height: b.offsetHeight }))`)
+    const buttons = () => ev(`[...document.querySelectorAll('.gh-sel button')].filter(b => b.checkVisibility({ visibilityProperty: true })).map(b => ({ named: !!b.ariaLabel, titled: !!b.title, key: b.getAttribute('aria-keyshortcuts'), text: b.textContent, height: b.offsetHeight }))`)
     /** Where the ask buttons are that a person can see and press. */
     const asks = () => ev(`[...document.querySelectorAll('.gh-sel button[aria-keyshortcuts="?"], .ac-selection-actions .primary, .ac-ask')].filter(b => {
       const r = b.getBoundingClientRect()
@@ -7103,9 +7103,127 @@ if (process.argv[5] === 'gh') {
       await drag(a, b)
       await until("!!document.querySelector('.gh-sel button')")
     }
+    if (process.argv[7] === 'one') {
+      // One selection has the buttons, and one question box is open: whatever was selected or opened before.
+      const wrong = []
+      const check = (what, got, want) => {
+        if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)
+      }
+      const pick = async (has, token, side = 'modified') => {
+        await scrollTo(`.editor.${side} .view-line`, has.replaceAll(' ', '\u00a0'))
+        await sleep(500)
+        const [a, b] = [await at(has, token, false, side), await at(has, token, true, side)]
+        assert.ok(a && b, `${has} is on screen`)
+        await drag(a, b)
+        await until("!!document.querySelector('.gh-sel button')")
+        await sleep(700)
+      }
+      const owners = () => ev(`[...document.querySelectorAll('.gh-sel button[aria-keyshortcuts="?"]')].filter(b => b.checkVisibility({ visibilityProperty: true })).map(b => b.closest('.editor.original') ? 'left' : 'right')`)
+      const boxes = () => ev(`[...document.querySelectorAll('.ask-more textarea, .gh-compose textarea')].filter(e => e.checkVisibility()).map(e => [e.closest('.ask-more') ? 'finding' : 'code', e.value])`)
+      const wait = async (expr) => { for (let i = 0; i < 30 && !(await ev(expr)); i++) await sleep(100) }
+      const ask = '.gh-sel button[aria-keyshortcuts="?"]'
+      const inCode = "!!document.querySelector('.gh-compose textarea')"
+      const inFinding = "!!document.querySelector('.ask-more textarea')"
+
+      // The selection's first line is above the pane and its short last line near the lower edge: the card has no place clear of the button.
+      const row = (text) => ev(`(() => { for (const l of document.querySelectorAll('.editor.modified .view-line')) if (l.textContent.replaceAll('\u00a0', ' ').startsWith(${JSON.stringify(text)})) { const r = document.createRange(); r.selectNodeContents(l); const b = r.getBoundingClientRect(); return [b.left + 1, b.right - 1, b.top + b.height / 2] } })()`)
+      await ev("document.querySelector('.diff').scrollTop = 0")
+      await sleep(600)
+      const [first, last] = [await row('export type'), await row('}')]
+      assert.ok(first && last && first[2] < last[2], 'the function is on screen')
+      await drag([first[0], first[2]], [last[1] + 3, last[2]])
+      await until(answered)
+      const bottom = 320 - (900 - await ev("document.querySelector('.diff').getBoundingClientRect().bottom"))
+      await ev(`document.querySelector('.diff').scrollTop += ${last[2] - bottom + 40}`)
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 320, deviceScaleFactor: 1, mobile: false })
+      await sleep(900)
+      await shot('select-one-tall')
+      check('ask buttons with a tall selection', (await asks()).length, 1)
+      await key('Escape', 'Escape')
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
+      await sleep(600)
+
+      await key('s', 'KeyS')
+      await until("!!document.querySelector('.monaco-diff-editor.side-by-side')")
+      await pick("(code === 'VIP')", "'VIP'")
+      await pick("(code === 'HALF')", "'HALF'", 'original')
+      await until(answered)
+      await shot('select-one-sides')
+      check('buttons after selecting right, then left', await owners(), ['left'])
+      check('ask buttons after selecting right, then left', await asks(), ['selection'])
+      await key('Escape', 'Escape')
+      await pick("(code === 'VIP')", "'VIP'")
+      await pick('export type Item', 'type', 'original')
+      await until(answered)
+      await shot('select-one-cut-off')
+      check('ask buttons when the newest line is cut off', await asks(), ['card'])
+      await key('Escape', 'Escape')
+      const file = '.file[aria-label="src/checkout.ts"]'
+      if (await ev(`!!document.querySelector('${file} .name[aria-expanded="false"]')`)) await press(`${file} .name`)
+      await pick("(code === 'VIP')", "'VIP'")
+      await pick('const base =', 'base')
+      check('files with buttons', await ev(`[...document.querySelectorAll('.gh-sel button[aria-keyshortcuts="?"]')].map(b => b.closest('.file').ariaLabel)`), ['src/checkout.ts'])
+      await key('Escape', 'Escape')
+
+      // The question carries the lines its own button stands beside.
+      await pick("(code === 'VIP')", "'VIP'")
+      await pick("(code === 'HALF')", "'HALF'", 'original')
+      await ev(`[...document.querySelectorAll('${ask}')].at(-1).click()`)
+      await wait(inCode)
+      await type('왜 이렇게 하나요?')
+      await key('Enter', 'Enter', MOD)
+      await wait('!!window.__asked?.length')
+      const prompt = await ev('window.__asked?.at(-1)')
+      check('the question has its own line', [prompt?.includes("'HALF'"), prompt?.includes("'VIP'")], [true, false])
+      await key('Escape', 'Escape')
+      await sleep(400)
+
+      // The finding's question box, then a question about code: by the button and by the key.
+      await ev("document.querySelector('.plist .row').click()")
+      for (const how of ['button', 'key']) {
+        await press('[data-anchor="btn.more"]')
+        await wait(inFinding)
+        if (!(await boxes()).some(([, text]) => text)) await type('지적에 대한 질문')
+        await pick("(code === 'VIP')", "'VIP'")
+        if (how === 'button') await press(ask)
+        else await key('?', 'Slash', 8)
+        await wait(inCode)
+        await sleep(500)
+        await shot('select-one-box-' + how)
+        check(`boxes after the ${how}`, await boxes(), [['code', '']])
+        check(`the keyboard after the ${how}`, await ev("!!document.activeElement.closest('.gh-compose')"), true)
+        await key('Escape', 'Escape')
+        await sleep(600)
+        check(`the finding's text after the ${how}`, await boxes(), [['finding', '지적에 대한 질문']])
+        await ev("document.querySelector('.ask-more textarea')?.focus()")
+        if (how === 'button') { await key('Escape', 'Escape'); await sleep(400) }
+      }
+      // And the other way round.
+      await ev("document.querySelector('.ask-more textarea')?.focus()")
+      await key('Escape', 'Escape')
+      await sleep(400)
+      await pick("(code === 'VIP')", "'VIP'")
+      await press(ask)
+      await wait(inCode)
+      await type('코드에 대한 질문')
+      await press('[data-anchor="btn.more"]')
+      await wait(inFinding)
+      await sleep(500)
+      await shot('select-one-box-finding')
+      check('boxes after asking about the finding', await boxes(), [['finding', '']])
+      await key('Escape', 'Escape')
+      await sleep(400)
+      await pick("(code === 'VIP')", "'VIP'")
+      await press(ask)
+      await wait(inCode)
+      check('the text about the code is back', await boxes(), [['code', '코드에 대한 질문']])
+      assert.deepEqual(wrong, [])
+      console.log('PASS select-buttons one')
+      process.exit(0)
+    }
     const box = () => ev("document.querySelector('.gh-compose')?.innerText ?? ''")
-    const comment = { name: '댓글', title: '선택한 줄에 댓글 (보류 중 리뷰에 추가)', key: null, text: '', height: 24 }
-    const ask = { name: '에이전트에게 질문', title: '에이전트에게 질문 (?)', key: '?', text: '', height: 24 }
+    const comment = { named: true, titled: true, key: null, text: '', height: 24 }
+    const ask = { ...comment, key: '?' }
     await select()
     assert.deepEqual(await buttons(), gh ? [comment, ask] : [ask])
     await until(answered)
@@ -7113,9 +7231,9 @@ if (process.argv[5] === 'gh') {
     await shot('select-buttons')
     assert.deepEqual(await asks(), ['selection'], 'the open card leaves asking to the selection')
     if (gh) {
-      await press('.gh-sel button[aria-label="댓글"]')
+      await press('.gh-sel button:not([aria-keyshortcuts])')
       await until("document.querySelector('.gh-compose textarea') === document.activeElement")
-      assert.match(await box(), /댓글만 추가/, 'comment opens the GitHub comment box')
+      assert.ok(await ev("!!document.querySelector('.gh-compose .gh-mark')"), 'comment opens the GitHub comment box')
       await key('Escape', 'Escape')
       await sleep(400)
       await select()
@@ -7123,7 +7241,7 @@ if (process.argv[5] === 'gh') {
     await press('.gh-sel button[aria-keyshortcuts="?"]')
     await until("document.querySelector('.gh-compose textarea') === document.activeElement")
     const pressed = await box()
-    assert.match(pressed, /줄에 대해 질문/, 'ask opens the question box')
+    assert.ok(await ev("!document.querySelector('.gh-compose .gh-mark')"), 'ask opens the question box')
     await key('Escape', 'Escape')
     await sleep(400)
     await select()

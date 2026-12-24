@@ -1909,6 +1909,9 @@ function commentRange(path: string, side: LineAnchor['side']) {
   return c?.gh && c.path === path && c.anchor?.side === side ? c.anchor : undefined
 }
 
+/** The question about code gives its place to the finding's; its text stays with its lines. */
+export const closeCodeQuestion = () => void (desk.composer?.action === 'ask' && (desk.composer = undefined))
+
 function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false, selection?: SelectionRange) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
   const why = canComment()

@@ -588,6 +588,10 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
       return
     }
     const { anchor, end } = at
+    // One selection has the buttons, this one: the one before it, in another file or on the other side, is cleared.
+    const before = buttonsEd !== ed && buttonsEd?.getPosition()
+    if (before) buttonsEd!.setPosition(before)
+    buttonsEd = ed
     if (typeof anchor === 'string') node.replaceChildren(h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
     else {
       const open = (action?: 'ask') => () => {
@@ -611,6 +615,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
 /** The code selection the inline box would open on (? opens it, like the selection's button), only while it is what the
  *  person looks at: the finding it was made on (`at`) still current, its file the one in view, and no walkthrough open. */
 let tookEd: monaco.editor.ICodeEditor | undefined // the code editor the person was in last
+let buttonsEd: monaco.editor.ICodeEditor | undefined // the one whose selection got its buttons last
 export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; path: string; open: () => void } | undefined
 /** Whether ? is about that selection: its editor has the keyboard, and the person has not moved on to another finding or file. */
 export const selHere = () =>

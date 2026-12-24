@@ -526,8 +526,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   details.append(summary, history)
   card.append(stale, partial, meaning, actions, details)
   document.body.append(card)
-  details.addEventListener('toggle', placeSelection)
-  const diagramSize = new ResizeObserver(placeSelection)
+  details.addEventListener('toggle', () => placeSelection())
+  const diagramSize = new ResizeObserver(() => placeSelection())
   const showMeaning = (text: string, saved?: SelectionExplanation) => {
     partial.hidden = !answer?.event.sel.omitted && ((saved ?? answer?.saved)?.code.length ?? 0) <= MAX_EXPLAIN_SELECTION
     diagramSize.disconnect()
@@ -617,7 +617,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     answerDot = undefined
     placeOffer()
   }
-  function placeSelection() {
+  /** `ask`: with the card's own Ask, as the card covers the selection's button. */
+  function placeSelection(ask = false) {
     if (!answer) return
     const fallback = answer.fallback?.getBoundingClientRect()
     const at = selectionText() ?? (fallback?.width ? { text: toRect(fallback), line: fallback.height } : null)
@@ -637,10 +638,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     card.style.maxHeight = verticalRoom >= 96 ? `min(337px, 55vh, ${verticalRoom}px)` : ''
     const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
     // One place to ask: the selection's own button, else the card. A long line's end is past its editor's edge, behind the other side.
-    question.hidden = !!host.walk()?.source || [...document.querySelectorAll('.gh-sel button:last-child')].some((ask) => {
-      const [r, box] = [ask, ask.closest('.monaco-editor')!].map((el) => el.getBoundingClientRect())
+    question.hidden = !!host.walk()?.source || !ask && [...document.querySelectorAll('.gh-sel button:last-child')].some((chip) => {
+      const [r, box] = [chip, chip.closest('.monaco-editor')!].map((el) => el.getBoundingClientRect())
       const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
-      return ask.checkVisibility({ visibilityProperty: true }) && x > Math.max(view.x, box.left) && x < Math.min(view.x + view.w, box.right) && y > view.y && y < view.y + view.h
+      return chip.checkVisibility({ visibilityProperty: true }) && x > Math.max(view.x, box.left) && x < Math.min(view.x + view.w, box.right) && y > view.y && y < view.y + view.h
     })
     placeOffer()
     const avoid = [...keepClear(), ...chips]
@@ -659,6 +660,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     // Keep the selected rows clear before trying to avoid neighbouring code and cards.
     const best = candidates[0]!
     const { x, y, right, above, tx, ty } = candidates.find((p) => p.movedY === best.movedY && p.movedX === best.movedX && !avoid.some((r) => overlaps(p, r))) ?? best
+    const button = question.hidden && !host.walk()?.source && chips.at(-1)
+    if (button && overlaps({ x, y, w, h }, { x: button.x + button.w / 2, y: button.y + button.h / 2, w: 1, h: 1 })) return placeSelection(true)
     const corner = { x: x + (right ? w : 0), y: y + (above ? h : 0) }
     const dot = shapeFor('pointer', { x: corner.x - (right ? POINTER : 0), y: corner.y - (above ? POINTER : 0), w: 0, h: 6 }, windowRect())
     answerDot = dot
