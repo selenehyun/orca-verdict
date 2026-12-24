@@ -1143,26 +1143,31 @@ function placeZones(s: Section, path: string, r: Review) {
   orig.changeViewZones((acc) => {
     for (const id of s.twins) acc.removeZone(id)
     s.twins = []
+    const added: Added[] = []
     for (const [oldLine, els] of underOld) {
       const key = `${path}:${s.split}:old${oldLine}:${els.map((e) => e.className).join()}`
-      const { id, zone } = addZone(orig, acc, oldLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: 2,
+      const card = addZone(orig, acc, oldLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: 2,
         preceding: () => s.mates.reduce((height, m) => height + (m.side === 'new' && m.zone.afterLineNumber === oldLine ? m.zone.heightInPx! : 0), 0) })
-      s.twins.push(id)
-      leftCards.push([oldLine, zone])
+      added.push(card)
+      s.twins.push(card.id)
+      leftCards.push([oldLine, card.zone])
     }
+    measureZones(acc, added)
   })
   mod.changeViewZones((acc) => {
     for (const id of s.zones) acc.removeZone(id)
     s.zones = []
+    const added: Added[] = []
     const bringCardFirst = (els: HTMLElement[]) => els.sort((a, b) => Number(b.id === cardId) - Number(a.id === cardId))
     const inlineZones = new Map<number, monaco.editor.IViewZone>()
     for (const [afterLine, els] of inline) {
       bringCardFirst(els)
       const key = `${path}:inline:${afterLine}:${els.map((e) => e.className).join()}`
       const margin = ranged && els[0]?.id === cardId ? link(11) : undefined
-      const { id, zone } = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => zoneHeights.set(key, px), { margin, ordinal: 0 })
-      inlineZones.set(afterLine, zone)
-      s.zones.push(id)
+      const card = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => zoneHeights.set(key, px), { margin, ordinal: 0 })
+      added.push(card)
+      inlineZones.set(afterLine, card.zone)
+      s.zones.push(card.id)
     }
     const placed = new Map<number, HTMLElement[]>()
     for (const [afterLine, els] of byLine) {
@@ -1176,11 +1181,13 @@ function placeZones(s: Section, path: string, r: Review) {
       const key = `${path}:${s.split}:${afterLine}:${els.map((e) => e.className).join()}`
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
       const margin = !s.split && els[0]?.id === cardId ? link(ranged ? 11 : 30) : undefined
-      const { id, zone } = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)),
+      const card = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)),
         { layer: s.split ? s.layer : undefined, margin, ordinal: 1, preceding: () => inlineZones.get(afterLine)?.heightInPx ?? 0 })
-      s.zones.push(id)
-      if (s.split) rightCards.push([afterLine, zone])
+      added.push(card)
+      s.zones.push(card.id)
+      if (s.split) rightCards.push([afterLine, card.zone])
     }
+    measureZones(acc, added)
     for (const [oldLine, card] of leftCards) twin(acc, s.zones, 'old', oldLine, card)
   })
   if (rightCards.length) orig.changeViewZones((acc) => { for (const [line, card] of rightCards) twin(acc, s.twins, 'new', line, card) })
@@ -1217,8 +1224,21 @@ function layTwins(s: Section) {
   }
 }
 
-/** A view zone holding DOM: a zone has a fixed height, so measure it at once, and again whenever it resizes. Until then it would be
- *  `guess` tall: a page too short for one frame loses its place. A hidden file's zone keeps the guess until the file is shown. */
+type Added = { id: string; zone: monaco.editor.IViewZone; inner: HTMLElement; measured?: (px: number) => void }
+/** Gives new zones their real height before the page is drawn: one too short for a frame loses its place. All in one pass, as each
+ *  read after a write is a layout of its own. A hidden file's zones keep their guess until the file is shown. */
+export function measureZones(acc: monaco.editor.IViewZoneChangeAccessor, added: Added[]) {
+  for (const { zone } of added) zone.domNode.style.display = 'block' // Monaco adds it with none, and shows it as it draws
+  const heights = added.map(({ inner }) => inner.offsetHeight)
+  for (const [i, { id, zone, measured }] of added.entries()) {
+    zone.domNode.style.display = 'none'
+    if (!heights[i]) continue
+    zone.heightInPx = heights[i]
+    acc.layoutZone(id)
+    measured?.(heights[i])
+  }
+}
+/** A view zone holding DOM: a zone has a fixed height, `guess` until measureZones, and is measured again whenever it resizes. */
 export function addZone(
   ed: monaco.editor.ICodeEditor,
   acc: monaco.editor.IViewZoneChangeAccessor,
@@ -1227,7 +1247,7 @@ export function addZone(
   guess: number,
   measured?: (px: number) => void,
   opts: { layer?: HTMLElement; margin?: HTMLElement; ordinal?: number; preceding?: () => number } = {}
-): { id: string; zone: monaco.editor.IViewZone } {
+): Added {
   const inner = h('div', { class: 'zone-inner' }, ...els)
   // suppressMouseDown: true makes Monaco take the press (preventDefault + focus): no card click or text selection.
   const zone: monaco.editor.IViewZone = { afterLineNumber: afterLine, heightInPx: guess, domNode: h('div', { class: 'zone' }, opts.layer ? null : inner), marginDomNode: opts.margin, suppressMouseDown: false, showInHiddenAreas: true, ...(opts.ordinal !== undefined ? { ordinal: opts.ordinal } : {}) }
@@ -1239,15 +1259,6 @@ export function addZone(
     zone.onDomNodeTop = (top) => (slot.style.top = `${top}px`)
   }
   const id = acc.addZone(zone)
-  // Monaco adds it with display: none, and shows it as it draws.
-  zone.domNode.style.display = 'block'
-  const height = inner.offsetHeight
-  zone.domNode.style.display = 'none'
-  if (height) {
-    zone.heightInPx = height
-    acc.layoutZone(id)
-    measured?.(height)
-  }
   const resize = () => {
     const px = inner.offsetHeight
     if (!inner.isConnected || !px || px === zone.heightInPx) return
@@ -1274,7 +1285,7 @@ export function addZone(
     else resize()
   }))
   observer.observe(inner)
-  return { id, zone }
+  return { id, zone, inner, measured }
 }
 
 /** Scrolls the page alone so that `el`, in a card on the diff, is below its file's head: by the least, or to its start when it is too long.
