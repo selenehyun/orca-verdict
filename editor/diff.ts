@@ -274,6 +274,10 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
     file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
     // Outside the change: no line counts, and nothing on GitHub to mark viewed.
     ...(away ? [] : [h('span', { class: 'plus' }, `+${plus}`), h('span', { class: 'minus' }, `−${minus}`), ...hub.fileHeadExtras(file.path)]),
+    h('span', { class: 'gh-pair' }, ...(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
+      const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
+      return selButton(x, { 'aria-label': name, title: name, 'data-anchor': `${x}-file:${file.path}` }, () => hub.compose(file.path, undefined, undefined, undefined, x === 'ask' ? x : undefined))
+    })),
     button([t('file.open'), keyTag('openFile')], { class: 'btn', 'aria-label': t('file.openAria', { path: file.path }), 'aria-keyshortcuts': ariaKey('openFile') }, () => openInOrca(file.path))
   )
 }

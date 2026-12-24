@@ -622,7 +622,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-take { margin-left: 4px; vertical-align: top; pointer-events: auto; }
 .gh-take kbd { vertical-align: top; }
 .gh-top:empty { display: none; }
-.gh-file-threads { padding: 0 0 4px; }
+.gh-file-threads { padding: 0 0 4px; } .gh-file-threads > .gh { scroll-margin-top: 48px; } /* below the sticky file header */
 /* The conversation tab (conversation.ts): entries between rules, the current one marked as a list row is. */
 .conv-item { min-width: 0; margin: 0 6px; padding: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; scroll-margin: 8px; }
 .conv-item:first-child { border-top-color: transparent; }
@@ -663,10 +663,13 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-viewed:hover { background: var(--ctl-hover); }
 .gh-sel { padding-left: 16px; margin-top: -2px; }
 .gh-sel:has(.btn) { white-space: nowrap; }
-.gh-sel .btn { width: 32px; padding: 0; }
-.gh-sel .btn:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
-.gh-sel .btn + .btn { margin-left: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
-.gh-sel .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
+:is(.gh-sel, .gh-pair) .btn { width: 32px; padding: 0; }
+:is(.gh-sel, .gh-pair) .btn:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
+:is(.gh-sel, .gh-pair) .btn + .btn { margin-left: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+:is(.gh-sel, .gh-pair) .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
+.gh-pair { display: inline-flex; flex: none; }
+.gh-pair .btn { height: var(--ctl-h); }
+.gh-pair .btn:focus-visible::after { content: attr(aria-label); position: absolute; top: calc(100% + 4px); right: 0; padding: 4px 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border); white-space: nowrap; pointer-events: none; }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }

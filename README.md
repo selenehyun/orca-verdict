@@ -105,6 +105,8 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
 
 **Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. `Esc` returns you to the line where you started. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
 
+**Ask about a whole file.** Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header. In a GitHub PR, the icon beside it comments on the whole file.
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/explain-light.png">
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">

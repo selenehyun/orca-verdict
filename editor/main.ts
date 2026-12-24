@@ -992,6 +992,7 @@ export function toggleList() {
   // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
   else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
 }
+const hasSection = (path: string) => !!review && filesShown(review).some((f) => f.path === path)
 export function openFileSection(path: string) {
   expanded.add(path)
   if (!prefs.opened.includes(path)) {
@@ -1385,12 +1386,13 @@ export const hub = mountGithub({
   picked: () => { if (drawn) void refreshChecks('restore') }, // of the PR before
   openFiles: (paths, go) => {
     if (go === true) (leaveWalk(), hub.closeWide())
-    for (const p of paths) if (review?.files.some((f) => f.path === p)) {
+    for (const p of paths) if (hasSection(p)) {
       if (go) unfold(p)
       expanded.add(p)
     }
     render()
   },
+  hasSection,
   chooseBox,
   revealZone: revealDiffZone,
   keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({

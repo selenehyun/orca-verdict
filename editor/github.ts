@@ -5,12 +5,13 @@
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
+import { ledgerKey } from '../src/cost'
 import { diskTags, held } from './sync'
 import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl } from './conversation'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
@@ -44,6 +45,8 @@ export type HubHost = {
   /** Opens a file's section (once threads load, files with threads open). `go`: the person goes there, so a folded one opens too
    *  and a walkthrough closes (not `inPlace`). */
   openFiles(paths: string[], go?: true | 'inPlace'): void
+  /** The diff has a section for this file, also one outside the change (a finding or a note is on it). */
+  hasSection(path: string): boolean
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
@@ -433,9 +436,48 @@ let viewTimer = 0
 let provisional = false
 let showPicker = false
 let returnFocus = ''
+const sentAsks = (asked: Asked[]) => asked.flatMap((a) => {
+  const turns = a.turns.filter((x) => x.sent)
+  return turns.length ? [{ ...a, turns }] : []
+})
+/** Without a PR there is no gh.view: the question cards are kept by review. A selection's answer is saved in the review itself. */
+let asksKept = { key: '', text: '' }
+const asksKey = (x: Review) => ASKS_DESK + ledgerKey(x)
+function keepAsks(review: Review) {
+  const key = asksKey(review)
+  if (asksKept.key !== key) return void (asksKept.key && readAsks(review)) // another review since, or its new id; '': the first read is still to come
+  const text = JSON.stringify(sentAsks(asksHere().filter((a) => !a.selection)))
+  if (text === asksKept.text) return
+  asksKept.text = text
+  void (text === '[]' ? orca.storage.delete(key) : orca.storage.set(key, { at: Date.now(), questions: JSON.parse(text) })).catch((e: unknown) => console.warn('question cards not saved', e))
+}
+async function readAsks(review: Review) {
+  const key = asksKey(review)
+  if (asksKept.key === key) return
+  const kept = (await orca.storage.get(key).catch(() => null)) as { questions: Asked[] } | null
+  const now = r()
+  if (asksKept.key === key || !now || asksKey(now) !== key || loadHere()) return
+  asksKept = { key, text: JSON.stringify(kept?.questions ?? []) }
+  restoreAsks(kept?.questions ?? [], now)
+  host.render()
+}
+function restoreAsks(questions: Asked[], now: Review) {
+  for (const question of questions) {
+    if (!sameReview(question.review, now) || desk.asked.some((a) => a.turns[0]?.id === question.turns[0]?.id)) continue
+    const anchor = question.anchor
+    const thread = threads.find((x) => x.id === question.thread)
+    const source = anchor || wholeFile(question) || (thread && placementOf(thread).kind !== 'apart') ? now : null
+    const origin = lineOrigin(question.path, anchor)
+    for (const turn of question.turns) turnSources.set(turn, { review: source, origin, context: question.context, ...(question.selection ? { selectionReview: now } : {}) })
+    if (question.selection) question.inlineSelection = true
+    desk.asked.push(question)
+  }
+  if (waiting().length) poll()
+}
 function keepView(immediate = false) {
   clearTimeout(viewTimer)
   const review = r()
+  if (review && !loadHere()) keepAsks(review)
   if (!review || !active() || !load || provisional) return
   const { key } = load
   const name = viewName(review)
@@ -443,10 +485,7 @@ function keepView(immediate = false) {
   const view = {
     resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), picker: !!pickerPanel, drafts: [...desk.drafts],
     ...(desk.askOpen.size ? { askOpen: [...desk.askOpen] } : {}),
-    ...(desk.asked.length ? { questions: desk.asked.flatMap((a) => {
-      const turns = a.turns.filter((x) => x.sent)
-      return turns.length ? [{ ...a, turns }] : []
-    }) } : {}),
+    ...(desk.asked.length ? { questions: sentAsks(desk.asked) } : {}),
     ...(desk.composer ? { composer: composerKey(desk.composer) } : {}),
     ...(desk.editing ? { editing: desk.editing } : {}),
     ...(desk.submitOpen ? { submit: desk.submitEvent } : {}),
@@ -781,6 +820,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const code = codeOf(msg)
     status = code === 'gh.err.noPr' ? 'off' : loadHere() && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : 'error'
     error = status === 'off' ? '' : msg
+    if (!loadHere()) void readAsks(review)
     host.render()
   }
 }
@@ -820,17 +860,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       desk.editing = view.editing
       if (view.submit) (desk.submitOpen = true), (desk.submitEvent = view.submit)
       for (const id of view.askOpen ?? []) desk.askOpen.add(id)
-      for (const question of view.questions ?? []) {
-        if (!sameReview(question.review, now) || desk.asked.some((a) => a.turns[0]?.id === question.turns[0]?.id)) continue
-        const anchor = question.anchor
-        const thread = threads.find((x) => x.id === question.thread)
-        const source = anchor || (thread && placementOf(thread).kind !== 'apart') ? now : null
-        const origin = lineOrigin(question.path, anchor)
-        for (const turn of question.turns) turnSources.set(turn, { review: source, origin, context: question.context, ...(question.selection ? { selectionReview: now } : {}) })
-        if (question.selection) question.inlineSelection = true
-        desk.asked.push(question)
-      }
-      if (waiting().length) poll()
+      restoreAsks(view.questions ?? [], now)
       for (const [key, text] of view.drafts) keep(desk, key, text)
       redrawEntries()
     }
@@ -1095,7 +1125,8 @@ function boxOf(key: string): Composer | undefined {
   const side = m[3] as LineAnchor['side'] | undefined
   return { path: m[2]!, ...(finding ? { finding: decodeURIComponent(finding) } : {}), ...(!m[1] ? { action: 'ask' as const } : {}), ...(m[1] ? { gh: true as const } : {}), ...(side ? { anchor: { line: Number(m[5]), side, ...(m[4] ? { startLine: Number(m[4]), startSide: side } : {}) } } : {}) }
 }
-const gone = (path: string) => !r()?.files.some((f) => f.path === path)
+/** Nothing on screen holds a box on this file. A question's can be on a file outside the change; a GitHub comment's cannot (`gh`). */
+const gone = (path: string, gh?: true) => !r()?.files.some((f) => f.path === path) && (!!gh || !host.hasSection(path))
 /** The diff was swapped: everything kept by a place on it (the open box, unsent texts, question cards) moves with its
  *  lines. Lines not found again: the file (under its new name). No file: lostTexts and the cards above the diff. */
 function carryBoxes(was: Review, next: Review) {
@@ -1177,14 +1208,14 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     if (focusKey === openKey) focusKey = composerKey(movedOpen)
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
     if (movedOpen !== open) Object.assign(open, movedOpen, movedOpen.quote ? { quote: { text: movedOpen.quote.text, where: placeOf(movedOpen), origin: lineOrigin(movedOpen.path, movedOpen.anchor) } } : {})
-    if (gone(movedOpen.path)) desk.composer = undefined
+    if (gone(movedOpen.path, movedOpen.gh)) desk.composer = undefined
   }
   for (const a of desk.asked) {
     if (!sameReview(was, next) || !sameReview(a.review, next)) continue
     const to = a.thread ? a : move(a)
     if (to !== a) {
       if (to.selection) to.selection = moveRange(to.selection, to) ?? { ...to.selection, path: to.path }
-      Object.assign(a, to, a.behavior ? { title: behaviorTitle(to.anchor), context: behaviorContext(to, next) } : { title: askTitle(to), context: askContext(placeOf(to), a.code ?? '') })
+      Object.assign(a, to, a.behavior ? { title: behaviorTitle(to.anchor), context: behaviorContext(to, next) } : { title: askTitle(to), context: wholeFile(a) ? fileContext(to.path, next) : askContext(placeOf(to), a.code ?? '') })
     }
   }
 }
@@ -1832,10 +1863,12 @@ function behaviorNote(p: BehaviorPlace): HTMLElement {
   )
 }
 
-/** A question card's title: the lines it is about, else its file. */
-const askTitle = (x: { path: string; anchor?: LineAnchor }) => {
+/** A question about a file as a whole. One about lines the diff no longer has keeps their code. */
+const wholeFile = (a: Asked) => !a.anchor && !a.thread && a.behavior === undefined && a.code === undefined
+/** A question's title: the lines it is about, the whole file, or the file its lines (`code`) were in. */
+const askTitle = (x: { path: string; anchor?: LineAnchor; code?: string }) => {
   const ends = x.anchor && rangeEnds(x.anchor)
-  return ends ? t(ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : x.path
+  return ends ? t(ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : x.code === undefined ? t('gh.askOnFile', { path: x.path }) : x.path
 }
 /** A place as the agent reads it: the file and its lines. */
 const placeOf = (x: { path: string; anchor?: LineAnchor }) => {
@@ -1846,6 +1879,19 @@ function lineOrigin(path: string, anchor?: LineAnchor): CitationOrigin | undefin
   if (!anchor) return
   const { side, startSide = side, startLine, line: endLine } = anchor
   return { path, ref: side === 'LEFT' ? 'base' : 'head', line: startSide === side ? startLine ?? endLine : endLine, endLine }
+}
+// shortcut: a longer diff is cut, as the prompt's 4,096 characters would cut it anyway; the agent reads the file.
+const FILE_DIFF_ROOM = 3000
+/** The whole file as the agent reads it: its path and, for a file that was there before, what the review changes in it. */
+function fileContext(path: string, review: Review) {
+  const file = review.files.find((f) => f.path === path)
+  const status = file && fileStatus(file)
+  const all = status === 'modified' ? (file!.hunks ?? []).map((x) => `${x.header}\n${hunkDiff(x, x.lines.length)}`).join('\n') : ''
+  const diff = all.length > FILE_DIFF_ROOM ? `${all.slice(0, FILE_DIFF_ROOM)}…` : all
+  const change = !file ? ' This review does not change it.'
+    : status !== 'modified' ? ` This review ${status === 'deleted' ? 'deletes it: read it at the base commit' : 'adds it'}.`
+    : `${file.previousPath ? ` This review renames it from ${promptPath(file.previousPath)}.` : ''}${diff ? ' What this review changes in it:' : ''}`
+  return `The question is about the whole file ${promptPath(path)}, not about selected lines. Read the file first.${change}${diff && `\n\`\`\`diff\n${diff}\n\`\`\``}`
 }
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
 const composerKey = (c: Pick<Composer, 'path' | 'anchor' | 'gh' | 'finding'>) => `${c.finding ? `finding:${encodeURIComponent(c.finding)}:` : ''}${c.gh ? 'new' : 'q'}:${c.path}:${c.anchor ? `${c.anchor.side}${c.anchor.startLine ?? ''}-${c.anchor.line}` : 'file'}`
@@ -1876,35 +1922,33 @@ function composerEl(c: Composer): HTMLElement {
   const pending = !!load?.pr.pending
   const where = c.anchor ? `${c.path}:${c.anchor.startLine ? `${c.anchor.startLine}–${c.anchor.line}` : c.anchor.line}${c.anchor.side === 'LEFT' ? ` (${t('gh.left')})` : ''}` : `${c.path} · ${t('gh.fileComment')}`
   const ends = c.anchor ? rangeEnds(c.anchor) : undefined
-  const title = ends ? t(gh ? (ends.to ? 'gh.commentOnLines' : 'gh.commentOnLine') : ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : t('gh.newComment', { where })
-  const close = () => sameBox() && ((on.composer = undefined), host.render())
+  const title = !gh ? askTitle({ ...c, code: c.quote?.text }) : ends ? t(ends.to ? 'gh.commentOnLines' : 'gh.commentOnLine', { from: ends.from, to: ends.to ?? '' }) : t('gh.newComment', { where })
+  const close = () => {
+    if (!sameBox()) return
+    on.composer = undefined
+    host.render()
+    if (!c.anchor) focusAnchor(`${gh ? 'comment' : 'ask'}-file:${c.path}`)
+  }
   const post = (single: boolean) => {
     const text = on.drafts.get(key) ?? ''
     if (!text.trim() || !here() || canComment()) return
     const m: Mutation = single && c.anchor ? { op: 'single', path: c.path, body: text, anchor: c.anchor } : { op: 'thread', path: c.path, body: text, ...(c.anchor ? { anchor: c.anchor } : {}) }
     void write(on, single ? 'single' : 'thread', m, key, () => sameBox() && (on.composer = undefined))
   }
-  const canAsk = c.action === 'ask' && !!c.quote
+  const whole = c.action === 'ask' && !c.anchor && !c.quote && !c.finding
+  const canAsk = c.action === 'ask' && (!!c.quote || whole)
   const ask = async () => {
     const owner = on.drafts
     const text = draftOf(key, on)
-    if (!text || !c.quote || isAsking(key, owner) || !here()) return
-    if (c.finding) {
+    if (!text || !canAsk || isAsking(key, owner) || !here()) return
+    if (c.finding && c.quote) {
       if (host.ask(c.finding, c.quote, text)) dropSent(key, on), close()
       else host.flash(t('agent.findingGone'))
       return
     }
     const release = startAsk(key, owner)
-    // A file-level box has no lines to hold a card: the answer stays in the terminal.
-    if (!c.anchor) {
-      host.render() // the button shows it is on its way
-      // Its key when the answer comes: 새로고침 may have moved the box meanwhile.
-      const sent = await askAgent(text, askContext(placeOf(c), c.quote.text), undefined, undefined, () => desk === on && on.composer === c).finally(() => (release(), host.render()))
-      if (sent && draftOf(composerKey(c), on) === text) dropSent(composerKey(c), on), close()
-      return
-    }
     // The card takes the box's place at once; a refused send puts the box and its text back.
-    const card: Asked = { review: nameOf(r()!), path: c.path, anchor: c.anchor, title: askTitle(c), code: c.quote.text, context: askContext(placeOf(c), c.quote.text), turns: [], selection: c.selection, inlineSelection: c.inlineSelection }
+    const card: Asked = { review: nameOf(r()!), path: c.path, anchor: c.anchor, title, ...(c.quote ? { code: c.quote.text, context: askContext(placeOf(c), c.quote.text) } : { context: fileContext(c.path, r()!) }), turns: [], selection: c.selection, inlineSelection: c.inlineSelection }
     on.asked.push(card)
     if (sameBox()) on.composer = undefined
     dropSent(key, on) // the card holds the question now
@@ -1917,7 +1961,7 @@ function composerEl(c: Composer): HTMLElement {
     if (!sent) {
       drop(card)
       // Where the card is now: 새로고침 may have moved its lines meanwhile.
-      const back: Composer = { ...c, path: card.path, anchor: card.anchor, ...(c.gh ? { gh: c.gh } : {}), quote: card.anchor === c.anchor ? c.quote : { text: c.quote.text, where: placeOf(card) } }
+      const back: Composer = { ...c, path: card.path, anchor: card.anchor, ...(c.gh ? { gh: c.gh } : {}), quote: card.anchor === c.anchor || !c.quote ? c.quote : { text: c.quote.text, where: placeOf(card) } }
       const at = live(on)
       keep(at, composerKey(back), text)
       // A box opened since stays: this text is back when its lines are picked again.
@@ -1930,14 +1974,14 @@ function composerEl(c: Composer): HTMLElement {
   const off = !!busy || !!blocked
   return h(
     'section',
-    { class: 'gh gh-compose', 'data-now': 'compose', 'aria-label': t('gh.composeAria', { where }) },
+    { class: 'gh gh-compose', 'data-now': 'compose', 'aria-label': gh ? t('gh.composeAria', { where }) : title },
     h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', 'data-say': true }, blocked) : null,
-    textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
+    textBox(key, t(posts ? 'gh.composePlaceholder' : whole ? 'gh.askFilePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
     h(
       'div',
       { class: 'gh-row' },
-      h('span', { class: 'gh-hint' }, gh ? t(pending ? 'gh.pendingHint' : 'gh.singleHint') : t('gh.askHint')),
+      h('span', { class: 'gh-hint' }, gh ? t(pending ? 'gh.pendingHint' : 'gh.singleHint') : t(whole ? 'gh.askFileHint' : 'gh.askHint')),
       h('span', { class: 'spacer' }),
       btn([t('action.cancel'), h('kbd', {}, 'Esc')], { class: 'btn sm' }, close),
       canAsk ? busyBtn([t('agent.ask'), !posts && h('kbd', {}, keyLabel('⌘↵'))], { class: posts ? 'btn sm' : 'btn primary sm', 'data-send': `${key}:ask` }, isAsking(key, on.drafts), ask) : null,
@@ -1963,9 +2007,9 @@ function commentRange(path: string, side: LineAnchor['side']) {
 export const closeCodeQuestion = () => void (desk.composer?.action === 'ask' && (desk.composer = undefined))
 
 function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false, selection?: SelectionRange) {
-  // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
+  // Without GitHub (or with a moved head) the box still asks the agent.
   const why = canComment()
-  if (why && !(action === 'ask' ? quote : r()?.github || loadHere())) return host.flash(why)
+  if (why && action !== 'ask' && !r()?.github && !loadHere()) return host.flash(why)
   const file = r()?.files.find((f) => f.path === path)
   // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment.
   if (anchor && file && !anchorLine(file, anchor.side, anchor.line)) {
@@ -1988,7 +2032,8 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const was = open && composerKey(open)
   // Text on its way to GitHub stays with its own box: carried along, it could be posted twice.
   // So does a comment when a question opens, and a question when a comment does: what the send key does is another thing there.
-  const before = was && open.path === path && open.action === action && !!open.gh === posts && (posts ? adjusted : open.finding === finding) && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
+  // Nor does a question about the whole file become one about lines, or the other way.
+  const before = was && open.path === path && !open.anchor === !anchor && open.action === action && !!open.gh === posts && (posts ? adjusted : open.finding === finding) && !isAsking(was) && !(busy && was === desk.inflight?.key) ? desk.drafts.get(was) : undefined
   const next: Composer = { path, action, ...(posts ? { gh: true as const } : {}), ...(anchor ? { anchor } : {}), ...(finding ? { finding } : {}), ...(!finding && found ? { suggestedFinding: found.id } : {}), ...(quote ? { quote } : {}), ...(selection && !finding ? { selection, inlineSelection } : {}) }
   if (anchor && found) next.suggestionPlace = prior ? open?.suggestionPlace : suggestionPlace(found)
   const key = composerKey(next)
@@ -2099,7 +2144,7 @@ function lostTexts(): HTMLElement[] {
     const box = boxOf(key)
     const findingGone = box?.finding && (box.gh ? !r()?.findings.some((f) => f.id === box.finding) : box.finding !== host.finding())
     const note = behaviorOf(key)
-    const lost = box ? gone(box.path) || findingGone : note ? !host.behaviors().some((p) => `ask:${behaviorId(p)}` === key) : /^(?:reply|ask|edit):/.test(key) && active() && !threadOf(key)
+    const lost = box ? gone(box.path, box.gh) || findingGone : note ? !host.behaviors().some((p) => `ask:${behaviorId(p)}` === key) : /^(?:reply|ask|edit):/.test(key) && active() && !threadOf(key)
     if (!lost || !text.trim()) return []
     return h(
       'section',
@@ -2270,7 +2315,7 @@ function viewedPaths(): string[] {
   return Object.entries(viewed).filter(([, v]) => v === 'VIEWED').map(([p]) => p)
 }
 
-/** The file header's Viewed checkbox (set only by this explicit check) and file comment button. */
+/** The file header's Viewed checkbox (set only by this explicit check). */
 function fileHeadExtras(path: string): HTMLElement[] {
   if (!active()) return []
   const state = viewed[path]
@@ -2280,8 +2325,7 @@ function fileHeadExtras(path: string): HTMLElement[] {
   box.addEventListener('change', () => toggleViewed(path, box.checked))
   return [
     state === 'DISMISSED' ? h('span', { class: 'gh-badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
-    h('label', { class: 'gh-viewed', title: state !== 'VIEWED' && !headMatches() ? canComment() : t('gh.viewedTitle') }, box, h('span', {}, t('gh.viewed'))),
-    btn(t('gh.fileCommentBtn'), { class: 'btn', title: t('gh.fileCommentTitle') }, () => compose(path))
+    h('label', { class: 'gh-viewed', title: state !== 'VIEWED' && !headMatches() ? canComment() : t('gh.viewedTitle') }, box, h('span', {}, t('gh.viewed')))
   ].filter((x): x is HTMLElement => !!x)
 }
 
@@ -2531,7 +2575,7 @@ function banners(): HTMLElement[] {
     out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(desk.notice)), stale ? btn(t('gh.refresh'), { class: 'btn sm' }, () => void freshen()) : null, btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((desk.notice = ''), host.render()))))
   }
   if (busy) out.push(h('div', { class: 'gh-banner', 'data-say': true }, t('gh.sending')))
-  const homeless = [...lostTexts(), ...[...new Set(cards().map((a) => a.path))].filter(gone).flatMap(looseAsks).map(askedEl)]
+  const homeless = [...lostTexts(), ...[...new Set(cards().map((a) => a.path))].filter((path) => gone(path)).flatMap(looseAsks).map(askedEl)]
   if (homeless.length) out.push(h('div', { class: 'gh-apart' }, h('div', { class: 'gh-apart-list' }, ...homeless)))
   return out
 }
@@ -2624,13 +2668,11 @@ const proposalsOf = (cards: Asked[]) => cards.flatMap((card) => card.turns.filte
 function sig(path: string): string {
   // Without GitHub the box (질문 about selected lines) is still a card.
   const mine = cards().filter((x) => x.path === path)
-  // The file-level box's 질문 on its way (its button spins); other boxes' asks show as cards, already in `mine`.
-  const sending = desk.composer?.path === path && !desk.composer.anchor && isAsking(composerKey(desk.composer))
   const cut = cuts.get(path)
   const asking = host.behaviors().some((p) => p.open && p.path === path && desk.askOpen.has(behaviorId(p))) && [sessionReady() && session.agent?.agent]
-  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), sending, cut, asking]) : ''
+  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), cut, asking]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, proposalsOf(mine), sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
+  return JSON.stringify([desk.scope, mine, proposalsOf(mine), cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
 }
 
 // ---- questions about selected lines, answered in place ----
@@ -2670,7 +2712,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const startSide = anchor?.startSide ?? live?.startDiffSide ?? side
   const origin = lineOrigin(live?.path ?? card.path, side && endLine ? { side, startSide: startSide ?? side, startLine: start ?? undefined, line: endLine } : undefined)
   // The reply can quote a historical patch that has no verified position in the current review.
-  const detached = live ? placementOf(live).kind === 'apart' : !anchor || desk.held.has(card.path)
+  const detached = live ? placementOf(live).kind === 'apart' : !wholeFile(card) && (!anchor || desk.held.has(card.path))
   const pinned = (first?.review && (first.review.github?.headSha ?? readHead(first.review.repo)) !== head ? undefined : first) ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
   const suggest = replyAsk(live)
   turn.suggest = !!suggest

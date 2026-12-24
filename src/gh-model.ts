@@ -6,6 +6,9 @@ import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, locale, paramsOf } from './i18n'
 
+/** The question cards of a review without a PR, in Orca's storage. */
+export const ASKS_DESK = 'asks:'
+
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
 /** GraphQL node ids (`PRRC_…`) and REST numeric ids are different things: only node ids cross to the editor. */
