@@ -3128,7 +3128,8 @@ function confirmPicker() {
 
 async function readPicker(key: string, restore?: true) {
   const revision = ++pickerRevision
-  const before = JSON.stringify([picker?.choice, picker?.agents, pickerFailure])
+  const shown = () => JSON.stringify([picker?.choice, picker?.agents, pickerFailure, session.error])
+  const before = shown()
   const loadingShown = !picker?.agents || !!pickerFailure
   pickerLoading = true
   if (loadingShown) pickerUpdated?.()
@@ -3138,7 +3139,12 @@ async function readPicker(key: string, restore?: true) {
     if (key !== pickerKey || revision !== pickerRevision) return
     stale = out.stale
     delete out.stale
-    if (!out.error || !picker) picker = out
+    // Only the list failed: the last one stays, and the choice is still the setting's, else that list's default.
+    const kept = out.error ? picker?.agents : undefined
+    const preferred = kept?.find((a) => a.default)
+    picker = kept ? { agents: kept, choice: out.choice ?? (preferred && { id: preferred.id }) } : out
+    // The next press has an agent to open: "none is known" is over.
+    if (out.choice && codeOf(session.error) === 'agent.defaultUnknown') session = { ...session, error: undefined }
     if (picker?.choice?.model && !modelRows.has(modelKey(picker.choice.id))) {
       const agent = picker.choice.id
       void readModels(agent, key, paintPicker)
@@ -3150,7 +3156,7 @@ async function readPicker(key: string, restore?: true) {
   } finally {
     if (key === pickerKey && revision === pickerRevision) {
       pickerLoading = false
-      const changed = before !== JSON.stringify([picker?.choice, picker?.agents, pickerFailure])
+      const changed = before !== shown()
       if (changed) paintPicker()
       if (changed || loadingShown) pickerUpdated?.()
     }

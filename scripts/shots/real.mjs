@@ -1377,10 +1377,32 @@ if (process.argv[5] === 'agent-picker-pr') {
     await wait("document.querySelector('.agent-picker-error')?.innerText.includes('기본 에이전트를 확인하지 못해(timeout)')")
     assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), document.querySelector('.agent-chip').disabled, !!document.querySelector('.agent-picker-toggle')]"), ['에이전트 열기', false, true])
     await capture('unread')
+    // The way out while the list stays unread: the setting. The header follows it without another press.
+    const header = () => ev("[document.querySelector('.agent-chip').innerText.trim(), document.querySelector('.agent-picker-error')?.innerText ?? '']")
+    await ev(`window.__pickerWas = window.__handlers['agent.picker']
+      window.__handlers['agent.picker'] = async () => ({ error: 'timeout' })
+      orca.settings.set('fixAgent', '')`)
+    await sleep(300)
+    await ev(`window.__handlers['agent.picker'] = async () => ({ choice: { id: 'codex' }, error: 'timeout' })
+      orca.settings.set('fixAgent', 'codex')`)
+    await sleep(300)
+    assert.deepEqual(await header(), ['codex 열기', ''])
+    await capture('set')
+    // Emptied again: no agent is known, and none is named.
+    await ev("window.__handlers['agent.picker'] = async () => ({ error: 'timeout' }); orca.settings.set('fixAgent', '')")
+    await sleep(300)
+    assert.deepEqual(await header(), ['에이전트 열기', ''])
+    // A press that failed, then a list that can be read: the reason goes with it.
+    await ev("document.querySelector('.agent-chip').click()")
+    await sleep(100)
+    await ev('window.__unread()')
+    await wait("!!document.querySelector('.agent-picker-error')")
+    await ev("window.__handlers['agent.picker'] = window.__pickerWas")
     await ev("window.__handlers['agent.attach'] = window.__attachWas; window.__pickerElement.querySelector('[data-pick=retry]').click()")
     await wait("!!window.__pickerElement.querySelector('.agent-picker-loading')")
   }
   await wait("window.__pickerElement.querySelectorAll('.agent-picker-rail button').length === 5")
+  if (mode === 'fail') assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), !!document.querySelector('.agent-picker-error')]"), ['Claude 열기', false])
   await wait("window.__pickerElement.querySelector('[role=status]').textContent.includes('모델') && !!window.__pickerElement.querySelector('.agent-picker-loading .spin')")
   await wait("!!window.__pickerElement.querySelector('[data-pick=\"model:claude:opus\"]')")
   await wait("!document.querySelector('header').innerText.includes('불러오는 중')")
