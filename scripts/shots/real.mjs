@@ -4859,6 +4859,225 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   console.log('ok walkthrough agent question waits and answers in place')
   process.exit(0)
 }
+// The answer to a question on a finding is open in one place on screen: in its card, or in the cursor's bubble while the card is out of sight.
+if (process.argv[5] === 'answer-place') {
+  const assert = (await import('node:assert/strict')).default
+  const reduced = !!process.env.SELECTION_REDUCED
+  const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}answer-place-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const until = async (expr, what) => {
+    for (let i = 0; i < 60; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(what)
+  }
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await ev(`(() => {
+    window.__edit = (change) => { const r = JSON.parse(window.__text); change(r.findings.find(f => f.id === 'post-not-idempotent')); window.__replace(JSON.stringify(r)) }
+    window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
+    window.__handlers['agent.ask'] = async ({ request }) => { window.__edit(f => { f.explain ??= { steps: [], requests: [] }; f.explain.requests.push(request) }); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
+    window.__said = []
+    new MutationObserver((all) => { for (const { addedNodes } of all) for (const n of addedNodes) if (n.dataset?.kind === 'answer') window.__said.push(n.textContent) }).observe(document.body, { childList: true, subtree: true })
+    // Every frame: is a bubble with an answer open? Its closing motion does not count.
+    window.__bubbles = 0
+    ;(function frame() { if (window.__bubble() && !document.querySelector('.ac-question').closest('.ac').getAnimations().length) window.__bubbles++; requestAnimationFrame(frame) })()
+  })()`.replace('window.__said = []', `window.__said = []
+    window.__bubble = () => document.querySelector('.ac-question:not([hidden]):not(.waiting)')?.checkVisibility({ visibilityProperty: true }) ? document.querySelector('.ac-question').dataset.question : ''`))
+  const row = await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').getBoundingClientRect().toJSON()`)
+  await click(row.left + 30, row.top + row.height / 2)
+  await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
+  await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`, 'the agent is attached')
+  const ask = async (text) => {
+    const asked = await ev(`document.querySelectorAll('.card .question-response').length`)
+    await ev('document.activeElement.blur()')
+    await key('?', 'Slash', 8)
+    await until(`document.activeElement.matches('.ask-more textarea')`, 'the question box opens')
+    await cdp('Input.insertText', { text })
+    await key('Enter', 'Enter', MOD)
+    await until(`document.querySelectorAll('.card .question-response').length > ${asked} && document.querySelector('.ac-question.waiting:not([hidden])')`, 'the question waits')
+    await ev('document.activeElement.blur()')
+    await sleep(300)
+    return ev(`[...document.querySelectorAll('.card .question-response')].at(-1).dataset.question`)
+  }
+  const reply = (...ids) => ev(`window.__bubbles = 0; window.__said = []; window.__edit(f => { for (const id of ${JSON.stringify(ids)}) {
+    f.explain.requests.find(q => q.id === id).answeredAt = new Date().toISOString()
+    f.thread.push({ id: 'answer-' + id, requestId: id, from: 'agent', agentId: 'claude', at: new Date().toISOString(), text: '**재시도할 때도 같은 키를 보냅니다.** 서버는 이미 처리한 요청의 결과를 돌려줍니다.\\n\\n- 키는 첫 시도 전에 한 번만 만듭니다.\\n- 시도마다 새로 만들면 같은 결제가 두 번 됩니다.' })
+  } })`)
+  const line = (id) => `document.querySelector('.card [data-question="${id}"]')`
+  const landed = (id) => `${line(id)}?.classList.contains('question-landed')`
+  const noneNew = `!document.querySelector('.card .badge.answered, [data-anchor="btn.newAnswer"], [data-anchor="row.post-not-idempotent"] .badge.answered')`
+  const fresh = async () => !await ev(noneNew)
+  const place = () => ev(`[document.querySelector('.diff').scrollTop, Math.round(document.querySelector('.card').getBoundingClientRect().top)]`)
+  // Until it stays there: the lines above get their height a moment after the jump.
+  const show = async (id) => {
+    for (let i = 0, still = 0; still < 4; i++) {
+      assert.ok(i < 60, 'the card is on screen')
+      still = await ev(`(() => { const row = ${line(id)}, view = document.querySelector('.diff').getBoundingClientRect(), r = row?.getBoundingClientRect(); if (r?.height && r.top > view.top + 60 && r.bottom < view.bottom) return true; row?.scrollIntoView({ block: 'center' }) })()`) ? still + 1 : 0
+      await sleep(50)
+    }
+  }
+  const away = async (id) => {
+    await ev(`document.querySelector('.diff').scrollTop = 0`)
+    await sleep(200)
+    assert.ok(await ev(`!${line(id)}?.getClientRects().length || ${line(id)}.getBoundingClientRect().top > document.querySelector('.diff').getBoundingClientRect().bottom`), 'the card is out of sight')
+  }
+
+  // 1. In sight: the card alone shows it.
+  const first = await ask('왜 같은 키를 써야 하나요?')
+  await show(first)
+  await sleep(300)
+  const before = await place()
+  await reply(first)
+  await until(landed(first), 'the answer in the card is highlighted')
+  await sleep(450) // past the cursor's travel, inside the highlight
+  await shot('card')
+  assert.equal(await ev('window.__bubbles'), 0, 'no bubble opens for an answer in sight')
+  assert.deepEqual(await place(), before, 'nothing moves when the answer comes')
+  assert.equal(await ev('document.activeElement === document.body'), true, 'the keyboard stays where it is')
+  assert.equal(await ev('window.__said.length'), 1, 'the answer is said once')
+  assert.equal(await fresh(), false, 'an answer read in its card is not new')
+  await until(`!${landed(first)}`, 'the highlight ends')
+
+  // 2. Out of sight: the bubble, until the card is back.
+  const second = await ask('키는 어디에서 만드나요?')
+  await away(second)
+  await reply(second)
+  await until(`window.__bubble() === '${second}'`, 'the bubble opens for an answer out of sight')
+  await sleep(700)
+  await shot('bubble')
+  assert.equal((await place())[0], 0, 'the page does not scroll by itself')
+  assert.equal(await ev('window.__said.length'), 1, 'the answer is said once')
+  // Not while the person is in it.
+  await ev(`document.querySelector('.ac-question-close').focus()`)
+  await show(second)
+  await sleep(400)
+  assert.equal(await ev('window.__bubble()'), second, 'a bubble with the keyboard in it stays')
+  await ev(`getSelection().selectAllChildren(document.querySelector('.ac-question .answer-text')); document.activeElement.blur()`)
+  await sleep(400)
+  assert.equal(await ev('window.__bubble()'), second, 'a bubble with selected text stays')
+  await ev(`window.__flights = 0; Element.prototype.animate = ((animate) => function (...args) { if (this.matches('.ac')) window.__flights++; return animate.apply(this, args) })(Element.prototype.animate); getSelection().removeAllRanges()`)
+  await until(`!window.__bubble() && ${landed(second)}`, 'the bubble left alone closes into the card')
+  assert.equal(await ev('window.__flights'), reduced ? 0 : 1, 'it closes with the usual motion, none when reduced')
+  assert.equal(await fresh(), false, 'an answer the card took over is not new')
+  await shot('closed')
+  await ev('window.__bubbles = 0')
+  await away(second)
+  await sleep(500)
+  assert.equal(await ev('window.__bubbles'), 0, 'it does not open again')
+
+  // 3. Two waiting: the second is read in the card while the first still waits.
+  await show(second)
+  const third = await ask('첫 번째 대기 질문')
+  const fourth = await ask('두 번째 대기 질문')
+  await show(fourth)
+  await sleep(200)
+  await reply(fourth)
+  await until(landed(fourth), 'a later answer in sight is highlighted at once')
+  assert.ok(await ev(`document.querySelector('.ac-question.waiting:not([hidden])')?.dataset.question === '${third}'`), 'the cursor still waits for the first')
+  await away(third)
+  await reply(third)
+  await until(`window.__bubble() === '${third}'`, 'the first answers out of sight in the bubble')
+  await show(third)
+  await until(`!window.__bubble() && ${landed(third)}`, 'scrolling to the card closes it')
+  await ev('window.__bubbles = 0')
+  await away(fourth)
+  await sleep(500)
+  assert.equal(await ev('window.__bubbles'), 0, 'an answer read in the card gets no bubble later')
+
+  // 4. Under the finish dialog: nothing until it closes, then the card alone.
+  const fifth = await ask('대화상자를 연 동안 온 답인가요?')
+  await show(fifth)
+  await key('Enter', 'Enter', MOD)
+  await until(`document.querySelector('.summary')`, 'the finish dialog opens')
+  await reply(fifth)
+  await sleep(500)
+  assert.equal(await ev(landed(fifth)), false, 'an answer under a dialog is not taken as read')
+  await key('Escape', 'Escape')
+  await until(landed(fifth), 'it is highlighted once the dialog closes')
+  assert.equal(await ev('window.__bubbles'), 0, 'and opens no bubble')
+
+  // 5. An answer this tab did not wait for (it came before a reload): no bubble by itself, and New answer leads to one place.
+  await away(fifth)
+  await ev(`window.__bubbles = 0; window.__edit(f => {
+    const at = new Date().toISOString()
+    f.explain.requests.push({ id: 'before-reload', agent: true, kind: 'question', text: '새로고침 전에 물은 질문', at, answeredAt: at })
+    f.thread.push({ id: 'answer-before-reload', requestId: 'before-reload', from: 'agent', agentId: 'claude', at, text: '새로고침 전에 도착한 답변입니다.' })
+  })`)
+  await until(`document.querySelector('[data-anchor="btn.newAnswer"]')`, 'the unseen answer is counted')
+  assert.equal(await ev('window.__bubbles'), 0, 'it opens no bubble by itself')
+  await ev(`document.querySelector('[data-anchor="btn.newAnswer"]').click()`)
+  assert.equal(await fresh(), false, 'New answer clears the marks')
+  await sleep(600)
+  await show('before-reload')
+  await until(`!window.__bubble()`, 'with the card on screen no bubble is open')
+
+  // 6. The keyboard is in the bubble with the card on screen, and the person goes to another window and back.
+  const sixth = await ask('창을 옮겨도 읽던 답이 남나요?')
+  await away(sixth)
+  await reply(sixth)
+  await until(`window.__bubble() === '${sixth}'`, 'the bubble opens')
+  await ev(`document.querySelector('.ac-question-close').focus()`)
+  await show(sixth)
+  await ev(`window.__blurs = 0; addEventListener('blur', () => window.__blurs++)`)
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: false })
+  await cdp('Page.bringToFront') // else headless Chrome keeps the focus of the page clicked last
+  const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' })
+  await sleep(500)
+  await cdp('Target.closeTarget', { targetId })
+  await cdp('Page.bringToFront')
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await sleep(500)
+  assert.ok(await ev('window.__blurs'), 'the window lost the focus')
+  assert.deepEqual(await ev(`[window.__bubble(), document.activeElement.className]`), [sixth, 'btn sm ac-question-close'], 'the bubble and the keyboard are where they were')
+  await key('Escape', 'Escape')
+  await until(`!window.__bubble() && ${landed(sixth)}`, 'Esc still closes it')
+  await ev('document.activeElement.blur()')
+
+  // 7. Two answers in sight while the person works in another window: they land when the person is back.
+  const seventh = await ask('다른 창에서 일하는 동안 온 답인가요?')
+  const eighth = await ask('함께 온 다음 답인가요?')
+  await show(eighth)
+  await ev('document.hasFocus = () => false')
+  await reply(seventh, eighth)
+  await until(`${line(eighth)}.querySelector('.answer-text')`, 'the card shows the answer at once')
+  await sleep(1800)
+  assert.deepEqual(await ev(`[!!document.querySelector('.question-landed'), window.__bubbles]`), [false, 0], 'no highlight is spent and no bubble opens')
+  assert.equal(await fresh(), true, 'the answers are still new')
+  // Back by pressing a button: the focus comes between the press and the release, and the click still counts.
+  const back = async (...release) => {
+    await ev(`addEventListener('mousedown', () => { delete document.hasFocus; dispatchEvent(new Event('focus')) }, { once: true })`)
+    const { x, y } = await ev(`(() => { const r = document.querySelector('header .icon-btn').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+    await mouse('mousePressed', x, y)
+    await sleep(450)
+    if (release.length) await ev(release[0])
+    else await mouse('mouseReleased', x, y, 1, 0)
+  }
+  const folded = () => ev(`document.body.classList.contains('list-collapsed')`)
+  await back()
+  await until(`${landed(seventh)} && ${landed(eighth)}`, 'both are highlighted on return')
+  assert.equal(await folded(), true, 'the button pressed to come back works')
+  await until(noneNew, 'and no longer new')
+  assert.equal(await ev('window.__said.length'), 1, 'said once')
+  await ev(`document.querySelector('header .icon-btn').click()`)
+  assert.equal(await folded(), false)
+
+  // The press never ends on the page: cancelled, or the window is left while it is held. The answer lands all the same.
+  for (const [how, end] of [['cancelled', `dispatchEvent(new PointerEvent('pointercancel'))`], ['left', `document.hasFocus = () => false; dispatchEvent(new Event('blur')); delete document.hasFocus`]]) {
+    const next = await ask(`누름이 끝나지 않을 때 온 답인가요? ${how}`)
+    await show(next)
+    await ev('document.hasFocus = () => false')
+    await reply(next)
+    await until(`${line(next)}.querySelector('.answer-text')`, 'the card shows the answer')
+    await sleep(300)
+    await back(end)
+    await until(landed(next), `it lands when the press is ${how}`)
+    await until(noneNew, `and is no longer new when the press is ${how}`)
+    await mouse('mouseReleased', 1, 1, 1, 0)
+  }
+  assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+  console.log(`PASS answer-place${reduced ? ' reduced' : ''}`)
+  process.exit(0)
+}
 // Agent-written replies in each request format, including the old failed trace and its free-text retry.
 if (process.argv[5] === 'finding-answers') {
   const { writeFileSync } = await import('node:fs')
