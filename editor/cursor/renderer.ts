@@ -521,6 +521,7 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-menu :is(button.ac-row, .ac-levels button):is(:hover, :focus-visible) { background: var(--ctl-hover); }
 .ac-menu small { color: var(--orca-muted-foreground); font-size: 11px; overflow-wrap: anywhere; }
 .ac-menu:lang(ko) small { word-break: keep-all; }
+.ac-menu .ac-keys { display: block; padding: 4px 8px; }
 .ac-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .ac-row [aria-expanded]::after { content: '▾'; }
 .ac-row [aria-expanded="true"]::after { content: '▴'; }

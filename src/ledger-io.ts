@@ -676,8 +676,12 @@ const SECTION_KIND: Record<string, string> = { fix: 'defect', decide: 'decide', 
 function fromSelfReview(r: Obj): { input: CreateInput; skipped: string[] } {
   const skipped: string[] = []
   const findings: Obj[] = []
+  if (!Array.isArray(r.items)) skipped.push('items: not a list')
   for (const it of Array.isArray(r.items) ? r.items : []) {
-    if (!isObj(it)) continue
+    if (!isObj(it)) {
+      skipped.push('an item that is not an object')
+      continue
+    }
     const n = it.n
     // Every place it lists with a path and a line: review_create takes the first the diff shows (isPlace), and drops
     // the item when none is.
