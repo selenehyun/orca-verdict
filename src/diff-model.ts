@@ -164,8 +164,8 @@ export function toggleFile(s: ViewState, path: string): ViewState {
 export const asMode = (v: unknown): DiffMode | undefined => (v === 'split' || v === 'unified' ? v : undefined)
 
 /** Where the person had scrolled the diff and the list, and when, kept per review: a tab Orca tore down comes
- *  back there. */
-export type Scroll = { diff: number; list: number; at: number; read?: Place }
+ *  back there. `tall`: the height each open file had, by its index in the review, so a return can hold a file's room before it draws it. */
+export type Scroll = { diff: number; list: number; at: number; read?: Place; tall?: Record<string, number> }
 /** What was being read: a file, or a line of its editor (counted there) when the file starts above the screen, `y` px below the diff's top. */
 export type Place = { file: string; y: number; line?: number }
 const offset = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
@@ -175,7 +175,8 @@ export function asScroll(v: unknown): Scroll | undefined {
   if (!offset(s.diff) || !offset(s.list) || !offset(s.at)) return
   const { file, y, line } = (s.read ?? {}) as Partial<Record<keyof Place, unknown>>
   const read = typeof file === 'string' && Number.isFinite(y) && { file, y: y as number, ...(offset(line) && line >= 1 ? { line } : {}) }
-  return { diff: s.diff, list: s.list, at: s.at, ...(read ? { read } : {}) }
+  const tall = s.tall && typeof s.tall === 'object' && Object.values(s.tall).every(offset) ? (s.tall as Record<string, number>) : undefined
+  return { diff: s.diff, list: s.list, at: s.at, ...(read ? { read } : {}), ...(tall ? { tall } : {}) }
 }
 
 /** For showing a restored layout only once it holds still: the returned check is true when `sig` has not

@@ -24,6 +24,7 @@ import { ledgerKey } from '../src/cost'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { drawRest, drawSeen, undrawn } from './diff'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
 import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
@@ -1282,7 +1283,13 @@ function takePlace(at: number) {
     return
   }
   const read = placeRead()
-  prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list, at, ...(read ? { read } : {}) }
+  const tall: Record<string, number> = {}
+  review?.files.forEach((f, i) => {
+    const s = sections.get(f.path)
+    const px = s && !s.host.hidden && Number.parseFloat(s.track.style.height)
+    if (px) tall[i] = px
+  })
+  prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list, at, ...(read ? { read } : {}), tall }
 }
 const keepScroll = () => (takePlace(Date.now()), savePrefs())
 /** The restore ended before the lines of the file being read were in: the saved line stays until the diff is scrolled, not the list. */
@@ -1306,7 +1313,7 @@ function placeRead(): Place | undefined {
   const line = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
   return { file, y: yOf(file, line)!, line }
 }
-diffEl.addEventListener('scroll', () => ((lineLate = false), keepScroll()), { passive: true })
+diffEl.addEventListener('scroll', () => ((lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
@@ -1330,6 +1337,7 @@ export function endRestore() {
   restore = undefined
   settleUntil = 0 // the opening's settling is over too: it must not scroll to the current finding after all
   diffEl.style.opacity = ''
+  drawRest()
 }
 let mapArrival: (() => void) | undefined
 diffEl.addEventListener('scrollend', () => {
@@ -1341,6 +1349,8 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
   mapArrival = undefined
   if (restore) endRestore()
 }, { capture: true, passive: true })
+// A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
+for (const type of ['keydown', 'click'] as const) addEventListener(type, () => drawRest(true), { capture: true, passive: true })
 
 /** Makes room to scroll to `top` near the end of the diff as well. */
 function roomBelow(top: number) {
@@ -1413,15 +1423,28 @@ function scrollMapFile(path: string) {
   window.setTimeout(finish, 900) // No scrollend fires when the header is already in place.
 }
 const RESTORE_MAX_MS = 60 * 60_000
-/** Every file's lines are in (refreshDiff) and every open editor has computed its diff (heights are final). */
-const diffsIn = () => !!review && (!review.repo || review.files.every((f) => f.hunks)) && [...sections.values()].every((s) => !s.editor || s.host.hidden || s.diffed)
+/** The code on screen moves no more: every file's lines are in (refreshDiff), and the open files on screen have an editor with
+ *  its computed diff. `all`: the ones off screen too. */
+const codeIn = (all: boolean) => {
+  if (!review || (review.repo && !review.files.every((f) => f.hunks))) return false
+  const screen = diffEl.getBoundingClientRect()
+  return [...sections].every(([path, s]) => {
+    if (s.host.hidden || (s.editor ? s.diffed : !undrawn.has(path))) return true
+    if (all) return false
+    const box = s.track.getBoundingClientRect()
+    return box.bottom <= screen.top || box.top >= screen.bottom
+  })
+}
 function restoreScroll(from: ScrollRestore) {
   const saved = (restore = { ...from })
   if (!saved.anchor) diffEl.style.opacity = '0' // not visibility: Monaco's layers set their own
   putBack()
   const begun = performance.now()
   let still = stillness(150, 1500)
-  let ready = diffsIn()
+  let last = ''
+  let same = 0
+  const all = !saved.read && saved.diff > 0 // only pixels (an older build's): they count from the top through every file
+  let ready = codeIn(all)
   // The conversation has its full length only once the PR is read and what was open in it is open again.
   const listIn = () => !!saved.anchor || !prefs.conversation || hub.settled()
   let listed = listIn()
@@ -1430,12 +1453,18 @@ function restoreScroll(from: ScrollRestore) {
     putBack()
     const now = performance.now()
     // Lines still loading: shown after the cap anyway (with their placeholders), and put back again once in.
-    if (!ready && diffsIn()) ((ready = true), (still = stillness(150, 1500)))
+    if (!ready && codeIn(all)) ((ready = true), (still = stillness(150, 1500)))
     if (!listed && listIn()) ((listed = true), (still = stillness(150, 1500)))
     const scroller = saved.anchor?.()?.scroller ?? diffEl
-    const quiet = still(`${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}:${plist()?.scrollHeight}`, now)
-    if (quiet) diffEl.style.opacity = ''
-    if (quiet && (ready || saved.anchor)) saved.placed = true
+    const place = `${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}:${plist()?.scrollHeight}`
+    // Once the code is in place, only the list is waited for: the files off screen may still change the diff's height.
+    const quiet = still(saved.placed && !saved.anchor ? `${plist()?.scrollHeight}` : place, now)
+    // Monaco lays an editor out within two frames of its diff, so the third unchanged one is the final place.
+    if (place !== last || !ready || !codeIn(all)) ((last = place), (same = 0))
+    else same++
+    // From when the code shows it is not held any more: whatever scrolls it gets there.
+    if (same >= 3 || (quiet && saved.anchor)) saved.placed = true
+    if (diffEl.style.opacity && (saved.placed || now - begun > 1500)) (diffEl.style.opacity = ''), drawRest()
     if ((saved.placed && quiet && listed) || now - begun > 10_000) return endRestore()
     requestAnimationFrame(tick)
   }
@@ -1974,7 +2003,8 @@ export function render() {
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
     const settle = keepTopFile(r)
-    renderDiff(r, returningFromWalk, resizeCard)
+    renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
+    if (comingBack) drawSeen(() => putBack(comingBack))
     settle?.()
   }
   updateQuestionFeedback()
@@ -2240,6 +2270,8 @@ async function keepNamed(r: Review) {
 }
 let opens = 0
 let shownOnce = false
+/** During a return's first draw: the place it goes back to. */
+let comingBack: Scroll | undefined
 /** The first draw (again after a text that did not parse, or when the file holds `another` review): the person's view state
  *  first, then the newest text that came. */
 async function open(r: Review, another = false) {
@@ -2279,9 +2311,12 @@ function drawOpen(another: boolean) {
     if (!current() && !onFile) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
     settleUntil = performance.now() + 1500
   }
-  draw()
   // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
-  if ((first || another) && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS) restoreScroll(prefs.scroll)
+  const back = (first || another) && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS ? prefs.scroll : undefined
+  if (back?.read || back?.diff === 0) comingBack = back // else only pixels: every file is drawn (restoreScroll)
+  draw()
+  comingBack = undefined
+  if (back) restoreScroll(back)
   // A PR opened by URL names its PR; a checkout review needs its workspace first (loads).
   if (review.github) hub.sync(review)
   cursor?.signal({ kind: 'review-opened', returning })
