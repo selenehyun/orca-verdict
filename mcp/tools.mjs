@@ -6920,7 +6920,7 @@ var noted = ({ note: _was, ...x }, note) => ({ ...x, ...note?.trim() ? { note: n
 var holdSkill = (r, name, note, run2) => !r.skillRun || run2 && run2 !== r.skillRun.id ? r : { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => x.name === name && x.status === "running" ? noted(x, note) : x) } };
 function sentFindings(r, skill) {
   const items = r.skillRun?.items ?? [];
-  const nobody = !runningSkill(r) && !items.some((x) => x.name === skill);
+  const nobody = !items.some((x) => x.name === skill);
   const doubted = (x) => (x.had !== void 0 || x.none) && (nobody || x.status === "running" || x.name === skill);
   return items.some(doubted) ? { ...r, skillRun: { ...r.skillRun, items: items.map((x) => doubted(x) ? { ...x, had: void 0, none: void 0 } : x) } } : r;
 }

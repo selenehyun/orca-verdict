@@ -206,6 +206,14 @@ test('review_skill_done never says a skill found nothing when findings were sent
   assert.equal((await late.items())[0].none, true)
   await call(late.root, 'review_create', { into: late.file, findings: [found] })
   assert.equal((await late.items())[0].none, undefined)
+  // Also while the next skill runs, which may as well be the one they are of.
+  for (const name of [{}, { skill: 'plugin:a' }]) {
+    const two = await running(['a', 'b'])
+    await two.end('a')
+    await call(two.root, 'review_create', { into: two.file, ...name, findings: [found] })
+    await two.end('b')
+    assert.deepEqual(await two.items(), [{ name: 'a', status: 'done' }, { name: 'b', status: 'done' }], JSON.stringify(name))
+  }
 })
 
 test('two skills: the findings of one leave the other with none', async () => {

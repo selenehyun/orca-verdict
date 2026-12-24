@@ -102,7 +102,7 @@ export const holdSkill = <R extends WithRun>(r: R, name: string, note?: string, 
  *  dropped, refused), the skill they may be of can no longer be said to have found nothing. */
 export function sentFindings<R extends WithRun>(r: R, skill: unknown): R {
   const items = r.skillRun?.items ?? []
-  const nobody = !runningSkill(r) && !items.some((x) => x.name === skill)
+  const nobody = !items.some((x) => x.name === skill)
   const doubted = (x: SkillItem) => (x.had !== undefined || x.none) && (nobody || x.status === 'running' || x.name === skill)
   return items.some(doubted) ? { ...r, skillRun: { ...r.skillRun!, items: items.map((x) => (doubted(x) ? { ...x, had: undefined, none: undefined } : x)) } } : r
 }
