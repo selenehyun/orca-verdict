@@ -2034,8 +2034,8 @@ function composerEl(c: Composer): HTMLElement {
       const back: Composer = { ...c, path: card.path, anchor: card.anchor, ...(c.gh ? { gh: c.gh } : {}), quote: card.anchor === c.anchor ? c.quote : { text: c.quote.text, where: placeOf(card) } }
       const at = live(on)
       keep(at, composerKey(back), text)
-      // A box opened since stays: this text is back when its lines are picked again.
-      if (!at.composer && (at !== desk || !gone(card.path))) at.composer = back
+      // A box opened since stays, and so does the finding's question box the person is in: this text is back when its lines are picked again.
+      if (!at.composer && (at !== desk || (!gone(card.path) && !document.activeElement?.closest('.ask-more')))) at.composer = back
       return host.render()
     }
     host.render()
@@ -2072,6 +2072,9 @@ function commentRange(path: string, side: LineAnchor['side']) {
   const c = desk.composer
   return c?.gh && c.path === path && c.anchor?.side === side ? c.anchor : undefined
 }
+
+/** The question about code gives its place to the finding's; its text stays with its lines. */
+export const closeCodeQuestion = () => void (desk.composer?.action === 'ask' && (desk.composer = undefined))
 
 function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false, selection?: SelectionRange) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
@@ -3265,7 +3268,8 @@ let pickerFailure = ''
 let pickerUpdated: (() => void) | undefined
 let pickerRevision = 0
 let pickerPanel: HTMLElement | undefined
-const shownChoice = () => picker?.choice ?? { id: 'claude' }
+/** Its id is empty until Orca's default is known: another agent's name is never shown for it. */
+const shownChoice = (): AgentChoice => picker?.choice ?? { id: '' }
 const displayAgent = (id: string) => picker?.agents?.find((a) => a.id === id)?.name ?? (id === 'claude' ? 'Claude' : id)
 // Keep this map with the bundled Orca AgentIcon assets and aliases (vendor/orca-agent-icons/README.md).
 const agentIconAliases = new Map([['claude-agent-teams', 'claude'], ['dsb', 'dsh'], ['opencode2', 'opencode'], ['qoder-cn', 'qoder']])
@@ -3297,7 +3301,7 @@ const modelRows = new Map<string, AgentModel[] | undefined>()
 const modelKey = (agent: string) => JSON.stringify([pickerKey, agent])
 const choiceError = (s?: string) => {
   const key = codeOf(s)
-  return key === 'agent.choiceUnavailable' || key === 'agent.modelUnavailable' || key === 'agent.launchUnconfirmed'
+  return key === 'agent.choiceUnavailable' || key === 'agent.modelUnavailable' || key === 'agent.launchUnconfirmed' || key === 'agent.defaultUnknown'
 }
 
 async function warmPicker(review: Review, current: () => boolean) {
@@ -3311,17 +3315,18 @@ async function warmPicker(review: Review, current: () => boolean) {
   sessionLooked = ''
   picker = out.picker
   modelRows.clear()
-  if (out.models) modelRows.set(modelKey(picker.choice.id), out.models)
+  if (out.models && picker.choice) modelRows.set(modelKey(picker.choice.id), out.models)
 }
 
 function confirmPicker() {
   if (pickerKey && !pickerLoading) void readPicker(pickerKey, true)
-  if (picker?.choice.model && modelRows.has(modelKey(picker.choice.id))) void readModels(picker.choice.id, pickerKey, paintPicker)
+  if (picker?.choice?.model && modelRows.has(modelKey(picker.choice.id))) void readModels(picker.choice.id, pickerKey, paintPicker)
 }
 
 async function readPicker(key: string, restore?: true) {
   const revision = ++pickerRevision
-  const before = JSON.stringify([picker?.choice, picker?.agents, pickerFailure])
+  const shown = () => JSON.stringify([picker?.choice, picker?.agents, pickerFailure, session.error])
+  const before = shown()
   const loadingShown = !picker?.agents || !!pickerFailure
   pickerLoading = true
   if (loadingShown) pickerUpdated?.()
@@ -3331,8 +3336,13 @@ async function readPicker(key: string, restore?: true) {
     if (key !== pickerKey || revision !== pickerRevision) return
     stale = out.stale
     delete out.stale
-    if (!out.error || !picker) picker = out
-    if (picker?.choice.model && !modelRows.has(modelKey(picker.choice.id))) {
+    // Only the list failed: the last one stays, and the choice is still the setting's, else that list's default.
+    const kept = out.error ? picker?.agents : undefined
+    const preferred = kept?.find((a) => a.default)
+    picker = kept ? { agents: kept, choice: out.choice ?? (preferred && { id: preferred.id }) } : out
+    // The next press has an agent to open: "none is known" is over.
+    if (out.choice && codeOf(session.error) === 'agent.defaultUnknown') session = { ...session, error: undefined }
+    if (picker?.choice?.model && !modelRows.has(modelKey(picker.choice.id))) {
       const agent = picker.choice.id
       void readModels(agent, key, paintPicker)
     }
@@ -3343,7 +3353,7 @@ async function readPicker(key: string, restore?: true) {
   } finally {
     if (key === pickerKey && revision === pickerRevision) {
       pickerLoading = false
-      const changed = before !== JSON.stringify([picker?.choice, picker?.agents, pickerFailure])
+      const changed = before !== shown()
       if (changed) paintPicker()
       if (changed || loadingShown) pickerUpdated?.()
     }
@@ -3377,7 +3387,7 @@ function pickAgent(button: HTMLButtonElement) {
   if (pickerPanel) return pickerPanel.hidePopover()
   const context = pickerKey
   const where = pickerWhere()
-  let preview = shownChoice().id
+  let preview = shownChoice().id || picker?.agents?.[0]?.id || ''
   let saving = false
   let problem = ''
   const waiting = new Set<string>()
@@ -3456,7 +3466,7 @@ function pickAgent(button: HTMLButtonElement) {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.pick : undefined
     const current = shownChoice()
     const agents = picker?.agents
-    const options = agents ?? [{ id: current.id, name: displayAgent(current.id), default: false }]
+    const options = agents ?? (current.id ? [{ id: current.id, name: displayAgent(current.id), default: false }] : [])
     const query = search.value.trim().toLocaleLowerCase()
     const matches = (value: string) => value.toLocaleLowerCase().includes(query)
     const row = (label: string, id: string, active: boolean, action: () => void) => btn([
@@ -3569,7 +3579,7 @@ function pickAgent(button: HTMLButtonElement) {
   search.focus()
   pickerUpdated = () => {
     if (picker?.agents && !pickerLoading) {
-      if (!picker.agents.some((a) => a.id === preview)) preview = picker.choice.id
+      if (!picker.agents.some((a) => a.id === preview)) preview = shownChoice().id || picker.agents[0]?.id || ''
       if (!modelRows.has(modelKey(preview))) return browse(preview)
     }
     draw()
@@ -3580,7 +3590,9 @@ function pickAgent(button: HTMLButtonElement) {
 const sessionReady = () => !!session.agent
 onFrame('handoff.done', ({ error, of }) => {
   const review = r()
-  if (review && of && sameReview(of, review) && choiceError(error)) {
+  if (!review || !of || !sameReview(of, review)) return
+  // Delivered after a press that opened nothing: that reason is over.
+  if (error ? choiceError(error) : codeOf(session.error) === 'agent.defaultUnknown') {
     session = { ...session, error }
     host.render()
   }
@@ -3697,11 +3709,11 @@ function sessionChip(): HTMLElement | null {
   const name = displayAgent(choice.id)
   const model = modelRows.get(modelKey(choice.id))?.find((m) => m.id === choice.model)
   const effort = model?.efforts.find((e) => e.value === choice.effort)?.label ?? choice.effort
-  const label = a ? t('agent.chip', { agent: displayAgent(a.agent), state: t(`agent.state.${(['working', 'blocked', 'waiting', 'done'].includes(a.state) ? a.state : 'done') as 'working' | 'blocked' | 'waiting' | 'done'}`) }) : t('agent.openChoice', { agent: name })
+  const label = a ? t('agent.chip', { agent: displayAgent(a.agent), state: t(`agent.state.${(['working', 'blocked', 'waiting', 'done'].includes(a.state) ? a.state : 'done') as 'working' | 'blocked' | 'waiting' | 'done'}`) }) : name ? t('agent.openChoice', { agent: name }) : t('agent.open')
   const title = a ? t('agent.chipTitle', { workspace: session.workspace?.name ?? '' }) : session.error ? textOf(session.error) : t('agent.openTitle', { workspace: session.workspace?.name ?? '' })
   const opening = pending.busy(openKey())
   const open = needs('agent', busyBtn([
-    agentIcon(a?.agent ?? choice.id),
+    a || name ? agentIcon(a?.agent ?? choice.id) : null,
     a ? h('span', { class: `agent-dot ${a.state}`, 'aria-hidden': 'true' }) : null,
     h('span', { class: 'agent-chip-label' }, label, !a && choice.model ? ` · ${model?.label ?? choice.model}` : null),
     !a && effort ? h('span', { class: 'agent-chip-effort' }, effort) : null
@@ -3722,7 +3734,7 @@ function sessionChip(): HTMLElement | null {
         document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
     })
   }
-  const unavailable = picker?.agents && !picker.agents.some((a) => a.id === choice.id)
+  const unavailable = name && picker?.agents && !picker.agents.some((a) => a.id === choice.id)
   const problem = choiceError(session.error) ? textOf(session.error) : unavailable ? t('agent.choiceUnavailable', { agent: name }) : ''
   return h('div', { class: 'agent-picker-control' }, open, toggle, problem ? h('span', { class: 'agent-picker-error', 'data-say': true, title: problem }, problem) : null)
 }
@@ -3780,7 +3792,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     if (!here()) return out
     looks++
     lookedFor = prOf(r()!) // its agent is known: nothing waits for the lookup any more
-    session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
+    session = { ...session, error: undefined, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()
     return out
@@ -3998,8 +4010,8 @@ function welcomeAgent(workspacePath: string) {
   function refresh() {
     const { id } = shownChoice()
     const selected = picker?.agents?.find((a) => a.id === id)
-    const unavailable = picker?.agents && !selected
-    const label = t('welcome.start', { agent: displayAgent(id) })
+    const unavailable = id && picker?.agents && !selected
+    const label = t('welcome.start', { agent: displayAgent(id) || t('who.agent').toLowerCase() })
     start.textContent = state?.state === 'ready' ? t('welcome.openReview') : label
     start.disabled = checking || (state?.state !== 'ready' && (!state?.count || !!unavailable || !picker || !!state.state))
     toggle.disabled = checking || !!state?.state || !state?.count

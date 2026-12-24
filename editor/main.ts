@@ -11,8 +11,9 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
+import { announce, announceDrawn, behaviorId, closeCodeQuestion, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
+import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
 import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
@@ -22,7 +23,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } fro
 import { ledgerKey } from '../src/cost'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
-import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
 import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
@@ -227,7 +228,15 @@ export function flash(text: string | (() => string), ms = 0, draw = true) {
   if (draw) render()
 }
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
-export const scrollBehavior = (): ScrollBehavior => (reduceMotion.matches ? 'auto' : 'smooth')
+/** When and where the last smooth jump started. */
+let jumpedAt = -Infinity
+let jumpedFrom = 0
+export const scrollBehavior = (): ScrollBehavior => {
+  if (reduceMotion.matches) return 'auto'
+  jumpedAt = performance.now()
+  jumpedFrom = diffEl.scrollTop
+  return 'smooth'
+}
 export function toggleFocus(say = false) {
   focusMode = !focusMode
   if (say) flash(t(focusMode ? 'focus.on' : 'focus.off'), 3000, false)
@@ -250,13 +259,43 @@ document.documentElement.lang = locale()
 // The keys people chose (src/i18n.ts): read before the first render, and again when one changes in Orca's settings.
 // Orca can refuse the read (its message limit): it is asked again until it answers, and setKeys says which keys work meanwhile.
 let keysTimer = 0
+let keysAsked = 0
+let keysRead: Record<string, unknown> | undefined
+/** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
+const keysSaving: Record<string, string> = {}
+function applyKeys() {
+  if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render())
+}
 async function readKeys() {
+  const asked = ++keysAsked
   const settings = await orca.settings.get().catch((e: { retryAfterMs?: number }) => {
     console.warn('keys not read', e)
     clearTimeout(keysTimer)
     keysTimer = window.setTimeout(readKeys, e.retryAfterMs ?? 1000)
   })
-  if (setKeys(settings ?? undefined)) (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render())
+  if (asked !== keysAsked) return // a later read knows more
+  if (settings) keysRead = settings
+  applyKeys()
+}
+/** Saves key settings, in force at once; one Orca refuses goes back. Returns those that were not saved. */
+export async function saveKeys(values: Record<string, string>): Promise<string[]> {
+  if (!keysRead) return Object.keys(values) // what they would take the place of is not known
+  Object.assign(keysSaving, values)
+  applyKeys()
+  const failed: string[] = []
+  await Promise.all(Object.entries(values).map(async ([key, value]) => {
+    try {
+      await orca.settings.set(key, value)
+      keysRead = { ...keysRead, [key]: value }
+    } catch (e) {
+      console.warn('key not saved', e)
+      if (keysSaving[key] === value) failed.push(key) // else a newer key took its place
+    }
+    if (keysSaving[key] === value) delete keysSaving[key]
+  }))
+  applyKeys()
+  void readKeys()
+  return failed
 }
 /** The agent cursor; mounted once the page skeleton exists (bottom of this file). */
 export let cursor: CursorApi | undefined
@@ -893,8 +932,10 @@ function settleBox() {
     scrollToCard(mode.id)
   }
   for (const x of asideBoxes) if (!x.copyOnly) x.mode = carriedBox(x.mode)
-  if (!boxShown(mode)) putAside()
-  if (mode.kind === 'none' && (!currentId || justDecided !== currentId) && bringBack()) cameBack = true
+  // One question box on screen: the one about code, opened over the finding's.
+  const asking = !walk && hub.box()?.action === 'ask'
+  if (!boxShown(mode) || (asking && mode.kind === 'more')) putAside()
+  if (mode.kind === 'none' && (!currentId || justDecided !== currentId) && bringBack((m) => !asking || m.kind !== 'more')) cameBack = true
 }
 export function openMode(next: Mode) {
   if (!drawn) return // pressed on the review before (act)
@@ -905,6 +946,7 @@ export function openMode(next: Mode) {
   if (currentId) justDecided = undefined
   const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
   if (quote && !draft.trim() && mode.kind === 'more') (discardBox(mode), mode = { kind: 'none' }) // only another quote was picked: nothing typed to keep
+  if (next.kind === 'more' && !walk) closeCodeQuestion()
   putAside()
   // The same kind of box put aside here comes back as it was. A new quote is a new question: never under another one's text.
   if (next.kind === 'dismiss') {
@@ -978,6 +1020,40 @@ function listState() {
   const auto = !listForced && (tiny() || (narrow && !prefs.listCollapsed))
   return { collapsed: auto || (prefs.listCollapsed && !tiny()), auto, cramped: narrow && listForced && !prefs.listCollapsed }
 }
+/** The first file head or line whole on screen under the sticky head, else the last one above (a tall card fills the screen).
+ *  By position, not by what is at a point: Monaco's shadow, a card or the gap between files can be there. */
+function topSpot() {
+  const top = (x: Element) => x.getBoundingClientRect().top
+  const { top: edge, bottom } = diffEl.getBoundingClientRect()
+  let spot: { s: Section; line: number; y: () => number } | undefined
+  for (const s of [...sections.values()].sort((a, b) => top(a.section) - top(b.section))) {
+    const ed = s.host.hidden ? undefined : s.editor?.getModifiedEditor()
+    const lines = ed?.getModel()?.getLineCount() ?? 0
+    for (let line = 0; line <= lines; line++) {
+      const y = () => (ed && line ? top(s.track) + ed.getTopForLineNumber(line) : top(s.section))
+      if (y() >= bottom) return spot
+      spot = { s, line, y }
+      if (y() >= edge + (line ? s.head.offsetHeight : 0) - 1) return spot
+    }
+  }
+  return spot
+}
+/** Keeps the top of the diff where it is on screen while a new width wraps the lines and cards again. */
+function holdDiff() {
+  // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
+  const spot = diffEl.hidden || lineLate || performance.now() - jumpedAt < 1600 || (performance.now() < settleUntil && current()) ? undefined : topSpot()
+  if (!spot) return
+  const { s, line, y } = spot
+  const head = () => s.head.getBoundingClientRect().top
+  const [was, headWas] = [y(), head()]
+  restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(), anchor: () => {
+    if (!s.section.isConnected || diffEl.hidden) return
+    const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
+    const top = diffEl.scrollTop + (folded ? head() - headWas : y() - was)
+    if (folded) roomBelow(top)
+    return { scroller: diffEl, top }
+  } })
+}
 /** The header's ≡ and B. */
 export function toggleList() {
   const was = document.activeElement
@@ -989,6 +1065,7 @@ export function toggleList() {
   listForced = false
   listForced = open && listState().auto // only where the narrow window would fold it again at once
   savePrefs()
+  holdDiff()
   render()
   if (box === slots.list) buttons(slots.top)[0].focus({ preventScroll: true })
   // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
@@ -1111,9 +1188,30 @@ function noteViewed(r: Review) {
   }
   if (answered()) early.clear()
 }
+/** The jump whose file on disk is another version, or could not be compared, once the person was told. */
+let toldApart = ''
+/** `path`: without one, the file in view. After a jump that is the jump's file, as it is at the reviewed commit: when the disk
+ *  has another version, that opens only when asked again, knowing it. */
 export function openInOrca(path = currentLine?.file ?? current()?.file) {
-  if (!path || !review) return
-  tab('review.openFile', { path }).catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
+  const trail = !!walk?.answer?.trail
+  const jump = trail ? trailFile() : undefined
+  const at = trail ? jump?.path : path
+  if (!at || !review) return
+  const apart = JSON.stringify([walk?.id, jump])
+  const told = toldApart === apart
+  toldApart = ''
+  if (jump && !jump.shown && !told) {
+    // No text on screen to compare: still read, or it could not be.
+    if (!jump.failed) return flash(t('diff.loading'), 2000)
+    toldApart = apart
+    return flash(t('file.unread', { path: at }))
+  }
+  const shown = told ? undefined : jump?.shown
+  tab('review.openFile', { path: at, ...(shown ? { shown } : {}) }).then((done) => {
+    if (done.opened) return
+    if (done.disk === 'differs') toldApart = apart
+    flash(t(`file.${done.disk}`, { path: at }))
+  }).catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
 }
 listenHandoff()
 // A restarted worker has no binding for this tab: bound again at once, where it was bound before.
@@ -1174,10 +1272,15 @@ export let restore: ScrollRestore | undefined
 let shownAt: Scroll | undefined
 const plist = () => slots.list.querySelector<HTMLElement>('.plist')
 function takePlace(at: number) {
-  // Not while restoring (those are our own scrolls), and not while Orca hides the tab (0 wide: all reflowed).
-  if (restore || !prefsKey || !innerWidth) return
+  // Not while an earlier visit's place is put back (those are our own scrolls; a held line's move is the new place), and not while Orca hides the tab (0 wide: all reflowed).
+  if ((restore && !restore.anchor) || !prefsKey || !innerWidth) return
   const list = Math.round(plist()?.scrollTop ?? 0)
-  if (lineLate && prefs.scroll) return void (prefs.scroll = { ...prefs.scroll, list, at })
+  // The diff's place stays as saved while its line is late, and while a walkthrough or a definition covers it (hidden, it reads 0).
+  if ((lineLate || diffEl.hidden) && prefs.scroll) {
+    prefs.scroll = { ...prefs.scroll, list, at }
+    shownAt &&= { ...shownAt, list }
+    return
+  }
   const read = placeRead()
   prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list, at, ...(read ? { read } : {}) }
 }
@@ -1229,7 +1332,10 @@ export function endRestore() {
   diffEl.style.opacity = ''
 }
 let mapArrival: (() => void) | undefined
-diffEl.addEventListener('scrollend', () => mapArrival?.())
+diffEl.addEventListener('scrollend', () => {
+  if (diffEl.scrollTop !== jumpedFrom) jumpedAt = -Infinity // where the jump began, it is the end of the scroll before it
+  mapArrival?.()
+})
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
@@ -1875,7 +1981,10 @@ export function render() {
   updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())
   const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
-  slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
+  if (mode.kind === 'finish') dropKeys() // Orca's command opens it over the window, which must not come back still recording
+  const over = [mode.kind === 'finish' ? renderSummary(r) : keysDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
+  // The shortcuts window is one element, kept attached: its focus and scroll stay.
+  if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   coverPage(modal)
@@ -2601,12 +2710,12 @@ function revealTarget(ref: AnchorRef, mark = false) {
   // A frame later: a file just opened has its editor, unfolded lines have their height.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
-    if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior })
+    if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
     const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')
     const m = diffModelLine(s, ref)
     if (!m) return
     const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
-    scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), behavior)
+    scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), scrollBehavior())
     if (!mark) return
     const line = ed.createDecorationsCollection([{ range: { startLineNumber: m, startColumn: 1, endLineNumber: m, endColumn: 1 }, options: { isWholeLine: true, className: 'shown-line' } }])
     setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
@@ -2643,6 +2752,7 @@ cursor = mountCursor({
   toggleLayout: () => toggleLayout(),
   toggleFocus: () => toggleFocus(),
   setMarks,
+  openKeys,
   cost: () => costKey,
   current,
   walking: () => !!walk,
@@ -2650,7 +2760,7 @@ cursor = mountCursor({
     const f = walkFinding()
     return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
-  blocked: () => mode.kind === 'finish' || !hub.wideEl.hidden,
+  blocked: () => mode.kind === 'finish' || keysOpen() || !hub.wideEl.hidden,
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
   // A focused text box counts too: a thread reply or any box the person is writing in.
   composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
