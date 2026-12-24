@@ -712,16 +712,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
   }
   orca.panels.handle('gh.peek', (input, { panel }) => load(input, panel.id, true))
-  orca.panels.handle('gh.load', async (input, { panel }) => (await load(input, panel.id))!)
+  orca.panels.handle('gh.load', async (input, { panel }) => partsOf((await load(input, panel.id))!))
 
   orca.panels.handle('gh.asks', async ({ review }, { panel }) => {
     const path = await deps.tabPath?.(panel.id)
     const asks = path && viewAt('', path, review)
-    return asks ? { view: asks.view } : {}
+    return partsOf(asks ? { view: asks.view } : {})
   })
   orca.panels.handle('gh.view', async (input, { panel }) => {
     const { key, review, view, at } = unpack(input, panel.id, 'gh.view')
-    const e = key === undefined ? undefined : entry(key)
+    // A key this worker does not know (it was restarted): as a page without a load.
+    const e = key === undefined ? undefined : cache.get(key)
     const ws = await deps.tabWs(panel.id, false)
     const path = await deps.tabPath?.(panel.id)
     if (path && view && typeof view === 'object' && (!e || e.scope && ws.id === e.workspace) && Number.isFinite(at) && typeof review === 'string' && review.length <= 512 &&
@@ -743,8 +744,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
           const slot = changeDeskKey(path, review, e.ref, e.viewer)
           // Only this process knows how a question on its way ends: a copy that outlives it would wait for ever.
           const questions = view.questions?.map((q) => ({ ...q, turns: q.turns.filter((turn) => !view.sending?.some((x) => x.id === turn.id)) })).filter((q) => q.turns.some((turn) => turn.proposal))
-          if (questions?.length) await orca.storage.set(slot, JSON.parse(JSON.stringify({ at, questions })))
-          else if (await orca.storage.get(slot)) await orca.storage.delete(slot)
+          try {
+            if (questions?.length) await orca.storage.set(slot, JSON.parse(JSON.stringify({ at, questions })))
+            else if (await orca.storage.get(slot)) await orca.storage.delete(slot)
+          } catch (err) {
+            orca.log(`questions not stored for a later worker: ${String(err)}`) // this one has them
+          }
         }
       }
       return { ok: true }

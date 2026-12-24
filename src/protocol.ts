@@ -167,8 +167,8 @@ declare module 'orca' {
     'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
     /** `ok` is false when it was not kept. Without `key` (no load of the PR) only its questions are. */
     'gh.view': { input: { key?: string; review: string; view: GhView; at: number } | Uploaded; output: { ok: boolean } }
-    'gh.asks': { input: { review: string }; output: { view?: GhView } }
-    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; /** The load whose PR was just read, for the new diff 새로고침 put in: its threads are used unless a write came between. */ carry?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
+    'gh.asks': { input: { review: string }; output: { view?: GhView } | Parts }
+    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; /** The load whose PR was just read, for the new diff 새로고침 put in: its threads are used unless a write came between. */ carry?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded | Parts }
     'gh.checkout': { input: { github: GithubSource }; output: { ok: boolean } }
     'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice' | 'gh.peek' | 'agent.peek' | 'gh.fresh' | 'review.bind'; code: string; ms?: number }; output: { ok: true } }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
