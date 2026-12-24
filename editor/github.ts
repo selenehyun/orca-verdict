@@ -7,7 +7,8 @@ import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, 
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
-import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, drawable, mermaidSourceRefs } from '../src/explain'
+import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
+import { diagramSource } from '../src/diagram-source'
 import { parseMarkdown, type Block, type Inline, type Picture } from '../src/markdown'
 import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
@@ -359,12 +360,17 @@ const drawingBoard = h('div', { class: 'drawing-board', 'aria-hidden': 'true' })
 async function drawDiagram(key: string, source: string, theme: 'dark' | 'default', comment: boolean) {
   if (drawings.has(key)) return
   let drawn: string | null = null
-  if (drawable(source, comment)) {
+  const given = diagramSource(source, comment)
+  if (given) {
     const { default: mermaid } = await import('../vendor/mermaid/mermaid.js')
     try {
       // Mermaid's site configuration is shared by all renders.
       mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true, theme, maxEdges: comment ? 200 : 500 })
-      const { svg } = await mermaid.render(`verdict-diagram-${nextId++}`, source, drawingBoard)
+      // Past Mermaid's own queue, which one that never ends would stop for all.
+      const { svg } = await Promise.race([
+        mermaid.mermaidAPI.render(`verdict-diagram-${nextId++}`, given, drawingBoard),
+        new Promise<never>((_, no) => setTimeout(no, 5000))
+      ])
       const graphic = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
       if (graphic.localName !== 'svg') throw new Error('Missing diagram')
       for (const el of graphic.querySelectorAll('*')) {

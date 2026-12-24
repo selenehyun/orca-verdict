@@ -8,6 +8,7 @@ declare const mermaid: {
     theme: 'dark' | 'default'
     maxEdges: number
   }): void
-  render(id: string, source: string, container: Element): Promise<{ svg: string }>
+  /** `render` without its queue. */
+  mermaidAPI: { render(id: string, source: string, container: Element): Promise<{ svg: string }> }
 }
 export default mermaid

@@ -605,6 +605,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .md-table [data-align="right"] { text-align: right; }
 .md .answer-ref { display: inline; min-height: 0; padding: 0; font: inherit; color: var(--focus); text-decoration: underline; }
 .md .answer-ref span { color: inherit; }
+.answer-diagram .md-code { margin: 0; }
 .answer-diagram > [hidden] { display: none; }
 .drawing-board { position: fixed; visibility: hidden; pointer-events: none; }
 .diagram-image { overflow: auto; }

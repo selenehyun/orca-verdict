@@ -6275,7 +6275,7 @@ if (process.argv[5] === 'gh') {
     await shot(`diagrams-list-${tag}`)
 
     // What strangers may try.
-    for (const id of ['icon', 'paint', 'page', 'click', 'huge']) assert.deepEqual([id, await ev(`[!!document.querySelector('${item(id)} .diagram-image svg'), document.querySelector('${item(id)} .conv-code').checkVisibility()]`)], [id, [false, true]])
+    for (const id of ['icon', 'paint', 'page', 'click', 'tag', 'quoted', 'spelled', 'huge']) assert.deepEqual([id, await ev(`[!!document.querySelector('${item(id)} .diagram-image svg'), document.querySelector('${item(id)} .conv-code').checkVisibility()]`)], [id, [false, true]])
     assert.deepEqual(await ev(`[...document.querySelectorAll('.diagram-image')].flatMap((e) => [...e.querySelectorAll('script, image, foreignObject, a[*|href], [onclick], .diagram-ref')].map((x) => x.outerHTML))`), [])
     assert.deepEqual(await ev(`[window.evil ?? null, performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.includes('evil'))]`), [null, []], 'nothing ran or was loaded')
     assert.deepEqual(await ev(`(() => { const ids = [...document.querySelectorAll('.diagram-image > svg')].map((e) => e.id); return ids.length - new Set(ids).size })()`), 0)
@@ -6344,6 +6344,10 @@ if (process.argv[5] === 'gh') {
     await sleep(500)
     assert.ok(await cardTall() > codeTall + 100, 'the picture took room')
     assert.deepEqual(await ev(`window.__line.filter((y) => Math.abs(y - ${from}) > 1)`), [], 'the reading place in the thread stays, in every frame')
+    if (mode === 'split') {
+      const [left, right] = await ev(`['original', 'modified'].map((side) => document.querySelector('${card}').closest('.file').querySelector('.editor.' + side + ' .lines-content').getBoundingClientRect().top)`)
+      assert.ok(Math.abs(left - right) <= 1, `both sides of the diff are at the same place: ${left}, ${right}`)
+    }
     await ev(`document.querySelector('${card} .gh-th-head').scrollIntoView({ block: 'start' })`)
     await sleep(500)
     assert.equal(await ev(has(card)), true)

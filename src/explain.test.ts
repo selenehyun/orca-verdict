@@ -2,7 +2,7 @@ import { parseMarkdown } from './markdown'
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { answerPlaces as blockPlaces, citationPlace, citationRevision, diagramRefs, drawable, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
+import { answerPlaces as blockPlaces, citationPlace, citationRevision, diagramRefs, liftLiveSteps, openRequests, questionLabel, questionOrigin, repeatOf, verifyPlace, walkStops } from './explain'
 
 const answerPlaces = (text: string, files: ReviewFile[], steps?: Step[], origin?: CitationOrigin) => blockPlaces(parseMarkdown(text), files, steps, origin)
 
@@ -119,23 +119,6 @@ test('diagram citations keep spaces within the same path used in the walkthrough
   assert.deepEqual(answerPlaces(diagram, []).map((s) => s.kind === 'code' && [s.path, s.preferred?.[0]?.path]), [
     ['file.ts', 'src/my file.ts'], ['src/cart.ts', 'Read from src/cart.ts']
   ])
-})
-
-test('a diagram that brings its own config or loads something is not drawn', () => {
-  for (const source of [
-    '---\nconfig: {}\n---\nflowchart LR\n A', '%%{init: {}}%%\nflowchart LR\n A', 'flowchart LR\n A\n style A fill:url(https://example.com)',
-    'flowchart LR\n A@{ img: "https://example.com/a.png" }',
-    'sequenceDiagram\n properties A: {"\\u0069con": "https://example.com/a.png"}', 'sequenceDiagram participant A\nPROPERTIES A: {"icon":"x"}', 'sequenceDiagram\n details A: md-task-3',
-    'sequenceDiagram\n rect u\\72l(https://example.com)\n A->>B: x\n end', 'sequenceDiagram\n rect #117;rl(https://example.com)\n A->>B: x\n end'
-  ]) assert.equal(drawable(source, false), false, source)
-  for (const source of ['flowchart LR\n A["Read the properties"] --> B[one\\ntwo]\n style A fill:#333;', 'sequenceDiagram\n rect rgb(200, 220, 240)\n A->>B: details\n end']) assert.equal(drawable(source, true), true, source)
-})
-
-test('a source from a comment that could take seconds to draw is not drawn', () => {
-  const long = `flowchart LR\n A["${'word '.repeat(900)}"]`
-  const breaks = `flowchart LR\n A["${'a<br>'.repeat(300)}"]`
-  assert.deepEqual([drawable(long, true), drawable(breaks, true)], [false, false])
-  assert.deepEqual([drawable(long, false), drawable(breaks, false)], [true, true])
 })
 
 test('diagram labels with a shared suffix keep both full paths in order', () => {

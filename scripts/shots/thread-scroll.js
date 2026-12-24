@@ -209,7 +209,10 @@ if (mode === 'diagrams') {
     post('paint', 5, drawn('sequenceDiagram', `  rect u\\72l(${evil}?2)`, '  A->>B: hi', '  end')),
     post('page', 6, `- [ ] {"properties": {"icon": "${evil}?3"}}\n\n${drawn('sequenceDiagram', '  participant A', ...Array.from({ length: 9 }, (_, i) => `  details A: md-task-${i}`), '  A->>A: hi')}`),
     post('click', 7, drawn('flowchart LR', '  A[Press me] --> B["<script>window.evil=1</script><img src=x onerror=window.evil=1>"]')),
-    post('link', 8, drawn('flowchart LR', '  A[Press me] --> B["<b onclick=window.evil=1>bold</b>"]', '  click A href "https://example.com/evil" _blank', '  click B href "#gone"')),
+    post('link', 8, drawn('flowchart LR', '  A[Press me] --> B["<b>bold</b>"]', '  click A href "https://example.com/evil" _blank', '  click B href "#gone"')),
+    post('tag', 8, drawn('flowchart LR', '  A[Press me] --> B["<b onclick=window.evil=1>bold</b>"]')),
+    post('quoted', 8, drawn('flowchart LR', `  A@{ "img": "${evil}?4", "w": 60, "h": 60 }`)),
+    post('spelled', 8, drawn('flowchart LR', `  A@{ "\\u0069mg": "${evil}?5", "w": 60, "h": 60 }`)),
     post('huge', 9, drawn('flowchart LR', `  A["${'a<br>'.repeat(12000)}"]`)),
     ...Array.from({ length: 6 }, (_, i) => post(`words-${i}`, 10 + i, words(4))),
     post('far', 16, drawn('flowchart LR', '  A[Far] --> B[Below]'))
