@@ -474,9 +474,8 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
   .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
-.summary .hint { font-size: 11px; color: var(--orca-muted-foreground); }
-/* A wait on an agent that asks for input: the text, then the way to its terminal at the right. */
-.summary .hint:has(.btn) { display: flex; align-items: center; gap: 8px; } .summary .hint:has(.btn) .btn { margin-left: auto; flex: none; }
+/* A hand-off on its way: the spinner, the text, then the way to the terminal of an agent that asks for input at the right. */
+.summary .hint { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); } .summary .hint .spin { flex: none; } .summary .hint .btn { margin-left: auto; }
 /* Block notices only: the 확인 후 변경됨 chips also carry .warn and must not take this margin/padding. */
 .warn:where(:not(.badge, .gh-badge)) { padding: 8px; border-radius: var(--orca-radius); background: color-mix(in srgb, var(--tone-caution) 14%, transparent); margin-bottom: 16px; }
 .summary .handoff .warn { grid-column: 1 / span 3; margin: 8px 0 0; }
@@ -499,7 +498,6 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
 .summary .actions { display: flex; flex-wrap: wrap; gap: 16px; justify-content: flex-end; margin-top: 16px; }
 .summary .primary { min-height: 32px; }
-.summary .send-review:disabled { opacity: .45; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
    severity colour, the author first. */

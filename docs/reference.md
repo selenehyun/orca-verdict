@@ -194,7 +194,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `M` | Cycle Explains through dots (default), highlight and off (also in View settings) |
 | `H` | Replay the agent cursor tutorial (also in View settings) |
 | `L` | Cycle how often the agent cursor steps in: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also in View settings, with the cursor's colour) |
-| `⌘↵` | Finish: summary, then **에이전트에게 고치게 하기** (marks every decision `submitted`, status `submitted`) or **저장만** (keeps drafts) |
+| `⌘↵` | Finish: summary, then **에이전트에게 전달** (marks every decision `submitted`, status `submitted`). It is the main button also with files left unopened; while a finding is undecided, the main button jumps to that finding. `⌘↵` or `Enter` presses the main button, and a held key does not |
 
 ### Changing keys
 
@@ -341,7 +341,7 @@ Unsent text, open boxes, question cards and the chosen verdict belong to one rev
 
 ## 에이전트에게 고치게 하기
 
-**리뷰 완료** shows the decision counts. Enter starts with the first undecided finding, then opens the next unchecked file, then sends when both counts are clear. Expand **파일 N개 보기** to see files by folder with counts for available diffs. Click a row or move with ↑/↓ and press Enter to open the file. **다음 미확인 파일** continues through the remaining files from the bottom bar. You can also choose **에이전트에게 전달** while items remain. Esc closes the dialog.
+**리뷰 완료** shows the decision counts. Enter jumps to the first undecided finding. With none left it hands the review over, also with files unchecked. Expand **파일 N개 보기** to see files by folder with counts for available diffs. Click a row or move with ↑/↓ and press Enter to open the file. **다음 미확인 파일** continues through the remaining files from the bottom bar. You can also choose **에이전트에게 전달** while findings are undecided. Esc closes the dialog.
 
 **에이전트에게 전달** saves the submitted review before handing the fix to an agent in its workspace, once per submission (and once more on **수정 n건 다시 요청**, below). A save failure appears in the dialog and stops delivery. If Verdict hands off the review but cannot keep the decisions in the branch ledger, the dialog stays open and warns that dismissed findings can come back.
 
