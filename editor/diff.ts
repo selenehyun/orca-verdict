@@ -821,7 +821,7 @@ export function fitHeight(s: Section, aligned = false) {
   syncScroll(s)
   // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the
   // place the person left) in view meanwhile.
-  if (restore) putBack()
+  if (restore) (putBack(), syncScroll(s)) // the page can end where it was: then no scroll event takes the code along
   else if (holdZone) holdZone()
   else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (performance.now() < settleUntil) scrollToCurrent('auto') })
 }

@@ -1885,21 +1885,25 @@ if (process.argv[5] === 'order') {
 
       // A key, or a wheel turn over the left list, ends the restore before the lines are in: the line that was read is still kept, and the list's own new place.
       const listTop = "Math.round(document.querySelector('.plist').scrollTop)"
-      for (const what of ['a key while the lines load', 'the list scrolled while the lines load']) {
+      for (const what of ['a key while the lines load', 'B opens the list while the lines load', 'the list scrolled while the lines load']) {
+        // B with the list folded, in a high window: elsewhere its new width scrolls the page by itself, and a scrolled page has a new place.
+        await size(what.startsWith('B') ? 900 : 300)
         await start(80)
+        if (what.startsWith('B')) await key('b', 'KeyB')
         await scrollTo(fileTop, -900)
         await scrollTo(lineTop(50), 100)
         was = await ev(lineTop(50))
         const read = await ev('JSON.stringify(JSON.parse(window.__text).files)')
         await back('for (const file of review.files) delete file.hunks')
-        if (what.startsWith('a key')) await key('Shift', 'ShiftLeft', 0)
+        if (what.startsWith('B')) await key('b', 'KeyB')
+        else if (what.startsWith('a key')) await key('Shift', 'ShiftLeft', 0)
         else {
           const [x, y] = await ev("(() => { const b = document.querySelector('.plist').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()")
           await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 60 })
         }
         await sleep(700)
         const list = await ev(listTop)
-        assert.equal(list > 0, !what.startsWith('a key'), `The list is at ${list}`)
+        assert.equal(list > 0, what.startsWith('the list'), `The list is at ${list}`)
         await ev('window.__cut = true')
         await back(`review.files = ${read}`)
         await check(what, lineTop(50), was)
@@ -6514,6 +6518,12 @@ if (process.argv[5] === 'gh') {
         api['ask.replies'] = (input) => (window.__looked = input, { replies: Object.fromEntries(input.ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
         api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input))
       })()`)
+      // The line of unsent texts can move the button 38 px between the look and the press: pressed once more, as a person would.
+      const send = async (sel) => {
+        await ev(`addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
+        await press(sel)
+        if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
+      }
       let asked = 0
       const answer = async (text, githubReply) => {
         await wait(`window.__asked?.length === ${++asked}`)
@@ -6524,11 +6534,11 @@ if (process.argv[5] === 'gh') {
       await press(`${at} .gh-th-head button`, '질문')
       await wait("document.activeElement.dataset.key === 'ask:apart-3'")
       await type('Is it used?')
-      await press(`${at} button[data-send^="ask:"]`)
+      await send(`${at} button[data-send^="ask:"]`)
       await answer('It is.', 'Yes, the header uses it.')
       await press(`${at} [data-anchor^="more:"]`)
       await type('Only there?')
-      await press(`${at} .gh-asked .gh-ask button.primary`)
+      await send(`${at} .gh-asked .gh-ask button.primary`)
       // Answered by a session whose review_reply has no githubReply yet: the reply ends its text, and the worker's own code takes it out.
       // The person is in the empty box meanwhile.
       await wait(`window.__asked?.length === ${++asked}`)
@@ -7463,6 +7473,39 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(await ev('window.__applied'), [], `${name}: a second Enter approves nothing`)
       assert.deepEqual(await ev(`window.__on2.filter((x) => x === '${ids[0]}')`), [], `${name}: not for a moment on the other`)
       await ev('window.__on2 = undefined')
+    }
+    // A long comment of a thread on the diff can be read to its last line in the list too, beside the open entry and without it; so can what ends the list and the open entry.
+    const [end, last] = ['The very last line.', (sel) => `[...document.querySelectorAll('${sel}')].filter((e) => e.checkVisibility()).at(-1)`]
+    const long = Array.from({ length: 40 }, (_, i) => `Paragraph ${i}. The label is read by the list and by the form.`).join('\n\n') + '\n\n```ts\nconst one = 1\n```\n\n' + end
+    await ev(`window.__gh.threads().find((x) => x.id === 'seed-thread').comments[0].body = ${JSON.stringify(long)}`)
+    await refresh()
+    /** Turns the wheel over `box` until all of `target` is in its visible part. */
+    const reach = async (box, target, what) => {
+      const seen = () => ev(`(() => { const e = ${target}, b = document.querySelector('${box}').getBoundingClientRect(); if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= b.top && r.bottom <= Math.min(b.bottom, innerHeight) && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })()`)
+      await ev(`document.querySelector('${box}').scrollTop = 0`)
+      const [x, y] = await ev(`(() => { const r = document.querySelector('${box}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+      await mouse('mouseMoved', x, y)
+      for (let i = 0; i < 80 && !await seen(); i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 }); await sleep(60) }
+      assert.ok(await seen(), `${what}: the wheel reaches it`)
+    }
+    const listed = '.conv [data-id="seed-thread"]'
+    for (const wide of [false, true]) {
+      if (await open()) { await press('[data-anchor="wide.close"]'); await sleep(300) }
+      if (wide) await pressWide('seed-thread')
+      const what = wide ? 'beside the open entry' : 'list alone'
+      await ev(`document.querySelector('${listed}').scrollIntoView({ block: 'start' })`)
+      await sleep(300)
+      await shot(`wide-entry-cut-${wide ? 'open' : 'list'}-${tag}`)
+      assert.ok(await ev(`document.querySelector('${listed} .conv-more')?.checkVisibility() ?? false`), `${what}: a cut comment has More`)
+      await press(`${listed} .conv-more`)
+      await reach('.plist', last(`${listed} .md p`), `${what}, last line`)
+      assert.equal(await ev(`${last(`${listed} .md p`)}.textContent`), end)
+      await shot(`wide-entry-whole-${wide ? 'open' : 'list'}-${tag}`)
+      await press(`${listed} .conv-more`)
+      await reach('.plist', last('.plist button'), `${what}, end of the list`)
+      if (!wide) continue
+      await reach('.wide', last('.wide .gh-reply textarea'), 'open entry, reply box')
+      await reach('.wide', last('.wide button'), 'open entry, last button')
     }
     console.log('PASS wide-entry')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
@@ -8732,7 +8775,7 @@ if (process.argv[5] === 'gh') {
     if (gh) {
       await press('.gh-sel button:not([aria-keyshortcuts])')
       await until("document.querySelector('.gh-compose textarea') === document.activeElement")
-      assert.ok(await ev("!!document.querySelector('.gh-compose .gh-mark')"), 'comment opens the GitHub comment box')
+      assert.ok(await ev("!!document.querySelector('.gh-compose .gh-mark:not(.ask-mark)')"), 'comment opens the GitHub comment box')
       await key('Escape', 'Escape')
       await sleep(400)
       await select()
@@ -8740,7 +8783,7 @@ if (process.argv[5] === 'gh') {
     await press('.gh-sel button[aria-keyshortcuts="?"]')
     await until("document.querySelector('.gh-compose textarea') === document.activeElement")
     const pressed = await box()
-    assert.ok(await ev("!document.querySelector('.gh-compose .gh-mark')"), 'ask opens the question box')
+    assert.ok(await ev("!!document.querySelector('.gh-compose .ask-mark') && !document.querySelector('.gh-compose .gh-mark:not(.ask-mark)')"), 'ask opens the question box')
     await key('Escape', 'Escape')
     await sleep(400)
     await select()
@@ -11720,6 +11763,34 @@ if (process.argv[5] === 'gh') {
       await load({ viewed: { [w(1)]: 'DISMISSED', [w(4)]: 'VIEWED' }, pushed: [w(1), w(3), w(4)] })
       assert.deepEqual(await Promise.all([1, 3, 4, 5].map(n => folded(w(n)))), [false, false, true, true])
     })
+    await test('B holds the place while an answer folds the file being read', async () => {
+      for (const [n, after] of [[5, 10], [5, 60], [5, 120], [27, 60]]) { // 27: near the end, where little is left below
+        await load({ viewed: { [w(n)]: 'VIEWED' }, hold: true }, true)
+        await press('[data-anchor="tab.files"]')
+        await sleep(1200) // the opening settles on the finding for 1.5 s
+        await ev(`(() => { const d = document.querySelector('.diff'), f = document.querySelector('${file(w(n))}'); d.scrollTop += f.getBoundingClientRect().top - d.getBoundingClientRect().top + 900 })()`)
+        await sleep(500)
+        // The answer comes this long after B.
+        const [folds, tops] = await ev(`new Promise((done) => {
+          const d = document.querySelector('.diff'), f = document.querySelector('${file(w(n))}'), tops = []
+          let pressed, folded
+          setTimeout(() => {
+            pressed = performance.now()
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }))
+          }, ${150 - after}) // gh-stub.js answers 150 ms after this
+          window.__loadPr()
+          const frame = () => requestAnimationFrame(() => setTimeout(look)) // once the frame is painted
+          function look() {
+            tops.push(Math.round(f.querySelector('.file-head').getBoundingClientRect().top - d.getBoundingClientRect().top))
+            const now = performance.now()
+            if (!folded && f.classList.contains('collapsed')) folded = now
+            folded && now - folded > 800 ? done([Math.round(folded - pressed), [...new Set(tops)]]) : frame()
+          }
+          frame()
+        })`)
+        assert.deepEqual(tops, [0], `its head stays at the top in every frame: file ${n}, the answer ${after} ms after B, the fold ${folds}`)
+      }
+    })
     await test('the folded header stays in place', async () => {
       await load({}, true)
       await press('[data-anchor="tab.files"]')
@@ -12431,7 +12502,7 @@ if (process.argv[5] === 'legacy-submission') {
   process.exit(0)
 }
 // The list's key (PERSIST=1 WRAP=on W=900 node real.mjs off sample unified list-toggle; W=1200 ... split for the narrow-window rule): B folds
-// and opens the list as ≡ does, and the focus is never lost.
+// and opens the list as ≡ does, the diff's top line stays where it is, and the focus is never lost.
 if (process.argv[5] === 'list-toggle') {
   const assert = (await import('node:assert/strict')).default
   const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}list-toggle-${name}-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -12439,7 +12510,7 @@ if (process.argv[5] === 'list-toggle') {
   const state = () => ev(`(() => {
     const b = ${button}, saved = Object.entries(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).find(([k]) => k.startsWith('view:'))?.[1]
     return { open: b.getAttribute('aria-expanded') === 'true', drawn: getComputedStyle(document.querySelector('.panel')).visibility === 'visible',
-      saved: !!saved?.listCollapsed, onButton: document.activeElement === b, hint: [...document.querySelectorAll('.hintbar')].map((e) => e.textContent).join(' ') }
+      saved: !!saved?.listCollapsed, scroll: [saved?.scroll?.diff, Math.round(document.querySelector('main.diff').scrollTop)], onButton: document.activeElement === b, hint: [...document.querySelectorAll('.hintbar')].map((e) => e.textContent).join(' ') }
   })()`)
   const b = async (mods = 0) => { await key('b', 'KeyB', mods); await sleep(600) }
   const is = async (open, what) => { const s = await state(); assert.deepEqual([s.open, s.drawn], [open, open], what); return s }
@@ -12458,17 +12529,49 @@ if (process.argv[5] === 'list-toggle') {
   }
   await is(true, 'the list starts open')
   assert.deepEqual(await ev(`(() => { const b = ${button}; return [b.title === b.getAttribute('aria-label') + ' (B)', b.getAttribute('aria-keyshortcuts')] })()`), [true, 'B'])
+  // The top line that shows, far enough down that the lines and cards above it wrap again.
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop = (d.scrollHeight - d.clientHeight) * .7 })()`)
+  await sleep(300)
+  const rows = `(() => { const d = document.querySelector('main.diff').getBoundingClientRect()
+    return [...document.querySelectorAll('main.diff .editor.modified .view-line')].map((e) => [e.textContent, e.getBoundingClientRect().top])
+      .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
+  const [text, was] = (await ev(rows))[0]
+  const held = async (what) => {
+    const now = (await ev(rows)).find(([t]) => t === text)?.[1]
+    assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
+    const [saved, shown] = (await state()).scroll
+    assert.equal(saved, shown, `${what}: the place to come back to is the one on screen`)
+  }
   await b()
   assert.equal((await is(false, 'B folds the list')).saved, true)
+  await held('B folds')
   await shot('folded')
   await b()
   assert.equal((await is(true, 'B opens the list')).saved, false)
+  await held('B opens')
+  await key('b', 'KeyB')
+  await sleep(50)
+  await b()
+  await held('B twice at once')
   const at = await ev(`(() => { const r = ${button}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
   await click(...at)
   await sleep(600)
   assert.equal((await is(false, '≡ folds the list')).onButton, true, '≡ keeps the focus')
+  await held('≡ folds')
   await b()
   assert.equal((await is(true, 'B on ≡ opens the list')).onButton, true)
+  // Where the first file ends just below its sticky head, the next file is the first thing that shows whole.
+  const next = () => ev(`document.querySelectorAll('.file')[1].getBoundingClientRect().top`)
+  for (const left of [58, 40]) {
+    await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('.file').getBoundingClientRect().bottom - d.getBoundingClientRect().top - ${left} })()`)
+    await sleep(300)
+    const before = await next()
+    for (const to of ['folds', 'opens']) {
+      await b()
+      const now = await next()
+      assert.ok(Math.abs(now - before) <= 1, `B ${to} the list with ${left} px of a file left: the next file was at ${before}, now ${now}`)
+    }
+  }
   // A list opened by hand in a unified diff still makes room for split.
   await key('s', 'KeyS')
   await sleep(600)
@@ -12477,6 +12580,64 @@ if (process.argv[5] === 'list-toggle') {
   await key('s', 'KeyS')
   await sleep(600)
   await is(true, 'and unified opens it again')
+  // At the top, a file head that takes two rows beside the list stays where it is.
+  const size = (width, height = 900) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+  await size(600)
+  await sleep(300)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  const head = () => ev(`document.querySelector('.file-head').offsetHeight`)
+  await sleep(300)
+  const tall = await head()
+  await b()
+  assert.ok(await head() < tall, 'the head takes one row without the list')
+  await b()
+  assert.equal(await ev(`document.querySelector('main.diff').scrollTop`), 0, 'B opens the list: the head at the top stays')
+  // Right after a click on a finding the diff is still scrolling to it: it gets there.
+  await size(900, 420)
+  await sleep(300)
+  for (const wait of [80, 200]) {
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(300)
+    await click(...await ev(`(() => { const r = document.querySelector('[data-anchor="row.post-not-idempotent"]'); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`))
+    await sleep(wait)
+    await b()
+    await sleep(600)
+    const [top, from, to] = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(); return [document.querySelector('#card-post-not-idempotent').getBoundingClientRect().top, d.top, d.bottom] })()`)
+    assert.ok(top >= from && top < to - 60, `the finding clicked ${wait} ms before B is on screen: ${top} in ${from} to ${to}`)
+    await b()
+  }
+  // Also when a busy page handles B before the jump's first scroll event, a while after the click.
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await sleep(300)
+  await ev(`(() => {
+    document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
+    for (const until = performance.now() + 200; performance.now() < until;);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }))
+  })()`)
+  await sleep(1200)
+  const reached = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(), y = document.querySelector('#card-post-not-idempotent').getBoundingClientRect().top; return [y >= d.top && y < d.bottom - 60, Math.round(y)] })()`)
+  assert.ok(reached[0], `the finding clicked 200 busy ms before B is on screen: ${reached[1]}`)
+  await b()
+  // A jump that Orca cuts by hiding the tab never says that it ended: a later B still holds the top line.
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop = d.scrollHeight })()`)
+  await sleep(400)
+  await click(...await ev(`(() => { const r = document.querySelector('[data-anchor="row.post-not-idempotent"]'); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`))
+  await sleep(80)
+  await ev(`document.documentElement.style.display = 'none'; true`)
+  await sleep(400)
+  await ev(`document.documentElement.style.display = ''; true`)
+  await sleep(1300) // the wait for the jump is over
+  const lines = `(() => { const d = document.querySelector('main.diff').getBoundingClientRect()
+    return [...document.querySelectorAll('main.diff .editor.modified .line-numbers')].filter((e) => e.textContent.trim()).map((e) => [e.closest('.file').ariaLabel + ':' + e.textContent.trim(), e.getBoundingClientRect().top])
+      .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
+  const [line, y] = (await ev(lines))[0]
+  for (const to of ['folds', 'opens']) {
+    await b()
+    const now = (await ev(lines)).find(([t]) => t === line)?.[1]
+    assert.ok(Math.abs(now - y) <= 1, `B ${to} the list after a jump was cut: ${JSON.stringify(line)} was at ${y}, now ${now}`)
+  }
+  await size(Number(process.env.W ?? 1400))
+  await sleep(600)
   // Once a press, and Mod+B is Orca's.
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'b', code: 'KeyB', autoRepeat: true })
   await b(MOD)
@@ -12518,6 +12679,106 @@ if (process.argv[5] === 'list-toggle') {
   assert.ok(await ev(`!!document.querySelector('.summary')`), 'the finish dialog is open')
   await b()
   await is(true, 'B does nothing behind a dialog')
+  // Near the end of a long file whose lines wrap, the code on screen stays, not only the page's place. Chrome sends
+  // no scroll event when the page is moved and put back at once: here none comes at all while the line is held.
+  await key('Escape', 'Escape')
+  await size(1400)
+  await ev(`(() => { const r = JSON.parse(window.__text), file = r.files[0]
+    window.__finding = r.findings.find((f) => f.id === 'post-not-idempotent')
+    const lines = Array.from({ length: 332 }, (_, i) => ({ type: 'add', newNo: i + 1, text: ('const value' + i + " = '" + 'some words that wrap '.repeat(30)).slice(0, 90 + i * 37 % 160) }))
+    window.__replace(JSON.stringify({ ...r, files: [{ ...file, hunks: [{ ...file.hunks[0], lines }] }], findings: [], notes: [] })) })()`)
+  await sleep(1200)
+  for (const n of [280, 300]) {
+    await ev(`(() => { const d = document.querySelector('main.diff'), t = document.querySelector('.file .track'); d.scrollTop += t.getBoundingClientRect().top - d.getBoundingClientRect().top - 60 + t.offsetHeight * ${n} / 332 })()`)
+    await sleep(300)
+    for (const to of ['folds', 'opens']) {
+      const [held] = await ev(lines)
+      await ev(`(window.__quiet = (e) => e.stopImmediatePropagation(), addEventListener('scroll', window.__quiet, true))`)
+      await b()
+      const [now] = await ev(lines)
+      await ev(`removeEventListener('scroll', window.__quiet, true)`)
+      assert.deepEqual(now, held, `B ${to} the list near line ${n} of a long file`)
+    }
+  }
+  // A jump to a far file takes about 1.5 s: B in its last part lets it get there, also when the page moved right before
+  // the click (that scroll's end comes during the jump). B after its end holds the top line again.
+  await ev(`(() => { const r = JSON.parse(window.__text), file = r.files[0]
+    const lines = Array.from({ length: 400 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'const value' + i + ' = ' + i }))
+    window.__replace(JSON.stringify({ ...r, files: [1, 2, 3, 4, 5, 6].map((n) => ({ ...file, path: 'src/far' + n + '.ts', hunks: [{ ...file.hunks[0], lines }] })), findings: [], notes: [] })) })()`)
+  await sleep(1200)
+  if ((await state()).open === false) await b()
+  await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+  await sleep(300)
+  await ev(`document.querySelector('.review-order-disclosure[aria-expanded="false"]')?.click()`) // open by itself only around the current file
+  await sleep(300)
+  for (const from of [0, 300]) {
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(1700)
+    const [left, end] = await ev(`new Promise((done) => {
+      const d = document.querySelector('main.diff'), far = [...document.querySelectorAll('.file')].at(-1)
+      const y = () => Math.round(far.getBoundingClientRect().top - d.getBoundingClientRect().top)
+      let left
+      if (${from}) d.scrollTop = ${from}
+      ;[...document.querySelectorAll('.frow .fname')].find((e) => e.textContent.includes('far6')).click()
+      setTimeout(() => { left = y(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true })) }, 1150)
+      setTimeout(() => done([left, y()]), 2600)
+    })`)
+    assert.ok(left > 100, `the jump still goes when B comes: ${left} px left`)
+    assert.ok(Math.abs(end) < 100, `B 1.15 s into a jump from ${from}: the far file is at ${end}, with ${left} px left at B`)
+    await b()
+  }
+  // In a file whose lines wrap, where the code moves without the hold.
+  await ev(`(() => { const r = JSON.parse(window.__text), [file] = r.files
+    const lines = file.hunks[0].lines.map((l, i) => ({ ...l, text: 'const value' + i + " = '" + 'some words that wrap '.repeat(30).slice(0, 90 + i * 37 % 160) }))
+    window.__replace(JSON.stringify({ ...r, files: [{ ...file, hunks: [{ ...file.hunks[0], lines }] }], findings: [{ ...window.__finding, file: file.path, line: 200, endLine: undefined }] })) })()`)
+  await sleep(1200)
+  const row = `document.querySelector('[data-anchor="row.post-not-idempotent"]')`
+  await ev(`document.querySelector('[data-anchor="tab.findings"]')?.click()`)
+  await sleep(300)
+  await ev(`${row}.click()`)
+  await sleep(1800)
+  await ev(`document.querySelector('main.diff').scrollTop -= 1500`)
+  await sleep(300)
+  const took = await ev(`new Promise((done) => {
+    const start = performance.now()
+    document.querySelector('main.diff').addEventListener('scrollend', () => done(Math.round(performance.now() - start)), { once: true })
+    ${row}.click()
+  })`)
+  const [[at200, there]] = await ev(lines)
+  await b()
+  const after = (await ev(lines)).find(([t]) => t === at200)?.[1]
+  assert.ok(Math.abs(after - there) <= 1, `B right after a jump of ${took} ms ended: ${at200} was at ${there}, now ${after}`)
+  // B while the file's lines are still read, as for a review an agent wrote: the opening goes on to its
+  // finding.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    sessionStorage.removeItem('mem')
+    history.replaceState(null, '', location.href.replace('&nohunks=&', '&nohunks=1&'))
+    const lines = Array.from({ length: 332 }, (_, i) => ({ type: 'add', newNo: i + 1, text: ('const value' + i + " = '" + 'some words that wrap '.repeat(30)).slice(0, 90 + i * 37 % 160) }))
+    const files = [1, 2, 3, 4].map((n) => ({ path: 'src/late' + n + '.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,332 @@', lines }] }))
+    const get = window.fetch
+    window.fetch = async (url, ...rest) => {
+      const answer = await get(url, ...rest)
+      if (!String(url).includes('sample')) return answer
+      const r = await answer.json(), f = r.findings.find((f) => f.id === 'post-not-idempotent')
+      return new Response(JSON.stringify({ ...r, files, findings: [{ ...f, file: 'src/late4.ts', line: 200, endLine: undefined }], notes: [] }))
+    }
+    let handlers
+    Object.defineProperty(window, '__handlers', { get: () => handlers, set: (h) => {
+      h['review.refreshDiff'] = () => new Promise((done) => { // B once the review is drawn, its lines 200 ms later
+        const look = () => {
+          if (!document.querySelector('.file')) return requestAnimationFrame(look)
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }))
+          setTimeout(() => done({ files }), 200)
+        }
+        look()
+      })
+      handlers = h
+    } })` })
+  await cdp('Page.reload')
+  await sleep(4000)
+  assert.ok(await ev(`!!document.querySelector('main.diff .view-line')`), 'the lines are in')
+  const card = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(), c = document.querySelector('#card-post-not-idempotent')?.getBoundingClientRect(); return [!!c?.height && c.top >= d.top && c.top < d.bottom - 60, c?.top, document.querySelector('main.diff').scrollTop] })()`)
+  assert.ok(card[0], `B before the lines are in: the review opens at its finding: ${card}`)
   console.log('PASS list-toggle')
   process.exit(0)
 }
