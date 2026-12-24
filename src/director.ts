@@ -71,7 +71,7 @@ const STUCK_MS = 60_000
 // ---------- prompt ----------
 
 /** After the prompt, so a person who changed no key has the same prompt as before. */
-const ownKeys = ({ keys }: ReviewBrief) => (keys ? `\n\n## Keys\nThis person changed keys named above: ${keys}. Never name an old key; for an action with no key, name its button.\n` : '')
+const ownKeys = ({ keys }: ReviewBrief) => (keys ? `\n\n## Keys\nThis person changed the keys of these actions: ${keys}. Name these, not the ones above; for an action with no key, name its button.\n` : '')
 const anchorList = Object.entries(ELEMENT_ANCHORS)
   .map(([id, what]) => `- ${id}: ${what}`)
   .concat('- row.<findingId>, group.<findingId>, file.<path>: one finding row, a same-cause group row, a finding-free file row in the last fold (fold.clean)', '- chip.<findingId>: a closed finding card in the diff, under its lines (the open one is card)')

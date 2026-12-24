@@ -199,7 +199,8 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 
 The letters and `?` in the table are defaults. Each one has a `Key: …` setting under Settings → Plugins → Verdict. A change applies at once in open reviews, to the keys, the buttons, the tooltips and the guide.
 
-- **What to type:** one letter or symbol (`A`, `?`), or a key with Shift, Cmd, Ctrl or Alt (`Shift+J`, `Cmd+Shift+K`, `Alt+Slash`). `F1` to `F24` work too. Case and spaces do not matter. `Cmd` is Ctrl on Windows and Linux. Type the letter in Latin script: `ㅁ` is not read as `A`. Symbols with Shift, Cmd, Ctrl or Alt follow the US keyboard.
+- **What to type:** one letter or symbol (`A`, `?`), or a key with Shift, Cmd, Ctrl or Alt (`Shift+J`, `Cmd+Shift+K`, `Alt+Slash`). `F1` to `F24` work too. Case and spaces do not matter. `Cmd` is Ctrl on Windows and Linux. Type the letter in Latin script: `ㅁ` is not read as `A`. Symbols with Shift, Cmd, Ctrl or Alt follow the US keyboard. A symbol your keyboard types with AltGr or Option, such as `[` on a German one, does not work as a key.
+- **When Orca does not answer** (it limits how often a plugin may ask), Verdict keeps the last keys it read and asks again. A review that has read none yet has no letter keys until Orca answers; its buttons work.
 - **No key:** type `none`. An empty box, or one with only spaces, means the default.
 - **A text Verdict cannot use** leaves the default key working: one it cannot read, or a key that is not changeable. Orca's settings show no error for it; View settings in the review says which one.
 - **Two actions on one key:** a key you chose wins over a default. Of two you chose, the first in the settings list keeps it. The other action has no key, and View settings says why.

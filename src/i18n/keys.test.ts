@@ -16,6 +16,17 @@ const on = (platform: string, run: () => void) => {
   }
 }
 
+// First in this file: before any other test has read keys.
+test('settings that cannot be read never give a key to another action', () => {
+  setKeys(undefined)
+  assert.deepEqual([hit('d'), hit('a'), keyOf('dismiss'), unreadKeys(), lostKeys()], [undefined, undefined, undefined, [], []], 'none read yet: no key acts')
+  assert.equal(setKeys({ keyAccept: 'D', keyDismiss: 'A' }), true)
+  assert.equal(changedKeys(), 'Accept: D; Dismiss: A')
+  assert.equal(setKeys(undefined), false)
+  assert.deepEqual([hit('d'), hit('a')], ['accept', 'dismiss'], 'the last read keys stay')
+  setKeys({})
+})
+
 test('nothing chosen: every key is what it was, Shift+letter included', () => {
   setKeys({})
   const was: [string, Action][] = [['j', 'nextFinding'], ['k', 'previousFinding'], ['J', 'nextFile'], ['K', 'previousFile'], ['a', 'accept'], ['A', 'accept'], ['d', 'dismiss'], ['c', 'comment'], ['u', 'undo'], ['n', 'nextNew'], ['r', 'fixAgain'], ['x', 'select'], ['s', 'layout'], ['S', 'fileLayout'], ['b', 'list'], ['f', 'focusView'], ['o', 'openFile'], ['e', 'explain'], ['?', 'ask'], ['m', 'marks'], ['h', 'guide'], ['l', 'guideLevel'], ['v', 'viewed']]

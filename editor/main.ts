@@ -243,10 +243,21 @@ function checkLocale() {
 }
 document.documentElement.lang = locale()
 // The keys people chose (src/i18n.ts): read before the first render, and again when one changes in Orca's settings.
-const readKeys = async () => setKeys(await orca.settings.get().catch(() => ({})))
+// Orca can refuse the read (its message limit): it is asked again until it answers, and setKeys says which keys work meanwhile.
+let keysTimer = 0
+async function readKeys() {
+  const settings = await orca.settings.get().catch((e: { retryAfterMs?: number }) => {
+    console.warn('keys not read', e)
+    clearTimeout(keysTimer)
+    keysTimer = window.setTimeout(readKeys, e.retryAfterMs ?? 1000)
+  })
+  if (setKeys(settings ?? undefined)) (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render())
+}
+/** The agent cursor; mounted once the page skeleton exists (bottom of this file). */
+export let cursor: CursorApi | undefined
 await readKeys()
 orca.settings.onDidChange(({ key }) => {
-  if (isKeySetting(key)) void readKeys().then((changed) => changed && (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render()))
+  if (isKeySetting(key)) void readKeys()
 })
 let diskChanged = false
 const markDiskChanged = () => {
@@ -254,8 +265,6 @@ const markDiskChanged = () => {
   queueMicrotask(() => review && render())
 }
 export const docApi = await start(markDiskChanged)
-/** The agent cursor; mounted once the page skeleton exists (bottom of this file). */
-export let cursor: CursorApi | undefined
 
 export function setReview(next: Review) {
   const was = review

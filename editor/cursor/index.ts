@@ -1713,7 +1713,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     updates.push(() => focus.setAttribute('aria-checked', String(host.view().focus)))
     const levels = radios({ class: 'ac-levels', id: 'ac-levels', 'aria-label': t('level.label') }, LEVELS,
       (l) => h('button', { type: 'button' }, h('span', {}, levelLabel(l)), h('small', {}, t(`level.help.${l}`))), () => level, (l) => setLevel(l))
-    levels.hidden = true
+    levels.hidden = menu.querySelector<HTMLElement>('#ac-levels')?.hidden ?? true // open stays open when a key changes
     const levelBtn = button('', { class: 'btn', 'aria-controls': 'ac-levels', 'aria-keyshortcuts': ariaKey('guideLevel') }, () => {
       levels.hidden = !levels.hidden
       renderControls()

@@ -205,7 +205,7 @@ export const isKeySetting = (key: string) => IDS.some((a) => settingOf(a) === ke
 
 export const mac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '')
 
-// shortcut: which symbol Shift gives, and where a symbol sits under Cmd, Ctrl or Alt, is the US keyboard's; read the layout if people on others ask.
+// shortcut: which symbol Shift gives, and where a symbol sits under Cmd, Ctrl or Alt, is the US keyboard's, and one typed with AltGr or Option is not heard; read the layout if people on others ask.
 const BASE = "`1234567890-=[]\\;',./"
 const SHIFTED = '~!@#$%^&*()_+{}|:"<>?'
 const CODES = ['Backquote', ...[...'1234567890'].map((d) => `Digit${d}`), 'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash']
@@ -269,11 +269,15 @@ function resolveKeys(settings: Record<string, unknown>): Map<Action, Bound> {
 }
 
 let bound = resolveKeys({})
+let keysRead = false
 /** Changes with the keys: for what is drawn once and kept. */
 export let keyStamp = ''
-/** Takes the settings; returns whether a key, or what is said of one, changed (the caller draws again). */
-export function setKeys(settings: Record<string, unknown>): boolean {
-  bound = resolveKeys(settings)
+/** Takes the settings; returns whether a key, or what is said of one, changed (the caller draws again). `undefined`: they could
+ *  not be read. The last read keys stay; before any were read no action has a key, as a default may be another action's now. */
+export function setKeys(settings: Record<string, unknown> | undefined): boolean {
+  if (!settings && keysRead) return false
+  keysRead = !!settings
+  bound = resolveKeys(settings ?? Object.fromEntries(IDS.map((a) => [settingOf(a), 'none'])))
   const was = keyStamp
   const changed = IDS.filter((a) => bound.get(a)!.unread || bound.get(a)!.key !== parseKey(ACTIONS[a][0]))
   keyStamp = changed.map((a) => `${a}=${JSON.stringify(bound.get(a))}`).join()
@@ -305,7 +309,7 @@ export const unreadKeys = () => IDS.flatMap((a) => {
   return text.length ? [{ action: t(ACTIONS[a][1]), text: text.length > 12 ? `${text.slice(0, 11).join('').trim()}…` : text.join(''), key: keyOf(a) ?? 'none' }] : []
 })
 /** What a person changed, for the director's prompt: '' while every key is its own. */
-export const changedKeys = () => IDS.filter((a) => bound.get(a)!.key !== parseKey(ACTIONS[a][0])).map((a) => `${ACTIONS[a][0]} is now ${keyOf(a) ?? 'no key'}`).join('; ')
+export const changedKeys = () => IDS.filter((a) => bound.get(a)!.key !== parseKey(ACTIONS[a][0])).map((a) => `${t(ACTIONS[a][1], {}, 'en')}: ${keyOf(a) ?? 'no key'}`).join('; ')
 
 type Press = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'> & { getModifierState?: (k: string) => boolean }
 /** The action this press is the key of. A letter with Shift is its plain key's too, unless something is on Shift+letter. */
