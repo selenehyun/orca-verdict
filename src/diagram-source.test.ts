@@ -6,7 +6,11 @@ test('a diagram that brings its own config or loads something is not drawn', () 
     '---\nconfig: {}\n---\nflowchart LR\n A', '%%{init: {}}%%\nflowchart LR\n A', 'flowchart LR\n A\n style A fill:url(https://example.com)',
     'flowchart LR\n A@{ img: "https://example.com/a.png" }', 'flowchart LR\n A@{ "img": "https://example.com/a.png", "w": 60 }',
     'flowchart LR\n A@{ "\\u0069mg": "https://example.com/a.png" }', 'flowchart LR\n A@{ label: &k img, *k : "https://example.com/a.png" }',
-    `flowchart LR\n A@{ label: b, 'img':https://example.com/a.png }`, 'sequenceDiagram\n A->>B: x; details A: md-task-3', 'sequenceDiagram\n loop x\n A->>B: y\n end properties A: {"icon":"x"}',
+    `flowchart LR\n A@{ label: b, 'img':https://example.com/a.png }`,
+    `flowchart LR\n A@{ label: b, ? 'img':https://example.com/a.png }`, `flowchart LR\n A@{ label: b, !!str 'img':https://example.com/a.png }`,
+    `flowchart LR\n A@{ label: b, &x 'img':https://example.com/a.png }`, `flowchart LR\n A@{ label: b, ? 'x':&k img, *k :https://example.com/a.png }`,
+    `flowchart LR\n A@{\n label: x # c: 'y\n "img": https://example.com/a.png #'\n }`, 'flowchart LR\n A@{"img":"https://example.com/a.png"}',
+    'sequenceDiagram\n A->>B: x; details A: md-task-3', 'sequenceDiagram\n loop x\n A->>B: y\n end properties A: {"icon":"x"}',
     'sequenceDiagram\n properties A: {"\\u0069con": "https://example.com/a.png"}', 'sequenceDiagram participant A\nPROPERTIES A: {"icon":"x"}', 'sequenceDiagram\n details A: md-task-3',
     'sequenceDiagram\n rect u\\72l(https://example.com)\n A->>B: x\n end', 'sequenceDiagram\n rect #117;rl(https://example.com)\n A->>B: x\n end'
   ]) assert.equal(diagramSource(source, false), undefined, source)
@@ -15,7 +19,7 @@ test('a diagram that brings its own config or loads something is not drawn', () 
 test('an answer’s diagram is drawn as it is, with shape data and the words that a sequence diagram may not start with', () => {
   for (const source of [
     'flowchart LR\n A@{ shape: rect, label: "Read \\"it\\"" } --> B@{\n  shape: "docs"\n  label: Read, then src/a.ts:5\n }\n style A fill:#333;',
-    'sequenceDiagram\n participant A@{ "type": "boundary" }\n A->>B: x', 'pie title Labels\n "Short" : 7',
+    'sequenceDiagram\n participant A@{ "type": "boundary" }\n A->>B: x', 'flowchart LR\n A@{ "shape":"rect","label":"x" }', 'sequenceDiagram\n participant A@{"type":"boundary"}\n A->>B: x', 'pie title Labels\n "Short" : 7',
     'flowchart LR\n A[Order details]:::hot --> B', 'flowchart LR\n A[Read properties] --> B["key: value"]', 'sequenceDiagram\n Client->>Server: fetch details: all',
     'sequenceDiagram\n participant D as Details: x\n loop details: each\n A->>Order Details: ok\n Order details-->>A: ok\n end'
   ]) assert.equal(diagramSource(source, false), source)

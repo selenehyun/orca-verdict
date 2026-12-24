@@ -5425,6 +5425,20 @@ if (process.argv[5] === 'finding-answers') {
   if (!baseline) {
     assert.equal(await ev("!!document.querySelector('[data-question=why] .diagram-image svg')"), true, 'Finding reply renders Mermaid')
     assert.equal(await ev("!!document.querySelector('.answer-row .diagram-image svg')"), true, 'Explanation answer renders Mermaid')
+    // Answers that arrive while Orca hides the tab (display:none) are drawn once it shows, not kept as Mermaid makes them there.
+    const text = f.thread[0].text
+    f.thread[0].text = '```mermaid\nflowchart LR\n A[Late] --> B[Seen]\n```\n\n```mermaid\nsequenceDiagram\n A->>B: late\n```'
+    await ev("document.documentElement.style.display = 'none'")
+    await replace()
+    await sleep(600)
+    await ev("document.documentElement.style.display = ''")
+    const late = () => ev("[...document.querySelectorAll('[data-question=why] .answer-diagram')].map((e) => [e.querySelectorAll('.node, text.messageText').length, !!e.querySelector('figcaption:not([hidden])')])")
+    for (let i = 0; i < 40 && !(await late()).every(([drawn]) => drawn); i++) await sleep(50)
+    assert.deepEqual(await late(), [[2, false], [1, false]], 'Diagrams that arrive in a hidden tab are drawn when it shows')
+    f.thread[0].text = text
+    await replace()
+    await ev(`document.querySelector('[data-question="retry"]').previousElementSibling.scrollIntoView({ block: 'start' })`)
+    await sleep(250)
     assert.deepEqual(await ev("[...document.querySelectorAll('.question-response')].map((row) => row.dataset.question)"), ['retry', 'why', 'more', 'missing', 'trace'])
     for (const [id, text] of [['retry', 'post → fetch → retry'], ['why', '같은 작업이 반복됩니다'], ['more', '같은 멱등성 키'], ['missing', '표시할 수 없어요'], ['trace', 'send → timeout']]) {
       const content = await ev(`document.querySelector('[data-question="${id}"]').textContent`)

@@ -382,6 +382,8 @@ async function drawDiagram(key: string, source: string, theme: 'dark' | 'default
       drawn = graphic.outerHTML
     } catch {} // the source is there instead
   }
+  // Orca hides a tab with display:none, where Mermaid measures nothing: drawn again once it shows.
+  if (!drawingBoard.getClientRects().length) return
   if (drawings.size >= 100) drawings.delete(drawings.keys().next().value!)
   drawings.set(key, drawn)
 }
@@ -471,16 +473,18 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
       // Pictures drawn above have moved it away, or its card is gone.
       if (!box.getClientRects().length || bottom < -400 || top > innerHeight + 400) return pictureSeen.observe(box)
       await draw()
+      if (!drawings.has(now().key)) return pictureSeen.observe(box)
       drawings.get(now().key) ? drawLate(box, place) : place()
     }).catch(() => {}) // quiet: the code is there
   })
+  else nearPicture.set(box, () => redraw())
   const redraw = () => {
     if (drawings.has(now().key)) place()
     else if (said) pictureSeen.observe(box)
     else queue = queue.then(async () => {
       if (!box.isConnected) return
-      await draw()
-      place()
+      if (box.getClientRects().length) await draw()
+      drawings.has(now().key) ? place() : pictureSeen.observe(box)
     }).catch(fail)
   }
   redrawDiagrams.set(box, redraw)

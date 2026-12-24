@@ -3,8 +3,8 @@ export function diagramSource(source: string, comment: boolean) {
   return comment ? plainDiagram(source) : outsideFree(source) ? source : undefined
 }
 
-/** One `key: value` of a shape's data, with no name for a value (`&a`) and no key spelled another way. Read as `(?=(…))\1`, it is never tried a second way. */
-const PAIR = String.raw`(?=((["']?)(?!img\b)[a-z]+\2\s*:\s+(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"'&*!|>{}[\]:,](?:[^\n"{}[\]:,]|:(?!\s)|,(?!\s*(?:["']|[a-z]+\s*:\s)))*)(?=[\s,}])))\1`
+/** One `key: value` of a shape's data, with no name for a value (`&a`), no key spelled another way and no YAML comment, also behind a comma in a value without quotes. Read as `(?=(…))\1`, it is never tried a second way. */
+const PAIR = String.raw`(?=((?:(["'])(?!img\b)[a-z]+\2\s*:\s*|(?!img\b)[a-z]+\s*:\s+)(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"'&*!|>{}[\]:,#?](?:[^\s"{}[\]:,]|[^\S\n](?!#)|:(?!\s)|,(?!\s*(?:["'?&*!]|[a-z]+\s*:\s)))*)(?=[\s,}])))\1`
 const PLAIN_DATA = new RegExp(String.raw`^(?:[\s,]*${PAIR})*[\s,]*\}`, 'i')
 
 /** Mermaid's config is the editor's to decide, and nothing may be loaded: not by an answer's diagram either. */
