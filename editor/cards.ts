@@ -1059,6 +1059,7 @@ export function renderBar() {
       ).filter(([key]) => key).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
       h('span', { class: `msg-line${message && briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message', 'data-say': next }, (typeof message === 'string' ? message : message()) || (mode.kind !== 'finish' && next)),
       h('span', { class: 'spacer' }),
+      hub.startSign(),
       costButton(),
       nextUnchecked ? button(t('summary.nextUnchecked'), { class: 'btn sm', 'data-anchor': 'bar.nextUnchecked' }, () => {
         showFile(nextUnchecked)

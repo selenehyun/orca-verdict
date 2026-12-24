@@ -382,6 +382,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     mod.onDidContentSizeChange(fit)
     const positionBehavior = () => {
       for (const { editor, widget } of s.behaviorWidgets?.widgets ?? []) editor.layoutContentWidget(widget)
+      placeColumns(s)
       fitBehaviorBox(s)
     }
     mod.onDidLayoutChange(positionBehavior)
@@ -977,8 +978,16 @@ function revealAnchors(s: Section, path: string) {
 
 /** Last measured zone heights, so a re-render starts at the right height and nothing jumps. */
 const zoneHeights = new Map<string, number>()
+/** Split: where each side's code starts and how wide it is, for the layer over both columns. `--new-x` counts from `--code-left`. */
+function placeColumns(s: Section) {
+  const old = s.editor!.getOriginalEditor().getLayoutInfo()
+  const now = s.editor!.getModifiedEditor().getLayoutInfo()
+  const px = { 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
+  for (const [name, value] of Object.entries(px)) s.layer.style.setProperty(`--${name}`, `${value}px`)
+}
 function fitBehaviorBox(s: Section) {
-  for (const box of s.host.querySelectorAll<HTMLElement>('.changed-behavior-box, .about-behavior')) {
+  // Split: the note's own column limits it (style.ts).
+  for (const box of s.host.querySelectorAll<HTMLElement>(s.split ? '.about-behavior' : '.changed-behavior-box, .about-behavior')) {
     const right = Math.min(s.track.getBoundingClientRect().right, diffEl.getBoundingClientRect().right)
     box.style.maxWidth = `${Math.max(0, right - box.getBoundingClientRect().left - (box.matches('.asking, .about-behavior') ? 0 : 8))}px`
   }
@@ -1024,7 +1033,7 @@ function placeZones(s: Section, path: string, r: Review) {
     style: `${sevVar(cur)}; --x: ${lay.decorationsLeft + 2}px; --w: ${lay.contentLeft - lay.decorationsLeft - 2}px; --y: ${y}px`
   })
   s.layer.replaceChildren()
-  s.layer.style.setProperty('--code-left', `${s.editor!.getOriginalEditor().getLayoutInfo().contentLeft}px`)
+  placeColumns(s)
   const orig = s.editor!.getOriginalEditor()
   // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals).
   s.mates = []
@@ -1256,6 +1265,42 @@ export function applyTheme() {
     }
   })
   monaco.editor.setTheme('orca')
+  for (const code of document.querySelectorAll<HTMLElement>('code[data-lang]')) void colour(code) // the same class is another colour now
+}
+
+export function paint(code: HTMLElement, tag: string): string {
+  const name = tag.toLowerCase()
+  const lang = name && monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`))
+  if (!lang) return tag
+  code.dataset.lang = lang.id
+  void colour(code)
+  return lang.aliases?.[0] ?? lang.id
+}
+/** Of Monaco's HTML only each stretch's length and class are read: the text on screen stays the very same, with its links. */
+async function colour(code: HTMLElement) {
+  await null
+  if (!code.closest('.md')) return // the list put a row in its place (conversation.ts foldCode)
+  const text = code.textContent!
+  const html = await monaco.editor.colorize(text, code.dataset.lang!, { tabSize: 1 }).catch(() => '')
+  const runs = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[class^="mtk"], br')].map((e) => ({ of: e.className, n: e.tagName === 'BR' ? 1 : e.textContent!.length }))
+  if (runs.reduce((sum, x) => sum + x.n, 0) !== text.length + 1) return // plain; the last line has a break too
+  for (const old of code.querySelectorAll('[class^="mtk"]')) old.replaceWith(...old.childNodes)
+  code.normalize()
+  const nodes: Text[] = []
+  for (const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT); walker.nextNode(); ) nodes.push(walker.currentNode as Text)
+  let run = 0
+  for (const node of nodes) {
+    const parts: (Node | string)[] = []
+    for (let at = 0; at < node.length; ) {
+      while (!runs[run]!.n) run++
+      const { of, n } = runs[run]!
+      const part = node.data.slice(at, at + n)
+      parts.push(of ? h('span', { class: of }, part) : part)
+      at += part.length
+      runs[run]!.n -= part.length
+    }
+    node.replaceWith(...parts)
+  }
 }
 
 const GUIDE_KEY = 'verdict.reviewOrder.guide'

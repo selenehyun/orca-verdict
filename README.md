@@ -110,7 +110,7 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
 </picture>
 
-The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Explains, how often the cursor guides, its colour, and the guide. **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears in the same place. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
+The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Explains, how often the cursor guides, its colour, and the guide. **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears under the same line, across both columns in split view. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
 
 ## Draft a REVIEW.md
 
@@ -214,4 +214,4 @@ See the [development commands](docs/reference.md#develop) and [worktree rules](A
 
 ## License
 
-[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), [Marked](vendor/marked/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices. [TypeScript](vendor/typescript/LICENSE) is under the Apache License 2.0.
+[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), [Marked](vendor/marked/LICENSE), [React](vendor/react/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices. [TypeScript](vendor/typescript/LICENSE) is under the Apache License 2.0.

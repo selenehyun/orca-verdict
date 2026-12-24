@@ -25,6 +25,9 @@ export type HubHost = {
   review(): Review | undefined
   where(): { workspacePath?: string }
   render(): void
+  /** The tab's bind to its file is over, bound or refused. */
+  opened(): boolean
+  drawBar(): void
   /** Viewed was pressed on a file; `queued`: while an earlier press is still on its way. */
   foldViewed(path: string, viewed: boolean, queued: boolean): void
   /** GitHub did not take it: the file is `viewed` again. */
@@ -61,6 +64,8 @@ export type HubHost = {
   shows(of: Review): boolean
   /** An outdated thread's own hunk as a small read-only diff editor, kept by thread across renders. */
   snippet(id: string, view: NonNullable<ReturnType<typeof hunkView>>): HTMLElement
+  /** Colours a code block as its fence's language (`tag`), in place, and gives that language's name. */
+  paint(code: HTMLElement, tag: string): string
   /** Each session lookup ended (with or without one; `pressed`: 에이전트 열기): 리뷰 스킬 asks the session, or the background call, for its skills. */
   sessionLooked?(pressed: boolean): void
   /** The text of the box `key` went out: the box closes, or stays for another one. */
@@ -115,6 +120,15 @@ export function failNote(p: Pending, key: string, retry: () => void): HTMLElemen
   return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ' ', btn(t('action.retry'), { class: 'link' }, retry)) : null
 }
 
+/** The frame may not use navigator.clipboard; a copy the person pressed for goes through. */
+function copyText(text: string) {
+  // On the window first: the cursor's listener takes a copy for reading the selected words.
+  const put = (e: ClipboardEvent) => (e.clipboardData!.setData('text/plain', text), e.preventDefault(), e.stopPropagation())
+  addEventListener('copy', put, true)
+  if (document.execCommand('copy')) host.flash(t('gh.copied'))
+  removeEventListener('copy', put, true)
+}
+
 // ---- Markdown, built from text nodes only (src/gh-model.ts): no raw HTML; links open outside, https only ----
 type Jump = (path: string, line: number, pathHint?: string) => void
 function refNodes(text: string, jump: Jump | undefined, refs: ReturnType<typeof diagramRefs>): (Node | string)[] {
@@ -158,11 +172,16 @@ async function placeOfLink(href: string) {
   return file && anchorLine(file, link.side, link.line) ? { path: file.path, side: link.side, line: link.line } : undefined
 }
 export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
-  let detailIndex = 0
+  let [detailIndex, codeIndex] = [0, 0]
   const scope = desk.scope
   function render(b: Block): HTMLElement {
     if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
-    if (b.kind === 'code') return h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text])))
+    if (b.kind === 'code') {
+      const code = h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))
+      return h('div', { class: 'md-code' },
+        h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': cardId && `copy.${cardId}.${codeIndex++}` }, () => copyText(b.text))),
+        h('pre', {}, code))
+    }
     if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
     if (b.kind === 'hr') return h('hr')
     if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => {
@@ -453,7 +472,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -719,6 +738,9 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   const choice = choiceVersion
   const picked = pick?.of === prOf(review) ? pick : undefined
   const here = loadSource(review)
+  const of = (prAsked = prOf(review))
+  /** The newest read is over, taken or not: true once, for the first. */
+  const first = () => no === started && prRead !== of && !!(prRead = of)
   const late = () => {
     const now = r()
     return choice !== choiceVersion || no !== started || from !== source || !now || !sameReview(review, now) || loadSource(now) !== here
@@ -738,7 +760,8 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
     if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
-    if (late() || (review.github && !samePr(review.github, next.pr))) return
+    const ended = first()
+    if (late() || (review.github && !samePr(review.github, next.pr))) return void (ended && host.render())
     if (picked === pick) pick = undefined
     if (all) wantFull = false
     const stale = next.stale
@@ -750,7 +773,8 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     mergeReading = readMergeInfo()
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
-    if (late()) return
+    const ended = first()
+    if (late()) return void (ended && host.render())
     if (picked === pick) pick = undefined
     const msg = why(e)
     // No PR for the branch is not a failure: the review is simply not linked.
@@ -1011,6 +1035,10 @@ function adopted(was: Review, next: Review) {
       savedPlaces.delete(owner)
       break
     }
+  } else {
+    // A refresh gives a checkout review its PR, so another key: its start stays over.
+    if (prRead === prOf(was)) prRead = prOf(next)
+    if (lookedFor === prOf(was)) lookedFor = prOf(next)
   }
   if (!onePr(was, next) || !same) {
     if (same) held.clear()
@@ -1601,12 +1629,14 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
     if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]
+  const firstWords = folded ? markdown(firstLine) : undefined
+  firstWords?.querySelector('.md-code-head button')?.remove() // a fence alone: its language's name stays, "Copy" is no word of the comment
   const heading = [
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
     x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
     tab && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
-    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(markdown(firstLine).textContent || firstLine).slice(0, 80)}`) : null
+    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(firstWords?.textContent || firstLine).slice(0, 80)}`) : null
   ]
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
@@ -2101,7 +2131,7 @@ function awayEl(list: Away[]): HTMLElement {
       { class: 'gh gh-thread gh-lost', 'aria-label': what },
       h('header', { class: 'gh-th-head' }, h('b', {}, whose(on)), h('span', { class: 'gh-where' }, what)),
       text.trim() ? ta : null,
-      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm' }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm', disabled: !!busy && on.inflight?.key === key }, discard))
+      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': `copy.away:${on.scope}:${key}` }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm', 'data-anchor': `discard.away:${on.scope}:${key}`, disabled: !!busy && on.inflight?.key === key }, discard))
     )
   }
   const title = t('gh.away', { n: list.length })
@@ -2812,20 +2842,20 @@ export function announceDrawn() {
   })
   announce([...new Set(fresh)].join(' · '), 'drawn')
 }
-/** The proposal the keyboard is in, by its question, and the button's text there: a redraw takes both off the page. */
-let changeFocus: { id: string; label: string } | undefined
+/** The proposal the keyboard is in, by its question, and the button there, by its anchor or else its text: a redraw takes both off the page. */
+let changeFocus: { id: string; label: string; anchor?: string } | undefined
 addEventListener('pointerdown', () => { changeFocus = undefined }, true)
 addEventListener('focusin', ({ target }) => {
   const el = target as HTMLElement, box = el.closest<HTMLElement>('[data-change]')
-  changeFocus = box ? { id: box.dataset.change!, label: el === box ? '' : el.textContent! } : undefined
+  changeFocus = box ? { id: box.dataset.change!, label: el === box ? '' : el.textContent!, anchor: el.dataset.anchor } : undefined
 })
 function changeGroup(turn: Turn, cls: string, label: string, ...content: Parameters<typeof h>[2][]) {
   const box = h('div', { class: cls, role: 'group', 'aria-label': label, 'data-change': turn.id, tabindex: '-1' }, ...content)
   // Monaco lays a card out some frames later.
   const give = (tries: number) => requestAnimationFrame(() => {
     if (changeFocus?.id !== turn.id || !document.hasFocus() || box.contains(document.activeElement)) return
-    const { label } = changeFocus
-    if (box.isConnected) ([...box.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].find((x) => x.textContent === label) ?? box).focus({ preventScroll: true })
+    const { label, anchor } = changeFocus
+    if (box.isConnected) ([...box.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].find((x) => anchor ? x.dataset.anchor === anchor : x.textContent === label) ?? box).focus({ preventScroll: true })
     if (tries) give(tries - 1)
   })
   if (changeFocus?.id === turn.id) give(30)
@@ -2875,7 +2905,7 @@ function changeBox(card: Asked, turn: Turn) {
   if (delivery) return changeGroup(turn, 'gh-change', delivery.workspace,
     h('div', {}, delivery.workspace),
     turn.workAnswer === undefined ? h('ul', {}, ...changes, going(delivery)) : null,
-    turn.workAnswer !== undefined ? h('div', {}, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review))
+    turn.workAnswer !== undefined ? h('div', {}, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review, undefined, `thread-work:${turn.id}`))
       : delivery.state === 'sending' ? h('div', { 'data-say': true }, t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }))
         // The clock is outside: inside, a screen reader would read it out every second.
         : h('div', {}, h('span', { 'data-say': true }, t('ask.changeDone.send'), ' · ', displayAgent(delivery.agent), ' ', t(turn.late ? 'ask.late' : 'ask.changeWorking')), ' ',
@@ -2979,20 +3009,16 @@ function askedEl(a: Asked): HTMLElement {
     const { review: source, origin } = turnSources.get(x)!
     const steps = !source || x.answer === undefined ? [] : answerPlaces(x.answer, source.files, x.steps, origin)
     const reply = x.answer === undefined ? undefined : answerMarkdown(x.answer, x.steps, source, origin, `thread-answer:${x.id}`)
-    const first = reply?.firstElementChild
-    if (reply) (first?.tagName === 'P' ? first : reply).prepend(agentWho(x.agentId))
     return h(
       'div',
       { class: 'gh-turn' },
-      h('p', { class: 'gh-q' }, x.q),
-      reply
-        ? h('div', {}, reply,
-            source && (x.steps?.length || steps.length >= 2)
-              ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source))
-              : null)
-        : x.late
+      h('div', { class: 'msg human' }, h('span', { class: 'who' }, t('who.me')), h('span', { class: 'gh-q' }, x.q)),
+      h('div', { class: 'msg agent' },
+        reply ? agentWho(x.agentId) : null,
+        reply ?? (x.late
           ? h('div', { class: 'gh-late' }, agentWho(x.recipientId), h('span', { 'data-say': true }, t(a.stale ? 'ask.lateRestart' : 'ask.late')), terminalId && !work ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
-          : h('div', { class: 'gh-waiting', 'data-say': `${answerAgentName(x.recipientId)} · ${t('ask.waitingReply')}` }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since))),
+          : h('div', { class: 'gh-waiting', 'data-say': `${answerAgentName(x.recipientId)} · ${t('ask.waitingReply')}` }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))),
+        reply && source && (x.steps?.length || steps.length >= 2) ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source)) : null),
       changeBox(a, x)
     )
   }
@@ -3374,7 +3400,7 @@ async function lookSession(start: boolean) {
   const here = () => !!r() && prOf(r()!) === of
   const ask = { ...sessionWhere(), start, ...(loadHere() ? { pr: loadHere()!.pr.url } : {}) }
   try {
-    const out = await tab('agent.attach', ask, start ? LONG : undefined)
+    const out = await tab('agent.attach', ask, start ? LONG : undefined).finally(() => { if (of && here()) lookedFor = of })
     if (!here()) return
     session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
@@ -3392,6 +3418,34 @@ async function lookSession(start: boolean) {
   }
   host.sessionLooked?.(start)
   host.render()
+}
+/** What a start still waits for, each until its first answer or failure: the PR asked for, the one read, the one whose agent was looked for (prOf). */
+let prAsked = ''
+let prRead = ''
+let lookedFor = ''
+let signTimer = 0
+let signDue = false
+let signSaid = ''
+/** Names it at the bar's right once it took 400 ms. Read out once: a name that drops out is no news. */
+function startSign() {
+  const review = r()!
+  const of = prOf(review)
+  const opened = host.opened()
+  // Before the bind a PR's read is still to come; after it only one that was asked for counts.
+  const pr = prRead !== of && (opened ? prAsked === of : !!(review.github ?? review.repo))
+  const agent = lookedFor !== of && (pr || !!sessionLooked)
+  if (opened && !pr && !agent) {
+    clearTimeout(signTimer)
+    ;[signTimer, signDue, signSaid] = [0, false, '']
+    return null
+  }
+  signTimer ||= window.setTimeout(() => (signDue = true, host.drawBar(), announceDrawn()), 400)
+  if (!signDue) return null
+  const names = [opened ? '' : t('bar.starting.file'), pr ? 'GitHub' : '', agent ? t('who.agent').toLowerCase() : '']
+  const text = t('bar.starting', { names: names.filter(Boolean).join(', ') })
+  // Each redraw's spinner goes on from where the last one was.
+  return h('span', { class: 'starting', title: text, 'data-say': (signSaid ||= text) },
+    h('span', { class: 'spin', 'aria-hidden': 'true', style: `animation-delay: -${performance.now() % 1000}ms` }), h('span', {}, text))
 }
 // Status changes of that agent arrive as events (no polling).
 orca.on?.('agent.status.changed', (e: { terminalId?: string; workspaceId?: string | null; workspaceListId?: string; state: string }) => {

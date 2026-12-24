@@ -1,10 +1,11 @@
 // Orca serves a frame's entry (a custom editor's, or a panel's that is not components) as the frame's HTML page, and as a
 // module only to that page's own script tag: a module that imports the entry gets HTML, and the frame stays blank.
-// Fails on an unshipped or non-module entry, or a module that imports one. Run from check.sh.
+// A custom editor's entry is a page here, for its import map: Orca compiles JSX to orca/jsx-runtime, which only that map finds.
+// Fails on an unshipped entry, script or JSX runtime, or a module that imports an entry. Run from check.sh.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 
 const { contributes: c } = JSON.parse(readFileSync('orca-plugin.json', 'utf8'))
 const editors = (c.customEditors ?? []).map((e) => e.entry)
@@ -12,16 +13,23 @@ const entries = [...editors, ...(c.panels ?? []).filter((p) => p.ui !== 'compone
 const tracked = new Set(execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0'))
 const out = mkdtempSync(join(tmpdir(), 'frame-entries-'))
 try {
+  const shipped = (file) => tracked.has(file) && statSync(file, { throwIfNoEntry: false })?.isFile()
   for (const entry of entries) {
-    if (!tracked.has(entry) || !statSync(entry, { throwIfNoEntry: false })?.isFile()) {
-      throw new Error(`${entry}: frame entry must be a tracked file`)
+    if (!shipped(entry)) throw new Error(`${entry}: frame entry must be a tracked file`)
+    let script = entry
+    if (entry.endsWith('.html')) {
+      if (!editors.includes(entry)) continue
+      const html = readFileSync(entry, 'utf8')
+      const from = (path) => posix.join(posix.dirname(entry), path ?? '')
+      script = from(/<script type="module" src="([^"]+)"/.exec(html)?.[1])
+      const jsx = from(JSON.parse(/<script type="importmap">([^<]+)</.exec(html)?.[1] ?? '{}').imports?.['orca/jsx-runtime'])
+      if (!shipped(jsx) || !/\bjsx, jsxs\b/.test(readFileSync(jsx, 'utf8'))) throw new Error(`${entry}: its import map must point orca/jsx-runtime to a shipped JSX runtime`)
     }
-    if (entry.endsWith('.html') && !editors.includes(entry)) continue
-    if (!/\.(?:ts|tsx|mts|jsx)$/.test(entry) || /\.d\.(?:ts|mts)$/.test(entry)) {
-      throw new Error(`${entry}: frame entry must be source that Orca transpiles to a JavaScript module`)
+    if (!shipped(script) || !/\.(?:ts|tsx|mts|jsx)$/.test(script) || /\.d\.(?:ts|mts)$/.test(script)) {
+      throw new Error(`${entry}: frame entry must load source that Orca transpiles to a JavaScript module`)
     }
     // esbuild drops type-only imports as Orca's transpiler does, so the metafile lists what the frame requests.
-    execFileSync('npx', ['-y', 'esbuild@0.28.2', entry, '--bundle', '--format=esm', '--external:../vendor/mermaid/mermaid.js', `--outfile=${join(out, 'out.js')}`, `--metafile=${join(out, 'meta.json')}`, '--log-level=error'], { stdio: 'inherit' })
+    execFileSync('npx', ['-y', 'esbuild@0.28.2', script, '--bundle', '--format=esm', '--jsx=automatic', '--external:../vendor/mermaid/mermaid.js', `--outfile=${join(out, 'out.js')}`, `--metafile=${join(out, 'meta.json')}`, '--log-level=error'], { stdio: 'inherit' })
     const { inputs } = JSON.parse(readFileSync(join(out, 'meta.json'), 'utf8'))
     // Keep the standalone Markdown parser out of cycles through review data.
     const lexer = 'vendor/marked/marked.js'
