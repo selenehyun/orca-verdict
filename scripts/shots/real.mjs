@@ -5532,7 +5532,7 @@ if (process.argv[5] === 'gh') {
       await type('Is it used?')
       await press(`${at} button[data-send^="ask:"]`)
       await answer('It is.', 'Yes, the header uses it.')
-      await press(`${at} .gh-asked .gh-ask textarea`)
+      await press(`${at} [data-anchor^="more:"]`)
       await type('Only there?')
       await press(`${at} .gh-asked .gh-ask button.primary`)
       await answer('In two places.', 'Yes, the header and the footer use it.')
@@ -6056,6 +6056,119 @@ if (process.argv[5] === 'gh') {
     assert.ok(tab.filter((c) => !was.includes(c)).length >= 4, `other colours: ${was} | ${tab}`) // all but plain text's, a variable the harness keeps
     assert.equal(await ev(`document.querySelector('${places.tab} .gh-asked .md pre').textContent`), code)
     console.log('PASS answer-look')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
+  // A question about a thread and a reply to it: one box at a time, and no typed word is lost.
+  if (scene === 'one-box') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr + ' · ' + await ev('document.activeElement.outerHTML.slice(0, 200)')) }
+    const tag = process.env.THEME ?? 'dark'
+    const setup = () => ev(`(() => {
+      window.__suggest = {}
+      window.__handlers['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
+    })()`)
+    await setup()
+    await conversation()
+    const places = process.env.SHOT_ONLY ? [['tab', 'apart-3']] : [['tab', 'apart-3'], ['diff', 'seed-thread']]
+    for (const [name, id] of places) {
+      const at = `#ght-${id}`
+      /** The boxes to type in, the reply's one line if it is one, the buttons that open a question, and where the keyboard is. */
+      const now = () => ev(`(() => {
+        const e = document.querySelector('${at}'), all = (sel) => [...e.querySelectorAll(sel)].filter((x) => x.checkVisibility())
+        return { boxes: all('textarea').map((x) => x.dataset.key.replace(/:.*/s, '')), line: all('.one-line').map((x) => x.textContent)[0] ?? null, ask: all('button').filter((x) => ['질문', '이어서 질문'].includes(x.textContent)).map((x) => x.textContent), on: document.activeElement.dataset.key?.replace(/:.*/s, '') ?? document.activeElement.dataset.anchor?.replace(/:.*/s, '') ?? '' }
+      })()`)
+      const is = async (what, want) => { let got; for (let i = 0; i < 40; i++) { got = await now(); if (Object.entries(want).every(([k, v]) => JSON.stringify(got[k]) === JSON.stringify(v))) return; await sleep(50) } assert.deepEqual(got, { ...got, ...want }, `${name}: ${what}`) }
+      const answer = async (text, githubReply) => ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = ${JSON.stringify({ text, at: '', agentId: 'claude', githubReply })}`)
+      const value = (key) => ev(`document.querySelector('${at} textarea[data-key^="${key}:"]').value`)
+      const show = (sel) => ev(`document.querySelector('${at} ${sel}').scrollIntoView({ block: 'center' })`)
+      if (name === 'diff') { await ev(`document.querySelector('[data-anchor="ghrow.${id}"]').click()`); await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`); await sleep(1200) }
+
+      if (process.env.SHOT_ONLY) {
+        await press(`${at} .gh-th-head button`, '질문')
+        await type('Which one is needed?')
+        await press(`${at} button[data-send^="ask:"]`)
+        await answer('`loading` is enough.')
+        await wait(`document.querySelector('${at}').textContent.includes('is enough')`)
+        await show('.gh-reply')
+        await shot(`one-box-${name}-${tag}`)
+        process.exit(0)
+      }
+      // No answer yet: the header's button, and Esc in the empty box goes back to it.
+      await is('at first', { boxes: ['reply'], line: null, ask: ['질문'] })
+      await press(`${at} .gh-th-head button`, '질문')
+      await is('asking', { boxes: ['ask'], line: '답글 (바로 게시)', on: 'ask' })
+      await key('Escape', 'Escape')
+      await is('Esc in the empty box', { boxes: ['reply'], line: null, on: 'ask' })
+      await press(`${at} .gh-th-head button`, '질문')
+      await type('Which one is needed?')
+      await press(`${at} button[data-send^="ask:"]`)
+      await is('sent', { boxes: ['reply'], line: null })
+
+      // Answered: the reply box alone, with the suggested reply in it.
+      await answer('`loading` is enough.', 'We only need `loading`.')
+      await is('answered', { boxes: ['reply'], line: null, ask: ['이어서 질문'] })
+      assert.ok(await ev(`document.querySelector('${at} .gh-ghost').checkVisibility()`), `${name}: the suggested reply`)
+      await show('.gh-reply')
+      await shot(`one-box-${name}-${tag}`)
+
+      // Half a reply, then half a question, and back and forth, over a refresh.
+      await press(`${at} .gh-reply textarea`)
+      await type('Half a reply')
+      await press(`${at} button`, '이어서 질문')
+      await is('a follow-up', { boxes: ['ask-more'], line: '답글: 쓰던 글이 있어요', on: 'ask-more' })
+      await type('Half a question')
+      await ev(`window.__gh.threads().find((x) => x.id === '${id}').comments.at(-1).body += ' Edited.'; document.querySelector('.gh-pr button:last-child').click()`)
+      await wait(`document.querySelector('${at}').textContent.includes('Edited.')`)
+      await is('a refresh', { boxes: ['ask-more'], line: '답글: 쓰던 글이 있어요', on: 'ask-more' })
+      assert.equal(await value('ask-more'), 'Half a question')
+      await show('.gh-ask')
+      await shot(`one-box-${name}-asking-${tag}`)
+      await key('Escape', 'Escape')
+      await is('Esc with words in it', { boxes: ['ask-more'] })
+      await press(`${at} .one-line`)
+      await is('the line', { boxes: ['reply'], line: null, on: 'reply' })
+      assert.equal(await value('reply'), 'Half a reply')
+      await press(`${at} button`, '이어서 질문')
+      assert.equal(await value('ask-more'), 'Half a question')
+      await press(`${at} .gh-ask button`, '취소')
+      await is('cancelled', { boxes: ['reply'], line: null, on: 'more' })
+      await press(`${at} button`, '이어서 질문')
+
+      // Sent: the reply box is back at once. The send fails while the person writes there: their box stays, and the question's is back too.
+      await ev(`window.__send = window.__handlers['agent.ask']; window.__handlers['agent.ask'] = () => new Promise((_, no) => { window.__fail = () => no(new Error('sample failure')) })`)
+      await press(`${at} .gh-ask button.primary`)
+      await is('on its way', { boxes: ['reply'], line: null })
+      await press(`${at} .gh-reply textarea`)
+      await type(' more')
+      await wait('!!window.__fail')
+      await ev('window.__fail()')
+      await is('failed', { boxes: ['ask-more', 'reply'], line: null, on: 'reply' })
+      assert.deepEqual([await value('ask-more'), await value('reply')], ['Half a question', 'Half a reply more'])
+      await ev(`window.__handlers['agent.ask'] = window.__send`)
+      await press(`${at} .gh-ask button.primary`)
+      await is('waiting', { boxes: ['reply'], ask: [], line: null })
+      await answer('Yes.')
+      await is('answered again', { boxes: ['reply'], ask: ['이어서 질문'], line: null })
+      assert.equal(await value('reply'), 'Half a reply more')
+
+      if (name === 'tab') {
+        // Left and opened again with the follow-up open.
+        await press(`${at} button`, '이어서 질문')
+        await type('Not sent')
+        await sleep(600)
+        await cdp('Page.reload')
+        await wait(`document.querySelectorAll('.conv-item').length > 9 && !!document.querySelector('${at} .gh-asked')`)
+        await setup()
+        await is('opened again', { boxes: ['ask-more'], line: '답글: 쓰던 글이 있어요' })
+        assert.equal(await value('ask-more'), 'Not sent')
+        await press(`${at} .one-line`)
+        assert.equal(await value('reply'), 'Half a reply more')
+      }
+      // The card closed: the header's button again.
+      await press(`${at} .gh-asked button[aria-label="닫기"]`)
+      await is('closed', { boxes: ['reply'], ask: ['질문'], line: null })
+    }
+    console.log('PASS one-box')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
   if (scene === 'thread-steady') {
@@ -7725,8 +7838,12 @@ if (process.argv[5] === 'gh') {
     }
     // Its button can be under the file's sticky header.
     const toHead = async () => { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${thread} .gh-th-head').getBoundingClientRect().top - 300)`); await sleep(500) }
-    const ask = async (q) => { await toHead(); await press(`${thread} .gh-th-head button`, '질문'); await until(`!!document.querySelector('${thread} button[data-send^="ask:"]')`); await toBox(); await type(q); await press(`${thread} button[data-send^="ask:"]`); return sentId() }
-    const follow = async (q) => { await press(`${thread} .gh-asked .gh-ask textarea`); await type(q); await press(`${thread} .gh-asked .gh-ask button.primary`); return sentId() }
+    const ask = async (q) => { await toHead(); await press(`${thread} .gh-th-head button`, '질문'); await until(`!!document.querySelector('${thread} button[data-send^="ask:"]')`); await middle('button[data-send^="ask:"]'); await type(q); await press(`${thread} button[data-send^="ask:"]`); return sentId() }
+    const middle = async (sel) => { await ev(`document.querySelector('${thread} ${sel}').scrollIntoView({ block: 'center' })`); await sleep(500) }
+    const openMore = async () => { await until(`!!document.querySelector('${thread} [data-anchor^="more:"]')`); await middle('[data-anchor^="more:"]'); await press(`${thread} [data-anchor^="more:"]`); await until(`!!document.querySelector('${thread} .gh-asked .gh-ask textarea')`); await middle('.gh-asked .gh-ask') }
+    const follow = async (q) => { if (!(await ev(`!!document.querySelector('${thread} .gh-asked .gh-ask textarea')`))) await openMore(); await type(q); await press(`${thread} .gh-asked .gh-ask button.primary`); return sentId() }
+    /** A minute without an answer: the thread takes a new question beside the late one. */
+    const wearOut = async () => { await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await until(`[...document.querySelectorAll('${thread} .gh-th-head button')].some((x) => x.textContent === '질문')`) }
     const answer = async (id, text, githubReply, more = {}) => {
       await ev(`Object.assign(window.__suggest, ${JSON.stringify({ [id]: { text, at: '', agentId: 'claude', githubReply, ...more } })})`)
       await until(`document.querySelector('${thread}').innerText.includes(${JSON.stringify(text)})`)
@@ -7800,6 +7917,7 @@ if (process.argv[5] === 'gh') {
     const talk = 'Q: 짧은 질문\nA: \n\nQ: 반올림을 요청하는 게 맞아?\nA: 네, 요청하는 것이 좋습니다.'.length
     await answer(await follow('짧은 질문'), '가'.repeat(1600 - talk), '')
     await people('sample-author', [viewer, '나'.repeat(300)], ['sample-author', '다'.repeat(300) + '끝'])
+    await openMore()
     assert.ok((await ev(`document.querySelector('${thread} .gh-asked .gh-ask textarea').placeholder`)).includes('대화도 함께'))
     const waiting = await follow('라'.repeat(150))
     const full = await ev('window.__asked.at(-1)')
@@ -7854,6 +7972,7 @@ if (process.argv[5] === 'gh') {
     // A follow-up takes the old one away at once. The newest question's answer wins, also over one that comes later.
     const slow = await follow('결제 직전에 이미 반올림하지 않아?')
     assert.equal(await suggested(), null)
+    await wearOut()
     const fast = await ask('다른 곳에서는?')
     await answer(fast, '네, 반올림하고 있습니다.', NEWEST)
     await shows(NEWEST)
@@ -7869,7 +7988,7 @@ if (process.argv[5] === 'gh') {
     // (Here, the closed one is asked again for the steps below.)
     await press(`${thread} .gh-asked:last-of-type button[aria-label="닫기"]`)
     assert.equal(await suggested(), null)
-    await answer(await ask('다른 곳은 정말 괜찮아?'), '네, 괜찮습니다.', NEWEST)
+    await answer(await follow('다른 곳은 정말 괜찮아?'), '네, 괜찮습니다.', NEWEST)
     await shows(NEWEST)
 
     // Tab takes it as text the person can undo; so does its key under the mouse. Neither posts.
@@ -7887,7 +8006,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await ev('window.__gh.writes'), [])
 
     // What is in the box stays when another answer comes; cleared, the box shows that one.
-    const later = await ask('한 번 더 확인해줘')
+    const later = await follow('한 번 더 확인해줘')
     await answer(later, '다시 확인했습니다.', PROBE)
     await sleep(300)
     assert.deepEqual([await value(), await suggested()], [NEWEST + ' 고맙습니다.', null])
@@ -7924,7 +8043,7 @@ if (process.argv[5] === 'gh') {
     // An approved edit that ends later suggests from its result.
     asked = 0
     await people(viewer, ['sample-reviewer', 'VIP 할인은 소수가 나올 수 있지 않나요?'])
-    const edit = await ask('고쳐줘')
+    const edit = await follow('고쳐줘')
     await answer(edit, '고칠 수 있습니다.', '고치겠습니다.', { proposal: { changes: ['VIP 할인 반올림'], commit: false, push: false } })
     await shows('고치겠습니다.')
     await until(`!!document.querySelector('${thread} .gh-change button.primary:not(:disabled)')`)
@@ -7963,7 +8082,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(await suggested(), null)
 
     // Nor when nobody knows whether it was saved: the text stays in the box, and cleared, the box is empty.
-    await answer(await ask('하나 더 확인해줘'), '확인했습니다.', '결과를 모르는 제안')
+    await answer(await follow('하나 더 확인해줘'), '확인했습니다.', '결과를 모르는 제안')
     await shows('결과를 모르는 제안')
     await ev(`(() => { window.__mutate = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async () => { window.__unknown = true; throw new Error('\\u2063i18n:gh.err.unknownOutcome{"detail":"sample"}') } })()`)
     await focus()
@@ -7979,9 +8098,11 @@ if (process.argv[5] === 'gh') {
 
     // A reply posted while a newer question waits uses up the older suggestions: closing that question brings none back.
     const closeLast = async () => { await toBox(); await ev(`[...document.querySelectorAll('${thread} .gh-asked')].at(-1).id = 'last-card'`); await press('#last-card button[aria-label="닫기"]') }
-    await answer(await ask('더 쓸 말이 있어?'), '한 가지 더 있습니다.', '게시 전에 나온 제안')
-    await shows('게시 전에 나온 제안')
+    const before = await follow('더 쓸 말이 있어?')
+    await wearOut()
     await ask('아직 답이 없는 질문')
+    await answer(before, '한 가지 더 있습니다.', '게시 전에 나온 제안')
+    await toBox()
     await focus()
     await type('직접 쓴 답글')
     await press(`${thread} .gh-reply .gh-row button`)
@@ -7992,7 +8113,7 @@ if (process.argv[5] === 'gh') {
 
     // An approval has its place at the press: a failed one takes none, and one that goes out later than a newer answer hides nothing.
     const approve = async () => { await until(`!!document.querySelector('${thread} .gh-change button.primary:not(:disabled)')`); await toBox(); await press(`${thread} .gh-change button.primary`) }
-    await answer(await ask('이것도 고쳐줘'), '이것도 고칠 수 있습니다.', '이것도 고치겠습니다.', { proposal: { changes: ['정수 확인'], commit: false, push: false } })
+    await answer(await follow('이것도 고쳐줘'), '이것도 고칠 수 있습니다.', '이것도 고치겠습니다.', { proposal: { changes: ['정수 확인'], commit: false, push: false } })
     await answer(await ask('더 급한 질문'), '급한 답입니다.', '승인 전의 제안')
     await shows('승인 전의 제안')
     await ev(`window.__handlers['gh.changeApply'] = () => new Promise((resolve, reject) => { window.__deliver = resolve; window.__fail = reject })`)
@@ -8004,7 +8125,7 @@ if (process.argv[5] === 'gh') {
     await ev('delete window.__fail')
     await approve()
     await until('!!window.__fail')
-    await answer(await ask('승인한 뒤의 질문'), '가장 새로운 답입니다.', '가장 새로운 제안')
+    await answer(await follow('승인한 뒤의 질문'), '가장 새로운 답입니다.', '가장 새로운 제안')
     await shows('가장 새로운 제안')
     await ev(`window.__deliver({ state: 'sent', workId: 'sample-late', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/late', agent: 'claude', since: Date.now(), branch: 'sample/late' })`)
     await until(`document.querySelector('${thread}').innerText.includes('sample/late')`)
@@ -8036,8 +8157,9 @@ if (process.argv[5] === 'gh') {
     })()`)
     await press('.gh-pr button[aria-label="GitHub에서 새로고침"]')
     await show()
-    await ev(`document.querySelector('.gh-thread .gh-asked textarea').focus()`); await type('HALF 분기도 같은가요?')
-    await press('.gh-thread .gh-asked button.primary'); await sleep(300)
+    const more = async () => { await ev(`document.querySelector('.gh-thread [data-anchor^="more:"]').click()`); await sleep(300); await ev(`document.querySelector('.gh-thread .gh-asked textarea').focus()`) }
+    await more(); await type('HALF 분기도 같은가요?')
+    await key('Enter', 'Enter', MOD); await sleep(600)
     if (!(await ev(`window.__asked.at(-1).includes('A teammate added this after the first answer')`))) throw new Error('A thread follow-up includes the new GitHub comment')
     // What the PR's description, however long, must leave whole (handoff.test.ts): the talk and the comments, not the code.
     const kept = await ev('window.__asked.at(-1).slice(0, window.__askKeep)')
@@ -8046,7 +8168,7 @@ if (process.argv[5] === 'gh') {
     const second = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
     await ev(`window.__replies = { ${JSON.stringify(second)}: '네, 같아요. ${'자세히 설명해요. '.repeat(150)}' }`)
     await sleep(1600); await show()
-    await ev(`document.querySelector('.gh-thread .gh-asked textarea').focus()`); await type('마지막 댓글은 무슨 뜻이에요?')
+    await more(); await type('마지막 댓글은 무슨 뜻이에요?')
     await key('Enter', 'Enter', MOD); await sleep(600) // the card is taller than the window
     const typed = await ev('window.__asked.at(-1).slice(0, 4096)')
     for (const part of ['마지막 댓글은 무슨 뜻이에요?', 'A teammate added this after the first answer', '네, 같아요.']) if (!typed.includes(part)) throw new Error(`A long talk leaves ${part}`)
@@ -8063,7 +8185,7 @@ if (process.argv[5] === 'gh') {
     const again = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
     await ev(`window.__replies = { ${JSON.stringify(again)}: '${'가'.repeat(2001 - 'Q: 짧은 질문\nA: 답 끝'.length)}답 끝' }`)
     await sleep(1600)
-    await ev(`document.querySelector('.gh-thread .gh-asked textarea').focus()`); await type('마지막 댓글은요?')
+    await more(); await type('마지막 댓글은요?')
     await key('Enter', 'Enter', MOD); await sleep(600)
     const long = await ev('window.__asked.at(-1)')
     const talk = /newest first:\n(Q: 짧은 질문\nA: 가+답 끝)/.exec(long)?.[1]
@@ -8468,7 +8590,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ev("document.querySelector('.gh-asked .gh-q')?.textContent"), 'Question for the same thread')
     await ev(`window.__replies = { [window.__asked.at(-1).match(/review_reply \\{ id: "([^"]+)"/)[1]]: 'Seeded answer' }`)
     await sleep(1200)
-    await press('.gh-asked textarea')
+    await press('.gh-asked [data-anchor^="more:"]')
     await type('Discard this follow-up')
     if (await ev('!!document.querySelector(\'#gh-away .fold-toggle[aria-expanded="false"]\')')) await press('#gh-away .fold-toggle')
     await ev(`[...document.querySelectorAll('#gh-away textarea')].find(box => box.value === 'Discard this follow-up').closest('section').setAttribute('data-discard-this', '')`)
@@ -10024,6 +10146,8 @@ if (process.argv[5] === 'gh') {
       assert.ok(await named('질문'))
       await enter()
       await on(`e.matches('${thread} .gh-ask textarea')`, 'asking about a thread')
+      await hit('Escape', 'Escape', 27)
+      await on(`e.closest('${thread}') && e.textContent === '질문'`, 'leaving the empty question')
       await ev(`window.__sendsOk = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async () => { throw new Error('\\u2063i18n:gh.err.unknownOutcome{"detail":"sample"}') }`)
       for (const how of ['keys', 'button']) {
         await ev(`document.querySelector('${box}').focus()`)
