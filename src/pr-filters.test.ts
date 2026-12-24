@@ -58,6 +58,15 @@ test('the choices of 0.10.0 become the filters that show the same list, and unkn
   assert.deepEqual(none[3]!.terms, wip)
 })
 
+test('own words are kept trimmed, and unusable ones do not cost the filter', () => {
+  const filter = { id: 'mine', group: 'show', on: true, kept: true, terms: mine }
+  for (const [words, kept] of [
+    [{ name: ' Ours ', description: 'What I opened' }, { name: 'Ours', description: 'What I opened' }],
+    [{ name: '  ', description: 3 }, {}], [{ name: null }, {}], [{ name: 'x'.repeat(41), description: 'x'.repeat(101) }, {}], [{ name: '\u200b' }, {}], [{ name: '👩‍💻' }, { name: '👩‍💻' }],
+    [{ name: 'x'.repeat(40) }, { name: 'x'.repeat(40) }]
+  ]) assert.deepEqual(savedFilters([{ ...filter, ...words }]), [{ ...filter, ...kept }])
+})
+
 test('damaged saved filters are left out as a whole, and nothing usable means the built-in ones', () => {
   const good = { id: 'mine', group: 'show', on: true, kept: false, terms: mine }
   assert.deepEqual(savedFilters([null, 3, good, { ...good, on: false }, { ...good, id: 'other' }, { ...good, id: 'requested', group: 'both' },
