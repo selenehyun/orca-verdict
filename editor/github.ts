@@ -2579,8 +2579,10 @@ function mergeDialog(): HTMLElement | null {
     host.render()
     focusMerge()
   }
+  const shown = snapshotHead
   const go = () => {
     if (off) return
+    if (shown !== snapshotHead) return (on.notice = coded('gh.err.mergeChanged')), host.render()
     on.mergeOver = undefined
     void write(on, 'merge', { op: 'merge', method, base, methods }, undefined, () => {
       on.merging = undefined
@@ -2732,7 +2734,9 @@ function overlay(): HTMLElement | null {
   const on = desk
   const pending = load.pr.pending?.count ?? 0
   const unsent = unsentHere()
-  const submit = () => void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
+  const shown = armKey()
+  const submit = () => shown !== armKey() ? (on.notice = coded('gh.err.changed'), host.render()) // a read ended while the button was held
+    : void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
   const radio = (ev: Desk['submitEvent']) => {
     const input = h('input', { type: 'radio', name: 'gh-event', value: ev, 'data-anchor': `submit.${ev}` }) as HTMLInputElement
     input.checked = desk.submitEvent === ev

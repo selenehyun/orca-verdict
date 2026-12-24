@@ -8539,7 +8539,6 @@ if (process.argv[5] === 'gh') {
     console.log('ASK ?', JSON.stringify(await box())); await shot('ask-key')
     if (process.env.SEND) { await press('.gh-compose button', '질문'); await sleep(1200); console.log('ASK sent', JSON.stringify(await box()), await ev(`[...document.querySelectorAll('.ask-q, .q, .card .quote, blockquote')].map(e => e.textContent.trim().slice(0, 80)).join(' | ')`)); await shot('ask-sent') }
   }
-  // The buttons at the end of a selection: comment (GitHub only) and ask, and one ask button on screen wherever the selection is.
   // The page redraws by itself while the pointer or Space is down: a drag keeps its range, a press acts once.
   if (scene === 'redraw-press') {
     const wrong = []
@@ -8652,10 +8651,47 @@ if (process.argv[5] === 'gh') {
       await mouse('mouseReleased', 700, 300, 1, 0)
       check(`the decision after a press ${how}`, await decision(), null)
     }
+
+    // The popover of the review skills closes on the press, which redraws: the button under it still gets its click.
+    await ev(`(() => {
+      const doc = ${doc}
+      doc.findings[0].explain = { steps: [{ id: 'walk', kind: 'trace', hops: [10, 11, 12].map((line) => ({ path: 'src/cart.ts', line, ref: 'head', note: 'Stop at ' + line })) }], requests: [] }
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await sleep(500)
+    await press(`${card} [data-anchor="btn.explain"]`)
+    const stop = () => ev("document.querySelector('.walk-note')?.textContent.match(/Stop at \\d+/)?.[0]")
+    check('the walkthrough', await stop(), 'Stop at 10')
+    await press('.skills-btn')
+    check('the skills popover', await ev("!!document.querySelector('.skills-pop')"), true)
+    await press('[data-anchor="walk.next"]')
+    check('Next pressed while the skills popover is open', [await stop(), await ev("!!document.querySelector('.skills-pop')")], ['Stop at 11', false])
+    await key('Escape', 'Escape'); await sleep(500)
+
+    // A read of the PR ends while Submit is held: the comment it brings was not in the dialog, so nothing goes out.
+    const submits = () => ev("window.__gh.writes.filter(w => w.op === 'submit').length")
+    const addDraft = () => ev(`window.__handlers['gh.mutate']({ expectedHead: window.__gh.pr.headSha, mutation: { op: 'reply', threadId: window.__gh.threads()[0].id, body: 'A draft from github.com' } })`)
+    const refresh = () => ev("document.querySelector('[data-anchor=\"btn.ghRefresh\"]').click()")
+    await addDraft(); await refresh(); await sleep(1200)
+    await press('[data-anchor="btn.ghSubmit"]')
+    const count = () => ev("document.querySelector('.gh-submit .gh-hint')?.textContent.match(/\\d+/)?.[0]")
+    check('the comments in the dialog', await count(), '1')
+    // Asked before the press, answered during it.
+    await ev(`(() => {
+      const answered = new Promise((go) => { window.__answerRead = go })
+      for (const name of ['gh.load', 'gh.reload']) { const read = window.__handlers[name]; window.__handlers[name] = async (input) => (await answered, read(input)) }
+    })()`)
+    await refresh()
+    await press('.gh-submit button.primary', '', async () => { await addDraft(); await ev('window.__answerRead()'); await sleep(1200) })
+    check('Submit held while a comment came', [await submits(), await count(), await ev("!!document.querySelector('.gh-submit [role=alert]')")], [0, '2', true])
+    await shot('redraw-submit')
+    await press('.gh-submit button.primary')
+    check('Submit pressed again', await submits(), 1)
     if (wrong.length) throw new Error(wrong.join('\n'))
     console.log('PASS a redraw in the middle of a drag or a press')
     process.exit(0)
   }
+  // The buttons at the end of a selection: comment (GitHub only) and ask, and one ask button on screen wherever the selection is.
   if (scene === 'select-buttons') {
     const assert = (await import('node:assert/strict')).default
     const gh = !!process.env.GH

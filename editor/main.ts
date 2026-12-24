@@ -1630,11 +1630,12 @@ function answerSeen(id: string) {
 }
 const waiting = new Set<() => void>()
 /** Whether `draw` waits: for a composed text, or for the release of a press, whose button or selection it would replace. What the
- *  person's own event draws (a drag over code moving the file in view) does not wait, and their click draws what waited first. */
+ *  person's own event draws (a drag over code moving the file in view) does not wait, and their click draws what waited first. The
+ *  pointerdown itself waits: a popover it closes would take the button from under it. */
 function waitsForText(draw: () => void) {
   if (composing && !composing.isConnected) composed()
   if (forPress && event?.type === 'click') drawWaiting()
-  const held = pressed && pressedSend || (pressed || spaceDown) && !(event instanceof UIEvent)
+  const held = pressed && pressedSend || (pressed || spaceDown) && (!(event instanceof UIEvent) || event.type === 'pointerdown')
   if (!composing && !held && !waiting.size) return false
   if (!waiting.size) forPress = !composing
   waiting.add(draw)

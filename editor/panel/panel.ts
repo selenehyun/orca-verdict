@@ -521,11 +521,9 @@ handle.addEventListener('pointerdown', (e) => {
   const startX = e.clientX
   const startW = root.getBoundingClientRect().width
   document.body.classList.add('list-sized') // a width dragged here wins over the narrow-editor cap
-  let frame = 0
   const move = (ev: PointerEvent) => {
     setWidth(startW + ev.clientX - startX)
-    cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(() => host?.render())
+    host?.render()
   }
   const up = () => {
     handle.removeEventListener('pointermove', move)
