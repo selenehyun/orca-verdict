@@ -6,7 +6,8 @@ declare const mermaid: {
     htmlLabels: boolean
     suppressErrorRendering: boolean
     theme: 'dark' | 'default'
+    maxEdges: number
   }): void
-  render(id: string, source: string): Promise<{ svg: string }>
+  render(id: string, source: string, container: Element): Promise<{ svg: string }>
 }
 export default mermaid

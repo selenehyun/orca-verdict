@@ -63,6 +63,16 @@ export function diagramRefs(label: string, paths?: ReadonlySet<string>): (Return
   })
 }
 
+/** The longest diagram drawn from a GitHub comment. Mermaid's time grows with the square of the length, and it cannot be stopped. */
+const COMMENT_DIAGRAM_MAX = 4096
+/** Whether Mermaid may see a source: its config and anything from outside are the editor's to decide. `comment`: a stranger wrote it. */
+export function drawable(source: string, comment: boolean) {
+  // Each < in a label costs as much as the whole label.
+  if (comment && (source.length > COMMENT_DIAGRAM_MAX || source.split('<').length > 200)) return false
+  if (/^\s*---|%%\s*\{|\burl\s*\(|\bimg\s*[:=]|<\s*img\b/i.test(source)) return false
+  // A sequence diagram loads the icon an actor's properties name (`details` reads them from the page), and takes any paint for a `rect`, escaped too.
+  return !/\b(?:properties|details)\b[^\n]*:|\brect\b[^\n]*(?:\\|#\w+;)/i.test(source)
+}
 export function mermaidSourceRefs(source: string, paths?: ReadonlySet<string>) {
   const sequence = /^\s*sequenceDiagram\b/.test(source)
   let offset = 0

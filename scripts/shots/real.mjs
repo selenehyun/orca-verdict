@@ -6223,6 +6223,139 @@ if (process.argv[5] === 'gh') {
     console.log('PASS box-space')
     process.exit(0)
   }
+  // Mermaid in comments: a picture in the list, at full width and in a thread, once near the screen, and the reading place stays.
+  if (scene === 'diagrams') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 200; i++) { if (await ev(expr)) return; await sleep(50) } await shot('diagrams-timeout'); throw new Error('Timed out: ' + expr) }
+    const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
+    const item = (id) => `.conv [data-id="${id}"]`
+    const has = (inside) => `!!document.querySelector('${inside} .diagram-image svg')?.getClientRects().length`
+    // Mermaid itself is held on its way, so every diagram is drawn late.
+    let held
+    const hold = async () => { held = new Promise((r) => { ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (d.method === 'Fetch.requestPaused') r(d.params.requestId) }) }); await cdp('Network.setCacheDisabled', { cacheDisabled: true }); await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/vendor/mermaid/mermaid.js' }] }) }
+    const letGo = async () => { await cdp('Fetch.continueRequest', { requestId: await Promise.race([held, sleep(10_000).then(() => { throw new Error('No diagram was asked for') })]) }); await cdp('Fetch.disable') }
+    await hold()
+    await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
+    if (process.env.W) await press('.top .icon-btn[aria-expanded="false"]')
+    await ev(`window.__renders = []; new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((n) => n.id?.startsWith('dverdict-diagram-') && window.__renders.push(n.id)))).observe(document.querySelector('.drawing-board') ?? document.body, { childList: true }); true`)
+    await conversation()
+    await wait(`document.querySelectorAll('.conv-item').length > 15`)
+    assert.equal(await ev(`document.querySelector('${item('flow')} .conv-code').textContent`), '코드 6줄', 'its code is one row until it is drawn')
+
+    if (process.env.W) {
+      await letGo()
+      await wait(has(item('flow')))
+      await ev(`document.querySelector('${item('flow')} .conv-more').click()`)
+      await sleep(400)
+      await shot(`diagrams-${tag}`)
+      assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
+      process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+    }
+
+    // The person reads on: the diagram above is drawn now.
+    await ev(`(() => { const list = document.querySelector('.plist'); document.querySelector('${item('flow')} .conv-more').click(); list.scrollTop += document.querySelector('${item('cannot')}').getBoundingClientRect().top - list.getBoundingClientRect().top + 2 })()`)
+    await sleep(300)
+    const place = () => ev(`document.querySelector('${item('cannot')}').getBoundingClientRect().top`)
+    const tall = () => ev(`document.querySelector('${item('flow')}').offsetHeight`)
+    // Opened whole, or its cut would hide how much the picture takes.
+    await ev(`document.querySelector('${item('flow')} .conv-cut').classList.add('open'); true`)
+    const [before, small] = [await place(), await tall()]
+    await letGo()
+    await wait(has(item('flow')))
+    await wait(has(item('sequence')))
+    await wait(has(item('link')))
+    await sleep(300)
+    assert.ok(await tall() > small + 100, 'the picture took room')
+    assert.ok(Math.abs(await place() - before) <= 1, `the reading place stays: ${JSON.stringify([before, await place()])}`)
+    assert.equal(await ev(has(item('far'))), false, 'one far below is not drawn')
+    assert.deepEqual(await ev(`(() => { const e = document.querySelector('${item('cannot')}'); return [e.querySelector('.conv-code').textContent, e.querySelector('.conv-code').checkVisibility(), e.innerText.includes('표시할 수 없어요')] })()`), ['코드 3줄', true, false], 'what cannot be drawn is a row of code, as before')
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv .answer-diagram')].flatMap((e) => [...e.querySelectorAll('button')].map((b) => b.textContent))`), [], 'the source is read at full width')
+    await ev(`document.querySelector('.plist').scrollTop = 0`)
+    await sleep(200)
+    await shot(`diagrams-list-${tag}`)
+
+    // What strangers may try.
+    for (const id of ['icon', 'paint', 'page', 'click', 'huge']) assert.deepEqual([id, await ev(`[!!document.querySelector('${item(id)} .diagram-image svg'), document.querySelector('${item(id)} .conv-code').checkVisibility()]`)], [id, [false, true]])
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.diagram-image')].flatMap((e) => [...e.querySelectorAll('script, image, foreignObject, a[*|href], [onclick], .diagram-ref')].map((x) => x.outerHTML))`), [])
+    assert.deepEqual(await ev(`[window.evil ?? null, performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.includes('evil'))]`), [null, []], 'nothing ran or was loaded')
+    assert.deepEqual(await ev(`(() => { const ids = [...document.querySelectorAll('.diagram-image > svg')].map((e) => e.id); return ids.length - new Set(ids).size })()`), 0)
+
+    // At full width in one press, there in that very draw, and its source.
+    const rendered = await ev('window.__renders.length')
+    assert.equal(await ev(`document.querySelector('[data-anchor="convwide.flow"]').click(); ${has('.wide')}`), true, 'drawn once: no code first')
+    await sleep(300)
+    await shot(`diagrams-wide-${tag}`)
+    await press('.wide .answer-diagram > button', '소스 보기')
+    assert.match(await ev(`document.querySelector('.wide .answer-diagram pre').innerText`), /^flowchart TD\n/)
+    assert.equal(await ev(has('.wide')), false)
+    // Refresh with a change draws the comment again: nothing flickers, the source stays chosen, and the picture is in the list.
+    await ev(`(() => {
+      window.__gh.posts.find((c) => c.id === 'flow').body += '\\n\\nEdited since.'
+      window.__drawn = []
+      new MutationObserver(() => window.__drawn.push([${has(item('flow'))}, !!document.querySelector('.wide pre')?.checkVisibility()])).observe(document.querySelector('.conv'), { childList: true, subtree: true })
+    })()`)
+    await ev(`document.querySelector('.gh-pr button:last-child').click()`)
+    await wait(`document.querySelector('${item('flow')}').textContent.includes('Edited since.') && document.querySelector('.wide').textContent.includes('Edited since.')`)
+    await sleep(300)
+    const drawn = await ev('window.__drawn')
+    assert.ok(drawn.length && drawn.every(([list]) => list), 'no draw without it: ' + JSON.stringify(drawn))
+    assert.equal(await ev(`document.querySelector('.wide pre').checkVisibility()`), true, 'the source stays chosen')
+    await press('.wide .answer-diagram > button', '다이어그램 보기')
+    assert.equal(await ev(has('.wide')), true)
+    assert.equal(await ev('window.__renders.length'), rendered, 'the same source is not drawn again')
+    // The theme changes while it is open.
+    const fill = (inside) => ev(`getComputedStyle(document.querySelector('${inside} .diagram-image .node rect')).fill`)
+    const [was, other] = [await fill('.wide'), `document.documentElement.classList.toggle('dark'); for (const handle of window.__on.theme) handle(); true`]
+    await ev(other)
+    for (let i = 0; i < 60 && await fill('.wide') === was; i++) await sleep(50)
+    assert.notEqual(await fill('.wide'), was, 'the other theme')
+    await ev(other)
+    await sleep(300)
+    assert.equal(await fill('.wide'), was)
+    await press('[data-anchor="wide.close"]')
+    await ev(`document.querySelector('${item('far')}').scrollIntoView({ block: 'center' })`)
+    await wait(has(item('far')))
+
+    // In a thread on the diff, read past its diagram before that is drawn.
+    await hold()
+    const card = '#ght-seed-thread'
+    await cdp('Page.reload')
+    await sleep(500)
+    await wait(`!!document.querySelector('[data-anchor="ghrow.seed-thread"]') && !!document.querySelector('.diff .view-line') && !document.querySelector('.diff').style.opacity`)
+    await sleep(500)
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').scrollIntoView({ block: 'center' })`)
+    await click(...await rectOf('[data-anchor="ghrow.seed-thread"]'))
+    await wait(`document.querySelector('${card} .answer-diagram pre')?.getClientRects().length`)
+    await sleep(1200)
+    const third = `document.querySelector('${card} [id="ghc-seed-comment-2"]')`
+    // Twice: the card may still be on its way to its place.
+    for (let n = 0; n < 2; n++) {
+      await wait(`(() => { const diff = document.querySelector('.diff'), off = ${third}.getBoundingClientRect().top - diff.getBoundingClientRect().top + 40; if (Math.abs(off) < 2) return true; diff.scrollTop += off; return false })()`)
+      await sleep(600)
+    }
+    const line = `${third}.querySelectorAll('.md p')[6]`
+    const from = await ev(`${line}.getBoundingClientRect().top`)
+    const cardTall = () => ev(`document.querySelector('${card} [id="ghc-seed-comment-0"]').offsetHeight`)
+    const codeTall = await cardTall()
+    assert.equal(await ev(has(card)), false, 'not here yet')
+    await ev(`(() => { window.__line = []; const at = ${line}; const each = () => { setTimeout(() => window.__line.push(at.getBoundingClientRect().top)); requestAnimationFrame(each) }; requestAnimationFrame(each) })()`)
+    await letGo()
+    await wait(`!!document.querySelector('${card} .diagram-image svg')`)
+    await sleep(500)
+    assert.ok(await cardTall() > codeTall + 100, 'the picture took room')
+    assert.deepEqual(await ev(`window.__line.filter((y) => Math.abs(y - ${from}) > 1)`), [], 'the reading place in the thread stays, in every frame')
+    await ev(`document.querySelector('${card} .gh-th-head').scrollIntoView({ block: 'start' })`)
+    await sleep(500)
+    assert.equal(await ev(has(card)), true)
+    assert.deepEqual(await ev(`(() => { const e = document.querySelector('${card} [id="ghc-seed-comment-1"]'); return [e.querySelector('.md-code').checkVisibility(), e.querySelector('.md-code-head').textContent, [...e.querySelectorAll('figure > button, figcaption')].some((x) => x.checkVisibility())] })()`), [true, 'mermaid복사', false], 'what cannot be drawn is code, as before')
+    assert.ok(await ev(`(() => { const zone = document.querySelector('${card}').closest('.zone-inner').parentElement.getBoundingClientRect(), box = document.querySelector('${card}').getBoundingClientRect(); return box.bottom <= zone.bottom + 1 })()`), 'the card holds it')
+    await shot(`diagrams-thread-${tag}`)
+    await press(`${card} .answer-diagram > button`, '소스 보기')
+    assert.equal(await ev(`document.querySelector('${card} .answer-diagram pre').checkVisibility()`), true)
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    console.log('PASS diagrams', mode)
+    process.exit(0)
+  }
   // Pictures attached to comments: in place of their link once near the screen, and the reading place stays.
   if (scene === 'pictures') {
     const assert = (await import('node:assert/strict')).default

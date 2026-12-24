@@ -194,6 +194,30 @@ if (mode === 'pictures') {
   Object.assign(thread, { isResolved: false, comments: [`The label is cut off here:\n\n![The cut label](${url(7)})`, `As it should be:\n\n<img width="600" height="400" alt="The whole label" src="${url(8)}" />`, words(12), words(12)]
     .map((body, i) => ({ ...thread.comments[i], body, createdAt: at(15 + i) })) })
 }
+if (mode === 'diagrams') {
+  const at = (hour) => `2026-12-10T${String(hour).padStart(2, '0')}:00:00Z`
+  const post = (id, hour, body, more = {}) => ({ id, author: hour % 2 ? 'contributor' : 'reviewer', createdAt: at(hour), body, url: `${github.url}#${id}`, state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false, ...more })
+  const words = (n) => Array.from({ length: n }, (_, i) => `Widget ${i + 1} takes its label from the shared list.`).join('\n\n')
+  const drawn = (...lines) => ['```mermaid', ...lines, '```'].join('\n')
+  const flow = drawn('flowchart TD', '  A[Load the labels] --> B{Is it in the list?}', '  B -->|yes| C[Show the short label]', '  B -->|no| D[Ask src/widget-05.tsx:60]', '  D --> E[Keep the answer]', '  E --> C')
+  const evil = '/evil.png'
+  recording.posts = [
+    post('flow', 1, `How a widget gets its label:\n\n${flow}`),
+    post('cannot', 2, `The shares:\n\n${drawn('pie title Labels', '  "Short" : 7', '  "Long" : 3')}`),
+    post('sequence', 3, `In time:\n\n${drawn('sequenceDiagram', '  Widget->>List: label for 5?', '  List-->>Widget: Example 5', '  Note over Widget: shown at once')}`, { review: 'COMMENTED' }),
+    post('icon', 4, drawn('sequenceDiagram', '  participant A', `  properties A: {"\\u0069con": "${evil}?1"}`, '  A->>A: hi')),
+    post('paint', 5, drawn('sequenceDiagram', `  rect u\\72l(${evil}?2)`, '  A->>B: hi', '  end')),
+    post('page', 6, `- [ ] {"properties": {"icon": "${evil}?3"}}\n\n${drawn('sequenceDiagram', '  participant A', ...Array.from({ length: 9 }, (_, i) => `  details A: md-task-${i}`), '  A->>A: hi')}`),
+    post('click', 7, drawn('flowchart LR', '  A[Press me] --> B["<script>window.evil=1</script><img src=x onerror=window.evil=1>"]')),
+    post('link', 8, drawn('flowchart LR', '  A[Press me] --> B["<b onclick=window.evil=1>bold</b>"]', '  click A href "https://example.com/evil" _blank', '  click B href "#gone"')),
+    post('huge', 9, drawn('flowchart LR', `  A["${'a<br>'.repeat(12000)}"]`)),
+    ...Array.from({ length: 6 }, (_, i) => post(`words-${i}`, 10 + i, words(4))),
+    post('far', 16, drawn('flowchart LR', '  A[Far] --> B[Below]'))
+  ]
+  const thread = recording.threads[0]
+  Object.assign(thread, { isResolved: false, comments: [`This is the way it goes now:\n\n${flow}`, `And the shares:\n\n${drawn('pie title Labels', '  "Short" : 7')}`, words(12), words(12)]
+    .map((body, i) => ({ ...thread.comments[i], body, createdAt: at(17 + i) })) })
+}
 const some = (n, text) => Array.from({ length: n }, (_, i) => text + (i + 1))
 // One file per place a box can have in split view. `rows` is how many rows the two sides need side by side, header included.
 export const boxCases = mode !== 'boxes' ? [] : [

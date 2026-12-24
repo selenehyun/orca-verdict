@@ -7,7 +7,7 @@ import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, 
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
-import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
+import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, drawable, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline, type Picture } from '../src/markdown'
 import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
@@ -207,6 +207,17 @@ const nearPicture = new WeakMap<Element, () => void>()
 const pictureSeen = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) if (isIntersecting) (pictureSeen.unobserve(target), nearPicture.get(target)?.())
 }, { rootMargin: '400px', scrollMargin: '400px' })
+/** Draws what changes the height of `el` in a comment; the text being read stays where it is. */
+function drawLate(el: HTMLElement, draw: () => void) {
+  const card = el.closest('.zone-inner')
+  if (!card) return draw()
+  // Monaco has put the card away since: drawn once it is back, or the card would grow under the person's eyes.
+  if (!el.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(el)
+  const code = card.closest('.host')!.getBoundingClientRect()
+  const above = el.getBoundingClientRect().bottom <= code.top && code.bottom > card.closest('.diff')!.getBoundingClientRect().top
+  draw()
+  card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
+}
 /** Shows the picture in its link once that comes near the screen, in the room the comment's size gives it. */
 function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id: string) {
   const alt = a.textContent!
@@ -226,14 +237,7 @@ function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id
   nearPicture.set(a, () => {
     if (!pictures.has(asset) && !failedLately(asset) && !pictureReads.has(asset)) pictureReads.set(asset, readPicture(id, asset))
     void Promise.resolve(pictureReads.get(asset)).then(() => {
-      const card = a.closest('.zone-inner')
-      if (!card) return draw()
-      // Monaco has put the card away since: drawn once it is back, or the card would grow under the person's eyes.
-      if (!a.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(a)
-      const code = card.closest('.host')!.getBoundingClientRect()
-      const above = a.getBoundingClientRect().bottom <= code.top && code.bottom > card.closest('.diff')!.getBoundingClientRect().top
-      draw()
-      card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
+      drawLate(a, draw)
     })
   })
   if (!pictures.has(asset) && !failedLately(asset)) pictureSeen.observe(a)
@@ -275,12 +279,15 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
   const scope = desk.scope
   const said = /^comment:(.+)$/s.exec(cardId ?? '')?.[1]
   function render(b: Block): HTMLElement {
-    if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
+    const mermaid = b.kind === 'code' && b.lang.toLowerCase() === 'mermaid'
+    if (mermaid && diagrams) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') {
       const code = h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))
-      return h('div', { class: 'md-code' },
-        h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': cardId && `copy.${cardId}.${codeIndex++}` }, () => copyText(b.text))),
+      const key = cardId && `${cardId}.${codeIndex++}`
+      const el = h('div', { class: 'md-code' },
+        h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': key && `copy.${key}` }, () => copyText(b.text))),
         h('pre', {}, code))
+      return mermaid && said ? renderDiagram(b.text, undefined, undefined, { key: key!, code: el }) : el
     }
     if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
     if (b.kind === 'hr') return h('hr')
@@ -340,14 +347,48 @@ orca.on('theme', () => {
   for (const figure of document.querySelectorAll<HTMLElement>('.answer-diagram')) redrawDiagrams.get(figure)?.()
 })
 
-function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>) {
-  const code = h('pre', {}, h('code', {}, ...(jump ? refNodes(source, jump, mermaidSourceRefs(source, paths)) : [source])))
+/** Drawn diagrams (null: cannot be drawn) by theme and source, so one drawn before is there in the very draw that makes its comment again. */
+const drawings = new Map<string, string | null>()
+/** Diagrams in comments whose source the person chose to see. */
+const sourceShown = new Set<string>()
+
+/** Where Mermaid measures: in the body itself, its default, the whole page moves for a frame. */
+const drawingBoard = h('div', { class: 'drawing-board', 'aria-hidden': 'true' })
+
+/** Draws `source` into `drawings`. */
+async function drawDiagram(key: string, source: string, theme: 'dark' | 'default', comment: boolean) {
+  if (drawings.has(key)) return
+  let drawn: string | null = null
+  if (drawable(source, comment)) {
+    const { default: mermaid } = await import('../vendor/mermaid/mermaid.js')
+    try {
+      // Mermaid's site configuration is shared by all renders.
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true, theme, maxEdges: comment ? 200 : 500 })
+      const { svg } = await mermaid.render(`verdict-diagram-${nextId++}`, source, drawingBoard)
+      const graphic = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+      if (graphic.localName !== 'svg') throw new Error('Missing diagram')
+      for (const el of graphic.querySelectorAll('*')) {
+        for (const attr of [...el.attributes]) {
+          if (attr.localName === 'href' && (el.localName === 'a' || !attr.value.startsWith('#'))) el.removeAttributeNode(attr)
+          else if (/url\((?!["']?#)/i.test(attr.value)) throw new Error('A diagram may not load anything')
+        }
+      }
+      drawn = graphic.outerHTML
+    } catch {} // the source is there instead
+  }
+  if (drawings.size >= 100) drawings.delete(drawings.keys().next().value!)
+  drawings.set(key, drawn)
+}
+
+/** `said`: the diagram is in a GitHub comment, with its code as other code there. It is drawn once near the screen; what cannot be is plain code. */
+function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>, said?: { key: string; code: HTMLElement }) {
+  const code = said ? h('div', {}, said.code) : h('pre', {}, h('code', {}, ...(jump ? refNodes(source, jump, mermaidSourceRefs(source, paths)) : [source])))
   const image = h('div', { class: 'diagram-image', hidden: true })
-  const toggle = h('button', { type: 'button', class: 'btn sm', hidden: true }, t('diagram.source'))
+  const toggle = h('button', { type: 'button', class: 'btn sm', hidden: true, 'data-anchor': said && `diagram.${said.key}` }, t('diagram.source'))
   const box = h('figure', { class: 'answer-diagram' }, image, code, toggle)
   const error = h('figcaption', { role: 'status', hidden: true }, t('diagram.error'))
   box.append(error)
-  let showSource = false
+  let showSource = !!said && sourceShown.has(said.key)
   const display = () => {
     image.hidden = showSource || toggle.hidden
     code.hidden = !image.hidden
@@ -355,26 +396,20 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>)
   }
   toggle.onclick = () => {
     showSource = !showSource
+    if (said) showSource ? sourceShown.add(said.key) : sourceShown.delete(said.key)
+    display()
+  }
+  const fail = () => {
+    error.hidden = !!said
+    toggle.hidden = true
     display()
   }
 
-  // Mermaid's site configuration is shared by all renders.
-  async function draw() {
-    if (!box.isConnected) return
-    const { default: mermaid } = await import('../vendor/mermaid/mermaid.js')
-    // Config and external resources are controlled by the editor.
-    if (/^\s*---|%%\s*\{|\burl\s*\(|\bimg\s*[:=]|<\s*img\b/i.test(source)) throw new Error('Unsupported diagram source')
-    const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'default'
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true, theme })
-    const { svg } = await mermaid.render(`verdict-diagram-${nextId++}`, source)
-    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
+  function show(svg: string) {
+    // The same diagram can be on the page twice: each has its own ids, which its styles and arrow heads go by.
+    const id = /\bid="(verdict-diagram-\d+)"/.exec(svg)![1]!
+    const doc = new DOMParser().parseFromString(svg.replaceAll(id, `verdict-diagram-${nextId++}`), 'image/svg+xml')
     const graphic = doc.documentElement
-    if (graphic.localName !== 'svg') throw new Error('Missing diagram')
-    for (const el of graphic.querySelectorAll('[href], [*|href]')) {
-      for (const attr of [...el.attributes]) {
-        if (attr.localName === 'href' && !attr.value.startsWith('#')) el.removeAttributeNode(attr)
-      }
-    }
     if (jump) {
       const link = (label: Element, { path, line, pathHint }: ReturnType<typeof diagramRefs>[number]) => {
         label.classList.add('diagram-ref')
@@ -411,12 +446,36 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>)
     toggle.hidden = false
     display()
   }
+  const now = () => {
+    const theme: 'dark' | 'default' = document.documentElement.classList.contains('dark') ? 'dark' : 'default'
+    return { theme, key: `${theme} ${!!said} ${source}` }
+  }
+  const place = () => {
+    const svg = drawings.get(now().key)
+    if (svg !== undefined) svg ? show(svg) : fail() // undefined: the theme changed meanwhile, and that draws again
+  }
+  const draw = async () => {
+    const { theme, key } = now()
+    await drawDiagram(key, source, theme, !!said)
+  }
+  if (said) nearPicture.set(box, () => {
+    queue = queue.then(async () => {
+      await new Promise((go) => setTimeout(go)) // presses and scrolling go first
+      const { top, bottom } = box.getBoundingClientRect()
+      // Pictures drawn above have moved it away, or its card is gone.
+      if (!box.getClientRects().length || bottom < -400 || top > innerHeight + 400) return pictureSeen.observe(box)
+      await draw()
+      drawings.get(now().key) ? drawLate(box, place) : place()
+    }).catch(() => {}) // quiet: the code is there
+  })
   const redraw = () => {
-    queue = queue.then(draw).catch(() => {
-      error.hidden = false
-      toggle.hidden = true
-      display()
-    })
+    if (drawings.has(now().key)) place()
+    else if (said) pictureSeen.observe(box)
+    else queue = queue.then(async () => {
+      if (!box.isConnected) return
+      await draw()
+      place()
+    }).catch(fail)
   }
   redrawDiagrams.set(box, redraw)
   redraw()
@@ -573,7 +632,7 @@ addEventListener('input', () => keepView())
 
 export function mountGithub(next: HubHost) {
   host = next
-  document.body.append(spoken)
+  document.body.append(spoken, drawingBoard)
   return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }

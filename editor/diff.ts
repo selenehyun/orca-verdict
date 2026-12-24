@@ -762,7 +762,9 @@ export function syncScroll(s: Section) {
   const ed = s.editor.getModifiedEditor()
   const max = ed.getContentHeight() - s.host.offsetHeight
   const want = max <= 0 ? 0 : Math.min(max, Math.max(0, s.host.getBoundingClientRect().top - s.track.getBoundingClientRect().top))
-  if (ed.getScrollTop() !== want) ed.setScrollTop(want)
+  // Twice after a card grew near the file's end: the old side is still short until Monaco's next task, stops at its old end,
+  // and Monaco takes this side back there with it. The second time it is there already.
+  for (let i = 0; i < 2 && ed.getScrollTop() !== want; i++) ed.setScrollTop(want)
 }
 
 /** The part of the diff that code can show in: under the file's sticky head when `head`. */
