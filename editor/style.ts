@@ -1,7 +1,7 @@
 // Styles for the review inbox: one focal point at a time. Surfaces, text, focus ring and primary come
 // from Orca's --orca-* variables (live in both themes). Orca has no variables for diff add/remove or for
 // warning/info hues, or for an accent hue (--orca-ring is neutral), so those keep their own light and dark values keyed off `html.dark`.
-// Scale: 8px spacing (4px only inside dense rows); UI text 13px and 11px, plus the code font.
+// Text sizes, radii and spacing: the steps in docs/styleguide.md.
 // Controls share one size set (--ctl-*): buttons, toggles and inputs, and one for chips/badges (--chip-*).
 export const css = String.raw`
 .changed-behavior-head { color: var(--orca-muted-foreground); font-size: 11px; padding: 8px 12px 4px; }
