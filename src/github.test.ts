@@ -611,6 +611,37 @@ test('a write whose answer GitHub could not finish is read back, not called fail
   assert.equal(await answered(['addPullRequestReviewThreadReply']), 'graphql', 'the write itself was refused')
 })
 
+test('an error that names neither a field nor a kind says nothing of the write: every write is read back, never called refused', async () => {
+  const draft = { pr: { ...pr, pending: { id: 'PRR_1', count: 1, commit: pr.headSha } } }
+  const was = { body: 'old', state: 'SUBMITTED' as const }
+  const line: Mutation = { op: 'thread', path: 'a.ts', body: 'mine', anchor: { line: 2, side: 'RIGHT' } }
+  const general = [{ message: 'Something went wrong while executing your query.' }]
+  const run = async (m: Mutation, at: At, errors: object[]) => {
+    const { out, calls } = await write(m, at, {}, (c) => c.query!.startsWith('mutation') ? http(200, { data: null, errors }) : { code: 1, stderr: 'offline' })
+    return [out, calls.filter((c) => c.query!.startsWith('mutation')).length, calls.length > 1]
+  }
+  const cases: [string, Mutation, At?][] = [
+    ['line comment', line], ['line comment in a draft', line, draft], ['file comment in a draft', { op: 'thread', path: 'a.ts', body: 'mine' }, draft],
+    ['single', { ...line, op: 'single' } as Mutation], ['reply', { op: 'reply', threadId: 'T1', body: 'mine' }],
+    ['resolve', { op: 'resolve', threadId: 'T1' }], ['unresolve', { op: 'unresolve', threadId: 'T1' }],
+    ['edit', { op: 'edit', commentId: 'C1', body: 'mine', was }, { comment: was }], ['delete', { op: 'delete', commentId: 'C1', was }, { comment: was }],
+    ['viewed', { op: 'viewed', path: 'a.ts', viewed: true }], ['submit', { op: 'submit', event: 'COMMENT', body: 'mine' }],
+    ['submit of a draft', { op: 'submit', event: 'COMMENT', body: 'mine' }, draft], ['discard', { op: 'discard' }, draft]
+  ]
+  for (const [name, m, at] of cases) assert.deepEqual(await run(m, at ?? {}, general), ['unknownOutcome', 1, true], name)
+  // A new file comment's review comes first: with that one unclear, nothing is added to it and nothing deleted.
+  assert.deepEqual((await run({ op: 'thread', path: 'a.ts', body: 'mine' }, {}, general)).slice(0, 2), ['unknownOutcome', 1])
+  // Refused for sure: said as it is, with nothing read back.
+  const reply: Mutation = { op: 'reply', threadId: 'T1', body: 'mine' }
+  for (const [error, code] of [
+    [{ type: 'UNPROCESSABLE', message: 'no' }, 'graphql'], [{ type: 'FORBIDDEN', message: 'no' }, 'forbidden'], [{ type: 'RATE_LIMITED', message: 'no' }, 'rateLimited'],
+    [{ message: 'Resource protected by organization SAML enforcement.' }, 'sso']
+  ] as const) assert.deepEqual(await run(reply, {}, [error]), [code, 1, false], code)
+  // The reply GitHub saved is found, so it is not there to be sent again.
+  const saved = await write(reply, {}, {}, (c) => c.query!.startsWith('mutation') ? http(200, { data: null, errors: general }) : threadList([threadNode('T1', [comment('C2', 'mine')])]))
+  assert.deepEqual(saved.out, { reconciled: true })
+})
+
 test('a PR by URL: REST patches, blobs rebuilt where the patch is missing, binary and capped marked', async () => {
   const { exec, calls } = fake((c) => {
     if (c.path === 'repos/o/r/pulls/7') return http(200, { title: 'T', body: 'B', html_url: 'https://github.com/o/r/pull/7', changed_files: 3005, head: { sha: 'a'.repeat(40) }, base: { sha: 'b'.repeat(40) } })
