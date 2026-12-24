@@ -6357,6 +6357,14 @@ if (process.argv[5] === 'gh') {
       await is('Esc in the empty box', { boxes: ['reply'], line: null, on: 'ask' })
       await press(`${at} .gh-th-head button`, '질문')
       await type('Which one is needed?')
+      // The thread's first question fails to send: its box is back with the words.
+      await ev(`window.__fail = undefined; window.__send = window.__handlers['agent.ask']; window.__handlers['agent.ask'] = () => new Promise((_, no) => { window.__fail = () => no(new Error('sample failure')) })`)
+      await press(`${at} button[data-send^="ask:"]`)
+      await is('the first on its way', { boxes: ['reply'], line: null })
+      await wait('!!window.__fail')
+      await ev(`window.__fail(); window.__handlers['agent.ask'] = window.__send`)
+      await is('the first failed', { boxes: ['ask'], line: '답글 (바로 게시)', ask: ['질문'] })
+      assert.equal(await value('ask'), 'Which one is needed?')
       await press(`${at} button[data-send^="ask:"]`)
       await is('sent', { boxes: ['reply'], line: null })
 
@@ -6423,6 +6431,32 @@ if (process.argv[5] === 'gh') {
       // The card closed: the header's button again.
       await press(`${at} .gh-asked button[aria-label="닫기"]`)
       await is('closed', { boxes: ['reply'], ask: ['질문'], line: null })
+
+      // Two answers, and the follow-up on the first fails while the second's box is open: that one stays alone, the words are kept.
+      const ids = []
+      for (const q of ['One?', 'Two?']) {
+        const n = await ev('window.__asked.length')
+        await press(`${at} .gh-th-head button`, '질문')
+        await type(q)
+        await press(`${at} button[data-send^="ask:"]`)
+        await wait(`window.__asked.length === ${n + 1}`)
+        ids.push(await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`))
+      }
+      await ev(`for (const id of ${JSON.stringify(ids)}) window.__suggest[id] = { text: 'Yes.', at: '', agentId: 'claude' }`)
+      await is('two answers', { boxes: ['reply'], ask: ['이어서 질문', '이어서 질문'], line: null })
+      const more = async (id) => { await ev(`document.querySelector('${at} [data-anchor="more:${id}"]').click()`); await is('one follow-up', { boxes: ['ask-more'], on: 'ask-more' }) }
+      await more(ids[0])
+      await type('Kept')
+      await ev(`window.__fail = undefined; window.__send = window.__handlers['agent.ask']; window.__handlers['agent.ask'] = () => new Promise((_, no) => { window.__fail = () => no(new Error('sample failure')) })`)
+      await ev(`document.querySelector('${at} .gh-ask button.primary').click()`)
+      await wait('!!window.__fail')
+      await more(ids[1])
+      await ev(`window.__fail(); window.__handlers['agent.ask'] = window.__send`)
+      await sleep(600)
+      await is('one box after the failure', { boxes: ['ask-more'], ask: ['이어서 질문'] })
+      assert.equal(await value('ask-more'), '')
+      await more(ids[0])
+      assert.equal(await value('ask-more'), 'Kept')
     }
     console.log('PASS one-box')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)

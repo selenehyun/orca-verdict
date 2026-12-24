@@ -1617,7 +1617,8 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
   // Never under the words being typed or sent.
   const oneLine = boxes.length > 0 && focusKey !== replyKey && on.inflight?.key !== replyKey
   // A card with no follow-up of its own (its last answer is late, or its change waits for the person) leaves asking to the header.
-  const answered = mine.some((a) => takesMore(a) || (a.turns.at(-1)!.answer === undefined && !a.turns.at(-1)!.late && a.turns.length > 1))
+  // Length first: a card whose only question just failed to send has none for one draw.
+  const answered = mine.some((a) => takesMore(a) || (a.turns.length > 1 && a.turns.at(-1)!.answer === undefined && !a.turns.at(-1)!.late))
   const reply = () => {
     const text = draftOf(replyKey)
     if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
@@ -1768,7 +1769,7 @@ function askBox(id: string, placeholder: string, about: () => Asked | undefined,
     on.asked.push(card)
     on.askOpen.delete(id)
     const sent = await askTurn(card, text).finally(release)
-    if (!sent) return void (drop(card), on === desk && on.askOpen.add(id), host.render())
+    if (!sent) return void (drop(card), on === desk && !askBoxes(id).length && on.askOpen.add(id), host.render())
     if (draftOf(key, on) === text) dropSent(key, on)
   }
   return h(
@@ -3009,7 +3010,7 @@ function askedEl(a: Asked): HTMLElement {
     const release = startAsk(key, on.drafts)
     const open = on.askOpen.delete(box) // its reply box is back at once
     const sent = await askTurn(a, text).finally(release)
-    if (!sent && open) (on.askOpen.add(box), host.render())
+    if (!sent && open && !(a.thread && askBoxes(a.thread).length)) (on.askOpen.add(box), host.render()) // not beside another one opened meanwhile
     if (sent && on.drafts.get(key)?.trim() === text) {
       dropSent(key, on)
       host.render()
