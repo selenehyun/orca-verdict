@@ -3,8 +3,8 @@ import 'orca'
 declare module 'orca' {
   /** One qualifier of a GitHub search, checked in src/pr-filters.ts. Several values: any of them. `@me` is the person. */
   export type PrTerm = { field: 'review-requested' | 'author' | 'draft' | 'review' | 'label'; not?: true; values: string[] }
-  /** `kept`: at hand, as a button above the list. All `terms` must hold. */
-  export type PrFilter = { id: string; group: 'show' | 'narrow'; on: boolean; kept: boolean; terms: PrTerm[] }
+  /** `kept`: at hand, as a button above the list. All `terms` must hold. `name` and `description`: the person's own words, else those of the built-in filter. */
+  export type PrFilter = { id: string; group: 'show' | 'narrow'; on: boolean; kept: boolean; terms: PrTerm[]; name?: string; description?: string }
   /** The filters of a list: PRs of any in `show` (every open PR without one) that pass all in `narrow`. */
   export type PrFilterSet = { show: PrTerm[][]; narrow: PrTerm[][] }
   /** A list's name: the search of its filters (`searchOf`). */
