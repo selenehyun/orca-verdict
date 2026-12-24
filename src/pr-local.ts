@@ -10,7 +10,7 @@ import { MCP_NAME } from './build.mjs'
 import { inWorkspace, launch, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
 import { execProgram, lineOf } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
-import { byName, IN_PROGRESS_SETTING, inProgressLabels, rehide } from './pr-labels'
+import { byName, hidesLabels, IN_PROGRESS_SETTING, inProgressLabels, rehide } from './pr-labels'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 
@@ -399,7 +399,7 @@ type Item = { group: Group; i: number }
 type Kept = { page: PrSnapshot; offset: number; labels: string }
 type StoredList = Kept & { version: number; account: string }
 type PageQuery = { group: Group; after: string | null }
-const tabs = ['review', 'needsReview', 'reviewInProgress', 'needsReviewInProgress', 'mine', 'all'] as const
+const tabs = ['review', 'needsReview', 'reviewAll', 'needsReviewAll', 'mine', 'all'] as const
 const PAGE = 20
 const GROUPS = 50
 const LABELS = 10
@@ -415,7 +415,7 @@ const SLOW_MS = 8_000
 const MESSAGE_BYTES = 250_000
 const LISTS_VERSION = 1
 const listKey = (tab: PrListKey) => `prs.list.${tab}`
-const labelsKey = (tab: PrListKey, labels: string[]) => tab === 'mine' || tab === 'all' ? '' : labels.join(',').toLowerCase()
+const labelsKey = (tab: PrListKey, labels: string[]) => hidesLabels(tab) ? labels.join(',').toLowerCase() : ''
 const local = (host: string | null) => host === null || host === 'local'
 const blank = (key: string, name: string, error: string | null): PrProject =>
   ({ key, name, error, count: 0, rows: [], next: null })
@@ -495,11 +495,8 @@ const PAGE_INFO = 'pageInfo { hasNextPage endCursor }'
 
 /** Search the small subsets directly. Use a repository cursor for All, which may exceed GitHub Search's 1,000-result cap. */
 async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab: PrListKey, labels: string[], batch: PageQuery[], first = PAGE): Promise<PrProject[]> {
-  const inProgress = tab === 'reviewInProgress' || tab === 'needsReviewInProgress'
-  // The panel does not offer these lists without a label. One it asked for just before the setting changed is dropped there.
-  if (inProgress && !labels.length) throw new Error(coded('prs.unreadable'))
-  const names = labels.map(name => `"${name.replace(/[\\"]/g, '\\$&')}"`).join(',')
-  const labelled = names && `${inProgress ? '' : '-'}label:${names} `
+  const names = (hidesLabels(tab) ? labels : []).map(name => `"${name.replace(/[\\"]/g, '\\$&')}"`).join(',')
+  const labelled = names && `-label:${names} `
   const definitions = ['$viewer: String!']
   const variables: Record<string, string | null> = { viewer: account }
   const selections = batch.map(({ group, after }, i) => {
@@ -511,7 +508,7 @@ async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab
     definitions.push(`$q${i}: String!`)
     // review:required misses repositories without a branch rule, so ask for what is not approved instead.
     // shortcut: GitHub Search stops at SEARCH_LIMIT results and the list says so, use the repository cursor if a project needs more.
-    const filter = tab === 'mine' ? `author:${account} ` : (tab === 'review' || tab === 'reviewInProgress' ? `review-requested:${account} ` :
+    const filter = tab === 'mine' ? `author:${account} ` : (tab === 'review' || tab === 'reviewAll' ? `review-requested:${account} ` :
       `(review-requested:${account} OR (-author:${account} draft:false -review:approved)) `) + labelled
     variables[`q${i}`] = `repo:${group.key} is:pr is:open ${filter}sort:updated-desc`
     // ISSUE has no OR, and a label ending in a backslash breaks its query.
@@ -609,6 +606,8 @@ export function sidebarRequests(
     }).catch((e: unknown) => orca.log(`pull request list not saved: ${String(e)}`))
   }
   const readLists = async () => {
+    // 0.9.0 stored lists of only the labelled PRs under these names. They hold private titles, and nothing reads them now.
+    for (const old of ['reviewInProgress', 'needsReviewInProgress']) void orca.storage.delete(`prs.list.${old}`).catch(() => {})
     const saved = await Promise.all(tabs.map(tab => orca.storage.get(listKey(tab)) as Promise<StoredList | null>))
     for (const [i, tab] of tabs.entries()) {
       const list = saved[i]
@@ -645,7 +644,7 @@ export function sidebarRequests(
     const late = setTimeout(resolve, 2_000)
     void readLists().catch((e: unknown) => orca.log(`pull request lists not read: ${String(e)}`)).then(() => { clearTimeout(late); resolve() })
   })
-  /** The labels of PRs in progress now. Lists filtered by others are dropped, whenever they were read or stored. */
+  /** The labels to leave out now. Lists filtered by others are dropped, whenever they were read or stored. */
   const labelsNow = async () => {
     const labels = inProgressLabels(await orca.settings.get(IN_PROGRESS_SETTING).catch(() => undefined))
     for (const tab of tabs) {

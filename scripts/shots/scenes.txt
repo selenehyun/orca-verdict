@@ -49,6 +49,8 @@
 31 node scripts/shots/real.mjs normal sample unified focus-view
 41 node scripts/shots/real.mjs normal sample unified view-settings
 32 GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
+13 PERSIST=1 WRAP=on W=900 node scripts/shots/real.mjs off sample unified list-toggle
+6 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-toggle
 29 GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
@@ -238,3 +240,5 @@
 13 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount restored-edit
 12 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount digits
 25 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-followup 11
+11 THEME=dark node scripts/shots/real.mjs off symbols unified symbols
+11 THEME=light node scripts/shots/real.mjs off symbols split symbols

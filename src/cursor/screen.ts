@@ -241,7 +241,7 @@ export function rulesFor(e: CursorEvent, ctx: RuleContext): Cue[] {
       const h = ctx.hunk
       return atLeast(level, 'normal') && h?.summary && h.target ? [cue({ form: 'label', target: h.target, text: h.summary, durationMs: 3500, priority: PRIORITY.hint, kind: 'summary', hunk: h.key })] : []
     }
-    // idle and skim: the start card answers them (editor/cursor/start-card.ts), not a cue.
+    // idle and skim: the start card answers them (editor/cursor/index.ts), not a cue.
     default:
       return []
   }

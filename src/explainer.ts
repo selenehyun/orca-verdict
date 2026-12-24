@@ -2,8 +2,7 @@
 // CliProcess, its own model) that writes walkthrough steps in the review format. Steps stream out one
 // by one as they complete; each is checked against the format before it leaves the worker. The
 // editor then checks every code place against the real file, like any agent step.
-import { CodexProcess } from './agents'
-import type { Agent } from './agents'
+import { CodexProcess, type Agent } from './agents'
 import { CliProcess, completeCues, isMissing, isSignedOut, type UsageListener } from './director'
 import { repeatOf, type ExplainAsk, type ExplainChoice, type ExplainResult } from './explain'
 import { parseExplain, type Step } from './format'

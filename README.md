@@ -19,7 +19,7 @@ Review the requested access in Orca’s output, then run the printed approval co
 
 ### 2. Choose a review
 
-**Open a GitHub pull request.** Open **Verdict** in Orca’s right sidebar to browse open PRs by project and open a review in the centre. The project of your current workspace comes first, then those whose PRs you opened recently. Each project appears as soon as GitHub answers. PRs labelled `WIP` or `DMG` count as in progress: **To review** shows them only while **PRs in progress** is checked, and you can change the labels in Settings → Plugins → Verdict. The **X** at the right of a project's row hides its repository from every tab and stops reading it from GitHub; bring it back from **Hidden repositories** below the list. The last lists, including titles and authors of private PRs, are stored unencrypted on this computer so they show at once after a restart; after you switch GitHub accounts or sign out, the sidebar's next account check deletes them. To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), paste a PR URL, and click **View without checkout** to see files and threads.<br>
+**Open a GitHub pull request.** Open **Verdict** in Orca’s right sidebar to browse open PRs by project and open a review in the centre. The project of your current workspace comes first, then those whose PRs you opened recently. Each project appears as soon as GitHub answers. **To review** leaves out PRs labelled `WIP` or `DMG`: uncheck **Hide work in progress** to see them too, and change the labels in Settings → Plugins → Verdict. The **X** at the right of a project's row hides its repository from every tab and stops reading it from GitHub; bring it back from **Hidden repositories** below the list. The last lists, including titles and authors of private PRs, are stored unencrypted on this computer so they show at once after a restart; after you switch GitHub accounts or sign out, the sidebar's next account check deletes them. To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), paste a PR URL, and click **View without checkout** to see files and threads.<br>
 Sign in to the GitHub CLI (`gh`) with an account that can access the PR.
 
 **Review an agent's work.** After installing Verdict, open a **new agent terminal** in your local Git workspace. Paste the prompt below, then click **Review** in the status bar when the agent says the review is ready.
@@ -103,6 +103,8 @@ The review-order bar shows where to start and what you’ve seen. Open the chang
 
 A project can decide that order in a `REVIEW.md` at the top of its repository, [in its own words](docs/reference.md#reviewmd): what to look at first and what is safe to skim.
 
+**Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. `Esc` returns you to the line where you started. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/explain-light.png">
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
@@ -179,7 +181,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | codex CLI path | empty | text |
 | Agent to open | empty | text |
 | Open the PR's review in a new workspace | on | on, off |
-| Sidebar: labels of PRs in progress | `WIP, DMG` | text |
+| Sidebar: labels that Hide work in progress leaves out | `WIP, DMG` | text |
 | Agent cursor: record director traces | off | on, off |
 
 <!-- /generated:settings -->
@@ -190,4 +192,4 @@ See the [development commands](docs/reference.md#develop) and [worktree rules](A
 
 ## License
 
-[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), [Marked](vendor/marked/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices.
+[MIT](LICENSE). [Monaco Editor](vendor/monaco/LICENSE), [Mermaid](vendor/mermaid/LICENSE), [Marked](vendor/marked/LICENSE), and [Orca’s bundled agent icons](vendor/orca-agent-icons/LICENSE) carry their own MIT notices. [TypeScript](vendor/typescript/LICENSE) is under the Apache License 2.0.
