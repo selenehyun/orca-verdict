@@ -133,7 +133,7 @@ function finish(resendUnknown = false) {
       sending = mine
       // An agent write that lands right here is waited for and asked again (ofTab), with the same submission on the same base:
       // the worker merges the two.
-      return ofTab((tags) => ((asked = false), sent('review.handoff', { tags, send, ...prHead(), submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)))).then(({ gen }) => watchHandoff(gen, true))
+      return ofTab((tags) => ((asked = false), sent('review.handoff', { tags, send, submitted: { text: serializeReview(mine), base }, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)))).then(({ gen }) => watchHandoff(gen, true))
     })
     .catch((e: Error) => {
       submissionBack() // a later worker write merges into it as usual
@@ -156,17 +156,12 @@ const ofReview = <T>(r: Review, ask: (tags: string[], of: Named) => Promise<T>) 
     if (!review || !sameReview(r, review)) throw new Error(coded('handoff.otherReview'))
     return ask(tags, nameOf(r))
   })
-/** The PR's head branch, by which the worker finds the PR's checkout and the agent in it. */
-const prHead = () => {
-  const headRef = hub.loadedPr()?.headRef
-  return headRef ? { headRef } : {}
-}
 /** The same decisions to the agent once more. Nothing is written first: the file holds them since they were sent. */
 function askAgain(r: Review, resendUnknown = false) {
   const send = newSend()
   sendHandoff(r, send, lastHandoff()?.at)
   let asked = false
-  ofReview(r, (tags, of) => sent('review.handoff', { tags, of, send, ...prHead(), again: true, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)))
+  ofReview(r, (tags, of) => sent('review.handoff', { tags, of, send, again: true, ...(resendUnknown ? { resend: true as const } : {}) }, LONG, () => (asked = true)))
     .then(({ gen }) => watchHandoff(gen, true))
     .catch((e: Error) => (asked && (e as { code?: unknown }).code === 'timeout' ? noAnswer(r) : handoffEnded({ error: why(e) })))
 }
@@ -237,7 +232,7 @@ export function againButton(r: Review) {
   return button(againBusy ? t('again.busy') : t('again.offer'), { class: 'btn cta', title: t(againBusy ? 'again.busyHow' : 'again.offerHow'), disabled: againBusy, 'data-anchor': 'header.again' }, () => {
     againBusy = true
     render()
-    ofReview(r, (tags, of) => sent('review.again', { tags, of, ...prHead() }, LONG))
+    ofReview(r, (tags, of) => sent('review.again', { tags, of }, LONG))
       .then(({ gen }) => {
         // Its worker restarting ends it like review.againEnded would (unless that already came).
         unwatchAgain?.()

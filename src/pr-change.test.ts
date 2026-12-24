@@ -4,7 +4,7 @@ import { REVIEW_EXT } from './build.mjs'
 import { assert, hostError, mountWorker, test } from 'orca/testing'
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { recordSession, repliesDir, sessionsDir, writeReply } from './ask-reply'
 import { callTool } from '../mcp/tools'
@@ -181,8 +181,11 @@ test('a second approval waits while the first agent is still starting', () => ri
 test('questions pass over the working agent and the worktree made for it', () => rig({}, async (x) => {
   await x.apply((await x.prepare(await x.answer())).token)
   x.agents.checkout = [agent('t-work', 'done', 9)]
-  assert.equal((await x.ask()).terminalId, 't-base')
-  assert.deepEqual(x.typed.map((t: Any) => t.terminalId), ['t-base'])
+  await x.git('-C', dirname(dirname(dirname(x.file))), 'init', '-q')
+  await x.git('-C', dirname(dirname(dirname(x.file))), 'commit', '-q', '--allow-empty', '-m', 'home')
+  // Neither the agent beside the project's main folder: that one is no checkout of the PR.
+  assert.equal((await x.ask()).path, 'launch')
+  assert.deepEqual([x.typed, x.launches.map((l: Any) => l.workspaceId)], [[], ['checkout', 'home']])
 }))
 test('questions in the PR workspace stay with the agent that answers them', () => rig({ existing: true, agents: [agent('t-idle')] }, async (x) => {
   await x.apply((await x.prepare(await x.answer())).token)

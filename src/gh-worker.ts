@@ -16,7 +16,7 @@ import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
 import { changeContextFile, changeProposal, takeReplies, writeAtomic, type ChangeProposal } from './ask-reply'
 import { codeOf, coded, t } from './i18n'
-import { remotesOf } from './agent-session'
+import { prAgent, remotesOf } from './agent-session'
 import { cachedSnapshot, CHANGE_SENT, changeWork, forgetSnapshots, launch, readSnapshot, rememberSnapshot, sessionIn, STARTING_MS, unpack } from './handoff'
 import { holdAutoOpen, openPrLocally, prInfo, pullSpec, reviewMdDrafts, reviewMdProject, type LocalCheckout, type PrInfo } from './pr-local'
 
@@ -697,6 +697,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const saved = path ? await orca.storage.get(changeDeskKey(path, review!, binding.ref, pr.viewer)) as { questions: GhQuestion[] } | null : null
       if (isChanged(binding.ref, began) || (account && writeTo(binding.ref))) throw new GhError('changed', 'review updated')
       if (peek) binding.choice?.check()
+      else if (pr.headRef) await prAgent(orca, binding.ref, { headRef: pr.headRef })
       if (!peek && account && review && tag && (pinned || repo?.workspacePath === ws?.path)) rememberSnapshot(warmScope(account), scope, 300_000)
       const kept = path ? viewAt(scope, path, review!) : undefined
       // Kept since by a page without a load: its questions are the newer ones.

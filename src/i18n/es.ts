@@ -831,7 +831,7 @@ export const es: Catalog = {
   'agent.state.blocked': "te necesita",
   'agent.state.waiting': "te necesita",
   'agent.state.done': "lista",
-  'agent.noWorkspace': "{remote, select, none {Ningún espacio de trabajo de Orca tiene {repo}. Añade uno (o abre su carpeta) para preguntar a un agente sobre este PR.} other {{repo} solo está en {remote}, un espacio de trabajo remoto (SSH). Verdict ejecuta agentes y git solo en este equipo: añade un espacio de trabajo local de {repo} para preguntar a un agente sobre este PR.}}",
+  'agent.noWorkspace': "{remote, select, none {Ningún espacio de trabajo de Orca tiene este PR de {repo}. Añade uno (o abre su carpeta) para preguntar a un agente sobre este PR.} other {{repo} solo está en {remote}, un espacio de trabajo remoto (SSH). Verdict ejecuta agentes y git solo en este equipo: añade un espacio de trabajo local de {repo} para preguntar a un agente sobre este PR.}}",
   'agent.blocked': "{agent} necesita tu respuesta",
   'agent.blockedHow': "Espera una respuesta en su terminal. Haz clic en Verdict en la barra de estado para ir allí.",
   'agent.blockedAsk': "{agent} espera una respuesta en su terminal, así que no se envió. Su terminal ya está abierta: responde y vuelve a preguntar.",

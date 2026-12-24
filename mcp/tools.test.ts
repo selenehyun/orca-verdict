@@ -369,6 +369,29 @@ test('an untracked file is reviewed from the working tree, its lines not typed o
   await assert.rejects(create('src/a.ts'), /src\/a\.ts is not an untracked file/)
 })
 
+test('a new round in another folder follows the earlier one, and a fix is not read from another repository', async () => {
+  const { root, git } = await repo()
+  const [other, clone] = [(await repo()).root, `${root}-clone`]
+  dirs.push(clone)
+  const { path } = await call(root, 'review_create', { id: 'c1', title: 'C', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]] })
+  await git('clone', '-q', '-b', 'feature', root, clone)
+  await git('-C', clone, 'remote', 'add', 'pr', 'https://github.com/o/r.git')
+  const next = async (id: string, more: object) => {
+    const out = await call(clone, 'review_create', { id, title: 'C', repo: { base: 'origin/main', head: 'feature' }, findings: [{ ...FINDINGS[0], id: 'renamed' }], previous: 'c1', previousPath: path, ...more })
+    return parseReview(await readFile(out.path as string, 'utf8')) as { review: { findings: { id: string }[] } }
+  }
+  assert.equal((await next('c2', { previousWorkspace: root })).review.findings[0]!.id, 'caps')
+  assert.equal((await next('c3', { previousWorkspace: other })).review.findings[0]!.id, 'renamed', 'only a file inside the workspace it names')
+
+  await judge(path as string)
+  const attach = (checkout: string) => call(clone, 'review_attach_fix', { read: now(), id: 'c1', workspace: root, checkout, fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], status: 'done' })
+  for (const at of [other, clone]) await writeFile(join(at, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+  await assert.rejects(attach(other), /not a checkout of the review's repository/)
+  await assert.rejects(attach(clone), /not a checkout of the review's repository/)
+  await git('remote', 'add', 'origin', 'git@github.com:o/r.git')
+  assert.deepEqual((await attach(clone)).fixed, ['caps'])
+})
+
 test('review_attach_fix reads the fix from the checkout it was made in, for a review in another one', async () => {
   const { root, git } = await repo()
   await call(root, 'review_create', { id: 'c1', title: 'C', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]] })

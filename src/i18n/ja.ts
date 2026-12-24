@@ -831,7 +831,7 @@ export const ja: Catalog = {
   'agent.state.blocked': "要対応",
   'agent.state.waiting': "要対応",
   'agent.state.done': "待機中",
-  'agent.noWorkspace': "{remote, select, none {{repo} をチェックアウトした Orca ワークスペースがありません。追加するかフォルダーを開くと、この PR についてエージェントに質問できます。} other {{repo} はリモート（SSH）ワークスペース {remote} にしかチェックアウトされていません。Verdict はこのマシンでのみエージェントと git を実行します。この PR についてエージェントに質問するには、{repo} のローカルワークスペースを追加してください。}}",
+  'agent.noWorkspace': "{remote, select, none {{repo} のこの PR をチェックアウトした Orca ワークスペースがありません。追加するかフォルダーを開くと、この PR についてエージェントに質問できます。} other {{repo} はリモート（SSH）ワークスペース {remote} にしかチェックアウトされていません。Verdict はこのマシンでのみエージェントと git を実行します。この PR についてエージェントに質問するには、{repo} のローカルワークスペースを追加してください。}}",
   'agent.blocked': "{agent} が入力を待っています",
   'agent.blockedHow': "ターミナルで回答を待っています。ステータスバーの Verdict をクリックするとそのターミナルに移動します。",
   'agent.blockedAsk': "{agent} がターミナルで回答を待っているため送信しませんでした。そのターミナルを開きました。回答してから、もう一度質問してください。",

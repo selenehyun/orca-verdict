@@ -626,7 +626,7 @@ export default function activate(host: OrcaWorkerApi): void {
   })
   orca.panels.handle('upload.part', (input, { panel }) => uploadPart(panel.id, input))
   orca.panels.handle('review.handoff', async (input, { panel }) => {
-    const { tags, submitted, again, of, send, headRef, resend: resendUnknown } = unpack(input, panel.id, 'review.handoff')
+    const { tags, submitted, again, of, send, resend: resendUnknown } = unpack(input, panel.id, 'review.handoff')
     const { file, ws } = await tabFile(panel.id, tags)
     // Idempotent: a double click, a key repeat or a second window never sends twice. Checked and claimed in
     // one tick (no await between), then the same decisions as the recorded hand-off are refused too.
@@ -657,7 +657,7 @@ export default function activate(host: OrcaWorkerApi): void {
           if (entriesOf(r, '').length) unrecorded = { unrecorded: true } // nothing to keep: nothing to tell
         })
       }
-      const job = handOff(orca, ws, file, { focused: inFocus, say, record, target: (r) => target(panel.id, ws, r, headRef), ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
+      const job = handOff(orca, ws, file, { focused: inFocus, say, record, target: (r) => target(ws, r), ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
       const handed = written || (disk.ok ? disk.review : undefined)
       const which = handed ? { of: nameOf(handed) } : {}
       going = true // from here its end frees the file
@@ -695,7 +695,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const jobOf = (ws: Workspace, id: string) => join(ws.path, REVIEWS, `${id}${REVIEW_EXT}`.toLowerCase())
   const exists = (path: string) => stat(path).then(() => true, () => false)
   /** Gets `prompt` to the agent (deliver's rules), then opens `rel` once the agent has written it. Once per id. */
-  async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'terminalId' | 'agent' | 'anyLive' | 'before' | 'resumes' | 'show'> & { focused?: DeliverOptions['focused'] }, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void; launchOnly?: true }) {
+  async function agentJob(ws: Workspace, id: string, prompt: string, who: Partial<DeliverOptions>, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void; launchOnly?: true }) {
     const rel = join(REVIEWS, `${id}${REVIEW_EXT}`)
     const key = jobOf(ws, id)
     // Checked and set with no await between: a second click while the first is still starting adds no second job.
@@ -825,7 +825,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const again = new Map<string, Set<string>>()
   const reviewingNotice = () => notice(t('again.busy'), t('again.busyHow'), 'bot', 'neutral')
   /** 다시 리뷰 요청: the agent session that made `file` reviews HEAD again as a new round (once at a time). */
-  async function reviewAgain(home: Workspace, file: string, text: string, panel?: string, of?: Named, headRef?: string): Promise<string> {
+  async function reviewAgain(home: Workspace, file: string, text: string, panel?: string, of?: Named): Promise<string> {
     const joins = () => {
       const panels = again.get(file)
       // Another tab pressing it meanwhile is told when it ends too.
@@ -843,7 +843,7 @@ export default function activate(host: OrcaWorkerApi): void {
     if (!prev.id) prev = await updateReview(file, (now) => (sameReview(prev, now) ? now : coded('handoff.otherReview')))
     const previous = prev.id!
     // A PR's review: by the PR's agent, in its checkout.
-    const { ws, ...pr } = (await target(panel ?? '', home, prev, headRef)) ?? { ws: home }
+    const { ws, ...pr } = (await target(home, prev)) ?? { ws: home }
     // Same base name, the new head: self-review-pr-2042-0118077b9695 → self-review-pr-2042-81dbea94f…, -2, -3 on the same head.
     // A file name (or an older id) may hold what review_create refuses in an id (ASK_ID_RE): replaced, and left out as `previous`.
     const stem = name.replace(/-r\d+$/, '').replace(/-[0-9a-f]{12}$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 60) || 'review'
@@ -857,7 +857,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const by = prev.createdBy
     const panels = new Set(panel ? [panel] : [])
     again.set(file, panels) // until its own job ends: the id is free, so no other round writes there
-    await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined), { ...(prev.github ? pr : { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }), before: stillHolds(file, prev) }, `re-review ${previous}`, {
+    await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined, ws.path !== home.path ? home.path : undefined), { ...(prev.github ? pr : { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }), before: stillHolds(file, prev) }, `re-review ${previous}`, {
       busy: reviewingNotice,
       opened: { head: t('notify.again'), review: prev.title },
       // The editors that asked show "reviewing again" until told.
@@ -866,9 +866,9 @@ export default function activate(host: OrcaWorkerApi): void {
     return reviewingNotice()
   }
   orca.panels.handle('review.again', async (input, { panel }) => {
-    const { tags, of, headRef } = unpack(input, panel.id, 'review.again')
+    const { tags, of } = unpack(input, panel.id, 'review.again')
     const { file, ws, text } = await tabFile(panel.id, tags)
-    await reviewAgain(ws, file, text, panel.id, of, headRef)
+    await reviewAgain(ws, file, text, panel.id, of)
     return { ok: true as const, gen: WORKER_GEN }
   })
   /** The file's round is over: the next click asks for a new one. */

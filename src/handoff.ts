@@ -40,11 +40,12 @@ export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
   ].join(' ')
 
 /** 다시 리뷰 요청: the same agent session reviews the branch again as a new round, linked to the last one: by id, and by its file, whose name or folder need not be its id's. */
-export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefined) =>
+/** `workspace`: the earlier round's, when the agent is in another folder. */
+export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefined, workspace?: string) =>
   [
     `The human judged the code review ${file} and the fixes are in. Review this branch again, as it is now (HEAD and the working tree), as a new round.`,
     `Call the ${MCP_NAME} MCP tool review_get_ledger first: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.`,
-    `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, previousPath "${file}", with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
+    `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, previousPath "${file}",${workspace ? ` previousWorkspace "${workspace}" (that file is in another folder than the code),` : ''} with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
     'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
   ].join(' ')
 
@@ -229,7 +230,7 @@ export type { HandoffResult }
 
 type Ws = { id: string; name: string; path: string }
 /** The agent a prompt about a PR's review goes to: its workspace, and the session there (none: a new agent). */
-export type Target = { ws: Ws } & Pick<DeliverOptions, 'terminalId' | 'sessionId' | 'agent' | 'resumes' | 'show' | 'focused'>
+export type Target = { ws: Ws } & Pick<DeliverOptions, 'terminalId' | 'sessionId' | 'agent' | 'onlyNamed' | 'note' | 'show' | 'focused'> & { /** Of the live one. */ state?: string }
 export const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
 
 /** Waits for the saved file to say `submitted`, then hands the fix over once for that submission; the same decisions go
@@ -259,16 +260,16 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     return change(now)
   })
   await o.record?.(handed)
-  const { ws: to, ...who }: Target = (await o.target?.(review)) ?? {
-    ws, focused: o.focused, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {})
-  }
   const last = review.handoff
   let key = submissionKey(review) // also when it goes out again after an older build's hand-off: never that build's key
   if (last && got(review)) {
     if (!canAskAgain(review, last, Date.now())) return { ...last, file, already: true }
-    const { agents } = await orca.host.call('agents.list', { workspaceId: to.id })
-    const busy = agents.find((a) => (a.terminalId === last.terminalId || (!!last.sessionId && a.sessionId === last.sessionId)) && (a.state === 'working' || ASKS.has(a.state)))
+    // Wherever it is: the PR may have got a checkout of its own since.
+    const busy = (await liveAgents(orca)).find((a) => (a.terminalId === last.terminalId || (!!last.sessionId && a.sessionId === last.sessionId)) && (a.state === 'working' || ASKS.has(a.state)))
     if (busy) throw new Error(coded('handoff.working', { agent: busy.agent ?? last.agent }))
+  }
+  const { ws: to, ...who }: Target = (await o.target?.(review)) ?? {
+    ws, focused: o.focused, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {})
   }
 
   // A delivery of these same decisions that never recorded its end: the agent may have them. An earlier worker went away
@@ -338,8 +339,10 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
   before?: () => Promise<unknown>
   /** Last, right before the text is typed (never for a launch, which needs no focus): shows the agent's workspace. Resolves with the way back. */
   show?: () => Promise<(() => Promise<void>) | undefined>
-  /** Without a sessionId: the earlier sessions that may be resumed (all). */
-  resumes?: (s: { branch: string | null }) => boolean
+  /** Without a terminalId or sessionId: a new agent, never one already there or the newest session. */
+  onlyNamed?: true
+  /** What a new agent is told after the prompt: its folder is not where the PR is. */
+  note?: string
   /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
   anyLive?: boolean
   /** Terminals `anyLive` passes over (changeWork). */
@@ -569,6 +572,11 @@ export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: s
   return { ...out, agent: choice.id }
 }
 
+export const localWorkspaces = async (orca: OrcaWorkerApi) => (await orca.host.call('workspace.list')).workspaces.filter((w) => w.hostId === 'local' || w.hostId === null)
+/** The live agents of every local workspace: agents.list tells of one at a time. */
+export const liveAgents = async (orca: OrcaWorkerApi, local?: Awaited<ReturnType<typeof localWorkspaces>>) =>
+  (await Promise.all((local ?? (await localWorkspaces(orca))).map(async (ws) => (await orca.host.call('agents.list', { workspaceId: ws.id })).agents.map((a) => ({ ...a, ws }))))).flat()
+
 export const CHANGE_SENT = 'change-send:'
 /** The approved edits that went out (gh.changeApply). Questions pass over their terminals, and over the worktrees made for
  *  them: otherwise a question about the PR would go to the agent that edits it, and take the person to its workspace. */
@@ -605,10 +613,10 @@ export async function sessionReady(orca: OrcaWorkerApi, workspaceId: string, ter
 export const asksPerson = (a: { terminalId: string | null; agent: string | null }) => Object.assign(new Error(coded('handoff.agentBusy')), { terminalId: a.terminalId!, agent: a.agent ?? 'agent' })
 
 /** Gets `prompt` to an agent in `ws`: (1) the live session (queued if it works, waits while it is blocked);
- *  (2) else that session (or the workspace's newest one that `resumes` allows) resumed; (3) else a new agent. */
+ *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
   const to = await reach(orca, ws, o).catch(nothingTyped)
-  if (!to) return { path: 'launch', ...await launch(orca, ws.id, prompt, o.fixAgent, o.before) }
+  if (!to) return { path: 'launch', ...await launch(orca, ws.id, o.note ? `${prompt}\n\n${o.note}` : prompt, o.fixAgent, o.before) }
   await o.before?.().catch(nothingTyped) // reach can wait minutes
   const back = await o.show?.().catch(nothingTyped)
   // A pinned agent can exit while before() saves the request, leaving a shell in the same panel.
@@ -617,6 +625,7 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
 }
 /** The session deliver types into, live or resumed, ready for it; undefined: a new agent is needed. */
 async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Sent | undefined> {
+  if (o.onlyNamed && !o.terminalId && !o.sessionId) return
   const poll = o.pollMs ?? 1000
   // Checked before anything starts, so a refusal leaves no resumed agent without its prompt.
   const canType = async () => {
@@ -649,7 +658,7 @@ async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Se
   }
   // (2) Resume an earlier session: the named one, else the workspace's newest that no terminal runs.
   const { sessions } = await orca.host.call('agent.listSessions', { workspaceId: ws.id, limit: 50 })
-  const pick = sessions.find((s) => s.sessionId === o.sessionId && !s.running) ?? (o.sessionId ? undefined : sessions.find((s) => !s.running && RESUMABLE.has(s.agent) && (o.resumes?.(s) ?? true)))
+  const pick = sessions.find((s) => s.sessionId === o.sessionId && !s.running) ?? (o.sessionId ? undefined : sessions.find((s) => !s.running && RESUMABLE.has(s.agent)))
   if (pick && RESUMABLE.has(pick.agent)) {
     await canType()
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })

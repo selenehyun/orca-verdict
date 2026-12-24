@@ -658,14 +658,14 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
  *  one of that name, else in any other of the folder (renamed). Not found is said and gives none, never another review's.
  *  Without either, the newest other review of the same head on the same branch (branchOf: `HEAD` names another on each); none for a
  *  review of plain files, whose head says nothing. */
-async function previousRound(root: string, dir: string, id: string, { head, branch }: { head?: string; branch?: string }, { previous, previousPath, workspace }: Obj, ctx: Context, warnings: string[]): Promise<Review | undefined> {
+async function previousRound(root: string, dir: string, id: string, { head, branch }: { head?: string; branch?: string }, { previous, previousPath, previousWorkspace, workspace }: Obj, ctx: Context, warnings: string[]): Promise<Review | undefined> {
   const read = async (file: string) => {
     const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
     return p.ok ? { ...p.review, id: p.review.id ?? basename(file).slice(0, -EXT.length) } : undefined
   }
   const isPrevious = (r: Review | undefined) => !!r && (previous === undefined || r.id === previous)
   if (previousPath !== undefined) {
-    const at = await locateFile({ path: previousPath, ...(workspace !== undefined ? { workspace } : {}) }, ctx).catch((e: Error) => void warnings.push(`previousPath: not read: ${e.message}`))
+    const at = await locateFile({ path: previousPath, ...((previousWorkspace ?? workspace) !== undefined ? { workspace: previousWorkspace ?? workspace } : {}) }, ctx).catch((e: Error) => void warnings.push(`previousPath: not read: ${e.message}`))
     const r = at && (await read(at.file))
     if (r && isPrevious(r)) return r
   }
@@ -711,7 +711,7 @@ async function reviewImport(args: Obj, ctx: Context) {
   }
   const repo = args.repo ?? imported.input.repo
   if (!repo && args.into === undefined) fail('repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)')
-  const out = await createReview({ ...imported.input, ...pick(args, ['workspace', 'id', 'title', 'whatItDoes', 'verdict', 'notChecked', 'into', 'review', 'skill', 'previous', 'previousPath']), repo }, ctx, { strict: false, skipped: imported.skipped })
+  const out = await createReview({ ...imported.input, ...pick(args, ['workspace', 'id', 'title', 'whatItDoes', 'verdict', 'notChecked', 'into', 'review', 'skill', 'previous', 'previousPath', 'previousWorkspace']), repo }, ctx, { strict: false, skipped: imported.skipped })
   return { source: imported.source, ...out }
 }
 
@@ -838,10 +838,20 @@ const emptyTree = async (root: string) => (await gitRun(root, ['hash-object', '-
 /** The file a fix of `path` changed: itself, else the one git says it was renamed to. One rule before and after commit. */
 const fixedFile = (files: ReviewFile[], path: string) => files.find((d) => d.path === path && fileStatus(d) !== 'deleted') ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path)
 
+/** A worktree or a clone of the review's folder, or a clone of its PR's repository. */
+async function sameRepository(checkout: string, home: string, r: Review): Promise<boolean> {
+  const of = async (at: string) => {
+    const [dir, remotes] = await Promise.all([['rev-parse', '--path-format=absolute', '--git-common-dir'], ['remote', '-v']].map((args) => gitRun(at, args).catch(() => '')))
+    return [dir!.trim(), ...[...remotes!.matchAll(/\t(\S+) \(fetch\)/g)].map(([, url]) => repoOfRemote(url!) ?? url!)].filter(Boolean)
+  }
+  const own = new Set([...(await of(home)), ...(r.github ? [`${r.github.owner}/${r.github.repo}`.toLowerCase()] : [])])
+  return (await of(checkout)).some((x) => own.has(x))
+}
 async function reviewAttachFix(args: Obj, ctx: Context) {
   const { file, root: home, review: r, update } = await locate(args, ctx)
   // The code is read where the fix was made; the review (a PR's) can be in another checkout.
   const root = args.checkout === undefined ? home : await workspaceRoot({ workspace: args.checkout }, ctx)
+  if (root !== home && !(await sameRepository(root, home, r))) fail(`checkout: ${root} is not a checkout of the review's repository`)
   if (args.commit !== undefined && !isSafeRef(args.commit)) fail('commit: expected a git ref')
   // Stored as its commit id: a name such as HEAD or a branch points at other code once more is committed. A full id this
   // clone has not fetched is taken as given when every fix brings its hunks (nothing to read from git).
@@ -1170,6 +1180,7 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 - Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop.
 `
 
+const PREVIOUS_WORKSPACE = { type: 'string', description: 'The workspace previousPath is in, when Verdict\'s prompt names one: another folder than the code.' }
 export const TOOLS = [
   {
     name: 'review_guide',
@@ -1196,6 +1207,7 @@ export const TOOLS = [
         skill: SKILL,
         previous: { type: 'string', description: 'A re-review: the earlier round\'s review id, so Orca compares this round with it.' },
         previousPath: { type: 'string', description: 'A re-review: the absolute path of the earlier round\'s file, as Verdict\'s prompt names it (the file may have another name or folder than its id says).' },
+        previousWorkspace: PREVIOUS_WORKSPACE,
         title: { type: 'string' },
         summary: { type: 'string' },
         whatItDoes: { type: 'string', description: '변경 내용 요약: what this change does, 2-3 sentences, in the user\'s language.' },
@@ -1315,6 +1327,7 @@ export const TOOLS = [
         path: { type: 'string', description: 'Absolute path of the .json report inside the workspace.' },
         previous: { type: 'string', description: "The earlier round's review id." },
         previousPath: { type: 'string', description: "The absolute path of the earlier round's review file." },
+        previousWorkspace: PREVIOUS_WORKSPACE,
         into: INTO,
         review: LOCATE.review,
         skill: SKILL,

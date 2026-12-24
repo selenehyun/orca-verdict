@@ -555,7 +555,7 @@ return [0, JSON.stringify(args.join(' ').includes('--repo o/app') && args[3] ===
   await withGh(`if (args[0] === 'api') return api({ full_name: 'o/app' })
 return [0, '[]']`, async () => {
     assert.equal((await workspaceForPr(orca, 'o/app', 'fix/timeout', 12))?.id, undefined)
-    assert.equal((await workspaceForPr(orca, 'o/app', 'elsewhere', 12))?.id, 'real')
+    assert.equal((await workspaceForPr(orca, 'o/app', 'elsewhere', 12))?.id, undefined)
   })
   // Another remote of it that could not be read may have the PR: not ruled out.
   await repos[1]!.git('remote', 'add', 'locked', 'https://github.com/locked/app.git')
@@ -967,7 +967,7 @@ return api({ data: { viewer, repository: { pullRequest: {
 
 test("a PR read straddling an account change is discarded, during the pages or after them", async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ pr: { viewer: string }; first: { viewed: { items: unknown[] } } }>> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('no workspace'), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') })
+  githubRequests({ storage: { get: async () => null, set: async () => {} }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('no workspace'), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') })
   const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: 'a', baseSha: 'b' }
   const read = `const body = JSON.parse(fs.readFileSync(0, 'utf8')), q = body.query
 const last = q === 'query { viewer { login } }'
