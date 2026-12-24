@@ -469,10 +469,40 @@ if (process.argv[6] === 'thread-reopen') {
 }
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
+// The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
+if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
+  let orca
+  const held = new Promise((go) => (window.__answerSettings = go))
+  Object.defineProperty(window, 'orca', { configurable: true, get: () => orca, set: (v) => {
+    const { get } = v.settings, { session } = v.document, { host } = v
+    v.settings.get = async (...a) => (window.__asked.push('settings'), await held, get(...a))
+    v.document.session = (...a) => (window.__asked.push('document'), session.call(v.document, ...a))
+    v.host = { has: (n) => n === 'editor.readTypography' || host.has(n), call: (n, ...a) => (window.__asked.push(n), host.call(n, ...a)) }
+    orca = v
+  } })
+  window.Worker = class extends Worker { constructor(url, o) { super(url, o); window.__asked.push('diff worker') } }` })
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 if (process.argv[5] === 'parts') {
   await (await import('./parts-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, theme: process.env.THEME ?? 'dark', only: process.argv[6] })
   process.exit(0)
+}
+// node real.mjs quiet sample unified start-together: nothing at the start waits for an answer that it does not need.
+if (process.argv[5] === 'start-together') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => { for (let i = 0; i < 100 && !(await ev(expr)); i++) await sleep(50) }
+  await until("window.__asked?.includes('settings')")
+  await sleep(300)
+  assert.deepEqual((await ev('window.__asked')).sort(), ['diff worker', 'document', 'editor.readTypography', 'settings'], 'all are asked for before the first answer')
+  assert.equal(await ev("document.querySelectorAll('.file').length"), 0, 'the review waits for the keys')
+  // Zoomed while the answers are on their way: newer than the size that was read.
+  await ev("window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Menlo, monospace', fontSize: 16, lineHeight: 24, fontLigatures: false, wordWrap: 'off' }))")
+  await ev('window.__answerSettings()')
+  await until("document.querySelector('.diff .view-line')")
+  assert.ok(await ev("!!document.querySelector('.diff .view-line')"), 'the review draws once they are in')
+  assert.equal(await ev("window.__asked.filter((x) => x === 'diff worker').length"), 1, 'the editors use the worker that was started')
+  assert.equal(await ev("document.documentElement.style.getPropertyValue('--code-size')"), '16px', 'a zoom during the start is kept')
+  console.log('PASS start-together')
+  ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'symbols') {
   await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
