@@ -348,8 +348,12 @@ process.on('uncaughtException', async (error) => {
 })
 await cdp('Runtime.enable')
 await cdp('Page.enable')
-// scripts/shots/compare.mjs: a record after each step.
-if (process.env.TRACE) cdp = await (await import('./trace.mjs')).traced(process.env.TRACE, cdp)
+// scripts/shots/compare.mjs: a record before and after each step, and at the end.
+if (process.env.TRACE) {
+  const { traced, traceEnd } = await import('./trace.mjs')
+  cdp = await traced(process.env.TRACE, cdp)
+  traceEnd(process.env.TRACE, port, ws, chrome)
+}
 if (process.env.SELECTION_REDUCED) await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 if (process.argv[5] === 'answer-agents') {

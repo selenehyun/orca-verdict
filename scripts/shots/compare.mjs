@@ -13,7 +13,7 @@ const root = join(import.meta.dirname, '..', '..')
 const TRIES = 4
 
 /** RGBA or RGB rows of an 8-bit PNG, as Chrome writes them. */
-export function pixels(png) {
+function pixels(png) {
   const width = png.readUInt32BE(16), height = png.readUInt32BE(20), size = png[25] === 6 ? 4 : 3
   const parts = []
   for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) if (png.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)))
@@ -29,24 +29,33 @@ export function pixels(png) {
   return { width, height, size, data }
 }
 
-/** Where the pictures of two sides differ, and where one side differs from itself (a moving mark: not compared), in words.
- * Chrome rounds a colour now one step of 255 up, now down: that is no difference. */
+/** What the plays of two sides say of one thing: nothing when all are alike, `found` when no old play is like any new one,
+ * `varies` when the old side is steady and only some new plays are like it, `unsteady` when the old side varies by itself. */
+function judge(olds, news, same) {
+  const steady = (side) => side.every((v) => same(v, side[0]))
+  if (!olds.some((v) => news.some((w) => same(v, w)))) return 'found'
+  return !steady(olds) ? 'unsteady' : steady(news) ? undefined : 'varies'
+}
+
+/** Where the pictures of two sides differ, by judge's words. Chrome rounds a colour now one step of 255 up, now down: that is no difference. */
 export function pictureDiff(olds, news) {
   if (new Set([...olds, ...news]).size === 1) return {}
   const sides = [olds, news].map((side) => [...new Set(side)].map((x) => pixels(Buffer.from(x, 'base64'))))
-  const [p, q] = sides.map((side) => side[0]), { width, height } = p
-  const other = sides.flat().find((x) => x.width !== width || x.height !== height)
-  if (other) return { [q.width === width && q.height === height ? 'moving' : 'found']: `size ${width}x${height} is now ${other.width}x${other.height}` }
-  const near = (a, b, at) => [0, 1, 2].every((c) => Math.abs(a.data[at * a.size + c] - b.data[at * b.size + c]) <= 1)
-  const area = () => ({ n: 0, left: Infinity, top: Infinity, right: 0, bottom: 0 }), found = area(), moving = area()
+  const [{ width, height }] = sides[0], all = sides.flat(), size = (x) => `${x.width}x${x.height}`
+  const sized = judge(...sides, (a, b) => size(a) === size(b))
+  if (sized) return { [sized]: `size ${[...new Set(all.map(size))].join(' or ')}` }
+  const areas = {}
   for (let at = 0; at < width * height; at++) {
-    const into = !sides.every((side) => side.every((x) => near(side[0], x, at))) ? moving : near(p, q, at) ? undefined : found
-    if (!into) continue
-    const x = at % width, y = (at - x) / width
-    into.n++; into.left = Math.min(into.left, x); into.right = Math.max(into.right, x); into.top = Math.min(into.top, y); into.bottom = Math.max(into.bottom, y)
+    const near = (a, b) => [0, 1, 2].every((c) => Math.abs(a.data[at * a.size + c] - b.data[at * b.size + c]) <= 1)
+    if (all.every((x) => near(all[0], x))) continue
+    let is = judge(...sides, near)
+    // A mark that moves by itself is seldom twice the same.
+    if (is === 'found' && !sides[0].every((x) => near(sides[0][0], x))) is = 'unsteady'
+    if (!is) continue
+    const area = (areas[is] ??= { n: 0, left: Infinity, top: Infinity, right: 0, bottom: 0 }), x = at % width, y = (at - x) / width
+    area.n++; area.left = Math.min(area.left, x); area.right = Math.max(area.right, x); area.top = Math.min(area.top, y); area.bottom = Math.max(area.bottom, y)
   }
-  const words = ({ n, left, right, top, bottom }) => n ? `${n} pixels, x ${left}-${right}, y ${top}-${bottom}` : undefined
-  return { found: words(found), moving: words(moving) }
+  return Object.fromEntries(Object.entries(areas).map(([is, { n, left, right, top, bottom }]) => [is, `${n} pixels, x ${left}-${right}, y ${top}-${bottom}`]))
 }
 
 /** The lines only one side has. */
@@ -60,48 +69,51 @@ function lines(a, b) {
 }
 
 /** One played scene as named facts: what each step showed, said and sent. */
-export function facts({ exit, steps }) {
+function facts({ exit, steps }) {
   const all = new Map([['end', { kind: 'how the scene ends', value: exit }]])
   const seen = {}
   steps.forEach((s, i) => {
+    if (!s.picture || !s.tree?.length) throw new Error(`No picture or tree of step ${i}: ${s.step}`)
     const n = (seen[s.step] = (seen[s.step] ?? 0) + 1)
     const where = `${s.step}${n > 1 ? ' #' + n : ''}`
-    for (const [kind, value] of [['picture', s.picture], ['tree', s.tree], ['focus', s.focus], ['scroll', s.scroll]]) all.set(`${kind} after ${where}`, { kind, value, i })
+    for (const [kind, value] of [['picture', s.picture], ['tree', s.tree], ['focus', s.focus], ['current', s.current], ['scroll', s.scroll]]) all.set(`${kind} after ${where}`, { kind, value, i })
   })
   // Said and sent have no exact step: a timer can carry one over to the next.
   all.set('said', { kind: 'said', value: steps.flatMap((s) => s.said) })
-  const sent = steps.flatMap((s) => s.sent)
-  for (const name of new Set(sent.map((m) => m.split(' ', m.startsWith('storage') ? 2 : 1).join(' ')))) {
-    const of = sent.filter((m) => m.startsWith(name + ' '))
-    // Saves wait for the person to stop, so how many there are depends on time: the last one is what comes back.
-    all.set('sent ' + name, { kind: 'sent', value: name.startsWith('storage') ? of.slice(-1) : of })
+  const sent = steps.flatMap((s) => s.sent), nameOf = (m) => m.name ?? m.split(' ', m.startsWith('settings') ? 2 : 1).join(' ')
+  for (const name of new Set(sent.map(nameOf))) {
+    const of = sent.filter((m) => nameOf(m) === name)
+    // Saves wait for the person to stop, so how many there are depends on time: the last one of each real key is what comes back.
+    all.set('sent ' + name, { kind: 'sent', value: of[0].name ? [...new Map(of.map((m) => [m.key, m.value])).values()] : of })
   }
   return all
 }
 
-/** Facts that no play of one side shares with any play of the other. Those that vary by themselves are `unsteady`. */
+/** The facts that differ, by judge's words. What is `unsteady` was not compared. */
 export function differences(olds, news) {
   const [a, b] = [olds, news].map((plays) => plays.map(facts))
   const same = (x, y) => JSON.stringify(x?.value) === JSON.stringify(y?.value)
   // After the last try: no two plays of one side are alike.
-  const restless = (plays) => plays.length === TRIES && !plays.some((v, i) => plays.some((w, j) => i < j && same(v, w)))
-  const found = [], unsteady = []
+  const restless = (plays) => plays.length >= TRIES && !plays.some((v, i) => plays.some((w, j) => i < j && same(v, w)))
+  const all = { found: [], varies: [], unsteady: [] }
   for (const name of new Set([...a, ...b].flatMap((m) => [...m.keys()]))) {
     const [x, y] = [a, b].map((plays) => plays.map((m) => m.get(name)))
-    if ([...x, ...y].every((v) => v?.kind === 'picture' && v.value)) {
-      const diff = pictureDiff(...[x, y].map((plays) => plays.map((v) => v.value)))
-      if (diff.found) found.push({ name, old: x[0], new: y[0], where: diff.found })
-      else if (diff.moving) unsteady.push(`${name} (${diff.moving})`)
-    } else if (!x.some((v) => y.some((w) => same(v, w))) && !(restless(x) && restless(y))) found.push({ name, old: x[0], new: y[0] })
-    else if (![...x, ...y].every((v) => same(v, x[0]))) unsteady.push(name)
+    if ([...x, ...y].every((v) => v?.kind === 'picture')) {
+      for (const [is, where] of Object.entries(pictureDiff(...[x, y].map((plays) => plays.map((v) => v.value))))) all[is].push({ name, where, old: x[0], new: y.find((v) => !same(v, x[0])) ?? y[0] })
+      continue
+    }
+    let is = judge(x, y, same)
+    if (is === 'found' && restless(x) && restless(y)) is = 'unsteady'
+    if (is) all[is].push({ name, old: x[0], new: y.find((v) => !same(v, x[0])) ?? y[0] })
   }
-  return { found, unsteady }
+  return all
 }
 
 function checkout(of, name, temp) {
-  const dir = join(temp, name)
+  const dir = join(temp, name), folder = existsSync(join(of, 'orca-plugin.json'))
+  if (!folder) execFileSync('git', ['rev-parse', '--verify', '--quiet', of + '^{commit}'], { cwd: root })
   mkdirSync(dir)
-  if (existsSync(join(of, 'orca-plugin.json'))) {
+  if (folder) {
     const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: of, encoding: 'utf8' }).split('\0').filter((f) => f && existsSync(join(of, f)))
     for (const file of files) cpSync(join(of, file), join(dir, file))
   } else execFileSync('sh', ['-c', 'git archive "$1" | tar x -C "$2"', '-', of, dir], { cwd: root })
@@ -134,6 +146,12 @@ export const later = (olds, news) => {
   return Number.isFinite(b - a) && b > a * 1.3 && b - a > 100
 }
 
+/** The scenes with these words, or all; `refresh-pinned worker` ends before there is a page. */
+export const choose = (text, words) => parse(text).map(({ command }) => command)
+  .filter((command) => command.includes('real.mjs') && !command.endsWith('refresh-pinned worker') && (words[0] === 'all' || words.every((word) => command.split(/\s+/).includes(word))))
+
+export const summary = ({ bad, short, of, skipped }) => `${bad ? `${bad} differences` : 'No difference in what was compared'}; ${short} of ${of} scenes cut short, ${skipped} facts not compared`
+
 const median = (list) => list.toSorted((a, b) => a - b)[list.length >> 1]
 
 if (import.meta.main) {
@@ -141,8 +159,7 @@ if (import.meta.main) {
   if (!next || !words.length) throw new Error('Usage: node scripts/shots/compare.mjs <old> <new> <words of a scene | all> [--size=own,dark-1400,light-1400,dark-320,light-320]')
   const sizes = (process.argv.find((a) => a.startsWith('--size='))?.slice(7) ?? 'own,dark-1400,light-1400,dark-320,light-320').split(',')
   const at = (command, theme, width) => command.replace(/\b(?:THEME|W)=\S+ /g, '').replace(/\bnode /, `THEME=${theme} W=${width} node `)
-  const scenes = parse(readFileSync(join(import.meta.dirname, 'scenes.txt'), 'utf8')).map(({ command }) => command)
-    .filter((command) => command.includes('real.mjs') && (words[0] === 'all' || words.every((word) => command.split(/\s+/).includes(word))))
+  const scenes = choose(readFileSync(join(import.meta.dirname, 'scenes.txt'), 'utf8'), words)
   // `own` is the theme and width scenes.txt gives, real.mjs's defaults without. Many scenes hold only at that width.
   const own = scenes.map((command) => at(command, /\bTHEME=(\S+)/.exec(command)?.[1] ?? 'dark', /\bW=(\S+)/.exec(command)?.[1] ?? 1400))
   const plan = [...new Set(sizes.flatMap((size) => size === 'own' ? own : scenes.map((command) => at(command, ...size.split('-')))))]
@@ -152,41 +169,53 @@ if (import.meta.main) {
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
   const dirs = [old, next].map((of, i) => checkout(existsSync(of) && statSync(of).isDirectory() ? resolve(of) : of, ['old', 'new'][i], temp))
-  const drawn = [[], []]
-  let bad = 0, short = 0
+  const drawn = [[], []], ownSteps = new Map(), scene = (command) => command.replace(/\b(?:THEME|W)=\S+ /g, '')
+  let bad = 0, short = 0, skipped = 0
   for (const [i, command] of plan.entries()) {
     const plays = [[], []]
+    const again = (side) => plays[side].push(play(dirs[side], command, join(temp, `${i}-${side}-${plays[side].length}`)))
     let result, late
-    // A difference counts when it comes back every time; what varies on one commit alone does not.
-    for (let n = 0; n < TRIES && (!n || result.found.length || late); n++) {
-      for (const side of n % 2 ? [1, 0] : [0, 1]) plays[side].push(play(dirs[side], command, join(temp, `${i}-${side}-${n}`)))
+    const compare = () => {
       result = differences(...plays)
-      late = later(...plays.map((list) => list.flatMap(({ steps }) => steps[0]?.drawn ?? [])))
+      late = later(...plays.map((list) => list.flatMap(({ steps }) => steps.find((s) => s.drawn)?.drawn ?? [])))
+      return result.found.length || result.varies.length || late
     }
-    plays.forEach((list, side) => list.forEach(({ steps }) => { if (steps[0]?.drawn) drawn[side].push(steps[0].drawn) }))
-    const first = plays[0].find((p) => p.exit === 'passes') ?? plays[0][0], ends = first.exit === 'passes'
-    console.log(`${result.found.length ? 'DIFFERENT' : ends ? 'same     ' : 'CUT SHORT'} ${command} (${first.steps.length} steps, ${first.exit}${result.unsteady.length ? `; not compared, it varies by itself: ${result.unsteady.join(', ')}` : ''})`)
+    // A difference counts when it comes back every time.
+    for (let n = 0; n < TRIES && (!n || compare()); n++) for (const side of n % 2 ? [1, 0] : [0, 1]) again(side)
+    // Does the old side do it too, only more seldom?
+    while (compare() && plays[0].length < TRIES * 2) again(0)
+    plays.forEach((list, side) => list.forEach(({ steps }) => { const at = steps.find((s) => s.drawn)?.drawn; if (at) drawn[side].push(at) }))
+    const first = plays[0].find((p) => p.exit === 'passes') ?? plays[0][0], ends = first.exit === 'passes', { found, varies, unsteady } = result
+    if (own.includes(command)) ownSteps.set(scene(command), first.steps.length)
+    const restless = Math.max(...plays.flat().map(({ steps }) => steps.filter((s) => s.restless).length))
+    console.log(`${found.length ? 'DIFFERENT ' : varies.length ? 'NOW VARIES' : late ? 'LATER     ' : ends ? 'same      ' : 'CUT SHORT '} ${command} (${[
+      ends ? `${first.steps.length} records` : `${first.steps.length} of ${ownSteps.get(scene(command)) ?? 'an unknown number of'} records`, first.exit,
+      ...(restless ? [`${restless} records taken while the page still changed`] : []),
+      ...(unsteady.length ? ['not compared, it varies on the old side too: ' + unsteady.map(({ name, where }) => name + (where ? ` (${where})` : '')).join(', ')] : [])
+    ].join('; ')})`)
     // On the old side a scene must hold where scenes.txt runs it; at another width it may give up, and is the same only until then.
     if (!first.steps.length || (!ends && own.includes(command))) { bad++; console.log('  the scene does not hold on the old side') }
     else if (!ends) short++
-    if (result.found.length) bad++
-    if (late) { bad++; console.log('  DIFFERENT the first diff is drawn later in every play') }
-    for (const { name, old: a, new: b, where } of result.found.slice(0, 12)) {
-      let what = `${JSON.stringify(a?.value)?.slice(0, 300) ?? 'absent'} is now ${JSON.stringify(b?.value)?.slice(0, 300) ?? 'absent'}`
-      if (where) {
-        const file = `${i}-${a.i}`
-        writeFileSync(join(out, file + '-old.png'), a.value, 'base64')
-        writeFileSync(join(out, file + '-new.png'), b.value, 'base64')
-        what = `${where} (.shots/compare/${file}-old.png, -new.png)`
-      } else if (Array.isArray(a?.value) && Array.isArray(b?.value)) what = '\n      ' + lines(a.value, b.value)
-      console.log(`  ${name}: ${what}`)
+    if (found.length || varies.length || late) bad++
+    if (late) console.log('  the first diff is drawn later in every play')
+    skipped += unsteady.length
+    for (const [is, list] of [['', found], ['only in some plays, ', varies]]) {
+      for (const { name, old: a, new: b, where } of list.slice(0, 12)) {
+        let what = `${JSON.stringify(a?.value)?.slice(0, 300) ?? 'absent'} is now ${JSON.stringify(b?.value)?.slice(0, 300) ?? 'absent'}`
+        if (where) {
+          const file = `${i}-${a.i}`
+          writeFileSync(join(out, file + '-old.png'), a.value, 'base64')
+          writeFileSync(join(out, file + '-new.png'), b.value, 'base64')
+          what = `${where} (.shots/compare/${file}-old.png, -new.png)`
+        } else if (Array.isArray(a?.value) && Array.isArray(b?.value)) what = '\n      ' + lines(a.value, b.value)
+        console.log(`  ${is}${name}: ${what}`)
+      }
+      if (list.length > 12) console.log(`  and ${list.length - 12} more`)
     }
-    if (result.found.length > 12) console.log(`  and ${result.found.length - 12} more`)
     for (const { to } of plays.flat()) rmSync(to, { recursive: true, force: true })
   }
-  const [a, b] = drawn.map(median)
-  console.log(`First drawn diff, median of ${drawn[0].length} and ${drawn[1].length} plays: ${Math.round(a)} ms, now ${Math.round(b)} ms`)
-  if (short) console.log(`${short} scenes gave up at a width that is not theirs: compared until then`)
-  console.log(bad ? `${bad} differences` : 'No difference')
+  const time = (list) => (list.length ? Math.round(median(list)) + ' ms' : 'not measured')
+  console.log(`First drawn diff, median of ${drawn[0].length} and ${drawn[1].length} plays: ${time(drawn[0])}, now ${time(drawn[1])}`)
+  console.log(summary({ bad, short, of: plan.length, skipped }))
   if (bad) process.exitCode = 1
 }

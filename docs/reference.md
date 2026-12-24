@@ -661,7 +661,7 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 ### Same-screen check
 
-`compare.mjs` plays the same scenes on two commits and reports what a person or the worker would notice: after each step the picture, the accessibility tree, the focus, the scroll, and over the scene what is said, what is sent to the worker, what is saved last, how it ends, and the time to the first drawn diff. Use it for a change that must not show, such as [moving a zone to React](zones.md).
+`compare.mjs` plays the same scenes on two commits and reports what a person or the worker would notice: before and after each step, and at the end, the picture, the accessibility tree, the focus, the current row, the scroll, and over the scene what is said, what is sent to the worker, what is saved or deleted last under each key, how it ends, and the time to the first drawn diff. Use it for a change that must not show, such as [moving a zone to React](zones.md).
 
 ```sh
 node scripts/shots/compare.mjs origin/main . finish-dialog        # two commits or folders (. has your unsaved work), then words of a scenes.txt line
@@ -670,9 +670,11 @@ node scripts/shots/compare.mjs origin/main . all                  # every scene 
 ```
 
 - Both sides play this checkout's scenes, so a scene that names a new control fails on the old side.
-- The page's clock moves one second per step, spinners stand still, carets are hidden, and a colour one step of 255 off counts as the same. What still differs is played again, up to four times. It counts only when no play of one side is like any play of the other. What varies on one commit, such as a moving mark, is listed as not compared; in a picture that is only those pixels. A later first diff counts when every play is later.
-- `own` is the theme and width of `scenes.txt`. At another width a scene may give up: `CUT SHORT` says how many steps were compared.
-- It ends with exit code 1 on a difference and keeps both pictures in `.shots/compare/`.
+- The page's clock moves one second per step, spinners stand still, carets are hidden, and a colour one step of 255 off counts as the same.
+- What differs is played again, up to four times, and then on the old side up to four times more. `DIFFERENT`: no play of the old side is like any of the new. `NOW VARIES`: the old side is steady and the new one is not, such as a focus that is lost now and then. `LATER`: every new play draws its first diff later. What varies on the old side too is listed as not compared; in a picture that is only those pixels. A scene that is unsteady on both sides can still end in `NOW VARIES` by chance: compare the old commit with itself to know.
+- `own` is the theme and width of `scenes.txt`. At another width a scene may give up: `CUT SHORT` says how many records were compared, and the last line how many scenes were cut short.
+- **Not seen:** a wrong frame between two records (a flash, a short loss of focus, a scroll put back at once), what shows only while the pointer rests on something, unless a click follows, a wrong colour in the same pixels as a mark that moves by itself, and the order between messages of different names.
+- It ends with exit code 1 on any of the three and keeps both pictures in `.shots/compare/`.
 
 ### README and images
 

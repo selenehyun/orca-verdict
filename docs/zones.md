@@ -1,6 +1,6 @@
 # What each zone of the review screen promises
 
-The review screen moves from `h()` to React zone by zone. This is what a move must keep, read from the code and the scenes at `795be4cb`. `node scripts/shots/compare.mjs` ([How to run it](reference.md#same-screen-check)) finds a broken promise only where a scene goes, so write a scene for each **No scene** line of a zone on `main` before that zone moves. When a promise changes on purpose, change it here in the same PR.
+The review screen moves from `h()` to React zone by zone. This is what a move must keep, read from the code and the scenes at `c44343ee`. `node scripts/shots/compare.mjs` ([How to run it](reference.md#same-screen-check)) finds a broken promise only where a scene goes, so write a scene for each **No scene** line of a zone on `main` before that zone moves. When a promise changes on purpose, change it here in the same PR.
 
 "No scene" means that no command in `scripts/shots/scenes.txt` presses that key or reaches that state. A unit test may still cover the rule behind it. `real.mjs` also has scenes that `scenes.txt` does not run, such as `skills`, `draft-owner` and `draft-send`: run them once by hand, and add them when they pass.
 
@@ -16,10 +16,11 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | A popup keeps its scroll. | `keepPopupScroll` | `popup` |
 | Behind a modal dialog nothing takes the focus or the pointer. | `coverPage` | `finish-dialog`, `gh merge` |
 | Exactly one box has the current outline (`data-now`); its row has `aria-current`. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
-| New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for 10 s. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
+| New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for up to 10 s. A newer line of the same kind takes its place at once; an answer that arrived never gives way. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
 | Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; **no scene** for `N`, `O`, `⇧K` |
 | The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys` |
 | A tab return, a reload or a restart brings back layout, folds, current finding and scroll (scroll within an hour). They are saved 300 ms after a change and on page hide, as `view:<review>`. | `savePrefs`, `loadPrefs`, `restoreScroll` | `reopened`, `tabswitch-cache`, `focus-view` |
+| The file or line that was being read comes back to its place on screen, also when a file above it opened, the file order changed, or the tab closed while lines were loading. | `takePlace`, `placeRead`, `lineLate` | `order review-md return` |
 | Unsent text comes back in its box, or under **Unsent text** when the box is gone. | `keepBox`, `recoverBoxes`, `lostBoxes` | `gh draft-remount`, `disk-recovery` |
 | The status bar item gets the progress 300 ms after a draw, only when it changed, and again every 30 s. | `pushStatus` | **No scene** for the texts |
 
@@ -76,18 +77,29 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Said:** its message through `flash` and `announce`, not by the line itself. When all is decided, the line shows the next step and says it (`data-say`). What a start still waits for is said once after 400 ms (`startSign` in `github.ts`).
 - **State:** reads `review`, `mode`, `draft`, `message`, `briefMessage`, `selected`, `currentId`, `currentLine`, `prefs`, `ledger`, `handoff`, and `loaded`, `prAsked`, `prRead` and `lookedFor` through `startSign`. Writes `draft` (`setDraft`) and `costOpen`.
 - **Scenes:** `starting`, `order`, `finish-dialog`, `decision-autosave`, `last-decision`, `popup`, `view-settings`, `gh selection-marks`.
-- **No scene:** none found.
+- **No scene:** `3` as the dismiss reason.
 
 ## Dialogs
 
 - **Drawn by:** `renderSummary` in `cards.ts` (finish), `overlay` and `mergeDialog` in `github.ts` (submit, merge), and the Open PR form (`openForm`), which runs without a review.
-- **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `Enter`, `Esc`.
-- **Focus:** finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
+- **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
+- **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Kept:** the submit text, the chosen verdict and the armed **Discard**; the dialog is open again after a tab return.
 - **Said:** hand-off result and refused write (`role=alert`, `data-say`).
 - **State:** finish reads `review`, `prefs`, `currentLine`, `handoff`, `sending`. Submit and merge read and write `desk`, `merge`, `busy`.
 - **Scenes:** `finish-dialog`, `finish-command`, `gh merge`, `gh resolved-thread`, `answer-recovery`, `welcome`.
 - **No scene:** the chosen verdict after a return to its review.
+
+## Code
+
+- **Drawn by:** `renderDiff` in `diff.ts`: per file a head (`fileHead`: fold button, status, line counts, **Viewed**, **Open**) and a Monaco diff editor, with the explanation dots (`markButton`, `markPicker`), the changed-behavior notes and the box on a selection (`commentWidget`). `symbols.ts` adds go to definition and usages.
+- **Keys:** `J`, `K` (finding, or file in the files tab), `⇧J`, `⇧K` (file), `S` (layout), `⇧S` (layout of one file), `V` (viewed), `O` (open), `M` (marks). `F12` and `⌘`-click go to a definition, `⇧F12` lists usages, `⌥F12` shows it in place; in the list `F4` steps on, `Enter` opens, `Esc` closes. The back and forward keys return (`historyKey`).
+- **Focus:** a folded or opened file keeps it on its name. The picker of the dots opens on its first row and gives it back.
+- **Kept:** each editor lives on while its file has the same content, so its selection and scroll stay. What is read stays at its place while files above change height.
+- **Said:** a failed read of the lines once, in the bottom bar and not in every head, which has **Retry** (`linesNote`); a search for a name (`symbols.ts`). Each head is a heading, and cards inside Monaco are open to screen readers (`exposeZones`).
+- **State:** reads `review`, `prefs`, `currentId`, `currentLine`, `focusMode`, `explanationMarks`, `walk`, `live`; its own `codeSel` is read by `cards.ts`. `symbols.ts` has 12 `let`, none read elsewhere.
+- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`.
+- **No scene:** `⇧S`, `O`, **Retry** after a failed read of the lines.
 
 ## Cards
 
@@ -140,4 +152,5 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 1. **Alone, in this order:** bottom bar, hint line, header, left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call.
 2. **Together:** cards, GitHub threads, conversation, walkthrough, submit and merge dialogs. They share the text boxes (`mode`, `draft`, `desk`), the focus rules and `placeZones`, and `threadEl` is drawn in two of them at once. While some of them draw in React and some do not, each redraw has two owners of the same focus and the same zone height.
-3. **Last, or not at all:** the cursor. It draws no controls but View settings, and depends on the others only by anchor names.
+3. **The code** stays as it is: Monaco draws it. Only its file heads can move, with the group of step 2, which places its boxes between the lines.
+4. **Last, or not at all:** the cursor. It draws no controls but View settings, and depends on the others only by anchor names.
