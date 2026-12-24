@@ -7404,6 +7404,39 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(await ev(`window.__on2.filter((x) => x === '${ids[0]}')`), [], `${name}: not for a moment on the other`)
       await ev('window.__on2 = undefined')
     }
+    // A long comment of a thread on the diff can be read to its last line in the list too, beside the open entry and without it; so can what ends the list and the open entry.
+    const [end, last] = ['The very last line.', (sel) => `[...document.querySelectorAll('${sel}')].filter((e) => e.checkVisibility()).at(-1)`]
+    const long = Array.from({ length: 40 }, (_, i) => `Paragraph ${i}. The label is read by the list and by the form.`).join('\n\n') + '\n\n```ts\nconst one = 1\n```\n\n' + end
+    await ev(`window.__gh.threads().find((x) => x.id === 'seed-thread').comments[0].body = ${JSON.stringify(long)}`)
+    await refresh()
+    /** Turns the wheel over `box` until all of `target` is in its visible part. */
+    const reach = async (box, target, what) => {
+      const seen = () => ev(`(() => { const e = ${target}, b = document.querySelector('${box}').getBoundingClientRect(); if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= b.top && r.bottom <= Math.min(b.bottom, innerHeight) && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })()`)
+      await ev(`document.querySelector('${box}').scrollTop = 0`)
+      const [x, y] = await ev(`(() => { const r = document.querySelector('${box}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+      await mouse('mouseMoved', x, y)
+      for (let i = 0; i < 80 && !await seen(); i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 }); await sleep(60) }
+      assert.ok(await seen(), `${what}: the wheel reaches it`)
+    }
+    const listed = '.conv [data-id="seed-thread"]'
+    for (const wide of [false, true]) {
+      if (await open()) { await press('[data-anchor="wide.close"]'); await sleep(300) }
+      if (wide) await pressWide('seed-thread')
+      const what = wide ? 'beside the open entry' : 'list alone'
+      await ev(`document.querySelector('${listed}').scrollIntoView({ block: 'start' })`)
+      await sleep(300)
+      await shot(`wide-entry-cut-${wide ? 'open' : 'list'}-${tag}`)
+      assert.ok(await ev(`document.querySelector('${listed} .conv-more')?.checkVisibility() ?? false`), `${what}: a cut comment has More`)
+      await press(`${listed} .conv-more`)
+      await reach('.plist', last(`${listed} .md p`), `${what}, last line`)
+      assert.equal(await ev(`${last(`${listed} .md p`)}.textContent`), end)
+      await shot(`wide-entry-whole-${wide ? 'open' : 'list'}-${tag}`)
+      await press(`${listed} .conv-more`)
+      await reach('.plist', last('.plist button'), `${what}, end of the list`)
+      if (!wide) continue
+      await reach('.wide', last('.wide .gh-reply textarea'), 'open entry, reply box')
+      await reach('.wide', last('.wide button'), 'open entry, last button')
+    }
     console.log('PASS wide-entry')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
