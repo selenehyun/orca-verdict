@@ -397,7 +397,17 @@ const LOST: [string, string, string][] = [
   ["import type { A } from './star'\ninterface M extends A, B {}\nexport const f = (c: M) => c.id", 'c.id', 'id'],
   ["import { assert } from 'k'\nexport const f = (b: B) => { assert(b instanceof D); return b.id }", 'b.id', 'id'],
   ["import { isTask } from 'k'\nexport const f = (b: B) => isTask(b) ? b.id : 0", 'b.id', 'id'],
-  ["import { o } from 'k'\ndeclare function f<T>(o: { kind: 'a' }, t: T): B\ndeclare function f<T>(o: { kind: 'b' }, t: T): C\nf(o, 1).id", ').id', 'id']
+  ["import { o } from 'k'\ndeclare function f<T>(o: { kind: 'a' }, t: T): B\ndeclare function f<T>(o: { kind: 'b' }, t: T): C\nf(o, 1).id", ').id', 'id'],
+  // The package's type is in the forms themselves, and nothing given has it.
+  ["import type { K } from 'k'\ndeclare function f(o: { by: K }): B\ndeclare function f(o: { by: string }): C\nf({ by: 'x' }).id", ').id', 'id'],
+  ["import type { K } from 'k'\ndeclare function f(o: { by: K }): B\ndeclare function f(o: { by: string }): C\nf({ by: 'x' })", "f({ by: 'x'", 'f'],
+  // Narrowed by the package's class or guard some steps before the name.
+  ["import { E } from 'k'\ndeclare const e: { b: B }\ne instanceof E ? e.b.id : 0", 'b.id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { get(): B }\ne instanceof E ? e.get().id : 0", ').id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { all: B[] }\ne instanceof E ? e.all[0].id : 0", '].id', 'id'],
+  ["import { isE } from 'k'\ndeclare const e: { b: B }\nisE(e) ? e.b.id : 0", 'b.id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { b: B }\nif (e instanceof E) { const b = e.b; b.id }", ' b.id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { b: B }\nif (e instanceof E) { const { b } = e; b.id }", ' b.id', 'id']
 ]
 test('a name whose meaning a package that is not installed can change has no answer', async () => {
   const types = { 'package.json': '{ "dependencies": { "k": "1" } }', 'star.ts': "export * from 'k'\n", 't.ts': 'export interface B { id: number }\nexport interface C { id: 2 }\nexport class D { id = 3 }\n' }
@@ -408,10 +418,35 @@ test('a name whose meaning a package that is not installed can change has no ans
   const tag = 'const B = (p: { id: string }) => null\nconst x = <a href="" style={{ top: 1 }}><B id="" /></a>\n'
   for (const [at, word, line] of [['href=', 'href', 'unknown'], ['top:', 'top', 'unknown'], ['id=', 'id', 'm.tsx:1']]) assert.equal(await engine({ ...types, 'm.tsx': tag }).definition('m.tsx', at, word), line, word)
   assert.equal(await engine({ ...types, 'jsx.d.ts': 'declare namespace JSX {\n  interface IntrinsicElements {\n    a: { href: string; style: object }\n  }\n}\n', 'm.tsx': tag }).definition('m.tsx', 'href=', 'href'), 'jsx.d.ts:3')
+  // Forms that take nothing of the package are told apart as ever, next to it too.
+  const forms = "import { expect } from 'k'\nimport type { B, C } from './t'\ninterface A { kind: 'a' }\ndeclare function f(o: A): B\ndeclare function f(o: { kind: 'b' }): C\nexpect(f({ kind: 'b' }).id)\n"
+  assert.equal(await engine({ ...types, 'm.ts': forms }).definition('m.ts', ').id', 'id'), 't.ts:2')
+  const narrowed = "import { E } from 'k'\nimport type { B } from './t'\ndeclare const e: { b: B }\ne instanceof E ? e.b.id : 0\n"
+  assert.deepEqual(await engine({ ...types, 'm.ts': narrowed }).usages(['t.ts', 'id: number', 'id']), { rows: [], unsure: 1 })
   // What a class has itself is its own, whatever the package's class holds.
   const own = "import * as K from 'k'\nclass Q extends K.Base<number> {\n  go() {}\n}\nnew Q().go()\n"
   assert.equal(await engine({ ...types, 'm.ts': own }).definition('m.ts', ').go', 'go'), 'm.ts:3')
   assert.deepEqual(await engine({ ...types, 'm.ts': own }).usages(['m.ts', 'go() {}', 'go']), { rows: ['m.ts:5'], unsure: 0 })
+})
+
+test('settings the read limit cut off are read by the next search', async () => {
+  const files: Record<string, string> = { 'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }', 'src/x.ts': 'export const x = 1\n', 'src/m.ts': "import { x } from '@/x'\nx\n" }
+  const { finder, definition } = engine(files, { remote: true })
+  let shut = true
+  finder.io.read = async (list: string[]) => list.map((p) => (shut && p === 'tsconfig.json' ? null : files[p]))
+  assert.equal(await definition('src/m.ts', "x }", 'x'), 'unknown')
+  shut = finder.spent = false
+  assert.equal(await definition('src/m.ts', "x }", 'x'), 'src/x.ts:1')
+})
+
+test('one place that two types share is one definition', async () => {
+  const use = "interface O { a: number; b: string }\nconst o: Pick<O, 'a'> | Omit<O, 'b'> = { a: 1 }\n"
+  assert.equal(await engine({ 'm.ts': use }).definition('m.ts', '{ a: 1', 'a'), 'm.ts:1')
+})
+
+test('a tsconfig TypeScript fails on does not fail the search', async () => {
+  for (const config of ['{ "references": [null] }', JSON.stringify({ include: Array.from({ length: 20_000 }, (_, i) => `folder-${i}/**/*`) })])
+    assert.equal(await engine({ 'tsconfig.json': config, 'm.ts': 'const a = 1\nexport const b = a\n' }).definition('m.ts', '= a', 'a'), 'm.ts:1')
 })
 
 test('what another commit fills the heap with is let go before a search gives up', async () => {

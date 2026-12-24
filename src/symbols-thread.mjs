@@ -279,7 +279,10 @@ export class Finder {
       }
       // shortcut: 200 declaration files of a project, 10 without a clone; a global of the others stays unknown.
       const ambient = found.ambient.slice(0, this.remote ? 10 : 200)
-      this.projects.set(path, { options: next, ambient, optionsKey: JSON.stringify(next), key: JSON.stringify([next, ambient]) })
+      const project = { options: next, ambient, optionsKey: JSON.stringify(next), key: JSON.stringify([next, ambient]) }
+      // Not all of its settings could be read: the next search may read more.
+      if (this.missing.size) return project
+      this.projects.set(path, project)
     }
     return this.projects.get(path)
   }
@@ -306,7 +309,13 @@ export class Finder {
       return { files: [...new Set([...files, ...(rest !== undefined && cut < 0 ? [rest] : [])])], directories: [...new Set([...directories, ...(cut < 0 ? [] : [rest.slice(0, cut)])])] }
     }
     const host = { ...this.fs, readDirectory: (root, extensions, excludes, includes, depth) => ts.matchFiles(root, extensions, excludes, includes, true, '/r', depth, only, (x) => x) }
-    const parse = (name) => ts.getParsedCommandLineOfConfigFile(name, {}, host)
+    const parse = (name) => {
+      try {
+        return ts.getParsedCommandLineOfConfigFile(name, {}, host)
+      } catch {
+        return { options: {}, fileNames: [] } // `"references": [null]`, or more patterns than one expression holds
+      }
+    }
     const as = ({ options, fileNames }) => ({ options, ambient: fileNames.map((f) => f.slice(ROOT.length)).filter((p) => AMBIENT.test(p) && this.tree.has(p)) })
     let nearest
     for (let dir = posix.dirname(file); dir.startsWith('/r'); dir = posix.dirname(dir)) {
@@ -527,18 +536,49 @@ export class Finder {
     return !checker.resolveName('JSX', undefined, ts.SymbolFlags.Namespace, false) && !(file && checker.getJsxIntrinsicTagNamesAt(file).length)
   }
 
-  /** Whether the way to the name goes through a function with several forms, given something no import here leads to: which form
-   *  it is cannot be told, and TypeScript just takes one. Asked while `otherwise` looks. */
+  /** Whether what a form of a function takes names, itself or through types of the repository, something no import here leads to. */
+  lacks({ declaration, parameters }) {
+    const checker = this.svc.getProgram().getTypeChecker()
+    const seen = new Set()
+    const names = (n) => {
+      if (ts.isBlock(n)) return false
+      const name = ts.isTypeReferenceNode(n) ? n.typeName : ts.isExpressionWithTypeArguments(n) ? n.expression : ts.isTypeQueryNode(n) ? n.exprName : ts.isImportTypeNode(n) ? (n.qualifier ?? n.argument) : undefined
+      if (name) {
+        let symbol = checker.getSymbolAtLocation(name)
+        if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)
+        if (!symbol || checker.isUnknownSymbol(symbol)) return true
+        if (!seen.has(symbol)) {
+          seen.add(symbol)
+          for (const d of symbol.declarations ?? []) {
+            const { fileName } = d.getSourceFile()
+            if (fileName.startsWith('/apart') || (fileName.startsWith(ROOT) && !ts.isSourceFile(d) && names(d))) return true
+          }
+        }
+      }
+      return !!ts.forEachChild(n, names)
+    }
+    return [...(declaration.typeParameters ?? []), ...declaration.parameters].some(names)
+      // The type a form is given by what it belongs to: `set(x: T)` of a `Store<Lost>`.
+      || parameters.some((x) => checker.typeToString(checker.getTypeOfSymbol(x), undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any'))
+  }
+
+  /** Whether the way to the name goes through something that what no import here leads to decides, and TypeScript just takes one:
+   *  the form of a function that has several (what is missing may be in its own parameters), or a type narrowed by it. Asked
+   *  while `otherwise` looks. */
   forked(node) {
     const checker = this.svc.getProgram().getTypeChecker()
     const seen = new Set()
     const way = (n) => {
       if (!n || seen.has(n)) return false
       seen.add(n)
+      const type = n !== node && ts.isExpression(n) && checker.getTypeAtLocation(n)
+      if (type && type.isIntersection() && type.types.some((x) => x.symbol?.name === '$Any')) return true
       if (ts.isCallOrNewExpression(n)) {
-        const type = checker.getTypeAtLocation(n.expression)
-        const forms = ts.isNewExpression(n) ? type.getConstructSignatures() : type.getCallSignatures()
-        if (forms.length > 1 && !forms[0].declaration?.getSourceFile().fileName.startsWith('/apart') && n.arguments?.some((a) => !ts.isFunctionLike(a) && checker.typeToString(checker.getTypeAtLocation(a), undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any'))) return true
+        const called = checker.getTypeAtLocation(n.expression)
+        const forms = ts.isNewExpression(n) ? called.getConstructSignatures() : called.getCallSignatures()
+        const given = () => n.arguments?.some((a) => !ts.isFunctionLike(a) && checker.typeToString(checker.getTypeAtLocation(a), undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any'))
+        const from = (root) => (f) => f.declaration?.getSourceFile().fileName.startsWith(root)
+        if (forms.length > 1 && !from('/apart')(forms[0]) && (forms.some((f) => from(ROOT)(f) && this.lacks(f)) || given())) return true
         return way(n.expression)
       }
       if (ts.isIdentifier(n)) {
@@ -701,7 +741,7 @@ export class Finder {
     }
     const self = mine.some((d) => d.fileName === ROOT + spot.path && pos >= d.textSpan.start && pos < d.textSpan.start + d.textSpan.length)
     const places = mine.map((d) => this.place(d.fileName, d.textSpan.start, d.textSpan.length))
-    return { state: 'found', places, ...(self ? { self } : {}) }
+    return { state: 'found', places: [...new Map(places.map((p) => [`${p.path}:${p.line}:${p.col}`, p])).values()], ...(self ? { self } : {}) }
   }
 
   /** Every checked occurrence of `names` in a loaded file: identifiers only, so no comments and no strings. */
