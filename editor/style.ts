@@ -643,6 +643,11 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }
 .gh-sel { padding-left: 16px; margin-top: -2px; }
+.gh-sel:has(.btn) { white-space: nowrap; }
+.gh-sel .btn { width: 32px; padding: 0; }
+.gh-sel .btn:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
+.gh-sel .btn + .btn { margin-left: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+.gh-sel .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }

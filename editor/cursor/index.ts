@@ -300,7 +300,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (offer.hidden) return
     const t = selectionText()
     const view = anchors.view()
-    if (!t || t.text.y + t.text.h < view.y || t.text.y > view.y + view.h) return void (offer.style.visibility = 'hidden')
+    // The card's own button asks while it shows.
+    if (!t || (answer && !question.hidden && question.checkVisibility({ visibilityProperty: true })) || t.text.y + t.text.h < view.y || t.text.y > view.y + view.h) return void (offer.style.visibility = 'hidden')
     offer.style.visibility = ''
     const p = placeBeside({ ...t, avoid: keepClear() }, offer.offsetWidth, offer.offsetHeight, view)
     offer.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`
@@ -614,6 +615,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (answerRenderer === renderer) shown = null
     answerRenderer = undefined
     answerDot = undefined
+    placeOffer()
   }
   function placeSelection() {
     if (!answer) return
@@ -623,7 +625,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const visible = at && !holdBack() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
     if (!answerRenderer) return
     answerRenderer.el.style.visibility = visible ? '' : 'hidden'
-    if (!visible || !at) return
+    if (!visible || !at) return placeOffer()
     answerRenderer.el.hidden = false
     card.hidden = false
     const { first, last } = (!answer.saved && signals.selectionEdges()) || { first: at.text, last: at.text }
@@ -634,6 +636,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     const verticalRoom = Math.max(first.y - view.y, view.y + view.h - last.y - last.h) - 6
     card.style.maxHeight = verticalRoom >= 96 ? `min(337px, 55vh, ${verticalRoom}px)` : ''
     const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
+    // One place to ask: the selection's own button, else the card. A long line's end is past its editor's edge, behind the other side.
+    question.hidden = !!host.walk()?.source || [...document.querySelectorAll('.gh-sel button:last-child')].some((ask) => {
+      const [r, box] = [ask, ask.closest('.monaco-editor')!].map((el) => el.getBoundingClientRect())
+      const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+      return ask.checkVisibility({ visibilityProperty: true }) && x > Math.max(view.x, box.left) && x < Math.min(view.x + view.w, box.right) && y > view.y && y < view.y + view.h
+    })
+    placeOffer()
     const avoid = [...keepClear(), ...chips]
     if (!bubble.hidden) avoid.push(toRect(renderer.el.getBoundingClientRect()))
     const w = card.offsetWidth + 3
@@ -683,7 +692,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     stale.textContent = t('selectionMarks.changed')
     partial.textContent = t('select.partial')
     question.textContent = t('select.ask')
-    question.hidden = !!host.walk()?.source
     retry.textContent = t(saved ? 'select.explainAgain' : 'select.retry')
     summary.textContent = t('select.trace')
     details.open = false
@@ -1909,6 +1917,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (holdBack()) return
       signals.dismissSelection()
       clearSelection()
+      // Code still selected would keep its own buttons, which ask about other lines.
+      for (const { editor } of host.codeViews()) if (!editor.getSelection()?.isEmpty()) editor.setPosition(editor.getPosition()!)
       const { path, side, line, endLine, col, endCol, code } = entry
       selected = { where: 'code', how: 'click', text: code.slice(0, 4000), path, side, line, endLine, col, endCol }
       showSelection({ kind: 'select', sel: selected }, entry, fallback)

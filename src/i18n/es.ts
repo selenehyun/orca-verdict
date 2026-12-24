@@ -416,6 +416,7 @@ export const es: Catalog = {
   'select.retry': 'Reintentar',
   'select.trace': '¿Por qué está aquí?',
   'select.noHistory': 'No se encontró historial',
+  'select.askAgent': 'Preguntar al agente',
   'select.noAnswer': 'La explicación no está disponible.',
   'select.partial': 'Solo se ha leído parte de la selección.',
   'select.accepted': 'Aceptado',

@@ -416,6 +416,7 @@ export const fr: Catalog = {
   'select.retry': 'Réessayer',
   'select.trace': 'Pourquoi ce code est-il ici ?',
   'select.noHistory': 'Aucun historique trouvé',
+  'select.askAgent': "Demander à l'agent",
   'select.noAnswer': 'Impossible de charger l’explication.',
   'select.partial': 'Seule une partie de la sélection a été lue.',
   'select.accepted': 'Accepté',

@@ -426,6 +426,7 @@ export const en = {
   'select.retry': 'Retry',
   'select.trace': 'Code history',
   'select.noHistory': 'No history found',
+  'select.askAgent': 'Ask the agent',
   'select.noAnswer': 'The explanation is unavailable.',
   'select.partial': 'Only part of the selection was read.',
   'select.accepted': 'Accepted',
