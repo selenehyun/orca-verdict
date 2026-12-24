@@ -496,32 +496,44 @@ export function modelCatalog(orca: OrcaWorkerApi, id: string, agent: string, res
   }, modelsKey(id, agent), restore)
 }
 
-export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?: number, restore?: true | 'peek'): Promise<AgentPicker> {
-  const cached = restore === 'peek' ? cachedSnapshot<InstalledAgent[]>(`installed:${id}`, true) : undefined
-  const list: Promise<Omit<AgentPicker, 'choice'>> = restore === 'peek'
-    ? Promise.resolve(cached ? { agents: cached.value, stale: true } : {})
-    : installedAgents(orca, id, restore).then(({ value: agents, stale }) => ({ agents, ...(stale ? { stale } : {}) }), (e: Error) => ({ error: e.message }))
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // Keep the previous launch budget while the picker can wait for a busier Orca instance.
-  const catalog = launchBudget === undefined ? list : Promise.race([list, new Promise<Omit<AgentPicker, 'choice'>>((resolve) => {
-    timer = setTimeout(() => resolve({}), launchBudget)
-  })]).finally(() => clearTimeout(timer))
-  const [value, info] = await Promise.all([orca.settings.get('fixAgent'), catalog])
+/** The agent the person chose for new sessions; none: Orca's default. */
+async function chosenAgent(orca: OrcaWorkerApi): Promise<AgentChoice | undefined> {
+  const value = await orca.settings.get('fixAgent')
   const saved = typeof value === 'string' ? value.trim() : ''
   if (saved.startsWith('{')) {
     try {
       const { id, model, effort } = JSON.parse(saved)
-      if (typeof id === 'string' && id && typeof model === 'string' && model) return { choice: { id, model, ...(typeof effort === 'string' && effort ? { effort } : {}) }, ...info }
+      if (typeof id === 'string' && id && typeof model === 'string' && model) return { id, model, ...(typeof effort === 'string' && effort ? { effort } : {}) }
     } catch {
       // A free-form setting is still the agent ID the person entered.
     }
   }
-  return { choice: { id: saved || info.agents?.find((a) => a.default)?.id || 'claude' }, ...info }
+  return saved ? { id: saved } : undefined
+}
+
+export async function agentPicker(orca: OrcaWorkerApi, id: string, restore?: true | 'peek'): Promise<AgentPicker> {
+  const cached = restore === 'peek' ? cachedSnapshot<InstalledAgent[]>(`installed:${id}`, true) : undefined
+  const list: Promise<Omit<AgentPicker, 'choice'>> = restore === 'peek'
+    ? Promise.resolve(cached ? { agents: cached.value, stale: true } : {})
+    : installedAgents(orca, id, restore).then(({ value: agents, stale }) => ({ agents, ...(stale ? { stale } : {}) }), (e: Error) => ({ error: e.message }))
+  const [chosen, info] = await Promise.all([chosenAgent(orca), list])
+  const preferred = info.agents?.find((a) => a.default)
+  const choice = chosen ?? (preferred && { id: preferred.id })
+  return { ...(choice ? { choice } : {}), ...info }
+}
+
+/** What a new session opens. The person's own choice waits for nothing (Orca checks the launch too); Orca's default is
+ *  waited for, and never guessed: another agent than theirs would get the work. */
+async function agentToOpen(orca: OrcaWorkerApi, id: string): Promise<{ choice: AgentChoice; agents?: InstalledAgent[] }> {
+  const chosen = await chosenAgent(orca)
+  if (chosen) return { choice: chosen, agents: cachedSnapshot<InstalledAgent[]>(`installed:${id}`)?.value }
+  const { choice, agents, error } = await agentPicker(orca, id)
+  return choice ? { choice, agents } : nothingTyped(new Error(coded('agent.defaultUnknown', { reason: error ?? 'no default' })))
 }
 
 /** Only called once a new session is needed. An uncertain CLI result is never retried as another launch. */
 export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string | AgentChoice, before?: () => Promise<unknown>) {
-  const { choice, agents } = agent === undefined ? await agentPicker(orca, workspaceId, 1500) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
+  const { choice, agents } = agent === undefined ? await agentToOpen(orca, workspaceId) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
   const name = agentName(choice, agents)
   const refused = (key: 'agent.choiceUnavailable' | 'agent.modelUnavailable', detail = '') =>
     nothingTyped(new Error(coded(key, { agent: name, model: choice.model ?? '', detail: detail ? ` ${detail}` : '' })))
@@ -600,6 +612,11 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined)
   return to
 }
+/** The closed session a prompt resumes: the named one, else the workspace's newest that no terminal runs. */
+export async function closedSession(orca: OrcaWorkerApi, workspaceId: string, sessionId?: string) {
+  const { sessions } = await orca.host.call('agent.listSessions', { workspaceId, limit: 50 })
+  return sessions.find((s) => !s.running && RESUMABLE.has(s.agent) && (!sessionId || s.sessionId === sessionId))
+}
 /** The session deliver types into, live or resumed, ready for it; undefined: a new agent is needed. */
 async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Sent | undefined> {
   const poll = o.pollMs ?? 1000
@@ -632,10 +649,9 @@ async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Se
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
   }
-  // (2) Resume an earlier session: the named one, else the workspace's newest that no terminal runs.
-  const { sessions } = await orca.host.call('agent.listSessions', { workspaceId: ws.id, limit: 50 })
-  const pick = sessions.find((s) => s.sessionId === o.sessionId && !s.running) ?? (o.sessionId ? undefined : sessions.find((s) => !s.running && RESUMABLE.has(s.agent)))
-  if (pick && RESUMABLE.has(pick.agent)) {
+  // (2) Resume an earlier session.
+  const pick = await closedSession(orca, ws.id, o.sessionId)
+  if (pick) {
     await canType()
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
     // The resumed agent gets the prompt once it is ready (or after 60 s), like a launch prompt, by the live path's rule.
