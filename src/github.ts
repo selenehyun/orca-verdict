@@ -459,6 +459,7 @@ const changesAsked = (pr: RawPr) => pr.reviewDecision === 'CHANGES_REQUESTED' ||
 function notOffered(ref: PrRef, { repository: repo }: RawMerge, viewer: string) {
   const pr = repo?.pullRequest
   if (!pr) throw new GhError('notFound', `${ref.owner}/${ref.repo}#${ref.number}`)
+  if (pr.state === 'MERGED') return 'merged'
   if (pr.state !== 'OPEN' || pr.isDraft) return 'closed'
   if (repo.isArchived || !['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission ?? '')) return 'forbidden'
   // With a decision still open, only the viewer who approved this head is told what else it waits for.
@@ -468,7 +469,7 @@ function notOffered(ref: PrRef, { repository: repo }: RawMerge, viewer: string) 
 
 /** Whether and how this PR can be merged now, from GitHub alone; a policy that cannot be read whole is an error, never a guess.
  *  A word instead says why merging is not offered: the PR is not open, the viewer cannot write, or nobody who counts approved it. */
-export async function readMerge(gh: GitHub, ref: PrRef, viewer: string): Promise<MergeInfo | 'closed' | 'forbidden' | 'unapproved'> {
+export async function readMerge(gh: GitHub, ref: PrRef, viewer: string): Promise<MergeInfo | 'merged' | 'closed' | 'forbidden' | 'unapproved'> {
   let got: RawMerge
   try {
     got = await pageAs<RawMerge>(gh, MERGE, { ...ref }, viewer)

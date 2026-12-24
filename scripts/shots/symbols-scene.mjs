@@ -268,8 +268,28 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await key('Escape', 'Escape')
   await closed()
 
-  // A removed line is looked up on the base side.
+  // A removed line is looked up on the base side. While its file is read, and when that fails, opening it says why it does not.
+  await ev(`(() => {
+    window.__opened = []
+    window.__disk = undefined
+    window.__handlers['review.openFile'] = async (input) => (__opened.push(input), input.shown && window.__disk ? { opened: false, disk: window.__disk } : { opened: true })
+    window.__read = window.__handlers['file.read']
+    window.__handlers['file.read'] = () => new Promise((_, fail) => { window.__fail = () => fail(new Error('no answer')) })
+  })()`)
   await follow(await at('flatTax(cart.total)', 'flatTax'))
+  await wait(`!!window.__fail && document.querySelector('.walk:not([hidden]) .trail .where')?.textContent.startsWith('src/billing/flat.ts')`)
+  await key('o', 'KeyO')
+  await wait(`document.querySelector('.msg-line').textContent === document.querySelector('.walk > .hintbar').textContent`)
+  await ev('__fail(), true')
+  await wait(`!!document.querySelector('.walk > .hintbar button')`)
+  await key('o', 'KeyO')
+  await wait(`document.querySelector('.msg-line').textContent.includes('src/billing/flat.ts')`)
+  assert.deepEqual(await ev('__opened'), [], 'told first')
+  await capture('unread')
+  await key('o', 'KeyO')
+  await wait('__opened.length')
+  assert.deepEqual(await ev('__opened.map((x) => [x.path, x.shown])'), [['src/billing/flat.ts', null]])
+  await ev(`window.__handlers['file.read'] = window.__read, document.querySelector('.walk > .hintbar button').click(), true`)
   await reader('src/billing/flat.ts:2')
   assert.ok((await ev('__asked.findLast((x) => !x.loaded).where.files')).includes('todo.py'), 'a renamed file is searched under the name it has on that side')
   await key('Escape', 'Escape')
@@ -347,6 +367,48 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await wait(`${files}.length === 3`)
   await key('Escape', 'Escape')
   await closed()
+  await key('Escape', 'Escape')
+  await inDiff()
+
+  // A file outside the review opens in Orca's editor from the window too, by its button or O. Another version on disk only once that is known.
+  await ev(`window.__opened = [], document.querySelector('.diff').scrollTop = 24, true`)
+  await sleep(400)
+  await follow(await at('taxFor(cart.region)', 'taxFor'))
+  await reader('src/billing/tax.ts:65')
+  await onName('taxFor')
+  const open = await ev(`(() => { const b = [...document.querySelectorAll('.walk .trail button')].find((x) => x.getAttribute('aria-keyshortcuts') === 'O'); const h = document.querySelector('.file-head .btn[aria-keyshortcuts="O"]'); return [b.textContent === h.textContent, b.className === h.className, b.ariaLabel.endsWith('src/billing/tax.ts')] })()`)
+  assert.deepEqual(open, [true, true, true], 'the button of the file headers')
+  const opened = (n) => wait(`__opened.length === ${n} && __opened`)
+  await key('o', 'KeyO')
+  assert.equal((await opened(1))[0].path, 'src/billing/tax.ts', 'the file in the window, not the one in the diff')
+  await ev(`window.__disk = 'differs', true`)
+  const byButton = async () => click(...(await ev(`(() => { const r = document.querySelector('.walk .trail [aria-keyshortcuts="O"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)))
+  await byButton()
+  assert.ok((await opened(2))[1].shown, 'the text on screen is compared with the disk')
+  await wait(`document.querySelector('.msg-line')?.textContent.includes('src/billing/tax.ts')`)
+  await capture('other-version')
+  await byButton()
+  assert.equal((await opened(3))[2].shown, undefined, 'asked again, knowing it')
+  await reader('src/billing/tax.ts:65')
+  if (process.env.PERSIST) {
+    // Orca drops this frame for the editor's tab: coming back, the diff is where the window was opened from, also when the list was scrolled meanwhile.
+    await ev(`document.querySelector('.plist').style.maxHeight = '120px', document.querySelector('.plist').scrollTop = 40, true`)
+    await sleep(600)
+    await cdp('Page.reload')
+    await wait(`performance.now() > 1500 && !!window.__handlers && !document.querySelector('.diff').hidden && !document.querySelector('.diff').style.opacity && !!document.querySelector('.view-line')`)
+    assert.equal(await ev(`document.querySelector('.diff').scrollTop`), 24)
+    return console.log(`PASS symbols ${name}, back from the editor`)
+  }
+  // Told in one window, the next one tells again.
+  await byButton()
+  await opened(4)
+  await key('Escape', 'Escape')
+  await inDiff()
+  await follow(await at('taxFor(cart.region)', 'taxFor'))
+  await reader('src/billing/tax.ts:65')
+  await onName('taxFor')
+  await byButton()
+  assert.ok((await opened(5))[4].shown, 'compared again')
   await key('Escape', 'Escape')
   await inDiff()
 
