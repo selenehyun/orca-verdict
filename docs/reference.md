@@ -235,6 +235,8 @@ When you are elsewhere in Orca, a desktop notification tells you when the agent 
 
 Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace.
 
+A question box starts with the icon of the agent that gets the question, where a comment box has the GitHub mark: the running session's, else that of the closed session the question reopens, else the chosen agent's. The place stays empty until that is known, and for a question about a finding that a background call answers: one without a session, or one that asks for a check.
+
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed. A skill that ended without a finding says **No findings** on its chip, and the agent's verdict and what it could not check stand in the review's header. With several skills, the header shows the pressed chip's lines, else those of the last skill that left any. The chip keeps its plain check mark when Verdict cannot be sure: findings came without the skill's name, were dropped or refused, or an import failed.
 
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.

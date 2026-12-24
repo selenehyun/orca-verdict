@@ -9187,6 +9187,136 @@ if (process.argv[5] === 'gh') {
     console.log('PASS reply suggestion: both sides, shown, replaced, taken, undone, hidden, kept, reopened, from a result, narrow, posted once and never an old one')
     process.exit(0)
   }
+  // Who gets the question, where a comment has GitHub's mark: not known, the chosen agent, another one, then the session.
+  if (scene === 'ask-mark') {
+    const assert = (await import('node:assert/strict')).default
+    const until = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const TEXT = '왜 바뀌었나요?'
+    const state = process.env.THEME ?? 'dark'
+    /** The mark at the start of this line, its room, and whether a one-colour icon has the text's colour. */
+    const mark = (line) => ev(`(() => {
+      const row = document.querySelector(${JSON.stringify(line)}), el = row?.firstElementChild
+      if (!el?.matches('.gh-mark')) return null
+      const icon = el.querySelector('.agent-picker-mark'), box = el.getBoundingClientRect(), next = document.createRange()
+      next.selectNodeContents(row)
+      next.setStartAfter(el)
+      const url = icon instanceof HTMLImageElement ? icon.currentSrc : icon?.style.maskImage ?? ''
+      return { icon: url.match(/[-a-z]+\\.(?:svg|png)/)?.[0] ?? '', name: el.getAttribute('aria-label'), hover: el.title, role: el.getAttribute('role'),
+        size: [box.width, box.height], gap: Math.round([...next.getClientRects()].find((r) => r.width).left - box.right), seen: !icon?.matches('.monochrome') || getComputedStyle(icon).backgroundColor === getComputedStyle(document.body).color }
+    })()`)
+    const nobody = { icon: '', name: null, hover: '', role: null, size: [16, 16], gap: 8, seen: true }
+    const agent = (icon, name) => ({ ...nobody, icon, name, hover: name, role: 'img' })
+    const is = async (line, want, why) => {
+      for (let i = 0; i < 60 && JSON.stringify(await mark(line)) !== JSON.stringify(want); i++) await sleep(50)
+      assert.deepEqual(await mark(line), want, why)
+    }
+    const typed = () => ev('[document.activeElement.value, document.activeElement.selectionStart, document.activeElement === window.__box]')
+    const choose = (id) => ev(`window.__pick = '${id}'; orca.settings.set('fixAgent', '${id}')`)
+    /** The open box, through every state; the text and the caret stay. */
+    const through = async (line, name, finding) => {
+      await type(TEXT)
+      await ev('document.activeElement.setSelectionRange(3, 3); window.__box = document.activeElement')
+      await shot(`ask-mark-${name}-none-${state}`)
+      await is(line, nobody, `${name}: no agent is known`)
+      for (const [id, want] of [['claude', agent('claude.svg', 'Claude')], ['codex', agent('codex.svg', 'Codex')]]) {
+        await choose(id)
+        await until(`document.querySelector('.agent-chip').textContent.includes('${want.name}')`)
+        // Without a session a finding's question goes to a background call, not to the chosen agent.
+        await is(line, finding ? nobody : want, `${name}: ${id} would be opened`)
+        assert.deepEqual(await typed(), [TEXT, 3, true], `${name}: changed in place`)
+        await shot(`ask-mark-${name}-${id}-${state}`)
+      }
+      await ev("document.querySelector('.agent-chip').click()")
+      await until("!!document.querySelector('.agent-dot')")
+      await is(line, agent('grok.svg', 'Grok'), `${name}: the session takes it, not the chosen agent`)
+      assert.deepEqual((await typed()).slice(0, 2), [TEXT, 3], `${name}: the text and the caret stay`)
+      await shot(`ask-mark-${name}-session-${state}`)
+    }
+    const agents = () => ev(`Object.assign(window.__handlers, {
+      'agent.attach': async ({ start }) => ({ workspace: { id: 'ws1', name: 'sample' }, ...(start ? { agent: { terminalId: 't1', agent: 'grok', state: 'done' } } : { next: null }) }),
+      'agent.picker': async () => ({ choice: { id: window.__pick }, agents: [['claude', 'Claude'], ['codex', 'Codex'], ['grok', 'Grok']].map(([id, name]) => ({ id, name, default: id === 'claude' })) })
+    })`)
+    await agents()
+    if (process.argv[3].includes('finding')) {
+      await scrollTo('article.card')
+      await sleep(400)
+      await key('?', 'Slash', 8)
+      await until("document.activeElement.matches('.ask-more textarea')")
+      await through('.ask-more .hint', 'finding', true)
+      await type('확인해 봐 ')
+      await is('.ask-more .hint', nobody, 'a check runs in the background, also with a session')
+      console.log('PASS ask-mark finding')
+      process.exit(0)
+    }
+    const select = async () => {
+      await scrollTo('.editor.modified .view-line', 'export\u00a0function\u00a0discount')
+      await sleep(500)
+      await drag(await at('export function discount', 'export'), await at("'VIP'", '0.8', true))
+      await until("!!document.querySelector('.gh-sel button')")
+      await sleep(400)
+    }
+    await select()
+    await press('.gh-sel button')
+    await until("document.activeElement.matches('.gh-compose textarea')")
+    const github = await mark('.gh-compose .gh-th-head')
+    assert.deepEqual([github.name, github.size, github.gap], ['GitHub', nobody.size, nobody.gap], 'a comment keeps the GitHub mark, in the same place')
+    await shot(`ask-mark-comment-${state}`)
+    await key('Escape', 'Escape')
+    await select()
+    await key('?', 'Slash', 8)
+    await until("document.activeElement.matches('.gh-compose textarea')")
+    await through('.gh-compose .gh-th-head', 'lines')
+    // The other boxes, with a session.
+    await key('Enter', 'Enter', MOD)
+    await until('window.__asked?.length === 1')
+    await ev(`window.__replies = { [/review_reply \\{ id: "([^"]+)"/.exec(window.__asked[0])[1]]: '0 아래로 내려가지 않게 하려고요.' }`)
+    await until("!!document.querySelector('.gh-asked .gh-ask textarea')")
+    // The stub's session that took it.
+    await is('.gh-asked .gh-ask .gh-row', { ...agent('claude.svg', 'Claude'), gap: (await mark('.gh-asked .gh-ask .gh-row')).gap }, 'a further question goes to the session that took the last one')
+    await scrollTo('.gh-asked .gh-ask .gh-row')
+    await sleep(400)
+    await shot(`ask-mark-more-${state}`)
+    await scrollTo('.gh-c', 'kept range')
+    await sleep(400)
+    await press('.gh-thread button', '질문')
+    await until("document.activeElement.matches('.gh-thread .gh-ask textarea')")
+    await is('.gh-thread .gh-ask .gh-hint', agent('claude.svg', 'Claude'), 'a question about a thread')
+    await shot(`ask-mark-thread-${state}`)
+    // Reopened without a running session: the closed one that a question resumes comes before the chosen agent.
+    for (const [next, want, why] of [['{"next":"codex"}', agent('codex.svg', 'Codex'), 'closed'], ['{}', nobody, 'unread']]) {
+      await ev(`sessionStorage.setItem('agent-next', '${next}')`)
+      await cdp('Page.reload')
+      await until("!!document.querySelector('.gh-thread') && !!document.querySelector('.agent-chip')")
+      await agents()
+      await choose('claude')
+      await until("document.querySelector('.agent-chip').textContent.includes('Claude')")
+      await select()
+      await key('?', 'Slash', 8)
+      await until("document.activeElement.matches('.gh-compose textarea')")
+      await is('.gh-compose .gh-th-head', want, `${why}: the session a question resumes, not the chosen agent`)
+      await shot(`ask-mark-lines-${why}-${state}`)
+    }
+    // An agent opened while the lookup on open still waits: the lookup's late answer does not take its place.
+    await ev(`sessionStorage.setItem('agent-next', '{"next":"codex"}'); sessionStorage.setItem('agent-hold', '1')`)
+    await cdp('Page.reload')
+    await until("!!document.querySelector('.gh-thread') && !!window.__answerLookup")
+    await agents()
+    await choose('claude')
+    await until("document.querySelector('.agent-chip').textContent.includes('Claude')")
+    await select()
+    await key('?', 'Slash', 8)
+    await until("document.activeElement.matches('.gh-compose textarea')")
+    await is('.gh-compose .gh-th-head', nobody, 'the lookup has not answered yet')
+    await ev("document.querySelector('.agent-chip').click()")
+    await until("!!document.querySelector('.agent-dot')")
+    await is('.gh-compose .gh-th-head', agent('grok.svg', 'Grok'), 'the opened agent takes it')
+    await ev('window.__answerLookup()')
+    await sleep(500)
+    assert.deepEqual(await mark('.gh-compose .gh-th-head'), agent('grok.svg', 'Grok'), 'the opened agent still takes it after the late answer')
+    assert.equal(await ev("!!document.querySelector('.agent-dot')"), true, 'the header still shows the opened agent')
+    console.log('PASS ask-mark')
+    process.exit(0)
+  }
   // Ask on a GitHub thread in place (STALE=1 … gh threadask): the card opens inside the thread, waits, gets its
   // answer by id; a follow-up then gets none and, a minute later, the hint (a restart one with ?stale=1).
   if (scene === 'threadask') {

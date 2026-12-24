@@ -303,6 +303,20 @@ test('(2) no author recorded: the workspace’s newest session that no terminal 
   assert.equal(r.sessionId, 's-old')
 })
 
+test('without a running agent the tab is told whose closed session a question resumes', async () => {
+  const { root, file } = await reviewFile()
+  const attach = async (listed: unknown) => {
+    await worker?.deactivate()
+    worker = await mountWorker(main, { host: mockHost({ capabilities: CAPS, settings: { fixAgent: 'claude' }, results: { 'workspace.list': workspaces(root), 'agents.list': { agents: [] }, 'agent.listSessions': listed } }) })
+    await bindTab(file)
+    return worker.request('agent.attach', { start: false }, { panel: 'review-tour' })
+  }
+  const workspace = { id: 'ws-1', name: 'feature' }
+  assert.deepEqual(await attach({ sessions: [session('s-running', true), session('s-old', false, 'codex'), session('s-older')], truncated: false }), { workspace, next: 'codex' })
+  assert.deepEqual(await attach({ sessions: [], truncated: false }), { workspace, next: null })
+  assert.deepEqual(await attach(() => { throw new Error('busy') }), { workspace })
+})
+
 test('typing says when nothing was typed: a failed status read, a refusal, an unfocused workspace; a lost answer does not', async () => {
   const lost = (message: string) => () => {
     throw new Error(message)
