@@ -31,16 +31,18 @@ const needsReview: PrSnapshot = {
     ...project.rows
   ] })
 }
-const labelled = (page: PrSnapshot, numbers: number[]): PrSnapshot => ({ ...page, projects: page.projects.slice(0, 1).map(project => {
-  const rows = numbers.map((number, i) => ({ number, title: `Rework payment step ${number}`, author: 'noah', created: now - 21_600_000, updated: now - 1_800_000, // i18n-exempt: seeded GitHub PR title
-    labels: [i ? { name: 'DMG', color: 'd73a49' } : { name: 'WIP', color: 'fbca04' }] }))
+/** The same list with the labelled PRs of its first project too, latest update first as GitHub answers. */
+const withLabelled = (page: PrSnapshot, ages: Record<number, number>): PrSnapshot => ({ ...page, projects: page.projects.map((project, i) => {
+  if (i) return project
+  const rows = [...project.rows, ...Object.entries(ages).map(([number, age], j) => ({ number: Number(number), title: `Rework payment step ${number}`, author: 'noah', created: now - 172_800_000, updated: now - age, // i18n-exempt: seeded GitHub PR title
+    labels: [j ? { name: 'DMG', color: 'd73a49' } : { name: 'WIP', color: 'fbca04' }] }))].sort((a, b) => b.updated! - a.updated!)
   return { ...project, count: rows.length, rows }
 }) })
 export const seeded = {
   ok: true,
   value: {
     account: 'dev',
-    list: { review, needsReview, reviewInProgress: labelled(review, [330, 331]), needsReviewInProgress: labelled(review, [330, 331, 332]), mine: { ...review, projects: [] }, all: review },
+    list: { review, needsReview, reviewAll: withLabelled(review, { 330: 5_400_000, 331: 36_000_000 }), needsReviewAll: withLabelled(needsReview, { 330: 5_400_000, 331: 36_000_000, 332: 900_000 }), mine: { ...review, projects: [] }, all: review },
     current: 'example/web-app#318'
   }
 } satisfies PrResult<PrRead>
@@ -57,7 +59,8 @@ const loading = (tab: PrTab) => ({
 export default defineCheck({
   grouped: { requests: listRequests },
   needsReview: { requests: listRequests, storage: { 'prs.assignedOnly': false } },
-  inProgress: { requests: listRequests, storage: { 'prs.inProgress': true } },
+  withInProgress: { requests: listRequests, storage: { 'prs.hideInProgress': false } },
+  manyLabels: { requests: listRequests, settings: { inProgressLabels: 'WIP, DMG, On hold, Blocked, Later' } },
   hidden: { requests: listRequests, storage: { 'prs.hidden': [{ key: 'example/billing', name: 'billing' }] } },
   loadingReview: loading('review'),
   loadingMine: loading('mine'),

@@ -200,8 +200,8 @@
       },
       {
         "key": "inProgressLabels",
-        "title": "Sidebar: labels of PRs in progress",
-        "description": "Pull requests with any of these labels are in progress, not waiting for review: the sidebar's To review tab lists them only while PRs in progress is checked. Separate up to 10 labels with commas; case does not matter. To count none as in progress, enter only a comma: an empty box goes back to the default.",
+        "title": "Sidebar: labels that Hide work in progress leaves out",
+        "description": "While Hide work in progress is checked, the sidebar's To review tab leaves out pull requests with any of these labels. Separate up to 10 labels with commas; case does not matter. To leave none out, enter only a comma: the checkbox is then not shown. An empty box goes back to the default.",
         "type": "string",
         "default": "WIP, DMG",
         "maxLength": 500

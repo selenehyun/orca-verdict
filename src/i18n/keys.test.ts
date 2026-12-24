@@ -64,14 +64,34 @@ test('what cannot be read is said, short and on one line, with the key that work
   const said = () => unreadKeys().map((u) => t('keys.unread', u))
   setLocale('en')
   assert.equal(setKeys({ keyAccept: 'ㅁ', keyUndo: 'none', keyList: 'G' }), true)
-  assert.deepEqual(said(), ['Accept: could not read “ㅁ” in settings. A works for now.'])
+  assert.deepEqual(said(), ["Accept: “ㅁ” in settings can't be used. A works for now."])
   setKeys({ keyAccept: ' Control and\n\u202eShift and A', keyViewed: 'A' })
-  assert.deepEqual(said(), ['Accept: could not read “Control and…” in settings.'], 'A went to another action')
+  assert.deepEqual(said(), ["Accept: “Control and…” in settings can't be used."], 'A went to another action')
   setLocale('ko')
   setKeys({ keyAccept: 'ㅁ' })
-  assert.deepEqual(said(), ['수락: 설정에 적은 “ㅁ” 키를 읽을 수 없어요. 지금은 A 키가 동작해요.'])
+  assert.deepEqual(said(), ['수락: 설정에 적은 “ㅁ” 키는 쓸 수 없어요. 지금은 A 키가 동작해요.'])
   assert.equal(setKeys({}), true, 'and the line goes when it is put right')
   assert.deepEqual(said(), [])
+})
+
+test('the keys that go to definitions and usages stay theirs, and View settings says so', () => {
+  const kept = (platform: string, values: string[]) => on(platform, () => {
+    for (const v of values) {
+      setKeys({ keyAccept: v })
+      assert.deepEqual([hit('a'), keyOf('accept'), unreadKeys().map((u) => u.text)], ['accept', 'A', [v]], `${platform} ${v}`)
+    }
+  })
+  kept('MacIntel', ['F12', 'shift+f12', 'Alt+F12', 'F4', '⇧F4', 'Ctrl+-', 'Ctrl+Shift+-', 'Ctrl+_'])
+  kept('Win32', ['F12', 'Shift+F12', 'Alt+F12', 'F4', 'Shift+F4', 'Alt+←'])
+  // Not theirs.
+  on('MacIntel', () => {
+    setKeys({ keyAccept: 'Cmd+F12', keyDismiss: 'Cmd+-', keyComment: 'F5' })
+    assert.deepEqual([keyOf('accept'), keyOf('dismiss'), keyOf('comment')], ['⌘F12', '⌘-', 'F5'])
+  })
+  on('Win32', () => {
+    setKeys({ keyAccept: 'Ctrl+-' })
+    assert.equal(keyOf('accept'), 'Ctrl+-')
+  })
 })
 
 test('one key, two actions: a chosen one wins over a default, and of two chosen ones the first in the list', () => {

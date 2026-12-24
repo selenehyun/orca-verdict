@@ -217,7 +217,9 @@ const MODIFIER: Record<string, 'Mod' | 'Control' | 'Alt' | 'Shift'> = {
 }
 const GLYPH: Record<string, string> = { '⌘': 'Cmd+', '⌃': 'Ctrl+', '⌥': 'Alt+', '⇧': 'Shift+' }
 
-/** A setting's text as one key: the character it types (`a`, `A` for Shift+A, `?`), or `Meta+Shift+k`. '' is no key; undefined cannot be read.
+/** The keys of definitions and usages (editor/symbols.ts, historyKey), which hears them first. They are VSCode's, so no setting changes them. */
+const kept = () => ['F12', 'Shift+F12', 'Alt+F12', 'F4', 'Shift+F4', ...(mac() ? ['Control+-', 'Control+Shift+-'] : [])]
+/** A setting's text as one key: the character it types (`a`, `A` for Shift+A, `?`), or `Meta+Shift+k`. '' is no key; undefined cannot be used.
  *  1-9 alone pick an option on the card, so they are never a key here. */
 function parseKey(text: string): string | undefined {
   const s = text.trim().replace(/[⌘⌃⌥⇧]/g, (g) => GLYPH[g])
@@ -238,7 +240,8 @@ function parseKey(text: string): string | undefined {
   if (f || mods.has('Meta') || mods.has('Control') || mods.has('Alt')) {
     const at = SHIFTED.indexOf(key)
     if (at >= 0) (mods.add('Shift'), (key = BASE[at]))
-    return withMods((m) => mods.has(m), key)
+    const chord = withMods((m) => mods.has(m), key)
+    return kept().includes(chord) ? undefined : chord
   }
   if (!mods.has('Shift')) return /[1-9]/.test(key) ? undefined : key
   return /[a-z]/.test(key) ? key.toUpperCase() : SHIFTED[BASE.indexOf(key)] ?? key
@@ -296,7 +299,7 @@ export function ariaKey(a: Action): string | undefined {
 export const withKey = (label: string, a: Action) => (keyOf(a) ? `${label} (${keyOf(a)})` : label)
 /** Actions whose key another one took. */
 export const lostKeys = () => IDS.flatMap((a) => { const { lost } = bound.get(a)!; return lost ? [{ action: a, key: show(lost.key), to: lost.to }] : [] })
-/** Settings that cannot be read, for `keys.unread`: the text cut to one short line, and the key that works instead. */
+/** Settings that cannot be used, for `keys.unread`: the text cut to one short line, and the key that works instead. */
 export const unreadKeys = () => IDS.flatMap((a) => {
   const text = [...(bound.get(a)!.unread ?? '').replace(/[\p{C}\s]+/gu, ' ').trim()]
   return text.length ? [{ action: t(ACTIONS[a][1]), text: text.length > 12 ? `${text.slice(0, 11).join('').trim()}…` : text.join(''), key: keyOf(a) ?? 'none' }] : []

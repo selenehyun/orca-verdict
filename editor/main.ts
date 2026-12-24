@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag } from '../src/format'
+import { type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -15,17 +15,16 @@ import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mo
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
-import { inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
-import type { ReviewOrder } from '../src/panel-model'
+import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
-import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
+import { wireSymbols } from './symbols'
 import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
@@ -200,6 +199,8 @@ export function setDraft(next: string) {
   keepBox(mode, next)
   cameBack = false // the person typed in it
 }
+/** The file the list and the reading order stand on. A jump to a definition leaves them where they were. */
+export const listFile = () => (walk?.answer?.trail ? walk.answer.trail.listed : walk ? walkStop?.path : currentLine?.file)
 export function setCurrentLine(next: { file: string; line: number }) {
   const fileChanged = currentLine?.file !== next.file
   currentLine = next
@@ -1113,7 +1114,7 @@ export const readingOrder = mountReviewOrder({
     prefs.readingOrder = { head, order }
     writePrefs()
   },
-  current: () => (walk ? walkStop?.path : currentLine?.file) ?? current()?.file,
+  current: () => listFile() ?? current()?.file,
   map: () => prefs.orderMap,
   storeMap: (open, scroll) => {
     prefs.orderMap = { open, scroll }
@@ -1294,7 +1295,7 @@ const panel = mountPanel({
     savePrefs()
     render()
   },
-  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: (walk ? walkStop?.path : currentLine?.file) === f.path })) : []),
+  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
   toggleViewed: (path) => hub.toggleViewed(path)
 })
@@ -2231,6 +2232,7 @@ function show(result: ParseResult, same = false) {
   }
 }
 
+wireSymbols()
 bindKeys()
 
 // ---- Orca wiring ----
@@ -2342,7 +2344,7 @@ diffResize.observe(document.body)
 diffResize.observe(diffEl)
 
 /** What the cursor may point at in code: each file's diff sides, or the walkthrough's file. */
-function codeViews(): CodeView[] {
+export function codeViews(): CodeView[] {
   const views: CodeView[] = []
   if (walk) {
     if (!walkEditor || !walkStop || !walkAtShownStop()) return views
@@ -2423,10 +2425,14 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
     if (path) place = { ...place, path, ref: ref ?? place.ref, resolveSuffix: undefined, deletedFallback: undefined }
     file = review?.files.find((f) => f.path === path)
   }
-  const side = place.ref === 'base' ? 'LEFT' : 'RIGHT'
-  if (!file || anchorLine(file, side, place.line) === undefined) return read()
-  if (inDeletedZone(file, side, place.line)) return read()
-  showLine(file.path, side === 'LEFT' ? 'old' : 'new', place.line)
+  if (!file || !showInDiff(file, place.ref, place.line)) read()
+}
+/** Goes to a line in the diff; false when the diff does not show it, or not at a place of its own. */
+export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolean {
+  const side = ref === 'base' ? 'LEFT' : 'RIGHT'
+  if (anchorLine(file, side, line) === undefined || inDeletedZone(file, side, line)) return false
+  showLine(file.path, side === 'LEFT' ? 'old' : 'new', line)
+  return true
 }
 /** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment. */
 function showLine(path: string, side: 'old' | 'new', line: number, mark = false) {
@@ -2548,7 +2554,7 @@ cursor = mountCursor({
   walking: () => !!walk,
   walk: () => {
     const f = walkFinding()
-    return f && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
+    return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
   blocked: () => mode.kind === 'finish' || !hub.wideEl.hidden,
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
