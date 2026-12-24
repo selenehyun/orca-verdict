@@ -13,12 +13,12 @@ import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } fr
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
 import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
-import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
+import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, parseExplain, parseReview, readHead, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
+import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 export type BehaviorPlace = { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean }
 export type HubHost = {
@@ -243,6 +243,8 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, 
   return parts.flatMap((p): (Node | string)[] => {
     if (p.t === 'br') return [h('br')]
     if ('text' in p) {
+      const { file } = p
+      if (jump && file && isRepoPath(file.path)) return [btn(file.label, { class: 'link answer-ref', title: file.path }, () => jump(file.path, file.line))]
       const contents = jump ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
       return p.t === 'code' ? [h('code', {}, ...contents)] : contents
     }
@@ -574,7 +576,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -716,9 +718,11 @@ function sync(review: Review, again?: 'failed' | 'all') {
   void ownCheck()
   const key = loadSource(review)
   if (undone) return (undone = false), (source = key), void freshen()
-  if (key === source) return void ((provisional || again === 'all' || (again && status === 'error')) && refresh(true, provisional || again === 'all' ? 'restore' : 'force'))
+  if (key === source) return void ((provisional || again === 'all' || (again && error)) && refresh(true, provisional || again === 'all' ? 'restore' : 'force'))
   viewedWrites.clear()
   source = key
+  error = ''
+  since = 0
   void checkCheckout()
   void refresh(true, 'restore')
 }
@@ -733,7 +737,8 @@ onFrame('gh.reopened', (pr) => {
 })
 
 function resume() {
-  if (active() && !busy) void refresh(true, 'restore')
+  if (error) comeBack()
+  else if (active() && !busy && !reading) void refresh(true, 'restore')
   if (pickerKey && !pickerLoading) void readPicker(pickerKey, true)
 }
 
@@ -760,7 +765,7 @@ async function readGithub<T>(request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.
     const code = key ?? (typeof hostCode === 'string' ? hostCode : 'unknown')
     // The request may have failed before reaching the worker.
     void frameRequest('gh.readFailed', { request, code }).catch(() => {})
-    throw new Error(key && !['gh.err.invalid', 'gh.err.network', 'gh.err.graphql'].includes(key) ? message : coded('gh.readFailed'))
+    throw new Error(key ? message : coded('gh.readFailed', { code }))
   }
 }
 const changePr = () =>
@@ -799,7 +804,7 @@ async function takePr({ owner, repo, number }: PrName) {
   }
   pick = { of: prOf(review), pr }
   status = 'loading'
-  await refresh(true)
+  await readNow()
   host.picked()
 }
 /** One button per PR, with what tells them apart. */
@@ -832,7 +837,75 @@ let uncorrected = false
 const settling = () => uncorrected && !error
 /** Set only while 새로고침 puts a new diff in: the load it read just before, used for that diff. */
 let carry: string | undefined
+/** A failure that may pass is quiet and read again this long after the first one in a row; one after the last of them is said.
+ *  Any other `error` is said at once, and what was said stays until a read succeeds. */
+const TRIES = [3_000, 10_000, 25_000]
+let since = 0
+let quiet = ''
+const warned = () => !!error && error !== quiet
+let reading = 0
+/** The person or the network came back during a read: it may have begun too early. */
+let back = false
+let readAt = 0
+let againTimer = 0
+const looking = () => document.visibilityState === 'visible' && innerWidth > 0
+function readIn(ms: number) {
+  clearTimeout(againTimer)
+  againTimer = window.setTimeout(() => {
+    if (!looking()) return // the return reads
+    if (busy || pending.busy(freshKey())) return readIn(1000)
+    void refresh(true)
+  }, ms)
+}
+const limitedUntil = (msg: string) => (codeOf(msg) === 'gh.err.rateLimited' && Number(paramsOf(msg).until)) || 0
+/** Plans the next try after a failed read. Whether a later read of the same PR may work: the failure passes, or is not about that PR. */
+function readFailed(msg: string) {
+  const code = codeOf(msg) ?? ''
+  const { detail, code: hostCode } = paramsOf(msg)
+  // The worker forgot the load (it restarted, or many tabs read since): a whole read brings it back.
+  const passing = ['gh.err.network', 'gh.err.graphql', 'gh.err.changed', 'error.host.timeout'].includes(code) ||
+    (code === 'gh.readFailed' && hostCode !== 'invalid_params') || (code === 'gh.err.notFound' && detail === 'refresh the PR first')
+  const until = limitedUntil(msg)
+  if (looking()) since ||= Date.now()
+  const gone = since && Date.now() - since
+  const next = passing ? TRIES.find((ms) => ms > gone) : undefined
+  quiet = next && !warned() ? msg : ''
+  if (looking() && (until || next)) readIn(until ? Math.max(until - Date.now(), 60_000) : next! - gone)
+  return passing || ['gh.err.rateLimited', 'gh.err.auth', 'gh.err.noGh', 'gh.err.account'].includes(code)
+}
+/** The person is back, or the network is: one read when the last one failed or is over a minute old. */
+function comeBack() {
+  if (!looking()) return
+  if (reading) return void (back = true)
+  if (!error && !(active() && !provisional)) return
+  // Back after a while, or with the warning up already: the quiet tries start over.
+  if (warned() || Date.now() - readAt > 60_000) since = 0
+  const wait = (error ? limitedUntil(error) || readAt + 2_000 : readAt + 60_000) - Date.now()
+  if (error || wait <= 0) readIn(Math.max(wait, 0))
+}
+for (const type of ['focus', 'online']) addEventListener(type, comeBack)
+document.addEventListener('visibilitychange', comeBack)
+/** What the person pressed says at once that it failed. */
+function readNow() {
+  if (!loadHere()) error = ''
+  since = 1
+  return refresh(true)
+}
 async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
+  clearTimeout(againTimer)
+  reading++
+  try {
+    await readPr(full, mode)
+  } finally {
+    reading--
+    readAt = Date.now()
+    if (back && !reading) {
+      back = false
+      if (error) comeBack()
+    }
+  }
+}
+async function readPr(full: boolean, mode: 'restore' | 'force') {
   const review = r()
   if (!review) return
   const no = ++started
@@ -849,8 +922,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   }
   wantFull ||= full || !loadedHere(review)
   const all = wantFull
-  status = loadHere() ? status : 'loading'
-  if (!loadHere()) host.render()
+  if (!loadHere() && !warned()) (status = 'loading'), host.render()
   try {
     const { github, repo } = review
     const tag = diskTags()[0]
@@ -877,12 +949,15 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   } catch (e) {
     const ended = first()
     if (late()) return void (ended && host.render())
-    if (picked === pick) pick = undefined
     const msg = why(e)
     // No PR for the branch is not a failure: the review is simply not linked.
     const code = codeOf(msg)
-    status = code === 'gh.err.noPr' ? 'off' : loadHere() && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : 'error'
-    error = status === 'off' ? '' : msg
+    const again = code !== 'gh.err.noPr' && readFailed(msg)
+    if (picked === pick && !again) pick = undefined
+    if (quiet === msg && active() && !settling()) return (error = msg), void (ended && host.render()) // nothing else on screen changes
+    error = code === 'gh.err.noPr' ? '' : msg
+    // Only a read that succeeds brings back a PR that is hidden: for its account, or for another one picked.
+    status = !error ? 'off' : active() && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : warned() ? 'error' : 'loading'
     host.render()
   }
 }
@@ -896,7 +971,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   delete next.first
   delete next.stale
   delete next.view
-  const equivalent = loadHere() && status === 'ready' && !error &&
+  const equivalent = loadHere() && status === 'ready' && !warned() &&
     JSON.stringify([load!.key, load!.pr, load!.unpushed ?? 0, threads, viewed, posts, postsFailed]) ===
     JSON.stringify([next.key, next.pr, next.unpushed ?? 0, got.threads, Object.fromEntries(got.viewed), got.posts, failed])
   const beforePr = active() ? loadHere()?.pr : undefined
@@ -941,6 +1016,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   if (!threads.some((x) => x.comments.some((c) => c.id === desk.editing))) desk.editing = undefined // deleted on GitHub: its text goes to lostTexts
   status = 'ready'
   error = ''
+  since = 0
   uncorrected = false
   if (!samePr(beforePr, next.pr)) host.picked()
   if (!openedOnce) (openedOnce = true), host.openFiles([...new Set(threads.filter((x) => !x.isResolved).map((x) => x.path))])
@@ -1017,9 +1093,8 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
   const at = diffSource(r()!)
   const previouslyViewed = Object.keys(viewed).filter((path) =>
     (viewedWrites.get(path)?.confirmed ?? viewed[path]) === 'VIEWED')
-  await refresh(true)
-  if (!here()) return true
-  if (error) throw new Error(error)
+  await readNow()
+  if (!here() || error) return true // the banner says why
   if (!active()) return true
   if (diffSource(r()!) !== at) return false
   const key = !r()?.github ? load?.key : undefined
@@ -1298,7 +1373,7 @@ let sending: Promise<void> | undefined
 const cuts = new Map<string, number>()
 function redrawDraft(on: Desk, key: string) {
   if (on !== desk) return
-  const path = pathOf(key) ?? on.asked.find((a) => key === `ask-more:${a.turns[0]?.id}`)?.path
+  const path = pathOf(key)
   if (path) cuts.set(path, (cuts.get(path) ?? 0) + 1)
 }
 /** Its text may change in the wide view: the card on the diff is drawn again after, also one that is out of sight now. */
@@ -1316,8 +1391,8 @@ function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?:
   ++started // An earlier page can still be on its way when this write begins.
   busy = label
   desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
-  // This write dropped the read behind the one before it: read again, also when it failed.
-  return (sending = send(desk, m, draftKey, done).finally(() => { if (settling()) void refresh(false) }))
+  // This write dropped the read behind the one before it, or a quiet try: read again, also when it failed.
+  return (sending = send(desk, m, draftKey, done).finally(() => { if (settling() || (error && !warned())) void refresh(false) }))
 }
 /** Puts what GitHub answered a saved write with in its place. False: nothing to put, so only a read shows the write. */
 function put({ saved, pendingId }: Applied, seen: { key: string; expectedHead: string }) {
@@ -1650,7 +1725,8 @@ const behaviorOf = (key: string): { path: string; text: string; anchor?: LineAnc
   const [, path, side, line, text] = /^ask:behavior:(.*?)\n(?:(old|new)(\d+))?\n(.*)$/s.exec(key) ?? []
   return path === undefined ? undefined : { path, text: text!, ...(side ? { anchor: { side: side === 'old' ? 'LEFT' : 'RIGHT', line: Number(line) } } : {}) }
 }
-const pathOf = (key: string) => (boxOf(key) ?? behaviorOf(key) ?? threadOf(key))?.path
+/** The file of a text's box, whichever kind it is; none for the submit dialog's. */
+const pathOf = (key: string) => (boxOf(key) ?? behaviorOf(key) ?? threadOf(key) ?? desk.asked.find((a) => key === `ask-more:${a.turns[0]?.id}`))?.path
 /** Focus the first of these controls that shows, after a draw replaced the focused one. */
 export const focusAnchor = (...ids: string[]) => focusSoon(() => {
   ids.map((id) => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)).find((el) => el?.checkVisibility({ visibilityProperty: true }))?.focus({ preventScroll: true })
@@ -1742,7 +1818,7 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
   const boxes = askBoxes(x.id)
   // Never under the words being typed or sent.
   const oneLine = boxes.length > 0 && focusKey !== replyKey && on.inflight?.key !== replyKey
-  // A card with no follow-up of its own (its last answer is late, or its change waits for the person) leaves asking to the header.
+  // A card with no follow-up of its own (its last answer is late, or its change waits for the person) leaves asking to the foot.
   // Length first: a card whose only question just failed to send has none for one draw.
   const answered = mine.some((a) => takesMore(a) || (a.turns.length > 1 && a.turns.at(-1)!.answer === undefined && !a.turns.at(-1)!.late))
   const reply = () => {
@@ -1770,19 +1846,37 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
     host.render()
     if (focused) document.getElementById(`ght-${x.id}`)?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
   }) : null
+  const unresolve = x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => {
+    unresolve!.focus({ preventScroll: true }) // as Resolve does
+    void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })
+  }) : null
+  const resolve = x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => {
+    resolve!.focus({ preventScroll: true }) // out of the reply box, or the keyboard would be held for it after it is gone
+    void write(on, 'resolve', { op: 'resolve', threadId: x.id }, undefined, tab ? undefined : () => keepFolded(x.id))
+  }) : null
+  const openAsk = () => {
+    showBox(x.id, x.id, `ask:${x.id}`)
+    // At the end of the pane its buttons would open below the edge. On the diff the card is in Monaco, which scrolls itself.
+    if (tab) document.querySelector(`[data-key="${CSS.escape(`ask:${x.id}`)}"]`)?.closest('.gh-foot')?.scrollIntoView({ block: 'nearest' })
+  }
+  const closeAsk = () => (showBox(x.id), focusAnchor(`ask:${x.id}`))
+  const actions = h('div', { class: 'gh-row' },
+    answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? closeAsk() : openAsk())),
+    resolve,
+    folded ? null : unresolve)
+  // An empty reply box shrinks when it loses the focus: the button would move from under the pointer before the click.
+  actions.addEventListener('mousedown', (e) => document.activeElement?.matches('textarea') && actions.parentElement!.contains(document.activeElement) && e.preventDefault())
   const el = h(
     'section',
     { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'data-now': `thread:${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
     h(
       'header',
       { class: `gh-th-head${tab?.wide ? ' wide-head' : ''}` },
-      tab ? placeEl(x) : null,
+      tab?.wide ? placeEl(x) : tab ? placeHead(x) : null,
       tab?.reason && tab.reason !== 'noFile' && !nowAt(x) ? h('span', { class: 'gh-hint' }, t('gh.toFile')) : null,
-      ...(disclosure ? [disclosure] : [...heading, h('span', { class: 'spacer' })]),
-      folded || answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? showBox(x.id) : showBox(x.id, x.id, `ask:${x.id}`))),
-      x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
-      x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null,
-      tab?.wide
+      ...(disclosure ? [disclosure] : heading),
+      folded ? unresolve : null,
+      ...(tab?.wide ? [h('span', { class: 'spacer' }), tab.wide] : [])
     ),
     ...(folded
       ? mine.map(askedEl) // a question in flight stays in view when the thread folds
@@ -1791,19 +1885,18 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
           tab?.code,
           ...x.comments.map((c) => commentEl(c, readOnly)),
           ...mine.map(askedEl),
-          on.askOpen.has(x.id) ? askBox(x.id, t('agent.askPlaceholder'), () => {
+          h('div', { class: 'gh-foot' }, on.askOpen.has(x.id) ? askBox(x.id, t('agent.askPlaceholder'), () => {
             const thread = active() ? threads.find((y) => y.id === x.id) : undefined
             return thread && { review: nameOf(r()!), path: thread.path, thread: thread.id, title: t('ask.aboutThread'), context: threadContext(thread), turns: [] }
-          }, undefined, () => (showBox(x.id), focusAnchor(`ask:${x.id}`))) : null,
-          !readOnly && x.viewerCanReply
+          }, undefined, closeAsk) : null, !readOnly && x.viewerCanReply
             ? h(
                 'div',
                 { class: 'gh-reply' },
-                ...(oneLine ? [btn(draftOf(replyKey) ? t('gh.replyKept') : t(load?.pr.pending ? 'gh.replyPending' : 'gh.replyNow'), { class: 'gh-input one-line' }, () => showBox(x.id, undefined, replyKey))] : [
+                ...(oneLine ? [btn(draftOf(replyKey) ? t('gh.replyKept') : t(load?.pr.pending ? 'gh.replyPending' : 'gh.replyNow'), { class: 'gh-input one-line', 'data-kept': replyKey, 'data-box-scope': on.scope }, () => showBox(x.id, undefined, replyKey))] : [
                 replyBox(textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply)),
                 h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-write': true, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))])
               )
-            : null
+            : null, actions)
         ])
   )
   for (const [on, off] of [['mouseenter', 'mouseleave'], ['focusin', 'focusout']] as const) {
@@ -1818,6 +1911,13 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
   })
   return el
 }
+/** A thread on the diff is about to fold from its end: its head comes to near the file's, or code far below would take its place. */
+function keepFolded(id: string) {
+  const card = () => document.querySelector<HTMLElement>(`.diff [id="ght-${CSS.escape(id)}"]`)
+  const at = card()?.getBoundingClientRect()
+  const edge = card()?.closest('.file')?.querySelector('.file-head')?.getBoundingClientRect().bottom
+  if (at && edge !== undefined && at.top < edge && at.bottom > edge && !openResolved.has(id)) host.keepZonePosition(card, edge + 8)
+}
 /** The line an earlier one is at now, when that is certain (lineNow). */
 const nowAt = (x: GhThread) => {
   const file = r()!.files.find((f) => f.path === x.path)
@@ -1828,6 +1928,14 @@ export function placeEl(x: GhThread): HTMLElement {
   const p = placementOf(x)
   if (p.kind === 'apart' && p.reason === 'noFile') return h('span', { class: 'gh-where' }, lineLabel(x))
   return btn(lineLabel(x), { class: 'link gh-where', title: t(p.kind !== 'apart' ? 'gh.toCode' : nowAt(x) ? 'gh.toCodeNow' : 'gh.toFile'), 'data-anchor': `ghrow.${x.id}` }, () => reveal(x.id))
+}
+/** The same in the narrow list: the file's name and line, with the folder below. A screen reader hears the whole path. */
+export function placeHead(x: GhThread): HTMLElement {
+  const place = placeEl(x)
+  const name = x.path.lastIndexOf('/') + 1
+  if (place.matches('button')) place.setAttribute('aria-label', lineLabel(x))
+  place.textContent = lineLabel(x).slice(name)
+  return h('div', { class: 'gh-place' }, place, name ? h('div', { class: 'gh-folder', title: x.path }, x.path.slice(0, name - 1)) : null)
 }
 /** What a thread drawn whole in the conversation tab goes by: it is drawn again when this changes, and only then. */
 export const threadSig = (x: GhThread) => JSON.stringify([desk.scope, x, placementOf(x), nowAt(x), cards().filter((a) => a.thread === x.id), proposalsOf(cards().filter((a) => a.thread === x.id)), openResolved.has(x.id), askBoxes(x.id), x.comments.some((c) => c.id === desk.editing) && [desk.editing, desk.editFrom],
@@ -2229,8 +2337,17 @@ function lostTexts(): HTMLElement[] {
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
 type Away = { on: Desk; key: string; text: string; what: string }
-/** Drafts stay available even when their input boxes are folded or their PR is unavailable. */
-function awayTexts(): Away[] {
+/** Drafts whose box is not on screen stay available: it is folded or closed, or its PR is unavailable. A question on
+ *  its way is on its card. `later`: files drawn after the ones on screen, whose texts are not asked about yet. */
+function awayTexts(later?: Set<string>): Away[] {
+  const waits = (d: Desk, key: string) => {
+    const x = threadOf(key)
+    return d === desk && !!later?.has(pathOf(key) ?? '') && !(x && placementOf(x).kind === 'apart')
+  }
+  // Scrolled out of view a box is still drawn, and so is a reply box that is one line: it says its text is kept.
+  // A folded file keeps its boxes, hidden; a folded list has no width.
+  const drawn = new Set([...document.querySelectorAll<HTMLElement>('textarea[data-key], [data-kept]')]
+    .filter((x) => !x.closest('[hidden], .list-collapsed .list-slot')).map((x) => `${x.dataset.boxScope}:${x.dataset.key ?? x.dataset.kept}`))
   const what = (d: Desk, key: string) => {
     const box = boxOf(key)
     if (box) return box.gh ? t('gh.newComment', { where: placeOf(box) }) : `${t('agent.ask')} · ${placeOf(box)}`
@@ -2241,7 +2358,7 @@ function awayTexts(): Away[] {
   return [...new Set([desk, ...desks])].flatMap((d) => {
     // A verdict picked with nothing written is the person's too.
     const all = new Map([...(d.submitEvent === 'COMMENT' ? [] : [['submit', ''] as const]), ...d.drafts])
-    return [...all].filter(([key, text]) => !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
+    return [...all].filter(([key, text]) => !drawn.has(`${d.scope}:${key}`) && !waits(d, key) && !isAsking(key, d.drafts) && !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
 }
 /** This PR's and account's comments that are not on GitHub, also those whose box is on screen. Another round's come last. */
@@ -2285,6 +2402,18 @@ function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
     (card, top) => (input() ?? card).getBoundingClientRect().bottom - top, arrive)
 }
 let awayOpen: boolean | undefined
+/** Its place above the diff. It keeps the last draw's line until this draw's boxes are there to ask (drawAway), so the diff keeps its height. */
+const awayHost = h('div', { class: 'gh-away-room' })
+/** How far it moves the diff down, in the whole pixels the scroll makes up for. */
+export const awayRoom = (top: number) => Math.round(top) - Math.round(top - awayHost.getBoundingClientRect().height)
+let listed = 0
+export function drawAway(later?: Set<string>) {
+  const list = awayTexts(later)
+  listed = list.length
+  awayHost.replaceChildren(...(list.length ? [awayEl(list)] : []))
+}
+/** The files drawn later are in, and one of their texts has no box after all. */
+export const awayDue = () => awayTexts().length !== listed
 /** Those texts, by PR and account, to read and copy whatever is on screen. Folded until asked for, open when the PR failed to load. */
 function awayEl(list: Away[]): HTMLElement {
   const open = awayOpen ?? status === 'error'
@@ -2425,6 +2554,12 @@ function viewedPaths(): string[] {
   return Object.entries(viewed).filter(([, v]) => v === 'VIEWED').map(([p]) => p)
 }
 
+/** What a Viewed box drawn now does: nothing once a refresh brought another head while it was held. */
+function viewedToggle(path: string) {
+  const shown = snapshotHead
+  return (checked: boolean) => shown === snapshotHead ? toggleViewed(path, checked) : (host.flash(t('gh.err.changed')), host.render())
+}
+
 /** The file header's Viewed checkbox (set only by this explicit check) and file comment button. */
 function fileHeadExtras(path: string): HTMLElement[] {
   if (!active()) return []
@@ -2432,7 +2567,8 @@ function fileHeadExtras(path: string): HTMLElement[] {
   const box = h('input', { type: 'checkbox', 'data-anchor': `header.viewed.${path}`, disabled: !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement
   box.checked = state === 'VIEWED'
   box.addEventListener('click', (e) => e.stopPropagation())
-  box.addEventListener('change', () => toggleViewed(path, box.checked))
+  const toggle = viewedToggle(path)
+  box.addEventListener('change', () => toggle(box.checked))
   return [
     state === 'DISMISSED' ? h('span', { class: 'gh-badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
     h('label', { class: 'gh-viewed', title: state !== 'VIEWED' && !headMatches() ? canComment() : t('gh.viewedTitle') }, box, h('span', {}, t('gh.viewed'))),
@@ -2579,8 +2715,10 @@ function mergeDialog(): HTMLElement | null {
     host.render()
     focusMerge()
   }
+  const shown = snapshotHead
   const go = () => {
     if (off) return
+    if (shown !== snapshotHead) return (on.notice = coded('gh.err.mergeChanged')), host.render()
     on.mergeOver = undefined
     void write(on, 'merge', { op: 'merge', method, base, methods }, undefined, () => {
       on.merging = undefined
@@ -2662,13 +2800,12 @@ function header(): HTMLElement | null {
 function banners(): HTMLElement[] {
   const out: HTMLElement[] = []
   const review = r()
-  if (error && (status === 'error' || active())) out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('b', {}, 'GitHub'), h('span', {}, active() ? t('gh.cachedReadFailed') : textOf(error)), ...choiceBtns(error, (pr) => void takePr(pr)), btn(t('gh.retry'), { class: 'btn sm' }, () => void refresh(true))))
+  if (warned() && (status === 'error' || active())) out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('b', {}, 'GitHub'), h('span', {}, active() ? `${t('gh.cachedReadFailed')}${codeOf(error) === 'gh.readFailed' ? '' : ` ${textOf(error).split('\n')[0]}`}` : textOf(error)), ...choiceBtns(error, (pr) => void takePr(pr)), btn(t('gh.retry'), { class: 'btn sm' }, () => void readNow())))
   if (review && choosing?.of === prOf(review))
     out.push(h('div', { class: 'gh-banner', role: 'region', 'aria-label': t('gh.changePr') }, h('span', {}, allRead(choosing.which) ? t('gh.pickPr') : textOf(choosing.which)), ...choiceBtns(choosing.which, (pr) => void takePr(pr)), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((choosing = undefined), host.render()))))
   const unasked = failNote(pending, chooseKey(), () => void changePr())
   if (unasked) out.push(h('div', { class: 'gh-banner err' }, unasked))
-  const away = awayTexts()
-  if (away.length) out.push(awayEl(away))
+  out.push(awayHost)
   if (review?.github?.filesCapped) out.push(h('div', { class: 'gh-banner warn' }, t('gh.capped', { shown: review.files.length, total: review.github.filesCapped })))
   if (active() && !headMatches())
     out.push(
@@ -2695,7 +2832,7 @@ function banners(): HTMLElement[] {
 function conversation(): { count?: number; el(): HTMLElement } | undefined {
   if (!active()) return remote() ? { el: () => h('p', { class: 'gh-sub', 'data-say': true }, t(status === 'error' ? 'gh.failed' : 'gh.loading')) } : undefined
   const rows = conversationOf(threads, posts)
-  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void refresh(true), draw: host.render, by: load?.pr.author }) }
+  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author }) }
 }
 
 /** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at
@@ -2732,7 +2869,10 @@ function overlay(): HTMLElement | null {
   const on = desk
   const pending = load.pr.pending?.count ?? 0
   const unsent = unsentHere()
-  const submit = () => void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
+  const seen = () => armKey() + snapshotHead
+  const shown = seen()
+  const submit = () => shown !== seen() ? (on.notice = coded('gh.err.changed'), host.render()) // a read ended while the button was held
+    : void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
   const radio = (ev: Desk['submitEvent']) => {
     const input = h('input', { type: 'radio', name: 'gh-event', value: ev, 'data-anchor': `submit.${ev}` }) as HTMLInputElement
     input.checked = desk.submitEvent === ev
@@ -3185,8 +3325,11 @@ function askedEl(a: Asked): HTMLElement {
     const release = startAsk(key, on.drafts)
     const open = on.askOpen.delete(box) // its reply box is back at once
     const sent = await askTurn(a, text).finally(release)
-    if (!sent && open && !(a.thread && askBoxes(a.thread).length)) (on.askOpen.add(box), host.render()) // not beside another one opened meanwhile
-    if (sent && on.drafts.get(key)?.trim() === text) {
+    if (!sent) {
+      if (open && !(a.thread && askBoxes(a.thread).length)) on.askOpen.add(box) // not beside another one opened meanwhile
+      return host.render() // its text is unsent again, also with its box closed
+    }
+    if (on.drafts.get(key)?.trim() === text) {
       dropSent(key, on)
       host.render()
     }
@@ -3885,7 +4028,7 @@ function openForm(text: string): HTMLElement {
   const go = async (which: 'local' | 'remote', picked?: string) => {
     const v = picked ?? input.value.trim()
     if (!ghReady || formBusy || !parsePrInput(v) || (which === 'local' && !localOk())) return
-    if (!picked && !welcome) (mode = which), void orca.storage.set('openPrMode', which).catch(() => null)
+    if (!picked && !welcome) (mode = which), void store('openPrMode', which).catch(() => null)
     formBusy = true
     paint()
     status.setAttribute('role', 'status')

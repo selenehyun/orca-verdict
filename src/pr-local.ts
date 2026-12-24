@@ -10,7 +10,8 @@ import { MCP_NAME } from './build.mjs'
 import { inWorkspace, launch, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
 import { execProgram, lineOf } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
-import { byName, hidesLabels, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from './pr-labels'
+import { searchOf, validSet } from './pr-filters'
+import { byName, rehide, withoutMerged } from './pr-labels'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 
@@ -395,11 +396,9 @@ type Connection = {
   pageInfo: { hasNextPage: boolean; endCursor: string | null }
 }
 type Item = { group: Group; i: number }
-/** `labels`: what the list was filtered by, '' where labels do not matter. */
-type Kept = { page: PrSnapshot; offset: number; labels: string }
-type StoredList = Kept & { version: number; account: string }
+type Kept = { page: PrSnapshot; offset: number; slot: number }
+type StoredList = { version: number; account: string; key: PrListKey; page: PrSnapshot; offset: number }
 type PageQuery = { group: Group; after: string | null }
-const tabs = ['review', 'needsReview', 'reviewAll', 'needsReviewAll', 'mine', 'all'] as const
 const PAGE = 20
 const GROUPS = 50
 const LABELS = 10
@@ -413,9 +412,12 @@ const AT_ONCE = 4
 const SLOW_MS = 8_000
 /** Orca drops a post over 256 KiB and refuses a stored value over it. */
 const MESSAGE_BYTES = 250_000
-const LISTS_VERSION = 1
-const listKey = (tab: PrListKey) => `prs.list.${tab}`
-const labelsKey = (tab: PrListKey, labels: string[]) => hidesLabels(tab) ? labels.join(',').toLowerCase() : ''
+const LISTS_VERSION = 2
+/** The lists kept, one for each set of filters used last. */
+const SLOTS = [0, 1, 2, 3, 4, 5]
+const slotKey = (slot: number) => `prs.lists.${slot}`
+/** Repositories in one search that only counts. */
+const COUNTED = 50
 const local = (host: string | null) => host === null || host === 'local'
 const blank = (key: string, name: string, error: string | null): PrProject =>
   ({ key, name, error, count: 0, rows: [], next: null })
@@ -458,9 +460,8 @@ async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promis
   return { groups: [...groups.values()].sort((a, b) => byName(named(a), named(b))), failed, truncated, known }
 }
 
-function row(p: Node, tab: PrListKey, account: string): SidebarPr[] {
+function row(p: Node): SidebarPr {
   const author = p.author?.login ?? ''
-  if (tab === 'mine' && author.toLowerCase() !== account) return []
   const review = p.isDraft ? 'draft' : p.reviewDecision === 'REVIEW_REQUIRED' ? 'required' :
     p.reviewDecision === 'CHANGES_REQUESTED' ? 'changes' : p.reviewDecision === 'APPROVED' ? 'approved' : undefined
   const status = p.commits.nodes?.[0]?.commit.statusCheckRollup?.state
@@ -474,7 +475,7 @@ function row(p: Node, tab: PrListKey, account: string): SidebarPr[] {
     color: /^[a-f0-9]{6}$/i.test(label.color) ? label.color : '808080'
   }] : []).slice(0, LABELS)
   const moreLabels = (p.labels?.totalCount ?? 0) - labels.length
-  return [{
+  return {
     number: p.number, title: Array.from(p.title).slice(0, 240).join(''), author: author.slice(0, 100),
     ...(Number.isFinite(created) ? { created } : {}),
     ...(Number.isFinite(updated) ? { updated } : {}),
@@ -484,7 +485,7 @@ function row(p: Node, tab: PrListKey, account: string): SidebarPr[] {
     ...(p.totalCommentsCount ? { comments: p.totalCommentsCount } : {}),
     ...(labels.length ? { labels } : {}),
     ...(moreLabels > 0 ? { moreLabels } : {})
-  }]
+  }
 }
 
 const FIELDS = `number title author { login } createdAt updatedAt isDraft reviewDecision headRefOid totalCommentsCount
@@ -493,10 +494,21 @@ const FIELDS = `number title author { login } createdAt updatedAt isDraft review
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
 const PAGE_INFO = 'pageInfo { hasNextPage endCursor }'
 
-/** Search the small subsets directly. Use a repository cursor for All, which may exceed GitHub Search's 1,000-result cap. */
-async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab: PrListKey, labels: string[], batch: PageQuery[], first = PAGE): Promise<PrProject[]> {
-  const names = (hidesLabels(tab) ? labels : []).map(name => `"${name.replace(/[\\"]/g, '\\$&')}"`).join(',')
-  const labelled = names && `-label:${names} `
+type Reply<T> = { data?: { viewer?: { login: string } } & Record<string, T | null>; errors?: { message: string; type?: string; path?: string[] }[] }
+/** One GraphQL read that must be answered as `account`. Errors of single fields are the caller's. */
+async function readAs<T>(gh: ReturnType<typeof githubCom>, account: string, query: string, variables: Record<string, string | null>) {
+  const reply = await gh.rest<Reply<T>>('graphql', { method: 'POST', noWait: true, body: { query, variables } })
+  const limited = reply.errors?.find(e => e.type === 'RATE_LIMITED')
+  if (limited) throw new GhError('rateLimited', limited.message, { retryAt: Date.now() + 60_000 })
+  if (reply.errors?.some(e => !e.path) || !reply.data?.viewer) {
+    throw new Error(coded('gh.err.graphql', { detail: reply.errors?.[0]?.message ?? '' }))
+  }
+  if (safeLogin(reply.data.viewer.login) !== account) throw new Error(coded('prs.account'))
+  return { data: reply.data, errors: reply.errors }
+}
+
+/** Searches for the filters. Without any, `search` is empty: the repository cursor has no 1,000-result cap as GitHub Search does. */
+async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, search: string, batch: PageQuery[], first = PAGE): Promise<PrProject[]> {
   const definitions = ['$viewer: String!']
   const variables: Record<string, string | null> = { viewer: account }
   const selections = batch.map(({ group, after }, i) => {
@@ -504,38 +516,39 @@ async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, tab
     definitions.push(`$owner${i}: String!, $repo${i}: String!, $after${i}: String`)
     Object.assign(variables, { [`owner${i}`]: owner, [`repo${i}`]: repo, [`after${i}`]: after })
     const repository = `r${i}: repository(owner: $owner${i}, name: $repo${i})`
-    if (tab === 'all') return `${repository} { pullRequests(first: ${first}, after: $after${i}, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount ${PAGE_INFO} nodes { ${FIELDS} } } }`
+    if (!search) return `${repository} { pullRequests(first: ${first}, after: $after${i}, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount ${PAGE_INFO} nodes { ${FIELDS} } } }`
     definitions.push(`$q${i}: String!`)
-    // review:required misses repositories without a branch rule, so ask for what is not approved instead.
     // shortcut: GitHub Search stops at SEARCH_LIMIT results and the list says so, use the repository cursor if a project needs more.
-    const filter = tab === 'mine' ? `author:${account} ` : (tab === 'review' || tab === 'reviewAll' ? `review-requested:${account} ` :
-      `(review-requested:${account} OR (-author:${account} draft:false -review:approved)) `) + labelled
-    variables[`q${i}`] = `repo:${group.key} is:pr is:open ${filter}sort:updated-desc`
+    variables[`q${i}`] = `repo:${group.key} is:pr is:open ${search} sort:updated-desc`
     // ISSUE has no OR, and a label ending in a backslash breaks its query.
-    return `${repository} { id } p${i}: search(type: ${tab === 'mine' ? 'ISSUE' : 'ISSUE_ADVANCED'}, query: $q${i}, first: ${first}, after: $after${i}) { issueCount ${PAGE_INFO} nodes { ... on PullRequest { ${FIELDS} } } }`
+    return `${repository} { id } p${i}: search(type: ISSUE_ADVANCED, query: $q${i}, first: ${first}, after: $after${i}) { issueCount ${PAGE_INFO} nodes { ... on PullRequest { ${FIELDS} } } }`
   })
-  const reply = await gh.rest<{
-    data?: { viewer?: { login: string } } & Record<string, { pullRequests?: Connection } & Connection | null>
-    errors?: { message: string; type?: string; path?: string[] }[]
-  }>('graphql', { method: 'POST', noWait: true, body: { query: `query(${definitions.join(',')}) { viewer { login } ${selections.join(' ')} }`, variables } })
-  const limited = reply.errors?.find(e => e.type === 'RATE_LIMITED')
-  if (limited) throw new GhError('rateLimited', limited.message, { retryAt: Date.now() + 60_000 })
-  if (reply.errors?.some(e => !e.path) || !reply.data?.viewer) {
-    throw new Error(coded('gh.err.graphql', { detail: reply.errors?.[0]?.message ?? '' }))
-  }
-  if (safeLogin(reply.data.viewer.login) !== account) throw new Error(coded('prs.account'))
-  const { data } = reply
+  const { data, errors } = await readAs<{ pullRequests?: Connection } & Connection>(gh, account, `query(${definitions.join(',')}) { viewer { login } ${selections.join(' ')} }`, variables)
   return batch.map(({ group }, i) => {
     const repository = data[`r${i}`]
-    const connection = tab === 'all' ? repository?.pullRequests : data[`p${i}`]
-    if (!repository || !connection || reply.errors?.some(e => e.path?.[0] === `r${i}` || e.path?.[0] === `p${i}`))
+    const connection = search ? data[`p${i}`] : repository?.pullRequests
+    if (!repository || !connection || errors?.some(e => e.path?.[0] === `r${i}` || e.path?.[0] === `p${i}`))
       return blank(group.key, nameOf(group), coded('prs.unreadable'))
     return {
       key: group.key, name: nameOf(group), error: null, count: connection.totalCount ?? connection.issueCount ?? 0,
       next: connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null,
-      rows: connection.nodes.flatMap(p => p ? row(p, tab, account) : [])
+      rows: connection.nodes.flatMap(p => p ? [row(p)] : [])
     }
   })
+}
+
+/** How many open PRs each search finds in all these repositories. GitHub leaves out the ones it cannot read. */
+async function fetchCounts(gh: ReturnType<typeof githubCom>, account: string, searches: string[], repos: string[]): Promise<number[]> {
+  const parts = Array.from({ length: Math.ceil(repos.length / COUNTED) }, (_, i) => repos.slice(i * COUNTED, (i + 1) * COUNTED))
+  const asked = searches.flatMap((search, of) => parts.map(part => ({ of, query: `(${part.map(key => `repo:${key}`).join(' OR ')}) is:pr is:open ${search}` })))
+  const counts = searches.map(() => 0)
+  if (!asked.length) return counts
+  const { data, errors } = await readAs<{ issueCount: number }>(gh, account,
+    `query(${asked.map((_, i) => `$q${i}: String!`).join(',')}) { viewer { login } ${asked.map((_, i) => `c${i}: search(type: ISSUE_ADVANCED, query: $q${i}, first: 1) { issueCount }`).join(' ')} }`,
+    Object.fromEntries(asked.map(({ query }, i) => [`q${i}`, query])))
+  if (errors?.length) throw new Error(coded('gh.err.graphql', { detail: errors[0]!.message }))
+  for (const [i, { of }] of asked.entries()) counts[of]! += data[`c${i}`]?.issueCount ?? 0
+  return counts
 }
 
 function fitsPrAnswer(value: unknown, most = 500_000) {
@@ -544,10 +557,10 @@ function fitsPrAnswer(value: unknown, most = 500_000) {
 }
 
 /** A list as it is stored. Rows come newest first, so the oldest of each project are left out until it fits. */
-function storedList(account: string, { page, offset, labels }: Kept): StoredList | undefined {
+function storedList(account: string, key: PrListKey, { page, offset }: Kept): StoredList | undefined {
   for (const most of [Infinity, 20, 10, 5, 2, 1, 0]) {
     const projects = page.projects.map(p => p.rows.length > most ? { ...p, rows: p.rows.slice(0, most), next: null } : p)
-    const value = { version: LISTS_VERSION, account, offset, labels, page: { ...page, projects } }
+    const value = { version: LISTS_VERSION, account, key, offset, page: { ...page, projects } }
     if (fitsPrAnswer(value, MESSAGE_BYTES)) return value
   }
 }
@@ -590,7 +603,7 @@ export function sidebarRequests(
       return { ok: false, error: codeOf(message) ? message : coded('gh.err.network', { detail: message.slice(0, 300) }) }
     }
   }
-  // The sidebar run is disposable. Keep its last view and each tab in worker memory, and the tabs in storage for the next worker.
+  // The sidebar run is disposable. Keep its last view and lists in worker memory, and the lists in storage for the next worker.
   let knownRemotes: Remotes = new Map()
   let reviewRevision = 0
   /** PRs merged here. GitHub Search lists one as open for some seconds more, a read under way may hold it, and none ever opens again. */
@@ -598,30 +611,53 @@ export function sidebarRequests(
   const unmerged = (project: PrProject) => withoutMerged(project, merged)
   let cachedAccount = ''
   let cachedView: PrView | undefined
-  const cachedPages: Partial<Record<PrListKey, Kept>> = {}
+  /** By the `searchOf` their filters, the one read longest ago first. */
+  const cachedPages = new Map<PrListKey, Kept>()
   let saves: Promise<unknown> = Promise.resolve()
-  /** Stores what is kept for this tab once its turn comes, or deletes it: a clear is never undone by a save before it. */
-  const saveList = (tab: PrListKey) => {
+  /** Stores what this slot holds once its turn comes, or empties it: a clear is never undone by a save before it. */
+  const saveSlot = (slot: number) => {
     saves = saves.then(() => {
-      const kept = cachedPages[tab]
-      const value = kept && storedList(cachedAccount, kept)
-      return value ? orca.storage.set(listKey(tab), value) : orca.storage.delete(listKey(tab))
+      const [key, kept] = [...cachedPages].find(([, kept]) => kept.slot === slot) ?? []
+      const value = kept && storedList(cachedAccount, key!, kept)
+      return value ? orca.storage.set(slotKey(slot), value) : orca.storage.delete(slotKey(slot))
     }).catch((e: unknown) => orca.log(`pull request list not saved: ${String(e)}`))
   }
+  /** Keeps a list just read. With every slot taken, the one read longest ago makes room. */
+  const keepList = (key: PrListKey, page: PrSnapshot, offset: number) => {
+    const [oldest, last] = [...cachedPages][0] ?? []
+    const taken = new Set([...cachedPages.values()].map(kept => kept.slot))
+    const slot = cachedPages.get(key)?.slot ?? SLOTS.find(free => !taken.has(free)) ?? last!.slot
+    if (!cachedPages.has(key) && taken.has(slot)) cachedPages.delete(oldest!)
+    cachedPages.delete(key)
+    cachedPages.set(key, { page, offset, slot })
+    saveSlot(slot)
+  }
+  /** Changes the pages of kept lists in their place. */
+  const changeLists = (change: (page: PrSnapshot) => PrSnapshot) => {
+    for (const [key, kept] of cachedPages) {
+      const page = change(kept.page)
+      if (page === kept.page) continue
+      cachedPages.set(key, { ...kept, page })
+      saveSlot(kept.slot)
+    }
+  }
   const readLists = async () => {
-    // 0.9.0 stored lists of only the labelled PRs under these names. They hold private titles, and nothing reads them now.
-    for (const old of ['reviewInProgress', 'needsReviewInProgress']) void orca.storage.delete(`prs.list.${old}`).catch(() => {})
-    const saved = await Promise.all(tabs.map(tab => orca.storage.get(listKey(tab)) as Promise<StoredList | null>))
-    for (const [i, tab] of tabs.entries()) {
-      const list = saved[i]
-      if (!list || cachedPages[tab]) continue
-      if (list.version !== LISTS_VERSION || typeof list.account !== 'string' || !Array.isArray(list.page?.projects) || (cachedAccount && cachedAccount !== list.account)) {
-        saveList(tab)
+    // Up to 0.10.0 each tab had its list under one of these names. They hold private titles, and nothing reads them now.
+    for (const old of ['review', 'needsReview', 'reviewAll', 'needsReviewAll', 'mine', 'all', 'reviewInProgress', 'needsReviewInProgress'])
+      void orca.storage.delete(`prs.list.${old}`).catch(() => {})
+    const saved = await Promise.all(SLOTS.map(slot => orca.storage.get(slotKey(slot)) as Promise<StoredList | null>))
+    const stored = saved.flatMap((list, slot) => list ? [{ list, slot }] : [])
+    for (const { list, slot } of stored.sort((a, b) => (a.list.page?.at ?? 0) - (b.list.page?.at ?? 0))) {
+      // A read that ended before this one has the slot.
+      if ([...cachedPages.values()].some(kept => kept.slot === slot)) continue
+      if (list.version !== LISTS_VERSION || typeof list.key !== 'string' || typeof list.account !== 'string' || !Array.isArray(list.page?.projects) ||
+        cachedPages.has(list.key) || (cachedAccount && cachedAccount !== list.account)) {
+        saveSlot(slot)
         continue
       }
       cachedAccount = list.account
       // Whatever its age, it is read again.
-      cachedPages[tab] = { page: { ...list.page, stale: true }, offset: list.offset, labels: list.labels }
+      cachedPages.set(list.key, { page: { ...list.page, stale: true }, offset: list.offset, slot })
       restored = true
     }
   }
@@ -632,12 +668,7 @@ export function sidebarRequests(
     const before = hidden
     hidden = now
     if (before.map(repo => repo.key).join() === now.map(repo => repo.key).join()) return
-    for (const tab of tabs) {
-      const kept = cachedPages[tab]
-      if (!kept) continue
-      cachedPages[tab] = { ...kept, page: { ...kept.page, projects: rehide(kept.page.projects, before, now) } }
-      saveList(tab)
-    }
+    changeLists(page => ({ ...page, projects: rehide(page.projects, before, now) }))
   }
   /** The kept lists came from storage: GitHub has not confirmed their account in this worker. */
   let restored = false
@@ -647,17 +678,6 @@ export function sidebarRequests(
     const late = setTimeout(resolve, 2_000)
     void readLists().catch((e: unknown) => orca.log(`pull request lists not read: ${String(e)}`)).then(() => { clearTimeout(late); resolve() })
   })
-  /** The labels to leave out now. Lists filtered by others are dropped, whenever they were read or stored. */
-  const labelsNow = async () => {
-    const labels = inProgressLabels(await orca.settings.get(IN_PROGRESS_SETTING).catch(() => undefined))
-    for (const tab of tabs) {
-      const kept = cachedPages[tab]
-      if (!kept || kept.labels === labelsKey(tab, labels)) continue
-      delete cachedPages[tab]
-      saveList(tab)
-    }
-    return labels
-  }
   let localCheck: Promise<string | undefined> | undefined
   /** Before anything kept is drawn: gh's own setting names the account without asking GitHub. */
   const checkLocalAccount = async () => {
@@ -706,23 +726,21 @@ export function sidebarRequests(
     restored = false
     if (cachedAccount === account) return
     cachedAccount = account
-    for (const tab of tabs) {
-      if (!cachedPages[tab]) continue
-      delete cachedPages[tab]
-      saveList(tab)
-    }
+    const slots = [...cachedPages.values()].map(kept => kept.slot)
+    cachedPages.clear()
+    slots.forEach(saveSlot)
     if (cachedView) cachedView = { ...cachedView, groups: {}, offsets: {} }
   }
-  orca.panels.handle('prs.cache', async ({ tab, view, clear, hidden: hide }) => {
-    if (tab || clear || hide) await listsLoaded()
+  orca.panels.handle('prs.cache', async ({ slot, view, clear, hidden: hide }) => {
+    if (slot !== undefined || clear || hide) await listsLoaded()
     if (hide) setHidden(hide)
     if (clear) cacheAccount('')
     if (view) cachedView = view
     if (view || clear || hide) return {}
-    if (!tab) return cachedView ? { view: cachedView } : {}
-    const [known] = await Promise.all([checkLocalAccount(), labelsNow()])
-    const kept = known && cachedPages[tab]
-    return kept ? { account: cachedAccount, page: kept.page, offset: kept.offset } : {}
+    if (slot === undefined) return cachedView ? { view: cachedView } : {}
+    if (!await checkLocalAccount()) return {}
+    const [key, kept] = [...cachedPages].find(([, kept]) => kept.slot === slot) ?? []
+    return kept ? { account: cachedAccount, key: key!, page: kept.page, offset: kept.offset } : {}
   })
   orca.panels.handle('prs.current', current)
   orca.panels.handle('prs.account', async (_, { signal }) => {
@@ -733,8 +751,8 @@ export function sidebarRequests(
     }
     return checked
   })
-  orca.panels.handle('prs.read', ({ tab, account: expected, offset = 0, read: id, hidden: hide, missing }, { signal, panel }) => result(async () => {
-    if (!tabs.includes(tab) || !Number.isSafeInteger(offset) || offset < 0) throw new Error(coded('prs.unreadable'))
+  orca.panels.handle('prs.read', ({ filters, account: expected, offset = 0, read: id, hidden: hide, missing }, { signal, panel }) => result(async () => {
+    if (!validSet(filters) || !Number.isSafeInteger(offset) || offset < 0) throw new Error(coded('prs.unreadable'))
     if (hide) setHidden(hide)
     const hiddenAtStart = hidden
     const turn = ++nextRead
@@ -746,13 +764,15 @@ export function sidebarRequests(
       if (stopped || signal.aborted || turn !== reads.get(panel.id)) throw new Error(coded('prs.account'))
     }
     guard()
+    const key = searchOf(filters)
+    const search = searchOf(filters, account)
     const revision = reviewRevision
     const { groups: all, failed, truncated, known } = await projectsOf(orca, io.remotes, knownRemotes)
     guard()
     knownRemotes = known
     const groups = all.filter(group => !isHidden(group.key))
     const batch = groups.slice(offset, offset + GROUPS)
-    const [focused, labels] = await Promise.all([focusedRepo(), labelsNow()])
+    const focused = await focusedRepo()
     guard()
     // The panel can only put on top what was read: the focused project joins the first page, whatever its name.
     const late = !offset && focused && groups.slice(GROUPS).find(group => group.key === focused)
@@ -769,7 +789,7 @@ export function sidebarRequests(
     post([...batch.map(group => ({ ...blank(group.key, nameOf(group), null), loading: true as const })), ...rest], { more })
 
     const out: PrProject[] = []
-    const kept = cachedAccount === account ? cachedPages[tab] : undefined
+    const kept = cachedAccount === account ? cachedPages.get(key) : undefined
     const previous = new Map(kept?.offset === offset ? kept.page.projects.filter(p => !p.loading).map(p => [p.key, p]) : [])
     const reuse = missing && kept?.offset === offset && !kept.page.stale
     const first = Math.min(PAGE, Math.max(1, Math.floor(80 / Math.max(1, batch.length))))
@@ -791,7 +811,7 @@ export function sidebarRequests(
       if (!items.length) return
       let slow: ReturnType<typeof setTimeout> | undefined
       try {
-        const answer = fetchBatch(io.gh, account, tab, labels, items.map(({ group }) => ({ group, after: null })), first)
+        const answer = fetchBatch(io.gh, account, search, items.map(({ group }) => ({ group, after: null })), first)
           .then(projects => projects.map(unmerged))
         const projects = items.length === 1 ? await answer :
           await Promise.race([answer, new Promise<null>(resolve => { slow = setTimeout(resolve, SLOW_MS, null) })])
@@ -833,9 +853,9 @@ export function sidebarRequests(
     const page: PrSnapshot = {
       at: Date.now(), projects: [...out.filter(p => !isHidden(p.key)), ...rest], more,
       warning: truncated ? coded('prs.truncated') :
-        tab !== 'all' && out.some(p => p.count > SEARCH_LIMIT) ? coded('prs.searchLimit') : null
+        search && out.some(p => p.count > SEARCH_LIMIT) ? coded('prs.searchLimit') : null
     }
-    const read = { account, list: { [tab]: page }, current: selected }
+    const read = { account, list: { [key]: page }, current: selected }
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
 
     // Budget the first page of every group before restoring any extra pages.
@@ -849,7 +869,7 @@ export function sidebarRequests(
       while (!loaded.error && loaded.next && loaded.rows.length < target && !cursors.has(loaded.next) && !isHidden(group.key)) {
         guard()
         cursors.add(loaded.next)
-        const [answer] = await fetchBatch(io.gh, account, tab, labels, [{ group, after: loaded.next }])
+        const [answer] = await fetchBatch(io.gh, account, search, [{ group, after: loaded.next }])
         if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
         const next = unmerged(answer)
         // The merged PR may be on one page only, and GitHub counts it on each.
@@ -869,29 +889,39 @@ export function sidebarRequests(
     page.projects = rehide(page.projects, hiddenAtStart, hidden).map(unmerged)
     if (revision !== reviewRevision || out.some(project => project.error && project.rows.length)) page.stale = true
     if (!fitsPrAnswer(read)) throw new Error(coded('prs.truncated'))
-    if (cachedAccount === account) {
-      cachedPages[tab] = { page, offset, labels: labelsKey(tab, labels) }
-      saveList(tab)
-    }
+    if (cachedAccount === account) keepList(key, page, offset)
     return read
   }))
-  orca.panels.handle('prs.more', ({ account, tab, key, after }, { signal }) => result(async () => {
-    if (!tabs.includes(tab) || !parsePrUrl(`${key}#1`) || typeof after !== 'string' || !after || after.length > 1024)
+  orca.panels.handle('prs.counts', ({ account, lists, hidden: hide }) => result(async () => {
+    if (!Array.isArray(lists) || !lists.every(validSet)) throw new Error(coded('prs.unreadable'))
+    if (hide) {
+      await listsLoaded()
+      setHidden(hide)
+    }
+    // After a restart nothing was read yet.
+    if (!knownRemotes.size) knownRemotes = (await projectsOf(orca, io.remotes)).known
+    const repos = [...new Set([...knownRemotes.values()].map(({ key }) => key))].filter(key => !isHidden(key))
+    const login = safeLogin(account)
+    return fetchCounts(io.gh, login, lists.map(filters => searchOf(filters, login)), repos)
+  }))
+  orca.panels.handle('prs.more', ({ account, filters, key, after }, { signal }) => result(async () => {
+    if (!validSet(filters) || !parsePrUrl(`${key}#1`) || typeof after !== 'string' || !after || after.length > 1024)
       throw new Error(coded('prs.unreadable'))
     if (await accountNow() !== account || signal.aborted) throw new Error(coded('prs.account'))
-    const labels = await labelsNow()
-    const kept = cachedAccount === account ? cachedPages[tab] : undefined
+    const list = searchOf(filters)
+    const search = searchOf(filters, account)
+    const kept = cachedAccount === account ? cachedPages.get(list) : undefined
     const group = { key, projects: [{ id: '', name: key, path: '' }] }
-    const [answer] = await fetchBatch(io.gh, account, tab, labels, [{ group, after }])
+    const [answer] = await fetchBatch(io.gh, account, search, [{ group, after }])
     if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
     if (await accountNow() !== account || signal.aborted) throw new Error(coded('prs.account'))
     const next = unmerged(answer)
-    if (kept && cachedAccount === account && cachedPages[tab] === kept) {
+    if (kept && cachedAccount === account && cachedPages.get(list) === kept) {
       const page = { ...kept.page, projects: kept.page.projects.map(project =>
         project.key === key && project.next === after ? appendPrPage(project, next) : project) }
-      if (!fitsPrAnswer({ account, list: { [tab]: page }, current: null })) throw new Error(coded('prs.truncated'))
-      cachedPages[tab] = { ...kept, page }
-      saveList(tab)
+      if (!fitsPrAnswer({ account, list: { [list]: page }, current: null })) throw new Error(coded('prs.truncated'))
+      cachedPages.set(list, { ...kept, page })
+      saveSlot(kept.slot)
     }
     return next
   }))
@@ -939,25 +969,18 @@ export function sidebarRequests(
     if (isMerged) {
       merged.add(idOf(ref))
       // Also from the stored lists, which this worker may not have read yet.
-      void listsLoaded().then(() => {
-        for (const tab of tabs) {
-          const kept = cachedPages[tab]
-          const projects = kept?.page.projects.map(unmerged)
-          if (!kept || projects!.every((p, i) => p === kept.page.projects[i])) continue
-          cachedPages[tab] = { ...kept, page: { ...kept.page, projects: projects! } }
-          saveList(tab)
-        }
-      })
+      void listsLoaded().then(() => changeLists(page => {
+        const projects = page.projects.map(unmerged)
+        return projects.every((p, i) => p === page.projects[i]) ? page : { ...page, projects }
+      }))
     }
     const account = viewer.toLowerCase()
     // Empty after a restart, until a panel asks: each panel compares the account with its own list's.
     if (cachedAccount && account !== cachedAccount) return
     reviewRevision++
     const key = idOf(ref).split('#')[0]!
-    for (const tab of tabs) {
-      const page = cachedPages[tab]
-      if (page?.page.projects.some(p => p.key === key)) cachedPages[tab] = { ...page, page: { ...page.page, stale: true } }
-    }
+    for (const [list, kept] of cachedPages)
+      if (kept.page.projects.some(p => p.key === key)) cachedPages.set(list, { ...kept, page: { ...kept.page, stale: true } })
     orca.panels.post('prs.reviewed', { account, key, ...(isMerged && { merged: ref.number }) }, { panel: 'pull-requests' })
   }
   const openedPr = (ref: PrRef) => {
