@@ -24,7 +24,7 @@ import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
-import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, cachedFileText, checksPill, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
@@ -63,7 +63,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** The last undecided finding was decided and its card closed: none opens by itself. */ closed?: boolean; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** No card was open when the tab was left: none opens by itself. */ closed?: boolean; /** The waiting fixes that were shown (fixKey): a return goes to each once. With the file open for it, whatever `folds` says, until it is judged; '' once the person folds that. */ fixShown?: Record<string, string>; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
@@ -433,13 +433,14 @@ export function focusFinding(id: string | undefined, scroll = true) {
   // The reason buttons are drawn on the open card: a dismiss begun on other findings ends when J/K or a click moves on.
   if (mode.kind === 'dismiss' && id !== currentId && !mode.ids.includes(id)) putAside()
   if (id !== currentId) justDecided = undefined
-  onFile = false
+  onFile = returned = false
   currentId = id
   chosenBoxes = []
   pickedBehavior = undefined
   const f = current()
   if (f) {
-    unfold(f.file)
+    if (fixPending(f)) openForFix(f)
+    else unfold(f.file)
     currentLine = { file: f.file, line: f.endLine ?? f.line }
     announce(`${panel.place(id)}${lvl(f).label}, ${f.title}`, 'finding')
   }
@@ -487,10 +488,10 @@ const chooseAround = (e: Event) => {
 document.addEventListener('click', chooseAround, true)
 document.addEventListener('focusin', (e) => (e.target as Element).matches('textarea:not(.inputarea), input') && chooseAround(e))
 /** The keys that decide, and E, act on a finding the person looks at: from another box the first press only goes back to it. False: it is
- *  there already, also in its own walkthrough, which names it. `again`: whether the key then does something there; with `only`, no going back where it does not. */
+ *  there already, also in its own walkthrough, which names it. After a return to the tab only when its card is on screen. `again`: whether the key then does something there; with `only`, no going back where it does not. */
 export function backToFinding(again: (f: Finding) => boolean, only = false): boolean {
   const f = review?.findings.find((x) => x.id === lastId())
-  if (!f || walk?.id === f.id || nowBox() === cardBox(f.id) || (only && !again(f))) return false
+  if (!f || walk?.id === f.id || (nowBox() === cardBox(f.id) && (!returned || cardOnScreen(f))) || (only && !again(f))) return false
   leaveWalk()
   focusFinding(f.id)
   flash(t('toast.backToFinding', { again: String(again(f)) }), 4000)
@@ -498,6 +499,8 @@ export function backToFinding(again: (f: Finding) => boolean, only = false): boo
 }
 /** A file is shown that has nothing undecided (showFile): no finding is current, so no key decides or undoes one out of sight. */
 let onFile = false
+/** The tab was come back to, and the person has gone to no finding since: the open card may be off screen. */
+let returned = false
 /** Where J, K and the next one go on from: on such a file, the finding shown before it. */
 const lastId = () => currentId ?? prefs.lastFocused
 type Behavior = { path: string; line: number; side: 'old' | 'new'; text: string }
@@ -566,6 +569,8 @@ export function showFile(path: string, header = false, place?: Behavior) {
   leaveWalk() // it covers the file
   onFile = true
   if (currentId) prefs.lastFocused = currentId // also the one the tab opened on (lastId)
+  prefs.closed = true
+  savePrefs()
   currentId = justDecided = undefined
   chosenBoxes = place ? [behaviorId(place)] : []
   pickedBehavior = place
@@ -626,6 +631,17 @@ export function dismiss(reasonIndex: number, text: string) {
   const said = () => t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) })
   if (decide({ type: 'dismiss', ids, reason: DISMISS_REASONS[reasonIndex], text: text.trim() || undefined, at: now() }, said)) decided(ids, 'dismissed')
 }
+function cardOnScreen(f: Finding) {
+  const section = sections.get(f.file)
+  const card = (section?.host.hidden ? section.loose : section?.host)?.querySelector(`#card-${CSS.escape(f.id)}`)
+  if (!card?.matches('.card')) return false
+  const { top, bottom, left, right } = card.getBoundingClientRect()
+  const viewport = diffEl.getBoundingClientRect()
+  const headerBottom = card.closest('.file')?.querySelector(':scope > .file-head')?.getBoundingClientRect().bottom ?? 0
+  const clip = card.closest('.host')?.getBoundingClientRect() ?? viewport
+  return Math.max(top, viewport.top, clip.top, headerBottom, 0) < Math.min(bottom, viewport.bottom, clip.bottom, innerHeight)
+    && Math.max(left, viewport.left, clip.left, 0) < Math.min(right, viewport.right, clip.right, innerWidth)
+}
 export function undo() {
   if (!review || !drawn) return
   const last = undoStack.at(-1)
@@ -635,16 +651,8 @@ export function undo() {
   const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
   const visible = (f: Finding) => {
     if (walk) return walk.id === f.id
-    if (!currentId && f.id === justDecided) return true // just closed by its decision (closeLast)
-    const section = sections.get(f.file)
-    const card = (section?.host.hidden ? section.loose : section?.host)?.querySelector(`#card-${CSS.escape(f.id)}`)
-    if (!card?.matches('.card')) return false
-    const { top, bottom, left, right } = card.getBoundingClientRect()
-    const viewport = diffEl.getBoundingClientRect()
-    const headerBottom = card.closest('.file')?.querySelector(':scope > .file-head')?.getBoundingClientRect().bottom ?? 0
-    const clip = card.closest('.host')?.getBoundingClientRect() ?? viewport
-    return Math.max(top, viewport.top, clip.top, headerBottom, 0) < Math.min(bottom, viewport.bottom, clip.bottom, innerHeight)
-      && Math.max(left, viewport.left, clip.left, 0) < Math.min(right, viewport.right, clip.right, innerWidth)
+    if (f.id === justDecided && (!currentId || fileFolded(review!, f.file))) return true // just closed by its decision (closeLast, or its file was open for the fix only)
+    return cardOnScreen(f)
   }
   const shown = new Set(findings.filter(visible).map((f) => f.id))
   if (findings.length && ((!currentId && !justDecided) || !shown.size)) {
@@ -661,7 +669,7 @@ export function undo() {
   if (next === review) return flash(t('toast.undoStale'), 4000)
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
   setReview(next)
-  if (walk ? !undone.includes(walk.id) : !currentId) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+  if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
   flash(t('toast.undone'), 2000)
 }
 const undecided = () => {
@@ -825,6 +833,13 @@ function followReview(was: Review, now: Review) {
       }
     }
     for (const id of selected) if (!now.findings.some((f) => f.id === id)) selected.delete(id) // a pick that went is none
+    // Judged: a file open only for that fix folds in this redraw, which keeps the reading place, not on a later load.
+    for (const f of was.findings) {
+      if (!fixPending(f) || prefs.fixShown?.[fixKey(f)] === undefined || now.findings.some((x) => fixPending(x) && fixKey(x) === fixKey(f))) continue
+      delete prefs.fixShown[fixKey(f)]
+      savePrefs()
+      if (f.id === currentId) justDecided = f.id
+    }
     return
   }
   leftBox ??= { mode, draft }
@@ -1133,6 +1148,7 @@ function viewedNow(r: Review, path: string) {
 /** Folded or open by the person's choice, kept while the file's diff and Viewed state are the ones it was made on, else by the
  *  Viewed state. Undefined: neither says. */
 export function foldKept(r: Review, path: string): boolean | undefined {
+  if (Object.values(prefs.fixShown ?? {}).includes(path)) return false
   const fold = foldAt(path)
   const viewed = viewedNow(r, path)
   const same = fold && sameDiff(fold, fileOf(r, path))
@@ -1151,6 +1167,7 @@ export function foldFile(path: string, fold: boolean) {
   if (!answered()) early.set(path, !fold)
   settleUntil = 0 // the person acts here: the opening's settling is over
   beforeViewed.delete(path)
+  endFixFile(path)
   putFold(path, { viewed: viewedNow(review, path), open: !fold, diff: diffTag(fileOf(review, path)) })
 }
 /** The next redraw opens a file the person goes to: the jump scrolls, so nothing holds the place they leave (keepTopFile). */
@@ -1162,11 +1179,22 @@ function unfold(path: string) {
   foldFile(path, false)
   return leaving = true
 }
+const fixKey = (f: Finding) => `${f.id} ${f.fix?.at ?? ''}`
+/** The person goes to a fix that waits: its file is open until it is judged, and what they chose in `folds` stays. */
+function openForFix(f: Finding) {
+  if (fileFolded(review!, f.file)) leaving = true
+  prefs.fixShown = { ...prefs.fixShown, [fixKey(f)]: f.file }
+}
+/** The person folds the file or presses Viewed: that counts from now on. */
+function endFixFile(path: string) {
+  for (const [key, file] of Object.entries(prefs.fixShown ?? {})) if (file === path) prefs.fixShown![key] = ''
+}
 /** Viewed was pressed: folds the file, or opens it. `queued`: an earlier press is still on its way. */
 function foldViewed(path: string, viewed: boolean, queued: boolean) {
   if (!review) return
   settleUntil = 0
   if (!queued) beforeViewed.set(path, foldAt(path))
+  endFixFile(path)
   putFold(path, { viewed, ...(viewed ? {} : { open: true }), diff: diffTag(fileOf(review, path)) })
 }
 function viewedRefused(path: string, viewed: boolean) {
@@ -1959,7 +1987,7 @@ function boxesOf({ el, own, boxes, layer }: Held) {
   const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
   const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
   // .summary, not the dialog around it: the finish dialog's keys work only in there.
-  return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
+  return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId ?? justDecided}`)]
     .filter((x): x is HTMLElement => !!x && seen(x))
 }
 /** After a redraw: the focus is on the same control, else on what opened the box that closed, else on the nearest box. Never a
@@ -2404,14 +2432,32 @@ function drawOpen(another: boolean) {
   const first = !shownOnce
   shownOnce = true
   const returning = !!prefs.lastFocused
+  // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
+  const kept = !!prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS
   if (first || another) {
-    if (prefs.closed && !undecided()) onFile = true
+    returned = returning || !!prefs.scroll
+    const fixes = orderFindings(review).filter(fixPending) // these still wait for the person
+    if (!current() && returning && !undecided() && fixes.length && !fixes.some((f) => prefs.fixShown?.[fixKey(f)] !== undefined)) {
+      // The first return goes to the fix; from then on the card and the place are as the tab was left.
+      const fix = fixes.find((f) => f.id === prefs.lastFocused) ?? fixes[0]
+      currentId = prefs.lastFocused = fix.id
+      prefs.closed = false
+      prefs.fixShown = { [fixKey(fix)]: fix.file }
+      delete prefs.scroll
+      savePrefs()
+    } else if (!current() && prefs.closed && undecided() && prefs.scroll && !kept) {
+      prefs.closed = false // the place is not put back: the last finding is shown instead
+      savePrefs()
+    } else if (!current() && prefs.closed) {
+      onFile = true
+      const last = review.findings.find((f) => f.id === prefs.lastFocused)
+      if (last) currentLine = { file: last.file, line: last.endLine ?? last.line } // where ⇧J/⇧K go on from
+    }
     // The same review under another id keeps the finding in view.
     if (!current() && !onFile) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
     settleUntil = performance.now() + 1500
   }
-  // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
-  const back = (first || another) && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS ? prefs.scroll : undefined
+  const back = (first || another) && kept ? prefs.scroll : undefined
   if (back?.read || back?.diff === 0) comingBack = back // else only pixels: every file is drawn (restoreScroll)
   draw()
   comingBack = undefined
