@@ -174,7 +174,7 @@
 40 GH=remote AGENT=working PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh select-buttons one
 20 PERSIST=marks node scripts/shots/real.mjs quiet sample unified gh select-buttons
 16 GH=remote HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified gh file-ask
-16 GH=remote HOME_WS=1 PERSIST=1 THEME=light W=760 node scripts/shots/real.mjs off sandbox-pr1 unified gh file-ask
+16 GH=remote HOME_WS=1 PERSIST=1 THEME=light W=700 node scripts/shots/real.mjs off sandbox-pr1 unified gh file-ask
 14 HOME_WS=1 PERSIST=1 THEME=dark W=760 node scripts/shots/real.mjs off sample unified gh file-ask
 14 HOME_WS=1 PERSIST=1 THEME=light node scripts/shots/real.mjs off sample unified gh file-ask
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh redraw-press

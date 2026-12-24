@@ -9821,12 +9821,14 @@ if (process.argv[5] === 'gh') {
     await key('Escape', 'Escape')
     await until(`!document.querySelector('.gh-compose') && document.activeElement === document.querySelector('${button(path)}')`)
     // The line is the last pixel of the title row. The name, with its edge, is below it, or above it where the row has a second line.
-    const [nameTop, nameEnd, rowEnd] = await ev(`(() => {
+    const [nameTop, nameEnd, rowEnd, nameLeft, rowLeft] = await ev(`(() => {
       const b = document.querySelector('${button(path)}'), look = getComputedStyle(b, '::after'), px = (x) => parseFloat(look[x])
-      const top = b.getBoundingClientRect().top + b.clientTop + px('top')
-      return [top - 1, top + px('height') + (look.boxSizing === 'border-box' ? 0 : px('paddingTop') + px('paddingBottom')) + 1, b.closest('.file-head').getBoundingClientRect().bottom]
+      const { top: y, right } = b.getBoundingClientRect(), row = b.closest('.file-head').getBoundingClientRect(), top = y + b.clientTop + px('top'), border = look.boxSizing === 'border-box'
+      return [top - 1, top + px('height') + (border ? 0 : px('paddingTop') + px('paddingBottom')) + 1, row.bottom,
+        right - b.clientLeft - px('width') - (border ? 0 : px('paddingLeft') + px('paddingRight')) - 1, row.left]
     })()`)
     assert.ok(nameTop >= rowEnd || nameEnd <= rowEnd - 1, `the top line of the code box does not cross the name of the button: ${[nameTop, nameEnd, rowEnd]}`)
+    assert.ok(nameLeft >= rowLeft, `the name of the button is not cut at the left: ${[nameLeft, rowLeft]}`)
     await shot('file-ask-focus')
     if (gh) {
       await press(`${file(path)} [data-anchor="comment-file:${path}"]`)
@@ -9862,7 +9864,8 @@ if (process.argv[5] === 'gh') {
     await ev(`(() => {
       window.__refuse = false
       const { set } = orca.storage
-      orca.storage.set = async (k, v) => { if (k.startsWith('asks:') && !window.__room) { window.__full = true; throw new Error('Sample storage failure') } return set(k, v) }
+      orca.storage.set = async (k, v) => { if (k.startsWith('asks:') && !window.__room) throw new Error('storage exceeds 5242880 bytes'); return set(k, v) }
+      window.__handlers['storage.free'] = async () => { window.__freed = true; return { ok: true } }
     })()`)
     await press(`${top} .gh-compose textarea`)
     await key('Enter', 'Enter', MOD)
@@ -9874,9 +9877,9 @@ if (process.argv[5] === 'gh') {
     await until(waits)
     await shot('file-ask-waiting')
 
-    // Kept without the diff, which would fill the save; a save that failed is tried again.
+    // Kept without the diff, which would fill the save. A save refused by a full storage asks for room; with none, it is tried again.
     const kept = gh ? "JSON.parse(sessionStorage.ghView ?? '{}').view?.questions" : "Object.entries(JSON.parse(sessionStorage.mem ?? '{}')).find(([k]) => k.startsWith('asks:'))?.[1].questions"
-    if (!gh) await until('window.__full')
+    if (!gh) await until('window.__freed')
     await ev("window.__room = true; document.body.dispatchEvent(new Event('focusin', { bubbles: true }))")
     await until(`!!${kept}?.length`)
     assert.deepEqual(await ev(`${kept}.map((a) => a.context)`), [''], 'the saved card has no diff')

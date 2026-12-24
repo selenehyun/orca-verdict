@@ -557,7 +557,7 @@ function keepAsks(review: Review) {
   if (text === asksKept.text) return
   const kept = asksKept
   kept.text = text
-  void (text === '[]' ? orca.storage.delete(key) : orca.storage.set(key, { at: Date.now(), questions: JSON.parse(text) })).catch((e: unknown) => {
+  void (text === '[]' ? orca.storage.delete(key) : store(key, { at: Date.now(), questions: JSON.parse(text) })).catch((e: unknown) => {
     if (kept.text === text) kept.text = '' // the next look saves it again
     console.warn('question cards not saved', e)
   })

@@ -703,7 +703,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 :is(.gh-sel, .gh-pair) .btn:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
 :is(.gh-sel, .gh-pair) .btn + .btn { margin-left: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
 :is(.gh-sel, .gh-pair) .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
-.gh-pair { display: inline-flex; flex: none; }
+.gh-pair { display: inline-flex; flex: none; margin-left: auto; /* on a second line too: a button's name goes to its left */ }
 .gh-pair .btn { height: var(--ctl-h); }
 .gh-pair .btn:focus-visible::after { content: attr(aria-label); position: absolute; top: calc(100% + 10px /* below the top line of the code box, which is drawn over it */); right: 0; padding: 4px 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border); white-space: nowrap; pointer-events: none; }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }

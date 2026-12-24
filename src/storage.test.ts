@@ -123,13 +123,14 @@ test('what is open, unsent, asked, running or sent stays, whatever its age', asy
     [`draft:${textTag(box)}:${now}:id`, { scope: box, value: { draft: 'Unsent' }, savedAt: now }],
     [`change-desk:${JSON.stringify(['/gone/y', 'old-5', 'o', 'r', 1, 'me'])}`, { at: now, questions: [] }],
     [`change-send:${JSON.stringify(['/gone/z', 'q1'])}`, { state: 'sent', since: now - 29 * 24 * HOUR }],
-    ['used:old-7', { at: now - 2 * HOUR, files: [], also: [] }]
+    ['used:old-7', { at: now - 2 * HOUR, files: [], also: [] }],
+    ['asks:cost:old-8', { at: now - 2 * 24 * HOUR, questions: [] }]
   ]
   const store: Store = new Map([...settings, ...kept, ['used:old-6', { at: 1, files: [files.idle], also: [] }], ...old(10)])
   for (let i = 0; store.size < 1000; i++) store.set(`sent:other@${i}`, []) // unsent texts alone fill it, so all that may go does
   await swept(await mount(store))
   for (const [key, value] of kept) assert.deepEqual(store.get(key), value, key)
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => left(store, i).filter((k) => !/^(used|sent|change)/.test(k)).length), [5, 5, 5, 5, 5, 5, 0, 5, 0])
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => left(store, i).filter((k) => !/^(used|sent|change|asks)/.test(k)).length), [5, 5, 5, 5, 5, 5, 0, 5, 5, 0])
   assert.equal([...store.keys()].filter((key) => key.startsWith('sent:other@')).length, 1000 - settings.length - kept.length - 1 - 70)
 })
 
