@@ -2619,6 +2619,8 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   // The reply can quote a historical patch that has no verified position in the current review.
   const detached = live ? placementOf(live).kind === 'apart' : !anchor || desk.held.has(card.path)
   const pinned = (first?.review && (first.review.github?.headSha ?? readHead(first.review.repo)) !== head ? undefined : first) ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
+  const suggest = replyAsk(live)
+  turn.suggest = !!suggest
   turnSources.set(turn, card.selection ? { ...pinned, selectionReview: pinned.review ?? source } : pinned)
   card.turns.push(turn)
   if (!first && !card.thread && !card.behavior) host.chooseBox(`ask:${turn.id}`) // it takes the place of the box it was written in
@@ -2634,7 +2636,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments.
   const front = place + (before.length > EARLIER_ROOM && said.length <= COMMENT_ROOM ? said + talk : talk + said)
   const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
-  const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length, replyAsk(live))
+  const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length, suggest)
   if (!out) {
     if (card.selection) host.selectionCancelled(turn.id)
     card.turns.splice(card.turns.indexOf(turn), 1)
@@ -2685,7 +2687,7 @@ function poll() {
     const ids = new Set(open.map(replyKey))
     toLook = toLook.filter((id) => ids.has(id))
     if (!toLook.length) toLook = [...ids]
-    void whole('ask.replies', { ids: toLook.splice(0, 50) })
+    void whole('ask.replies', { ids: toLook.splice(0, 50), suggest: open.filter((x) => x.suggest).map(replyKey) })
       .then(({ replies }) => {
         let got = false
         for (const x of open) {
@@ -2835,7 +2837,7 @@ function prepareChange(turn: Turn, note?: string) {
   const state = changeState(turn)
   if (!key || !turn.prHead || !turn.proposal || state.loading) return
   Object.assign(state, { loading: true, note, error: undefined })
-  void tab('gh.changePrepare', { key, id: turn.id, head: turn.prHead, proposal: turn.proposal }, LONG).then((target) => {
+  void tab('gh.changePrepare', { key, id: turn.id, head: turn.prHead, proposal: turn.proposal, suggest: turn.suggest }, LONG).then((target) => {
     state.target = state.step = undefined
     if ('delivery' in target) return showDelivery(turn, target.delivery)
     if ('step' in target) return void (state.step = target.step)
@@ -2912,6 +2914,7 @@ function changeBox(card: Asked, turn: Turn) {
     keepView(true)
     const live = threads.find((x) => x.id === card.thread)
     const suggest = replyAsk(live)
+    turn.suggest = !!suggest
     const context = JSON.stringify({ ...(suggest ? { replyRequest: suggest } : {}), location: card.path, lines: card.anchor, code: card.code, context: turnSources.get(turn)?.context ?? card.context, ...(live ? { comments: saidIn(live) } : {}),
       conversation: card.turns.slice(0, card.turns.indexOf(turn) + 1).map(({ q, answer, workAnswer }) => ({ q, answer, ...(workAnswer ? { result: workAnswer } : {}) })) })
     return sent('gh.changeApply', { token: target!.token, ...(state.project ? { projectId: state.project } : {}), choice: turn.choice!, context }, LONG)
