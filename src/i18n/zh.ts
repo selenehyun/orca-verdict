@@ -867,6 +867,7 @@ export const zh: Catalog = {
   'agent.toolsTerminal': "回答仅在终端显示。",
   'agent.noChoiceMatches': "未找到匹配的智能体或模型。",
   'agent.choiceUnavailable': "无法打开 {agent}。请选择已安装的智能体。{detail}",
+  'agent.defaultUnknown': "无法读取 Orca 默认打开哪个智能体 ({reason})，因此没有打开任何内容。请重试，或在评审标题栏或 Verdict 设置中选择智能体。",
   'agent.modelUnavailable': "{agent} 无法使用 {model}。请选择其他模型。",
   'agent.launchUnconfirmed': "无法确认 {agent} 是否已启动。重试前请检查终端。",
   'agent.open': "打开智能体",

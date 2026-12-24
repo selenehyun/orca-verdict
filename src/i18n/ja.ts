@@ -867,6 +867,7 @@ export const ja: Catalog = {
   'agent.toolsTerminal': "回答はターミナルに表示されます。",
   'agent.noChoiceMatches': "一致するエージェントやモデルがありません。",
   'agent.choiceUnavailable': "{agent} を開けませんでした。インストール済みのエージェントを選択してください。{detail}",
+  'agent.defaultUnknown': "Orca の既定のエージェントを確認できなかったため ({reason})、何も開いていません。もう一度試すか、レビューのヘッダーまたは Verdict の設定でエージェントを選択してください。",
   'agent.modelUnavailable': "{agent} で {model} を使えませんでした。別のモデルを選択してください。",
   'agent.launchUnconfirmed': "{agent} が起動したか確認できませんでした。再試行の前にターミナルを確認してください。",
   'agent.open': "エージェントを開く",

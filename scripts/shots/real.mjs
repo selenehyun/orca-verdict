@@ -1355,6 +1355,8 @@ if (process.argv[5] === 'agent-picker-pr') {
     window.__pickerOrigin = window.__pickerElement.getBoundingClientRect()`)
   assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading .spin')"), true)
   assert.equal(await ev("!!window.__pickerElement.querySelector('[role=alert]')"), false)
+  // Orca's default is not known yet: no other agent is named for it.
+  assert.equal(await ev("document.querySelector('.agent-chip').innerText.trim()"), '에이전트 열기')
   assert.ok(await ev("window.__pickerElement.scrollWidth === window.__pickerElement.clientWidth"))
   assert.match(await ev("window.__pickerElement.querySelector('[role=status]').textContent"), /불러오는 중/)
   assert.ok(await ev(`(() => {
@@ -1372,10 +1374,41 @@ if (process.argv[5] === 'agent-picker-pr') {
   if (mode === 'fail') {
     await wait("window.__pickerElement.querySelector('[role=alert]')?.innerText.includes('unavailable')")
     await capture('failure')
-    await ev("window.__pickerElement.querySelector('[data-pick=retry]').click()")
+    // A press waits, shown as working; unread, it says why beside the picker and opens nothing.
+    await ev(`window.__attachWas = window.__handlers['agent.attach']
+      window.__handlers['agent.attach'] = () => new Promise((_, no) => { window.__unread = () => no(new Error('\u2063i18n:agent.defaultUnknown{"reason":"timeout"}')) })
+      document.querySelector('.agent-chip').click()`)
+    await wait("document.querySelector('.agent-chip').getAttribute('aria-busy') === 'true'")
+    await ev('window.__unread()')
+    await wait("document.querySelector('.agent-picker-error')?.innerText.includes('기본 에이전트를 확인하지 못해(timeout)')")
+    assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), document.querySelector('.agent-chip').disabled, !!document.querySelector('.agent-picker-toggle')]"), ['에이전트 열기', false, true])
+    await capture('unread')
+    // The way out while the list stays unread: the setting. The header follows it without another press.
+    const header = () => ev("[document.querySelector('.agent-chip').innerText.trim(), document.querySelector('.agent-picker-error')?.innerText ?? '']")
+    await ev(`window.__pickerWas = window.__handlers['agent.picker']
+      window.__handlers['agent.picker'] = async () => ({ error: 'timeout' })
+      orca.settings.set('fixAgent', '')`)
+    await sleep(300)
+    await ev(`window.__handlers['agent.picker'] = async () => ({ choice: { id: 'codex' }, error: 'timeout' })
+      orca.settings.set('fixAgent', 'codex')`)
+    await sleep(300)
+    assert.deepEqual(await header(), ['codex 열기', ''])
+    await capture('set')
+    // Emptied again: no agent is known, and none is named.
+    await ev("window.__handlers['agent.picker'] = async () => ({ error: 'timeout' }); orca.settings.set('fixAgent', '')")
+    await sleep(300)
+    assert.deepEqual(await header(), ['에이전트 열기', ''])
+    // A press that failed, then a list that can be read: the reason goes with it.
+    await ev("document.querySelector('.agent-chip').click()")
+    await sleep(100)
+    await ev('window.__unread()')
+    await wait("!!document.querySelector('.agent-picker-error')")
+    await ev("window.__handlers['agent.picker'] = window.__pickerWas")
+    await ev("window.__handlers['agent.attach'] = window.__attachWas; window.__pickerElement.querySelector('[data-pick=retry]').click()")
     await wait("!!window.__pickerElement.querySelector('.agent-picker-loading')")
   }
   await wait("window.__pickerElement.querySelectorAll('.agent-picker-rail button').length === 5")
+  if (mode === 'fail') assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), !!document.querySelector('.agent-picker-error')]"), ['Claude 열기', false])
   await wait("window.__pickerElement.querySelector('[role=status]').textContent.includes('모델') && !!window.__pickerElement.querySelector('.agent-picker-loading .spin')")
   await wait("!!window.__pickerElement.querySelector('[data-pick=\"model:claude:opus\"]')")
   await wait("!document.querySelector('header').innerText.includes('불러오는 중')")
@@ -1386,6 +1419,29 @@ if (process.argv[5] === 'agent-picker-pr') {
     return x === start.x && y === start.y && width === start.width && Math.abs(height - start.height) <= 12
   })()`))
   if (mode === 'ok') await capture(process.env.GH === 'checkout' ? 'ready' : 'uncloned')
+  if (mode === 'fail') {
+    // A question that opened nothing, sent again and delivered: the reason leaves the header. The same for a handover.
+    const send = "document.querySelector('button[data-send^=\"ask:\"]')"
+    const reason = "!!document.querySelector('.agent-picker-error')"
+    const unknown = '\u2063i18n:agent.defaultUnknown{"reason":"timeout"}'
+    await ev(`window.__askWas = window.__handlers['agent.ask']
+      window.__handlers['agent.ask'] = async () => { throw new Error(${JSON.stringify(unknown)}) }
+      ;[...document.querySelectorAll('.gh-th-head button')].find((b) => b.textContent.trim().startsWith('질문')).click()`)
+    await wait(`!!${send}`)
+    await ev("document.querySelector('.gh-ask textarea').focus()")
+    await cdp('Input.insertText', { text: 'Is it used?' })
+    await ev(`${send}.click()`)
+    await wait(reason)
+    await wait(`!!${send}`)
+    await ev(`window.__handlers['agent.ask'] = window.__askWas; ${send}.click()`)
+    await wait("!document.querySelector('.agent-chip').innerText.includes('열기')")
+    assert.equal(await ev(reason), false, 'a delivered question leaves no reason')
+    const handover = (data) => ev(`(() => { const { id, title } = JSON.parse(window.__text); window.__pon['handoff.done'].forEach((f) => f({ of: { id, title, findings: [] }, ...${JSON.stringify(data)} })) })()`)
+    await handover({ error: unknown })
+    await wait(reason)
+    await handover({ result: { agent: 'claude', at: '2026-12-18T10:00:00Z', path: 'live', workspace: 'verdict-sandbox', terminalId: 't1', key: 'v6;' } })
+    await wait(`!${reason}`)
+  }
   console.log(`PASS agent-picker-pr (${process.env.GH}, ${mode})`)
   process.exit(0)
 }

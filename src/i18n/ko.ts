@@ -867,6 +867,7 @@ export const ko: Catalog = {
   'agent.toolsTerminal': "터미널에만 답변이 표시돼요.",
   'agent.noChoiceMatches': "일치하는 에이전트나 모델이 없어요.",
   'agent.choiceUnavailable': "{agent}을(를) 열지 못했어요. 설치된 에이전트를 선택하세요.{detail}",
+  'agent.defaultUnknown': "Orca의 기본 에이전트를 확인하지 못해({reason}) 아무것도 열지 않았어요. 다시 시도하거나 리뷰 헤더 또는 Verdict 설정에서 에이전트를 선택하세요.",
   'agent.modelUnavailable': "{agent}에서 {model}을(를) 사용할 수 없어요. 다른 모델을 선택하세요.",
   'agent.launchUnconfirmed': "{agent}이(가) 열렸는지 확인하지 못했어요. 다시 시도하기 전에 터미널을 확인하세요.",
   'agent.open': "에이전트 열기",
