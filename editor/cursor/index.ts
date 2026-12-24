@@ -72,6 +72,8 @@ export type CursorHost = AnchorHost & {
   followSelectionAnswer(id: string, question: string, steps: Step[], source: Review): void
   selectionRange(id: string): SelectionRange | undefined
   showQuestionFinding(id: string): void
+  /** The person sees an answer of this finding in its card or step: it is no longer new. */
+  answerSeen(id: string): void
 }
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
@@ -341,11 +343,36 @@ export function mountCursor(host: CursorHost): CursorApi {
   close.textContent = '×'
   let response: HTMLElement | undefined
   let questionFlight: Animation | undefined
-  let highlighted = ''
-  let highlightTimer = 0
+  const highlighted = new Set<string>()
   let seenRequest = false
-  const answerRow = (id: string) => [...document.querySelectorAll<HTMLElement>(`.question-response[data-question="${CSS.escape(id)}"]`)]
-    .find((row) => row.getClientRects().length > 0)
+  /** The timer before a bubble opens, -1 once it ran: a card just drawn again (the answer, a closed dialog) has no place on screen for a few frames. */
+  let settle = 0
+  const unsettle = () => (clearTimeout(settle), (settle = 0))
+  /** Whether the row's answer can be read where it is: its first lines are on screen with nothing but the cursor over them. */
+  const inSight = (row?: HTMLElement) => {
+    const r = row?.querySelector('.answer-text')?.getBoundingClientRect()
+    return !!r?.height && [4, Math.min(30, r.height - 4)].every((y) =>
+      row!.contains(document.elementsFromPoint(r.left + 8, r.top + y).find((el) => !renderer.el.contains(el)) ?? null))
+  }
+  const answerRow = (id: string) => {
+    const rows = [...document.querySelectorAll<HTMLElement>(`.question-response[data-question="${CSS.escape(id)}"]`)].filter((row) => row.getClientRects().length > 0)
+    return rows.find(inSight) ?? rows[0]
+  }
+  /** The person is in the open answer: the keyboard, a press or a text selection. */
+  const inBubble = () => {
+    const sel = getSelection()
+    return bubble.matches(':focus-within, :active') || (!!sel && !sel.isCollapsed && bubble.contains(sel.anchorNode))
+  }
+  function land({ id, finding }: LineQuestion) {
+    if (!finding) return
+    host.answerSeen(finding)
+    highlighted.add(id)
+    answerRow(id)?.classList.add('question-landed')
+    window.setTimeout(() => {
+      highlighted.delete(id)
+      answerRow(id)?.classList.remove('question-landed')
+    }, 1250)
+  }
 
   function resetQuestion() {
     bubble.hidden = true
@@ -353,6 +380,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const { x, y } = renderer.box()
     renderer.releaseSelection({ ...shapeFor('pointer', renderer.box(), windowRect()), x, y }, true)
     response = undefined
+    unsettle()
     seenRequest = false
     shown = null
   }
@@ -382,7 +410,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   renderer.el.append(bubble)
 
   function placeQuestion(): boolean {
-    if (highlighted) answerRow(highlighted)?.classList.add('question-landed')
+    for (const id of highlighted) answerRow(id)?.classList.add('question-landed')
     if (questionFlight) return true
     const q = questions[0]
     if (!q) return false
@@ -426,10 +454,24 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     const view = anchors.view()
     if (host.blocked() || !view.w || !view.h) {
+      unsettle()
       renderer.el.style.visibility = 'hidden'
       return true
     }
     renderer.el.style.visibility = ''
+    // Read in their cards while an earlier question holds the cursor: they need no turn.
+    const read = questions.slice(1).filter((next) => inSight(answerRow(next.id)))
+    if (read.length) {
+      questions.splice(0, questions.length, ...questions.filter((next) => !read.includes(next)))
+      read.forEach(land)
+      return placeQuestion()
+    }
+    if (response && inSight(answerRow(q.id)) && !inBubble()) return closeQuestion(), true
+    if (response && q.finding && response.parentElement !== bubble && settle !== -1) {
+      settle ||= window.setTimeout(() => ((settle = -1), draw()), 200)
+      response = undefined // made again as it opens: a diagram is drawn only on the page
+      return true
+    }
     bubble.hidden = false
     bubble.dataset.question = q.id
     bubble.classList.toggle('waiting', !response)
@@ -465,21 +507,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (q.finding && !answerRow(q.id)) host.showQuestionFinding(q.finding)
     const row = answerRow(q.id)
     const focus = bubble.contains(document.activeElement)
-    row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    if (!inSight(row)) row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
     const finish = () => {
       questionFlight = undefined
-      if (highlighted) answerRow(highlighted)?.classList.remove('question-landed')
-      highlighted = q.finding ? q.id : ''
-      const landed = answerRow(q.id)
-      landed?.classList.add('question-landed')
-      if (focus) landed?.focus({ preventScroll: true })
-      clearTimeout(highlightTimer)
-      highlightTimer = window.setTimeout(() => {
-        answerRow(q.id)?.classList.remove('question-landed')
-        highlighted = ''
-      }, 1250)
       questions.shift()
       resetQuestion()
+      land(q)
+      if (focus) answerRow(q.id)?.focus({ preventScroll: true })
       draw()
     }
     if (!row || renderer.reduced) return finish()
@@ -495,6 +529,11 @@ export function mountCursor(host: CursorHost): CursorApi {
   close.onclick = closeQuestion
   close.setAttribute('aria-keyshortcuts', 'Escape')
   bubble.addEventListener('click', (e) => e.stopPropagation())
+  // Leaving the open answer closes it when its card shows it. After the event: the focus and the press are settled then.
+  const leave = () => { if (!bubble.hidden && response) setTimeout(draw) }
+  bubble.addEventListener('focusout', leave)
+  addEventListener('pointerup', leave)
+  document.addEventListener('selectionchange', leave)
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.repeat || bubble.hidden || !response || answer || host.blocked() || host.composing() || inPopup(e)) return
     e.preventDefault()
@@ -1156,7 +1195,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   /** Targets moved (scroll, resize, layout): the cursor stays on its target, without spring lag. */
   function follow() {
-    if (questions.length || answer || highlighted) return draw()
+    if (questions.length || answer || highlighted.size) return draw()
     if (!shown || !track()) draw()
   }
 
@@ -1955,8 +1994,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       questionFlight = undefined
       if (questions.length) resetQuestion()
       questions.length = 0
-      highlighted = ''
-      clearTimeout(highlightTimer)
+      highlighted.clear()
       start?.dispose()
       start = null
       clearSelection()

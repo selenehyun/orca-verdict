@@ -2546,6 +2546,11 @@ cursor = mountCursor({
     if (walk) leaveWalk()
     focusFinding(id, false)
   },
+  answerSeen: (id) => {
+    if (!document.hasFocus() || !delta().answered.includes(id)) return
+    lookAt({ kind: 'finding', id })
+    render()
+  },
   ensure: ensureTarget,
   reveal: revealTarget,
   ask: (quote, sel) => {
