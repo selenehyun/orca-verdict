@@ -14,10 +14,10 @@ import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../..
 import { waitingForAgent } from '../../src/panel-model'
 import { fileStatus, isTreePath, levelOf, selectionMarkKey, textTag, type CodeRef, type ExplainRequest, type Finding, type GithubSource, type Review, type ReviewFile, type SelectionExplanation, type SelectionRange, type Step } from '../../src/format'
 import { diffSource } from '../../src/gh-model'
-import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
+import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, coded, codeOf, keyOf, keyStamp, locale, lostKeys, t, text as textOf, unreadKeys } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
-import { button, h, newId } from '../diff'
+import { button, h, keyTag, newId } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
@@ -80,6 +80,10 @@ export type CursorApi = {
   reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): boolean | void
   /** The header's gear and its menu (the same element each time, so an open menu survives renders). */
   controls(): HTMLElement
+  /** A key of the cursor's own settings. False: not now, the key stays unused. */
+  key(action: 'marks' | 'guide' | 'guideLevel', repeat: boolean): boolean
+  /** The keys, or what is said of one, changed (src/i18n.ts): nothing on the page names an old key, and the director learns the new. */
+  keysChanged(): void
   /** After the page re-rendered: targets may have new elements or moved. */
   refresh(): void
   /** Something the person did that a cue may wait for (asking or noting counts as a decision). */
@@ -272,7 +276,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
   document.body.append(offer)
   function showOffer() {
-    offer.replaceChildren(t('select.ask'), Object.assign(document.createElement('kbd'), { textContent: '?' }))
+    offer.replaceChildren(t('select.ask'), keyTag('ask') ?? '')
     offer.title = t('select.askTitle')
     offer.hidden = false
     placeOffer()
@@ -1481,6 +1485,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   const atOff = () => level === 'off' // read after a wait: the person may have turned it off
   /** The code the director was told about (codeKey), and what is on screen now (made once for these files and head). */
   let told: string | undefined
+  /** The changed keys the page, the guide and the director name now. */
+  let keys = changedKeys()
   let code: { files: ReviewFile[]; head: string; key: string } | undefined
   /** The PR this director's plans were sent with. */
   let prUrl: string | undefined
@@ -1596,6 +1602,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       title: r.title,
       code: codeOfReview(r),
       locale: locale(),
+      ...(changedKeys() ? { keys: changedKeys() } : {}),
       ...(r.createdBy?.agent ? { agent: r.createdBy.agent } : {}),
       findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) })),
       pr: prBriefOf(r.github, r.files, facts ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
@@ -1714,7 +1721,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   let drawnIn = ''
   let updates: (() => void)[] = []
   /** One choice of several: Tab reaches the chosen one, the arrows move the choice. */
-  function radios<T extends string>(attrs: Record<string, string>, values: readonly T[], item: (v: T) => HTMLElement, chosen: () => T, choose: (v: T) => void) {
+  function radios<T extends string>(attrs: Record<string, string | undefined>, values: readonly T[], item: (v: T) => HTMLElement, chosen: () => T, choose: (v: T) => void) {
     const items = values.map((v) => {
       const b = item(v)
       b.setAttribute('role', 'radio')
@@ -1737,18 +1744,19 @@ export function mountCursor(host: CursorHost): CursorApi {
     return group
   }
   function buildMenu() {
-    drawnIn = locale()
+    drawnIn = locale() + keyStamp
+    const at = [...menu.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement)
     updates = []
     gear.title = gear.ariaLabel = menu.ariaLabel = t('view.settings')
-    const kbd = (key: string) => h('kbd', { 'aria-hidden': 'true' }, key)
-    const row = (label: string, key: string | undefined, control: HTMLElement) => h('div', { class: 'ac-row' }, h('span', {}, label, key && kbd(key)), control)
+    const kbd = (a: Action) => keyOf(a) && h('kbd', { 'aria-hidden': 'true' }, keyOf(a))
+    const row = (label: string, action: Action | undefined, control: HTMLElement) => h('div', { class: 'ac-row' }, h('span', {}, label, action && kbd(action)), control)
     const seg = (label: string) => h('button', { type: 'button', class: 'seg' }, label)
-    const focus = button([h('span', {}, t('focus.label'), kbd('F'), h('small', { id: 'ac-focus-help' }, t('focus.title'))), h('i')], { class: 'ac-row', role: 'switch', 'aria-label': t('focus.label'), 'aria-describedby': 'ac-focus-help', 'aria-keyshortcuts': 'F' }, host.toggleFocus)
+    const focus = button([h('span', {}, t('focus.label'), kbd('focusView'), h('small', { id: 'ac-focus-help' }, t('focus.title'))), h('i')], { class: 'ac-row', role: 'switch', 'aria-label': t('focus.label'), 'aria-describedby': 'ac-focus-help', 'aria-keyshortcuts': ariaKey('focusView') }, host.toggleFocus)
     updates.push(() => focus.setAttribute('aria-checked', String(host.view().focus)))
     const levels = radios({ class: 'ac-levels', id: 'ac-levels', 'aria-label': t('level.label') }, LEVELS,
       (l) => h('button', { type: 'button' }, h('span', {}, levelLabel(l)), h('small', {}, t(`level.help.${l}`))), () => level, (l) => setLevel(l))
-    levels.hidden = true
-    const levelBtn = button('', { class: 'btn', 'aria-controls': 'ac-levels', 'aria-keyshortcuts': 'L' }, () => {
+    levels.hidden = menu.querySelector<HTMLElement>('#ac-levels')?.hidden ?? true // open stays open when a key changes
+    const levelBtn = button('', { class: 'btn', 'aria-controls': 'ac-levels', 'aria-keyshortcuts': ariaKey('guideLevel') }, () => {
       levels.hidden = !levels.hidden
       renderControls()
     })
@@ -1758,11 +1766,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       levelBtn.setAttribute('aria-expanded', String(!levels.hidden))
     })
     menu.replaceChildren(
-      row(t('aria.changes'), 'S', radios({ class: 'segmented', 'aria-label': t('aria.changes'), 'aria-keyshortcuts': 'S' }, ['unified', 'split'] as const, (m) => seg(t(`diff.${m}`)), () => host.view().layout, host.toggleLayout)),
+      row(t('aria.changes'), 'layout', radios({ class: 'segmented', 'aria-label': t('aria.changes'), 'aria-keyshortcuts': ariaKey('layout') }, ['unified', 'split'] as const, (m) => seg(t(`diff.${m}`)), () => host.view().layout, host.toggleLayout)),
       focus,
-      row(t('selectionMarks.title'), 'M', radios({ class: 'segmented', 'aria-label': t('selectionMarks.title'), title: t('selectionMarks.tooltip'), 'aria-keyshortcuts': 'M' }, MARKS, (m) => seg(t(`selectionMarks.${m}`)), () => host.view().marks, host.setMarks)),
+      row(t('selectionMarks.title'), 'marks', radios({ class: 'segmented', 'aria-label': t('selectionMarks.title'), title: t('selectionMarks.tooltip'), 'aria-keyshortcuts': ariaKey('marks') }, MARKS, (m) => seg(t(`selectionMarks.${m}`)), () => host.view().marks, host.setMarks)),
       h('hr'),
-      row(t('level.label'), 'L', levelBtn),
+      row(t('level.label'), 'guideLevel', levelBtn),
       levels,
       row(t('color.title'), undefined, radios({ class: 'ac-swatches', 'aria-label': t('color.title') }, COLORS, (c) => {
         const b = h('button', { type: 'button', title: t(`color.${c}`), 'aria-label': t(`color.${c}`) })
@@ -1770,11 +1778,15 @@ export function mountCursor(host: CursorHost): CursorApi {
         return b
       }, () => color, (c) => setColor(c))),
       h('hr'),
-      button([h('span', {}, t('help.again')), kbd('H')], { class: 'ac-row', 'aria-keyshortcuts': 'H' }, () => startTutorial(true))
+      button([h('span', {}, t('help.again')), kbd('guide')], { class: 'ac-row', 'aria-keyshortcuts': ariaKey('guide') }, () => startTutorial(true)),
+      h('small', { class: 'ac-keys' }, t('keys.where')),
+      ...lostKeys().map(({ action, key, to }) => h('small', { class: 'ac-keys' }, t('keys.taken', { action: t(ACTIONS[action][1]), key, other: t(ACTIONS[to][1]) }))),
+      ...unreadKeys().map((u) => h('small', { class: 'ac-keys' }, t('keys.unread', u)))
     )
+    menu.querySelectorAll('button')[at]?.focus()
   }
   function renderControls() {
-    if (drawnIn !== locale()) buildMenu()
+    if (drawnIn !== locale() + keyStamp) buildMenu()
     for (const update of updates) update()
     const off = director && !director.available && codeOf(director.reason) !== 'cursor.preparing'
     notice.hidden = !off
@@ -1832,8 +1844,21 @@ export function mountCursor(host: CursorHost): CursorApi {
     true
   )
 
-  // H: tutorial, L: next level, M: next marks, Esc: skip the tutorial. Only when the review keys did not take the key:
-  // with the menu open they leave S and F too.
+  function runKey(action: Action, repeat: boolean) {
+    if (host.blocked() || !['marks', 'guide', 'guideLevel'].includes(action)) return false
+    if (repeat) return true
+    if (action === 'guide') startTutorial(true)
+    else if (action === 'marks') {
+      host.setMarks(MARKS[(MARKS.indexOf(host.view().marks) + 1) % MARKS.length])
+      say(t('selectionMarks.label', { mode: t(`selectionMarks.${host.view().marks}`) }))
+    } else {
+      setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
+      say(t('level.button', { level: levelLabel(level) }))
+    }
+    return true
+  }
+  // The guide, its level and the marks, and Esc: skip the tutorial. Only when the review keys did not take the key:
+  // with the menu open they leave the layout and focus view too.
   document.addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement
     if (el.matches?.('textarea, input') && !el.classList.contains('inputarea')) return
@@ -1850,20 +1875,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       }
       return
     }
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked() || (menu.hidden && inPopup(e))) return
-    if (e.key === 'h' || e.key === 'H') e.repeat || startTutorial(true)
-    else if (!menu.hidden && e.key === 's') e.repeat || host.toggleLayout()
-    else if (!menu.hidden && (e.key === 'f' || e.key === 'F')) e.repeat || host.toggleFocus()
-    else if (e.key === 'm' || e.key === 'M') {
-      if (e.repeat) return
-      host.setMarks(MARKS[(MARKS.indexOf(host.view().marks) + 1) % MARKS.length])
-      say(t('selectionMarks.label', { mode: t(`selectionMarks.${host.view().marks}`) }))
-    } else if (e.key === 'l' || e.key === 'L') {
-      if (e.repeat) return
-      setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
-      say(t('level.button', { level: levelLabel(level) }))
-    }
-    else return
+    const action = actionOf(e)
+    if (e.defaultPrevented || !action || host.blocked() || (menu.hidden && inPopup(e))) return
+    if (!menu.hidden && action === 'layout') e.repeat || host.toggleLayout()
+    else if (!menu.hidden && action === 'focusView') e.repeat || host.toggleFocus()
+    else if (!runKey(action, e.repeat)) return
     e.preventDefault()
   })
 
@@ -1959,6 +1975,17 @@ export function mountCursor(host: CursorHost): CursorApi {
       renderControls()
       if (!menu.hidden) requestAnimationFrame(placeMenu)
       return ctl
+    },
+    key: runKey,
+    keysChanged() {
+      renderControls()
+      if (keys === changedKeys()) return // only what View settings says of one
+      keys = changedKeys()
+      if (!offer.hidden) showOffer()
+      if (engine.has('tutorial')) startTutorial(tut.manual)
+      else engine.cancelActive()
+      draw()
+      if (director) reopenDirector()
     },
     user: onUser,
     dropSelection: () => (signals.drop(), clearSelection()),

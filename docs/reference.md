@@ -122,8 +122,8 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `defaultDiffMode` | `unified` | `unified`, `split` | **Default diff layout.** How files open before you press S to switch one. |
-| `cursorLevel` | `active` | `off`, `quiet`, `normal`, `active` | **Agent cursor: how often it steps in.** Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header), or press L to cycle levels. |
+| `defaultDiffMode` | `unified` | `unified`, `split` | **Default diff layout.** How files open before you switch one. |
+| `cursorLevel` | `active` | `off`, `quiet`, `normal`, `active` | **Agent cursor: how often it steps in.** Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header). |
 | `changedBehavior` | `true` | boolean | **Changed behavior.** AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. On by default; turn it off here to stop it. |
 | `cursorColor` | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` | **Agent cursor: colour.** The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in View settings (the gear in the header). |
 | `agentRunner` | `auto` | `auto`, `claude`, `codex` | **Agent for the plugin's own calls.** Which agent CLI runs explain and check on the spot. Auto = the agent that wrote the review when it is claude or codex, else claude. The cursor's director always runs on claude. |
@@ -139,6 +139,28 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | `autoOpenPr` | `true` | boolean | **Open the PR's review in a new workspace.** When Orca creates a workspace whose branch heads an open GitHub PR (for example its worktree palette's create from a PR), Verdict opens that PR's review in it, without switching to it. |
 | `inProgressLabels` | `WIP, DMG` | string | **Sidebar: labels that Hide work in progress leaves out.** While Hide work in progress is checked, the sidebar's To review tab leaves out pull requests with any of these labels. Separate up to 10 labels with commas; case does not matter. To leave none out, enter only a comma: the checkbox is then not shown. An empty box goes back to the default. |
 | `directorTrace` | `false` | boolean | **Agent cursor: record director traces.** Writes each director call (event in, plan out, latency) to ~/.verdict/traces/director-&lt;workspace>-&lt;time>.json, outside your checkouts, for tuning. Kept for 30 days. |
+| `keyNextFinding` | `J` | string | **Key: Next finding.** In the Files tab, the next file. A letter or symbol, alone or with Shift, Cmd, Ctrl or Alt: J, ?, Shift+J, Cmd+Shift+K. Type none for no key; an empty box goes back to the default. This holds for every key below. Keys Orca uses itself, such as Cmd+B, never reach the review. |
+| `keyPreviousFinding` | `K` | string | **Key: Previous finding.** In the Files tab, the previous file. |
+| `keyNextFile` | `Shift+J` | string | **Key: Next file.** |
+| `keyPreviousFile` | `Shift+K` | string | **Key: Previous file.** |
+| `keyAccept` | `A` | string | **Key: Accept.** On a new fix: the fix is right. |
+| `keyDismiss` | `D` | string | **Key: Dismiss.** |
+| `keyComment` | `C` | string | **Key: Comment.** |
+| `keyUndo` | `U` | string | **Key: Undo.** Undoes the last decision. |
+| `keyNextNew` | `N` | string | **Key: Next new.** The next thing new since you last looked. |
+| `keyFixAgain` | `R` | string | **Key: Fix again.** On a new fix: sends the finding back to the agent. |
+| `keySelect` | `X` | string | **Key: Select.** Adds the finding to a selection. |
+| `keyLayout` | `S` | string | **Key: Unified / split.** For the whole review. |
+| `keyFileLayout` | `Shift+S` | string | **Key: Unified / split, this file.** |
+| `keyList` | `B` | string | **Key: Fold or open the list.** |
+| `keyFocusView` | `F` | string | **Key: Focus view.** |
+| `keyOpenFile` | `O` | string | **Key: Open file.** Opens the file in Orca's editor. |
+| `keyExplain` | `E` | string | **Key: Step-by-step.** |
+| `keyAsk` | `?` | string | **Key: Ask.** |
+| `keyMarks` | `M` | string | **Key: Explains.** Dots, highlight or off. |
+| `keyGuide` | `H` | string | **Key: Show the guide again.** |
+| `keyGuideLevel` | `L` | string | **Key: Cursor guide.** How often the cursor steps in. |
+| `keyViewed` | `V` | string | **Key: Viewed.** Marks the file viewed on a GitHub pull request. |
 
 <!-- /generated:settings -->
 
@@ -174,7 +196,20 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `L` | Cycle how often the agent cursor steps in: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also in View settings, with the cursor's colour) |
 | `⌘↵` | Finish: summary, then **에이전트에게 고치게 하기** (marks every decision `submitted`, status `submitted`) or **저장만** (keeps drafts) |
 
-**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
+### Changing keys
+
+The letters and `?` in the table are defaults. Each one has a `Key: …` setting under Settings → Plugins → Verdict. A change applies at once in open reviews, to the keys, the buttons, the tooltips and the guide.
+
+- **What to type:** one letter or symbol (`A`, `?`), or a key with Shift, Cmd, Ctrl or Alt (`Shift+J`, `Cmd+Shift+K`, `Alt+Slash`). `F1` to `F24` work too. Case and spaces do not matter. `Cmd` is Ctrl on Windows and Linux. Type the letter in Latin script: `ㅁ` is not read as `A`. Symbols with Shift, Cmd, Ctrl or Alt follow the US keyboard. A symbol your keyboard types with AltGr or Option, such as `[` on a German one, does not work as a key.
+- **When Orca does not answer** (it limits how often a plugin may ask), Verdict keeps the last keys it read and asks again. A review that has read none yet has no letter keys until Orca answers; its buttons work.
+- **No key:** type `none`. An empty box, or one with only spaces, means the default.
+- **A text Verdict cannot use** leaves the default key working: one it cannot read, or a key that is not changeable. Orca's settings show no error for it; View settings in the review says which one.
+- **Two actions on one key:** a key you chose wins over a default. Of two you chose, the first in the settings list keeps it. The other action has no key, and View settings says why.
+- **Shift and a letter** does what the letter does, unless an action has that Shift key. With `Shift+J` moved elsewhere, `⇧J` is `J`.
+- **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵`, `⇧⌘↵`, and the keys for [definitions and usages](#definitions-and-usages): `F12`, `⇧F12`, `⌥F12`, `F4`, `⇧F4`, and on macOS `⌃-` and `⌃⇧-`.
+- Keys that Orca uses itself, such as `Cmd+B` and `Cmd+P`, never reach the review.
+
+**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. The menu ends with where to change the keys. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**.
 

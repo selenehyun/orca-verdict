@@ -9,13 +9,13 @@ import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { type Quote, withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
-import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
+import { ariaKey, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { backKey } from '../src/cursor/geometry'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
-import { addZone, button, exposeZones, fitHeight, h, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
-import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
+import { addZone, button, exposeZones, fitHeight, h, keyTag, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
+import { hunksDiff, keyBtn, renderBar, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
 import { LONG, answerMarkdown } from './github'
@@ -792,7 +792,7 @@ export function renderWalk() {
       last
         ? button(t('walk.close'), { class: 'btn primary', 'aria-keyshortcuts': 'Space' }, () => closeWalk(true))
         : button(t('walk.next'), { class: 'btn primary', 'aria-keyshortcuts': 'Space ArrowRight', 'data-anchor': 'walk.next' }, () => walkStep(1)),
-      walk!.answer ? null : button([h('kbd', {}, '?'), ` ${t('ask.button')}`], { class: 'btn', 'aria-keyshortcuts': '?' }, () => requestMore()),
+      walk!.answer ? null : button([keyTag('ask'), ` ${t('ask.button')}`], { class: 'btn', 'aria-keyshortcuts': ariaKey('ask') }, () => requestMore()),
       button([h('kbd', {}, 'Esc'), ` ${t('walk.back')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape' }, () => closeWalk())
     ),
     ...(walk!.answer ? [] : stepAsk(f, stop))
@@ -1424,7 +1424,7 @@ export function renderDelta(): HTMLElement[] {
         }) : null,
         d.outside.length ? h('span', { class: 'chip-n outside' }, t('delta.outside', { n: d.lines })) : null,
         h('span', { class: 'spacer' }),
-        left ? kbtn(t('delta.next', { n: left }), 'N', { 'aria-keyshortcuts': 'N', 'data-anchor': 'btn.deltaNext' }, stepDelta) : null,
+        left ? keyBtn(t('delta.next', { n: left }), 'nextNew', { 'data-anchor': 'btn.deltaNext' }, stepDelta) : null,
         outsideOpen || left ? button(t('delta.clear'), { class: 'link' }, () => {
           outsideOpen = undefined
           if (review) void renewSeen(review).then(render)

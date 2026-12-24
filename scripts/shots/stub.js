@@ -402,7 +402,10 @@ globalThis.orca = {
     return mem[k] ?? null
   }, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
-    get: async (k) => settings[k],
+    get: async (k) => {
+      if (k === undefined && window.__refuseSettings) throw Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: 200 })
+      return k === undefined ? { ...settings } : settings[k]
+    },
     set: async (k, v) => setSetting(k, v),
     onDidChange: (fn) => (settingEvents.add(fn), { dispose: () => settingEvents.delete(fn) })
   },

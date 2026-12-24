@@ -9,7 +9,7 @@ import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, 
 import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
-import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
+import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
 import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl } from './conversation'
@@ -2043,7 +2043,7 @@ function findingButton(f: Finding): HTMLElement | null {
   const on = desk
   // A finding outside the PR's files (a pre-existing one, or one at large): GitHub has no place there for a comment.
   if (!active() || !drawnFor?.files.some((x) => x.path === f.file)) return null
-  return btn([t('action.comment'), h('kbd', {}, 'C')], { class: 'btn', title: t('gh.toPr'), 'data-anchor': 'btn.toPr', 'aria-keyshortcuts': 'C' }, () => {
+  return btn([t('action.comment'), keyOf('comment') && h('kbd', {}, keyOf('comment'))], { class: 'btn', title: t('gh.toPr'), 'data-anchor': 'btn.toPr', 'aria-keyshortcuts': ariaKey('comment') }, () => {
     if (on !== desk || !host.shows(drawnFor) || fileDiff(r()!, f.file) !== fileDiff(drawnFor, f.file)) return
     const now = r()!.findings.find((x) => x.id === f.id)
     if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed) return
@@ -3632,6 +3632,11 @@ let formStatus: HTMLElement | undefined
 onFrame('gh.localStep', ({ step }) => formBusy && formStatus && (formStatus.textContent = t(`gh.local.step.${step}`)))
 type PrInfo = Awaited<ReturnType<typeof lookUp>>
 const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
+/** The welcome tab's row of review keys; drawn again when one changes (main.ts). */
+export function welcomeKeys() {
+  const keys = [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]].filter(([key]) => key)
+  return h('div', { class: 'welcome-keys' }, h('strong', {}, t('welcome.keys')), ...keys.map(([key, label]) => h('span', {}, h('kbd', {}, key), ' ', label)))
+}
 /** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
  *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
 function openForm(text: string): HTMLElement {
@@ -3759,7 +3764,6 @@ function openForm(text: string): HTMLElement {
       e.preventDefault()
       void orca.shell?.openExternal(docs.getAttribute('href')!).catch(() => null)
     })
-    const keys = [['A', t('action.accept')], ['D', t('action.dismiss')], ['C', t('keys.comment')], ['?', t('agent.ask')], [keyLabel('⌘↵'), t('finish')]]
     return h('main', { class: 'gh welcome' },
       h('h1', {}, t('welcome.title')), h('p', {}, t('welcome.desc')),
       h('div', { class: 'welcome-cards' },
@@ -3767,7 +3771,7 @@ function openForm(text: string): HTMLElement {
           h('h2', { id: 'welcome-pr' }, t('welcome.github')), h('p', {}, t('welcome.ghDesc')),
           h('div', { class: 'welcome-actions' }, input, remote), preview, status, ghStatus),
         welcomeAgent(welcome)),
-      h('div', { class: 'welcome-keys' }, h('strong', {}, t('welcome.keys')), ...keys.map(([key, label]) => h('span', {}, h('kbd', {}, key), ' ', label))),
+      welcomeKeys(),
       h('footer', {}, h('span', {}, t('welcome.reopen', { command: `${STATUS_PREFIX}Verdict: get started` })), docs))
   }
   const first = showChoices(options ?? '')

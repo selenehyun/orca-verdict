@@ -139,7 +139,7 @@ If the repository already has a `REVIEW.md`, the agent proposes changes and leav
 
 <!-- /generated:commands -->
 
-The keys for reviewing are in the [key table](docs/reference.md#using-it).
+The keys for reviewing are in the [key table](docs/reference.md#using-it). Change them in Settings → Plugins → Verdict ([how](docs/reference.md#changing-keys)).
 
 ## MCP tools
 
@@ -183,6 +183,28 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Open the PR's review in a new workspace | on | on, off |
 | Sidebar: labels that Hide work in progress leaves out | `WIP, DMG` | text |
 | Agent cursor: record director traces | off | on, off |
+| Key: Next finding | `J` | text |
+| Key: Previous finding | `K` | text |
+| Key: Next file | `Shift+J` | text |
+| Key: Previous file | `Shift+K` | text |
+| Key: Accept | `A` | text |
+| Key: Dismiss | `D` | text |
+| Key: Comment | `C` | text |
+| Key: Undo | `U` | text |
+| Key: Next new | `N` | text |
+| Key: Fix again | `R` | text |
+| Key: Select | `X` | text |
+| Key: Unified / split | `S` | text |
+| Key: Unified / split, this file | `Shift+S` | text |
+| Key: Fold or open the list | `B` | text |
+| Key: Focus view | `F` | text |
+| Key: Open file | `O` | text |
+| Key: Step-by-step | `E` | text |
+| Key: Ask | `?` | text |
+| Key: Explains | `M` | text |
+| Key: Show the guide again | `H` | text |
+| Key: Cursor guide | `L` | text |
+| Key: Viewed | `V` | text |
 
 <!-- /generated:settings -->
 
