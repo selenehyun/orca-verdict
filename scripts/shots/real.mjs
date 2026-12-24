@@ -8314,14 +8314,18 @@ if (process.argv[5] === 'gh') {
     const mark = (n) => `const next = JSON.parse(window.__text)
       const line = next.files.find((f) => f.path === '${path}').hunks[0].lines.find((l) => l.type === 'add')
       line.text = '// sample edit ${n}'`
-    await ev(`(() => { ${mark(1)}; sessionStorage.setItem('review-document', JSON.stringify(next)) })()`)
-    // Two cards about line 3 of another file: one was kept with other lines than the file has now.
+    const renamed = 'src/api/main.ts'
+    await ev(`(() => { ${mark(1)}
+      const file = next.files.find((f) => f.path === 'src/api/index.ts')
+      if (file) Object.assign(file, { path: '${renamed}', previousPath: file.path })
+      sessionStorage.setItem('review-document', JSON.stringify(next)) })()`)
+    // Two cards about line 3 of another file: one was kept with other lines than the file has now. Two on a file that is renamed.
     const other = 'src/api/client.ts'
     if (!gh) await ev(`(() => {
       const mem = JSON.parse(sessionStorage.mem)
       const { questions } = mem[Object.keys(mem).find((k) => k.startsWith('asks:'))]
       const card = (id, more) => ({ review: questions[0].review, path: '${other}', anchor: { line: 3, side: 'RIGHT' }, code: 'sample code', title: 'line 3', context: '${other}:3:\\nsample code', turns: [{ id, q: id, since: Date.now(), sent: true, answer: 'Sample answer' }], ...more })
-      questions.push(card('q-moved', { diff: 'other lines' }), card('q-same'))
+      questions.push(card('q-moved', { diff: 'other lines' }), card('q-same'), card('q-renamed', { path: 'src/api/index.ts', anchor: undefined, code: undefined, context: '' }), card('q-lines', { path: 'src/api/index.ts' }))
       sessionStorage.mem = JSON.stringify(mem)
     })()`)
     await cdp('Page.reload')
@@ -8329,14 +8333,25 @@ if (process.argv[5] === 'gh') {
     await until(waits)
     await stubs()
     if (!gh) {
-      const under = `[...document.querySelectorAll('${file(other)} > .gh-top .gh-asked')].map((e) => /q-\\w+/.exec(e.innerText)?.[0])`
-      await until(`${under}.length > 0`)
-      assert.deepEqual(await ev(under), ['q-moved'], 'a line of another diff is no place: the card is with the file')
+      const under = (p) => `[...document.querySelectorAll('${file(p)} > .gh-top .gh-asked')].map((e) => /q-\\w+/.exec(e.innerText)?.[0])`
+      await until(`${under(other)}.length > 0`)
+      assert.deepEqual(await ev(under(other)), ['q-moved'], 'a line of another diff is no place: the card is with the file')
       assert.equal(await ev(`document.querySelector('${file(other)} > .gh-top .gh-asked .gh-where').textContent`), other)
       await ev("document.body.dispatchEvent(new Event('focusin', { bubbles: true }))")
-      await until(`${kept}.length === 3 && ${kept}.every((a) => a.turns[0].id === 'q-same' ? !!a.diff : !a.diff)`)
-      for (const left of [2, 1]) {
-        await ev(`[...document.querySelectorAll('.gh-asked')].find((e) => /q-(moved|same)/.test(e.innerText)).querySelector('header button[aria-label="닫기"]').click()`)
+      await until(`${kept}.length === 5 && ${kept}.every((a) => a.turns[0].id === 'q-same' ? !!a.diff : !a.diff)`)
+      if (await ev(`document.querySelector('${file(renamed)} .name').getAttribute('aria-expanded') === 'false'`)) await press(`${file(renamed)} .name`)
+      await sleep(400)
+      assert.deepEqual(await ev(under(renamed)), ['q-renamed', 'q-lines'], 'the cards are with the file under its new name')
+      assert.equal(await ev(`document.querySelector('${file(renamed)} > .gh-top .gh-where').textContent`), `${renamed} ${name}`)
+      await press(`${file(renamed)} > .gh-top .gh-ask textarea`)
+      await type('이름이 왜 바뀌었어?')
+      await key('Enter', 'Enter', MOD)
+      const { prompt } = await asked(1)
+      assert.ok(prompt.includes(`whole file ${renamed}, not about selected lines. Read the file first. This review renames it from src/api/index.ts.`), prompt)
+      assert.match(prompt, /What this review changes in it:\n+```diff/, 'the diff is right under its label, also after earlier questions')
+      await ev('window.__asked = []')
+      for (const left of [4, 3, 2, 1]) {
+        await ev(`[...document.querySelectorAll('.gh-asked')].find((e) => /q-(moved|same|renamed|lines)/.test(e.innerText)).querySelector('header button[aria-label="닫기"]').click()`)
         await until(`document.querySelectorAll('.gh-asked').length === ${left}`)
       }
     }

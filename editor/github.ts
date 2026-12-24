@@ -473,9 +473,11 @@ async function readAsks(review: Review) {
 function restoreAsks(questions: Asked[], now: Review) {
   for (const question of questions) {
     if (!sameReview(question.review, now) || desk.asked.some((a) => a.turns[0]?.id === question.turns[0]?.id)) continue
-    // Its line can be another one in the diff there is now: the card stays with the file.
-    const tag = question.diff && linesTag(now, question.path)
-    if (tag && tag !== question.diff) Object.assign(question, placed({ ...question, anchor: undefined, diff: undefined }, now))
+    // Its file can have a new name, and its line can be another one in the diff there is now: the card stays with the file.
+    const path = question.thread ? question.path : pathNow(now, question.path)
+    const tag = question.diff && linesTag(now, path)
+    if (path !== question.path || (tag && tag !== question.diff)) Object.assign(question, placed({ ...question, path, anchor: undefined, ...(question.selection ? { selection: { ...question.selection, path } } : {}) }, now))
+    delete question.diff
     const anchor = question.anchor
     const thread = threads.find((x) => x.id === question.thread)
     const source = anchor || wholeFile(question) || (thread && placementOf(thread).kind !== 'apart') ? now : null
@@ -1144,12 +1146,13 @@ const gone = (path: string, gh?: true) => !r()?.files.some((f) => f.path === pat
 function carryBoxes(was: Review, next: Review) {
   for (const [since, paths] of moves(desk.held, was, next)) carryFrom(since, next, paths)
 }
+/** The name a file has in the review: its own, or the one it was renamed to. */
+const pathNow = (review: Review, path: string) => (review.files.some((f) => f.path === path) ? path : (review.files.find((f) => f.previousPath === path)?.path ?? path))
 function carryFrom(was: Review, next: Review, changed: string[]) {
   const move = <T extends { path: string; anchor?: LineAnchor }>(x: T): T => {
     if (!changed.includes(x.path)) return x
     const here = next.files.some((f) => f.path === x.path)
-    const path = here ? x.path : (next.files.find((f) => f.previousPath === x.path)?.path ?? x.path)
-    return { ...x, path, anchor: here && x.anchor ? carryAnchor(was, next, x.path, x.anchor) : undefined }
+    return { ...x, path: pathNow(next, x.path), anchor: here && x.anchor ? carryAnchor(was, next, x.path, x.anchor) : undefined }
   }
   const moveRange = (selection: SelectionRange, moved: { path: string; anchor?: LineAnchor }) => {
     const origin = lineOrigin(moved.path, moved.anchor)
@@ -1905,7 +1908,7 @@ function fileContext(path: string, review: Review) {
   const change = !file ? ' This review does not change it.'
     : file.note === 'emptied' ? ' This review removes every line of it and keeps the file, now empty: read what it held at the base commit.'
     : status !== 'modified' ? ` This review ${status === 'deleted' ? 'deletes it: read it at the base commit' : 'adds it'}.`
-    : `${file.previousPath ? ` This review renames it from ${promptPath(file.previousPath)}.` : ''}${diff ? ' What this review changes in it:' : ''}`
+    : `${file.previousPath ? ` This review renames it from ${promptPath(file.previousPath)}.` : ''}${diff ? '\nWhat this review changes in it:' : ''}`
   return `The question is about the whole file ${promptPath(path)}, not about selected lines. Read the file first.${change}${diff && `\n\`\`\`diff\n${diff}\n\`\`\``}`
 }
 const askContext = (where: string, code: string) => `${where}:\n\`\`\`\n${code}\n\`\`\``
