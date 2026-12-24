@@ -759,7 +759,8 @@ export function wireSymbols() {
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey
     if (shown && plain && (e.key === 'F4' || (e.key === 'F12' && inPeek && !shown.widget?._preview.hasTextFocus()))) {
       stop(e)
-      step(!e.shiftKey)
+      // The key that opened the list may still be held.
+      if (e.key === 'F4' || !e.repeat) step(!e.shiftKey)
     } else if (inPeek && plain && !e.shiftKey && e.key === 'Enter' && el.closest('.ref-tree')) {
       // As in VSCode: a file folds and unfolds, a place opens. Monaco's own tree leaves both to the pointer.
       const tree = shown?.widget?._tree
