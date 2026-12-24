@@ -24,16 +24,15 @@ const cuts = new ResizeObserver((seen) => {
     if (box) box.classList.toggle('over', box.scrollHeight > box.clientHeight + 4)
   }
 })
-function cut(el: HTMLElement, c: GhComment, more = true) {
+function cut(el: HTMLElement, c: GhComment) {
   const text = el.querySelector(':scope > .md')
   if (!text) return // being edited, or hidden on GitHub: folded already
-  const open = more && shownWhole.has(c.id)
+  const open = shownWhole.has(c.id)
   const box = h('div', { class: `conv-cut${c.bot ? ' bot' : ''}${open ? ' open' : ''}` })
   text.replaceWith(box)
   box.append(text)
   cuts.observe(box)
   cuts.observe(text) // a picture that arrives makes only the text taller
-  if (!more) return
   const show = (on: boolean) => {
     on ? shownWhole.add(c.id) : shownWhole.delete(c.id)
     box.classList.toggle('open', on)
@@ -120,7 +119,7 @@ function thread(x: GhThread): HTMLElement {
     const said = commentEl(first, true)
     said.removeAttribute('id') // the one on the diff has it
     foldCode(said)
-    cut(said, first, false)
+    cut(said, first)
     el.append(h('div', { class: 'gh-th-head' }, placeEl(x)), said)
     if (x.comments.length > 1 && !open) el.append(h('div', { class: 'gh-hint' }, t('gh.replies', { n: x.comments.length - 1 })))
   }
