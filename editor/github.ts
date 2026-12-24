@@ -1760,6 +1760,9 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     if (e.key === 'Escape' && !e.repeat) onEscape ? onEscape() : leave && !ta.value.trim() ? leave() : ta.blur()
   })
   if (focusKey === key) {
+    // The focus comes at the end of this draw, after the card is measured (editor/diff.ts addZone): an empty reply box is open until then too.
+    ta.classList.add('gets-focus')
+    queueMicrotask(() => ta.classList.remove('gets-focus'))
     // Given back already, its caret too (editor/main.ts keepTyping)? Then this does nothing.
     // Monaco draws a box in a file that just opened some frames later, and until then it takes no focus.
     const give = (tries: number) => focusSoon(() => {

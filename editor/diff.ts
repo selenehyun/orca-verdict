@@ -1071,7 +1071,7 @@ function revealAnchors(s: Section, path: string) {
   if (lines.length) s.editor.getModifiedEditor().setSelections(lines.map((l) => new monaco.Selection(l, 1, l, 1)))
 }
 
-/** Last measured zone heights, so a re-render starts at the right height and nothing jumps. */
+/** Last measured zone heights, for a render while the file is hidden and nothing can be measured. */
 const zoneHeights = new Map<string, number>()
 /** Split: where each side's code starts and how wide it is, for the layer over both columns. `--new-x` counts from `--code-left`. */
 function placeColumns(s: Section) {
@@ -1217,8 +1217,8 @@ function layTwins(s: Section) {
   }
 }
 
-/** A view zone holding DOM: a zone has a fixed height, so measure it once Monaco has laid it out, and
- *  again whenever it resizes. */
+/** A view zone holding DOM: a zone has a fixed height, so measure it at once, and again whenever it resizes. Until then it would be
+ *  `guess` tall: a page too short for one frame loses its place. A hidden file's zone keeps the guess until the file is shown. */
 export function addZone(
   ed: monaco.editor.ICodeEditor,
   acc: monaco.editor.IViewZoneChangeAccessor,
@@ -1239,6 +1239,15 @@ export function addZone(
     zone.onDomNodeTop = (top) => (slot.style.top = `${top}px`)
   }
   const id = acc.addZone(zone)
+  // Monaco adds it with display: none, and shows it as it draws.
+  zone.domNode.style.display = 'block'
+  const height = inner.offsetHeight
+  zone.domNode.style.display = 'none'
+  if (height) {
+    zone.heightInPx = height
+    acc.layoutZone(id)
+    measured?.(height)
+  }
   const resize = () => {
     const px = inner.offsetHeight
     if (!inner.isConnected || !px || px === zone.heightInPx) return

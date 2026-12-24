@@ -4909,6 +4909,128 @@ if (process.argv[5] === 'hidden-box') {
   console.log('PASS hidden-box')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
+// Cards that come, change and go (GH=remote HOME_WS=1 PERSIST=marks SLOW=1|4 node real.mjs off sandbox-pr1-finding unified|split new-card [others]):
+// their file is never shorter than before or after, and the page stands still, wherever it is.
+if (process.argv[5] === 'new-card') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 200; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(`${expr}: ${await ev('document.activeElement.outerHTML.slice(0, 200)')} ${logs.join(' ')}`)
+  }
+  const thread = '#ght-PRRT_kwDOWX9GK87F8EU-', reply = `${thread} .gh-reply textarea`
+  const compose = '.gh-compose textarea', question = '.card .ask-more textarea'
+  const press = async (sel) => click(...await ev(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.right - 12, r.y + 12] })()`))
+  const type = async (text) => {
+    for (const c of text) {
+      const at = { key: c, code: 'Key' + c.toUpperCase(), windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0) }
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...at, text: c, unmodifiedText: c })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...at })
+    }
+  }
+  /** Until the page is the same for 300 ms. */
+  const settled = () => ev(`new Promise((done) => {
+    const d = document.querySelector('.diff')
+    let was = '', since = 0
+    const frame = (t) => { const now = d.scrollTop + ' ' + d.scrollHeight; if (now !== was) (was = now, since = t); t - since > 300 ? done(true) : requestAnimationFrame(frame) }
+    requestAnimationFrame(frame)
+  })`)
+  /** Scrolls so that the element's top is `at` px below the diff's top, or to `at` px before the page's end. */
+  const place = async (sel, at, end) => {
+    for (let i = 0; i < 20; i++) {
+      // Monaco draws only the cards in view: go down until it is there.
+      const by = await ev(`(() => { const d = document.querySelector('.diff'), r = document.querySelector('${sel}').getBoundingClientRect(), was = d.scrollTop; d.scrollTop = ${end ? `d.scrollHeight - d.clientHeight - ${at}` : `was + (r.height ? r.top - d.getBoundingClientRect().top - ${at} : 400)`}; return Math.abs(d.scrollTop - was) })()`)
+      if (by < 2) break
+      await settled()
+    }
+  }
+  const bad = []
+  const steady = async (why, act, done) => {
+    await settled()
+    await ev(`(() => {
+      const d = document.querySelector('.diff'), seen = window.__seen = []
+      window.__watch = true
+      const frame = () => { const now = [Math.round(d.scrollTop), d.scrollHeight, d.querySelector('.track').offsetHeight]; if (seen.at(-1)?.join() !== now.join()) seen.push(now); if (window.__watch) requestAnimationFrame(frame) }
+      frame()
+    })()`)
+    await act()
+    await until(done)
+    await settled()
+    const { seen, room } = await ev(`(window.__watch = false, { seen: window.__seen, room: document.querySelector('.diff').clientHeight })`)
+    const [[top, , before], [, page, after]] = [seen[0], seen.at(-1)]
+    const ends = Math.min(top, page - room) // a page that really ends earlier takes the place along
+    // Split, Monaco's sideways scroll bar (12 px) comes and goes with any redraw.
+    const bar = mode === 'split' ? 12 : 0
+    const ok = seen.every(([y, , h]) => h >= Math.min(before, after) - bar - 1 && y >= ends - 1 && y <= top + 1)
+    console.log(ok ? 'still' : 'MOVED', why, JSON.stringify(seen))
+    if (!ok) bad.push(why)
+  }
+  await until(`!!document.querySelector('${reply}')?.getBoundingClientRect().height`)
+  await sleep(1200)
+  await ev(`(() => {
+    window.__sends = []
+    window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
+    window.__handlers['agent.ask'] = async (x) => { window.__sends.push(['ask', JSON.stringify(x).match(/ok한?/)?.[0]]); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
+    const mutate = window.__handlers['gh.mutate']
+    window.__handlers['gh.mutate'] = async (x) => { window.__sends.push([x.mutation.op, x.mutation.body]); return mutate(x) }
+  })()`)
+  await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
+  await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`)
+  const slow = Number(process.env.SLOW ?? 1)
+  if (slow > 1) await cdp('Emulation.setCPUThrottlingRate', { rate: slow })
+  const row = async () => {
+    await ev('document.activeElement.blur()')
+    await click(...await ev(`(() => { const r = document.querySelector('.row[data-anchor^="row."]').getBoundingClientRect(); return [r.x + 30, r.y + r.height / 2] })()`))
+    await settled()
+  }
+  const open = async (sel) => {
+    await row()
+    if (sel === reply) await place(reply, 300), await press(reply)
+    else await key(...(sel === compose ? ['c', 'KeyC'] : ['?', 'Slash', 8]))
+    await until(`document.activeElement?.matches('${sel}')`)
+  }
+  const send = async (sel, op, at, end, syllable) => {
+    const why = `${op}, ${at} px ${end ? 'before the end' : 'below the top'}${syllable ? ', in a syllable' : ''}`
+    await open(sel)
+    await place(sel, at, end)
+    await type('ok')
+    if (syllable) for (const text of ['ㅎ', '하', '한']) await cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 })
+    await ev('window.__sends.length = 0')
+    await steady(why, () => key('Enter', 'Enter', MOD), 'window.__sends.length')
+    await sleep(300)
+    assert.deepEqual(await ev('window.__sends'), [[op, syllable ? 'ok한' : 'ok']], why + ': sent once, whole')
+  }
+  if (process.argv[6] === 'others') {
+    for (const syllable of [false, true]) {
+      await send(reply, 'reply', 300, false, syllable)
+      await send(question, 'ask', 300, false, syllable)
+    }
+    // A box that closes, an answer that comes, a thread that is resolved, and a finding that is decided.
+    await open(compose)
+    await place(compose, 80)
+    await key('Escape', 'Escape') // takes only the suggested text away
+    await steady('box closed', () => key('Escape', 'Escape'), `!document.querySelector('${compose}')`)
+    const answer = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n')
+    await steady('answer', () => ev(`(() => { const r = JSON.parse(window.__text); r.findings[0].thread = [{ id: 'h1', from: 'human', text: 'Why?', at: '2026-12-18T09:00:00Z' }, { id: 'a1', from: 'agent', text: ${JSON.stringify(answer)}, at: '2026-12-18T10:00:00Z' }]; window.__replace(JSON.stringify(r)) })()`), `document.querySelector('.diff').textContent.includes('Line 12 of the answer.')`)
+    await place(thread, 200)
+    await ev(`window.__sends.length = 0`)
+    await steady('resolved', () => ev(`[...document.querySelectorAll('${thread} button')].find((b) => /해결/.test(b.textContent)).click()`), `window.__sends.length`)
+    await row()
+    await steady('decided', () => key('a', 'KeyA'), `document.querySelector('[data-anchor="bar.send"]').matches('.primary')`)
+  } else {
+    // The later comments on a line have more cards beside them. In a high window the page's end is near.
+    for (const h of [900, 1400]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: h, deviceScaleFactor: 1, mobile: false })
+      for (const syllable of [false, true])
+        for (const [at, end] of [[80], [300], [40, true]]) await send(compose, 'thread', at, end, syllable)
+    }
+  }
+  assert.deepEqual(bad, [], 'the page stood still')
+  console.log('PASS new-card')
+  process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+}
 // The last undecided finding (node real.mjs normal|off sample unified last-decision [after|github], PERSIST=marks): its card closes, the code stays,
 // the finish button has the focus, and the bar says what is next until it is done.
 if (process.argv[5] === 'last-decision') {
