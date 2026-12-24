@@ -10683,7 +10683,7 @@ if (process.argv[5] === 'list-toggle') {
   await ev(`document.documentElement.style.display = 'none'; true`)
   await sleep(400)
   await ev(`document.documentElement.style.display = ''; true`)
-  await sleep(1000)
+  await sleep(1300) // the wait for the jump is over
   const lines = `(() => { const d = document.querySelector('main.diff').getBoundingClientRect()
     return [...document.querySelectorAll('main.diff .editor.modified .line-numbers')].filter((e) => e.textContent.trim()).map((e) => [e.closest('.file').ariaLabel + ':' + e.textContent.trim(), e.getBoundingClientRect().top])
       .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
@@ -10741,6 +10741,7 @@ if (process.argv[5] === 'list-toggle') {
   await key('Escape', 'Escape')
   await size(1400)
   await ev(`(() => { const r = JSON.parse(window.__text), file = r.files[0]
+    window.__finding = r.findings.find((f) => f.id === 'post-not-idempotent')
     const lines = Array.from({ length: 332 }, (_, i) => ({ type: 'add', newNo: i + 1, text: ('const value' + i + " = '" + 'some words that wrap '.repeat(30)).slice(0, 90 + i * 37 % 160) }))
     window.__replace(JSON.stringify({ ...r, files: [{ ...file, hunks: [{ ...file.hunks[0], lines }] }], findings: [], notes: [] })) })()`)
   await sleep(1200)
@@ -10756,6 +10757,55 @@ if (process.argv[5] === 'list-toggle') {
       assert.deepEqual(now, held, `B ${to} the list near line ${n} of a long file`)
     }
   }
+  // A jump to a far file takes about 1.5 s: B in its last part lets it get there, also when the page moved right before
+  // the click (that scroll's end comes during the jump). B after its end holds the top line again.
+  await ev(`(() => { const r = JSON.parse(window.__text), file = r.files[0]
+    const lines = Array.from({ length: 400 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'const value' + i + ' = ' + i }))
+    window.__replace(JSON.stringify({ ...r, files: [1, 2, 3, 4, 5, 6].map((n) => ({ ...file, path: 'src/far' + n + '.ts', hunks: [{ ...file.hunks[0], lines }] })), findings: [], notes: [] })) })()`)
+  await sleep(1200)
+  if ((await state()).open === false) await b()
+  await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+  await sleep(300)
+  await ev(`document.querySelector('.review-order-disclosure[aria-expanded="false"]')?.click()`) // open by itself only around the current file
+  await sleep(300)
+  for (const from of [0, 300]) {
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(1700)
+    const [left, end] = await ev(`new Promise((done) => {
+      const d = document.querySelector('main.diff'), far = [...document.querySelectorAll('.file')].at(-1)
+      const y = () => Math.round(far.getBoundingClientRect().top - d.getBoundingClientRect().top)
+      let left
+      if (${from}) d.scrollTop = ${from}
+      ;[...document.querySelectorAll('.frow .fname')].find((e) => e.textContent.includes('far6')).click()
+      setTimeout(() => { left = y(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true })) }, 1150)
+      setTimeout(() => done([left, y()]), 2600)
+    })`)
+    assert.ok(left > 100, `the jump still goes when B comes: ${left} px left`)
+    assert.ok(Math.abs(end) < 100, `B 1.15 s into a jump from ${from}: the far file is at ${end}, with ${left} px left at B`)
+    await b()
+  }
+  // In a file whose lines wrap, where the code moves without the hold.
+  await ev(`(() => { const r = JSON.parse(window.__text), [file] = r.files
+    const lines = file.hunks[0].lines.map((l, i) => ({ ...l, text: 'const value' + i + " = '" + 'some words that wrap '.repeat(30).slice(0, 90 + i * 37 % 160) }))
+    window.__replace(JSON.stringify({ ...r, files: [{ ...file, hunks: [{ ...file.hunks[0], lines }] }], findings: [{ ...window.__finding, file: file.path, line: 200, endLine: undefined }] })) })()`)
+  await sleep(1200)
+  const row = `document.querySelector('[data-anchor="row.post-not-idempotent"]')`
+  await ev(`document.querySelector('[data-anchor="tab.findings"]')?.click()`)
+  await sleep(300)
+  await ev(`${row}.click()`)
+  await sleep(1800)
+  await ev(`document.querySelector('main.diff').scrollTop -= 1500`)
+  await sleep(300)
+  const took = await ev(`new Promise((done) => {
+    const start = performance.now()
+    document.querySelector('main.diff').addEventListener('scrollend', () => done(Math.round(performance.now() - start)), { once: true })
+    ${row}.click()
+  })`)
+  const [[at200, there]] = await ev(lines)
+  await b()
+  const after = (await ev(lines)).find(([t]) => t === at200)?.[1]
+  assert.ok(took < 1200, `the jump ended well before the wait does: ${took} ms`)
+  assert.ok(Math.abs(after - there) <= 1, `B right after a jump of ${took} ms ended: ${at200} was at ${there}, now ${after}`)
   console.log('PASS list-toggle')
   process.exit(0)
 }

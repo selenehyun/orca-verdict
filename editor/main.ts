@@ -221,11 +221,13 @@ export function flash(text: string, ms = 0, draw = true) {
   if (draw) render()
 }
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
-/** When the last smooth jump started. */
+/** When and where the last smooth jump started. */
 let jumpedAt = -Infinity
+let jumpedFrom = 0
 export const scrollBehavior = (): ScrollBehavior => {
   if (reduceMotion.matches) return 'auto'
   jumpedAt = performance.now()
+  jumpedFrom = diffEl.scrollTop
   return 'smooth'
 }
 export function toggleFocus(say = false) {
@@ -983,7 +985,7 @@ function topSpot() {
 }
 /** Keeps the top of the diff where it is on screen while a new width wraps the lines and cards again. */
 function holdDiff() {
-  const spot = diffEl.hidden || performance.now() - jumpedAt < 1000 ? undefined : topSpot() // a jump goes on to its finding
+  const spot = diffEl.hidden || performance.now() - jumpedAt < 1600 ? undefined : topSpot() // a jump goes on to its place: a far one takes 1.5 s
   if (!spot) return
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top
@@ -1214,7 +1216,10 @@ export function endRestore() {
   diffEl.style.opacity = ''
 }
 let mapArrival: (() => void) | undefined
-diffEl.addEventListener('scrollend', () => mapArrival?.())
+diffEl.addEventListener('scrollend', () => {
+  if (diffEl.scrollTop !== jumpedFrom) jumpedAt = -Infinity // where the jump began, it is the end of the scroll before it
+  mapArrival?.()
+})
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
@@ -2561,12 +2566,12 @@ function revealTarget(ref: AnchorRef, mark = false) {
   // A frame later: a file just opened has its editor, unfolded lines have their height.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
-    if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior })
+    if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
     const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')
     const m = diffModelLine(s, ref)
     if (!m) return
     const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
-    scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), behavior)
+    scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), scrollBehavior())
     if (!mark) return
     const line = ed.createDecorationsCollection([{ range: { startLineNumber: m, startColumn: 1, endLineNumber: m, endColumn: 1 }, options: { isWholeLine: true, className: 'shown-line' } }])
     setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
