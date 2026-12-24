@@ -287,7 +287,7 @@ A review file takes 8 MiB at most. Lines a finding (its edits and steps too), a 
 
 ## GitHub pull requests
 
-Open **Verdict** in the right sidebar to see open PRs grouped by local GitHub project. Filters decide which ones. The ones you keep at hand are buttons under the search box: one press turns a filter on or off, a filter that is on is filled and has a check, and its tooltip says what it does. The **filter button** at the end of the row opens the list of all filters under it.
+Open **Verdict** in the right sidebar to see open PRs grouped by local GitHub project. Filters decide which ones. The ones you keep at hand are buttons under the search box: one press turns a filter on or off, a filter that is on is filled and has a check, and its tooltip says what it does. A long name is cut on the button; the tooltip then starts with the full name. The **filter button** at the end of the row opens the list of all filters under it.
 
 - **PRs to show** holds **리뷰 요청** (Review requested: your review or one of your teams' was requested), **내 PR** (Mine) and **승인 안 된 PR** (Not approved yet: other people's PRs that are neither drafts nor approved). Several that are on are joined. With none on, every open PR shows and projects start folded. The number beside a filter is how many PRs it has by itself, with the filters under **Narrow down** applied.
 - **Narrow down** holds **작업 중 제외** (Hide work in progress), which leaves out PRs labelled `WIP` or `DMG` from every list, your own PRs too. Only labels decide, not GitHub's draft state.

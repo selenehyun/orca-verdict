@@ -733,6 +733,25 @@ test('the open list has every filter with its count, turns them on and off, and 
   }
 })
 
+test('a long name is cut on its button only, and its star and pencil keep their place', async () => {
+  const long = '아주 긴 이름의 필터가 좁은 사이드바에서 어떻게 보이는지 확인하는 예시다' // i18n-exempt: seeded filter
+  const own = { group: 'show', on: false, kept: true, description: 'PRs', terms: [{ field: 'author', values: ['mina'] }] }
+  const filters = [{ ...own, id: 'own-1', name: long }, { ...own, id: 'own-2', name: 'Exactly twenty-four long' }]
+  const { host } = countedHost({ storage: { 'prs.filters': filters } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    const shown = nodes(now(), 'Button').slice(0, 2).map(({ props }) => [String(props.children).replace(/ \d+$/, ''), props.tooltip])
+    assert.deepEqual(shown, [['아주 긴 이름의 필터가…', `${long} · Off · PRs`], ['Exactly twenty-four long', 'Off · PRs']]) // i18n-exempt: seeded filter
+    await view.press(funnel)
+    const row = nodes(now(), 'Row').find(row => nodes(row, 'Checkbox').length)!
+    const [name, buttons] = nodes(row, 'Box')
+    assert.deepEqual([nodes(name, 'Checkbox')[0]!.props.label, name!.props.grow], [long, true])
+    assert.deepEqual([nodes(buttons, 'IconButton').length, buttons!.props.shrink], [2, false])
+  } finally {
+    await view.unmount()
+  }
+})
+
 const pencil = (name: string) => ({ type: 'IconButton', label: `Edit ${name}` })
 const field = (label: RegExp) => ({ type: 'Input', label })
 const savedWords = (host: MockHost) => (host.data().storage['prs.filters'] as { id: string; name?: string; description?: string }[]).map(({ id, name, description }) => [id, name, description])

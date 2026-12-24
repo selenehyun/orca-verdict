@@ -891,21 +891,30 @@ function countOf(filter: PrFilter, value: PrRead) {
   return of[termsOf(filter)]?.toLocaleString(env.locale) ?? (read(counting) ? '…' : '')
 }
 
+/** A name cut to fit a button in the narrowest sidebar, as a Button does not cut its text. A Korean, Japanese or Chinese letter takes the room of two. */
+function shortName(name: string) {
+  const letters = Array.from(name)
+  let width = 0
+  const end = letters.findIndex(letter => (width += letter > '\u2e7f' ? 2 : 1) > 24)
+  return end < 0 ? name : `${letters.slice(0, end - 1).join('').trimEnd()}…`
+}
+
 /** The filters at hand, and the button that opens the list of all. */
 function filterButtons(value: PrRead) {
   const all = filters.value()
   // As tall as the buttons, so the list below does not move.
   if (!all) return <Row gap="xs">{bar(136, 24)}{bar(56, 24)}{bar(144, 24)}</Row>
-  const kept = (group: PrFilter['group']) => all.filter(filter => filter.kept && filter.group === group).map(filter =>
-    <Button key={filter.id} size="xs" variant={filter.on ? 'solid' : 'outline'} tone="accent" icon={filter.on ? 'check' : undefined}
-      tooltip={`${t(filter.on ? 'prs.filterOn' : 'prs.filterOff')} · ${hintOf(filter)}`} onPress={() => changeFilter(filter.id, { on: !filter.on })}>
-      {group === 'show' ? `${nameOf(filter)} ${countOf(filter, value)}`.trimEnd() : nameOf(filter)}
-    </Button>)
-  const [show, narrow] = [kept('show'), kept('narrow')]
+  const kept = (group: PrFilter['group']) => all.filter(filter => filter.kept && filter.group === group).map(filter => {
+    const name = nameOf(filter)
+    const short = shortName(name)
+    return <Button key={filter.id} size="xs" variant={filter.on ? 'solid' : 'outline'} tone="accent" icon={filter.on ? 'check' : undefined}
+      tooltip={`${short === name ? '' : `${name} · `}${t(filter.on ? 'prs.filterOn' : 'prs.filterOff')} · ${hintOf(filter)}`} onPress={() => changeFilter(filter.id, { on: !filter.on })}>
+      {group === 'show' ? `${short} ${countOf(filter, value)}`.trimEnd() : short}
+    </Button>
+  })
   return <Row gap="xs" wrap>
-    {show}
-    {!!show.length && !!narrow.length && <Box height={16} shrink={false}><Separator orientation="vertical" /></Box>}
-    {narrow}
+    {kept('show')}
+    {kept('narrow')}
     <IconButton icon="filter" size="xs" variant={read(choosing) ? 'solid' : 'ghost'} label={t('prs.filters')} onPress={() => set(choosing, !read(choosing))} />
   </Row>
 }
@@ -945,14 +954,14 @@ function filterList(value: PrRead) {
     return !!rows.length && <Stack gap="xs">
       <Text size="xs" muted>{title}</Text>
       {rows.map(filter => <Row key={filter.id} justify="between">
-        <Checkbox label={nameOf(filter)} checked={filter.on} onChange={on => changeFilter(filter.id, { on })} />
-        <Row gap="xs">
+        <Box grow><Checkbox label={nameOf(filter)} checked={filter.on} onChange={on => changeFilter(filter.id, { on })} /></Box>
+        <Box direction="row" gap="xs" shrink={false}>
           {which === 'show' && <Text size="xs" muted>{countOf(filter, value)}</Text>}
           <IconButton icon="star" size="xs" variant={filter.kept ? 'solid' : 'ghost'} label={t(filter.kept ? 'prs.unkeep' : 'prs.keep', { name: nameOf(filter) })}
             onPress={() => changeFilter(filter.id, { kept: !filter.kept })} />
           <IconButton icon="edit" size="xs" variant="ghost" label={t('prs.edit', { name: nameOf(filter) })}
             onPress={() => set(editing, { id: filter.id })} />
-        </Row>
+        </Box>
       </Row>)}
     </Stack>
   }
@@ -978,7 +987,7 @@ function askBox(value: PrRead) {
     .flatMap(({ terms }) => terms).flatMap(({ field, not, values }) => !not && (field === 'label' || field === 'base') ? values : [])
   return <>
     <Row gap="xs">
-      <Box grow><Input label={t('prs.ask')} labelHidden placeholder={t('prs.ask')} value={read(wish)} maxLength={MOST_ASKED} onChange={text => set(wish, text)} onSubmit={ask} /></Box>
+      <Box grow><Input label={t('prs.ask')} labelHidden placeholder={t('prs.askShort')} value={read(wish)} maxLength={MOST_ASKED} onChange={text => set(wish, text)} onSubmit={ask} /></Box>
       <Button size="sm" variant="outline" disabled={running || !read(wish).trim()} onPress={ask}>{t('agent.send')}</Button>
     </Row>
     {asked && <Stack gap="xs">

@@ -961,6 +961,7 @@ export const pt: Catalog = {
   'prs.condLabel': "Tem alguma destas etiquetas: {labels}",
   'prs.condNoLabel': "Não tem nenhuma destas etiquetas: {labels}",
   'prs.ask': "Escreva o que adicionar, mudar ou remover",
+  'prs.askShort': "O que mudar?",
   'prs.asking': "Mudando os filtros…",
   'prs.askUnusable': "Não foi possível usar a resposta do agente, então nada mudou. Tente com outras palavras.",
   'prs.askUnknown': "O GitHub não conhece esta conta, então nada mudou: {people}",

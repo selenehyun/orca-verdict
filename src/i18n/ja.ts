@@ -961,6 +961,7 @@ export const ja: Catalog = {
   'prs.condLabel': "次のラベルのいずれかがある：{labels}",
   'prs.condNoLabel': "次のラベルがどれもない：{labels}",
   'prs.ask': "追加、変更、削除したい内容を書いてください",
+  'prs.askShort': "何を変えますか？",
   'prs.asking': "フィルターを変更中…",
   'prs.askUnusable': "エージェントの回答を使えなかったため、何も変更していません。別の言い方で試してください。",
   'prs.askUnknown': "GitHub にないアカウントのため、何も変更していません：{people}",

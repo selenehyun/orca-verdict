@@ -961,6 +961,7 @@ export const zh: Catalog = {
   'prs.condLabel': "带有以下任一标签：{labels}",
   'prs.condNoLabel': "不带以下任何标签：{labels}",
   'prs.ask': "写下要添加、更改或删除的内容",
+  'prs.askShort': "要改什么？",
   'prs.asking': "正在更改筛选器…",
   'prs.askUnusable': "智能体的回答无法使用，因此没有任何更改。请换个说法再试。",
   'prs.askUnknown': "GitHub 上没有此账号，因此没有任何更改：{people}",

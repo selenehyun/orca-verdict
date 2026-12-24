@@ -94,6 +94,7 @@ export default defineCheck({
   movedLabels: { requests: listRequests, settings: { inProgressLabels: 'WIP, DMG, On hold, Blocked, Later' } },
   ownWords: { requests: listRequests, storage: { 'prs.filters': filtersOn('requested', 'wip').map(filter => filter.id === 'wip' ? { ...filter, name: 'Ready only', description: 'Leaves out what is not ready' } : filter) } }, // i18n-exempt: seeded filter
   asked: { requests: listRequests, storage: { 'prs.filters': [...filtersOn('requested', 'wip'), { id: 'own-1', group: 'narrow', on: true, kept: true, name: 'Waiting for more than two days', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created', values: ['older 2 days'] }] }] } }, // i18n-exempt: seeded filter
+  longName: { requests: listRequests, storage: { 'prs.filters': [...filtersOn('requested', 'wip'), { id: 'own-1', group: 'narrow', on: true, kept: true, name: '아주 긴 이름의 필터가 좁은 사이드바에서 어떻게 보이는지 확인하는 예시다', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created', values: ['older 2 days'] }] }] } }, // i18n-exempt: seeded filter
   hidden: { requests: listRequests, storage: { 'prs.hidden': [{ key: 'example/billing', name: 'billing' }] } },
   loadingReview: loading('requested'),
   loadingMine: loading('mine'),

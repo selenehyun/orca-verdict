@@ -973,6 +973,7 @@ export const en = {
   'prs.condLabel': "It has any of these labels: {labels}",
   'prs.condNoLabel': "It has none of these labels: {labels}",
   'prs.ask': "Write what to add, change or remove",
+  'prs.askShort': "What to change?",
   'prs.asking': "Working on the filters…",
   'prs.askUnusable': "The agent's answer could not be used, so nothing changed. Try other words.",
   'prs.askUnknown': "GitHub does not know this account, so nothing changed: {people}",

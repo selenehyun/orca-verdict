@@ -961,6 +961,7 @@ export const ko: Catalog = {
   'prs.condLabel': "다음 라벨 중 하나라도 있음: {labels}",
   'prs.condNoLabel': "다음 라벨이 하나도 없음: {labels}",
   'prs.ask': "추가, 수정, 삭제할 내용을 적어 주세요",
+  'prs.askShort': "무엇을 바꿀까요?",
   'prs.asking': "필터를 바꾸는 중…",
   'prs.askUnusable': "에이전트의 답을 쓸 수 없어서 아무것도 바꾸지 않았어요. 다른 말로 적어 보세요.",
   'prs.askUnknown': "GitHub에 없는 계정이라 아무것도 바꾸지 않았어요: {people}",
