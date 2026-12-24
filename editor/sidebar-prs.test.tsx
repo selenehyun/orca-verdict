@@ -845,6 +845,21 @@ test('a deleted filter leaves at once with its effect, and Undo puts it back in 
   }
 })
 
+test('a filter that was off has its count again after Undo, also when the others were counted meanwhile', async () => {
+  const { host } = countedHost()
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.press(pencil('Mine'))
+    await view.press(button(/^Delete filter$/))
+    await view.press(button(/^Hide work/))
+    await view.press(button(/^Undo$/))
+    assert.deepEqual(buttonsIn(now()), [['Review requested 6', true], ['Mine 0', false], ['Hide work in progress', false]])
+  } finally {
+    await view.unmount()
+  }
+})
+
 test('a filter deleted in another window while it is edited here closes the form, and saving changes only its words', async () => {
   const { host } = countedHost()
   const view = await mount(sidebar, { host, locale: 'en' })
@@ -857,7 +872,19 @@ test('a filter deleted in another window while it is edited here closes the form
     assert.equal(view.valueOf(field(/^Name$/)), 'Ours')
     await view.press(button(/^Save$/))
     assert.deepEqual(host.data().storage['prs.filters'], filtersOn('mine').map(filter => filter.id === 'mine' ? { ...filter, name: 'Ours' } : filter))
+    // Words changed there stay, but for the field typed in here.
+    const named = (words: { name?: string; description?: string }) => filtersOn('mine').map(filter => filter.id === 'mine' ? { ...filter, ...words } : filter)
     await view.press(pencil('Ours'))
+    await outside(named({ name: 'Own' }))
+    await view.type(field(/^Description/), 'What I opened', { replace: true })
+    await view.press(button(/^Save$/))
+    assert.deepEqual(savedWords(host)[1], ['mine', 'Own', 'What I opened'])
+    await view.press(pencil('Own'))
+    await outside(named({ name: 'My own', description: 'Opened by me' }))
+    await view.press(button(/^Save$/))
+    assert.deepEqual(savedWords(host)[1], ['mine', 'My own', 'Opened by me'])
+
+    await view.press(pencil('My own'))
     await outside(filtersOn('requested').filter(({ id }) => id !== 'mine'))
     assert.equal(view.find(field(/^Name$/)), null)
     assert.equal(view.findAll({ type: 'Checkbox' }).length, 3)

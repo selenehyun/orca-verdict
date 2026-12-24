@@ -15,8 +15,8 @@ const lastFilters = atom<PrFilter[] | null>('prs.lastFilters', null, { persist: 
 const filters = savedChoice('prs.filters', lastFilters, savedFilters, filtersChanged, loadFilters)
 /** The list of filters is open. */
 const choosing = atom(false)
-/** The filter being edited and what is typed so far. Kept while the list of filters is closed. */
-const editing = atom<{ id: string; name: string; description: string } | null>(null)
+/** The filter being edited and what is typed so far: a field left alone follows the filter. Kept while the list of filters is closed. */
+const editing = atom<{ id: string; name?: string; description?: string } | null>(null)
 /** The filter deleted last, and the place it had. */
 const deleted = atom<{ filter: PrFilter; at: number } | null>(null)
 /** The list shown before the filters changed. It stays on screen, project by project, until the new one has arrived. */
@@ -402,7 +402,11 @@ async function loadFilters() {
 
 function filtersChanged(now: PrFilter[], before: PrFilter[]) {
   const [key, old] = [searchOf(setOf(now)), searchOf(setOf(before))]
-  if (key === old) return
+  if (key === old) {
+    // One that came back may have missed a count. A running refresh counts when it ends.
+    if (visible && !read(busy) && now.some(({ id, group }) => group === 'show' && !before.some(filter => filter.id === id))) void loadCounts()
+    return
+  }
   const { list } = read(state)
   const page = list[old]
   // Of filters changed in a row, the last list that was complete.
@@ -427,12 +431,12 @@ const editFilters = (edit: (all: PrFilter[]) => PrFilter[]) => filters.press(edi
 
 function saveWords() {
   const typed = read(editing)
-  if (!typed?.name.trim()) return
+  if (!typed || typed.name?.trim() === '') return
   editFilters(all => all.map(filter => {
     if (filter.id !== typed.id) return filter
-    const { name: _, description: __, ...rest } = filter
+    const { name, description, ...rest } = filter
     // The built-in words are not saved as the person's own: they follow the language.
-    return { ...rest, ...wordsOf({ name: typed.name.trim() === nameOf(rest) ? '' : typed.name, description: typed.description.trim() === hintOf(rest) ? '' : typed.description }) }
+    return { ...rest, ...wordsOf({ name: typed.name?.trim() === nameOf(rest) ? '' : typed.name ?? name, description: typed.description?.trim() === hintOf(rest) ? '' : typed.description ?? description }) }
   }))
   set(editing, null)
 }
@@ -829,13 +833,14 @@ function filterButtons(value: PrRead) {
   </Row>
 }
 
-function filterForm(filter: PrFilter, typed: { id: string; name: string; description: string }) {
+function filterForm(filter: PrFilter, typed: { name?: string; description?: string }) {
   const { name: _, description: __, ...plain } = filter
+  const name = typed.name ?? nameOf(filter)
   return <Stack gap="xs">
     <Text size="xs" muted>{t('prs.editing', { name: nameOf(filter) })}</Text>
     <Box gap="sm" padding="sm" border radius="md" background="card">
-      <Input label={t('prs.name')} value={typed.name} maxLength={MOST.name} invalid={!typed.name.trim()} onChange={name => set(editing, { ...read(editing)!, name })} onSubmit={saveWords} />
-      <Input label={t('prs.description')} value={typed.description} maxLength={MOST.description} placeholder={hintOf(plain)}
+      <Input label={t('prs.name')} value={name} maxLength={MOST.name} invalid={!name.trim()} onChange={name => set(editing, { ...read(editing)!, name })} onSubmit={saveWords} />
+      <Input label={t('prs.description')} value={typed.description ?? hintOf(filter)} maxLength={MOST.description} placeholder={hintOf(plain)}
         onChange={description => set(editing, { ...read(editing)!, description })} onSubmit={saveWords} />
       <Stack gap="xs">
         <Text size="xs" muted>{t('prs.condition')}</Text>
@@ -843,7 +848,7 @@ function filterForm(filter: PrFilter, typed: { id: string; name: string; descrip
       </Stack>
       <Row justify="between" wrap>
         <Row gap="xs">
-          <Button size="sm" variant="solid" tone="accent" disabled={!typed.name.trim()} onPress={saveWords}>{t('gh.save')}</Button>
+          <Button size="sm" variant="solid" tone="accent" disabled={!name.trim()} onPress={saveWords}>{t('gh.save')}</Button>
           <Button size="sm" variant="outline" onPress={() => set(editing, null)}>{t('action.cancel')}</Button>
         </Row>
         <Button size="sm" variant="outline" tone="danger" onPress={() => deleteFilter(filter)}>{t('prs.deleteFilter')}</Button>
@@ -870,7 +875,7 @@ function filterList(value: PrRead) {
           <IconButton icon="star" size="xs" variant={filter.kept ? 'solid' : 'ghost'} label={t(filter.kept ? 'prs.unkeep' : 'prs.keep', { name: nameOf(filter) })}
             onPress={() => changeFilter(filter.id, { kept: !filter.kept })} />
           <IconButton icon="edit" size="xs" variant="ghost" label={t('prs.edit', { name: nameOf(filter) })}
-            onPress={() => set(editing, { id: filter.id, name: nameOf(filter), description: hintOf(filter) })} />
+            onPress={() => set(editing, { id: filter.id })} />
         </Row>
       </Row>)}
     </Stack>

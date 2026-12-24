@@ -62,7 +62,7 @@ export function builtIns({ tab, assignedOnly, hideInProgress, labels }: OldChoic
 export const MOST = { name: 40, description: 100 }
 /** The person's own words for a filter. Blank ones are left out: storage takes no undefined. */
 export function wordsOf(words: { name?: unknown; description?: unknown }): Pick<PrFilter, 'name' | 'description'> {
-  const own = (text: unknown, most: number) => typeof text === 'string' && text.trim().length <= most ? text.trim() : ''
+  const own = (text: unknown, most: number) => typeof text === 'string' && text.trim().length <= most && /[^\s\p{C}]/u.test(text) ? text.trim() : ''
   const [name, description] = [own(words.name, MOST.name), own(words.description, MOST.description)]
   return { ...(name && { name }), ...(description && { description }) }
 }
