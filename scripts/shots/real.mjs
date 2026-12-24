@@ -9662,6 +9662,93 @@ if (process.argv[5] === 'gh') {
         assert.equal(await ev('!!window.__floatingRead'), false, 'An unattached line never reads from a mutable branch')
         process.exit(0)
       }
+      if (test === 'matches') {
+        // Paths several files end with, one only GitHub's cut-off list could tell, one no file has, and a link with an address of its own.
+        await ev(`window.__handlers['file.read'] = async ({ path, resolveSuffix }) => {
+          (window.__reads ??= []).push(path)
+          const matches = { 'domain/model.md': ['admin/domain/model.md', 'docs/domain/model.md', 'src/users/domain/model.md'], 'short.md': ['docs/short.md', 'src/short.md'], 'checkout.ts': ['lib/checkout.ts', 'src/checkout.ts'], 'cut.md': [] }[path]
+          if (resolveSuffix && path === 'gone.md') throw new Error('\u2063i18n:cited.none{"path":"gone.md"}')
+          if (resolveSuffix && matches) return { path, text: '', matches, ...(path === 'cut.md' ? { partial: true } : {}) }
+          return { text: Array(path === 'src/short.md' ? 5 : 20).fill('Text of ' + path).join('\\n') }
+        }
+        window.__replies = { ${JSON.stringify(id)}: 'See domain/model.md:12, short.md:12, checkout.ts:3, gone.md:3 and cut.md:3, or [model.md:12](docs/domain/model.md#L12).' }`)
+        const until = async (expr) => {
+          for (let i = 0; i < 150; i++, await sleep(100)) if (await ev(expr)) return
+          throw new Error('Timed out: ' + expr)
+        }
+        await until(`!!document.querySelector('${card} .answer-ref')`)
+        const list = `document.querySelector('.walk .hintbar:not([hidden]) select')`
+        await ev(`orca.shell = { openExternal: async (u) => (window.__opened.push(u), { opened: true }) }`)
+        const code = (path) => until(`document.querySelector('.walk-host').style.opacity !== '0' && document.querySelector('.walk-host .view-lines')?.textContent.replace(/\\s+/g, ' ').includes(${JSON.stringify('Text of ' + path)}) === true`)
+        const notice = () => ev(`document.querySelector('.walk .hintbar:not([hidden])')?.innerText`)
+        const letter = async (k) => { // with its text, which the list goes by
+          await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: `Key${k.toUpperCase()}`, text: k })
+          await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: `Key${k.toUpperCase()}` })
+        }
+        const spoken = (path) => until(`[...document.querySelectorAll('.question-status > div')].some((x) => x.textContent.endsWith(${JSON.stringify('지금 보는 파일: ' + path)}))`)
+        const open = async (text) => { await openAnswer(); await press(`${card} .answer-ref`, text) }
+
+        await open('domain/model.md:12')
+        await code('src/users/domain/model.md')
+        assert.match(await notice(), /domain\/model\.md로 끝나는 파일이 3개/)
+        await spoken('src/users/domain/model.md')
+        assert.equal(await ev(`${list}.value`), 'src/users/domain/model.md', 'The file nearest to the question opens first')
+        await shot('cited-matches')
+        // By keyboard: the list's own letter, which is Dismiss elsewhere in the review.
+        await ev(`${list}.focus()`)
+        await letter('d')
+        await code('docs/domain/model.md')
+        await spoken('docs/domain/model.md')
+        assert.equal(await ev(`document.activeElement === ${list}`), true, 'The list keeps the focus')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /docs\/domain\/model\.md:12/)
+        // Its popup is the system's own, so the mouse's choice is made as the popup makes it.
+        await ev(`(() => { const list = ${list}; list.value = 'admin/domain/model.md'; list.dispatchEvent(new Event('change')) })()`)
+        await code('admin/domain/model.md')
+        await shot('cited-matches-picked')
+        await key('Escape', 'Escape')
+        await until(`document.querySelector('.walk').hidden`)
+
+        await open('domain/model.md:12')
+        await code('admin/domain/model.md')
+        assert.equal(await ev(`${list}.value`), 'admin/domain/model.md', 'The same link opens the file chosen before')
+        await key('Escape', 'Escape')
+
+        await open('short.md:12')
+        await code('docs/short.md')
+        assert.equal(await ev(`${list}.value`), 'docs/short.md', 'A nearer file without the cited line gives way')
+        await key('Escape', 'Escape')
+
+        await open('checkout.ts:3')
+        await code('src/checkout.ts')
+        assert.equal(await ev(`${list}.value`), 'src/checkout.ts', 'A guess among several says so, also when the diff has the file')
+        // The guide's own key for its level, elsewhere in the review.
+        await ev(`${list}.focus()`)
+        await letter('l')
+        await code('lib/checkout.ts')
+        await key('Escape', 'Escape')
+
+        for (const [ref, says, picture] of [['gone.md:3', /이 커밋에는 gone\.md로 끝나는 파일이 없어요/, 'cited-none'], ['cut.md:3', /일부만 보냈고/, 'cited-cut']]) {
+          await open(ref)
+          await until(`document.querySelector('.walk .hintbar:not([hidden]) button')`)
+          assert.match(await notice(), says)
+          assert.doesNotMatch(await notice(), /거부|다시 시도/, 'GitHub refused nothing, and trying again cannot help')
+          await shot(picture)
+          await ev(`window.__opened = []`)
+          await press('.walk .hintbar button', 'GitHub에서 파일 찾아보기')
+          const { github } = JSON.parse(readFileSync(join(here, `sandbox-pr1${REVIEW_EXT}`), 'utf8'))
+          assert.deepEqual(await ev('window.__opened'), [`https://github.com/${github.owner}/${github.repo}/tree/${github.headSha}`])
+          await key('Escape', 'Escape')
+        }
+
+        await ev('window.__reads = []')
+        await openAnswer()
+        await ev(`[...document.querySelectorAll('${card} .answer-ref')].find(e => e.textContent === 'model.md:12').click()`)
+        await code('docs/domain/model.md')
+        assert.ok(!(await ev('window.__reads')).includes('model.md'), 'The address of a link decides, not its words')
+        assert.equal(await ev(`!!${list}`), false)
+        console.log('PASS cited files: the first guess, the switch by keyboard and by choice, the choice kept, its speech, a missing cited line, no match, a cut-off list and a relative link')
+        process.exit(0)
+      }
       const answer = test === 'sequence' ? '시각은 12:30, 비율은 1:1.\n\n```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n Note over A: Read src/audit.ts:2\n B-->>A: src/cart.ts:10\n```' : '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
       assert.equal(await ev(`performance.getEntriesByType('resource').some(e => e.name.includes('/vendor/mermaid/'))`), false, 'Mermaid waits for an answer')
       await ev(`window.__handlers['file.read'] = async ({ path, ref, resolveSuffix }) => {
