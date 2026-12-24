@@ -1,5 +1,5 @@
 import type { PluginRequestInput } from 'orca'
-import { frameRequest, sent, tab, store } from './pending'
+import { frameRequest, onFrame, sent, tab, store } from './pending'
 import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
@@ -1504,6 +1504,24 @@ export function mountReviewOrder(host: {
   let draftable = false
   let asked = ''
   let guidanceReady: Promise<void> = Promise.resolve()
+  /** The key an agent was said to order by REVIEW.md, and what of ours can still wait for it: the read of the rules, the turn that refines. */
+  let ordering = ''
+  let rulesRead: Promise<void> | undefined
+  let refining = -1
+  const waits = () => !!rulesRead || refining === turn
+  function ended(moved = false) {
+    const shown = !!ordering
+    ;[ordering, refining] = ['', -1]
+    if (moved || shown) host.draw()
+  }
+  onFrame('review.ordering', ({ key: of }) => {
+    // 400 ms, as for the rest of the sign: a faster answer is not worth a name.
+    setTimeout(() => {
+      if (of !== key || ordering || !waits()) return
+      ordering = of
+      host.draw()
+    }, 400)
+  })
   let touched = false
   /** When the first frame with this diff was drawn: a slow start is not time to read. */
   let drawnAt: number | undefined
@@ -1560,7 +1578,7 @@ export function mountReviewOrder(host: {
     const author = r.createdBy?.agent
     const { owner, repo, baseSha, baseRef } = r.github ?? {}
     const input: PluginRequestInput<'review.rules'> = {
-      ask, ...(owner && repo && baseSha ? { github: { owner, repo, baseSha, ...(baseRef ? { baseRef } : {}) } } : r.repo ? { base: r.repo.base } : {}),
+      key: at, ask, ...(owner && repo && baseSha ? { github: { owner, repo, baseSha, ...(baseRef ? { baseRef } : {}) } } : r.repo ? { base: r.repo.base } : {}),
       ...(author === undefined ? {} : { author }), ...(cost === undefined ? {} : { cost })
     }
     const read = await untilUp('review.rules', r.files.length, () => at === key, () => tab('review.rules', input, { timeoutMs: 28_000 }))
@@ -1596,6 +1614,8 @@ export function mountReviewOrder(host: {
     if (own !== turn) return
     const initial = order
     const { text, rules = [] } = guidance ?? {}
+    // Without rules this refinement is not made from REVIEW.md.
+    if (!text || !rules.length) ended()
     const byPath = new Map(r.files.map((file) => [file.path, file]))
     const input = initial.steps.flatMap(({ id, paths }) => paths.map((path) => ({
       path, step: id, excerpt: (byPath.get(path)?.hunks?.flatMap(({ lines }) => lines.filter(({ type }) => type !== 'ctx').slice(0, 5).map(({ type, text }) => `${type}: ${text.slice(0, 100)}`)).slice(0, 5).join('\n') ?? '')
@@ -1611,10 +1631,13 @@ export function mountReviewOrder(host: {
       return answer?.result
     }, pinnedRows, (only, pinned) =>
       guideOrder(initial, r.files, locale(), { rules, keep: new Set([...keptUp(r), ...only]), pinned, only })).then((refined) => {
-      if (own !== turn || refined === initial) return
-      order = refined
-      host.store(head, order)
-      host.draw()
+      if (own !== turn) return
+      const moved = refined !== initial
+      if (moved) {
+        order = refined
+        host.store(head, order)
+      }
+      ended(moved)
     })
   }
   let turn = 0
@@ -1887,6 +1910,7 @@ export function mountReviewOrder(host: {
         // Another review, not a new diff of the one on screen.
         if (JSON.parse(key || '[]')[0] !== JSON.parse(head)[0]) (held.clear(), (lastCurrent = undefined))
         key = head
+        ordering = ''
         touched = false
         draftable = false
         const base = JSON.stringify([r.github?.owner, r.github?.repo, r.github?.baseRef, r.repo?.base])
@@ -1928,7 +1952,14 @@ export function mountReviewOrder(host: {
       const asking = `${key}\n${cursorMode}`
       if (asked !== asking && cursorMode !== 'loading' && hasSource && basis.steps.length) {
         asked = asking
-        guidanceReady = readGuidance(r, cursorMode === 'enabled', cost)
+        const read = rulesRead = guidanceReady = readGuidance(r, cursorMode === 'enabled', cost)
+        // A refinement that follows ends the wait itself, so the name does not blink between the two.
+        const over = (failed: boolean) => {
+          if (rulesRead !== read) return
+          rulesRead = undefined
+          if (failed || refining !== turn) ended()
+        }
+        void read.then(() => over(false), () => over(true))
       }
       if (eligible && done === false && basis.steps.length > 1 && !guide && !host.map()) guide = 'offer'
       draw()
@@ -1938,10 +1969,12 @@ export function mountReviewOrder(host: {
       if (!basis.steps.length) return logOrder('empty_diff', r.files.length)
       if (r.repo && !r.files.every((file) => file.hunks)) return logOrder('diff_pending', r.files.length)
       requested = key
-      const own = ++turn
+      const own = refining = ++turn
       void guidanceReady.then(() => refine(r, head, own, cost))
     },
     draftable: () => draftable,
+    /** An agent is working on the order made from REVIEW.md. */
+    ordering: () => !!ordering && waits(),
     groups(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement) {
       const byPath = new Map(rows.map((row) => [row.path, row]))
       const current = currentPath()
