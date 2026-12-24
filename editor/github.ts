@@ -2035,8 +2035,8 @@ function composerEl(c: Composer): HTMLElement {
       const back: Composer = { ...c, path: card.path, anchor: card.anchor, ...(c.gh ? { gh: c.gh } : {}), quote: card.anchor === c.anchor ? c.quote : { text: c.quote.text, where: placeOf(card) } }
       const at = live(on)
       keep(at, composerKey(back), text)
-      // A box opened since stays: this text is back when its lines are picked again.
-      if (!at.composer && (at !== desk || !gone(card.path))) at.composer = back
+      // A box opened since stays, and so does the finding's question box the person is in: this text is back when its lines are picked again.
+      if (!at.composer && (at !== desk || (!gone(card.path) && !document.activeElement?.closest('.ask-more')))) at.composer = back
       return host.render()
     }
     host.render()
@@ -2073,6 +2073,9 @@ function commentRange(path: string, side: LineAnchor['side']) {
   const c = desk.composer
   return c?.gh && c.path === path && c.anchor?.side === side ? c.anchor : undefined
 }
+
+/** The question about code gives its place to the finding's; its text stays with its lines. */
+export const closeCodeQuestion = () => void (desk.composer?.action === 'ask' && (desk.composer = undefined))
 
 function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Composer['quote'], action?: Composer['action'], extend = false, selection?: SelectionRange) {
   // Without GitHub (or with a moved head) the box still asks the agent about quoted lines.
