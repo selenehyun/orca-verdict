@@ -112,6 +112,17 @@ if (behaviorScenario === 'decided') {
   for (const finding of doc.findings) finding.decision = { state: 'accepted', at: '2026-12-18T09:00:00Z' }
   text = JSON.stringify(doc)
 }
+// Two hunks, one note each (old side, new side). With the finding, the second one changes a single line: old 13 and new 10 are one row.
+if (behaviorScenario === 'column') {
+  const doc = JSON.parse(text)
+  const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
+  hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
+  if (doc.findings.length) {
+    hunks[1].header = '@@ -11,6 +8,6 @@'
+    hunks[1].lines = hunks[1].lines.filter((l) => l.newNo !== 11).map((l) => (l.newNo > 11 ? { ...l, newNo: l.newNo - 1 } : l))
+  }
+  text = JSON.stringify(doc)
+}
 // Another hunk far below with the same TEN change, too long for one prompt.
 if (behaviorScenario === 'ask-twins') {
   const doc = JSON.parse(text)
@@ -213,6 +224,14 @@ const handlers = {
       : { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return Math.max(0, total - 10)", text: eng ? 'The TEN discount could go negative before, but now stops at zero.' : '전에는 TEN 할인 후 음수가 됐지만 이제 0에서 멈춰요.' },
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
     ]
+    // A note on the finding's own new line is not shown, so the note that shares its row is the old side's (old 13, new 10).
+    if (behaviorScenario === 'column') checks.splice(0, 2, ...hasFinding ? [
+      { hunk: 'src/cart.ts#1', basis: "  if (code === 'TEN') return total - 10", text: 'The TEN discount could go negative before, but now stops at zero.' },
+      { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: 'Negative quantities used to lower the subtotal, but now count as zero.' }
+    ] : [
+      { hunk: 'src/cart.ts#0', basis: '    sum += item.price * item.qty', text: 'Negative quantities used to lower the subtotal, but now count as zero.' },
+      { hunk: 'src/cart.ts#1', basis: "  if (code === 'VIP') return total * 0.8", text: 'The VIP code had no discount before, but now takes twenty percent off.' }
+    ])
     if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }
     const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
@@ -383,7 +402,10 @@ globalThis.orca = {
     return mem[k] ?? null
   }, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
-    get: async (k) => settings[k],
+    get: async (k) => {
+      if (k === undefined && window.__refuseSettings) throw Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: 200 })
+      return k === undefined ? { ...settings } : settings[k]
+    },
     set: async (k, v) => setSetting(k, v),
     onDidChange: (fn) => (settingEvents.add(fn), { dispose: () => settingEvents.delete(fn) })
   },

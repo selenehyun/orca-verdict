@@ -14,15 +14,14 @@ import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../..
 import { waitingForAgent } from '../../src/panel-model'
 import { fileStatus, isTreePath, levelOf, selectionMarkKey, textTag, type CodeRef, type ExplainRequest, type Finding, type GithubSource, type Review, type ReviewFile, type SelectionExplanation, type SelectionRange, type Step } from '../../src/format'
 import { diffSource } from '../../src/gh-model'
-import { codeOf, coded, locale, t, text as textOf } from '../../src/i18n'
+import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, coded, codeOf, keyOf, keyStamp, locale, lostKeys, t, text as textOf, unreadKeys } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
-import { button, h, newId } from '../diff'
+import { button, h, keyTag, newId } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
-import { Anchors, toRect, type AnchorHost } from './anchors'
+import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
-import { DWELL_S, Signals } from './signals'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
 type LineTarget = Extract<AnchorRef, { kind: 'lines' }>
@@ -72,6 +71,8 @@ export type CursorHost = AnchorHost & {
   followSelectionAnswer(id: string, question: string, steps: Step[], source: Review): void
   selectionRange(id: string): SelectionRange | undefined
   showQuestionFinding(id: string): void
+  /** The person sees an answer of this finding in its card or step: it is no longer new. */
+  answerSeen(id: string): void
 }
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
@@ -79,6 +80,10 @@ export type CursorApi = {
   reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): boolean | void
   /** The header's gear and its menu (the same element each time, so an open menu survives renders). */
   controls(): HTMLElement
+  /** A key of the cursor's own settings. False: not now, the key stays unused. */
+  key(action: 'marks' | 'guide' | 'guideLevel', repeat: boolean): boolean
+  /** The keys, or what is said of one, changed (src/i18n.ts): nothing on the page names an old key, and the director learns the new. */
+  keysChanged(): void
   /** After the page re-rendered: targets may have new elements or moved. */
   refresh(): void
   /** Something the person did that a cue may wait for (asking or noting counts as a decision). */
@@ -271,7 +276,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
   document.body.append(offer)
   function showOffer() {
-    offer.replaceChildren(t('select.ask'), Object.assign(document.createElement('kbd'), { textContent: '?' }))
+    offer.replaceChildren(t('select.ask'), keyTag('ask') ?? '')
     offer.title = t('select.askTitle')
     offer.hidden = false
     placeOffer()
@@ -342,11 +347,36 @@ export function mountCursor(host: CursorHost): CursorApi {
   close.textContent = '×'
   let response: HTMLElement | undefined
   let questionFlight: Animation | undefined
-  let highlighted = ''
-  let highlightTimer = 0
+  const highlighted = new Set<string>()
   let seenRequest = false
-  const answerRow = (id: string) => [...document.querySelectorAll<HTMLElement>(`.question-response[data-question="${CSS.escape(id)}"]`)]
-    .find((row) => row.getClientRects().length > 0)
+  /** The timer before a bubble opens, -1 once it ran: a card just drawn again (the answer, a closed dialog) has no place on screen for a few frames. */
+  let settle = 0
+  const unsettle = () => (clearTimeout(settle), (settle = 0))
+  /** Whether the row's answer can be read where it is: its first lines are on screen with nothing but the cursor over them. */
+  const inSight = (row?: HTMLElement) => {
+    const r = row?.querySelector('.answer-text')?.getBoundingClientRect()
+    return !!r?.height && [4, Math.min(30, r.height - 4)].every((y) =>
+      row!.contains(document.elementsFromPoint(r.left + 8, r.top + y).find((el) => !renderer.el.contains(el)) ?? null))
+  }
+  const answerRow = (id: string) => {
+    const rows = [...document.querySelectorAll<HTMLElement>(`.question-response[data-question="${CSS.escape(id)}"]`)].filter((row) => row.getClientRects().length > 0)
+    return rows.find(inSight) ?? rows[0]
+  }
+  /** The person is in the open answer: the keyboard (`:focus-within` ends when the window loses the focus), a press or a text selection. */
+  const inBubble = () => {
+    const sel = getSelection()
+    return bubble.contains(document.activeElement) || bubble.matches(':active') || (!!sel && !sel.isCollapsed && bubble.contains(sel.anchorNode))
+  }
+  function land({ id, finding }: LineQuestion) {
+    if (!finding) return
+    host.answerSeen(finding)
+    highlighted.add(id)
+    answerRow(id)?.classList.add('question-landed')
+    window.setTimeout(() => {
+      highlighted.delete(id)
+      answerRow(id)?.classList.remove('question-landed')
+    }, 1250)
+  }
 
   function resetQuestion() {
     bubble.hidden = true
@@ -354,6 +384,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const { x, y } = renderer.box()
     renderer.releaseSelection({ ...shapeFor('pointer', renderer.box(), windowRect()), x, y }, true)
     response = undefined
+    unsettle()
     seenRequest = false
     shown = null
   }
@@ -383,7 +414,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   renderer.el.append(bubble)
 
   function placeQuestion(): boolean {
-    if (highlighted) answerRow(highlighted)?.classList.add('question-landed')
+    for (const id of highlighted) answerRow(id)?.classList.add('question-landed')
     if (questionFlight) return true
     const q = questions[0]
     if (!q) return false
@@ -427,10 +458,27 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     const view = anchors.view()
     if (host.blocked() || !view.w || !view.h) {
+      unsettle()
       renderer.el.style.visibility = 'hidden'
       return true
     }
     renderer.el.style.visibility = ''
+    // Read in their cards while an earlier question holds the cursor: they need no turn.
+    const read = questions.slice(1).filter((next) => document.hasFocus() && inSight(answerRow(next.id)))
+    if (read.length) {
+      questions.splice(0, questions.length, ...questions.filter((next) => !read.includes(next)))
+      read.forEach(land)
+      return placeQuestion()
+    }
+    if (response && inSight(answerRow(q.id)) && !inBubble()) {
+      if (document.hasFocus()) return closeQuestion(), true
+      response = undefined // the person is in another window: the dots stay, and it lands when they are back
+    }
+    if (response && q.finding && response.parentElement !== bubble && settle !== -1) {
+      settle ||= window.setTimeout(() => ((settle = -1), draw()), 200)
+      response = undefined // made again as it opens: a diagram is drawn only on the page
+      return true
+    }
     bubble.hidden = false
     bubble.dataset.question = q.id
     bubble.classList.toggle('waiting', !response)
@@ -466,21 +514,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (q.finding && !answerRow(q.id)) host.showQuestionFinding(q.finding)
     const row = answerRow(q.id)
     const focus = bubble.contains(document.activeElement)
-    row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    if (!inSight(row)) row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
     const finish = () => {
       questionFlight = undefined
-      if (highlighted) answerRow(highlighted)?.classList.remove('question-landed')
-      highlighted = q.finding ? q.id : ''
-      const landed = answerRow(q.id)
-      landed?.classList.add('question-landed')
-      if (focus) landed?.focus({ preventScroll: true })
-      clearTimeout(highlightTimer)
-      highlightTimer = window.setTimeout(() => {
-        answerRow(q.id)?.classList.remove('question-landed')
-        highlighted = ''
-      }, 1250)
       questions.shift()
       resetQuestion()
+      land(q)
+      if (focus) answerRow(q.id)?.focus({ preventScroll: true })
       draw()
     }
     if (!row || renderer.reduced) return finish()
@@ -496,6 +536,12 @@ export function mountCursor(host: CursorHost): CursorApi {
   close.onclick = closeQuestion
   close.setAttribute('aria-keyshortcuts', 'Escape')
   bubble.addEventListener('click', (e) => e.stopPropagation())
+  // Leaving the open answer closes it when its card shows it. After the event: the focus and the press are settled then.
+  const leave = () => { if (!bubble.hidden && response) setTimeout(draw) }
+  bubble.addEventListener('focusout', leave)
+  addEventListener('pointerup', leave)
+  addEventListener('focus', () => draw())
+  document.addEventListener('selectionchange', leave)
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.repeat || bubble.hidden || !response || answer || host.blocked() || host.composing() || inPopup(e)) return
     e.preventDefault()
@@ -1167,7 +1213,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   /** Targets moved (scroll, resize, layout): the cursor stays on its target, without spring lag. */
   function follow() {
-    if (questions.length || answer || highlighted) return draw()
+    if (questions.length || answer || highlighted.size) return draw()
     if (!shown || !track()) draw()
   }
 
@@ -1450,6 +1496,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   const atOff = () => level === 'off' // read after a wait: the person may have turned it off
   /** The code the director was told about (codeKey), and what is on screen now (made once for these files and head). */
   let told: string | undefined
+  /** The changed keys the page, the guide and the director name now. */
+  let keys = changedKeys()
   let code: { files: ReviewFile[]; head: string; key: string } | undefined
   /** The PR this director's plans were sent with. */
   let prUrl: string | undefined
@@ -1565,6 +1613,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       title: r.title,
       code: codeOfReview(r),
       locale: locale(),
+      ...(changedKeys() ? { keys: changedKeys() } : {}),
       ...(r.createdBy?.agent ? { agent: r.createdBy.agent } : {}),
       findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) })),
       pr: prBriefOf(r.github, r.files, facts ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
@@ -1683,7 +1732,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   let drawnIn = ''
   let updates: (() => void)[] = []
   /** One choice of several: Tab reaches the chosen one, the arrows move the choice. */
-  function radios<T extends string>(attrs: Record<string, string>, values: readonly T[], item: (v: T) => HTMLElement, chosen: () => T, choose: (v: T) => void) {
+  function radios<T extends string>(attrs: Record<string, string | undefined>, values: readonly T[], item: (v: T) => HTMLElement, chosen: () => T, choose: (v: T) => void) {
     const items = values.map((v) => {
       const b = item(v)
       b.setAttribute('role', 'radio')
@@ -1706,18 +1755,19 @@ export function mountCursor(host: CursorHost): CursorApi {
     return group
   }
   function buildMenu() {
-    drawnIn = locale()
+    drawnIn = locale() + keyStamp
+    const at = [...menu.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement)
     updates = []
     gear.title = gear.ariaLabel = menu.ariaLabel = t('view.settings')
-    const kbd = (key: string) => h('kbd', { 'aria-hidden': 'true' }, key)
-    const row = (label: string, key: string | undefined, control: HTMLElement) => h('div', { class: 'ac-row' }, h('span', {}, label, key && kbd(key)), control)
+    const kbd = (a: Action) => keyOf(a) && h('kbd', { 'aria-hidden': 'true' }, keyOf(a))
+    const row = (label: string, action: Action | undefined, control: HTMLElement) => h('div', { class: 'ac-row' }, h('span', {}, label, action && kbd(action)), control)
     const seg = (label: string) => h('button', { type: 'button', class: 'seg' }, label)
-    const focus = button([h('span', {}, t('focus.label'), kbd('F'), h('small', { id: 'ac-focus-help' }, t('focus.title'))), h('i')], { class: 'ac-row', role: 'switch', 'aria-label': t('focus.label'), 'aria-describedby': 'ac-focus-help', 'aria-keyshortcuts': 'F' }, host.toggleFocus)
+    const focus = button([h('span', {}, t('focus.label'), kbd('focusView'), h('small', { id: 'ac-focus-help' }, t('focus.title'))), h('i')], { class: 'ac-row', role: 'switch', 'aria-label': t('focus.label'), 'aria-describedby': 'ac-focus-help', 'aria-keyshortcuts': ariaKey('focusView') }, host.toggleFocus)
     updates.push(() => focus.setAttribute('aria-checked', String(host.view().focus)))
     const levels = radios({ class: 'ac-levels', id: 'ac-levels', 'aria-label': t('level.label') }, LEVELS,
       (l) => h('button', { type: 'button' }, h('span', {}, levelLabel(l)), h('small', {}, t(`level.help.${l}`))), () => level, (l) => setLevel(l))
-    levels.hidden = true
-    const levelBtn = button('', { class: 'btn', 'aria-controls': 'ac-levels', 'aria-keyshortcuts': 'L' }, () => {
+    levels.hidden = menu.querySelector<HTMLElement>('#ac-levels')?.hidden ?? true // open stays open when a key changes
+    const levelBtn = button('', { class: 'btn', 'aria-controls': 'ac-levels', 'aria-keyshortcuts': ariaKey('guideLevel') }, () => {
       levels.hidden = !levels.hidden
       renderControls()
     })
@@ -1727,11 +1777,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       levelBtn.setAttribute('aria-expanded', String(!levels.hidden))
     })
     menu.replaceChildren(
-      row(t('aria.changes'), 'S', radios({ class: 'segmented', 'aria-label': t('aria.changes'), 'aria-keyshortcuts': 'S' }, ['unified', 'split'] as const, (m) => seg(t(`diff.${m}`)), () => host.view().layout, host.toggleLayout)),
+      row(t('aria.changes'), 'layout', radios({ class: 'segmented', 'aria-label': t('aria.changes'), 'aria-keyshortcuts': ariaKey('layout') }, ['unified', 'split'] as const, (m) => seg(t(`diff.${m}`)), () => host.view().layout, host.toggleLayout)),
       focus,
-      row(t('selectionMarks.title'), 'M', radios({ class: 'segmented', 'aria-label': t('selectionMarks.title'), title: t('selectionMarks.tooltip'), 'aria-keyshortcuts': 'M' }, MARKS, (m) => seg(t(`selectionMarks.${m}`)), () => host.view().marks, host.setMarks)),
+      row(t('selectionMarks.title'), 'marks', radios({ class: 'segmented', 'aria-label': t('selectionMarks.title'), title: t('selectionMarks.tooltip'), 'aria-keyshortcuts': ariaKey('marks') }, MARKS, (m) => seg(t(`selectionMarks.${m}`)), () => host.view().marks, host.setMarks)),
       h('hr'),
-      row(t('level.label'), 'L', levelBtn),
+      row(t('level.label'), 'guideLevel', levelBtn),
       levels,
       row(t('color.title'), undefined, radios({ class: 'ac-swatches', 'aria-label': t('color.title') }, COLORS, (c) => {
         const b = h('button', { type: 'button', title: t(`color.${c}`), 'aria-label': t(`color.${c}`) })
@@ -1739,11 +1789,15 @@ export function mountCursor(host: CursorHost): CursorApi {
         return b
       }, () => color, (c) => setColor(c))),
       h('hr'),
-      button([h('span', {}, t('help.again')), kbd('H')], { class: 'ac-row', 'aria-keyshortcuts': 'H' }, () => startTutorial(true))
+      button([h('span', {}, t('help.again')), kbd('guide')], { class: 'ac-row', 'aria-keyshortcuts': ariaKey('guide') }, () => startTutorial(true)),
+      h('small', { class: 'ac-keys' }, t('keys.where')),
+      ...lostKeys().map(({ action, key, to }) => h('small', { class: 'ac-keys' }, t('keys.taken', { action: t(ACTIONS[action][1]), key, other: t(ACTIONS[to][1]) }))),
+      ...unreadKeys().map((u) => h('small', { class: 'ac-keys' }, t('keys.unread', u)))
     )
+    menu.querySelectorAll('button')[at]?.focus()
   }
   function renderControls() {
-    if (drawnIn !== locale()) buildMenu()
+    if (drawnIn !== locale() + keyStamp) buildMenu()
     for (const update of updates) update()
     const off = director && !director.available && codeOf(director.reason) !== 'cursor.preparing'
     notice.hidden = !off
@@ -1801,8 +1855,21 @@ export function mountCursor(host: CursorHost): CursorApi {
     true
   )
 
-  // H: tutorial, L: next level, M: next marks, Esc: skip the tutorial. Only when the review keys did not take the key:
-  // with the menu open they leave S and F too.
+  function runKey(action: Action, repeat: boolean) {
+    if (host.blocked() || !['marks', 'guide', 'guideLevel'].includes(action)) return false
+    if (repeat) return true
+    if (action === 'guide') startTutorial(true)
+    else if (action === 'marks') {
+      host.setMarks(MARKS[(MARKS.indexOf(host.view().marks) + 1) % MARKS.length])
+      say(t('selectionMarks.label', { mode: t(`selectionMarks.${host.view().marks}`) }))
+    } else {
+      setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
+      say(t('level.button', { level: levelLabel(level) }))
+    }
+    return true
+  }
+  // The guide, its level and the marks, and Esc: skip the tutorial. Only when the review keys did not take the key:
+  // with the menu open they leave the layout and focus view too.
   document.addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement
     if (el.matches?.('textarea, input') && !el.classList.contains('inputarea')) return
@@ -1819,20 +1886,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       }
       return
     }
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.blocked() || (menu.hidden && inPopup(e))) return
-    if (e.key === 'h' || e.key === 'H') e.repeat || startTutorial(true)
-    else if (!menu.hidden && e.key === 's') e.repeat || host.toggleLayout()
-    else if (!menu.hidden && (e.key === 'f' || e.key === 'F')) e.repeat || host.toggleFocus()
-    else if (e.key === 'm' || e.key === 'M') {
-      if (e.repeat) return
-      host.setMarks(MARKS[(MARKS.indexOf(host.view().marks) + 1) % MARKS.length])
-      say(t('selectionMarks.label', { mode: t(`selectionMarks.${host.view().marks}`) }))
-    } else if (e.key === 'l' || e.key === 'L') {
-      if (e.repeat) return
-      setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
-      say(t('level.button', { level: levelLabel(level) }))
-    }
-    else return
+    const action = actionOf(e)
+    if (e.defaultPrevented || !action || host.blocked() || (menu.hidden && inPopup(e))) return
+    if (!menu.hidden && action === 'layout') e.repeat || host.toggleLayout()
+    else if (!menu.hidden && action === 'focusView') e.repeat || host.toggleFocus()
+    else if (!runKey(action, e.repeat)) return
     e.preventDefault()
   })
 
@@ -1931,6 +1989,17 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (!menu.hidden) requestAnimationFrame(placeMenu)
       return ctl
     },
+    key: runKey,
+    keysChanged() {
+      renderControls()
+      if (keys === changedKeys()) return // only what View settings says of one
+      keys = changedKeys()
+      if (!offer.hidden) showOffer()
+      if (engine.has('tutorial')) startTutorial(tut.manual)
+      else engine.cancelActive()
+      draw()
+      if (director) reopenDirector()
+    },
     user: onUser,
     dropSelection: () => (signals.drop(), clearSelection()),
     selectionQuote: () => {
@@ -1968,8 +2037,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       questionFlight = undefined
       if (questions.length) resetQuestion()
       questions.length = 0
-      highlighted = ''
-      clearTimeout(highlightTimer)
+      highlighted.clear()
       start?.dispose()
       start = null
       clearSelection()

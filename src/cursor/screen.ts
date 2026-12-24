@@ -1,7 +1,7 @@
 // What happened (discrete events only) and what the screen shows, in the compact form the rules and
 // the director read. Pure: shared by the editor, the worker and the tests.
 
-import { t, type Key } from '../i18n'
+import { type Key, keyOf, t } from '../i18n'
 import { PRIORITY, type AnchorRef, type Cue, type ElementAnchor } from './cue'
 import { codeLine, codeLines, promptPath, quoted } from '../pr-digest'
 import { MAX_EXPLAIN_SELECTION, repeatsCard, selectionExcerpt, selKey, type Selected } from './interact'
@@ -221,8 +221,9 @@ export function rulesFor(e: CursorEvent, ctx: RuleContext): Cue[] {
       // The mark and its words together: the caption sits beside the painted lines.
       return [cue({ form: 'highlight', target: linesOf(finding), text: t('cue.lines'), durationMs: 4000, priority: PRIORITY.hint })]
     case 'decision':
+      // The bar says it in words (renderBar).
       if (e.remaining === 0)
-        return [cue({ form: 'pointer', target: el('bar.send'), durationMs: 800, priority: PRIORITY.done }), cue({ form: 'label', target: el('bar.send'), text: t('cue.allDone'), durationMs: 5000, priority: PRIORITY.done })]
+        return [cue({ form: 'pointer', target: el('bar.send'), durationMs: 800, priority: PRIORITY.done })]
       if (atLeast(level, 'active') && e.decided % 3 === 0) return [cue({ form: 'label', target: el('header.status'), text: t('cue.left', { n: e.remaining }), durationMs: 3000, priority: PRIORITY.recap })]
       // The cursor goes along to the next card (its idle home moves with it); from normal up it points there first.
       return atLeast(level, 'normal') ? [cue({ form: 'pointer', target: el('card.title'), durationMs: 900, priority: PRIORITY.move })] : []
@@ -316,7 +317,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
         ...(f
           ? [
               ...findingSteps,
-              ((s) => [{ form: 'label', target: el('bar.message'), text: t('tut.4', { step: s }), durationMs: 3000 }]) satisfies Step,
+              ...(keyOf('undo') ? [((s) => [{ form: 'label', target: el('bar.message'), text: t('tut.4', { step: s }), durationMs: 3000 }]) satisfies Step] : []),
               ((s) => [
                 // The comment box and the hand-off badge: what "Post and hand over" does to the list.
                 { form: 'pointer', target: el('btn.ask'), durationMs: 650 },

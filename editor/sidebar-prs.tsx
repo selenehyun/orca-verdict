@@ -573,18 +573,21 @@ function bar(width: number | `${number}%`, height = 12, radius: 'sm' | 'full' = 
   return <Box width={width} height={height} background="muted" radius={radius} shrink={false} />
 }
 
-/** `description` is null until known. */
-function checkbox(box: typeof assignedOnly, label: string, description?: string | null) {
+/** `hint` is the tooltip of an info icon beside it, as Orca's Checkbox has none; null until known. */
+function checkbox(box: typeof assignedOnly, label: string, hint?: string | null) {
   const checked = box.value()
-  // As tall as Orca's Checkbox, with one line of description or none, so the list below does not move.
-  if (checked === null || description === null) return <Box direction="row" gap="sm" height={description === undefined ? 20 : 38}>
-    {bar(16, 16)}<Box gap="xs">{bar(96, 16)}{description !== undefined && bar(224)}</Box>
-  </Box>
-  return <Checkbox label={label} description={description} checked={checked} onChange={box.press} />
+  // As tall as Orca's one-line Checkbox, or its smallest IconButton beside it, so the list below does not move.
+  if (checked === null || hint === null) return <Box direction="row" gap="sm" align="center" height={hint === undefined ? 20 : 24}>{bar(16, 16)}{bar(96)}</Box>
+  const input = <Checkbox label={label} checked={checked} onChange={box.press} />
+  // No onPress, like the info icons in Orca's own settings: hover or keyboard focus shows the tooltip.
+  return hint === undefined ? input : <Row gap="xs">{input}<IconButton icon="info" size="xs" variant="ghost" label={hint} /></Row>
 }
 
-/** The labels for a sentence: the first three, then how many more. */
-const someLabels = (names: string[]) => names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '')
+/** The labels for a sentence: the first three, then how many more. Long names are cut: Orca's tooltip does not wrap. */
+const someLabels = (names: string[]) => names.slice(0, 3).map(name => {
+  const letters = Array.from(name)
+  return letters.length > 16 ? `${letters.slice(0, 15).join('')}…` : name
+}).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '')
 
 function placeholderRow(j: number, tall: boolean) {
   return <ListItem key={j}>
@@ -807,10 +810,8 @@ export default function Sidebar() {
         const count = page?.at && !loading(page) ? page.projects.reduce((n, project) => n + project.count, 0) : undefined
         return <Tab key={key} value={key} label={`${t(`prs.${key}`)}${count === undefined ? '' : ` ${count.toLocaleString(env.locale)}`}`}>
           {selected === key && shown && (key === 'review' ? <Stack gap="xs">
-            <Row gap="md" align="start" wrap>
-              {checkbox(assignedOnly, t('prs.assignedOnly'))}
-              {names?.length !== 0 && checkbox(hideInProgress, t('prs.hideInProgress'), names && t('prs.hideInProgressHint', { labels: someLabels(names) }))}
-            </Row>
+            {checkbox(assignedOnly, t('prs.assignedOnly'))}
+            {names?.length !== 0 && checkbox(hideInProgress, t('prs.hideInProgress'), names && t('prs.hideInProgressHint', { labels: someLabels(names) }))}
             {content(list, value, query)}
           </Stack> : content(key, value, query))}
         </Tab>

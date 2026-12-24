@@ -1,35 +1,58 @@
-// `orca plugin validate` must stay at 0 warnings: a warning there (e.g. the editor reaching a
-// worker-only host call such as terminal.sendText) is how a frame-breaking import shows first.
-// It reads only files an import names (and at most 64): a folder import hides the whole folder.
+// `orca plugin validate` must find nothing in any file the entries load: a warning (e.g. the editor reaching a worker-only host
+// call such as terminal.sendText) is how a frame-breaking import shows first. scripts/validate.mjs runs it, in groups because
+// of its limits.
 import { execFile } from 'node:child_process'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
 
 const root = resolve(new URL('../', import.meta.url).pathname)
 
-test('orca plugin validate reports no errors and no warnings', async () => {
-  const orca = process.env.ORCA_CLI_COMMAND || 'orca'
-  const { stdout } = await promisify(execFile)(orca, ['plugin', 'validate', root, '--json'], { timeout: 60_000 })
-  const r = JSON.parse(stdout).result
-  assert.deepEqual({ valid: r.valid, errors: r.errors ?? [], warnings: r.warnings ?? [] }, { valid: true, errors: [], warnings: [] })
+/** What the script reports; throws when it did not come to an end by itself. */
+const validate = (folder: string, timeout = 240_000) => promisify(execFile)('node', [join(root, 'scripts/validate.mjs'), folder], { timeout }).then(() => '', (e: { code?: unknown; stderr: string }) => {
+  if (e.code !== 1) throw e
+  return e.stderr.trim()
 })
 
-test('no import names a folder: validate cannot follow one, so its files go unchecked', () => {
-  const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n)) : /\.m?ts$/.test(n) && !n.endsWith('.d.ts') ? [join(dir, n)] : []))
-  const is = (p: string, kind: 'isDirectory' | 'isFile') => {
-    try {
-      return statSync(p)[kind]()
-    } catch {
-      return false
+test('orca plugin validate reports no errors and no warnings in any file the entries load', async () => {
+  assert.equal(await validate(root), '')
+})
+
+test('a script that is stopped is no pass', async () => {
+  await assert.rejects(validate(root, 1))
+})
+
+test('past the files one validate reads, a wrong host call and an import it cannot follow are found', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'verdict-many-files-'))
+  const put = (file: string, text: string) => writeFileSync(join(folder, file), text)
+  try {
+    const files = Array.from({ length: 80 }, (_, i) => `f${i}.tsx`)
+    const manifest = (entry: string) => put('orca-plugin.json', JSON.stringify({
+      manifestVersion: 2, id: 'many-files', name: 'Many files', version: '1.0.0', engines: { orca: '>=1.4.276' }, pluginApi: 1, execution: 'sandboxed-ui', capabilities: [],
+      contributes: { customEditors: [{ id: 'many', title: 'Many', extensions: ['.manyfiles'], entry, frame: 'isolated' }] }
+    }))
+    manifest('main.ts')
+    // One after another, so the last one is past the limit.
+    ;['main.ts', ...files].forEach((f, i) => put(f, files[i] ? `import './${files[i]}'` : ''))
+    assert.equal(await validate(folder), '')
+    put('wrong.tsx', "void orca.host.call('terminal.sendText')")
+    for (const line of [
+      "import /* late */ './wrong'", "void import(/* late */ './wrong')",
+      "const r = /`/g; void import('./wrong')", "const r = /[/*]/g; void import('./wrong')", "const a = <p>a ` b</p>; void import('./wrong')",
+      "void import('./wrong' as string)"
+    ]) {
+      put('f79.tsx', line)
+      assert.match(await validate(folder), /wrong\.tsx: calls host method "terminal\.sendText" from custom editors, which cannot call it/)
     }
+    put('page.html', '<!-- All starts in the <script> below. --><script type="module" src="./main.ts"></script>')
+    manifest('page.html')
+    assert.match(await validate(folder), /wrong\.tsx: calls host method/)
+    put('wrong.tsx', "import { a } from './folder'")
+    assert.match(await validate(folder), /wrong\.tsx: imports \.\/folder, which validate cannot follow/)
+  } finally {
+    await rm(folder, { recursive: true })
   }
-  const folders = ['src', 'editor', 'mcp'].flatMap((d) => files(join(root, d))).flatMap((f) =>
-    [...readFileSync(f, 'utf8').matchAll(/\bfrom\s*'(\.{1,2}\/[^']+)'/g)]
-      .map((m) => resolve(dirname(f), m[1]))
-      .filter((p) => is(p, 'isDirectory') && !['.ts', '.mts', '.js', '.mjs'].some((x) => is(p + x, 'isFile')))
-      .map((p) => `${f.slice(root.length + 1)} → ${p.slice(root.length + 1)}/ (name its index file)`)
-  )
-  assert.deepEqual(folders, [])
 })
