@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { announce, announceDrawn, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
+import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
@@ -1339,6 +1339,22 @@ export function endRestore() {
   diffEl.style.opacity = ''
   drawRest()
 }
+/** The line of unsent texts above the diff. Returns what keeps the code being read where it is on screen. */
+function drawLine() {
+  // Whole pixels, as the scroll is: a list opened and folded again leaves no rest.
+  const edge = () => Math.round(diffEl.getBoundingClientRect().top)
+  const top = edge(), at = diffEl.scrollTop
+  drawAway(undrawn)
+  const moved = edge() - top
+  // From `at`: a diff that got taller has already cut the scroll at its end.
+  return () => { if (moved) diffEl.scrollTop = at + moved }
+}
+/** The last file drawn after a return is in (diff.ts). */
+export function allDrawn() {
+  if (diffEl.hidden || undrawn.size || !awayDue() || waitsForText(allDrawn)) return
+  const keepRead = drawLine()
+  if (!restore || (restore.placed && !restore.anchor)) keepRead() // else the restore still puts the code back
+}
 let mapArrival: (() => void) | undefined
 diffEl.addEventListener('scrollend', () => {
   if (diffEl.scrollTop !== jumpedFrom) jumpedAt = -Infinity // where the jump began, it is the end of the scroll before it
@@ -2065,14 +2081,9 @@ export function render() {
     const settle = keepTopFile(r)
     renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
     if (comingBack) drawSeen(() => putBack(comingBack))
-    // Whole pixels, as the scroll is: a list opened and folded again leaves no rest.
-    const edge = () => Math.round(diffEl.getBoundingClientRect().top)
-    const top = edge(), at = diffEl.scrollTop
-    drawAway()
-    const moved = edge() - top
+    const keepRead = drawLine()
     if (settle) settle()
-    // What is being read stays where it is on screen. From `at`: a diff that got taller has already cut the scroll at its end.
-    else if (moved && same && !restore && !returningFromWalk) diffEl.scrollTop = at + moved
+    else if (same && !restore && !returningFromWalk) keepRead()
   } else {
     drawAway()
     layoutWalk() // the line takes room from the walkthrough's code too

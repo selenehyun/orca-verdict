@@ -12,7 +12,7 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -253,6 +253,7 @@ function drawNext(among: (box: DOMRect, screen: DOMRect) => boolean): boolean {
   const file = filesShown(review).find((f) => f.path === next.path)
   const changes = delta()
   if (file && !s.host.hidden) drawFile(s, file, review, new Set(changes.fixed), new Set(changes.answered))
+  if (!undrawn.size) window.setTimeout(allDrawn) // after the press or the redraw this may be part of
   return true
 }
 /** The undrawn files on screen; `place` puts the screen back where it was, as each one drawn can move the others. */

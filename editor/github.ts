@@ -2229,8 +2229,13 @@ function lostTexts(): HTMLElement[] {
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
 type Away = { on: Desk; key: string; text: string; what: string }
-/** Drafts whose box is not on screen stay available: it is folded or closed, or its PR is unavailable. */
-function awayTexts(): Away[] {
+/** Drafts whose box is not on screen stay available: it is folded or closed, or its PR is unavailable. `later`: files drawn
+ *  after the ones on screen, whose texts are not asked about yet. */
+function awayTexts(later?: Set<string>): Away[] {
+  const waits = (d: Desk, key: string) => {
+    const x = threadOf(key)
+    return d === desk && !!later?.has(pathOf(key) ?? '') && !(x && placementOf(x).kind === 'apart')
+  }
   // Scrolled out of view a box is still drawn, and so is a reply box that is one line: it says its text is kept.
   // A folded file keeps its boxes, hidden; a folded list has no width.
   const drawn = new Set([...document.querySelectorAll<HTMLElement>('textarea[data-key], [data-kept]')]
@@ -2245,7 +2250,7 @@ function awayTexts(): Away[] {
   return [...new Set([desk, ...desks])].flatMap((d) => {
     // A verdict picked with nothing written is the person's too.
     const all = new Map([...(d.submitEvent === 'COMMENT' ? [] : [['submit', ''] as const]), ...d.drafts])
-    return [...all].filter(([key, text]) => !drawn.has(`${d.scope}:${key}`) && !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
+    return [...all].filter(([key, text]) => !drawn.has(`${d.scope}:${key}`) && !waits(d, key) && !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
 }
 /** This PR's and account's comments that are not on GitHub, also those whose box is on screen. Another round's come last. */
@@ -2291,10 +2296,14 @@ function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
 let awayOpen: boolean | undefined
 /** Its place above the diff. It keeps the last draw's line until this draw's boxes are there to ask (drawAway), so the diff keeps its height. */
 const awayHost = h('div')
-export function drawAway() {
-  const list = awayTexts()
+let listed = 0
+export function drawAway(later?: Set<string>) {
+  const list = awayTexts(later)
+  listed = list.length
   awayHost.replaceChildren(...(list.length ? [awayEl(list)] : []))
 }
+/** The files drawn later are in, and one of their texts has no box after all. */
+export const awayDue = () => awayTexts().length !== listed
 /** Those texts, by PR and account, to read and copy whatever is on screen. Folded until asked for, open when the PR failed to load. */
 function awayEl(list: Away[]): HTMLElement {
   const open = awayOpen ?? status === 'error'
