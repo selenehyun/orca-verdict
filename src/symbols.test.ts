@@ -1,8 +1,9 @@
-// Definitions and usages by meaning: the real worker, its thread and TypeScript over a throwaway git repository. Every case
+// Definitions and usages by meaning: the real worker, its search process and TypeScript over a throwaway git repository. Every case
 // here gives another answer when names are searched instead.
+import type { ChildProcess } from 'node:child_process'
+import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { Worker } from 'node:worker_threads'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { textTag } from './format'
@@ -569,33 +570,46 @@ async function handler(life: AbortSignal) {
   symbolRequests({ log() {}, panels: { post() {}, handle: (name: string, answer: Find) => name === 'symbols.find' && (ask = answer) } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life)
   return (path: string, line: number, col: number, word: string, signal = life) => ask({ id: path, want: 'definition', where: { ref: 'feature' }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
 }
-test('a search the thread cannot end is ended for it, and the others go on', async () => {
-  // TypeScript makes a pattern of a config a regular expression: this one takes minutes.
-  const slow = `${'b'.repeat(60)}/x.ts`
-  await open({}, { ...FILES, [slow]: 'export const a = 1\n', 'tsconfig.json': JSON.stringify({ include: [`**/${'*b'.repeat(12)}*z/x.ts`] }), 'src/tsconfig.json': FILES['tsconfig.json'].replace('./src/', './') })
-  const life = new AbortController()
-  const search = await handler(life.signal)
-  // The thread is lost once it is told what the config says: nothing is read after that.
-  const { postMessage } = Worker.prototype
-  const lost = new Promise<void>((ok) => {
-    Worker.prototype.postMessage = function (this: Worker, m: { value?: unknown }) {
-      postMessage.call(this, m)
-      if (Array.isArray(m.value) && m.value.some((text) => String(text).includes('*b*b'))) ok()
+/** The process the next search starts, once it was told a text with `part` in it. */
+const engineTold = (part: string) => new Promise<ChildProcess>((ok) => {
+  // Told of before it is started: what it runs is known right after.
+  subscribe('child_process', function made({ process: child }) {
+    queueMicrotask(() => {
+      if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
+      unsubscribe('child_process', made)
+      const send = child.send
+      child.send = (m) => {
+        const { value } = m as { value?: unknown }
+        const sent = send.call(child, m)
+        if (Array.isArray(value) && value.some((text) => String(text).includes(part))) ok(child)
+        return sent
+      }
+    })
+  })
+})
+// An abort is how V8 ends a process whose thread needs more memory than Node leaves it at its limit.
+for (const how of ['cancelled', 'aborted'])
+  test(`a search the thread cannot end, ${how}, ends alone, and the others go on`, async () => {
+    // TypeScript makes a pattern of a config a regular expression: this one takes minutes.
+    const slow = `${'b'.repeat(60)}/x.ts`
+    await open({}, { ...FILES, [slow]: 'export const a = 1\n', 'tsconfig.json': JSON.stringify({ include: [`**/${'*b'.repeat(12)}*z/x.ts`] }), 'src/tsconfig.json': FILES['tsconfig.json'].replace('./src/', './') })
+    const life = new AbortController()
+    const search = await handler(life.signal)
+    // The thread is lost once it is told what the config says: nothing is read after that.
+    const lost = engineTold('*b*b')
+    try {
+      const stop = new AbortController()
+      const stuck = search(slow, 1, 14, 'a', stop.signal)
+      const engine = await Promise.race([lost, stuck.then(() => assert.fail('it ended before it was lost'))])
+      const waiting = search('src/cart.ts', 6, 33, 'apply')
+      if (how === 'cancelled') stop.abort()
+      else engine.kill('SIGABRT')
+      assert.deepEqual(await stuck, { state: 'unknown', limit: true })
+      assert.deepEqual((await waiting).places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
+    } finally {
+      life.abort()
     }
   })
-  try {
-    const stop = new AbortController()
-    const stuck = search(slow, 1, 14, 'a', stop.signal)
-    await lost
-    const waiting = search('src/cart.ts', 6, 33, 'apply')
-    stop.abort()
-    assert.equal((await stuck).state, 'unknown')
-    assert.deepEqual((await waiting).places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
-  } finally {
-    Worker.prototype.postMessage = postMessage
-    life.abort()
-  }
-})
 
 test('a search that takes all the memory ends alone', async () => {
   const huge = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
