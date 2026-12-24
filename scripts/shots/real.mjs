@@ -8854,7 +8854,8 @@ if (process.argv[5] === 'gh') {
         await shot('cited-matches')
         // By keyboard: the list's own letter, which is Dismiss elsewhere in the review.
         await ev(`${list}.focus()`)
-        await key('d', 'KeyD')
+        await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'd', code: 'KeyD', text: 'd' }) // with its text, which the list goes by
+        await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'd', code: 'KeyD' })
         await code('docs/domain/model.md')
         assert.equal(await ev(`document.activeElement === ${list}`), true, 'The list keeps the focus')
         assert.match(await ev(`document.querySelector('.walk-location').textContent`), /docs\/domain\/model\.md:12/)
