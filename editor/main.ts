@@ -23,7 +23,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } fro
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, mountReviewOrder, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { addLive, askLive, cachedFileText, checksPill, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -1728,6 +1728,15 @@ const typing = (e: Event) => void (typed = (e.target as Element).matches(BOX) ? 
 addEventListener('focusin', typing)
 addEventListener('input', (e) => (typing(e), delete typed?.dataset.sent)) // written in since: not what went out
 addEventListener('pointerdown', (e) => void (e.target !== typed && (typed = undefined)), true)
+// Before the text (IME, paste and undo too) or the caret changes: the browser would scroll to where the hidden box is kept.
+const comeBack = (e: Event) => void ((e.target as Element).matches(BOX) && backToBox(e.target as Element))
+addEventListener('beforeinput', comeBack, true)
+addEventListener('keydown', (e) => void (/^(Arrow.*|Home|End|Page.*|Enter)$/.test(e.key) && comeBack(e)), true)
+// A press that keeps the focus (the cursor's buttons) leaves a box out of view all the same; the page's scrollbar does not.
+addEventListener('pointerdown', (e) => {
+  const box = document.activeElement
+  if (e.target !== diffEl && box?.matches(BOX) && outOfView(box)) (box as HTMLElement).blur()
+}, true)
 addEventListener('keydown', (e) => {
   const alone = ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)
   const ime = e.isComposing || e.keyCode === 229
@@ -1889,7 +1898,7 @@ function keepTyping() {
   const [from, to] = [was.selectionStart, was.selectionEnd]
   const give = (tries: number) => {
     if (typed !== was || !document.hasFocus()) return
-    now.focus({ preventScroll: true })
+    focusUnseen(now)
     if (document.activeElement === now) now.setSelectionRange(from, to)
     else if (tries) requestAnimationFrame(() => give(tries - 1)) // Monaco lays a card out some frames later, once it is scrolled to
   }

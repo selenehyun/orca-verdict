@@ -1281,6 +1281,30 @@ export function showInZone(el: Element) {
   return true
 }
 
+/** All of the box is out of view: Monaco hid its zone, or only another part of its card is on screen. */
+export function outOfView(box: Element) {
+  const s = box.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(box))
+  if (!s) return
+  const { top, bottom } = box.getBoundingClientRect()
+  const room = roomIn(s, true)
+  return bottom <= room.top || top >= room.top + room.height ? s : undefined
+}
+/** Scrolls to the box typed in when it is out of view, as a browser does outside Monaco. */
+export function backToBox(box: Element) {
+  const s = outOfView(box)
+  if (!s) return
+  const card = box.closest<HTMLElement>('.zone-inner > *')!
+  scrollToZone(s, card, () => card.offsetHeight)
+  showInZone(box)
+}
+/** Focuses a box, also in a zone that Monaco has hidden (style.ts keeps it alive from then on). The page does not move. */
+export function focusUnseen(box: HTMLElement) {
+  const zone = box.closest('.zone')
+  zone?.classList.add('keep-focus')
+  box.focus({ preventScroll: true })
+  zone?.classList.remove('keep-focus')
+}
+
 // ---- Monaco theme from Orca's --orca-* variables ----
 const probe = h('span', { style: 'display:none' })
 /** The diff's listeners and the theme probe, once the page skeleton is in place. */
