@@ -87,6 +87,7 @@
 48 THEME=light node scripts/shots/real.mjs off sample unified order review-md
 94 GH=remote THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified order review-md
 48 GH=remote THEME=light node scripts/shots/real.mjs off sandbox-pr1 unified order review-md
+86 node scripts/shots/real.mjs off sample unified order review-md return
 5 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified order model-pr
 6 GH=remote node scripts/shots/real.mjs normal sandbox-pr1 unified order model-pr
 5 GH=checkout node scripts/shots/real.mjs off sandbox-pr1 unified order model-pr
@@ -168,6 +169,7 @@
 13 GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=edited PREFIX=edited- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
 13 GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=unpinned PREFIX=unpinned- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
 27 GH=remote AGENT=working ANSWER_TEST=sequence PREFIX=sequence- node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
+20 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh draft-owner
 19 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
 13 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-redraw
 45 GH=remote AGENT=working WRAP=on PREFIX=suggest- node scripts/shots/real.mjs off sandbox-pr1 unified gh reply-suggestion
@@ -188,6 +190,11 @@
 67 GH=remote PERSIST=1 LOCAL=viewed node scripts/shots/real.mjs off thread-scroll unified gh viewed-fold
 15 PERSIST=1 node scripts/shots/real.mjs off sample unified gh viewed-fold
 9 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
+20 GH=checkout THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified gh submit-unsent
+20 GH=checkout THEME=light W=480 node scripts/shots/real.mjs off sandbox-pr1 unified gh submit-unsent
+20 GH=checkout THEME=light node scripts/shots/real.mjs off sandbox-pr1 unified gh submit-unsent boxes
+20 GH=checkout THEME=dark W=480 node scripts/shots/real.mjs off sandbox-pr1 unified gh submit-unsent boxes
+12 GH=remote LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh submit-unsent
 9 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 9 GH=remote HOME_WS=1 PREFIX=remote- node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
 10 GH=checkout HOME_WS=1 PREFIX=checkout- node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread

@@ -705,6 +705,8 @@ export const zh: Catalog = {
   'gh.submitTitle': "提交评审",
   'gh.submitPending': "{n} 条待提交评论将一起发布。",
   'gh.submitNoPending': "没有待提交评论：只发布下面的摘要。",
+  'gh.submitUnsent': "{n} 条未发送的评论不会包含在此评审中。",
+  'gh.submitUnsentShow': "查看评论",
   'gh.submitPlaceholder': "摘要（评论时可选；Markdown）",
   'gh.event.COMMENT': "评论",
   'gh.event.APPROVE': "批准",

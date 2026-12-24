@@ -18,6 +18,9 @@ test('toggle: S switches the whole review and clears overrides; ⇧S flips one f
 test('asScroll: two offsets and a time from storage, anything else is no scroll', () => {
   assert.deepEqual(asScroll({ diff: 540, list: 12, at: 1 }), { diff: 540, list: 12, at: 1 })
   assert.deepEqual(asScroll({ diff: 0, list: 0, at: 5, extra: 1 }), { diff: 0, list: 0, at: 5 })
+  const read = { file: 'a.ts', y: -20, line: 7 }
+  assert.deepEqual(asScroll({ diff: 0, list: 0, at: 5, read }), { diff: 0, list: 0, at: 5, read })
+  for (const bad of [null, 'a.ts', { file: 'a.ts' }, { file: 1, y: 2 }]) assert.deepEqual(asScroll({ diff: 0, list: 0, at: 5, read: bad }), { diff: 0, list: 0, at: 5 })
   for (const bad of [null, undefined, 3, 'x', {}, { diff: 1, at: 1 }, { diff: 1, list: 0 }, { diff: -1, list: 0, at: 1 }, { diff: NaN, list: 0, at: 1 }, { diff: '5', list: 0, at: 1 }]) assert.equal(asScroll(bad), undefined)
 })
 

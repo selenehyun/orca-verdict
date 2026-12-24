@@ -5,7 +5,7 @@
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline, type Picture } from '../src/markdown'
@@ -46,7 +46,9 @@ export type HubHost = {
   openFiles(paths: string[], go?: true | 'inPlace'): void
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
-  revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
+  revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
+  /** Opens the conversation tab, also from a folded list. */
+  showConversation(): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** Monaco draws the card's zone where the page is now; one it has put away can still have a rectangle (split view). */
   zoneIsDrawn(card: Element): boolean
@@ -2204,6 +2206,46 @@ function awayTexts(): Away[] {
     return [...all].filter(([key, text]) => !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
 }
+/** This PR's and account's comments that are not on GitHub, also those whose box is on screen. Another round's come last. */
+const unsentHere = () => [...new Set([desk, ...desks])].filter((d) => d.of === desk.of).flatMap((d) =>
+  unsentComments(d.drafts, d.inflight?.key, (id) => threadOf(`edit:${id}`)?.comments.find((c) => c.id === id)?.body).filter((key) => !untouched(d, key)).map((key) => ({ on: d, key })))
+/** Closes the submit dialog and goes to that comment's box, or to its text in the list above the diff when no box can hold it. */
+function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
+  desk.submitOpen = false
+  const box = boxOf(key)
+  const x = threadOf(key)
+  const file = box && r()?.files.find((f) => f.path === box.path)
+  const drawn = on === desk && (box
+    ? file && (!box.finding || r()!.findings.some((f) => f.id === box.finding)) && (!box.anchor || unread(file) || anchorLine(file, box.anchor.side, box.anchor.line))
+    : x && !(x.isResolved && remote() && !hasCheckout()) && (key.startsWith('edit:') || x.viewerCanReply))
+  if (!drawn) {
+    awayOpen = true
+    host.render()
+    return focusSoon(() => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`copy.away:${on.scope}:${key}`)}"]`)?.focus())
+  }
+  const input = () => document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"][data-box-scope="${on.scope}"]`)
+  const arrive = () => (input()?.focus({ preventScroll: true }), input()?.scrollIntoView({ block: 'nearest' }))
+  if (x?.isResolved) openResolved.add(x.id)
+  const edited = x?.comments.find((c) => key === `edit:${c.id}`)
+  if (edited && desk.editing !== edited.id) {
+    if (untouched(desk, `edit:${desk.editing}`)) desk.drafts.delete(`edit:${desk.editing}`)
+    Object.assign(desk, { editing: edited.id, editFrom: edited.body })
+  }
+  if (box && !(desk.composer && composerKey(desk.composer) === key)) desk.composer = box
+  if (x && key.startsWith('reply:')) for (const id of askBoxes(x.id)) desk.askOpen.delete(id) // one box at a time, as showBox
+  focusKey = key
+  redrawDraft(desk, key)
+  if (x && placementOf(x).kind === 'apart') {
+    choose(x.id)
+    host.showConversation()
+    markEntry(x.id, true)
+    return input()?.scrollIntoView({ block: 'nearest' }) // the box takes the focus itself (focusKey)
+  }
+  host.chooseBox(x ? `thread:${x.id}` : 'compose')
+  host.openFiles([(box ?? x)!.path], true)
+  host.revealZone((box ?? x)!.path, () => x ? document.getElementById(`ght-${x.id}`) : document.querySelector<HTMLElement>('.gh-compose'),
+    (card, top) => (input() ?? card).getBoundingClientRect().bottom - top, arrive)
+}
 let awayOpen: boolean | undefined
 /** Those texts, by PR and account, to read and copy whatever is on screen. Folded until asked for, open when the PR failed to load. */
 function awayEl(list: Away[]): HTMLElement {
@@ -2650,6 +2692,7 @@ function overlay(): HTMLElement | null {
   if (!desk.submitOpen || !load || desk.of !== deskOf()) return null
   const on = desk
   const pending = load.pr.pending?.count ?? 0
+  const unsent = unsentHere()
   const submit = () => void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
   const radio = (ev: Desk['submitEvent']) => {
     const input = h('input', { type: 'radio', name: 'gh-event', value: ev, 'data-anchor': `submit.${ev}` }) as HTMLInputElement
@@ -2664,9 +2707,12 @@ function overlay(): HTMLElement | null {
   summary.dataset.anchor = 'submit.text'
   const dialog = h(
     'div',
-    { class: 'gh gh-submit', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('gh.submitTitle') },
+    { class: 'gh gh-submit', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('gh.submitTitle'), 'aria-describedby': unsent.length ? 'gh-submit-unsent' : undefined },
     h('h2', {}, t('gh.submitTitle')),
     h('p', { class: 'gh-hint' }, pending ? t('gh.submitPending', { n: pending }) : t('gh.submitNoPending')),
+    unsent.length
+      ? h('div', { class: 'gh-banner warn' }, h('span', { id: 'gh-submit-unsent' }, t('gh.submitUnsent', { n: unsent.length })), btn(t('gh.submitUnsentShow'), { class: 'btn sm', 'data-anchor': 'submit.unsent' }, () => goToUnsent(unsent[0]!)))
+      : null,
     summary,
     h('div', { class: 'gh-radios', role: 'radiogroup' }, radio('COMMENT'), radio('APPROVE'), radio('REQUEST_CHANGES')),
     desk.notice ? h('p', { class: 'gh-banner err', role: 'alert' }, textOf(desk.notice)) : null,
