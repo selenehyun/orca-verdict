@@ -22,6 +22,19 @@ declare module 'node:child_process' {
     kill: (signal?: 'SIGKILL') => boolean
     pid?: number
   }
+  export type ChildProcess = {
+    spawnargs: string[]
+    pid?: number
+    channel?: { unref(): void }
+    /** None when it could not start. */
+    send?(message: unknown): boolean
+    kill(signal: 'SIGKILL' | 'SIGABRT'): boolean
+    unref(): void
+    on(event: 'message', fn: (message: any) => void): void
+    on(event: 'error', fn: (error: Error) => void): void
+    on(event: 'exit', fn: (code: number | null, signal: string | null) => void): void
+  }
+  export function fork(file: string, args: string[], options: { execArgv: string[]; env: Record<string, string>; serialization: 'advanced'; stdio: string[] }): ChildProcess
 }
 declare module 'node:fs/promises' {
   type Stats = { mode: number; mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
@@ -85,16 +98,9 @@ declare module 'node:util' {
   // shortcut: untyped result, enough for the one test that wraps execFile.
   export function promisify(fn: Function): (...args: any[]) => Promise<any>
 }
-declare module 'node:worker_threads' {
-  export class Worker {
-    constructor(file: string, options: { workerData?: unknown; execArgv?: string[]; env?: Record<string, string>; resourceLimits?: { maxOldGenerationSizeMb?: number } })
-    postMessage(message: unknown): void
-    terminate(): Promise<number>
-    unref(): void
-    on(event: 'message', fn: (message: any) => void): void
-    on(event: 'error', fn: (error: Error) => void): void
-    on(event: 'exit', fn: (code: number) => void): void
-  }
+declare module 'node:diagnostics_channel' {
+  export function subscribe(name: 'child_process', fn: (message: { process: import('node:child_process').ChildProcess }) => void): void
+  export function unsubscribe(name: 'child_process', fn: (message: { process: import('node:child_process').ChildProcess }) => void): void
 }
 declare module 'node:test' {
   export const mock: { timers: { enable(o: { apis: ('setTimeout' | 'Date')[] }): void; tick(ms: number): void; reset(): void } }

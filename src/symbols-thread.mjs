@@ -1,5 +1,5 @@
 // Definitions and usages by meaning, for TypeScript and JavaScript: the TypeScript service over files read from the reviewed
-// commit, in a thread of its own (src/symbols.ts starts it on first use). Nothing here runs or loads code of the checkout:
+// commit, in a thread of a process of its own (src/symbols.ts starts it on first use). Nothing here runs or loads code of the checkout:
 // sources, tsconfig and package.json are text, and only declaration files are read from an installed node_modules.
 // Plain JavaScript: a thread does not go through Orca's transpiler.
 import { existsSync, readFileSync, realpathSync, readdirSync, statSync } from 'node:fs'
@@ -26,7 +26,7 @@ const MAX_ADDED = 250
 /** How often TypeScript is asked again after reading what it missed: a tenth of a second each in a large project. */
 const MAX_ROUNDS = 24
 const MAX_TEXT = 1_500_000
-/** Past this the loaded files are dropped and reading starts over; the thread's hard limit is higher (src/symbols.ts). */
+/** Past this the loaded files are dropped and reading starts over; the thread's hard limit is higher (src/symbols-process.mjs). */
 const SOFT_HEAP = 480 * 1024 * 1024
 const MAX_LIB_FILES = 500
 const MAX_LIB_BYTES = 8_000_000
