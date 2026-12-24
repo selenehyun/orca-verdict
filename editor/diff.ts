@@ -596,7 +596,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     const before = buttonsEd !== ed && buttonsEd?.getPosition()
     if (before) buttonsEd!.setPosition(before)
     buttonsEd = ed
-    if (typeof anchor === 'string') node.replaceChildren(h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
+    if (typeof anchor === 'string') drawButtons = undefined, node.replaceChildren(h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
     else {
       const open = (action?: 'ask') => () => {
         ed.removeContentWidget(widget)

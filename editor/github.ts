@@ -1920,8 +1920,8 @@ function composerEl(c: Composer): HTMLElement {
       const back: Composer = { ...c, path: card.path, anchor: card.anchor, ...(c.gh ? { gh: c.gh } : {}), quote: card.anchor === c.anchor ? c.quote : { text: c.quote.text, where: placeOf(card) } }
       const at = live(on)
       keep(at, composerKey(back), text)
-      // A box opened since stays: this text is back when its lines are picked again.
-      if (!at.composer && (at !== desk || !gone(card.path))) at.composer = back
+      // A box opened since stays, and so does the finding's question box the person is in: this text is back when its lines are picked again.
+      if (!at.composer && (at !== desk || (!gone(card.path) && !document.activeElement?.closest('.ask-more')))) at.composer = back
       return host.render()
     }
     host.render()
