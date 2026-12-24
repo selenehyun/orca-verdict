@@ -58,6 +58,15 @@ export function builtIns({ tab, assignedOnly, hideInProgress, labels }: OldChoic
   ]
 }
 
+/** Letters of a name, which has to fit a button, and of a description: Orca's tooltip does not wrap. */
+export const MOST = { name: 40, description: 100 }
+/** The person's own words for a filter. Blank ones are left out: storage takes no undefined. */
+export function wordsOf(words: { name?: unknown; description?: unknown }): Pick<PrFilter, 'name' | 'description'> {
+  const own = (text: unknown, most: number) => typeof text === 'string' && text.trim().length <= most && /[^\s\p{C}]/u.test(text) ? text.trim() : ''
+  const [name, description] = [own(words.name, MOST.name), own(words.description, MOST.description)]
+  return { ...(name && { name }), ...(description && { description }) }
+}
+
 const BUILT_IN = ['requested', 'mine', 'unapproved', 'wip']
 /** The saved filters. A damaged one is left out as a whole: without one of its terms it would show other PRs. */
 export function savedFilters(saved: unknown): PrFilter[] {
@@ -66,7 +75,7 @@ export function savedFilters(saved: unknown): PrFilter[] {
   for (const filter of saved as (Partial<PrFilter> | null)[]) {
     const { id, group, on, kept, terms } = filter ?? {}
     if (typeof id === 'string' && BUILT_IN.includes(id) && !filters.has(id) && (group === 'show' || group === 'narrow') && validTerms(terms))
-      filters.set(id, { id, group, on: on === true, kept: kept === true, terms })
+      filters.set(id, { id, group, on: on === true, kept: kept === true, terms, ...wordsOf(filter!) })
   }
   return [...filters.values()]
 }

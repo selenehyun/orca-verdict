@@ -733,6 +733,166 @@ test('the open list has every filter with its count, turns them on and off, and 
   }
 })
 
+const pencil = (name: string) => ({ type: 'IconButton', label: `Edit ${name}` })
+const field = (label: RegExp) => ({ type: 'Input', label })
+const savedWords = (host: MockHost) => (host.data().storage['prs.filters'] as { id: string; name?: string; description?: string }[]).map(({ id, name, description }) => [id, name, description])
+
+test('the pencil changes the name and description of a filter without a new read, and Cancel changes nothing', async () => {
+  const { host, reads } = countedHost()
+  let view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.press(pencil('Hide work in progress'))
+    assert.equal(view.find({ type: 'Checkbox' }), null)
+    assert.ok(view.find(retryRow))
+    assert.equal(view.valueOf(field(/^Name$/)), 'Hide work in progress')
+    assert.equal(view.valueOf(field(/^Description/)), 'Hides PRs labelled WIP, DMG')
+    assert.ok(view.find({ type: 'Text', text: 'It has none of these labels: WIP, DMG' }))
+    await view.type(field(/^Name$/), 'Something else', { replace: true })
+    await view.press(button(/^Cancel$/))
+    assert.equal(view.findAll({ type: 'Checkbox' }).length, 4)
+    assert.deepEqual(savedWords(host).at(-1), ['wip', undefined, undefined])
+
+    await view.press(pencil('Hide work in progress'))
+    await view.type(field(/^Name$/), '  ', { replace: true })
+    assert.equal(view.find(button(/^Save$/))?.disabled, true)
+    await view.type(field(/^Name$/), ' Ready only ', { replace: true })
+    await view.type(field(/^Description/), 'Leaves out what is not ready', { replace: true })
+    assert.deepEqual(buttonsIn(now()).at(-1), ['Hide work in progress', true])
+    await view.press(button(/^Save$/))
+    assert.deepEqual(buttonsIn(now()).at(-1), ['Ready only', true])
+    assert.deepEqual(savedWords(host), [['requested', undefined, undefined], ['mine', undefined, undefined], ['unapproved', undefined, undefined], ['wip', 'Ready only', 'Leaves out what is not ready']])
+    assert.deepEqual(reads, ['review'])
+    await view.unmount()
+
+    view = await mount(sidebar, { host, locale: 'ko' })
+    assert.equal(nodes(now(), 'Button')[2]!.props.tooltip, '켜짐 · Leaves out what is not ready')
+    // Only the words the person changed stay out of the language's own.
+    assert.deepEqual(buttonsIn(now()).map(([text]) => text), ['리뷰 요청 4', '내 PR 0', 'Ready only'])
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the words of a built-in filter are not saved as the person\'s own, and an emptied description brings them back', async () => {
+  const { host } = countedHost({ storage: { 'prs.filters': filtersOn('requested', 'wip').map(filter => ({ ...filter, ...(filter.id === 'mine' && { name: 'Ours', description: 'Old words' }) })) } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.press(pencil('Ours'))
+    assert.equal(view.find(field(/^Description/))?.props.placeholder, 'PRs you opened')
+    await view.type(field(/^Name$/), 'Mine', { replace: true })
+    await view.type(field(/^Description/), '', { replace: true })
+    await view.press(button(/^Save$/))
+    assert.deepEqual(savedWords(host)[1], ['mine', undefined, undefined])
+    assert.equal(nodes(now(), 'Button')[1]!.props.tooltip, 'Off · PRs you opened')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the form tells the real condition of each built-in filter', async () => {
+  const view = await mount(sidebar, { host: countedHost().host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    for (const [name, lines] of [
+      ['Review requested', ["Your review or your team's was requested"]],
+      ['Mine', ['You opened it']],
+      ['Not approved yet', ['Someone else opened it', 'It is not a draft', 'Its review state is none of: Approved']]
+    ] as const) {
+      await view.press(pencil(name))
+      const texts = nodes(now(), 'Text').map(({ props }) => props.children)
+      const from = texts.indexOf('What it really checks') + 1
+      assert.deepEqual(texts.slice(from, from + lines.length), [...lines])
+      await view.press(button(/^Cancel$/))
+    }
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a deleted filter leaves at once with its effect, and Undo puts it back in its place beside later changes', async () => {
+  const { host, reads } = countedHost()
+  let view = await mount(sidebar, { host, locale: 'en' })
+  const ids = () => (host.data().storage['prs.filters'] as { id: string; on: boolean }[]).map(({ id, on }) => `${id}${on ? ' on' : ''}`)
+  try {
+    await view.press(funnel)
+    await view.press(pencil('Review requested'))
+    await view.press(button(/^Delete filter$/))
+    assert.deepEqual(ids(), ['mine', 'unapproved', 'wip on'])
+    assert.deepEqual(buttonsIn(now()), [['Mine 0', false], ['Hide work in progress', true]])
+    assert.ok(view.find({ type: 'Text', text: '“Review requested” deleted' }))
+    await view.press(button(/^Hide work/))
+    await view.press(button(/^Undo$/))
+    assert.deepEqual(ids(), ['requested on', 'mine', 'unapproved', 'wip'])
+    assert.equal(view.find(button(/^Undo$/)), null)
+    assert.deepEqual(reads, ['review', 'all', 'everything', 'reviewAll'])
+
+    for (const name of ['Review requested', 'Mine', 'Not approved yet', 'Hide work in progress']) {
+      await view.press(pencil(name))
+      await view.press(button(/^Delete filter$/))
+    }
+    assert.ok(view.find({ type: 'Text', text: 'No filters left, so every open PR shows' }))
+    await view.unmount()
+    // Deleted ones do not come back by themselves.
+    view = await mount(sidebar, { host, locale: 'en' })
+    assert.deepEqual(buttonsIn(now()), [])
+    assert.equal(view.findAll({ type: 'Collapsible' }).length, 3)
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a filter that was off has its count again after Undo, also when the others were counted meanwhile', async () => {
+  const { host } = countedHost()
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.press(pencil('Mine'))
+    await view.press(button(/^Delete filter$/))
+    await view.press(button(/^Hide work/))
+    await view.press(button(/^Undo$/))
+    assert.deepEqual(buttonsIn(now()), [['Review requested 6', true], ['Mine 0', false], ['Hide work in progress', false]])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a filter deleted in another window while it is edited here closes the form, and saving changes only its words', async () => {
+  const { host } = countedHost()
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const outside = async (value: ReturnType<typeof filtersOn>) => { await storage.set('prs.filters', value); await view.settled() }
+  try {
+    await view.press(funnel)
+    await view.press(pencil('Mine'))
+    await view.type(field(/^Name$/), 'Ours', { replace: true })
+    await outside(filtersOn('mine'))
+    assert.equal(view.valueOf(field(/^Name$/)), 'Ours')
+    await view.press(button(/^Save$/))
+    assert.deepEqual(host.data().storage['prs.filters'], filtersOn('mine').map(filter => filter.id === 'mine' ? { ...filter, name: 'Ours' } : filter))
+    // Words changed there stay, but for the field typed in here.
+    const named = (words: { name?: string; description?: string }) => filtersOn('mine').map(filter => filter.id === 'mine' ? { ...filter, ...words } : filter)
+    await view.press(pencil('Ours'))
+    await outside(named({ name: 'Own' }))
+    await view.type(field(/^Description/), 'What I opened', { replace: true })
+    await view.press(button(/^Save$/))
+    assert.deepEqual(savedWords(host)[1], ['mine', 'Own', 'What I opened'])
+    await view.press(pencil('Own'))
+    await outside(named({ name: 'My own', description: 'Opened by me' }))
+    await view.press(button(/^Save$/))
+    assert.deepEqual(savedWords(host)[1], ['mine', 'My own', 'Opened by me'])
+
+    await view.press(pencil('My own'))
+    await outside(filtersOn('requested').filter(({ id }) => id !== 'mine'))
+    assert.equal(view.find(field(/^Name$/)), null)
+    assert.equal(view.findAll({ type: 'Checkbox' }).length, 3)
+  } finally {
+    await view.unmount()
+  }
+})
+
 test('the list stays while the one for changed filters is read, project by project, and a late answer changes nothing', async () => {
   const old = [partProject('a/one', 1), partProject('b/two', 1)]
   const { host, reads } = partsHost(old)

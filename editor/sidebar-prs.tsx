@@ -1,8 +1,8 @@
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
-import { builtIns, savedFilters, searchOf, setOf } from '../src/pr-filters'
+import { builtIns, MOST, savedFilters, searchOf, setOf, wordsOf } from '../src/pr-filters'
 import { hiddenRepos, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from '../src/pr-labels'
 import { codeOf, setLocale, t, text } from '../src/i18n'
-import type { HiddenRepo, PrFilter, PrList, PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSnapshot, PrView, SidebarPr } from 'orca'
+import type { HiddenRepo, PrFilter, PrList, PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSnapshot, PrTerm, PrView, SidebarPr } from 'orca'
 
 /** The worker keeps as many, one for each set of filters used last. */
 const LISTS = 6
@@ -15,6 +15,10 @@ const lastFilters = atom<PrFilter[] | null>('prs.lastFilters', null, { persist: 
 const filters = savedChoice('prs.filters', lastFilters, savedFilters, filtersChanged, loadFilters)
 /** The list of filters is open. */
 const choosing = atom(false)
+/** The filter being edited and what is typed so far: a field left alone follows the filter. Kept while the list of filters is closed. */
+const editing = atom<{ id: string; name?: string; description?: string } | null>(null)
+/** The filter deleted last, and the place it had. */
+const deleted = atom<{ filter: PrFilter; at: number } | null>(null)
 /** The list shown before the filters changed. It stays on screen, project by project, until the new one has arrived. */
 const behind = atom<{ key: PrListKey; all: boolean } | null>(null)
 /** PRs of each filter of the first group alone, by its id, as GitHub counted them last. `at` is 0 once they may be wrong. */
@@ -289,6 +293,8 @@ export function setup(ctx: PanelContext) {
   hidAt = 0
   counted = ''
   set(behind, null)
+  set(editing, null)
+  set(deleted, null)
   // Another window can change any of them.
   ctx.subscriptions.push(storage.onDidChange(({ key }) => {
     for (const saved of [filters, hidden]) if (key === saved.key) void saved.load()
@@ -396,7 +402,11 @@ async function loadFilters() {
 
 function filtersChanged(now: PrFilter[], before: PrFilter[]) {
   const [key, old] = [searchOf(setOf(now)), searchOf(setOf(before))]
-  if (key === old) return
+  if (key === old) {
+    // One that came back may have missed a count. A running refresh counts when it ends.
+    if (visible && !read(busy) && now.some(({ id, group }) => group === 'show' && !before.some(filter => filter.id === id))) void loadCounts()
+    return
+  }
   const { list } = read(state)
   const page = list[old]
   // Of filters changed in a row, the last list that was complete.
@@ -414,8 +424,34 @@ function listBehind(key: PrListKey) {
 }
 
 function changeFilter(id: string, change: Partial<PrFilter>) {
-  const edit = (all: PrFilter[]) => all.map(filter => filter.id === id ? { ...filter, ...change } : filter)
-  filters.press(edit(filters.value() ?? []), edit)
+  editFilters(all => all.map(filter => filter.id === id ? { ...filter, ...change } : filter))
+}
+
+const editFilters = (edit: (all: PrFilter[]) => PrFilter[]) => filters.press(edit(filters.value() ?? []), edit)
+
+function saveWords() {
+  const typed = read(editing)
+  if (!typed || typed.name?.trim() === '') return
+  editFilters(all => all.map(filter => {
+    if (filter.id !== typed.id) return filter
+    const { name, description, ...rest } = filter
+    // The built-in words are not saved as the person's own: they follow the language.
+    return { ...rest, ...wordsOf({ name: typed.name?.trim() === nameOf(rest) ? '' : typed.name ?? name, description: typed.description?.trim() === hintOf(rest) ? '' : typed.description ?? description }) }
+  }))
+  set(editing, null)
+}
+
+function deleteFilter(filter: PrFilter) {
+  set(deleted, { filter, at: (filters.value() ?? []).findIndex(({ id }) => id === filter.id) })
+  set(editing, null)
+  editFilters(all => all.filter(({ id }) => id !== filter.id))
+}
+
+function undoDelete() {
+  const last = read(deleted)
+  if (!last) return
+  set(deleted, null)
+  editFilters(all => all.some(({ id }) => id === last.filter.id) ? all : [...all.slice(0, last.at), last.filter, ...all.slice(last.at)])
 }
 
 /** A choice kept in storage, with a copy in `last` for the first draw. `parse` gives the default for anything not saved. */
@@ -749,10 +785,23 @@ function hiddenList() {
 }
 
 const BUILT_IN = { requested: 'prs.requested', mine: 'prs.mine', unapproved: 'prs.unapproved', wip: 'prs.wip' } as const
-const nameOf = ({ id }: PrFilter) => t(BUILT_IN[id as keyof typeof BUILT_IN])
-function hintOf({ id, terms }: PrFilter) {
+const nameOf = ({ id, name }: PrFilter) => name ?? t(BUILT_IN[id as keyof typeof BUILT_IN])
+function hintOf({ id, terms, description }: PrFilter) {
+  if (description) return description
   if (id === 'wip') return t('prs.wipHint', { labels: someLabels(terms[0]!.values) })
   return t(id === 'mine' ? 'prs.mineHint' : id === 'requested' ? 'prs.requestedHint' : 'prs.unapprovedHint')
+}
+
+/** What a condition really asks GitHub for, in words. */
+function conditionOf({ field, not, values }: PrTerm) {
+  if (field === 'label') return t(not ? 'prs.condNoLabel' : 'prs.condLabel', { labels: values.join(', ') })
+  if (field === 'review') {
+    const states = values.map(value => t(value === 'approved' ? 'prs.approved' : value === 'required' ? 'prs.required' : value === 'none' ? 'prs.condNone' : 'prs.changes')).join(', ')
+    return t(not ? 'prs.condNoReview' : 'prs.condReview', { states })
+  }
+  if (field === 'draft') return t((values[0] === 'true') === !not ? 'prs.condDraft' : 'prs.condNoDraft')
+  if (field === 'author') return t(not ? 'prs.condOthers' : 'prs.condMine')
+  return t(not ? 'prs.condNotRequested' : 'prs.condRequested')
 }
 
 const total = (page: PrSnapshot) => page.projects.reduce((n, project) => n + project.count, 0)
@@ -784,8 +833,37 @@ function filterButtons(value: PrRead) {
   </Row>
 }
 
+function filterForm(filter: PrFilter, typed: { name?: string; description?: string }) {
+  const { name: _, description: __, ...plain } = filter
+  const name = typed.name ?? nameOf(filter)
+  return <Stack gap="xs">
+    <Text size="xs" muted>{t('prs.editing', { name: nameOf(filter) })}</Text>
+    <Box gap="sm" padding="sm" border radius="md" background="card">
+      <Input label={t('prs.name')} value={name} maxLength={MOST.name} invalid={!name.trim()} onChange={name => set(editing, { ...read(editing)!, name })} onSubmit={saveWords} />
+      <Input label={t('prs.description')} value={typed.description ?? hintOf(filter)} maxLength={MOST.description} placeholder={hintOf(plain)}
+        onChange={description => set(editing, { ...read(editing)!, description })} onSubmit={saveWords} />
+      <Stack gap="xs">
+        <Text size="xs" muted>{t('prs.condition')}</Text>
+        {filter.terms.map((term, i) => <Text key={i} size="sm">{conditionOf(term)}</Text>)}
+      </Stack>
+      <Row justify="between" wrap>
+        <Row gap="xs">
+          <Button size="sm" variant="solid" tone="accent" disabled={!name.trim()} onPress={saveWords}>{t('gh.save')}</Button>
+          <Button size="sm" variant="outline" onPress={() => set(editing, null)}>{t('action.cancel')}</Button>
+        </Row>
+        <Button size="sm" variant="outline" tone="danger" onPress={() => deleteFilter(filter)}>{t('prs.deleteFilter')}</Button>
+      </Row>
+    </Box>
+  </Stack>
+}
+
 function filterList(value: PrRead) {
   const all = filters.value() ?? []
+  const typed = read(editing)
+  // Gone once another window deleted it.
+  const edited = typed && all.find(({ id }) => id === typed.id)
+  if (edited) return filterForm(edited, typed)
+  const gone = read(deleted)
   const group = (which: PrFilter['group'], title: string) => {
     const rows = all.filter(filter => filter.group === which)
     return !!rows.length && <Stack gap="xs">
@@ -796,6 +874,8 @@ function filterList(value: PrRead) {
           {which === 'show' && <Text size="xs" muted>{countOf(filter, value)}</Text>}
           <IconButton icon="star" size="xs" variant={filter.kept ? 'solid' : 'ghost'} label={t(filter.kept ? 'prs.unkeep' : 'prs.keep', { name: nameOf(filter) })}
             onPress={() => changeFilter(filter.id, { kept: !filter.kept })} />
+          <IconButton icon="edit" size="xs" variant="ghost" label={t('prs.edit', { name: nameOf(filter) })}
+            onPress={() => set(editing, { id: filter.id })} />
         </Row>
       </Row>)}
     </Stack>
@@ -803,6 +883,11 @@ function filterList(value: PrRead) {
   return <Stack gap="sm">
     {group('show', t(showsAll(all) ? 'prs.showNone' : 'prs.showAny'))}
     {group('narrow', t('prs.narrow'))}
+    {!all.length && <Text size="xs" muted>{t('prs.noFilters')}</Text>}
+    {gone && <Row gap="xs" wrap>
+      <Text size="xs" muted>{t('prs.deleted', { name: nameOf(gone.filter) })}</Text>
+      <Button size="xs" variant="ghost" onPress={undoDelete}>{t('keys.undo')}</Button>
+    </Row>}
   </Stack>
 }
 
