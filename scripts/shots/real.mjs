@@ -7325,8 +7325,8 @@ if (process.argv[5] === 'gh') {
     const faults = []
     const check = (ok, what) => { if (!ok) faults.push(what) }
     const card = '.diff #ght-seed-thread'
-    const long = Array.from({ length: 30 }, (_, i) => `Widget ${i + 1} takes its label from [the list](https://example.com/${i + 1}).`).join('\\n\\n')
-    await ev(`window.__gh.threads().find((x) => x.id === 'apart-2').comments[0].body = '${long}'`)
+    const long = (n) => Array.from({ length: n }, (_, i) => `Widget ${i + 1} takes its label from [the list](https://example.com/${i + 1}).`).join('\\n\\n')
+    await ev(`window.__gh.threads().find((x) => x.id === 'apart-2').comments[0].body = '${long(90)}'`)
     await refresh()
     await conversation()
 
@@ -7344,7 +7344,7 @@ if (process.argv[5] === 'gh') {
     if (await ev(`document.body.classList.contains('list-collapsed')`)) await key('b', 'KeyB')
 
     // Resolved from the end of a thread taller than the pane: its folded row is on screen, clear of the file's head.
-    await ev(`Object.assign(window.__gh.threads().find((x) => x.id === 'seed-thread'), { isResolved: false, viewerCanResolve: true, viewerCanUnresolve: false }).comments[0].body = '${long}'`)
+    await ev(`Object.assign(window.__gh.threads().find((x) => x.id === 'seed-thread'), { isResolved: false, viewerCanResolve: true, viewerCanUnresolve: false }).comments[0].body = '${long(30)}'`)
     await refresh()
     await toDiff()
     await key('Shift', 'ShiftLeft', 8) // the place it went to is not held any more
@@ -7371,8 +7371,21 @@ if (process.argv[5] === 'gh') {
     assert.ok(start.scrolls)
     check(start.reach && start.below >= 0 && start.below <= 2, `the foot is at the bottom: ${JSON.stringify(start)}`)
     // The keyboard goes to a link that lies under the foot: it comes out.
-    const link = await ev(`(() => { const foot = document.querySelector('.wide .gh-foot').getBoundingClientRect(), under = [...document.querySelectorAll('.wide .md a')].find((e) => e.getBoundingClientRect().bottom > foot.top); under.focus(); return under.getBoundingClientRect().bottom <= document.querySelector('.wide .gh-foot').getBoundingClientRect().top })()`)
-    check(link, 'a focused link is not under the foot')
+    const link = async (when) => check(await ev(`(() => { document.querySelector('.wide').scrollTop = 0; const foot = document.querySelector('.wide .gh-foot').getBoundingClientRect(), under = [...document.querySelectorAll('.wide .md a')].find((e) => e.getBoundingClientRect().bottom > foot.top); under.focus(); return under.getBoundingClientRect().bottom <= document.querySelector('.wide .gh-foot').getBoundingClientRect().top })()`), `a focused link is not under the foot: ${when}`)
+    await link('an empty reply')
+    // A page down goes on where the last one ended: no line stays behind the foot or the head.
+    const page = async (k, code, vk, text) => {
+      await ev(`document.querySelector('.wide').scrollTop = 0; document.querySelector('.wide').focus()`)
+      const lines = () => ev(`(() => { const top = document.querySelector('.wide .wide-head').getBoundingClientRect().bottom, foot = document.querySelector('.wide .gh-foot').getBoundingClientRect().top, seen = [...document.querySelectorAll('.wide .md p')].flatMap((e, i) => { const b = e.getBoundingClientRect(); return b.top >= top && b.bottom <= foot ? [i] : [] }); return [seen[0], seen.at(-1), document.querySelector('.wide').scrollTop] })()`)
+      const [, last] = await lines()
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, text })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk })
+      await sleep(800)
+      const [first, , moved] = await lines()
+      check(moved > 300 && first <= last + 1, `${k || code} skips no line: from ${last} to ${first}, ${moved} px`)
+    }
+    await page('PageDown', 'PageDown', 34)
+    await page(' ', 'Space', 32, ' ')
     await end()
     check((await at()).clear, 'the last lines are clear of the foot')
     // A long reply scrolls in its box.
@@ -7384,9 +7397,27 @@ if (process.argv[5] === 'gh') {
     const large = await at()
     check(large.part < .5 && large.reach, `a large reply box leaves the thread its room: ${JSON.stringify(large)}`)
     await shot(`thread-foot-reply-${tag}`)
+    await link('a long reply')
     // Asking opens its box in the foot, in view.
     await press('.wide .gh-foot button', '질문')
     check(await ev(`(() => { const b = document.activeElement.getBoundingClientRect(); return document.activeElement.dataset.key === 'ask:apart-2' && document.elementFromPoint(b.left + 20, b.top + b.height / 2) === document.activeElement })()`), 'the question box is in view')
+    await link('the question box')
+    // Pressed again, Ask closes its box and keeps the keyboard.
+    await press('.wide .gh-ask textarea')
+    await press('.wide .gh-foot button', '질문')
+    check(await ev(`!document.querySelector('.wide .gh-ask') && document.activeElement.dataset.anchor === 'ask:apart-2'`), 'Ask keeps the focus when it closes its box')
+    // "Ask a follow-up" at the end of the thread, with an empty reply: its box and its button come clear of the foot.
+    await ev(`(() => { const e = document.querySelector('.wide .gh-reply textarea'); e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.map((id) => [id, { text: 'It is.', at: '', agentId: 'claude' }])) })`)
+    await press('.wide .gh-foot button', '질문')
+    await type('Is it used?')
+    await press('.wide .gh-foot button[data-send^="ask:"]')
+    await wait(`!!document.querySelector('.wide [data-anchor^="more:"]')`)
+    await end()
+    await press('.wide [data-anchor^="more:"]')
+    const hidden = await ev(`[...document.querySelectorAll('.wide .gh-asked .gh-ask :is(textarea, button)')].filter((e) => { const b = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(b.left + b.width / 2, b.bottom - 3)) }).map((e) => e.textContent || e.dataset.key)`)
+    check(hidden.length === 0 && await ev(`document.activeElement.matches('.wide .gh-asked .gh-ask textarea')`), `the follow-up box is clear of the foot: ${hidden}`)
+    await shot(`thread-foot-follow-${tag}`)
     await key('Escape', 'Escape')
     await view(500)
     await sleep(500)
@@ -7395,6 +7426,7 @@ if (process.argv[5] === 'gh') {
     await end()
     const low = await at()
     check(low.clear && low.reach, `and its end shows the foot: ${JSON.stringify(low)}`)
+    check(await ev(`(() => { const e = document.querySelector('.wide .gh-reply textarea'); e.style.height = '900px'; return e.offsetHeight })()`) === 900, 'a low window does not limit the box')
     assert.deepEqual(faults, [])
     console.log('PASS thread-foot')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)

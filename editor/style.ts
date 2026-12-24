@@ -673,15 +673,17 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .wide pre { scroll-margin-top: 92px; }
 /* Text keeps to a width that reads well; code may use the rest. */
 .wide :is(.md > :not(.md-code), .gh-asked, .gh-ask, .gh-edit, .gh-reply) { max-width: 860px; }
-/* The foot stays in view while the thread scrolls, and the padding below it keeps it inside the outline. What the keyboard goes to stops above it. */
+/* The padding below the foot keeps it inside the outline. */
 .wide:has(.gh-foot) { padding-bottom: 2px; }
-.wide .gh-foot { position: sticky; bottom: 0; z-index: 1; margin-inline: -22px; padding: 4px 22px 12px; background: var(--orca-background); }
-.wide .gh-thread > :not(.gh-foot) :is(a, button, summary, textarea) { scroll-margin-bottom: 140px; }
-/* A long text scrolls in its box, so that the thread keeps the most room; a low window gives it all of it. */
-.wide .gh-foot .gh-input { max-height: 20vh; }
-.wide .gh-foot .gh-box:has(> [data-suggestion]:placeholder-shown) { max-height: 20vh; overflow-y: auto; }
-.wide .gh-foot .gh-input[data-suggestion]:placeholder-shown { max-height: none; }
-@media (max-height: 600px) { .wide .gh-foot { position: static; } }
+.wide .gh-foot { margin-inline: -22px; padding: 4px 22px 12px; background: var(--orca-background); }
+/* The foot stays in view while the thread scrolls; a low window is left to the thread. A long text scrolls in its box, and what is gone to stops above the foot: that box and 140px. */
+@media (min-height: 601px) {
+  .wide .gh-foot { position: sticky; bottom: 0; z-index: 1; }
+  .wide .gh-thread > :not(.gh-foot) * { scroll-margin-bottom: calc(20vh + 140px); }
+  .wide .gh-foot .gh-input { max-height: 20vh; }
+  .wide .gh-foot .gh-box:has(> [data-suggestion]:placeholder-shown) { max-height: 20vh; overflow-y: auto; }
+  .wide .gh-foot .gh-input[data-suggestion]:placeholder-shown { max-height: none; }
+}
 .wide > .gh-c { padding: 0; }
 .wide > .gh-c .gh-avatar { margin-left: 0; }
 .wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }

@@ -1744,13 +1744,17 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
     host.render()
     if (focused) document.getElementById(`ght-${x.id}`)?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
   }) : null
-  const unresolve = x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
+  const unresolve = x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => {
+    unresolve!.focus({ preventScroll: true }) // as Resolve does
+    void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })
+  }) : null
   const resolve = x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => {
     resolve!.focus({ preventScroll: true }) // out of the reply box, or the keyboard would be held for it after it is gone
     void write(on, 'resolve', { op: 'resolve', threadId: x.id }, undefined, tab ? undefined : () => keepFolded(x.id))
   }) : null
+  const closeAsk = () => (showBox(x.id), focusAnchor(`ask:${x.id}`))
   const actions = h('div', { class: 'gh-row' },
-    answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? showBox(x.id) : showBox(x.id, x.id, `ask:${x.id}`))),
+    answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? closeAsk() : showBox(x.id, x.id, `ask:${x.id}`))),
     resolve,
     folded ? null : unresolve)
   // An empty reply box shrinks when it loses the focus: the button would move from under the pointer before the click.
@@ -1777,7 +1781,7 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
           h('div', { class: 'gh-foot' }, on.askOpen.has(x.id) ? askBox(x.id, t('agent.askPlaceholder'), () => {
             const thread = active() ? threads.find((y) => y.id === x.id) : undefined
             return thread && { review: nameOf(r()!), path: thread.path, thread: thread.id, title: t('ask.aboutThread'), context: threadContext(thread), turns: [] }
-          }, undefined, () => (showBox(x.id), focusAnchor(`ask:${x.id}`))) : null, !readOnly && x.viewerCanReply
+          }, undefined, closeAsk) : null, !readOnly && x.viewerCanReply
             ? h(
                 'div',
                 { class: 'gh-reply' },
@@ -1800,7 +1804,7 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
   })
   return el
 }
-/** A thread on the diff is about to fold from its end: its head comes to just below the file's, or code far below would take its place. */
+/** A thread on the diff is about to fold from its end: its head comes to near the file's, or code far below would take its place. */
 function keepFolded(id: string) {
   const card = () => document.querySelector<HTMLElement>(`.diff [id="ght-${CSS.escape(id)}"]`)
   const at = card()?.getBoundingClientRect()
@@ -3146,6 +3150,7 @@ function askedEl(a: Asked): HTMLElement {
     const own = `ask:${a.thread}`
     if (!on.drafts.get(key) && on.drafts.get(own) && !isAsking(own, on.drafts)) (on.drafts.set(key, on.drafts.get(own)!), on.drafts.delete(own))
     showBox(a.thread!, box, key)
+    document.querySelector('.wide .gh-asked .gh-ask')?.scrollIntoView({ block: 'nearest' }) // clear of the foot, which lies over the thread there
   }
   const back = () => (showBox(a.thread!), focusAnchor(box))
   // Only in a thread is there a reply box beside it.
