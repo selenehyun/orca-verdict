@@ -226,6 +226,34 @@ test('a posted draft and a closed card stay gone after a restart', () => rig({ e
   assert.equal(x.loaded.view, undefined)
   assert.deepEqual(await x.records('change-desk:'), [])
 }))
+test('a question on its way is not in the copy that outlives the worker, which could never say how it ended', () => rig({ existing: true }, async (x) => {
+  const asked = card('q-1', PLAN)
+  asked.turns.push({ id: 'q-2', q: 'and then?', since: 2 })
+  await x.request('gh.view', { key: x.key, review: 'approval-round', at: Date.now(), view: { resolved: [], picker: false, drafts: [], questions: [asked, card('q-3')], sending: [{ id: 'q-2', key: 'ask:q-1', text: 'and then?' }] } })
+  await x.restart()
+  assert.deepEqual(x.loaded.view.questions.map((q: Any) => q.turns.map((turn: Any) => turn.id)), [['q-1']])
+}))
+test('questions are kept without a load of the PR, and the next load has them beside its own boxes', () => rig({ existing: true }, async (x) => {
+  const ask = { id: 'q-2', key: 'q:src/a.ts:RIGHT-1', text: 'why?' }
+  const keep = (at: number, view: Any, key?: string) => x.request('gh.view', { ...(key ? { key } : {}), review: 'approval-round', at: Date.now() + at, view: { resolved: [], picker: false, drafts: [], ...view } })
+  await keep(1, { resolved: ['T'], drafts: [['reply:1', 'my reply'], ['ask:T', 'old']], questions: [card('q-1')] }, x.key)
+  assert.deepEqual((await x.request('gh.asks', { review: 'approval-round' })).view.drafts, [['ask:T', 'old']])
+  assert.deepEqual(await keep(2, { questions: [card('q-1'), card('q-2')], sending: [ask], failed: [['ask:T', 'why not']] }), { ok: true })
+  await x.load()
+  const { view } = x.loaded
+  assert.deepEqual([view.resolved, view.drafts, view.questions.length, view.sending, view.failed], [['T'], [['reply:1', 'my reply']], 2, [ask], [['ask:T', 'why not']]])
+  // The page of that load keeps them with it again.
+  await keep(3, { questions: [card('q-1')] }, x.key)
+  await x.load()
+  assert.deepEqual([x.loaded.view.questions.length, x.loaded.view.sending], [1, undefined])
+}))
+test('a view with a large selection is kept, and one too large says it was not', () => rig({ existing: true }, async (x) => {
+  const keep = (at: number, size: number) => x.request('gh.view', { key: x.key, review: 'approval-round', at: Date.now() + at, view: { resolved: [], picker: false, drafts: [], questions: [{ ...card('q-1'), selection: { code: 'x'.repeat(size) } }] } })
+  assert.deepEqual(await keep(1, 45_000 * 2), { ok: true })
+  await x.load()
+  assert.equal(x.loaded.view.questions[0].selection.code.length, 90_000)
+  assert.deepEqual(await keep(2, 1_000_000), { ok: false })
+}))
 test('records go after 30 days, a sent one only once its proposal is refused', () => {
   const at = Date.now()
   const sent = (days: number) => ({ state: 'sent', workId: 'work-1', workspaceId: 'gone', workspace: 'w', agent: 'codex', since: at - days * DAY })

@@ -841,6 +841,7 @@ export const zh: Catalog = {
   'agent.stoppedHow': "{tail, select, none {点击状态栏中的 Verdict 打开其终端查看原因，然后再请求一次。} other {最后几行：“{tail}”。点击状态栏中的 Verdict 打开其终端，然后再请求一次。}}",
   'agent.gaveUp': "{what}。{how}",
   'agent.questionNoSession': '没有可回答的代理会话。请在审查页顶部打开或启动代理，然后重新提问。',
+  'agent.notKept': "Orca 显示代理期间 Verdict 无法保存这个提问，所以没有发送。请少选几行或关闭一些提问卡片，然后再问一次。",
   'agent.notShown': "Orca 未能打开代理所在的 {workspace}，所以提问没有发送。请再问一次。",
   'agent.askUnknown': "无法确认这个提问是否已送达，代理可能已经收到。请先查看它的终端，再重新提问。",
   'agent.findingGone': "这个问题已不在审查文件中，所以提问没有发送。请重新打开审查后再问。",

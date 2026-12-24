@@ -99,6 +99,7 @@ Object.assign(window.__handlers, {
       : m.op === 'resolve' || m.op === 'unresolve' ? (({ id, isResolved, viewerCanResolve, viewerCanUnresolve }) => ({ id, isResolved, viewerCanResolve, viewerCanUnresolve }))(find(m.threadId)) : undefined
     return structuredClone({ ...(m.op === 'thread' || m.op === 'reply' ? { pendingId } : {}), ...(saved ? { saved } : {}) })
   },
+  'gh.asks': async () => ({}),
   'gh.view': async ({ view }) => (keepsView && sessionStorage.setItem('gh-view', JSON.stringify(view)), { ok: true }),
   'gh.openPr': async () => ({ file: `sandbox-pr1${REVIEW_EXT}` }),
   'agent.attach': async ({ start }) => (await slow(200), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : {}) }),
@@ -110,12 +111,15 @@ Object.assign(window.__handlers, {
 })
 
 // The ask-left scene: no question is answered in the frame that sent it, a reopened one asks how it ended (window.__sent, __refused).
+// Session keys: ask-offline (GitHub cannot be read), ask-unkept (the worker does not keep the view).
 window.__askLeft = () => {
   sessionStorage.setItem('ask-left', '1')
   window.__sends = 0
   window.__ended = []
   Object.assign(window.__handlers, {
-    'gh.view': ({ key, view }) => (sessionStorage.ghView = JSON.stringify({ key, view }), { ok: true }),
+    'gh.view': ({ key, view }) => sessionStorage.getItem('ask-unkept') ? { ok: false } : (sessionStorage.ghView = JSON.stringify({ key: key ?? answer().key, view }), { ok: true }),
+    'gh.asks': () => (sessionStorage.ghView ? { view: JSON.parse(sessionStorage.ghView).view } : {}),
+    ...(sessionStorage.getItem('ask-offline') ? { 'gh.load': async () => { throw new Error('\u2063i18n:gh.err.network{"detail":"offline"}') } } : {}),
     'agent.ask': ({ id }) => (window.__sends++, sessionStorage.askId = id, new Promise(() => {})),
     'agent.asked': ({ id }) => (window.__ended.push(id), new Promise((ok, no) => { window.__sent = ok; window.__refused = no }))
   })

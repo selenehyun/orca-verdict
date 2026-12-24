@@ -22,7 +22,7 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.changeApply' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
+export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.view' | 'gh.changeApply' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -31,7 +31,7 @@ export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's fi
 export type GhTurn = { id: string; q: string; since: number; /** Its place among the questions, asked or approved: a clock can go back. */ order?: number; /** Its place before an approval that is still being sent. */ askedOrder?: number; sent?: boolean; answer?: string; /** It asked for a GitHub reply. */ suggest?: boolean; /** The GitHub reply its last answer suggests. */ githubReply?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
 export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; /** The changed-behavior sentence it was asked from. */ behavior?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
 export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[]; /** The open box whole (`composer` is its key): a question's box needs the lines it is about. */ box?: object; sending?: GhSending[]; /** Why a box's question was not sent, by its draft key. */ failed?: [string, string][] }
-/** A question on its way: the draft it is from (`key`) and, for one about lines, the box its card took the place of. */
+/** A question on its way: the draft it is from (`key`) and, for one about lines, the box its card took the place of (without its selection, which the card has). */
 export type GhSending = { id: string; key: string; text: string; box?: object }
 /** What approving a proposal would do now. The card shows it, and the worker sends only while it still holds. */
 export type ChangePlan = {
@@ -165,7 +165,9 @@ declare module 'orca' {
     'gh.changeCancel': { input: { token: string }; output: ChangeDelivery }
     'gh.changeApply': { input: { token: string; projectId?: string; choice: AgentChoice; context: string } | Uploaded; output: ChangeDelivery }
     'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
-    'gh.view': { input: { key: string; review: string; view: GhView; at: number }; output: { ok: true } }
+    /** `ok` is false when it was not kept. Without `key` (no load of the PR) only its questions are. */
+    'gh.view': { input: { key?: string; review: string; view: GhView; at: number } | Uploaded; output: { ok: boolean } }
+    'gh.asks': { input: { review: string }; output: { view?: GhView } }
     'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; /** The load whose PR was just read, for the new diff 새로고침 put in: its threads are used unless a write came between. */ carry?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
     'gh.checkout': { input: { github: GithubSource }; output: { ok: boolean } }
     'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice' | 'gh.peek' | 'agent.peek' | 'gh.fresh' | 'review.bind'; code: string; ms?: number }; output: { ok: true } }

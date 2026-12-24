@@ -416,13 +416,17 @@ let restoredView = ''
 let keptView = ''
 let viewTimer = 0
 let provisional = false
+/** The review whose question state (gh.asks) this page has read, so that a save without a load drops nothing of it. */
+let asksRead = ''
 let showPicker = false
 let returnFocus = ''
-function keepView(immediate = false) {
+/** Resolves to why the worker did not keep it, or '' once it has. Without a load of its own (offline, signed out, still a warm copy) the
+ *  page keeps its questions all the same, once it has read those it had. */
+async function keepView(immediate = false): Promise<string> {
   clearTimeout(viewTimer)
   const review = r()
-  if (!review || !active() || !load || provisional) return
-  const { key } = load
+  const key = active() && !provisional ? load?.key : undefined
+  if (!review || (!key && asksRead !== viewSource(review))) return coded('agent.notKept')
   const name = viewName(review)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.anchor
   const view = {
@@ -443,14 +447,31 @@ function keepView(immediate = false) {
   // Question turns can change while this save is waiting, and the bridge rejects undefined fields.
   const encoded = JSON.stringify(view)
   const signature = JSON.stringify([key, name, encoded])
-  if (keptView === signature) return
+  if (keptView === signature) return ''
   const at = performance.timeOrigin + performance.now()
-  const save = () => {
+  const save = async () => {
     keptView = signature
-    void tab('gh.view', { key, review: name, view: JSON.parse(encoded), at }).catch(() => { if (keptView === signature) keptView = '' })
+    const not = await sent('gh.view', { ...(key ? { key } : {}), review: name, view: JSON.parse(encoded), at })
+      .then(({ ok }) => (ok ? '' : coded('agent.notKept')), (e: unknown) => (codeOf(why(e)) ? why(e) : coded('agent.notKept')))
+    if (not && keptView === signature) keptView = ''
+    return not
   }
-  if (immediate) save()
-  else viewTimer = window.setTimeout(save, 200)
+  if (immediate) return save()
+  viewTimer = window.setTimeout(save, 200)
+  return ''
+}
+const viewSource = (review: Review) => JSON.stringify([source, viewName(review)])
+/** The questions a page before this one had, for a page without a load of its own. */
+async function readAsks() {
+  const review = r()
+  if (!review) return
+  const from = viewSource(review)
+  if (asksRead === from) return
+  const { view } = await tab('gh.asks', { review: viewName(review) })
+  if (!r() || viewSource(r()!) !== from || asksRead === from || (active() && !provisional)) return
+  asksRead = from
+  if (view) restoreAsks(view, r()!)
+  host.render()
 }
 addEventListener('pagehide', () => { viewedWrites.clear(); keepView(true) })
 addEventListener('focusin', () => keepView())
@@ -765,6 +786,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const code = codeOf(msg)
     status = code === 'gh.err.noPr' ? 'off' : loadHere() && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : 'error'
     error = status === 'off' ? '' : msg
+    if (!active() || provisional) void readAsks().catch(() => {})
     host.render()
   }
 }
@@ -800,24 +822,9 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       showPicker = view.picker
       returnFocus = view.focus ?? ''
       focusKey = view.draftFocus ?? ''
-      if (view.composer) desk.composer = (view.box as Composer | undefined) ?? boxOf(view.composer)
       desk.editing = view.editing
       if (view.submit) (desk.submitOpen = true), (desk.submitEvent = view.submit)
-      for (const id of view.askOpen ?? []) desk.askOpen.add(id)
-      for (const question of view.questions ?? []) {
-        if (!sameReview(question.review, now) || desk.asked.some((a) => a.turns[0]?.id === question.turns[0]?.id)) continue
-        const anchor = question.anchor
-        const thread = threads.find((x) => x.id === question.thread)
-        const source = anchor || (thread && placementOf(thread).kind !== 'apart') ? now : null
-        const origin = lineOrigin(question.path, anchor)
-        for (const turn of question.turns) turnSources.set(turn, { review: source, origin, context: question.context, ...(question.selection ? { selectionReview: now } : {}) })
-        if (question.selection) question.inlineSelection = true
-        desk.asked.push(question)
-      }
-      if (waiting().length) poll()
-      for (const [key, text] of view.drafts) keep(desk, key, text)
-      for (const [key, why] of view.failed ?? []) desk.failed.set(key, why)
-      for (const ask of view.sending ?? []) if (!desk.sending.some((x) => x.id === ask.id)) desk.sending.push(ask), void pickUp(ask)
+      restoreAsks(view, now)
       redrawEntries()
     }
   }
@@ -828,6 +835,27 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   if (!samePr(beforePr, next.pr)) host.picked()
   if (!openedOnce) (openedOnce = true), host.openFiles([...new Set(threads.filter((x) => !x.isResolved).map((x) => x.path))])
   return !equivalent
+}
+
+/** The boxes, texts and question cards of a view; what this page already has of them stays as it is. */
+function restoreAsks(view: GhView, now: Review) {
+  if (view.composer) desk.composer ??= (view.box as Composer | undefined) ?? boxOf(view.composer)
+  for (const id of view.askOpen ?? []) desk.askOpen.add(id)
+  for (const question of view.questions ?? []) {
+    if (!sameReview(question.review, now) || desk.asked.some((a) => a.turns[0]?.id === question.turns[0]?.id)) continue
+    const anchor = question.anchor
+    const thread = threads.find((x) => x.id === question.thread)
+    const source = anchor || (thread && placementOf(thread).kind !== 'apart') ? now : null
+    const origin = lineOrigin(question.path, anchor)
+    for (const turn of question.turns) turnSources.set(turn, { review: source, origin, context: question.context, ...(question.selection ? { selectionReview: now } : {}) })
+    if (question.selection) question.inlineSelection = true
+    desk.asked.push(question)
+  }
+  if (waiting().length) poll()
+  // A page that read them before this load has them, maybe typed on since.
+  for (const [key, text] of view.drafts) if (asksRead !== viewSource(now) || !desk.drafts.has(key)) keep(desk, key, text)
+  for (const [key, why] of view.failed ?? []) desk.failed.set(key, why)
+  for (const ask of view.sending ?? []) if (!desk.sending.some((x) => x.id === ask.id)) desk.sending.push(ask), void pickUp(ask)
 }
 
 /** A frame is recreated on a file-tab switch. Read only worker memory before the first review draw. */
@@ -2660,7 +2688,7 @@ async function askTurn(card: Asked, q: string, from: { key: string; box?: Compos
   const front = place + (before.length > EARLIER_ROOM && said.length <= COMMENT_ROOM ? said + talk : talk + said)
   const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
   turn.choice = shownChoice()
-  const ask: GhSending = { id: turn.id, key: from.key, text: q, ...(from.box ? { box: from.box } : {}) }
+  const ask: GhSending = { id: turn.id, key: from.key, text: q, ...(from.box ? { box: { ...from.box, selection: undefined } } : {}) } // the card has the selection
   const out = await askAgent(q, front + end, { ask, on: desk }, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length, suggest)
   if (!out) return unasked(card, turn), false
   landed(card, turn, out)
@@ -2705,7 +2733,7 @@ async function pickUp(ask: GhSending) {
   } else {
     at.failed.set(ask.key, error)
     if (card && turn) unasked(card, turn)
-    if (card && ask.box) putBack(card, ask.text, ask.box as Composer, on)
+    if (card && ask.box) putBack(card, ask.text, { ...(ask.box as Composer), ...(card.selection ? { selection: card.selection } : {}) }, on)
     else if (card && !card.turns.length) {
       drop(card)
       if (ask.key.startsWith('ask:')) at.askOpen.add(ask.key.slice(4))
@@ -3528,15 +3556,7 @@ function agentToggle() {
 }
 type AboutFinding = { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }
 /** How the question sent under `id` ended, however long that takes. */
-async function outcomeOf(id: string): Promise<PluginRequestOutput<'agent.asked'>> {
-  for (;;) {
-    try {
-      return await tab('agent.asked', { id }, LONG)
-    } catch (e) {
-      if ((e as { code?: unknown } | null)?.code !== 'timeout') throw e
-    }
-  }
-}
+const outcomeOf = (id: string) => answered(() => tab('agent.asked', { id }, LONG), 'agent.askUnknown')
 /** Sends a question with its context to the session (the person's text; nothing else is sent by itself). */
 async function askAgent(question: string, context: string, about: AboutFinding | { /** A question of a box, remembered until its outcome is known. */ ask: GhSending; on: Desk; /** The box's draft key now. */ key?: () => string }, replyId?: string, stays = () => true, revision?: string, canPropose = false, /** How much of the context's end may be cut. */ cuttable = context.length, suggest = ''): Promise<{ terminalId: string; agent: string } | undefined> {
   const finding = 'ask' in about ? undefined : about
@@ -3578,7 +3598,10 @@ async function askAgent(question: string, context: string, about: AboutFinding |
     if (box) {
       box.on.failed.delete(box.ask.key)
       box.on.sending.push(box.ask)
-      keepView(true) // the frame may go while Orca shows the agent's workspace
+      // The frame may go while Orca shows the agent's workspace: nothing is sent that a new one could not pick up.
+      if (!active() || provisional) await readAsks().catch(() => {})
+      const notKept = await keepView(true)
+      if (notKept) throw new Error(notKept)
     }
     const out = await (finding ? ofTab(ask) : ask([]).catch((e: unknown) => {
       const code = (e as { code?: unknown } | null)?.code
