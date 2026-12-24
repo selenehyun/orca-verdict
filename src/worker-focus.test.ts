@@ -696,7 +696,7 @@ test('a tab that lost sight of its question hears how it ended, and the question
 
 test('a question that failed before anything was typed says it was not sent, and why', async () => {
   const { sent } = await slowSwitch(() => { throw new Error('the window is closing') })
-  const ask = { id: 'q-failed', github: { owner: 'o', repo: 'r' }, prompt: 'why this line?' }
+  const ask = { id: 'q-failed', github: { owner: 'o', repo: 'r', headRef: 'feature' }, prompt: 'why this line?' }
   await assert.rejects(worker!.request('agent.ask', ask), /handoff\.notTyped.*the window is closing/)
   await assert.rejects(worker!.request('agent.asked', { id: 'q-failed' }), /handoff\.notTyped.*the window is closing/)
   assert.deepEqual(sent, [])
