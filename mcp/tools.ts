@@ -839,7 +839,9 @@ const emptyTree = async (root: string) => (await gitRun(root, ['hash-object', '-
 const fixedFile = (files: ReviewFile[], path: string) => files.find((d) => d.path === path && fileStatus(d) !== 'deleted') ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path)
 
 async function reviewAttachFix(args: Obj, ctx: Context) {
-  const { file, root, review: r, update } = await locate(args, ctx)
+  const { file, root: home, review: r, update } = await locate(args, ctx)
+  // The code is read where the fix was made; the review (a PR's) can be in another checkout.
+  const root = args.checkout === undefined ? home : await workspaceRoot({ workspace: args.checkout }, ctx)
   if (args.commit !== undefined && !isSafeRef(args.commit)) fail('commit: expected a git ref')
   // Stored as its commit id: a name such as HEAD or a branch points at other code once more is committed. A full id this
   // clone has not fetched is taken as given when every fix brings its hunks (nothing to read from git).
@@ -1354,6 +1356,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         ...LOCATE,
+        checkout: { type: 'string', description: 'Absolute path of the checkout you made the fixes in, when Verdict\'s prompt names one: the review is in another folder.' },
         commit: { type: 'string', description: 'Optional: only when the fix is already committed.' },
         usage: { ...USAGE, description: 'Optional: what this fix cost you; added up over calls. Shown as the fix agent row.' },
         checks: {

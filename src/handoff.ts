@@ -18,10 +18,11 @@ import { ToolError, updateReview } from '../mcp/tools'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. It names the review, not only the
  *  file: a prompt may wait in the agent's queue, and review_get_decisions refuses when another review has the file by then. */
-export const FIX_PROMPT = (file: string, id?: string) =>
+/** `at`: the review's workspace and the agent's own checkout, when they are not the same one. */
+export const FIX_PROMPT = (file: string, id?: string, at?: { workspace: string; checkout: string }) =>
   [
     `The human finished judging the code review ${file}.`,
-    `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''} } for that file. ${id ? 'Pass the same path and review to every other Verdict tool you call for it. ' : ''}If one says the file holds another review now, stop and tell the human.`,
+    `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''}${at ? `, workspace: "${at.workspace}"` : ''} } for that file. ${id ? `Pass the same path${at ? ', workspace' : ''} and review to every other Verdict tool you call for it. ` : ''}${at ? `The review is in another folder than the code: make the fixes in your own checkout, ${at.checkout}, and pass checkout: "${at.checkout}" to review_attach_fix. ` : ''}If one says the file holds another review now, stop and tell the human.`,
     'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones, unless their suggestion says what dismissing them changes. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
     'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
@@ -221,11 +222,15 @@ export type HandoffOptions = {
   resend?: boolean
   /** Writes the review's submitted decisions to the ledger. */
   record?: (r: Review) => Promise<unknown>
+  /** Whose the review is, when its agent need not be in the review's workspace (a PR's): asked before anything is marked. */
+  target?: (r: Review) => Promise<Target | undefined>
 }
 export type { HandoffResult }
 
 type Ws = { id: string; name: string; path: string }
-const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
+/** The agent a prompt about a PR's review goes to: its workspace, and the session there (none: a new agent). */
+export type Target = { ws: Ws } & Pick<DeliverOptions, 'terminalId' | 'sessionId' | 'agent' | 'resumes' | 'show' | 'focused'>
+export const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
 
 /** Waits for the saved file to say `submitted`, then hands the fix over once for that submission; the same decisions go
  *  out once more only when the agent stopped with answers still owed (canAskAgain), never while it works on them. */
@@ -254,11 +259,14 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     return change(now)
   })
   await o.record?.(handed)
+  const { ws: to, ...who }: Target = (await o.target?.(review)) ?? {
+    ws, focused: o.focused, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {})
+  }
   const last = review.handoff
   let key = submissionKey(review) // also when it goes out again after an older build's hand-off: never that build's key
   if (last && got(review)) {
     if (!canAskAgain(review, last, Date.now())) return { ...last, file, already: true }
-    const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
+    const { agents } = await orca.host.call('agents.list', { workspaceId: to.id })
     const busy = agents.find((a) => (a.terminalId === last.terminalId || (!!last.sessionId && a.sessionId === last.sessionId)) && (a.state === 'working' || ASKS.has(a.state)))
     if (busy) throw new Error(coded('handoff.working', { agent: busy.agent ?? last.agent }))
   }
@@ -296,7 +304,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     key = next
   }
   const at = new Date().toISOString()
-  const sent = await deliver(orca, ws, FIX_PROMPT(file, selector), { ...o, before, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {}) }).catch(async (e: unknown) => {
+  const sent = await deliver(orca, to, FIX_PROMPT(file, selector, to.path !== ws.path ? { workspace: ws.path, checkout: to.path } : undefined), { ...o, ...who, before }).catch(async (e: unknown) => {
     // Nobody knows whether it went (Orca's answer was lost): the mark stays, and the person confirms before it goes again.
     if (!(e as { untyped?: true }).untyped) {
       orca.log(`handoff: ${String(e)}`)
@@ -310,7 +318,7 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     }
     throw e
   })
-  const handoff: Handoff = { at, workspace: ws.name, key, send, ...sent }
+  const handoff: Handoff = { at, workspace: to.name, key, send, ...sent }
 
   // Recorded on disk (the editor merges it in like any outside write), so a reopen shows it; an agent write
   // meanwhile (it may already be answering) is kept.
@@ -328,8 +336,10 @@ export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'poll
   agent?: string
   /** Asked once the agent is ready, right before it gets the prompt: a rejection sends nothing. */
   before?: () => Promise<unknown>
-  /** Last, right before the text is typed (never for a launch, which needs no focus): shows the agent's workspace. */
-  show?: () => Promise<unknown>
+  /** Last, right before the text is typed (never for a launch, which needs no focus): shows the agent's workspace. Resolves with the way back. */
+  show?: () => Promise<(() => Promise<void>) | undefined>
+  /** Without a sessionId: the earlier sessions that may be resumed (all). */
+  resumes?: (s: { branch: string | null }) => boolean
   /** Without a sessionId: any agent live in the workspace's terminals first (the newest, an idle one preferred). */
   anyLive?: boolean
   /** Terminals `anyLive` passes over (changeWork). */
@@ -595,14 +605,14 @@ export async function sessionReady(orca: OrcaWorkerApi, workspaceId: string, ter
 export const asksPerson = (a: { terminalId: string | null; agent: string | null }) => Object.assign(new Error(coded('handoff.agentBusy')), { terminalId: a.terminalId!, agent: a.agent ?? 'agent' })
 
 /** Gets `prompt` to an agent in `ws`: (1) the live session (queued if it works, waits while it is blocked);
- *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
+ *  (2) else that session (or the workspace's newest one that `resumes` allows) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
   const to = await reach(orca, ws, o).catch(nothingTyped)
   if (!to) return { path: 'launch', ...await launch(orca, ws.id, prompt, o.fixAgent, o.before) }
   await o.before?.().catch(nothingTyped) // reach can wait minutes
-  await o.show?.().catch(nothingTyped)
+  const back = await o.show?.().catch(nothingTyped)
   // A pinned agent can exit while before() saves the request, leaving a shell in the same panel.
-  await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined)
+  await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined).finally(() => back?.())
   return to
 }
 /** The session deliver types into, live or resumed, ready for it; undefined: a new agent is needed. */
@@ -639,7 +649,7 @@ async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Se
   }
   // (2) Resume an earlier session: the named one, else the workspace's newest that no terminal runs.
   const { sessions } = await orca.host.call('agent.listSessions', { workspaceId: ws.id, limit: 50 })
-  const pick = sessions.find((s) => s.sessionId === o.sessionId && !s.running) ?? (o.sessionId ? undefined : sessions.find((s) => !s.running && RESUMABLE.has(s.agent)))
+  const pick = sessions.find((s) => s.sessionId === o.sessionId && !s.running) ?? (o.sessionId ? undefined : sessions.find((s) => !s.running && RESUMABLE.has(s.agent) && (o.resumes?.(s) ?? true)))
   if (pick && RESUMABLE.has(pick.agent)) {
     await canType()
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })

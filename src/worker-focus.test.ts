@@ -709,3 +709,106 @@ test('a question whose workspace Orca does not show is not sent, says so in the 
   assert.deepEqual([q.id, /agent\.notShown/.test(q.error)], ['q1', true])
   assert.deepEqual([sent, focus.ctx, host.callsOf('workspace.open').at(-1)], [[], inBot, { workspaceId: 'ws-bot' }])
 })
+
+type Seat = { terminalId: string; state: string; sessionId?: string }
+type Past = { sessionId: string; branch: string }
+/** A PR's review open in the repo's main folder (`main`); the PR's branch is checked out in another worktree (`pr`), unless `noCheckout`. */
+async function prReview(o: { live?: Record<string, Seat[]>; past?: Record<string, Past[]>; review?: object; noCheckout?: true }) {
+  const main_ = await makeRepo()
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'pr-checkout-')))
+  const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
+  cleanup.push(main_.root, dir, bin)
+  await main_.git('remote', 'add', 'origin', 'https://github.com/o/r.git')
+  await main_.git('worktree', 'add', '-q', '-b', 'fix/cart', join(dir, 'cart'))
+  // gh is signed out: the branch name stands; never the machine's own gh.
+  await writeFile(join(bin, 'gh'), '#!/bin/sh\necho "gh auth login" >&2\nexit 4\n', { mode: 0o755 })
+  process.env.PATH = `${bin}:${PATH}`
+  const finding = { id: 'f1', severity: 'major', file: 'src/a.ts', line: 2, title: 'T', message: 'M', thread: [] }
+  const review = {
+    version: 4, id: 'rev-7', title: 'PR 7', findings: [finding],
+    files: [{ path: 'src/a.ts', hunks: [{ oldStart: 2, oldLines: 0, newStart: 2, newLines: 1, lines: [{ type: 'add', newNo: 2, text: 'TWO' }] }] }],
+    github: { url: 'https://github.com/o/r/pull/7', owner: 'o', repo: 'r', number: 7, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }, ...o.review
+  }
+  const file = join(main_.root, '.orca', 'reviews', `pr-7${REVIEW_EXT}`)
+  await mkdir(join(main_.root, '.orca', 'reviews'), { recursive: true })
+  const base = JSON.stringify(review)
+  await writeFile(file, base)
+  const listed = [
+    { id: 'main', kind: 'worktree', name: 'main folder', path: main_.root, branch: 'feature', hostId: 'local' },
+    ...(o.noCheckout ? [] : [{ id: 'pr', kind: 'worktree', name: 'cart', path: join(dir, 'cart'), branch: 'refs/heads/fix/cart', hostId: 'local' }])
+  ]
+  const focus = { on: 'main' }
+  const live: Record<string, Seat[]> = { ...o.live }
+  const sent: { terminalId: string; text: string }[] = []
+  const seats = (id?: string) => (live[id ?? ''] ?? []).map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a }))
+  const host = mockHost({
+    storage: { 'welcome.seen': true },
+    results: {
+      'workspace.list': { workspaces: listed, truncated: false },
+      'workspace.readContext': () => ({ workspaceId: focus.on, branch: '', displayName: focus.on, terminals: [] }),
+      'workspace.open': (p: { workspaceId: string }) => (setTimeout(() => (focus.on = p.workspaceId), 50), { opened: true }),
+      'statusBar.update': { ok: true },
+      'editor.open': { opened: true },
+      'notifications.show': { delivered: true },
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: seats(p.workspaceId) }),
+      'terminal.list': (p: { workspaceId?: string }) => ({ terminals: seats(p.workspaceId).map((a) => ({ id: a.terminalId })), truncated: false }),
+      'agent.listSessions': (p: { workspaceId: string }) => ({ sessions: (o.past?.[p.workspaceId] ?? []).map((s) => ({ agent: 'claude', running: false, title: 't', workspaceId: p.workspaceId, hostId: 'local', createdAt: 1, updatedAt: 1, messageCount: 1, totalTokens: 1, ...s })), truncated: false }),
+      'agent.resume': (p: { workspaceId: string; sessionId: string }) => ((live[p.workspaceId] ??= []).push({ terminalId: 't-resumed', state: 'done', sessionId: p.sessionId }), { terminalId: 't-resumed', started: true }),
+      'agent.launch': { terminalId: 't-new' },
+      'terminal.sendText': (p: { terminalId: string; text: string }) => {
+        if (!seats(focus.on).some((a) => a.terminalId === p.terminalId)) throw new Error('terminal is outside the active worktree')
+        sent.push(p)
+        return { accepted: true }
+      }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  await worker.request('review.bind', { title: 'PR 7', findingIds: ['f1'], id: 'rev-7', tags: await tagsOf(file) })
+  const at = '2026-01-01T00:00:00Z'
+  const text = JSON.stringify({ ...review, status: 'submitted', findings: [{ ...finding, decision: { state: 'accepted', at, sentAt: at, submitted: true } }] })
+  const handOver = async () => {
+    await worker!.request('review.handoff', { tags: await tagsOf(file), headRef: 'fix/cart', submitted: { text, base } })
+    await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'the hand-off ends', 8000)
+    return (worker!.posts.find((p) => p.event === 'handoff.done')!.payload as { result?: { path: string; terminalId: string; workspace: string }; error?: string })
+  }
+  return { root: main_.root, pr: join(dir, 'cart'), file, focus, host, sent, handOver }
+}
+const otherPr = [{ sessionId: 's-other-pr', branch: 'fix/other' }]
+
+test('a PR review’s findings go to the PR’s live session in its own checkout, not to an old session of another PR beside the review', async () => {
+  const { root, pr, focus, host, sent, handOver } = await prReview({ live: { pr: [{ terminalId: 't-pr', state: 'done' }] }, past: { main: otherPr } })
+  const { result, error } = await handOver()
+  assert.deepEqual([error, result?.path, result?.terminalId, result?.workspace], [undefined, 'live', 't-pr', 'cart'])
+  assert.deepEqual([host.callsOf('agent.resume'), sent.map((x) => x.terminalId)], [[], ['t-pr']])
+  // The review is not in the agent's folder: the prompt says where it is, and where the fix is read from.
+  assert.ok(sent[0].text.includes(`workspace: "${root}"`) && sent[0].text.includes(`checkout: "${pr}"`))
+  await until(() => focus.on === 'main', 'the review is shown again')
+})
+
+test('with no live session, a PR review’s findings go to a session of this review, else to a new agent in the PR’s checkout', async () => {
+  const past = { main: [...otherPr, { sessionId: 's-mine', branch: 'feature' }], pr: [{ sessionId: 's-unknown', branch: 'fix/cart' }] }
+  const none = await prReview({ past })
+  assert.equal((await none.handOver()).result?.path, 'launch')
+  assert.deepEqual([none.host.callsOf('agent.resume'), none.host.callsOf('agent.launch').map((c) => (c as { workspaceId: string }).workspaceId)], [[], ['pr']])
+  await worker!.deactivate()
+  const mine = await prReview({ past, review: { createdBy: { agent: 'claude', sessionId: 's-mine' } } })
+  assert.equal((await mine.handOver()).result?.path, 'resume')
+  assert.deepEqual(mine.host.callsOf('agent.resume').map((c) => (c as { sessionId: string }).sessionId), ['s-mine'])
+})
+
+test('a question about a PR without a checkout of its own never resumes the session of another PR', async () => {
+  const { host } = await prReview({ past: { main: otherPr }, noCheckout: true })
+  const github = { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }
+  assert.equal((await worker!.request('agent.ask', { github, prompt: 'why?' })).path, 'launch')
+  assert.deepEqual(host.callsOf('agent.resume'), [])
+})
+
+test('the next round of a PR review is asked of the PR’s live session, not of another PR’s', async () => {
+  const at = '2026-01-01T00:00:00Z'
+  const done = { status: 'done', findings: [], handoff: { at, path: 'resume', agent: 'claude', sessionId: 's-other-pr', terminalId: 't-gone', workspace: 'main folder', key: '' } }
+  const { file, host, sent } = await prReview({ live: { pr: [{ terminalId: 't-pr', state: 'done' }] }, past: { main: otherPr }, review: done })
+  await worker!.request('review.bind', { title: 'PR 7', findingIds: [], id: 'rev-7', tags: await tagsOf(file) })
+  await worker!.request('review.again', { tags: await tagsOf(file), headRef: 'fix/cart' })
+  await until(() => sent.length > 0 || host.callsOf('agent.resume').length > 0, 'an agent is asked')
+  assert.deepEqual([host.callsOf('agent.resume'), sent.map((x) => x.terminalId)], [[], ['t-pr']])
+})

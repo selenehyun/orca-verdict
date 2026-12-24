@@ -9372,7 +9372,8 @@ async function commitFiles(root, commit) {
 var emptyTree = async (root) => (await run(root, ["hash-object", "-t", "tree", "/dev/null"])).trim();
 var fixedFile = (files, path) => files.find((d) => d.path === path && fileStatus(d) !== "deleted") ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path);
 async function reviewAttachFix(args, ctx) {
-  const { file, root, review: r, update } = await locate(args, ctx);
+  const { file, root: home, review: r, update } = await locate(args, ctx);
+  const root = args.checkout === void 0 ? home : await workspaceRoot({ workspace: args.checkout }, ctx);
   if (args.commit !== void 0 && !isSafeRef(args.commit)) fail("commit: expected a git ref");
   const resolved = args.commit === void 0 ? void 0 : (await run(root, ["rev-parse", "--verify", "--quiet", `${args.commit}^{commit}`]).catch(() => "")).trim();
   const complete = Array.isArray(args.fixes) && args.fixes.every((fx) => isObj4(fx) && (fx.hunks !== void 0 || fx.noChange !== void 0));
@@ -9824,6 +9825,7 @@ var TOOLS = [
       type: "object",
       properties: {
         ...LOCATE,
+        checkout: { type: "string", description: "Absolute path of the checkout you made the fixes in, when Verdict's prompt names one: the review is in another folder." },
         commit: { type: "string", description: "Optional: only when the fix is already committed." },
         usage: { ...USAGE, description: "Optional: what this fix cost you; added up over calls. Shown as the fix agent row." },
         checks: {

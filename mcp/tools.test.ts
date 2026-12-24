@@ -368,3 +368,19 @@ test('an untracked file is reviewed from the working tree, its lines not typed o
   assert.deepEqual(r.ok && r.review.files[0].hunks?.[0].lines.map((l) => [l.type, l.newNo, l.text]), [['add', 1, '# Reviewing'], ['add', 2, ''], ['add', 3, '- `src/a.ts`: read it first.']])
   await assert.rejects(create('src/a.ts'), /src\/a\.ts is not an untracked file/)
 })
+
+test('review_attach_fix reads the fix from the checkout it was made in, for a review in another one', async () => {
+  const { root, git } = await repo()
+  await call(root, 'review_create', { id: 'c1', title: 'C', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]] })
+  await judge(join(root, `.orca/reviews/c1${REVIEW_EXT}`))
+  const checkout = `${root}-pr`
+  await git('worktree', 'add', '-q', '--detach', checkout)
+  try {
+    await writeFile(join(checkout, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+    await call(checkout, 'review_attach_fix', { read: now(), id: 'c1', workspace: root, checkout, fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], status: 'done' })
+    const r = parseReview(await readFile(join(root, `.orca/reviews/c1${REVIEW_EXT}`), 'utf8'))
+    assert.deepEqual(r.ok && r.review.findings[0].fix?.hunks[0].lines.filter((l) => l.type !== 'ctx').map((l) => l.text), ['TWO', 'two'])
+  } finally {
+    await rm(checkout, { recursive: true, force: true })
+  }
+})

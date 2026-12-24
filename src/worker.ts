@@ -234,7 +234,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const { drafts } = githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
   void drafts.resume()
   void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`))
-  const { adopt } = sessionRequests(orca, sessionDeps, life.signal)
+  const { adopt, target } = sessionRequests(orca, sessionDeps, life.signal)
 
   orca.panels.handle('review.openFile', async ({ path }, { panel }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
@@ -298,7 +298,7 @@ export default function activate(host: OrcaWorkerApi): void {
 
   // Notifications while the person is elsewhere: every review an editor reported this session, by file,
   // with the answers and fixes already seen (or told), read again on each agent status change in its workspace.
-  type Watched = { /** The tabs' entries in `watching` that resolved to this file. */ tabs: Set<string>; ws: Workspace; title: string; marks: Marks; busy: Promise<void> }
+  type Watched = { /** The tabs' entries in `watching` that resolved to this file. */ tabs: Set<string>; ws: Workspace; title: string; /** The agent the decisions went to: it may be in another workspace. */ agent?: string; marks: Marks; busy: Promise<void> }
   const watched = new Map<string, Watched>()
   /** Each tab's report key (panel and review), being resolved or watched: a report repeats every 30 s and its file is looked
    *  up once. By tab, since two tabs of one review can be bound to two copies. */
@@ -319,7 +319,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const had = watched.get(file)
     if (had) watched.delete(file)
     // Already watched under another key or tab: its marks stay, so news not yet told is not taken as seen.
-    watched.set(file, { tabs: new Set([...(had?.tabs ?? []), tab]), ws, title: review.title, marks: had?.marks ?? marksOf(r.review), busy: had?.busy ?? Promise.resolve() })
+    watched.set(file, { tabs: new Set([...(had?.tabs ?? []), tab]), ws, title: review.title, agent: r.review.handoff?.terminalId, marks: had?.marks ?? marksOf(r.review), busy: had?.busy ?? Promise.resolve() })
     // shortcut: keeps the 20 most recently registered reviews; raise it if people juggle more.
     if (watched.size > 20) {
       const [old, w] = watched.entries().next().value!
@@ -340,6 +340,10 @@ export default function activate(host: OrcaWorkerApi): void {
   /** One desktop notification. notifications.show takes only a title and body: no click action. */
   const show = (ws: Workspace, head: string, review: string) =>
     orca.host.call('notifications.show', { title: head, body: t('notify.body', { review, workspace: ws.name }) }).catch((e: Error) => orca.log(`notification not shown: ${e.message}`))
+  const agentIn = (file: string, terminalId: string) => {
+    const w = watched.get(file)
+    if (w) w.agent = terminalId
+  }
   const recheck = (file: string, w: Watched) =>
     (w.busy = w.busy.then(async () => {
       const r = parseReview(await readFile(file, 'utf8').catch(() => ''))
@@ -352,7 +356,7 @@ export default function activate(host: OrcaWorkerApi): void {
       if (head && !(await looking(w.ws, file))) await show(w.ws, head, w.title)
     }).catch((e: unknown) => orca.log(`notify ${file}: ${String(e)}`)))
   const statusSub = orca.events.on('agent.status.changed', (e) => {
-    for (const [file, w] of watched) if (inWorkspace(w.ws.id)(e)) void recheck(file, w)
+    for (const [file, w] of watched) if (inWorkspace(w.ws.id, w.agent)(e)) void recheck(file, w)
     void drafts.moved(e)
   })
   life.signal.addEventListener('abort', () => statusSub.dispose(), { once: true })
@@ -622,7 +626,7 @@ export default function activate(host: OrcaWorkerApi): void {
   })
   orca.panels.handle('upload.part', (input, { panel }) => uploadPart(panel.id, input))
   orca.panels.handle('review.handoff', async (input, { panel }) => {
-    const { tags, submitted, again, of, send, resend: resendUnknown } = unpack(input, panel.id, 'review.handoff')
+    const { tags, submitted, again, of, send, headRef, resend: resendUnknown } = unpack(input, panel.id, 'review.handoff')
     const { file, ws } = await tabFile(panel.id, tags)
     // Idempotent: a double click, a key repeat or a second window never sends twice. Checked and claimed in
     // one tick (no await between), then the same decisions as the recorded hand-off are refused too.
@@ -653,14 +657,14 @@ export default function activate(host: OrcaWorkerApi): void {
           if (entriesOf(r, '').length) unrecorded = { unrecorded: true } // nothing to keep: nothing to tell
         })
       }
-      const job = handOff(orca, ws, file, { focused: inFocus, say, record, ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
+      const job = handOff(orca, ws, file, { focused: inFocus, say, record, target: (r) => target(panel.id, ws, r, headRef), ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
       const handed = written || (disk.ok ? disk.review : undefined)
-      const target = handed ? { of: nameOf(handed) } : {}
+      const which = handed ? { of: nameOf(handed) } : {}
       going = true // from here its end frees the file
       void job.catch(() => null).finally(() => release(waitingOn))
       job.then(
-        (result) => (orca.log(`handoff ${result.path} → ${result.agent} ${result.terminalId}${result.already ? ' (already)' : ''}`), orca.panels.post('handoff.done', { ...target, result, ...unrecorded }, to)),
-        (e: Error) => (orca.log(`handoff failed: ${e.message}`), orca.panels.post('handoff.done', { ...target, error: e.message, ...unrecorded }, to))
+        (result) => (agentIn(file, result.terminalId), orca.log(`handoff ${result.path} → ${result.agent} ${result.terminalId}${result.already ? ' (already)' : ''}`), orca.panels.post('handoff.done', { ...which, result, ...unrecorded }, to)),
+        (e: Error) => (orca.log(`handoff failed: ${e.message}`), orca.panels.post('handoff.done', { ...which, error: e.message, ...unrecorded }, to))
       ).finally(() => handoffs.delete(file))
     } finally {
       if (!going) handoffs.delete(file)
@@ -691,7 +695,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const jobOf = (ws: Workspace, id: string) => join(ws.path, REVIEWS, `${id}${REVIEW_EXT}`.toLowerCase())
   const exists = (path: string) => stat(path).then(() => true, () => false)
   /** Gets `prompt` to the agent (deliver's rules), then opens `rel` once the agent has written it. Once per id. */
-  async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'agent' | 'anyLive' | 'before'>, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void; launchOnly?: true }) {
+  async function agentJob(ws: Workspace, id: string, prompt: string, who: Pick<DeliverOptions, 'sessionId' | 'terminalId' | 'agent' | 'anyLive' | 'before' | 'resumes' | 'show'> & { focused?: DeliverOptions['focused'] }, what: string, o: { busy: () => Promise<string>; opened?: { head: string; review: string }; ended?: (error?: string) => void; launchOnly?: true }) {
     const rel = join(REVIEWS, `${id}${REVIEW_EXT}`)
     const key = jobOf(ws, id)
     // Checked and set with no await between: a second click while the first is still starting adds no second job.
@@ -821,7 +825,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const again = new Map<string, Set<string>>()
   const reviewingNotice = () => notice(t('again.busy'), t('again.busyHow'), 'bot', 'neutral')
   /** 다시 리뷰 요청: the agent session that made `file` reviews HEAD again as a new round (once at a time). */
-  async function reviewAgain(ws: Workspace, file: string, text: string, panel?: string, of?: Named): Promise<string> {
+  async function reviewAgain(home: Workspace, file: string, text: string, panel?: string, of?: Named, headRef?: string): Promise<string> {
     const joins = () => {
       const panels = again.get(file)
       // Another tab pressing it meanwhile is told when it ends too.
@@ -838,6 +842,8 @@ export default function activate(host: OrcaWorkerApi): void {
     // Told to the agent by its id: one without gets it first.
     if (!prev.id) prev = await updateReview(file, (now) => (sameReview(prev, now) ? now : coded('handoff.otherReview')))
     const previous = prev.id!
+    // A PR's review: by the PR's agent, in its checkout.
+    const { ws, ...pr } = (await target(panel ?? '', home, prev, headRef)) ?? { ws: home }
     // Same base name, the new head: self-review-pr-2042-0118077b9695 → self-review-pr-2042-81dbea94f…, -2, -3 on the same head.
     // A file name (or an older id) may hold what review_create refuses in an id (ASK_ID_RE): replaced, and left out as `previous`.
     const stem = name.replace(/-r\d+$/, '').replace(/-[0-9a-f]{12}$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 60) || 'review'
@@ -851,7 +857,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const by = prev.createdBy
     const panels = new Set(panel ? [panel] : [])
     again.set(file, panels) // until its own job ends: the id is free, so no other round writes there
-    await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined), { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}), before: stillHolds(file, prev) }, `re-review ${previous}`, {
+    await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined), { ...(prev.github ? pr : { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }), before: stillHolds(file, prev) }, `re-review ${previous}`, {
       busy: reviewingNotice,
       opened: { head: t('notify.again'), review: prev.title },
       // The editors that asked show "reviewing again" until told.
@@ -860,9 +866,9 @@ export default function activate(host: OrcaWorkerApi): void {
     return reviewingNotice()
   }
   orca.panels.handle('review.again', async (input, { panel }) => {
-    const { tags, of } = unpack(input, panel.id, 'review.again')
+    const { tags, of, headRef } = unpack(input, panel.id, 'review.again')
     const { file, ws, text } = await tabFile(panel.id, tags)
-    await reviewAgain(ws, file, text, panel.id, of)
+    await reviewAgain(ws, file, text, panel.id, of, headRef)
     return { ok: true as const, gen: WORKER_GEN }
   })
   /** The file's round is over: the next click asks for a new one. */
