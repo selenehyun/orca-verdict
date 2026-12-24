@@ -1716,7 +1716,7 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
   const boxes = askBoxes(x.id)
   // Never under the words being typed or sent.
   const oneLine = boxes.length > 0 && focusKey !== replyKey && on.inflight?.key !== replyKey
-  // A card with no follow-up of its own (its last answer is late, or its change waits for the person) leaves asking to the header.
+  // A card with no follow-up of its own (its last answer is late, or its change waits for the person) leaves asking to the foot.
   // Length first: a card whose only question just failed to send has none for one draw.
   const answered = mine.some((a) => takesMore(a) || (a.turns.length > 1 && a.turns.at(-1)!.answer === undefined && !a.turns.at(-1)!.late))
   const reply = () => {
@@ -1745,9 +1745,13 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
     if (focused) document.getElementById(`ght-${x.id}`)?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
   }) : null
   const unresolve = x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
+  const resolve = x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => {
+    resolve!.focus({ preventScroll: true }) // out of the reply box, or the keyboard would be held for it after it is gone
+    void write(on, 'resolve', { op: 'resolve', threadId: x.id }, undefined, tab ? undefined : () => keepFolded(x.id))
+  }) : null
   const actions = h('div', { class: 'gh-row' },
     answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? showBox(x.id) : showBox(x.id, x.id, `ask:${x.id}`))),
-    x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
+    resolve,
     folded ? null : unresolve)
   // An empty reply box shrinks when it loses the focus: the button would move from under the pointer before the click.
   actions.addEventListener('mousedown', (e) => document.activeElement?.matches('textarea') && actions.parentElement!.contains(document.activeElement) && e.preventDefault())
@@ -1770,11 +1774,10 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
           tab?.code,
           ...x.comments.map((c) => commentEl(c, readOnly)),
           ...mine.map(askedEl),
-          on.askOpen.has(x.id) ? askBox(x.id, t('agent.askPlaceholder'), () => {
+          h('div', { class: 'gh-foot' }, on.askOpen.has(x.id) ? askBox(x.id, t('agent.askPlaceholder'), () => {
             const thread = active() ? threads.find((y) => y.id === x.id) : undefined
             return thread && { review: nameOf(r()!), path: thread.path, thread: thread.id, title: t('ask.aboutThread'), context: threadContext(thread), turns: [] }
-          }, undefined, () => (showBox(x.id), focusAnchor(`ask:${x.id}`))) : null,
-          h('div', { class: 'gh-foot' }, !readOnly && x.viewerCanReply
+          }, undefined, () => (showBox(x.id), focusAnchor(`ask:${x.id}`))) : null, !readOnly && x.viewerCanReply
             ? h(
                 'div',
                 { class: 'gh-reply' },
@@ -1796,6 +1799,13 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
     markEntry(x.id, true)
   })
   return el
+}
+/** A thread on the diff is about to fold from its end: its head comes to just below the file's, or code far below would take its place. */
+function keepFolded(id: string) {
+  const card = () => document.querySelector<HTMLElement>(`.diff [id="ght-${CSS.escape(id)}"]`)
+  const at = card()?.getBoundingClientRect()
+  const edge = card()?.closest('.file')?.querySelector('.file-head')?.getBoundingClientRect().bottom
+  if (at && edge !== undefined && at.top < edge && at.bottom > edge && !openResolved.has(id)) host.keepZonePosition(card, edge + 8)
 }
 /** The line an earlier one is at now, when that is certain (lineNow). */
 const nowAt = (x: GhThread) => {

@@ -247,6 +247,8 @@
 45 GH=remote AGENT=working LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh wide-entry
 15 GH=remote AGENT=working LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh thread-boxes
 15 GH=remote AGENT=working LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh thread-boxes
+25 GH=remote AGENT=working LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh thread-foot
+25 GH=remote AGENT=working LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh thread-foot
 10 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount comment
 11 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount dismiss
 10 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount ask
