@@ -55,18 +55,26 @@ export const heightScope = (r: Review) => JSON.stringify([
 const busy = (r: Review) => runActive(r) || r.findings.some((f) => openQuestion(f) || f.explain?.requests.some(waitingForAgent))
 
 /** Orca refused the write for want of room. It gives no code of its own, only this message. */
-export const isFull = (e: unknown) => /\bstorage exceeds /.test(String((e as Error | undefined)?.message ?? e))
+const isFull = (e: unknown) => /\bstorage exceeds /.test(String((e as Error | undefined)?.message ?? e))
 /** `set`, with room made once and the write tried again when storage is full. `say`: it is still full. */
-export const setWithRoom = (set: StorageApi['set'], free: () => Promise<unknown>, say: () => void): StorageApi['set'] => async (key, value) => {
-  try {
-    await set(key, value)
-  } catch (e) {
-    if (!isFull(e)) throw e
-    await free().catch(() => undefined) // a worker from before this has no such request
-    await set(key, value).catch((again: unknown) => {
-      if (isFull(again)) say()
-      throw again
-    })
+export const setWithRoom = (set: StorageApi['set'], free: () => Promise<unknown>, say: () => void): StorageApi['set'] => {
+  const newest = new Map<string, object>()
+  return async (key, value) => {
+    const mine = {}
+    newest.set(key, mine)
+    try {
+      await set(key, value)
+    } catch (e) {
+      if (!isFull(e)) throw e
+      await free().catch(() => undefined) // a worker from before this has no such request
+      if (newest.get(key) !== mine) return // written again meanwhile: this value is the older one
+      await set(key, value).catch((again: unknown) => {
+        if (isFull(again)) say()
+        throw again
+      })
+    } finally {
+      if (newest.get(key) === mine) newest.delete(key)
+    }
   }
 }
 
@@ -123,18 +131,22 @@ export function reviewRecords(storage: StorageApi, deps: Deps) {
     const over = (share: number) => count > KEYS * share || bytes > BYTES * share
     if (!over(HIGH)) return
     const before = count
-    const used = new Map<string, Used>()
-    for (const key of keys) {
-      const u = key.startsWith(USED) && asUsed(await storage.get(key))
-      if (u) used.set(key.slice(USED.length), u)
+    const readUsed = async (from: string[]) => {
+      const found = new Map<string, Used>()
+      for (const key of from) {
+        const u = key.startsWith(USED) && asUsed(await storage.get(key))
+        if (u) found.set(key.slice(USED.length), u)
+      }
+      return found
     }
+    let used = await readUsed(keys)
     const named = (key: string) => [...used.values()].some((u) => names(u, key))
     const shared = new Set(keys.filter((key) => SHARED.test(key) && nameIn(key) === undefined))
-    // A shared record no review names goes alone. Records from before `used` have no time: Orca lists keys in the order they were
-    // made, so those go first, the first made before the others.
+    // Records from before `used` have no time: Orca lists keys in the order they were made, so those go first, the first made
+    // before the others.
     const groups = new Map<string, string[]>()
     for (const key of keys) {
-      const name = nameIn(key) ?? (shared.has(key) && !named(key) ? `\n${key}` : undefined)
+      const name = nameIn(key)
       if (name !== undefined) groups.set(name, [...(groups.get(name) ?? []), key])
     }
     const remove = async (key: string) => {
@@ -150,12 +162,20 @@ export function reviewRecords(storage: StorageApi, deps: Deps) {
       if (stay.has(name) || Date.now() - at(name) < DAY) continue
       if (u && (await Promise.all(u.files.map(reviewIn))).some((r) => r && nameOf(r) === name && busy(r))) continue
       // Opened since, maybe by another worker.
-      if (!name.startsWith('\n') && (asUsed(await storage.get(USED + name))?.at ?? 0) !== at(name)) continue
+      if ((asUsed(await storage.get(USED + name))?.at ?? 0) !== at(name)) continue
       used.delete(name)
       for (const key of own) if (key !== USED + name) await remove(key)
       if (!u) continue
       for (const key of shared) if (names(u, key) && !named(key)) shared.delete(key), await remove(key)
       await remove(USED + name) // last: a sweep cut short leaves the review to the next one
+    }
+    // A shared record no review names may be of one that is open, and a model call was paid for it: only once no review may go,
+    // and not when a tab has named it since. Few reviews are left by then, so reading theirs each time is cheap.
+    for (const key of shared) {
+      if (!over(LOW)) break
+      if (named(key)) continue
+      used = await readUsed(await storage.keys())
+      if (!named(key)) await remove(key)
     }
     deps.log(`storage: ${before - count} old records removed, ${count} left`)
     return before - count

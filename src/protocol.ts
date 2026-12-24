@@ -81,11 +81,11 @@ export type SymbolAnswer =
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
     /** The tab is still open: its review's records are in use. */
     'review.used': { input: Record<string, never>; output: { ok: true } }
     /** Orca refused a write because storage is full: makes room (src/storage.ts). */
     'storage.free': { input: Record<string, never>; output: { ok: true } }
+    /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
     'review.openFile': { input: { path: string }; output: { opened: true } }
     /** Mirrors the review's progress on the status bar item. */
     'review.status': {

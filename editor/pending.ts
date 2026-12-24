@@ -22,8 +22,9 @@ export const onFrame = ((event: string, receive: (payload: unknown) => void) =>
 /** How the editor says that storage is full (editor/main.ts). */
 let sayFull = () => {}
 export const onFull = (say: () => void) => void (sayFull = say)
-/** Every write of the editor to `orca.storage`: makes room once when it is full. */
-export const store = setWithRoom((key, value) => orca.storage.set(key, value), () => frameRequest('storage.free', {}), () => sayFull())
+/** Every write of the editor to `orca.storage`: makes room once when it is full. That reads every record, which can take longer
+ *  than Orca's 30 s on a busy machine. */
+export const store = setWithRoom((key, value) => orca.storage.set(key, value), () => frameRequest('storage.free', {}, { timeoutMs: 120_000 }), () => sayFull())
 
 let bindGate: Promise<string | undefined> = Promise.resolve(undefined)
 /** The tab's bind (editor/main.ts bindHome), settling to why it was refused, or nothing once bound: every request about the

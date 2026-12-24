@@ -1112,11 +1112,11 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
   tab('review.openFile', { path }).catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
 }
 listenHandoff()
-// A restarted worker has no binding for this tab: bound again at once, where it was bound before.
 let saidFull = false
 const storageFull = () => void (saidFull || ((saidFull = true), flash(t('storage.full'))))
 onFull(storageFull)
 onFrame('storage.full', storageFull)
+// A restarted worker has no binding for this tab: bound again at once, where it was bound before.
 onFrame('worker.started', ({ gen }) => (waits.started(gen), (refusal || (boundGen !== undefined && gen !== boundGen)) && void rebind()))
 
 // ---- rendering ----

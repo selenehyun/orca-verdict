@@ -7,7 +7,7 @@ import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 
 import { parseReview, serializeReview, textTag, type Review } from './format'
 import { draftSlot } from '../editor/sync'
 import { onFull } from '../editor/pending'
-import { isFull, setWithRoom } from './storage'
+import { setWithRoom } from './storage'
 import { makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
@@ -160,6 +160,39 @@ test('two workers sweep one store at once and take no more than one would', asyn
   assert.deepEqual(Array.from({ length: 140 }, (_, i) => left(store, i).length).filter((n) => n && n !== 5), [])
 })
 
+test('records that name no review go after every review that may go, and not once a tab names them', async () => {
+  root = (await makeRepo()).root
+  const path = await file('open')
+  const store: Store = new Map([...settings, ['tabs.bound', { p: { file: path, real: path } }], ['view:open', 1], ['review-order-v1:open', 'paid'], ['changed-behavior:open', 'paid']])
+  // Old reviews enough to get to half: nothing unnamed goes, though all of it is older.
+  for (let i = 0; store.size < 800; i++) store.set(`view:old-${i}`, 1)
+  await swept(await mount(store))
+  assert.deepEqual([store.size, store.get('review-order-v1:open'), store.get('changed-behavior:open')], [512, 'paid', 'paid'])
+  // Not enough: they go too, the first made first, but for the one a tab names while the sweep runs.
+  store.clear()
+  for (const [key, value] of [...settings, ['view:old-0', 1]] as [string, unknown][]) store.set(key, value)
+  for (let i = 0; store.size < 800; i++) store.set(`review-order-v1:${i}`, 'paid')
+  const drop = store.delete.bind(store)
+  store.delete = (key) => {
+    if (key === 'review-order-v1:4') store.set('used:late', { at: Date.now(), files: [], also: ['review-order-v1:5'] })
+    return drop(key)
+  }
+  await swept(await mount(store))
+  assert.deepEqual(['view:old-0', 'review-order-v1:0', 'review-order-v1:4', 'review-order-v1:5', 'review-order-v1:6', 'review-order-v1:700'].filter((key) => store.has(key)), ['review-order-v1:5', 'review-order-v1:700'])
+  assert.equal(store.size, 513) // half, and the record the tab made meanwhile
+})
+
+test('a refused write never lands over a newer one made while room was made', async () => {
+  const store: Store = new Map(Array.from({ length: 1024 }, (_, i) => [`view:${i}`, 1]))
+  let newer: Promise<void> | undefined
+  const set = setWithRoom(async (key, value) => put(store, key, value), async () => {
+    store.delete('view:0')
+    await (newer ??= set('focusMode', false))
+  }, () => assert.fail('still full'))
+  await set('focusMode', true)
+  assert.equal(store.get('focusMode'), false)
+})
+
 test('with nothing to remove, a refused write is told once', async () => {
   const store: Store = new Map(settings)
   const now = Date.now()
@@ -172,7 +205,7 @@ test('with nothing to remove, a refused write is told once', async () => {
   let told = 0, freed = 0
   await assert.rejects(setWithRoom(async () => { throw new Error('storage exceeds the 1024-key limit') }, async () => void freed++, () => void told++)('k', 1), /1024-key/)
   await assert.rejects(setWithRoom(async () => { throw new Error('value exceeds 262144 bytes') }, async () => void freed++, () => void told++)('k', 1), /262144/)
-  assert.deepEqual([told, freed, isFull(new Error('value exceeds 262144 bytes'))], [1, 1, false])
+  assert.deepEqual([told, freed], [1, 1])
 })
 
 test('the editor asks for room before a draft is lost, and says it when there is none', async () => {
@@ -182,7 +215,13 @@ test('the editor asks for room before a draft is lost, and says it when there is
   const asked: string[] = []
   Object.defineProperty(globalThis, 'orca', { configurable: true, value: {
     storage: { set: async (key: string, value: unknown) => put(store, key, value), delete: async (key: string) => void store.delete(key) },
-    plugin: { request: async (name: string) => (asked.push(name), room && store.delete('view:0'), { ok: true }) }
+    // On a busy machine: room is there after 40 s, and Orca gives up on a request after 30 s unless told otherwise.
+    plugin: { request: async (name: string, _: unknown, options?: { timeoutMs?: number }) => {
+      asked.push(name)
+      if ((options?.timeoutMs ?? 30_000) < 40_000) throw new Error('timeout')
+      if (room) store.delete('view:0')
+      return { ok: true }
+    } }
   } })
   onFull(() => told++)
   try {
