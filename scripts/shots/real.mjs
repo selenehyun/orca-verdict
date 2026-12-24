@@ -12624,7 +12624,13 @@ if (process.argv[5] === 'gh') {
     await key('Escape', 'Escape')
     await key('Escape', 'Escape')
     const plusAt = async (code, modifiers = 0) => {
-      await scrollTo('.editor.modified .view-line', code.replace(/ /g, '\u00a0'))
+      const toLine = () => scrollTo('.editor.modified .view-line', code.replace(/ /g, '\u00a0'))
+      if (!await toLine()) {
+        // Monaco draws only the lines near the screen, and typing in a box out of view has moved the page to it.
+        await ev(`document.querySelector('main.diff').scrollBy(0, document.querySelector('.file[aria-label="src/cart.ts"]').getBoundingClientRect().top - 100)`)
+        await sleep(500)
+        await toLine()
+      }
       await sleep(300)
       const point = await at(code, code.split(' ')[0])
       assert.ok(point, `visible comment line: ${code}`)
@@ -12834,6 +12840,7 @@ if (process.argv[5] === 'gh') {
     await press('[data-anchor="row.second-comment"]')
     await plusAt("if (code === 'VIP')")
     assert.equal(await value(), '    두 번째 제안\n', 'the new suggestion does not replace an accepted draft')
+    await key('End', 'End') // The box opened below the screen: a caret key shows it, or the sending key would only do that.
     await key('Enter', 'Enter', MOD)
     await sleep(700)
     assert.equal(await ev('window.__gh.writes[0]?.body'), secondDraft, 'submitting keeps the draft’s whitespace')
