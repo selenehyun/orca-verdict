@@ -64,7 +64,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.ts` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`) |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
-| `src/symbols.ts`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts the thread. The thread runs the TypeScript service over those texts, held in memory |
+| `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. The thread runs the TypeScript service over those texts, held in memory |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
 | `vendor/typescript/`, `scripts/vendor-typescript.sh` | TypeScript 5.9.3 as one minified file (3.5 MB) and the declarations of the language and the DOM. Loaded only by the search thread. Do not edit the generated files |
@@ -268,7 +268,7 @@ Names are resolved by the TypeScript service, never matched by spelling: text se
 The peek says **confirmed usages** and never claims to be complete:
 
 - One search loads a limited number of files, runs for at most 20 seconds and shows 200 rows at a time. When a limit cut it, the peek says so and offers **Keep searching**.
-- The thread's heap is capped at 768 MB. It ends after 5 minutes without a search. A search that gives no sign for 30 seconds is ended, as is one that is cancelled and does not stop within 3 seconds; the next search starts a new thread.
+- The search runs in a process of its own, with a heap capped at 768 MB. It ends after 5 minutes without a search. A search that gives no sign for 30 seconds is ended, as is one that is cancelled and does not stop within 3 seconds; the next search starts a new one.
 - A file over 1.5 million characters isn't read. When it holds the name, it counts as a place that couldn't be checked.
 - When the PR's commit isn't in a local clone, only the PR's own files are searched for usages, and the peek says so. Every file is then a request to GitHub, so a search reads at most 80, project settings included; at least 20 of them are left for the types the PR's files use. When that isn't enough, the message or the peek says that 80 is the limit without a clone.
 - Clicking or pressing a key before the first result ends the search, so a late answer doesn't take you away from where you went.
