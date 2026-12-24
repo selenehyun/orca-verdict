@@ -746,7 +746,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     provisional = false
     const retryViewed = reconcileViewed(next, got, no)
     const waited = (desk.submitOpen || !!mergeHere()) && settling()
-    if (applyLoad(next, got, r()!, all) || wasProvisional || waited) renderKeepingAnchor()
+    if (applyLoad(next, got, r()!, all) || wasProvisional || waited) host.render()
     mergeReading = readMergeInfo()
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
@@ -757,7 +757,7 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     const code = codeOf(msg)
     status = code === 'gh.err.noPr' ? 'off' : loadHere() && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : 'error'
     error = status === 'off' ? '' : msg
-    renderKeepingAnchor()
+    host.render()
   }
 }
 
@@ -1215,6 +1215,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) delete turn.githubReply
   const verdictRevision = from.submitRevision
+  let failed = false
+  const pressesThen = presses
   const resolved = review.github && !review.repo && threads.some((x) => x.isResolved && (
     (m.op === 'reply' || m.op === 'unresolve') ? m.threadId === x.id :
       (m.op === 'edit' || m.op === 'delete') && x.comments.some((c) => c.id === m.commentId)
@@ -1279,6 +1281,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
         return focusMerge()
       }
     }
+    failed = true
     tell(why(e))
     // Refused for what GitHub holds now: show that, so the next press is about it.
     const code = codeOf(from.notice)
@@ -1292,6 +1295,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   }
   from.inflight = undefined
   busy = ''
+  // Not sent: back to its text, unless the person went on to something else.
+  if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) focusKey = draftKey
   host.render()
 }
 
@@ -1314,6 +1319,15 @@ const lineLabel = (x: GhThread) => {
 }
 const stateLabel = (s: ThreadState) => t(`gh.state.${s}`)
 
+/** How many keys, pointer presses and wheel turns there were (a held key is one). */
+let presses = 0
+for (const type of ['keydown', 'pointerdown', 'wheel']) addEventListener(type, (e) => { if (!(e as KeyboardEvent).repeat) presses++ }, true)
+let kept: Element | undefined
+/** Focus a redraw took, given back (editor/main.ts): no move of the person, so it does not stop a focusSoon. */
+export function keepOn(el: HTMLElement) {
+  kept = el
+  el.focus({ preventScroll: true })
+}
 let focusEpoch = 0
 addEventListener('blur', () => focusEpoch++)
 /** Give a specific control focus a frame later, while the person is still here. */
@@ -1321,7 +1335,7 @@ export function focusSoon(focus: () => void) {
   const was = document.activeElement
   const epoch = focusEpoch
   requestAnimationFrame(() => {
-    if (epoch === focusEpoch && document.hasFocus() && (document.activeElement === was || document.activeElement === document.body)) focus()
+    if (epoch === focusEpoch && document.hasFocus() && [was, document.body, kept].includes(document.activeElement!)) focus()
   })
 }
 type MarkRange = { first: number; size: number }
@@ -1443,7 +1457,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     // Given back already, its caret too (editor/main.ts keepTyping)? Then this does nothing.
     // Monaco draws a box in a file that just opened some frames later, and until then it takes no focus.
     const give = (tries: number) => focusSoon(() => {
-      if (!ta.isConnected) return
+      if (!ta.isConnected || document.activeElement === ta) return
       ta.focus({ preventScroll: true })
       if (document.activeElement === ta) ta.setSelectionRange(ta.value.length, ta.value.length)
       else if (tries) give(tries - 1)
@@ -2133,16 +2147,6 @@ function reconcileViewed(next: GhLoad, got: Awaited<ReturnType<typeof pages>>, r
   return retry
 }
 
-function renderKeepingAnchor(draw = () => host.render()) {
-  const was = document.activeElement as HTMLElement | null
-  const anchor = was?.dataset.anchor
-  draw()
-  if (!anchor || document.activeElement !== document.body) return
-  const now = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)
-  now?.focus({ preventScroll: true })
-  if (was instanceof HTMLTextAreaElement && now instanceof HTMLTextAreaElement) now.setSelectionRange(was.selectionStart, was.selectionEnd)
-}
-
 /** V and both Viewed checkboxes use the same per-file write. */
 function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
   const review = r(), on = desk, confirmed = viewed[path]
@@ -2157,7 +2161,7 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
   viewedWrites.set(path, write)
   viewed[path] = desired
   host.foldViewed(path, checked, queued)
-  renderKeepingAnchor()
+  host.render()
   if (checked) host.viewed?.()
   if (queued) return
 
@@ -2187,14 +2191,14 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
         })
         write.confirmed = value
         write.verify = true
-        if (result.reconciled) renderKeepingAnchor(() => host.flash(t('gh.reconciled')))
+        if (result.reconciled) host.flash(t('gh.reconciled'))
       } while (current() && write.desired !== write.confirmed)
     } catch (e) {
       const message = why(e)
       const notice = `${path}: ${textOf(message)}`
       noticeChanged = notice !== on.notice
       on.notice = notice
-      if (on !== desk) renderKeepingAnchor(() => host.flash(notice))
+      if (on !== desk) host.flash(notice)
       reread = ['gh.err.unknownOutcome', 'gh.err.account', 'gh.err.stale'].includes(codeOf(message) ?? '')
     } finally {
       write.settled = started
@@ -2202,7 +2206,7 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
         const changed = viewed[path] !== write.confirmed
         viewed[path] = write.confirmed
         if (changed) host.viewedRefused(path, write.confirmed === 'VIEWED')
-        if (changed || noticeChanged) renderKeepingAnchor()
+        if (changed || noticeChanged) host.render()
         if (reread) void refresh(false)
       }
     }
@@ -2528,7 +2532,7 @@ function overlay(): HTMLElement | null {
     })
     return h('label', { class: 'gh-radio' }, input, h('span', {}, h('b', {}, t(`gh.event.${ev}`)), h('small', {}, t(`gh.eventDesc.${ev}`))))
   }
-  const summary = textBox('submit', t('gh.submitPlaceholder'), submit)
+  const summary = textBox('submit', t('gh.submitPlaceholder'), submit, '', () => ((desk.submitOpen = false), host.render()))
   summary.dataset.anchor = 'submit.text'
   const dialog = h(
     'div',
@@ -2542,7 +2546,7 @@ function overlay(): HTMLElement | null {
       'div',
       { class: 'gh-row' },
       load.pr.pending
-        ? btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, disabled: !!busy || settling() }, () => {
+        ? btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, 'data-anchor': 'submit.discard', disabled: !!busy || settling() }, () => {
             const key = armKey()
             if (!key || desk.discardArmed !== key) return (desk.discardArmed = key), host.render()
             desk.discardArmed = ''

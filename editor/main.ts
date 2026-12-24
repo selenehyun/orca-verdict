@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, mountGithub, tickCommentTimes } from './github'
+import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -1561,38 +1561,119 @@ function keepTyping() {
   layOut(now) // or the letters typed until the next frame are lost
   give(30)
 }
-/** Return focus to the same control after a redraw, or to its container if the control disappeared. */
-export function keepPopupFocus(): () => void {
-  const was = document.activeElement as HTMLElement | null
-  const pop = was?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
-  if (!was || !pop) return () => {}
-  const top = pop.scrollTop
-  const summary = pop.matches('.summary')
-  const name = (el: HTMLElement) => summary && el.dataset.anchor
-    ? `anchor:${el.dataset.anchor}`
-    : el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
+/** A popup drawn again, or taken off the page and put back, is scrolled to where it was. */
+function keepPopupScroll() {
+  const pop = document.activeElement?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
+  const top = pop?.scrollTop
   return () => {
-    if (was.isConnected) {
-      was.focus({ preventScroll: true })
-      pop.scrollTop = top // taken off the page and put back, it lost this
-      return
-    }
-    const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
-    if (now) now.scrollTop = top
-    const controls = summary ? 'button:not(:disabled), summary' : 'button, input'
-    const next = summary && was.matches('.primary')
-      ? now?.querySelector<HTMLElement>('button.primary:not(:disabled)')
-      : [...(now?.querySelectorAll<HTMLElement>(controls) ?? [])].find((x) => name(x) === name(was))
-    ;(next ?? now)?.focus()
+    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${pop.classList[0]}`))
+    if (now) now.scrollTop = top!
   }
 }
+/** The control the person is on, by names a redraw keeps; `at` is the box that has the focus while the control is gone.
+ *  `from` is the one they were on before the dialog, note or text box (`layer`) it is in. `pointer`: they came to it with the mouse. */
+type Held = { el: HTMLElement; own?: string; boxes: string[]; layer?: string; from?: Held; pointer: boolean; at?: HTMLElement }
+let lastOn: Held | undefined
+let backing = false
+let byPointer = false
+addEventListener('pointerdown', () => void (byPointer = true), true)
+addEventListener('keydown', () => void (byPointer = false), true)
+const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]']
+const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
+const labelOf = (el: Element) => el.getAttribute('aria-label') ?? (el.textContent || el.closest('label')?.textContent)
+const keptName = (el: HTMLElement) =>
+  el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
+const usable = (x: Element) => seen(x) && !x.matches(':disabled')
+const isId = (name: string) => /^\[id="(card|ght)-/.test(name) // a card or a thread
+const firstSeen = (selector: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(selector)].find(seen)
+addEventListener('focusin', (e) => {
+  if (backing) return e.stopImmediatePropagation() // no one went there: a thread is not chosen by it
+  const el = e.target as HTMLElement
+  if (el.closest('.find-widget')) return void (lastOn = undefined)
+  const boxes: string[] = []
+  for (let x = el.parentElement; x; x = x.parentElement) if (keptName(x)) boxes.push(keptName(x)!)
+  const layer = LAYERS.find((x) => el.closest(x))
+  let from = layer ? lastOn : undefined
+  for (let x = lastOn; x && layer; x = x.from) if (x.layer === layer) from = x.from
+  lastOn = { el, own: keptName(el), boxes, layer, from, pointer: byPointer }
+}, true)
+/** Before a redraw. Nothing has the focus though its control is there: the person left it. */
+function leftFocus() {
+  if (lastOn && document.activeElement === document.body && (lastOn.at ?? lastOn.el).checkVisibility() && usable(lastOn.at ?? lastOn.el)) lastOn = undefined
+}
+function sameControl({ el, own, boxes }: Held) {
+  if (usable(el)) return el
+  // The next card has an Accept too: a control in a card or a thread is only looked for in that one.
+  const id = boxes.find(isId)
+  const root = id ? firstSeen(id) : document
+  if (!root) return
+  const at = boxes.findIndex((x) => x === id || firstSeen(x, root))
+  if (at < 0 && boxes.length && !own) return
+  const all = [...(at < 0 || boxes[at] === id ? root : firstSeen(boxes[at], root)!).querySelectorAll<HTMLElement>(el.localName)].filter(usable)
+  const step = '.summary .primary' // the finish dialog's main button, also when the next step is another one
+  if (own) return all.find((x) => x.matches(el.matches(step) ? step : own))
+  if (at > 0) return
+  const toggles = all.filter((x) => el.ariaExpanded && x.ariaExpanded && x.className === el.className)
+  return all.find((x) => labelOf(x) === labelOf(el)) ?? (toggles.length === 1 ? toggles[0] : undefined) // its label may say the other state
+}
+/** Where the person goes on when the control is gone, nearest first. */
+function boxesOf({ el, own, boxes, layer }: Held) {
+  const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
+  const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
+  // .summary, not the dialog around it: the finish dialog's keys work only in there.
+  return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
+    .filter((x): x is HTMLElement => !!x && seen(x))
+}
+/** After a redraw: the focus is on the same control, else on what opened the box that closed, else on the nearest box. Never a
+ *  scroll, and nothing when the focus is somewhere already. */
+function backOn(tries = 30) {
+  const was = lastOn
+  const free = () => {
+    const now = document.activeElement
+    // One hidden or disabled just now has the focus until the next frame.
+    return lastOn === was && !typed && document.hasFocus() && (!now || now === document.body || now === was?.at || !usable(now))
+  }
+  if (!was || !free()) return
+  const opener = was.from && !firstSeen(was.layer!) ? was.from : undefined
+  const back = sameControl(was) ? was : opener && sameControl(opener) ? opener : undefined
+  // After a click the next key is the review's: Space there would press the button again. Only typing, a checkbox (Space takes the click back) and an open dialog go on.
+  if (opener?.pointer || (was.pointer && !(back === was && was.el.matches(`${BOX}, [type="checkbox"]`)) && !(DIALOGS.includes(was.layer!) && firstSeen(was.layer!)))) return
+  const give = (el: HTMLElement) => {
+    layOut(el)
+    if (!el.matches('[tabindex], button, a, input, textarea, summary')) el.tabIndex = -1
+    backing = true
+    keepOn(el)
+    backing = false
+    if (document.activeElement !== el) return false
+    if (el.matches(BOX)) {
+      const from = back?.el as HTMLTextAreaElement
+      typed = el as HTMLTextAreaElement
+      typed.setSelectionRange(from.selectionStart, from.selectionEnd)
+    }
+    return true
+  }
+  if (back) {
+    const el = sameControl(back)!
+    if (give(el)) return void (lastOn = { ...back, el, at: undefined })
+  }
+  if (document.activeElement === was.at) return
+  if (tries < 30 && (!back || !tries)) {
+    const at = boxesOf(opener ?? was).slice(0, tries ? 1 : undefined).find(give)
+    const layer = at && LAYERS.find((x) => at.closest(x))
+    if (at) return void (lastOn = layer && layer !== was.layer ? { el: at, own: keptName(at), boxes: [], layer, from: was, pointer: false } : { ...(opener ?? was), at })
+  }
+  if (tries) requestAnimationFrame(() => free() && backOn(tries - 1)) // Monaco lays a card out some frames later
+}
+addEventListener('focus', () => (leftFocus(), backOn()))
 /** The bottom bar alone, by render()'s rules: it holds the dismiss note. */
 export function drawBar() {
   if (waitsForText(render)) return
-  const refocus = keepPopupFocus()
+  leftFocus()
+  const rescroll = keepPopupScroll()
   slots.bar.replaceChildren(renderBar())
-  refocus()
+  rescroll()
   keepTyping()
+  backOn()
 }
 /** Makes the page behind the overlay inert, or gives it back; the status a screen reader hears stays. */
 function coverPage(on: boolean) {
@@ -1606,7 +1687,8 @@ export function render() {
   noteViewed(review) // before the box: one in a file marked Viewed elsewhere stays
   settleBox()
   counts.renders++
-  const refocus = keepPopupFocus()
+  leftFocus()
+  const rescroll = keepPopupScroll()
   const r = review
   const resizeHandle = document.activeElement?.closest('.card-resize')
   const resizeCard = resizeHandle && shownReview && sameReview(shownReview, r)
@@ -1692,11 +1774,12 @@ export function render() {
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   coverPage(modal)
   showNow()
-  refocus()
+  rescroll()
   hub.keepView()
   announceDrawn()
   if (openingFinish) slots.overlay.querySelector<HTMLElement>('.summary [data-autofocus]')?.focus()
   keepTyping()
+  backOn()
   pushStatus(r)
   cursor?.refresh()
 }

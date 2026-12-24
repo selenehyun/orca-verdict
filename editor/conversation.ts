@@ -135,13 +135,15 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
   return el
 }
 
-/** Where the focus goes when its entry was drawn again: the same control, else the entry's first one. Text boxes are main.ts keepTyping's. */
+/** Where the focus goes when its entry was drawn again: the same control, else a post's or row's first one. Text boxes are main.ts keepTyping's. */
 function refocus(was: HTMLElement, id: string | undefined) {
   if (was.isConnected || was.matches('textarea') || !root?.isConnected) return
   const box = root.querySelector(`[data-id="${CSS.escape(id ?? '')}"]`)
   if (box?.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) return // a box just opened: it takes the focus itself (textBox)
   const all = [...(box?.querySelectorAll<HTMLElement>('button:not(:disabled), a, summary') ?? [])]
-  const next = all.find((el) => was.dataset.anchor ? el.dataset.anchor === was.dataset.anchor : el.textContent === was.textContent) ?? all[0] ?? root.querySelector<HTMLElement>('button')
+  const same = all.find((el) => was.dataset.anchor ? el.dataset.anchor === was.dataset.anchor : el.textContent === was.textContent)
+  // In a thread, main.ts backOn knows better: what opened the box that closed, or the thread.
+  const next = same ?? (box?.querySelector('.gh-thread') ? undefined : all[0] ?? root.querySelector<HTMLElement>('button'))
   next?.focus({ preventScroll: true })
 }
 
