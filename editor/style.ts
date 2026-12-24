@@ -647,7 +647,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .wide-head { position: sticky; top: 2px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px -22px 8px; padding: 6px 22px 8px; background: var(--orca-background); box-shadow: 0 1px 0 var(--orca-border); }
 .wide pre { scroll-margin-top: 92px; }
 /* Text keeps to a width that reads well; code may use the rest. */
-.wide :is(.md > :not(.md-code), .gh-asked, .gh-ask, .gh-reply) { max-width: 860px; }
+.wide :is(.md > :not(.md-code), .gh-asked, .gh-ask, .gh-edit, .gh-reply) { max-width: 860px; }
 .wide > .gh-c { padding: 0; border: 0; }
 .wide-old:empty + .gh-c { border-top: 0; } /* the head has a line already */
 .wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }

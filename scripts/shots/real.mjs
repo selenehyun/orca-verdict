@@ -6562,6 +6562,35 @@ if (process.argv[5] === 'gh') {
       await press(`${home} .gh-asked button[aria-label="닫기"]`)
       await sleep(300)
     }
+    // The diff's own card was not drawn while the view was open, as its file was folded: the words written meanwhile are in it after.
+    const fold = `[...document.querySelectorAll('.file-head .name')].find((e) => e.textContent.includes('widget-24.tsx'))`
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+    await wait(`document.querySelector('.diff #ght-seed-thread .gh-reply textarea')?.getBoundingClientRect().height > 0`)
+    await sleep(800)
+    await ev(`${fold}.click()`)
+    await wait(`${fold}.ariaExpanded === 'false'`)
+    await pressWide('seed-thread')
+    await press('.wide .gh-reply textarea')
+    await key('End', 'End')
+    await type(', and the rest')
+    await ev(`document.querySelector('.wide [data-anchor="ghrow.seed-thread"]').click()`)
+    await wait(`document.querySelector('.diff #ght-seed-thread .gh-reply textarea')?.getBoundingClientRect().height > 0`)
+    await sleep(800)
+    assert.equal(await ev(`document.querySelector('.diff #ght-seed-thread .gh-reply textarea').value`), 'Half a reply, and the rest', 'the words are not left behind')
+
+    // Two comments of the person: an answer or a new reply leaves the focus on the Delete it is on.
+    await ev(`(() => { const all = window.__gh.threads().find((x) => x.id === 'seed-thread').comments; for (const i of [1, 3]) Object.assign(all[i], { viewerCanUpdate: true, viewerCanDelete: true }) })()`)
+    await refresh()
+    await pressWide('seed-thread')
+    await key('Shift', 'ShiftLeft', 8)
+    await ev(`document.querySelectorAll('.wide .link.danger')[1].focus()`)
+    const mine = () => ev(`[document.activeElement.textContent, [...document.querySelectorAll('.wide .gh-c')].findIndex((e) => e.contains(document.activeElement))]`)
+    assert.deepEqual(await mine(), ['삭제', 3])
+    await ev(`window.__gh.threads().find((x) => x.id === 'seed-thread').comments[0].body += ' Again.'`)
+    await refresh()
+    await wait(`document.querySelector('.wide').textContent.includes('Again.')`)
+    assert.deepEqual(await mine(), ['삭제', 3], 'the focus stays on its own Delete')
+
     // Resolved from there, by keyboard: it stays open with the focus in it, and with the PR in a worktree it can be opened again and replied to.
     await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: true })`)
     await pressWide('apart-3')
@@ -6570,6 +6599,11 @@ if (process.argv[5] === 'gh') {
     await wait(`[...document.querySelectorAll('.wide .gh-th-head button')].some((e) => e.textContent === '해결 취소') && !!document.querySelector('.wide .gh-reply')`)
     await sleep(600)
     assert.deepEqual([await open(), await ev(`document.querySelectorAll('.wide .gh-c').length > 0 && document.querySelector('.wide').contains(document.activeElement)`)], [true, true])
+    // Its worktree goes, and comes back: the view says so each time the window has the focus again.
+    for (const ok of [false, true]) {
+      await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: ${ok} }); window.dispatchEvent(new Event('focus'))`)
+      await wait(`!!document.querySelector('.wide .gh-reply') === ${ok}`)
+    }
     await key('Escape', 'Escape')
     await sleep(300)
     assert.equal(await open(), false)

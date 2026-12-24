@@ -4,7 +4,7 @@
 // changed: the reading place, focus, selection and typed text stay.
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
-import { btn, checkCheckout, commentEl, focusAnchor, focusKey, h, picked, placeEl, placementOf, threadEl, threadSig, writtenOn } from './github'
+import { btn, cardLeft, checkCheckout, commentEl, focusAnchor, focusKey, h, picked, placeEl, placementOf, threadEl, threadSig, writtenOn } from './github'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -77,9 +77,10 @@ function wideButton(el: HTMLElement, x: GhThread | GhComment): HTMLElement {
   const [open, head] = [wideAt?.id === x.id, el.querySelector('.gh-th-head')]
   const button = btn(t('gh.wide'), { class: 'link conv-wide', 'aria-label': `${t('gh.wide')}, ${nameOf(x)}`, 'aria-expanded': String(open), 'data-anchor': `convwide.${x.id}` }, () => {
     wideAt = { id: x.id, go: true }
+    cardLeft(x.id)
     draw()
   })
-  if (!head) el.querySelector('.gh-meta')!.append(button)
+  if (!head) el.querySelector('.gh-meta')?.append(button)
   else head.insertBefore(button, head.querySelector(':scope > :is(.gh-hint, .gh-disclosure, .spacer)')) // short badges fit before it
   if (open) el.append(h('div', { class: 'gh-hint' }, t('gh.wideHere')))
   return el

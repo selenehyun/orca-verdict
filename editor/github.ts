@@ -606,7 +606,7 @@ export function checkCheckout(fresh = false) {
   checkingCheckout = { source: key, done }
   return done
 }
-addEventListener('focus', () => { if (openResolved.size) void checkCheckout(true) })
+addEventListener('focus', () => { if (openResolved.size || wideId()) void checkCheckout(true) })
 function sync(review: Review, again?: 'failed' | 'all') {
   void ownCheck()
   const key = loadSource(review)
@@ -1185,6 +1185,8 @@ function redrawDraft(on: Desk, key: string) {
   const path = pathOf(key) ?? on.asked.find((a) => key === `ask-more:${a.turns[0]?.id}`)?.path
   if (path) cuts.set(path, (cuts.get(path) ?? 0) + 1)
 }
+/** Its text may change in the wide view: the card on the diff is drawn again after, also one that is out of sight now. */
+export const cardLeft = (thread: string) => redrawDraft(desk, `reply:${thread}`)
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
@@ -1598,8 +1600,8 @@ export function commentEl(c: GhComment, readOnly: boolean): HTMLElement {
       c.review ? h('span', { class: `gh-badge${c.review === 'APPROVED' ? ' ok' : c.review === 'CHANGES_REQUESTED' ? ' warn' : ''}` }, t(`gh.review.${c.review}`)) : null,
       c.state === 'PENDING' ? h('span', { class: 'gh-badge pending' }, t('gh.pendingBadge')) : null,
       h('span', { class: 'spacer' }),
-      own && !isEditing && c.viewerCanUpdate ? btn(t('gh.edit'), { class: 'link', disabled: !!busy, 'data-write': true }, () => (untouched(desk, `edit:${desk.editing}`) && desk.drafts.delete(`edit:${desk.editing}`), (desk.editing = c.id), (desk.editFrom = c.body), (focusKey = key), host.render())) : null,
-      own && !isEditing && c.viewerCanDelete ? btn(t('gh.delete'), { class: 'link danger', disabled: !!busy, 'data-write': true }, () => void write(on, 'delete', { op: 'delete', commentId: c.id, was })) : null
+      own && !isEditing && c.viewerCanUpdate ? btn(t('gh.edit'), { class: 'link', 'data-anchor': `edit.${c.id}`, disabled: !!busy, 'data-write': true }, () => (untouched(desk, `edit:${desk.editing}`) && desk.drafts.delete(`edit:${desk.editing}`), (desk.editing = c.id), (desk.editFrom = c.body), (focusKey = key), host.render())) : null,
+      own && !isEditing && c.viewerCanDelete ? btn(t('gh.delete'), { class: 'link danger', 'data-anchor': `delete.${c.id}`, disabled: !!busy, 'data-write': true }, () => void write(on, 'delete', { op: 'delete', commentId: c.id, was })) : null
     ),
     // Edited on GitHub while its box is open here: that text too, as saving replaces it.
     isEditing && desk.editFrom !== c.body ? markdown(c.body, undefined, false, undefined, `comment:${c.id}`) : null,
@@ -3067,7 +3069,7 @@ function askedEl(a: Asked): HTMLElement {
       h('span', { class: 'gh-where' }, a.title),
       h('span', { class: 'spacer' }),
       terminalId && (work || !(last?.late && last.answer === undefined)) ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null,
-      btn('×', { class: 'btn sm icon-btn', 'aria-label': t('action.close'), title: t('action.close') }, () => {
+      btn('×', { class: 'btn sm icon-btn', 'aria-label': t('action.close'), title: t('action.close'), 'data-anchor': `close.${a.turns[0]?.id}` }, () => {
         drop(a)
         host.render()
         const id = a.behavior && noteId({ ...a, text: a.behavior })
