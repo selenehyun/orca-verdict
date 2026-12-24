@@ -8543,7 +8543,7 @@ if (process.argv[5] === 'gh') {
   // The page redraws by itself while the pointer or Space is down: a drag keeps its range, a press acts once.
   if (scene === 'redraw-press') {
     const wrong = []
-    const check = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`) }
+    const check = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`), console.log(wrong.at(-1)); else console.log('ok', what) }
     const card = '#card-negative-total', doc = 'JSON.parse(window.__ackBuffer())'
     const title = () => ev("document.querySelector('h1').textContent")
     let n = 0
@@ -8583,7 +8583,7 @@ if (process.argv[5] === 'gh') {
     await shot('redraw-code')
     await landed('a drag over code')
     await press('.gh-sel button[aria-keyshortcuts="?"]')
-    check('the ask box after the drag', await ev(`document.querySelector('.gh-compose')?.textContent.includes('item.price')`), true)
+    check('the ask box after the drag', await ev("/\\b5\\b/.exec(document.querySelector('.gh-compose .gh-where')?.textContent)?.[0]"), '5')
     await key('Escape', 'Escape'); await sleep(400)
 
     // Text of a card.
@@ -8612,32 +8612,38 @@ if (process.argv[5] === 'gh') {
 
     // Buttons.
     const writes = () => ev('window.__gh.writes.length')
-    const decision = () => ev(`${doc}.findings[0].decision?.action ?? null`)
+    const decision = () => ev(`${doc}.findings[0].decision?.state ?? null`)
     const thread = await ev(`[...document.querySelectorAll('.gh-thread button[data-write]')].find(b => b.textContent.startsWith('해결') && b.checkVisibility())?.closest('.gh-thread').id`)
     await press(`#${thread} button[data-write]`, '해결', report)
     check('Resolve pressed through a redraw', await writes(), 1)
     await landed('a press on Resolve')
     await press(`${card} button`, '수락', report)
-    check('Accept pressed through a redraw', await decision(), 'accept')
-    await landed('a press on Accept')
+    check('Accept pressed through a redraw', await decision(), 'accepted')
     const undo = async () => { await key('u', 'KeyU'); await sleep(700); check('undone', await decision(), null) }
-    await undo()
+    await undo() // a decided card shows no messages
+    await landed('a press on Accept')
     await ev(`document.querySelector('${card} [data-anchor="btn.accept"]').focus()`)
     const space = (type) => cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'keyDown' ? { text: ' ' } : {}) })
     await space('keyDown')
     await report(); await sleep(200)
     await space('keyUp'); await sleep(700)
-    check('Accept pressed with Space through a redraw', await decision(), 'accept')
-    await landed('Space on Accept')
+    check('Accept pressed with Space through a redraw', await decision(), 'accepted')
     await undo()
+    await landed('Space on Accept')
     // The press never ends on the button: what waited is drawn all the same, and nothing is accepted.
     for (const [how, end] of [
       ['cancelled', () => ev("dispatchEvent(new PointerEvent('pointercancel'))")],
       ['left with the window', () => ev("dispatchEvent(new Event('blur'))")],
       ['released outside the window', () => mouse('mouseMoved', 700, 300, 0, 0)]
     ]) {
-      await ev(`document.querySelector('${card} [data-anchor="btn.accept"]').scrollIntoView({ block: 'center' })`); await sleep(500)
-      const [x, y] = await rectOf(`${card} [data-anchor="btn.accept"]`)
+      const accept = `${card} [data-anchor="btn.accept"]`
+      let p
+      for (let i = 0; i < 10 && !p; i++) {
+        await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${accept}').getBoundingClientRect().top - 500)`); await sleep(400)
+        p = await rectOf(accept)
+      }
+      if (!p) throw new Error('Accept is not on screen')
+      const [x, y] = p
       await mouse('mousePressed', x, y)
       await report(); await sleep(200)
       check(`the page during a press that is ${how}`, await title(), `Report ${n - 1}`)
