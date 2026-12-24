@@ -818,6 +818,7 @@ export function fitHeight(s: Section, aligned = false) {
   if (s.diffed && orig !== mod && !aligned) return void setTimeout(() => s.editor === ed && fitHeight(s, true))
   const content = s.diffed ? Math.max(mod, orig) : (s.tall ?? Math.max(mod, orig))
   const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)
+  const was = holdZone && diffEl.scrollTop
   const height = Math.min(content, Math.max(200, diffEl.clientHeight - stick))
   if (s.track.style.height !== `${content}px`) s.track.style.height = `${content}px`
   if (s.host.style.height !== `${height}px`) s.host.style.height = `${height}px`
@@ -827,7 +828,7 @@ export function fitHeight(s: Section, aligned = false) {
   // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the
   // place the person left) in view meanwhile.
   if (restore) (putBack(), syncScroll(s)) // the page can end where it was: then no scroll event takes the code along
-  else if (holdZone) holdZone()
+  else if (holdZone) holdZone(was!)
   else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (performance.now() < settleUntil) scrollToCurrent('auto') })
 }
 
