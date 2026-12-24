@@ -108,6 +108,9 @@ export const pt: Catalog = {
   'file.deleted': 'Arquivo excluído',
   'file.open': '↗ Abrir arquivo',
   'file.openAria': 'Abrir arquivo: {path}',
+  'file.differs': 'No disco, {path} é outra versão, diferente da mostrada aqui. Pressione de novo para abrir mesmo assim.',
+  'file.missing': '{path} não está no disco nesta cópia de trabalho, então não pode ser aberto.',
+  'file.unread': 'Pressione de novo para abrir {path} do disco: não foi possível lê-lo aqui, então as duas versões não foram comparadas.',
 
   'step.claim': 'Afirmação',
   'step.code': 'Código',
@@ -865,6 +868,7 @@ export const pt: Catalog = {
   'agent.toolsTerminal': "As respostas ficam no terminal.",
   'agent.noChoiceMatches': "Nenhum agente ou modelo encontrado.",
   'agent.choiceUnavailable': "Não foi possível abrir {agent}. Escolha um agente instalado.{detail}",
+  'agent.defaultUnknown': "Não foi possível ler qual agente o Orca abre por padrão ({reason}), então nada foi aberto. Tente de novo ou escolha um agente no cabeçalho da revisão ou nas configurações do Verdict.",
   'agent.modelUnavailable': "{agent} não conseguiu usar {model}. Escolha outro modelo.",
   'agent.launchUnconfirmed': "Não foi possível confirmar a abertura de {agent}. Verifique o terminal antes de tentar novamente.",
   'agent.open': "Abrir agente",

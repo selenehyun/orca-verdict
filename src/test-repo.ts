@@ -55,6 +55,6 @@ export const cliGone = () => until(() => !process.getActiveResourcesInfo().inclu
 /** What an editor showing `file` sends as `tags` (editor/sync.ts diskTags): the text it has. */
 export const tagsOf = async (file: string) => [textTag(await readFile(file, 'utf8'))]
 
-/** Existing review sessions have already cleared onboarding. */
+/** Existing review sessions have already cleared onboarding. An agent is chosen, so no test asks this machine's Orca for its default. */
 export const usedVerdictHost = (options: MockHostOptions = {}) =>
-  mockHost({ ...options, storage: { 'welcome.seen': true, ...options.storage } })
+  mockHost({ ...options, settings: { fixAgent: 'claude', ...options.settings }, storage: { 'welcome.seen': true, ...options.storage } })

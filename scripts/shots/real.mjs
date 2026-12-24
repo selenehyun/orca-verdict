@@ -1355,6 +1355,8 @@ if (process.argv[5] === 'agent-picker-pr') {
     window.__pickerOrigin = window.__pickerElement.getBoundingClientRect()`)
   assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading .spin')"), true)
   assert.equal(await ev("!!window.__pickerElement.querySelector('[role=alert]')"), false)
+  // Orca's default is not known yet: no other agent is named for it.
+  assert.equal(await ev("document.querySelector('.agent-chip').innerText.trim()"), '에이전트 열기')
   assert.ok(await ev("window.__pickerElement.scrollWidth === window.__pickerElement.clientWidth"))
   assert.match(await ev("window.__pickerElement.querySelector('[role=status]').textContent"), /불러오는 중/)
   assert.ok(await ev(`(() => {
@@ -1372,10 +1374,41 @@ if (process.argv[5] === 'agent-picker-pr') {
   if (mode === 'fail') {
     await wait("window.__pickerElement.querySelector('[role=alert]')?.innerText.includes('unavailable')")
     await capture('failure')
-    await ev("window.__pickerElement.querySelector('[data-pick=retry]').click()")
+    // A press waits, shown as working; unread, it says why beside the picker and opens nothing.
+    await ev(`window.__attachWas = window.__handlers['agent.attach']
+      window.__handlers['agent.attach'] = () => new Promise((_, no) => { window.__unread = () => no(new Error('\u2063i18n:agent.defaultUnknown{"reason":"timeout"}')) })
+      document.querySelector('.agent-chip').click()`)
+    await wait("document.querySelector('.agent-chip').getAttribute('aria-busy') === 'true'")
+    await ev('window.__unread()')
+    await wait("document.querySelector('.agent-picker-error')?.innerText.includes('기본 에이전트를 확인하지 못해(timeout)')")
+    assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), document.querySelector('.agent-chip').disabled, !!document.querySelector('.agent-picker-toggle')]"), ['에이전트 열기', false, true])
+    await capture('unread')
+    // The way out while the list stays unread: the setting. The header follows it without another press.
+    const header = () => ev("[document.querySelector('.agent-chip').innerText.trim(), document.querySelector('.agent-picker-error')?.innerText ?? '']")
+    await ev(`window.__pickerWas = window.__handlers['agent.picker']
+      window.__handlers['agent.picker'] = async () => ({ error: 'timeout' })
+      orca.settings.set('fixAgent', '')`)
+    await sleep(300)
+    await ev(`window.__handlers['agent.picker'] = async () => ({ choice: { id: 'codex' }, error: 'timeout' })
+      orca.settings.set('fixAgent', 'codex')`)
+    await sleep(300)
+    assert.deepEqual(await header(), ['codex 열기', ''])
+    await capture('set')
+    // Emptied again: no agent is known, and none is named.
+    await ev("window.__handlers['agent.picker'] = async () => ({ error: 'timeout' }); orca.settings.set('fixAgent', '')")
+    await sleep(300)
+    assert.deepEqual(await header(), ['에이전트 열기', ''])
+    // A press that failed, then a list that can be read: the reason goes with it.
+    await ev("document.querySelector('.agent-chip').click()")
+    await sleep(100)
+    await ev('window.__unread()')
+    await wait("!!document.querySelector('.agent-picker-error')")
+    await ev("window.__handlers['agent.picker'] = window.__pickerWas")
+    await ev("window.__handlers['agent.attach'] = window.__attachWas; window.__pickerElement.querySelector('[data-pick=retry]').click()")
     await wait("!!window.__pickerElement.querySelector('.agent-picker-loading')")
   }
   await wait("window.__pickerElement.querySelectorAll('.agent-picker-rail button').length === 5")
+  if (mode === 'fail') assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), !!document.querySelector('.agent-picker-error')]"), ['Claude 열기', false])
   await wait("window.__pickerElement.querySelector('[role=status]').textContent.includes('모델') && !!window.__pickerElement.querySelector('.agent-picker-loading .spin')")
   await wait("!!window.__pickerElement.querySelector('[data-pick=\"model:claude:opus\"]')")
   await wait("!document.querySelector('header').innerText.includes('불러오는 중')")
@@ -1386,6 +1419,29 @@ if (process.argv[5] === 'agent-picker-pr') {
     return x === start.x && y === start.y && width === start.width && Math.abs(height - start.height) <= 12
   })()`))
   if (mode === 'ok') await capture(process.env.GH === 'checkout' ? 'ready' : 'uncloned')
+  if (mode === 'fail') {
+    // A question that opened nothing, sent again and delivered: the reason leaves the header. The same for a handover.
+    const send = "document.querySelector('button[data-send^=\"ask:\"]')"
+    const reason = "!!document.querySelector('.agent-picker-error')"
+    const unknown = '\u2063i18n:agent.defaultUnknown{"reason":"timeout"}'
+    await ev(`window.__askWas = window.__handlers['agent.ask']
+      window.__handlers['agent.ask'] = async () => { throw new Error(${JSON.stringify(unknown)}) }
+      ;[...document.querySelectorAll('.gh-th-head button')].find((b) => b.textContent.trim().startsWith('질문')).click()`)
+    await wait(`!!${send}`)
+    await ev("document.querySelector('.gh-ask textarea').focus()")
+    await cdp('Input.insertText', { text: 'Is it used?' })
+    await ev(`${send}.click()`)
+    await wait(reason)
+    await wait(`!!${send}`)
+    await ev(`window.__handlers['agent.ask'] = window.__askWas; ${send}.click()`)
+    await wait("!document.querySelector('.agent-chip').innerText.includes('열기')")
+    assert.equal(await ev(reason), false, 'a delivered question leaves no reason')
+    const handover = (data) => ev(`(() => { const { id, title } = JSON.parse(window.__text); window.__pon['handoff.done'].forEach((f) => f({ of: { id, title, findings: [] }, ...${JSON.stringify(data)} })) })()`)
+    await handover({ error: unknown })
+    await wait(reason)
+    await handover({ result: { agent: 'claude', at: '2026-12-18T10:00:00Z', path: 'live', workspace: 'verdict-sandbox', terminalId: 't1', key: 'v6;' } })
+    await wait(`!${reason}`)
+  }
   console.log(`PASS agent-picker-pr (${process.env.GH}, ${mode})`)
   process.exit(0)
 }
@@ -1829,21 +1885,25 @@ if (process.argv[5] === 'order') {
 
       // A key, or a wheel turn over the left list, ends the restore before the lines are in: the line that was read is still kept, and the list's own new place.
       const listTop = "Math.round(document.querySelector('.plist').scrollTop)"
-      for (const what of ['a key while the lines load', 'the list scrolled while the lines load']) {
+      for (const what of ['a key while the lines load', 'B opens the list while the lines load', 'the list scrolled while the lines load']) {
+        // B with the list folded, in a high window: elsewhere its new width scrolls the page by itself, and a scrolled page has a new place.
+        await size(what.startsWith('B') ? 900 : 300)
         await start(80)
+        if (what.startsWith('B')) await key('b', 'KeyB')
         await scrollTo(fileTop, -900)
         await scrollTo(lineTop(50), 100)
         was = await ev(lineTop(50))
         const read = await ev('JSON.stringify(JSON.parse(window.__text).files)')
         await back('for (const file of review.files) delete file.hunks')
-        if (what.startsWith('a key')) await key('Shift', 'ShiftLeft', 0)
+        if (what.startsWith('B')) await key('b', 'KeyB')
+        else if (what.startsWith('a key')) await key('Shift', 'ShiftLeft', 0)
         else {
           const [x, y] = await ev("(() => { const b = document.querySelector('.plist').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()")
           await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 60 })
         }
         await sleep(700)
         const list = await ev(listTop)
-        assert.equal(list > 0, !what.startsWith('a key'), `The list is at ${list}`)
+        assert.equal(list > 0, what.startsWith('the list'), `The list is at ${list}`)
         await ev('window.__cut = true')
         await back(`review.files = ${read}`)
         await check(what, lineTop(50), was)
@@ -11664,6 +11724,34 @@ if (process.argv[5] === 'gh') {
       await load({ viewed: { [w(1)]: 'DISMISSED', [w(4)]: 'VIEWED' }, pushed: [w(1), w(3), w(4)] })
       assert.deepEqual(await Promise.all([1, 3, 4, 5].map(n => folded(w(n)))), [false, false, true, true])
     })
+    await test('B holds the place while an answer folds the file being read', async () => {
+      for (const [n, after] of [[5, 10], [5, 60], [5, 120], [27, 60]]) { // 27: near the end, where little is left below
+        await load({ viewed: { [w(n)]: 'VIEWED' }, hold: true }, true)
+        await press('[data-anchor="tab.files"]')
+        await sleep(1200) // the opening settles on the finding for 1.5 s
+        await ev(`(() => { const d = document.querySelector('.diff'), f = document.querySelector('${file(w(n))}'); d.scrollTop += f.getBoundingClientRect().top - d.getBoundingClientRect().top + 900 })()`)
+        await sleep(500)
+        // The answer comes this long after B.
+        const [folds, tops] = await ev(`new Promise((done) => {
+          const d = document.querySelector('.diff'), f = document.querySelector('${file(w(n))}'), tops = []
+          let pressed, folded
+          setTimeout(() => {
+            pressed = performance.now()
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }))
+          }, ${150 - after}) // gh-stub.js answers 150 ms after this
+          window.__loadPr()
+          const frame = () => requestAnimationFrame(() => setTimeout(look)) // once the frame is painted
+          function look() {
+            tops.push(Math.round(f.querySelector('.file-head').getBoundingClientRect().top - d.getBoundingClientRect().top))
+            const now = performance.now()
+            if (!folded && f.classList.contains('collapsed')) folded = now
+            folded && now - folded > 800 ? done([Math.round(folded - pressed), [...new Set(tops)]]) : frame()
+          }
+          frame()
+        })`)
+        assert.deepEqual(tops, [0], `its head stays at the top in every frame: file ${n}, the answer ${after} ms after B, the fold ${folds}`)
+      }
+    })
     await test('the folded header stays in place', async () => {
       await load({}, true)
       await press('[data-anchor="tab.files"]')
@@ -12375,7 +12463,7 @@ if (process.argv[5] === 'legacy-submission') {
   process.exit(0)
 }
 // The list's key (PERSIST=1 WRAP=on W=900 node real.mjs off sample unified list-toggle; W=1200 ... split for the narrow-window rule): B folds
-// and opens the list as ≡ does, and the focus is never lost.
+// and opens the list as ≡ does, the diff's top line stays where it is, and the focus is never lost.
 if (process.argv[5] === 'list-toggle') {
   const assert = (await import('node:assert/strict')).default
   const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}list-toggle-${name}-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -12383,7 +12471,7 @@ if (process.argv[5] === 'list-toggle') {
   const state = () => ev(`(() => {
     const b = ${button}, saved = Object.entries(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).find(([k]) => k.startsWith('view:'))?.[1]
     return { open: b.getAttribute('aria-expanded') === 'true', drawn: getComputedStyle(document.querySelector('.panel')).visibility === 'visible',
-      saved: !!saved?.listCollapsed, onButton: document.activeElement === b, hint: [...document.querySelectorAll('.hintbar')].map((e) => e.textContent).join(' ') }
+      saved: !!saved?.listCollapsed, scroll: [saved?.scroll?.diff, Math.round(document.querySelector('main.diff').scrollTop)], onButton: document.activeElement === b, hint: [...document.querySelectorAll('.hintbar')].map((e) => e.textContent).join(' ') }
   })()`)
   const b = async (mods = 0) => { await key('b', 'KeyB', mods); await sleep(600) }
   const is = async (open, what) => { const s = await state(); assert.deepEqual([s.open, s.drawn], [open, open], what); return s }
@@ -12402,17 +12490,49 @@ if (process.argv[5] === 'list-toggle') {
   }
   await is(true, 'the list starts open')
   assert.deepEqual(await ev(`(() => { const b = ${button}; return [b.title === b.getAttribute('aria-label') + ' (B)', b.getAttribute('aria-keyshortcuts')] })()`), [true, 'B'])
+  // The top line that shows, far enough down that the lines and cards above it wrap again.
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop = (d.scrollHeight - d.clientHeight) * .7 })()`)
+  await sleep(300)
+  const rows = `(() => { const d = document.querySelector('main.diff').getBoundingClientRect()
+    return [...document.querySelectorAll('main.diff .editor.modified .view-line')].map((e) => [e.textContent, e.getBoundingClientRect().top])
+      .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
+  const [text, was] = (await ev(rows))[0]
+  const held = async (what) => {
+    const now = (await ev(rows)).find(([t]) => t === text)?.[1]
+    assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
+    const [saved, shown] = (await state()).scroll
+    assert.equal(saved, shown, `${what}: the place to come back to is the one on screen`)
+  }
   await b()
   assert.equal((await is(false, 'B folds the list')).saved, true)
+  await held('B folds')
   await shot('folded')
   await b()
   assert.equal((await is(true, 'B opens the list')).saved, false)
+  await held('B opens')
+  await key('b', 'KeyB')
+  await sleep(50)
+  await b()
+  await held('B twice at once')
   const at = await ev(`(() => { const r = ${button}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
   await click(...at)
   await sleep(600)
   assert.equal((await is(false, '≡ folds the list')).onButton, true, '≡ keeps the focus')
+  await held('≡ folds')
   await b()
   assert.equal((await is(true, 'B on ≡ opens the list')).onButton, true)
+  // Where the first file ends just below its sticky head, the next file is the first thing that shows whole.
+  const next = () => ev(`document.querySelectorAll('.file')[1].getBoundingClientRect().top`)
+  for (const left of [58, 40]) {
+    await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('.file').getBoundingClientRect().bottom - d.getBoundingClientRect().top - ${left} })()`)
+    await sleep(300)
+    const before = await next()
+    for (const to of ['folds', 'opens']) {
+      await b()
+      const now = await next()
+      assert.ok(Math.abs(now - before) <= 1, `B ${to} the list with ${left} px of a file left: the next file was at ${before}, now ${now}`)
+    }
+  }
   // A list opened by hand in a unified diff still makes room for split.
   await key('s', 'KeyS')
   await sleep(600)
@@ -12421,6 +12541,64 @@ if (process.argv[5] === 'list-toggle') {
   await key('s', 'KeyS')
   await sleep(600)
   await is(true, 'and unified opens it again')
+  // At the top, a file head that takes two rows beside the list stays where it is.
+  const size = (width, height = 900) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+  await size(600)
+  await sleep(300)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  const head = () => ev(`document.querySelector('.file-head').offsetHeight`)
+  await sleep(300)
+  const tall = await head()
+  await b()
+  assert.ok(await head() < tall, 'the head takes one row without the list')
+  await b()
+  assert.equal(await ev(`document.querySelector('main.diff').scrollTop`), 0, 'B opens the list: the head at the top stays')
+  // Right after a click on a finding the diff is still scrolling to it: it gets there.
+  await size(900, 420)
+  await sleep(300)
+  for (const wait of [80, 200]) {
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(300)
+    await click(...await ev(`(() => { const r = document.querySelector('[data-anchor="row.post-not-idempotent"]'); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`))
+    await sleep(wait)
+    await b()
+    await sleep(600)
+    const [top, from, to] = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(); return [document.querySelector('#card-post-not-idempotent').getBoundingClientRect().top, d.top, d.bottom] })()`)
+    assert.ok(top >= from && top < to - 60, `the finding clicked ${wait} ms before B is on screen: ${top} in ${from} to ${to}`)
+    await b()
+  }
+  // Also when a busy page handles B before the jump's first scroll event, a while after the click.
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await sleep(300)
+  await ev(`(() => {
+    document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
+    for (const until = performance.now() + 200; performance.now() < until;);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }))
+  })()`)
+  await sleep(1200)
+  const reached = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(), y = document.querySelector('#card-post-not-idempotent').getBoundingClientRect().top; return [y >= d.top && y < d.bottom - 60, Math.round(y)] })()`)
+  assert.ok(reached[0], `the finding clicked 200 busy ms before B is on screen: ${reached[1]}`)
+  await b()
+  // A jump that Orca cuts by hiding the tab never says that it ended: a later B still holds the top line.
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop = d.scrollHeight })()`)
+  await sleep(400)
+  await click(...await ev(`(() => { const r = document.querySelector('[data-anchor="row.post-not-idempotent"]'); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`))
+  await sleep(80)
+  await ev(`document.documentElement.style.display = 'none'; true`)
+  await sleep(400)
+  await ev(`document.documentElement.style.display = ''; true`)
+  await sleep(1300) // the wait for the jump is over
+  const lines = `(() => { const d = document.querySelector('main.diff').getBoundingClientRect()
+    return [...document.querySelectorAll('main.diff .editor.modified .line-numbers')].filter((e) => e.textContent.trim()).map((e) => [e.closest('.file').ariaLabel + ':' + e.textContent.trim(), e.getBoundingClientRect().top])
+      .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
+  const [line, y] = (await ev(lines))[0]
+  for (const to of ['folds', 'opens']) {
+    await b()
+    const now = (await ev(lines)).find(([t]) => t === line)?.[1]
+    assert.ok(Math.abs(now - y) <= 1, `B ${to} the list after a jump was cut: ${JSON.stringify(line)} was at ${y}, now ${now}`)
+  }
+  await size(Number(process.env.W ?? 1400))
+  await sleep(600)
   // Once a press, and Mod+B is Orca's.
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'b', code: 'KeyB', autoRepeat: true })
   await b(MOD)
@@ -12462,6 +12640,106 @@ if (process.argv[5] === 'list-toggle') {
   assert.ok(await ev(`!!document.querySelector('.summary')`), 'the finish dialog is open')
   await b()
   await is(true, 'B does nothing behind a dialog')
+  // Near the end of a long file whose lines wrap, the code on screen stays, not only the page's place. Chrome sends
+  // no scroll event when the page is moved and put back at once: here none comes at all while the line is held.
+  await key('Escape', 'Escape')
+  await size(1400)
+  await ev(`(() => { const r = JSON.parse(window.__text), file = r.files[0]
+    window.__finding = r.findings.find((f) => f.id === 'post-not-idempotent')
+    const lines = Array.from({ length: 332 }, (_, i) => ({ type: 'add', newNo: i + 1, text: ('const value' + i + " = '" + 'some words that wrap '.repeat(30)).slice(0, 90 + i * 37 % 160) }))
+    window.__replace(JSON.stringify({ ...r, files: [{ ...file, hunks: [{ ...file.hunks[0], lines }] }], findings: [], notes: [] })) })()`)
+  await sleep(1200)
+  for (const n of [280, 300]) {
+    await ev(`(() => { const d = document.querySelector('main.diff'), t = document.querySelector('.file .track'); d.scrollTop += t.getBoundingClientRect().top - d.getBoundingClientRect().top - 60 + t.offsetHeight * ${n} / 332 })()`)
+    await sleep(300)
+    for (const to of ['folds', 'opens']) {
+      const [held] = await ev(lines)
+      await ev(`(window.__quiet = (e) => e.stopImmediatePropagation(), addEventListener('scroll', window.__quiet, true))`)
+      await b()
+      const [now] = await ev(lines)
+      await ev(`removeEventListener('scroll', window.__quiet, true)`)
+      assert.deepEqual(now, held, `B ${to} the list near line ${n} of a long file`)
+    }
+  }
+  // A jump to a far file takes about 1.5 s: B in its last part lets it get there, also when the page moved right before
+  // the click (that scroll's end comes during the jump). B after its end holds the top line again.
+  await ev(`(() => { const r = JSON.parse(window.__text), file = r.files[0]
+    const lines = Array.from({ length: 400 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'const value' + i + ' = ' + i }))
+    window.__replace(JSON.stringify({ ...r, files: [1, 2, 3, 4, 5, 6].map((n) => ({ ...file, path: 'src/far' + n + '.ts', hunks: [{ ...file.hunks[0], lines }] })), findings: [], notes: [] })) })()`)
+  await sleep(1200)
+  if ((await state()).open === false) await b()
+  await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+  await sleep(300)
+  await ev(`document.querySelector('.review-order-disclosure[aria-expanded="false"]')?.click()`) // open by itself only around the current file
+  await sleep(300)
+  for (const from of [0, 300]) {
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(1700)
+    const [left, end] = await ev(`new Promise((done) => {
+      const d = document.querySelector('main.diff'), far = [...document.querySelectorAll('.file')].at(-1)
+      const y = () => Math.round(far.getBoundingClientRect().top - d.getBoundingClientRect().top)
+      let left
+      if (${from}) d.scrollTop = ${from}
+      ;[...document.querySelectorAll('.frow .fname')].find((e) => e.textContent.includes('far6')).click()
+      setTimeout(() => { left = y(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true })) }, 1150)
+      setTimeout(() => done([left, y()]), 2600)
+    })`)
+    assert.ok(left > 100, `the jump still goes when B comes: ${left} px left`)
+    assert.ok(Math.abs(end) < 100, `B 1.15 s into a jump from ${from}: the far file is at ${end}, with ${left} px left at B`)
+    await b()
+  }
+  // In a file whose lines wrap, where the code moves without the hold.
+  await ev(`(() => { const r = JSON.parse(window.__text), [file] = r.files
+    const lines = file.hunks[0].lines.map((l, i) => ({ ...l, text: 'const value' + i + " = '" + 'some words that wrap '.repeat(30).slice(0, 90 + i * 37 % 160) }))
+    window.__replace(JSON.stringify({ ...r, files: [{ ...file, hunks: [{ ...file.hunks[0], lines }] }], findings: [{ ...window.__finding, file: file.path, line: 200, endLine: undefined }] })) })()`)
+  await sleep(1200)
+  const row = `document.querySelector('[data-anchor="row.post-not-idempotent"]')`
+  await ev(`document.querySelector('[data-anchor="tab.findings"]')?.click()`)
+  await sleep(300)
+  await ev(`${row}.click()`)
+  await sleep(1800)
+  await ev(`document.querySelector('main.diff').scrollTop -= 1500`)
+  await sleep(300)
+  const took = await ev(`new Promise((done) => {
+    const start = performance.now()
+    document.querySelector('main.diff').addEventListener('scrollend', () => done(Math.round(performance.now() - start)), { once: true })
+    ${row}.click()
+  })`)
+  const [[at200, there]] = await ev(lines)
+  await b()
+  const after = (await ev(lines)).find(([t]) => t === at200)?.[1]
+  assert.ok(Math.abs(after - there) <= 1, `B right after a jump of ${took} ms ended: ${at200} was at ${there}, now ${after}`)
+  // B while the file's lines are still read, as for a review an agent wrote: the opening goes on to its
+  // finding.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    sessionStorage.removeItem('mem')
+    history.replaceState(null, '', location.href.replace('&nohunks=&', '&nohunks=1&'))
+    const lines = Array.from({ length: 332 }, (_, i) => ({ type: 'add', newNo: i + 1, text: ('const value' + i + " = '" + 'some words that wrap '.repeat(30)).slice(0, 90 + i * 37 % 160) }))
+    const files = [1, 2, 3, 4].map((n) => ({ path: 'src/late' + n + '.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,332 @@', lines }] }))
+    const get = window.fetch
+    window.fetch = async (url, ...rest) => {
+      const answer = await get(url, ...rest)
+      if (!String(url).includes('sample')) return answer
+      const r = await answer.json(), f = r.findings.find((f) => f.id === 'post-not-idempotent')
+      return new Response(JSON.stringify({ ...r, files, findings: [{ ...f, file: 'src/late4.ts', line: 200, endLine: undefined }], notes: [] }))
+    }
+    let handlers
+    Object.defineProperty(window, '__handlers', { get: () => handlers, set: (h) => {
+      h['review.refreshDiff'] = () => new Promise((done) => { // B once the review is drawn, its lines 200 ms later
+        const look = () => {
+          if (!document.querySelector('.file')) return requestAnimationFrame(look)
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }))
+          setTimeout(() => done({ files }), 200)
+        }
+        look()
+      })
+      handlers = h
+    } })` })
+  await cdp('Page.reload')
+  await sleep(4000)
+  assert.ok(await ev(`!!document.querySelector('main.diff .view-line')`), 'the lines are in')
+  const card = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(), c = document.querySelector('#card-post-not-idempotent')?.getBoundingClientRect(); return [!!c?.height && c.top >= d.top && c.top < d.bottom - 60, c?.top, document.querySelector('main.diff').scrollTop] })()`)
+  assert.ok(card[0], `B before the lines are in: the review opens at its finding: ${card}`)
   console.log('PASS list-toggle')
   process.exit(0)
 }
@@ -14274,6 +14552,79 @@ if (process.argv[5] === 'tabswitch-cache') {
   })
   console.log('PASS tabswitch-cache', JSON.stringify({ first, bound }))
   ws.close(); chrome.kill(); process.exit(0)
+}
+// The guide starts by itself at most once, and never on a doubt (PERSIST=1): a reload stands for leaving the tab and
+// coming back. `storage` says what Orca does on the next load, `state` what is stored before it.
+if (process.argv[5] === 'tutorial-once') {
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    let host, reads = 0
+    const how = sessionStorage.getItem('storage')
+    Object.defineProperty(window, 'orca', { configurable: true, get: () => host, set(value) {
+      host = value
+      const { get, set } = host.storage
+      const level = host.settings.get
+      host.storage.get = async (key) => {
+        if (key === 'cursor.tutorial' && how === 'read refused') throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
+        // Orca answers null, with no error, when it cannot open its storage file for a moment.
+        if (key === 'cursor.tutorial' && how === 'first read empty' && !reads++) return null
+        return get(key)
+      }
+      host.storage.set = async (key, value) => {
+        if (key === 'cursor.tutorial' && how === 'save refused') throw new Error('storage full')
+        return set(key, value)
+      }
+      host.settings.get = async (key) => {
+        if (key === 'cursorLevel' && how === 'level refused') throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
+        return level(key)
+      }
+    } })
+  }` })
+  const fails = []
+  const check = (ok, name, seen) => { console.log(ok ? 'ok  ' : 'FAIL', name); if (!ok) fails.push(`${name}: ${JSON.stringify(seen)}`) }
+  // Every label of the first seconds of a review.
+  const open = async (storage, state) => {
+    if (state !== undefined) await ev(state ? `orca.storage.set('cursor.tutorial', '${state}')` : `orca.storage.delete('cursor.tutorial')`)
+    await ev(`sessionStorage.setItem('storage', '${storage}')`)
+    await cdp('Page.reload')
+    await sleep(300)
+    for (let i = 0; i < 100 && !(await ev(`!!document.querySelector('.editor.modified .view-line')`)); i++) await sleep(100)
+    check(await ev(`!!document.querySelector('.editor.modified .view-line')`), `the review opens (${storage})`)
+    const seen = new Set()
+    for (let i = 0; i < 30; i++) {
+      await sleep(100)
+      for (const text of (await ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent)`)) ?? []) seen.add(text)
+    }
+    return [...seen].join('\n')
+  }
+  const guide = /\d+\/\d+$/m, pointer = /톱니바퀴\(보기 설정\)/
+  let text = await open('works', null)
+  check(guide.test(text), 'the first review ever plays the guide', text)
+  text = await open('works')
+  check(!guide.test(text), 'left in the middle: no guide on return', text)
+  check(pointer.test(text), 'the one pointer to the settings menu instead', text)
+  text = await open('works')
+  check(!guide.test(text) && !pointer.test(text), 'then neither', text)
+  for (const storage of ['read refused', 'first read empty']) {
+    text = await open(storage, 'done')
+    check(!guide.test(text), `finished long ago, ${storage}: no guide`, text)
+  }
+  for (const storage of ['save refused', 'level refused']) {
+    text = await open(storage, null)
+    check(!guide.test(text), `never seen, ${storage}: no guide`, text)
+  }
+  // Started by hand and skipped after a refused read: what is stored stays.
+  await open('read refused', 'done')
+  await key('h', 'KeyH')
+  await sleep(1500)
+  text = await ev(`document.querySelector('.ac.lbl .ac-txt.in')?.textContent`)
+  check(guide.test(text), 'H still plays it', text)
+  await key('Escape', 'Escape')
+  await sleep(300)
+  text = await ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
+  check(text === 'done', 'skipping that one keeps what is stored', text)
+  if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
+  console.log('PASS tutorial-once')
+  process.exit(0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
 // case. Orca unmounts a custom editor's frame when another file tab is shown, so coming back is a fresh load

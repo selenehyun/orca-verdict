@@ -48,7 +48,7 @@ type GhLoaded = GhLoad & { view?: GhView }
 
 export type AgentChoice = { id: string; model?: string; effort?: string }
 export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
-export type AgentPicker = { choice: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
+export type AgentPicker = { /** None: the person chose none, and Orca's default is not known. */ choice?: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
 export type AgentModel = { id: string; label: string; efforts: { value: string; label: string }[] }
 
 export type SelectionTrace = {
@@ -86,7 +86,8 @@ declare module 'orca' {
     /** Orca refused a write because storage is full: makes room (src/storage.ts). */
     'storage.free': { input: Record<string, never>; output: { ok: true } }
     /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
-    'review.openFile': { input: { path: string }; output: { opened: true } }
+    /** `shown`: the tag of the text on screen. When the file on disk holds something else, it is not opened and the answer says so. */
+    'review.openFile': { input: { path: string; shown?: string }; output: { opened: true } | { opened: false; disk: 'missing' | 'differs' } }
     /** Mirrors the review's progress on the status bar item. */
     'review.status': {
       input: { text: string; tone: 'neutral' | 'warning' | 'success'; tooltip?: string; /** The editor's language (the worker has none of its own) and which review it shows: the status item's click goes back to it. */ locale?: string; review?: { title: string; findingIds: string[]; id?: string; tags?: string[] } }

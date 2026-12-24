@@ -114,6 +114,22 @@ test('openFile opens a workspace-relative path and refuses escapes', async () =>
   assert.deepEqual(worker.refusals, [])
 })
 
+test('openFile of a text on screen opens the file only when the disk holds that text', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const host = hostFor(root)
+  worker = await mountWorker(main, { host })
+  await bindIn(worker, root)
+  await writeFile(join(root, 'src/a.ts'), 'one\r\ntwo\r\n')
+  const shown = textTag('one\ntwo\n')
+  assert.deepEqual(await worker.request('review.openFile', { path: 'src/a.ts', shown }), { opened: true })
+  await writeFile(join(root, 'src/a.ts'), 'another branch\n')
+  assert.deepEqual(await worker.request('review.openFile', { path: 'src/a.ts', shown }), { opened: false, disk: 'differs' })
+  assert.deepEqual(await worker.request('review.openFile', { path: 'src/gone.ts', shown }), { opened: false, disk: 'missing' })
+  await assert.rejects(worker.request('review.openFile', { path: 'src', shown }), /EISDIR/) // there, but not readable: not "missing"
+  assert.equal(host.callsOf('editor.open').length, 1)
+})
+
 test('openFile in a workspace below the repo’s top: a review’s path opens from the workspace; a file outside it says so', async () => {
   const { root } = await makeRepo()
   cleanup = root

@@ -108,6 +108,9 @@ export const ko: Catalog = {
   'file.deleted': '삭제된 파일',
   'file.open': '↗ 파일 열기',
   'file.openAria': '파일 열기: {path}',
+  'file.differs': '디스크에 있는 {path} 파일은 여기 보이는 버전과 달라요. 그래도 열려면 한 번 더 누르세요.',
+  'file.missing': '이 체크아웃의 디스크에 {path} 파일이 없어서 열 수 없어요.',
+  'file.unread': '한 번 더 누르면 디스크의 {path} 파일을 열어요. 여기서 읽지 못해 같은 버전인지 비교하지 못했어요.',
 
   'step.claim': '주장',
   'step.code': '코드',
@@ -865,6 +868,7 @@ export const ko: Catalog = {
   'agent.toolsTerminal': "터미널에만 답변이 표시돼요.",
   'agent.noChoiceMatches': "일치하는 에이전트나 모델이 없어요.",
   'agent.choiceUnavailable': "{agent}을(를) 열지 못했어요. 설치된 에이전트를 선택하세요.{detail}",
+  'agent.defaultUnknown': "Orca의 기본 에이전트를 확인하지 못해({reason}) 아무것도 열지 않았어요. 다시 시도하거나 리뷰 헤더 또는 Verdict 설정에서 에이전트를 선택하세요.",
   'agent.modelUnavailable': "{agent}에서 {model}을(를) 사용할 수 없어요. 다른 모델을 선택하세요.",
   'agent.launchUnconfirmed': "{agent}이(가) 열렸는지 확인하지 못했어요. 다시 시도하기 전에 터미널을 확인하세요.",
   'agent.open': "에이전트 열기",

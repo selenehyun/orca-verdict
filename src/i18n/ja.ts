@@ -108,6 +108,9 @@ export const ja: Catalog = {
   'file.deleted': '削除されたファイル',
   'file.open': '↗ ファイルを開く',
   'file.openAria': 'ファイルを開く: {path}',
+  'file.differs': 'ディスク上の {path} は、ここに表示されている版と異なります。それでも開くには、もう一度押してください。',
+  'file.missing': 'この作業コピーのディスクに {path} がないため、開けません。',
+  'file.unread': 'もう一度押すと、ディスク上の {path} を開きます。ここでは読み込めなかったため、同じ版かどうかは比較していません。',
 
   'step.claim': '主張',
   'step.code': 'コード',
@@ -865,6 +868,7 @@ export const ja: Catalog = {
   'agent.toolsTerminal': "回答はターミナルに表示されます。",
   'agent.noChoiceMatches': "一致するエージェントやモデルがありません。",
   'agent.choiceUnavailable': "{agent} を開けませんでした。インストール済みのエージェントを選択してください。{detail}",
+  'agent.defaultUnknown': "Orca の既定のエージェントを確認できなかったため ({reason})、何も開いていません。もう一度試すか、レビューのヘッダーまたは Verdict の設定でエージェントを選択してください。",
   'agent.modelUnavailable': "{agent} で {model} を使えませんでした。別のモデルを選択してください。",
   'agent.launchUnconfirmed': "{agent} が起動したか確認できませんでした。再試行の前にターミナルを確認してください。",
   'agent.open': "エージェントを開く",

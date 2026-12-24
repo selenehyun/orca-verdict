@@ -111,6 +111,9 @@ export const en = {
   'file.deleted': 'Deleted file',
   'file.open': '↗ Open file',
   'file.openAria': 'Open file: {path}',
+  'file.differs': 'On disk, {path} is another version than the one shown here. Press again to open it anyway.',
+  'file.missing': "{path} is not on disk in this checkout, so it can't be opened.",
+  'file.unread': "Press again to open {path} from disk: it couldn't be read here, so the two versions were not compared.",
 
   // Step-by-step explanation
   'step.claim': 'Claim',
@@ -877,6 +880,7 @@ export const en = {
   'agent.toolsTerminal': "Answers stay in the terminal.",
   'agent.noChoiceMatches': "No matching agents or models.",
   'agent.choiceUnavailable': "Could not open {agent}. Choose an installed agent.{detail}",
+  'agent.defaultUnknown': "Could not read which agent Orca opens by default ({reason}), so nothing was opened. Try again, or choose an agent in the review header or in Verdict's settings.",
   'agent.modelUnavailable': "{agent} could not use {model}. Choose another model.",
   'agent.launchUnconfirmed': "Could not confirm the launch of {agent}. Check its terminal before trying again.",
   'agent.open': "Open agent",

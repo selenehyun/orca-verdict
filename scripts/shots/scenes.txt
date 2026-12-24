@@ -65,6 +65,7 @@
 20 THEME=dark node scripts/shots/real.mjs off sample unified keys-window
 20 THEME=light W=420 node scripts/shots/real.mjs off sample unified keys-window
 29 GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
+36 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
@@ -282,3 +283,4 @@
 25 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-followup 11
 11 THEME=dark node scripts/shots/real.mjs off symbols unified symbols
 11 THEME=light node scripts/shots/real.mjs off symbols split symbols
+11 PERSIST=1 node scripts/shots/real.mjs off symbols unified symbols
