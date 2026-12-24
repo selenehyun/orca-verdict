@@ -12458,6 +12458,7 @@ if (process.argv[5] === 'starting') {
       const fails = (code) => { if (code) throw coded(code) }
       const load = H['gh.load'], attach = H['agent.attach']
       window.__open = {}
+      for (const x of window.__gh?.threads() ?? []) if (x.id.startsWith('PRRT_many')) x.viewerCanResolve = true
       window.__asked = {}
       const held = async (name) => {
         window.__asked[name] = (window.__asked[name] ?? 0) + 1
@@ -12492,11 +12493,12 @@ if (process.argv[5] === 'starting') {
     throw new Error(`Timed out: ${expr}\n${logs.slice(-5).join('\n')}`)
   }
   const sign = () => ev("document.querySelector('.bar .starting')?.textContent ?? null")
-  const open = async (seed, { file = 'sandbox-pr1', gh = 'remote' } = {}) => {
+  const open = async (seed, { file = 'sandbox-pr1', gh = 'remote', many = '' } = {}) => {
     await ev(`sessionStorage.setItem('starting', ${JSON.stringify(JSON.stringify(seed))})`)
     const url = new URL(await ev('location.href'))
     url.searchParams.set('file', file + REVIEW_EXT)
     url.searchParams.set('gh', gh)
+    url.searchParams.set('many', many)
     await cdp('Page.navigate', { url: 'about:blank' })
     await cdp('Page.navigate', { url: url.href })
     await wait("!!document.querySelector('.bar .send') && !!window.__asked?.bind")
@@ -12631,6 +12633,32 @@ if (process.argv[5] === 'starting') {
   assert.deepEqual(await sentNow(), ['gh.mutate'])
   await together()
   console.log('PASS tab return')
+
+  // A thread without a line in the diff is drawn whole in the Conversation tab and kept between draws: drawn before the sign,
+  // it still goes off with it, and drawn beside the sign, it goes on again.
+  const WHOLE = '.conv-item[data-id="PRRT_many0"]', ITS = [`${WHOLE} .gh-th-head [data-write]`, `${WHOLE} .danger[data-write]`]
+  for (const early of [true, false]) for (const gh of [undefined, 'gh.err.network']) {
+    const name = `the Conversation tab opened ${early ? 'before' : 'beside'} the sign, ${gh ? 'a failed read' : 'an answer'}`
+    await open({ kept: true, hold: ['gh'], gh }, { many: '1' })
+    await wait(`!!document.querySelector('.gh-viewed input:not(:disabled)') && !!window.__open.gh`)
+    assert.equal(await ev(`!!document.querySelector('${WHOLE}')`), false, name)
+    if (early) {
+      await conversation()
+      assert.deepEqual(await looks(...ITS), [ON, ON], name)
+    }
+    await due()
+    if (!early) await conversation()
+    assert.equal(await sign(), '준비 중: GitHub', name)
+    assert.deepEqual(await looks(...ITS), [OFF, OFF], name)
+    for (const at of ITS) await press(at)
+    assert.deepEqual(await sentNow(), [], name)
+    await answer('gh')
+    assert.equal(await sign(), null, name)
+    assert.deepEqual(await looks(...ITS), [ON, ON], `${name}: on again`)
+    await together()
+    await press('[data-anchor="tab.files"]')
+    console.log('PASS', name)
+  }
 
   // The skills menu's button opens the agent too.
   await open({ hold: ['agent'] })
