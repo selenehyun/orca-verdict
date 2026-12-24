@@ -220,7 +220,13 @@ export function flash(text: string, ms = 0, draw = true) {
   if (draw) render()
 }
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
-export const scrollBehavior = (): ScrollBehavior => (reduceMotion.matches ? 'auto' : 'smooth')
+/** When the last smooth jump started. */
+let jumpedAt = -Infinity
+export const scrollBehavior = (): ScrollBehavior => {
+  if (reduceMotion.matches) return 'auto'
+  jumpedAt = performance.now()
+  return 'smooth'
+}
 export function toggleFocus(say = false) {
   focusMode = !focusMode
   if (say) flash(t(focusMode ? 'focus.on' : 'focus.off'), 3000, false)
@@ -956,7 +962,7 @@ function topSpot() {
 }
 /** Keeps the top of the diff where it is on screen while a new width wraps the lines and cards again. */
 function holdDiff() {
-  const spot = diffEl.hidden || performance.now() - scrolledAt < 100 ? undefined : topSpot() // a jump under way goes on to its finding
+  const spot = diffEl.hidden || performance.now() - jumpedAt < 1000 ? undefined : topSpot() // a jump goes on to its finding
   if (!spot) return
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top
@@ -1172,9 +1178,6 @@ function keepScroll() {
   savePrefs()
 }
 diffEl.addEventListener('scroll', keepScroll, { passive: true })
-/** The last scroll that was not a held line's own. By time: a jump that is cut never fires scrollend. */
-let scrolledAt = 0
-diffEl.addEventListener('scroll', () => { if (!restore?.anchor) scrolledAt = performance.now() }, { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return

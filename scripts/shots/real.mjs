@@ -10451,6 +10451,18 @@ if (process.argv[5] === 'list-toggle') {
     assert.ok(top >= from && top < to - 60, `the finding clicked ${wait} ms before B is on screen: ${top} in ${from} to ${to}`)
     await b()
   }
+  // Also when a busy page handles B before the jump's first scroll event, a while after the click.
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await sleep(300)
+  await ev(`(() => {
+    document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
+    for (const until = performance.now() + 200; performance.now() < until;);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }))
+  })()`)
+  await sleep(1200)
+  const reached = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(), y = document.querySelector('#card-post-not-idempotent').getBoundingClientRect().top; return [y >= d.top && y < d.bottom - 60, Math.round(y)] })()`)
+  assert.ok(reached[0], `the finding clicked 200 busy ms before B is on screen: ${reached[1]}`)
+  await b()
   // A jump that Orca cuts by hiding the tab never says that it ended: a later B still holds the top line.
   await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop = d.scrollHeight })()`)
   await sleep(400)
@@ -10512,6 +10524,26 @@ if (process.argv[5] === 'list-toggle') {
   assert.ok(await ev(`!!document.querySelector('.summary')`), 'the finish dialog is open')
   await b()
   await is(true, 'B does nothing behind a dialog')
+  // Near the end of a long file whose lines wrap, the code on screen stays, not only the page's place. Chrome sends
+  // no scroll event when the page is moved and put back at once: here none comes at all while the line is held.
+  await key('Escape', 'Escape')
+  await size(1400)
+  await ev(`(() => { const r = JSON.parse(window.__text), file = r.files[0]
+    const lines = Array.from({ length: 332 }, (_, i) => ({ type: 'add', newNo: i + 1, text: ('const value' + i + " = '" + 'some words that wrap '.repeat(30)).slice(0, 90 + i * 37 % 160) }))
+    window.__replace(JSON.stringify({ ...r, files: [{ ...file, hunks: [{ ...file.hunks[0], lines }] }], findings: [], notes: [] })) })()`)
+  await sleep(1200)
+  for (const n of [280, 300]) {
+    await ev(`(() => { const d = document.querySelector('main.diff'), t = document.querySelector('.file .track'); d.scrollTop += t.getBoundingClientRect().top - d.getBoundingClientRect().top - 60 + t.offsetHeight * ${n} / 332 })()`)
+    await sleep(300)
+    for (const to of ['folds', 'opens']) {
+      const [held] = await ev(lines)
+      await ev(`(window.__quiet = (e) => e.stopImmediatePropagation(), addEventListener('scroll', window.__quiet, true))`)
+      await b()
+      const [now] = await ev(lines)
+      await ev(`removeEventListener('scroll', window.__quiet, true)`)
+      assert.deepEqual(now, held, `B ${to} the list near line ${n} of a long file`)
+    }
+  }
   console.log('PASS list-toggle')
   process.exit(0)
 }
