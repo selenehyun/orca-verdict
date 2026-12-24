@@ -11465,21 +11465,24 @@ if (process.argv[5] === 'gh') {
         // How much of the edge's colour the best pixel of an area has: 1 is all of it, 0 the page or anything else.
         const line = (x0, x1, y0, y1) => { let best = 0; for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) best = Math.max(best, 1 - far(pixel(x, y), edge) / far(page, edge)); return best }
         let whole = 1
-        for (let x = Math.ceil((left + r) * d); x < (right - r) * d - 1; x++) whole = Math.min(whole, line(x, x + 1, (top - 1) * d - 0.5, top * d))
+        // The browser puts the box on whole pixels before it draws: the straight part starts a radius in from there, not from its place in the layout.
+        const [x0, x1] = [Math.ceil(Math.round(left * d) + r * d), Math.floor(Math.round(right * d) - r * d)], column = (x) => line(x, x + 1, (top - 1) * d - 0.5, top * d)
+        for (let x = x0; x < x1; x++) whole = Math.min(whole, column(x))
         // A second line across the box, below the top one.
         let second = 0
         for (let y = Math.ceil((top + 2) * d); y < (top + r + 4) * d; y++) { let row = 1; for (let x = Math.ceil((left + r) * d); x < (right - r) * d - 1; x += 7) row = Math.min(row, line(x, x + 1, y, y + 1)); second = Math.max(second, row) }
         // On the round edge at 45 degrees, and the page outside it: a square corner has the whole line there, a round one at most its blur.
-        const arc = (r + 0.5) * Math.SQRT1_2, corner = (x, way) => {
+        const arc = (r + 0.5) * Math.SQRT1_2, corner = (x, way, last) => {
           const cx = (x + way * (r - arc)) * d, cy = (top + r - arc) * d
-          return { round: line(cx - 1, cx + 1, cy - 1, cy + 1), outside: far(pixel(Math.floor(x * d + way * 0.5), Math.floor(top * d + 0.5)), page) / far(page, edge) }
+          // Also its last pixel before the straight part: no gap where they meet.
+          return { round: Math.min(line(cx - 1, cx + 1, cy - 1, cy + 1), column(last)), outside: far(pixel(Math.floor(x * d + way * 0.5), Math.floor(top * d + 0.5)), page) / far(page, edge) }
         }
         // No shadow under the top line (in the right half's empty gutter), nor on the left half's first row before the divider.
         const at = (x, y) => pixel(Math.round((x + ${at.half}) * d), Math.round((top + y) * d))
         const shade = Math.max(far(at(6, 2), page), ${split && name.endsWith('long rest')} ? far(at(-3, 8), at(-14, 8)) : 0)
         // The box's side lines, gone up beside the title row.
         const beside = Math.max(...[left - 2, right - 1].map((x) => line(x * d, (x + 3) * d, (top - 20) * d, (top - 10) * d)))
-        return { whole, second, shade, beside, left: corner(left, 1), right: corner(right, -1) }
+        return { whole, second, shade, beside, left: corner(left, 1, x0 - 1), right: corner(right, -1, x1) }
       })()`)
       console.log(name, JSON.stringify(got))
       if (got.whole < 0.9) failed.push(`${name}: the top line is cut (${got.whole.toFixed(2)})`)
