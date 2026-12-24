@@ -315,7 +315,7 @@ export class Finder {
       try {
         return ts.getParsedCommandLineOfConfigFile(name, {}, host)
       } catch {
-        return { options: {}, fileNames: [] } // `"references": [null]`, or more patterns than one expression holds
+        return { options: {}, fileNames: [] } // `"references": [null]`
       }
     }
     const as = ({ options, fileNames }) => ({ options, ambient: fileNames.map((f) => f.slice(ROOT.length)).filter((p) => AMBIENT.test(p) && this.tree.has(p)) })
@@ -549,7 +549,9 @@ export class Finder {
     known.set(node, found)
     const walk = (n) => {
       if (found.lost || ts.isBlock(n)) return
-      const name = ts.isTypeReferenceNode(n) ? n.typeName : ts.isExpressionWithTypeArguments(n) ? n.expression : ts.isTypeQueryNode(n) ? n.exprName : ts.isImportTypeNode(n) ? (n.qualifier ?? n.argument) : undefined
+      // A member without a written type has what its value has.
+      if (ts.isClassElement(n) && !n.type && checker.typeToString(checker.getTypeAtLocation(n), undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any')) return void (found.lost = true)
+      const name = ts.isTypeReferenceNode(n) ? n.typeName : ts.isExpressionWithTypeArguments(n) || ts.isNewExpression(n) ? n.expression : ts.isTypeQueryNode(n) ? n.exprName : ts.isImportTypeNode(n) ? (n.qualifier ?? n.argument) : undefined
       if (name) {
         let symbol = checker.getSymbolAtLocation(name)
         if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)

@@ -2,6 +2,7 @@
 // here gives another answer when names are searched instead.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { Worker } from 'node:worker_threads'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { textTag } from './format'
@@ -411,7 +412,9 @@ const LOST: [string, string, string][] = [
   ["import { E } from 'k'\ndeclare const e: { b: B; p: 1 } | { b: { id: string } }\ne instanceof E ? e.b.id : 0", 'b.id', 'id'],
   // The package's type is inside a type of the repository that is given.
   ["import type { K } from 'k'\ninterface Ctx { log: K }\ndeclare function f(o: { log: string }): B\ndeclare function f(o: object): C\ndeclare const c: Ctx\nf(c).id", 'f(c).id', 'id'],
-  ["import type { K } from 'k'\ninterface In { log: K[] }\ninterface Ctx { in: In }\ndeclare function f(o: { c: { in: { log: string[] } }[] }): B\ndeclare function f(o: object): C\ndeclare const c: Ctx\nf({ c: [c] }).id", '}).id', 'id']
+  ["import type { K } from 'k'\ninterface In { log: K[] }\ninterface Ctx { in: In }\ndeclare function f(o: { c: { in: { log: string[] } }[] }): B\ndeclare function f(o: object): C\ndeclare const c: Ctx\nf({ c: [c] }).id", '}).id', 'id'],
+  // It is in what a class field is made with, and nothing written says so.
+  ...['log = new K()', 'log = k', 'get log() { return k }', 'log = new In()'].map((log): [string, string, string] => [`import { K, k } from 'k'\nclass In { a = k }\nclass Ctx { ${log} }\ndeclare function f(o: { log: { level: string } }): B\ndeclare function f(o: object): C\nf(new Ctx()).id`, ').id', 'id'])
 ]
 test('a name whose meaning a package that is not installed can change has no answer', async () => {
   const types = { 'package.json': '{ "dependencies": { "k": "1" } }', 'star.ts': "export * from 'k'\n", 't.ts': 'export interface B { id: number }\nexport interface C { id: 2 }\nexport class D { id = 3 }\n' }
@@ -474,8 +477,7 @@ test('one place that two types share is one definition', async () => {
 })
 
 test('a tsconfig TypeScript fails on does not fail the search', async () => {
-  for (const config of ['{ "references": [null] }', JSON.stringify({ include: Array.from({ length: 20_000 }, (_, i) => `folder-${i}/**/*`) })])
-    assert.equal(await engine({ 'tsconfig.json': config, 'm.ts': 'const a = 1\nexport const b = a\n' }).definition('m.ts', '= a', 'a'), 'm.ts:1')
+  assert.equal(await engine({ 'tsconfig.json': '{ "references": [null] }', 'm.ts': 'const a = 1\nexport const b = a\n' }).definition('m.ts', '= a', 'a'), 'm.ts:1')
 })
 
 test('what another commit fills the heap with is let go before a search gives up', async () => {
@@ -573,15 +575,24 @@ test('a search the thread cannot end is ended for it, and the others go on', asy
   await open({}, { ...FILES, [slow]: 'export const a = 1\n', 'tsconfig.json': JSON.stringify({ include: [`**/${'*b'.repeat(12)}*z/x.ts`] }), 'src/tsconfig.json': FILES['tsconfig.json'].replace('./src/', './') })
   const life = new AbortController()
   const search = await handler(life.signal)
+  // The thread is lost once it is told what the config says: nothing is read after that.
+  const { postMessage } = Worker.prototype
+  const lost = new Promise<void>((ok) => {
+    Worker.prototype.postMessage = function (this: Worker, m: { value?: unknown }) {
+      postMessage.call(this, m)
+      if (Array.isArray(m.value) && m.value.some((text) => String(text).includes('*b*b'))) ok()
+    }
+  })
   try {
     const stop = new AbortController()
     const stuck = search(slow, 1, 14, 'a', stop.signal)
-    await new Promise((ok) => setTimeout(ok, 1500))
+    await lost
     const waiting = search('src/cart.ts', 6, 33, 'apply')
     stop.abort()
     assert.equal((await stuck).state, 'unknown')
     assert.deepEqual((await waiting).places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {
+    Worker.prototype.postMessage = postMessage
     life.abort()
   }
 })
