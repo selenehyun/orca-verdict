@@ -888,7 +888,8 @@ function settleBox() {
     scrollToCard(mode.id)
   }
   for (const x of asideBoxes) if (!x.copyOnly) x.mode = carriedBox(x.mode)
-  // One question box on screen: the one about code, opened over the finding's.
+  // One question box on screen: the one about code, opened over the finding's; never over the one being typed in (a refused question comes back).
+  if (mode.kind === 'more' && !walk && inBox(document.activeElement)) closeCodeQuestion()
   const asking = !walk && hub.box()?.action === 'ask'
   if (!boxShown(mode) || (asking && mode.kind === 'more')) putAside()
   if (mode.kind === 'none' && (!currentId || justDecided !== currentId) && bringBack((m) => !asking || m.kind !== 'more')) cameBack = true

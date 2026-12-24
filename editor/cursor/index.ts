@@ -17,7 +17,7 @@ import { diffSource } from '../../src/gh-model'
 import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, coded, codeOf, keyOf, keyStamp, locale, lostKeys, t, text as textOf, unreadKeys } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
-import { button, h, keyTag, newId } from '../diff'
+import { button, drawButtons, h, keyTag, newId } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
@@ -900,6 +900,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   function quote(): Quote | undefined {
     return selected && !offer.hidden ? quoteOf(selected) : undefined
   }
+  /** Code still selected would keep its own buttons, which ask about other lines. */
+  function dropCode() {
+    for (const { editor } of host.codeViews()) if (!editor.getSelection()?.isEmpty()) editor.setPosition(editor.getPosition()!)
+  }
   /** A settled selection: the instant answer now (no model), the director's meaning a moment later. */
   function onSelect(e: Extract<CursorEvent, { kind: 'select' }>, explain = false): typeof e {
     const t0 = performance.now()
@@ -909,6 +913,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const again = sel.how === 'copy' && selKey(sel) === lastSel
     lastSel = selKey(sel)
     selected = sel
+    if (sel.where !== 'code') dropCode()
     const ctx = { level, files: r?.files ?? [], findings: r?.findings ?? [], current: host.current()?.id }
     const inst = instantFor(sel, ctx, again)
     paintUses(inst.occurrences)
@@ -1978,8 +1983,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (holdBack()) return
       signals.dismissSelection()
       clearSelection()
-      // Code still selected would keep its own buttons, which ask about other lines.
-      for (const { editor } of host.codeViews()) if (!editor.getSelection()?.isEmpty()) editor.setPosition(editor.getPosition()!)
+      dropCode()
       const { path, side, line, endLine, col, endCol, code } = entry
       selected = { where: 'code', how: 'click', text: code.slice(0, 4000), path, side, line, endLine, col, endCol }
       showSelection({ kind: 'select', sel: selected }, entry, fallback)
@@ -1995,6 +1999,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (keys === changedKeys()) return // only what View settings says of one
       keys = changedKeys()
       if (!offer.hidden) showOffer()
+      drawButtons?.()
       if (engine.has('tutorial')) startTutorial(tut.manual)
       else engine.cancelActive()
       draw()
