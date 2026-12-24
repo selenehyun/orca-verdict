@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
+import { announce, announceDrawn, awayDue, awayRoom, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
@@ -1296,18 +1296,20 @@ const keepScroll = () => (takePlace(Date.now()), savePrefs())
 let lineLate = false
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
-/** Where a file starts on screen, or a line of it once its editor is in. */
+/** Where a file starts, or a line of it once its editor is in, below where the diff's top is without the line of unsent texts:
+ *  that line can come after the code is put back, and the place saved must be the same with it and without it. */
 function yOf(file: string, line?: number) {
   const s = sections.get(file)
   if (!s) return
   const top = line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
-  return top - diffEl.getBoundingClientRect().top
+  const edge = diffEl.getBoundingClientRect().top
+  return top - edge + awayRoom(edge)
 }
 function placeRead(): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
   if (!s) return
-  if (yOf(file)! >= 0 || !s.editor || s.host.hidden) return { file, y: yOf(file)! }
+  if (s.section.getBoundingClientRect().top >= diffEl.getBoundingClientRect().top || !s.editor || s.host.hidden) return { file, y: yOf(file)! }
   syncScroll(s)
   // The line before the first whole one: above a card at the top, so the card stays too.
   const line = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
@@ -1347,13 +1349,13 @@ function drawLine() {
   drawAway(undrawn)
   const moved = edge() - top
   // From `at`: a diff that got taller has already cut the scroll at its end.
-  return () => { if (moved) diffEl.scrollTop = at + moved }
+  // Not while a restore still puts the code back itself.
+  return () => { if (moved && (!restore || (restore.placed && !restore.anchor))) diffEl.scrollTop = at + moved }
 }
 /** The last file drawn after a return is in (diff.ts). */
 export function allDrawn() {
   if (diffEl.hidden || undrawn.size || !awayDue() || waitsForText(allDrawn)) return
-  const keepRead = drawLine()
-  if (!restore || (restore.placed && !restore.anchor)) keepRead() // else the restore still puts the code back
+  drawLine()()
 }
 let mapArrival: (() => void) | undefined
 diffEl.addEventListener('scrollend', () => {
@@ -2083,7 +2085,7 @@ export function render() {
     if (comingBack) drawSeen(() => putBack(comingBack))
     const keepRead = drawLine()
     if (settle) settle()
-    else if (same && !restore && !returningFromWalk) keepRead()
+    else if (same && !returningFromWalk) keepRead()
   } else {
     drawAway()
     layoutWalk() // the line takes room from the walkthrough's code too

@@ -1300,7 +1300,7 @@ let sending: Promise<void> | undefined
 const cuts = new Map<string, number>()
 function redrawDraft(on: Desk, key: string) {
   if (on !== desk) return
-  const path = pathOf(key) ?? on.asked.find((a) => key === `ask-more:${a.turns[0]?.id}`)?.path
+  const path = pathOf(key)
   if (path) cuts.set(path, (cuts.get(path) ?? 0) + 1)
 }
 /** Its text may change in the wide view: the card on the diff is drawn again after, also one that is out of sight now. */
@@ -1652,7 +1652,8 @@ const behaviorOf = (key: string): { path: string; text: string; anchor?: LineAnc
   const [, path, side, line, text] = /^ask:behavior:(.*?)\n(?:(old|new)(\d+))?\n(.*)$/s.exec(key) ?? []
   return path === undefined ? undefined : { path, text: text!, ...(side ? { anchor: { side: side === 'old' ? 'LEFT' : 'RIGHT', line: Number(line) } } : {}) }
 }
-const pathOf = (key: string) => (boxOf(key) ?? behaviorOf(key) ?? threadOf(key))?.path
+/** The file of a text's box, whichever kind it is; none for the submit dialog's. */
+const pathOf = (key: string) => (boxOf(key) ?? behaviorOf(key) ?? threadOf(key) ?? desk.asked.find((a) => key === `ask-more:${a.turns[0]?.id}`))?.path
 /** Focus the first of these controls that shows, after a draw replaced the focused one. */
 export const focusAnchor = (...ids: string[]) => focusSoon(() => {
   ids.map((id) => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)).find((el) => el?.checkVisibility({ visibilityProperty: true }))?.focus({ preventScroll: true })
@@ -2297,7 +2298,9 @@ function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
 }
 let awayOpen: boolean | undefined
 /** Its place above the diff. It keeps the last draw's line until this draw's boxes are there to ask (drawAway), so the diff keeps its height. */
-const awayHost = h('div')
+const awayHost = h('div', { class: 'gh-away-room' })
+/** How far it moves the diff down, in the whole pixels the scroll makes up for. */
+export const awayRoom = (top: number) => Math.round(top) - Math.round(top - awayHost.getBoundingClientRect().height)
 let listed = 0
 export function drawAway(later?: Set<string>) {
   const list = awayTexts(later)

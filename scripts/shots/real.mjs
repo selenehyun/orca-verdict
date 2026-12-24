@@ -5804,42 +5804,56 @@ if (process.argv[5] === 'gh') {
           if (f && d.style.opacity !== '0') window.__seen.push([document.querySelector('#gh-away .fold-toggle')?.textContent ?? '', Math.round(f.getBoundingClientRect().top)].join())
           requestAnimationFrame(look) }
         requestAnimationFrame(look)` })
-      const back = async () => {
+      const back = async (box = reply, text = 'Half a thought') => {
         await sleep(1200) // the place and the texts are saved
         const was = await ev("Math.round(document.querySelector('.diff .file').getBoundingClientRect().top)")
         await cdp('Page.reload')
         await sleep(4000)
         const seen = (await ev('window.__seen')).filter((x, i, all) => x !== all[i - 1])
         console.log('UNSENT RETURN', was, JSON.stringify(seen))
-        assert.equal(await ev(`document.querySelector('${reply}')?.value`), 'Half a thought', 'its box is back')
-        return { was, seen }
+        assert.equal(await ev(`document.querySelector('${box}')?.value`), text, 'its box is back')
+        return seen
       }
-      await scrollTo(500)
-      const first = await back()
-      assert.deepEqual(first.seen, [`,${first.was}`], 'no line for a text whose box is drawn later, and the code stays')
-      // One in the conversation tab, left: listed once the PR is read, and the code ends where it was left.
-      await conversation()
-      await press('.conv [data-id="apart-3"] .gh-reply textarea')
-      await type('For apart-3')
-      await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
-      const { was, seen } = await back()
-      assert.equal(seen.at(-1), `보내지 않은 글 1개,${was}`)
-      // One whose box is closed, in a file drawn later: known only once that file is in, and listed then.
+      const toThread = async () => {
+        await conversation()
+        await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+        await wait(`document.querySelector('${thread}')?.getBoundingClientRect().height > 0`)
+        await sleep(1500)
+      }
+      const leave = async () => { await ev(`document.querySelector('[data-anchor="tab.files"]').click()`); await scrollTo(500); return ev("Math.round(document.querySelector('.diff .file').getBoundingClientRect().top)") }
+      const failures = []
+      const same = (what, got, want) => { try { assert.deepEqual(got, want) } catch { failures.push([what, got, want]) } }
+      let left = await leave()
+      same('no line for a reply whose box is drawn later', await back(), [`,${left}`])
+      // The only text without a box, in a file drawn later: known once that file is in. The code stays, however often the person comes back.
       const ask = `[...document.querySelectorAll('${thread} .gh-th-head button')].find((b) => b.textContent === '질문').click()`
-      await conversation()
-      await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
-      await wait(`document.querySelector('${thread}')?.getBoundingClientRect().height > 0`)
-      await sleep(1500)
+      await toThread()
       await ev(ask)
       await wait(`!!document.querySelector('${thread} .gh-ask textarea')`)
       await press(`${thread} .gh-ask textarea`)
       await type('Why this name?')
       await ev(ask)
-      await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
-      await scrollTo(500)
-      assert.equal(await line(), '보내지 않은 글 2개')
-      const closed = await back()
-      assert.equal(closed.seen.at(-1), `보내지 않은 글 2개,${closed.was}`)
+      left = await leave()
+      for (const time of [1, 2, 3]) same(`a closed box, return ${time}`, await back(), [`,${left}`, `보내지 않은 글 1개,${left}`])
+      // Its answer, and a follow-up left in its open box: no line for that one either.
+      await toThread()
+      await ev(ask)
+      await press(`${thread} button[data-send^="ask:"]`)
+      await wait('window.__asked?.length === 1')
+      await ev(`(window.__replies ??= {})[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked[0])[1]] = 'It is short.'`)
+      await wait(`!!document.querySelector('${thread} [data-anchor^="more:"]')`)
+      await press(`${thread} [data-anchor^="more:"]`)
+      await type('Half a question')
+      left = await leave()
+      same('no line for a follow-up whose box is drawn later', await back(`${thread} textarea[data-key^="ask-more:"]`, 'Half a question'), [`,${left}`])
+      // One in the conversation tab, left: listed once the PR is read.
+      await conversation()
+      await press('.conv [data-id="apart-3"] .gh-reply textarea')
+      await type('For apart-3')
+      left = await leave()
+      const seen = await back(`${thread} textarea[data-key^="ask-more:"]`, 'Half a question')
+      same('a text in the conversation tab', [seen.at(-1), seen.filter((x) => !x.endsWith(`,${left}`))], [`보내지 않은 글 1개,${left}`, []])
+      assert.deepEqual(failures, [])
       console.log('PASS unsent-line return')
       process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
     }
