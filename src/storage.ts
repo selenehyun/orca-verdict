@@ -185,6 +185,7 @@ export function reviewRecords(storage: StorageApi, deps: Deps) {
   /** One at a time. `weigh`: counts the bytes too, which reads every record. */
   const free = (weigh = true) => (sweeping ??= sweep(weigh)
     .then((gone) => void (weigh && gone === 0 && (stuckAt = Date.now())), (e: unknown) => deps.log(`storage not swept: ${String(e)}`))
+    .catch(() => undefined) // the log failed too: nobody waits for every sweep
     .finally(() => { sweeping = undefined }))
   /** For a refused write. Nothing could go a moment ago: every record is not read again for each write that fails. */
   const room = async () => void (Date.now() - stuckAt > 60_000 && (await free()))
@@ -205,7 +206,7 @@ export function reviewRecords(storage: StorageApi, deps: Deps) {
         files: [...new Set([...(old?.files ?? []), ...(file ? [file] : [])])],
         also: [...(old?.also ?? []).filter((a) => !also.includes(a)), ...also].slice(-ALSO)
       } satisfies JsonValue)
-      if (!old) await free(false)
+      if (!old) void free(false) // not awaited: the notes behind this one tell the sweep what was opened since
     }).catch((e: unknown) => deps.log(`review use not noted: ${String(e)}`)))
   return {
     set, free, room,

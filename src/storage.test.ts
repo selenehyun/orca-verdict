@@ -7,7 +7,7 @@ import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 
 import { parseReview, serializeReview, textTag, type Review } from './format'
 import { draftSlot } from '../editor/sync'
 import { onFull } from '../editor/pending'
-import { setWithRoom } from './storage'
+import { reviewRecords, setWithRoom } from './storage'
 import { makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
@@ -180,6 +180,29 @@ test('records that name no review go after every review that may go, and not onc
   await swept(await mount(store))
   assert.deepEqual(['view:old-0', 'review-order-v1:0', 'review-order-v1:4', 'review-order-v1:5', 'review-order-v1:6', 'review-order-v1:700'].filter((key) => store.has(key)), ['review-order-v1:5', 'review-order-v1:700'])
   assert.equal(store.size, 513) // half, and the record the tab made meanwhile
+})
+
+test('an old review opened while the sweep of a new one runs keeps its records, and the paid order it names', async () => {
+  const store: Store = new Map(Array.from({ length: 10 }, (_, i) => [`view:old-${i}`, 1]))
+  for (const key of ['view:back', 'cost:back', 'seen:back@/w']) store.set(key, 1)
+  for (let i = 0; store.size < 768; i++) store.set(`review-order-v1:${i}`, 'paid')
+  const r = await sample()
+  let reopened: Promise<unknown> | undefined
+  const records = reviewRecords({
+    get: async (key: string) => store.get(key) ?? null, keys: async () => [...store.keys()], set: async (key: string, value: unknown) => put(store, key, value),
+    delete: async (key: string) => {
+      if (!reopened) {
+        reopened = records.opened({ ...r, id: 'back' }, '/w/back', [])
+        records.shares('cost:back', 'review-order-v1:200')
+        await new Promise((done) => setTimeout(done, 50)) // time for both to be noted
+      }
+      store.delete(key)
+    }
+  } as Parameters<typeof reviewRecords>[0], { log: () => {}, say: () => assert.fail('full'), tabs: async () => [], read: async () => '' })
+  await records.opened({ ...r, id: 'new' }, '/w/new', [])
+  await records.free(false) // the end of the sweep
+  await reopened
+  assert.deepEqual(['view:old-9', 'view:back', 'cost:back', 'seen:back@/w', 'review-order-v1:199', 'review-order-v1:200'].filter((key) => store.has(key)), ['view:back', 'cost:back', 'seen:back@/w', 'review-order-v1:200'])
 })
 
 test('a refused write never lands over a newer one made while room was made', async () => {
