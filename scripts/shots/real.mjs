@@ -8677,16 +8677,55 @@ if (process.argv[5] === 'gh') {
     const count = () => ev("document.querySelector('.gh-submit .gh-hint')?.textContent.match(/\\d+/)?.[0]")
     check('the comments in the dialog', await count(), '1')
     // Asked before the press, answered during it.
-    await ev(`(() => {
-      const answered = new Promise((go) => { window.__answerRead = go })
-      for (const name of ['gh.load', 'gh.reload']) { const read = window.__handlers[name]; window.__handlers[name] = async (input) => (await answered, read(input)) }
-    })()`)
-    await refresh()
+    const holdRead = async () => {
+      await ev(`(() => {
+        const answered = new Promise((go) => { window.__answerRead = go })
+        for (const name of ['gh.load', 'gh.reload']) { const read = window.__handlers[name]; window.__handlers[name] = async (input) => (await answered, read(input)) }
+      })()`)
+      await refresh()
+    }
+    await holdRead()
     await press('.gh-submit button.primary', '', async () => { await addDraft(); await ev('window.__answerRead()'); await sleep(1200) })
     check('Submit held while a comment came', [await submits(), await count(), await ev("!!document.querySelector('.gh-submit [role=alert]')")], [0, '2', true])
     await shot('redraw-submit')
     await press('.gh-submit button.primary')
     check('Submit pressed again', await submits(), 1)
+    await sleep(1200)
+
+    // The read brings a new commit instead, with nothing pending: what was pressed was drawn for the old one, so nothing goes to the new one.
+    await ev("Object.assign(window.__gh.pr, { isDraft: false, reviewDecision: 'APPROVED', baseRef: 'main' }); window.__merge = { methods: ['SQUASH'], method: 'SQUASH', approvals: 1, checks: { passed: 1, running: 0, failing: [] } }")
+    await refresh(); await sleep(1200)
+    const sent = (op) => ev(`window.__gh.writes.filter(w => w.op === '${op}').length`)
+    const shownHead = () => ev(`${doc}.github.headSha[0]`)
+    for (const [what, op, sel, digit, open] of [
+      ['Approve', 'submit', '.gh-submit button.primary', 'a', async () => { await press('[data-anchor="btn.ghSubmit"]'); await press('[data-anchor="submit.APPROVE"]') }],
+      ['Merge', 'merge', '[data-anchor="merge.go"]', 'e', () => press('[data-anchor="btn.ghMerge"]')],
+      ['Viewed over the file', 'viewed', '[data-anchor="header.viewed.src/cart.ts"]', 'c', () => {}],
+      ['Viewed in the list', 'viewed', '[data-anchor="file.viewed.src/cart.ts"]', 'd', () => press('[data-anchor="tab.files"]')]
+    ]) {
+      await open()
+      const before = await sent(op)
+      await holdRead()
+      await press(sel, '', async () => {
+        await ev(`(() => {
+          window.__gh.pr.headSha = '${digit}'.repeat(40)
+          window.__handlers['gh.fresh'] = async ({ key }) => {
+            const next = ${doc}
+            next.github.headSha = '${digit}'.repeat(40)
+            next.files.find(f => f.path === 'src/cart.ts').hunks[0].lines[0].text = '// Pushed ${digit}'
+            return { review: { ...next, findings: [] }, ...(key && { key }) }
+          }
+          window.__answerRead()
+        })()`)
+        for (let i = 0; i < 60 && await shownHead() !== digit; i++) await sleep(100)
+        await sleep(300)
+      })
+      await shot(`redraw-head-${digit}`)
+      check(`${what} held while a new commit came`, [await shownHead(), await sent(op) - before], [digit, 0])
+      await key('Escape', 'Escape'); await sleep(600)
+    }
+    await press('[data-anchor="file.viewed.src/cart.ts"]')
+    check('Viewed pressed again', await sent('viewed'), 1)
     if (wrong.length) throw new Error(wrong.join('\n'))
     console.log('PASS a redraw in the middle of a drag or a press')
     process.exit(0)
