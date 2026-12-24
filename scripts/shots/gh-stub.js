@@ -32,7 +32,7 @@ const pending = () => threads.flatMap((t) => t.comments).filter((c) => c.state =
 const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendingId, count: pending() } } : {}) })
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
 // The worker's memory of an open tab, for the scenes that reopen one.
-const keepsView = q.get('behavior')?.startsWith('ask') || q.get('local') === 'conversation'
+const keepsView = q.get('behavior')?.startsWith('ask') || ['conversation', 'pictures'].includes(q.get('local'))
 // A copy, as from the worker: a later write never changes what the editor holds.
 const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, ...(window.__gh.postsFailed ? { postsFailed: window.__gh.postsFailed } : {}), first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) }, posts: window.__gh.postsFailed ? { items: window.__gh.posts.filter((c) => c.review) } : pageOf(0) }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
 // Two a page, so the editor asks for the rest.
@@ -51,6 +51,8 @@ Object.assign(window.__handlers, {
     'gh.changePrepare': async ({ id }) => ({ token: id, ...rec.plan }),
     'gh.changeApply': async () => ({ state: 'sent', workId: 'work', workspaceId: 'ws1', workspace: rec.plan.branch, agent: 'claude', since: Date.now(), push: rec.plan.push, branch: rec.plan.branch })
   } : {}),
+  // Attached pictures: the scene (LOCAL=pictures) puts them in window.__pictures and holds the answers with window.__pictureHeld.
+  'gh.picture': async ({ id, asset }) => ((window.__pictureAsks ??= []).push([id, asset]), await window.__pictureHeld, window.__pictures?.[asset] ?? {}),
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
   // sessionStorage.ghView: the view a scene kept before it reloads the page, for the account it was kept for, as the worker does.
   'gh.load': async () => {

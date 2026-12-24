@@ -299,6 +299,7 @@ The first time, the review opens once it is read from GitHub. After that, the re
 In Orca’s tab bar, choose **+ → Open GitHub pull request…** to open the PR picker.
 
 Review comments display Markdown tables, nested lists, read-only checkboxes, strikethrough, and simple collapsible details. Oversized content is shown as source text.
+Pictures attached to a comment on GitHub (PNG, JPEG, GIF and WebP, up to 5 MiB) show in place once they come near the screen; pressing one opens it in the browser. Videos, SVG files and pictures from other sites stay links, and so does a picture that cannot be read or, with reduced motion on, one that is animated. Pressing Refresh tries one that could not be read again, unless it can never show. Verdict asks `gh` for the comment's own picture address and reads the picture from GitHub without a token.
 The PR picker accepts a URL, an `owner/repo#123` reference or a PR number for the current repository. Comments stay pending until you submit the review unless you choose to post them immediately.
 
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. On a finding, `C` includes a short description of the problem and offers a suggested fix when available. Insert the suggestion with `Tab` and edit it before posting.

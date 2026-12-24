@@ -61,7 +61,7 @@ test('a write Orca gave up waiting on is asked about, not sent again; with no wo
   }
   const late = { code: 'timeout' }
   assert.deepEqual(await run(late, late, 'done'), ['done', false, true, true])
-  assert.deepEqual(await run(late, { code: 'gh.err.notApplied' }), ['\u2063i18n:gh.err.notApplied{}', false, true])
+  assert.deepEqual(await run(late, { code: 'gh.err.changed' }), ['\u2063i18n:gh.err.changed{}', false, true])
   assert.deepEqual(await run({ code: 'unavailable' }, { code: 'unavailable' }), ['\u2063i18n:gh.err.unknownOutcome{"detail":"unavailable"}', false, true])
 })
 

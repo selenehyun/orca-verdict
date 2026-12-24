@@ -24,7 +24,7 @@ if (cmd === 'build') {
   // A big gh.fresh answers in parts; the worker registers this in src/worker.ts, which is not mounted here.
   handlers['answer.part'] = (i) => partOf((i as { token: string }).token, (i as { offset: number }).offset)
   // Reads only (gh.mutate posts to the PR, gh.openPr and gh.openLocal write into the clone; gh.fresh fetches into it for a checkout review): unlisted names get "no handler".
-  const reads = new Set(['gh.load', 'gh.reload', 'gh.page', 'gh.fresh', 'gh.avatar', 'answer.part'])
+  const reads = new Set(['gh.load', 'gh.reload', 'gh.page', 'gh.fresh', 'gh.avatar', 'gh.picture', 'answer.part'])
   createServer(async (req, res) => {
     // Only the shot page (served on 127.0.0.1): another page in the browser must not drive the person's gh.
     const origin = req.headers.origin ?? ''
