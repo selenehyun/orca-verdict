@@ -729,7 +729,7 @@ test('a question whose workspace Orca does not show is not sent, says so in the 
 })
 
 type Seat = { terminalId: string; /** `starting`: its terminal is open, and Orca lists no agent there yet. */ state: string; sessionId?: string; stateStartedAt?: number }
-type Past = { sessionId: string; branch: string; running?: boolean }
+type Past = { sessionId: string; branch: string; running?: boolean; agent?: string }
 type PrCase = {
   live?: Record<string, Seat[]>; past?: Record<string, Past[]>; review?: object; noCheckout?: true
   /** The worktree `pr` is another PR's: listed first, and called `other`. */ other?: true
@@ -739,6 +739,7 @@ type PrCase = {
   /** The main folder's remote. */ remote?: string
   /** What GitHub said of the PR's branch before; null when it never answered. */ headRef?: string | null
   /** The terminal of the agent started for the PR before, from its chip or a question. */ chat?: string
+  /** A resumed agent has its terminal, and does not report to Orca yet. */ slowStart?: true
 }
 /** A PR's review open in the repo's main folder (`main`); the PR's branch is checked out in another worktree (`pr`), unless `noCheckout`. */
 async function prReview(o: PrCase) {
@@ -784,7 +785,7 @@ async function prReview(o: PrCase) {
       'agents.list': (p: { workspaceId?: string }) => ({ agents: seats(p.workspaceId).filter((a) => a.state !== 'starting') }),
       'terminal.list': (p: { workspaceId?: string }) => ({ terminals: seats(p.workspaceId).map((a) => ({ id: a.terminalId })), truncated: false }),
       'agent.listSessions': (p: { workspaceId: string }) => ({ sessions: (o.past?.[p.workspaceId] ?? []).map((s) => ({ agent: 'claude', running: false, title: 't', workspaceId: p.workspaceId, hostId: 'local', createdAt: 1, updatedAt: 1, messageCount: 1, totalTokens: 1, ...s })), truncated: false }),
-      'agent.resume': (p: { workspaceId: string; sessionId: string }) => ((live[p.workspaceId] ??= []).push({ terminalId: 't-resumed', state: 'done', sessionId: p.sessionId }), { terminalId: 't-resumed', started: true }),
+      'agent.resume': (p: { workspaceId: string; sessionId: string }) => ((live[p.workspaceId] ??= []).push({ terminalId: 't-resumed', state: o.slowStart ? 'starting' : 'done', sessionId: p.sessionId }), { terminalId: 't-resumed', started: true }),
       'agent.launch': { terminalId: 't-new' },
       'terminal.sendText': (p: { terminalId: string; text: string }) => {
         if (!seats(focus.on).some((a) => a.terminalId === p.terminalId)) throw new Error('terminal is outside the active worktree')
@@ -895,6 +896,53 @@ test('a session just resumed beside the review is waited for there, not looked f
   seat.state = 'done'
   assert.equal((await asked).terminalId, 't-resumed')
   assert.deepEqual(sent.map((x) => x.terminalId), ['t-resumed'])
+})
+
+/** PR 7 with its codex author closed beside the review, and "Open agent" just pressed: the author is resumed and does not report yet. */
+async function justOpened(noCheckout?: true) {
+  const main: (Seat & { agent?: string })[] = []
+  const mine: Past = { sessionId: 's-mine', branch: 'feature', agent: 'codex' }
+  const rig = await prReview({ ...(noCheckout ? { noCheckout } : {}), slowStart: true, live: { main }, past: { main: [mine] }, review: by('s-mine') })
+  const github = { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }
+  await worker!.request('agent.attach', { github, start: true })
+  return { ...rig, github, mine, reports: () => void Object.assign(main[0]!, { state: 'done', agent: 'codex' }) }
+}
+for (const noCheckout of [undefined, true] as const)
+  test(`a question right after “Open agent” waits for the agent that was resumed, and the chip names it meanwhile (${noCheckout ? 'no checkout' : 'a checkout'} of the PR)`, async () => {
+    const { host, sent, github, mine, reports } = await justOpened(noCheckout)
+    mine.running = true
+    assert.deepEqual((await worker!.request('agent.attach', { github, start: false })).agent, { terminalId: 't-resumed', agent: 'codex', state: 'working' })
+    setTimeout(reports, 300)
+    const { agent, terminalId } = await worker!.request('agent.ask', { github, prompt: 'why?' })
+    assert.deepEqual([agent, terminalId, sent.map((x) => x.terminalId), host.callsOf('agent.launch')], ['codex', 't-resumed', ['t-resumed'], []])
+  })
+
+test('a finding’s question right after “Open agent” waits for the agent too', async () => {
+  const { file, sent, github, reports } = await justOpened()
+  setTimeout(reports, 300)
+  const request = { id: 'q1', kind: 'question' as const, text: 'why?', at: '2026-01-01T00:00:00Z' }
+  await worker!.request('agent.ask', { github, prompt: 'why?', review: { tags: await tagsOf(file) }, findingId: 'f1', request, terminalId: 't-resumed' })
+  assert.deepEqual(sent.map((x) => x.terminalId), ['t-resumed'])
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).findings[0].explain.requests[0].recipientId, 'codex')
+})
+
+test('a hand-off right after “Open agent” goes to the author that was resumed, not to a second copy of it', async () => {
+  const { host, handOver, reports } = await justOpened()
+  setTimeout(reports, 300)
+  assert.equal((await handOver()).result?.terminalId, 't-resumed')
+  assert.equal(host.callsOf('agent.resume').length, 1)
+})
+
+test('a terminal left open by an agent that ended is not waited for', async () => {
+  const { host, github } = await justOpened()
+  const now = Date.now
+  Date.now = () => now() + 61_000
+  try {
+    await worker!.request('agent.attach', { github, start: true })
+  } finally {
+    Date.now = now
+  }
+  assert.equal(host.callsOf('agent.resume').length, 2)
 })
 
 test('the second question goes to the agent the first one started, not to one more', async () => {
