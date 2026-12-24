@@ -530,7 +530,7 @@ if (process.argv[5] === 'syntax') {
   if (scenario === 'thread') {
     await wait("document.querySelector('[data-anchor=\"tab.conversation\"]')")
     await conversation()
-    await ev(`document.querySelector('.conv-code[data-anchor$="."]').click()`)
+    await ev(`document.querySelector('.conv-item:has(.gh-thread .conv-code) .conv-wide').click()`)
     await wait("document.querySelector('.gh-snip .view-line')")
     await sleep(300)
     assert.deepEqual(await ev('window.__syntaxPaths ?? []'), [])
@@ -5983,7 +5983,7 @@ if (process.argv[5] === 'gh') {
     const assert = (await import('node:assert/strict')).default
     const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
     const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
-    const row = (id, nth = 0) => `.conv [data-id="${id}"] .conv-code${nth ? ` ~ .conv-code` : ''}`
+    const row = (id) => `[data-anchor="convwide.${id}"]`
     const refresh = async () => { await ev(`document.querySelector('.gh-pr button:last-child').click()`); await sleep(600) }
     const open = () => ev(`document.querySelector('.wide')?.checkVisibility() ?? false`)
     const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).textContent`)
@@ -6022,11 +6022,11 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(await ev(`[window.__kept.every((e) => e.isConnected), document.querySelector('#ght-seed-thread .gh-reply textarea').value]`), [true, 'Half a thought'], why)
     }
 
-    // The list: a row for each block, the words and inline code around them.
-    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv [data-id="code"] .conv-code')].map((e) => [e.innerText.replace(/\\s+/g, ' ').trim(), e.ariaLabel])`),
-      [['코드 4줄 넓게 보기', 'reviewer, 코드 4줄 넓게 보기'], ['코드 1줄 넓게 보기', 'reviewer, 코드 1줄 넓게 보기']])
+    // The list: a row for each block, the words and inline code around them. It is plain text: only the entry's own button opens it.
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv [data-id="code"] .conv-code')].map((e) => [e.innerText.trim(), e.localName, e.tabIndex])`), [['코드 4줄', 'div', -1], ['코드 1줄', 'div', -1]])
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.conv [data-id="code"] button')].map((e) => e.ariaLabel ?? e.textContent).filter((name) => name.includes('넓게 보기'))`), ['넓게 보기, reviewer, 댓글'])
     assert.deepEqual(await ev(`[document.querySelectorAll('.conv pre, .conv .gh-snip').length, document.querySelector('.conv [data-id="code"] .md code').textContent]`), [0, 'withRetry'])
-    assert.match(await text(row('apart-0')), /코드 4줄/)
+    assert.match(await text('.conv [data-id="apart-0"] .conv-code'), /코드 4줄/)
     assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
     await shot(`wide-code-list-${tag}`)
 
@@ -6061,10 +6061,10 @@ if (process.argv[5] === 'gh') {
     assert.equal(await focused(), 'wide.close')
     await untouched('a refresh')
 
-    // Esc: the same code, the focus on the row.
+    // Esc: the same code, the focus on the button.
     await key('Escape', 'Escape')
     await sleep(300)
-    assert.deepEqual([await open(), await focused(), await marked()], [false, 'convcode.code.code.0', ['seed-thread']])
+    assert.deepEqual([await open(), await focused(), await marked()], [false, 'convwide.code', ['seed-thread']])
     await untouched('Esc')
     assert.equal(await ev('window.__verdict.editors'), editors, 'no editor was made again')
 
@@ -7240,7 +7240,7 @@ if (process.argv[5] === 'gh') {
     console.log('RANGE picked', await count()); await shot('range-picked')
     if (process.env.LEFT) { await scrollTo('.gh-c', 'left range'); await ev(`document.querySelector('.diff').scrollBy(0, -160)`); await sleep(600); await shot('range-left') }
     await press('#ght-PRRT_kwDOWX9GK87F8ETg .gh-disclosure'); await sleep(900)
-    await press('#ght-PRRT_kwDOWX9GK87F8ETg .conv-code'); await sleep(800)
+    await press('[data-anchor="convwide.PRRT_kwDOWX9GK87F8ETg"]'); await sleep(800)
     console.log('RANGE snippet', await ev(`[...document.querySelectorAll('.gh-snip .view-overlays .gh-range')].length + ' marked lines'`)); await shot('range-apart')
   }
   // LEFT card (LEFT=1 ... gh leftcard): the thread on deleted old 4-5 sits under "for (const item of items)".

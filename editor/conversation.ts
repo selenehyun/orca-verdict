@@ -1,6 +1,6 @@
 // The conversation tab of the left list: the PR's general comments, review texts and threads, oldest first. A thread on the
 // diff shows its first lines and is read there; one without a line is read whole here. Every entry opens whole over the diff at
-// full width (wideEl), and code, one row in the narrow list, opens it at that code. Entries are kept between draws and drawn again only when their own content
+// full width (wideEl); code, one row in the narrow list, is read there. Entries are kept between draws and drawn again only when their own content
 // changed: the reading place, focus, selection and typed text stay.
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
@@ -44,23 +44,17 @@ function cut(el: HTMLElement, c: GhComment, more = true) {
 }
 
 const codeKey = (id: string) => `code:${id}`
-/** A part with code, as one row: pressed, its entry `id` opens at full width with that part in view. `at`: the comment and which of its
- *  code blocks, or nothing for the code the thread was written on. */
-function codeRow(id: string, at: string, lines: number, whose: string): HTMLElement {
-  const [n, wide] = [t('gh.codeLines', { n: lines }), t('gh.wide')]
+/** A part with code, as one row that says how long it is: the entry's own button opens it. */
+function codeRow(lines: number): HTMLElement {
   const icon = h('span', { class: 'ic', 'aria-hidden': 'true' })
   icon.innerHTML = '<svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="m5 4.5-3.5 3.5L5 11.5m6-7L14.5 8 11 11.5"/></svg>'
-  return btn([icon, h('span', {}, n), h('span', { class: 'spacer' }), h('span', { class: 'link' }, wide)],
-    { class: 'conv-code', 'aria-label': `${whose}, ${n} ${wide}`, 'data-anchor': `convcode.${id}.${at}` }, () => {
-      wideAt = { id, at, go: true }
-      draw()
-    })
+  return h('div', { class: 'conv-code' }, icon, t('gh.codeLines', { n: lines }))
 }
-/** The code blocks of a comment in the entry `id`, each as a row. */
-function foldCode(said: HTMLElement, id: string, c: GhComment) {
-  said.querySelectorAll('.md pre').forEach((pre, i) => {
+/** The code blocks of a comment, each as a row. */
+function foldCode(said: HTMLElement) {
+  said.querySelectorAll('.md pre').forEach((pre) => {
     const lines = pre.querySelector('code')!.textContent!.replace(/\n$/, '').split('\n').length
-    pre.parentElement!.replaceWith(codeRow(id, `${c.id}.${i}`, lines, c.author ?? t('gh.ghost')))
+    pre.parentElement!.replaceWith(codeRow(lines))
   })
 }
 
@@ -94,7 +88,7 @@ function wideButton(el: HTMLElement, x: GhThread | GhComment): HTMLElement {
 const kindOf = (c: GhComment) => (c.review ? t(`gh.review.${c.review}`) : t('gh.kind.comment'))
 function post(c: GhComment): HTMLElement {
   const said = commentEl(c, true)
-  foldCode(said, c.id, c)
+  foldCode(said)
   cut(said, c)
   const el = h('div', { class: 'conv-item', role: 'listitem', 'data-id': c.id }, said)
   named(el, c.id, kindOf(c))
@@ -109,19 +103,19 @@ function thread(x: GhThread): HTMLElement {
   const open = wideAt?.id === x.id
   if (p.kind === 'apart' && !open) {
     const code = writtenOn(x, shownWhole.has(codeKey(x.id)))
-    const card = threadEl(x, { reason: p.reason, code: code && codeRow(x.id, '', code.lines, t('gh.originalHunk')) })
+    const card = threadEl(x, { reason: p.reason, code: code && codeRow(code.lines) })
     for (const c of x.comments) {
       const said = card.querySelector<HTMLElement>(`[id="ghc-${CSS.escape(c.id)}"]`)
       if (!said) continue
-      foldCode(said, x.id, c)
+      foldCode(said)
       cut(said, c)
     }
     el.append(card)
   } else if (first) {
     const said = commentEl(first, true)
     said.removeAttribute('id') // the one on the diff has it
-    foldCode(said, x.id, first)
-    cut(said, first, !!said.querySelector('.conv-code')) // a row below the cut can be reached
+    foldCode(said)
+    cut(said, first, false)
     el.append(h('div', { class: 'gh-th-head' }, placeEl(x)), said)
     if (x.comments.length > 1 && !open) el.append(h('div', { class: 'gh-hint' }, t('gh.replies', { n: x.comments.length - 1 })))
   }
@@ -215,17 +209,16 @@ export function markEntry(id: string | undefined, show = false) {
 
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
-/** The entry shown there and the code row (`at`) that opened it, if not its button; `go`: pressed just now, so the next draw goes there. */
-let wideAt: { id: string; at?: string; go?: boolean } | undefined
+/** The entry shown there; `go`: pressed just now, so the next draw goes there. */
+let wideAt: { id: string; go?: boolean } | undefined
 export const wideId = () => wideAt?.id
 /** What is shown, each part drawn again only when it changed: the places in long lines stay. */
 const parts = new Map<string, Entry>()
 
-/** The code is in front again. The focus goes back to what opened it (a row that is not there now: its entry's button; gone: the tab; list folded: ≡) if it was in here, or with `back`: the person closed it. */
+/** The code is in front again. The focus goes back to its entry's button (gone: the tab; list folded: ≡) if it was in here, or with `back`: the person closed it. */
 export function closeWide(back = false) {
   if (!wideAt) return
-  const { id, at } = wideAt
-  const row = [`convcode.${id}.${at}`, `convwide.${id}`].map((x) => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(x)}"]`)).find((el) => el?.checkVisibility())
+  const button = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`convwide.${wideAt.id}`)}"]`)
   const inside = back || wideEl.contains(document.activeElement)
   wideAt = undefined
   wideEl.hidden = true
@@ -234,14 +227,14 @@ export function closeWide(back = false) {
   parts.clear()
   markEntry(picked)
   if (!inside) return
-  if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the row is hidden
-  else if (row) row.focus({ preventScroll: true })
+  if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the button is hidden
+  else if (button?.checkVisibility()) button.focus({ preventScroll: true })
   else focusAnchor('tab.conversation') // after the draw, which makes the tab again
 }
 
 export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean, by?: string) {
   if (!wideAt) return
-  const { id, at, go } = wideAt
+  const { id, go } = wideAt
   const x = [...rows.open, ...rows.resolved].find((y) => y.id === id)
   if (!x) return closeWide()
   wideAt.go = false
@@ -283,10 +276,6 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
     markEntry(picked)
     wideEl.focus({ preventScroll: true })
     wideEl.scrollTop = 0
-    const [, comment, nth] = /^(.*)\.(\d+)$/s.exec(at ?? '') ?? []
-    const block = comment === undefined ? undefined : (card?.querySelector(`[id="ghc-${CSS.escape(comment)}"]`) ?? wideEl).querySelectorAll('.md pre')[Number(nth)]
-    for (let d = block?.closest('details'); d; d = d.parentElement!.closest('details')) d.open = true // as in the list, where its row was pressed
-    if (block && block.getBoundingClientRect().top > wideEl.getBoundingClientRect().bottom - 60) block.scrollIntoView({ block: 'start' })
   } else if (within && !was!.isConnected && !was!.matches('textarea') && !wideEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) {
     (sameIn(wideEl, was!) ?? wideEl).focus({ preventScroll: true })
   }

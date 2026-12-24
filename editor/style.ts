@@ -636,12 +636,9 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .conv-cut.open { max-height: none; mask-image: none; }
 .conv-cut:not(.over, .open) + .conv-more { display: none; }
 .conv .gh-banner { margin: 8px 12px; }
-/* Code in the narrow list: one row that opens its entry over the diff. */
-.conv-code { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; margin: 4px 0; padding: 0 8px; border-radius: 4px; background: var(--orca-muted); font: 12px var(--orca-font-sans); text-align: left; }
-.conv-code:hover { background: var(--ctl-hover); }
-.conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-muted-foreground); }
-.conv-code .link { padding: 0; }
-.conv-code:focus-visible { outline-offset: -2px; } /* the cut would clip it */
+/* Code in the narrow list: one row of text. */
+.conv-code { display: flex; align-items: center; gap: 8px; margin: 4px 0; font: 12px var(--orca-font-sans); color: var(--orca-muted-foreground); }
+.conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; }
 .diff[inert], .walk[inert] { isolation: isolate; }
 .wide { grid-column: 2; grid-row: 1; z-index: 1; min-width: 0; overflow: auto; padding: 0 24px 24px; background: var(--orca-background); font: 13px/1.5 var(--orca-font-sans); overflow-wrap: anywhere; }
 .wide[hidden] { display: none; }
