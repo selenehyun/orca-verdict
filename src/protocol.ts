@@ -30,7 +30,7 @@ export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's fi
 
 export type GhTurn = { id: string; q: string; since: number; /** Its place among the questions, asked or approved: a clock can go back. */ order?: number; /** Its place before an approval that is still being sent. */ askedOrder?: number; sent?: boolean; answer?: string; /** It asked for a GitHub reply. */ suggest?: boolean; /** The GitHub reply its last answer suggests. */ githubReply?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
 export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; /** The changed-behavior sentence it was asked from. */ behavior?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
-export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
+export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; /** Pictures whose comment gives no size: asset, width, height. A tab that comes back keeps their room. */ sizes?: [string, number, number][]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
 /** What approving a proposal would do now. The card shows it, and the worker sends only while it still holds. */
 export type ChangePlan = {
   pr: string; viewer: string; branch: string; projects: { id: string; name: string }[]
@@ -187,12 +187,15 @@ declare module 'orca' {
     'gh.openPr': { input: { url: string; /** The standalone form: in the focused workspace. Otherwise the tab's file's workspace. */ focused?: true; /** One of those the branch fits: kept as its pick. */ picked?: true; /** The workspace that supplied those choices. */ workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
     'gh.avatar': { input: { url: string }; output: { data?: string } }
+    /** A picture attached to the comment `id` (src/github.ts fetchPicture); without `data` it could not be read now, or `never` shows (another kind of file, too large). `moves`: it can be animated. */
+    'gh.picture': { input: { id: string; asset: string }; output: { data?: string; moves?: true; never?: true } | Parts }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
       input: { github?: PrWhere; start: boolean; pr?: string }
-      output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
+      output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean
+        /** No live agent: whose closed session a question resumes, null when it starts a new agent. Missing: could not be read. */ next?: string | null }
     }
     'welcome.github': { input: { workspacePath: string }; output: { error?: string } }
     'welcome.review': { input: { workspacePath: string; action?: 'start' | 'open' }; output: { branch?: string; count?: number; state?: 'working' | 'ready'; error?: string } }

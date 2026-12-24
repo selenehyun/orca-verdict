@@ -46,7 +46,7 @@ A grey outline shows the box you are on. From a thread, a note or a comment open
 
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
 
-In a GitHub PR, mark changed files Viewed to fold them away. Files stay folded or open the way you left them until their code changes. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. Once the PR is approved, merge it from the header with a method the repository allows. Verdict only posts or merges when you tell it to.
+In a GitHub PR, mark changed files Viewed to fold them away. Files stay folded or open the way you left them until their code changes. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. If you wrote comments but never sent them, the dialog says how many are left out and **View comment** goes to the first one. Once the PR is approved, merge it from the header with a method the repository allows. Verdict only posts or merges when you tell it to.
 
 ## If you get stuck
 
@@ -91,9 +91,9 @@ See [review keys and drafts](docs/reference.md#using-it) and [how the agent rece
   <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files beside a split diff, with a pending reply in a thread">
 </picture>
 
-Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply. **Ask a follow-up** at the end of an answer opens a question box there.
+Where a comment box has the GitHub mark, a question box has the icon of the agent that gets the question. Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply. **Ask a follow-up** at the end of an answer opens a question box there.
 
-The **Conversation** tab lists the PR's comments, review summaries and threads. Press a thread's file and line to see it in the code while the list keeps your place. Code in a comment is one row there: press it to read the comment at full width over the diff, and press `Esc` to go back to the code where you left it.
+The **Conversation** tab lists the PR's comments, review summaries and threads. Press a thread's file and line to see it in the code while the list keeps your place. Press **Open wide** on an entry to read, ask and reply at full width over the diff. `Esc` goes back to the code where you left it.
 
 You can open a PR in a worktree to work on it locally. You can also ask for an edit in a PR question card: when the agent proposes one, approve it there. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
 
@@ -103,7 +103,7 @@ The review-order bar shows where to start and what you’ve seen. Open the chang
 
 A project can decide that order in a `REVIEW.md` at the top of its repository, [in its own words](docs/reference.md#reviewmd): what to look at first and what is safe to skim.
 
-**Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. `Esc` returns you to the line where you started. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
+**Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. In the whole file, `Esc` returns you to the line where you started. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/explain-light.png">

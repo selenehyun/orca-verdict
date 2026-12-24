@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.0
+
+- **Go to definitions and usages.** Hold `Cmd` (`Ctrl` on Windows and Linux) and click a name in the code, or click it and press `F12`, to go to its definition. If the pull request doesn’t show that line, Verdict opens the whole file at the reviewed commit, and `Esc` there takes you back to the line where you started. On a definition the same press lists its usages under the line; `Shift+F12` does so on any name. It works for TypeScript and JavaScript. Verdict shows only what TypeScript confirms and says when it can’t tell or stopped early. It names a definition inside a package but doesn’t open it. If the pull request’s commit isn’t in a local clone, only the pull request’s own files are searched for usages.
+- **Choose your own keys.** Each of the review’s 22 letter and symbol keys now has a **Key: …** setting in Settings → Plugins → Verdict. Open reviews follow a change at once, and `none` removes a key. If two actions share a key or a text can’t be used, **View settings** says so. `Esc`, `Enter`, the arrows, the numbers and the keys for definitions stay fixed.
+- **Orca asks you to approve this update** because it adds those settings. Verdict gets no new permissions.
+- **Comments and answers are easier to read.** Code blocks have syntax colors, their language’s name and a **Copy** button, and tables fit the width. Questions about a thread and their answers look like the ones on a finding.
+- **One box at a time in a thread.** Once an agent has answered in a thread, only the reply box is open. **Ask a follow-up** at the end of the answer opens a question box and folds the reply to one line. Text in either box is kept.
+- **Getting ready.** While a review opens, the bottom bar names what it still waits for: the review file, GitHub or the agent.
+- **Review skills that find nothing say so.** Their chip shows **No findings**, and the review’s header shows the verdict the agent gave and what it could not check. If Verdict can’t be sure, the chip keeps its plain check mark. Restart agent sessions that were open before the update to get this.
+- **An answer shows in one place.** An answer to a question on a finding stays in its card when you can see it there. The agent cursor opens it in a bubble only when the card is out of view.
+- **Finishing a review.** **Hand to agent** is now the finish dialog’s main button once every finding is decided, also with files left unopened, so `Enter` there hands the review over. Deciding the last finding closes its card, and the bottom bar shows the next step.
+- **Fold the list with `B`.** It folds and opens the list on the left, like the button in the header.
+- **Hide work in progress.** This checkbox replaces **PRs in progress** in the sidebar’s **To review** tab. It is on by default and leaves out pull requests labelled `WIP` or `DMG`. Turn it off to see them in their normal place. Point to the icon beside it to see which labels it uses.
+- **Keyboard and screen readers.** The keyboard focus stays where you were when the review redraws, and goes back to what opened a box when you close it. The arrow keys move between the list’s tabs. Severity groups and file names are now headings for screen readers.
+- Fixed suggested replies that never reached the reply box from agent sessions opened before an update, and **Changed behavior** notes that opened in the wrong column in split view.
+- Fixed a file under **Safe to skim** that jumped away while you read it when its first finding arrived.
+
 ## 0.9.0
 
 - **Conversation tab.** A pull request’s general comments, review summaries and threads are now in one list beside **Findings** and **Files**. Press a thread’s file and line to see it in the code while the list keeps your place. Code in a comment takes one row there: press **Open wide** to read the comment over the diff at full width, and `Esc` to go back to the code where you left it.

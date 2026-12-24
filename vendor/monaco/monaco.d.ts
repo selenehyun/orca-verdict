@@ -121,6 +121,7 @@ export declare namespace editor {
     getContribution<T>(id: string): T
     trigger(source: string, handlerId: string, payload: unknown): void
     getTopForLineNumber(line: number): number
+    getVisibleRanges(): { startLineNumber: number }[]
     getTopForPosition(line: number, column: number): number
     getPosition(): { lineNumber: number; column: number } | null
     focus(): void

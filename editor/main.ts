@@ -3,7 +3,7 @@
 import { type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
-import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
+import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorAnchor, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
@@ -21,7 +21,7 @@ import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, sp
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
@@ -80,11 +80,16 @@ const writePrefs = () => {
 }
 const savePrefs = () => {
   clearTimeout(prefsTimer)
-  prefsTimer = window.setTimeout(writePrefs, 300)
+  prefsTimer = window.setTimeout(flushPrefs, 300)
+}
+/** What is read may have moved without a scroll, as when a file opens above it: its place is taken again. Not before the draw: nothing is there yet. */
+const flushPrefs = () => {
+  if (drawn && prefs.scroll && !diffEl.hidden) takePlace(prefs.scroll.at)
+  writePrefs()
 }
 // Best effort: a frame being torn down may not get the write out, hence the short wait above too.
-addEventListener('pagehide', () => prefsTimer && writePrefs())
-document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && prefsTimer && writePrefs())
+addEventListener('pagehide', () => prefsTimer && flushPrefs())
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && prefsTimer && flushPrefs())
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
@@ -1160,31 +1165,65 @@ document.body.replaceChildren(slots.top, h('div', { class: 'slot' }, readingOrde
 // ---- coming back to the tab ----
 // Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
 // load; only orca.storage is kept. Where the diff and the list were scrolled goes into prefs as the person
-// scrolls; on the next load it is put back while the editors settle (in place of scrolling to the current
-// finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
+// scrolls, and the file or line being read, which goes first; on the next load it is put back while the editors
+// settle (in place of scrolling to the current finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
 type ScrollRestore = Scroll & { anchor?: () => { scroller: HTMLElement; top: number } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
 export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
 const plist = () => slots.list.querySelector<HTMLElement>('.plist')
-function keepScroll() {
+function takePlace(at: number) {
   // Not while restoring (those are our own scrolls), and not while Orca hides the tab (0 wide: all reflowed).
   if (restore || !prefsKey || !innerWidth) return
-  prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list: Math.round(plist()?.scrollTop ?? 0), at: Date.now() }
-  savePrefs()
+  const list = Math.round(plist()?.scrollTop ?? 0)
+  if (lineLate && prefs.scroll) return void (prefs.scroll = { ...prefs.scroll, list, at })
+  const read = placeRead()
+  prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list, at, ...(read ? { read } : {}) }
 }
-diffEl.addEventListener('scroll', keepScroll, { passive: true })
+const keepScroll = () => (takePlace(Date.now()), savePrefs())
+/** The restore ended before the lines of the file being read were in: the saved line stays until the diff is scrolled, not the list. */
+let lineLate = false
+/** A file's height changed: late lines, a card, a fold. */
+export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
+/** Where a file starts on screen, or a line of it once its editor is in. */
+function yOf(file: string, line?: number) {
+  const s = sections.get(file)
+  if (!s) return
+  const top = line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
+  return top - diffEl.getBoundingClientRect().top
+}
+function placeRead(): Place | undefined {
+  const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
+  const s = file && sections.get(file)
+  if (!s) return
+  if (yOf(file)! >= 0 || !s.editor || s.host.hidden) return { file, y: yOf(file)! }
+  syncScroll(s)
+  // The line before the first whole one: above a card at the top, so the card stays too.
+  const line = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
+  return { file, y: yOf(file, line)!, line }
+}
+diffEl.addEventListener('scroll', () => ((lineLate = false), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
   const anchor = at.anchor?.()
   if (anchor) anchor.scroller.scrollTop = anchor.top
-  else if (!at.placed) diffEl.scrollTop = at.diff
+  else if (!at.placed) {
+    const now = at.read && yOf(at.read.file, at.read.line)
+    const top = now === undefined ? at.diff : Math.max(0, diffEl.scrollTop + now - at.read!.y)
+    if (now !== undefined) roomBelow(top)
+    diffEl.scrollTop = top
+  }
   const l = plist()
   if (l) l.scrollTop = at.list
 }
 export function endRestore() {
+  if (restore) {
+    const { read } = restore
+    lineLate = !!read?.line && !!review?.files.some((f) => f.path === read.file && !f.hunks)
+    savePrefs() // our own scrolls were not kept: the pixels are still those of the order it was left in
+  }
   restore = undefined
   settleUntil = 0 // the opening's settling is over too: it must not scroll to the current finding after all
   diffEl.style.opacity = ''
@@ -1390,6 +1429,7 @@ export const hub = mountGithub({
   },
   chooseBox,
   revealZone: revealDiffZone,
+  zoneIsDrawn,
   keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({
     diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
     anchor: () => {
@@ -1410,6 +1450,14 @@ export const hub = mountGithub({
     cancelAnswerJump()
     const file = review?.files.find((f) => f.path === path)
     showLine(path, at.side === 'LEFT' ? 'old' : 'new', at.line, !!file && !inDeletedZone(file, at.side, at.line))
+  },
+  showConversation: () => {
+    hub.closeWide()
+    prefs.conversation = true
+    if (!tiny()) prefs.listCollapsed = false
+    listForced = true
+    savePrefs()
+    render()
   },
   ask: (id, quote, text) => {
     const f = review?.findings.find((finding) => finding.id === id)
@@ -1648,7 +1696,7 @@ const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="m
 const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
 const labelOf = (el: Element) => el.getAttribute('aria-label') ?? (el.textContent || el.closest('label')?.textContent)
 const keptName = (el: HTMLElement) =>
-  el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
+  el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box', 'change'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
 const usable = (x: Element) => seen(x) && !x.matches(':disabled')
 const isId = (name: string) => /^\[id="(card|ght)-/.test(name) // a card or a thread
 const firstSeen = (selector: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(selector)].find(seen)
@@ -2490,7 +2538,7 @@ function showLine(path: string, side: 'old' | 'new', line: number, mark = false)
   render()
   revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark)
 }
-function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number) {
+function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
   cancelAnswerJump()
   const jump = answerJump
   const source = review
@@ -2504,7 +2552,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   diffEl.style.overflowAnchor = 'none'
   let moving = true
   const anchored = () => { if (jump === answerJump && !moving) diffEl.style.overflowAnchor = '' }
-  const arrived = () => { moving = false; anchored() }
+  const arrived = () => { moving = false; anchored(); then?.() }
   let y: number | undefined
   let top = 0
   let placing = false
