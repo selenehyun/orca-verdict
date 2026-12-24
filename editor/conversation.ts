@@ -201,7 +201,7 @@ let wideAt: { id: string; at: string; go?: boolean } | undefined
 /** What is shown, each part drawn again only when it changed: the places in long lines stay. */
 const parts = new Map<string, Entry>()
 
-/** The code is in front again. The focus goes back to the row (gone: to the tab) if it was in here, or with `back`: the person closed it. */
+/** The code is in front again. The focus goes back to the row (gone: to the tab; list folded: to ≡) if it was in here, or with `back`: the person closed it. */
 export function closeWide(back = false) {
   if (!wideAt) return
   const row = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`convcode.${wideAt.id}.${wideAt.at}`)}"]`)
@@ -213,7 +213,8 @@ export function closeWide(back = false) {
   parts.clear()
   markEntry(picked)
   if (!inside) return
-  if (row?.checkVisibility()) row.focus({ preventScroll: true })
+  if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the row is hidden
+  else if (row?.checkVisibility()) row.focus({ preventScroll: true })
   else focusAnchor('tab.conversation') // after the draw, which makes the tab again
 }
 
