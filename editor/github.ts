@@ -471,6 +471,8 @@ type Desk = {
   /** Unsent text by box: `new:<path>:<line>` (a question: `q:…`), `reply:<thread>`, `edit:<comment>`, `submit`. Kept across
    *  refreshes and refusals, cleared only when GitHub took it. */
   drafts: Map<string, string>
+  /** Saved texts that wait for the end of a composition to join their box (applyLoad): a frame that ends first keeps them. */
+  late: Map<string, string>
   /** By draft key, the finding's own location when its comment opened. */
   findingLocations: Map<string, string>
   /** What each box typed in is about (a thread's line), for when its thread is not here to say it (awayTexts). */
@@ -505,7 +507,7 @@ type Desk = {
   into?: Desk
 }
 let deskNumber = 0
-const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
+const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), late: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], askOpen: new Set(), notice: '', held: new Map() })
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const asksHere = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
 const cards = () => asksHere().filter((a) => !a.selection || a.inlineSelection || a.fallback || a.turns.some((turn) => turn.late))
@@ -555,6 +557,7 @@ function keepView(immediate = false) {
     ...(focused ? { focus: focused } : {}),
     ...(focusKey ? { draftFocus: focusKey } : {})
   }
+  view.drafts.push(...desk.late)
   // Too long a view is lost whole (the worker keeps 48,000 characters): the pictures' sizes only where there is room, never at the cost of a draft.
   const roomy = pictureSizes.size && jsonSize(view).bytes < 40_000
   // Question turns can change while this save is waiting, and the bridge rejects undefined fields.
@@ -1031,7 +1034,9 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
           continue
         }
         // The box typed in gets the saved text too: its next letter would write over it, and a redraw gives the caret back by the text.
+        on.late.set(key, text)
         host.afterText(() => {
+          on.late.delete(key)
           keep(on, key, text)
           const { selectionStart, selectionEnd } = box
           box.value = on.drafts.get(key) ?? ''
