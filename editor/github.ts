@@ -2154,6 +2154,7 @@ function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
     Object.assign(desk, { editing: edited.id, editFrom: edited.body })
   }
   if (box && !(desk.composer && composerKey(desk.composer) === key)) desk.composer = box
+  if (x && key.startsWith('reply:')) for (const id of askBoxes(x.id)) desk.askOpen.delete(id) // one box at a time, as showBox
   focusKey = key
   redrawDraft(desk, key)
   if (x && placementOf(x).kind === 'apart') {

@@ -10804,7 +10804,7 @@ if (process.argv[5] === 'gh') {
       await press('[data-anchor="submit.unsent"]', '댓글 보기')
       await inBox(reply, 'Why is this not rounded?')
       await shot(`submit-unsent-box-${tag}`)
-      await press(`${thread} .gh-ask button`, '취소') // the reply box alone again
+      assert.equal(await ev(`document.querySelectorAll('${thread} .gh-ask').length`), 0, 'one box at a time: the question gave way to the reply')
       await open()
       assert.deepEqual(await ev(`[document.querySelector('.gh-submit textarea').value, document.querySelector('.gh-submit input:checked').value]`), ['My summary', 'APPROVE'])
 
