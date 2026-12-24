@@ -430,6 +430,7 @@ export const pt: Catalog = {
   'select.retry': 'Tentar novamente',
   'select.trace': 'Por que está aqui?',
   'select.noHistory': 'Nenhum histórico encontrado',
+  'select.askAgent': 'Perguntar ao agente',
   'select.noAnswer': 'A explicação não está disponível.',
   'select.partial': 'Apenas parte da seleção foi lida.',
   'select.accepted': 'Aceito',

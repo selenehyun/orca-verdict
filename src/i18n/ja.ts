@@ -430,6 +430,7 @@ export const ja: Catalog = {
   'select.retry': '再試行',
   'select.trace': 'なぜここにある？',
   'select.noHistory': '履歴が見つかりませんでした',
+  'select.askAgent': 'エージェントに質問',
   'select.noAnswer': '説明を取得できませんでした。',
   'select.partial': '選択範囲の一部のみを読み取りました。',
   'select.accepted': '承認',

@@ -161,6 +161,9 @@
 7 GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation
 11 ANSWER_BOX=1 node scripts/shots/real.mjs quiet sample-ex unified step-selection
 19 node scripts/shots/real.mjs quiet sample unified drag-explain
+16 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh select-buttons
+40 GH=remote AGENT=working PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh select-buttons one
+20 PERSIST=marks node scripts/shots/real.mjs quiet sample unified gh select-buttons
 18 HOME=$SCENE_HOME GH=remote PERSIST=marks AGENT=working ANSWER_BOX=1 node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh selection-question
 60 GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
 6 THEME=dark W=1000 node scripts/shots/real.mjs off sample unified gh skill-none

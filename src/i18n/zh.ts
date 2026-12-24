@@ -430,6 +430,7 @@ export const zh: Catalog = {
   'select.retry': '重试',
   'select.trace': '为什么在这里？',
   'select.noHistory': '未找到历史记录',
+  'select.askAgent': '向智能体提问',
   'select.noAnswer': '无法获取说明。',
   'select.partial': '只读取了选中内容的一部分。',
   'select.accepted': '已接受',
