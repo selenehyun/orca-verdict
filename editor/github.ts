@@ -5,7 +5,7 @@
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline } from '../src/markdown'
@@ -443,13 +443,22 @@ const sentAsks = (asked: Asked[]) => asked.flatMap((a) => {
 /** Without a PR there is no gh.view: the question cards are kept by review. A selection's answer is saved in the review itself. */
 let asksKept = { key: '', text: '' }
 const asksKey = (x: Review) => ASKS_DESK + ledgerKey(x)
+/** Which lines a file has in the review; '' while they are not read: that says nothing about a change. */
+const linesTag = (review: Review, path: string) => {
+  const files = review.files.filter((f) => f.path === path)
+  return files.some((f) => !f.hunks) ? '' : textTag(diffKey(files))
+}
 function keepAsks(review: Review) {
   const key = asksKey(review)
   if (asksKept.key !== key) return void (asksKept.key && readAsks(review)) // another review since, or its new id; '': the first read is still to come
-  const text = JSON.stringify(sentAsks(asksHere().filter((a) => !a.selection)))
+  const text = JSON.stringify(sentAsks(asksHere().filter((a) => !a.selection)).map((a) => (a.anchor ? { ...a, diff: linesTag(review, a.path) } : a)))
   if (text === asksKept.text) return
-  asksKept.text = text
-  void (text === '[]' ? orca.storage.delete(key) : orca.storage.set(key, { at: Date.now(), questions: JSON.parse(text) })).catch((e: unknown) => console.warn('question cards not saved', e))
+  const kept = asksKept
+  kept.text = text
+  void (text === '[]' ? orca.storage.delete(key) : orca.storage.set(key, { at: Date.now(), questions: JSON.parse(text) })).catch((e: unknown) => {
+    if (kept.text === text) kept.text = '' // the next look saves it again
+    console.warn('question cards not saved', e)
+  })
 }
 async function readAsks(review: Review) {
   const key = asksKey(review)
@@ -464,11 +473,14 @@ async function readAsks(review: Review) {
 function restoreAsks(questions: Asked[], now: Review) {
   for (const question of questions) {
     if (!sameReview(question.review, now) || desk.asked.some((a) => a.turns[0]?.id === question.turns[0]?.id)) continue
+    // Its line can be another one in the diff there is now: the card stays with the file.
+    const tag = question.diff && linesTag(now, question.path)
+    if (tag && tag !== question.diff) Object.assign(question, placed({ ...question, anchor: undefined, diff: undefined }, now))
     const anchor = question.anchor
     const thread = threads.find((x) => x.id === question.thread)
     const source = anchor || wholeFile(question) || (thread && placementOf(thread).kind !== 'apart') ? now : null
     const origin = lineOrigin(question.path, anchor)
-    for (const turn of question.turns) turnSources.set(turn, { review: source, origin, context: question.context, ...(question.selection ? { selectionReview: now } : {}) })
+    for (const turn of question.turns) turnSources.set(turn, { review: source, origin, context: wholeFile(question) ? fileContext(question.path, now) : question.context, ...(question.selection ? { selectionReview: now } : {}) })
     if (question.selection) question.inlineSelection = true
     desk.asked.push(question)
   }
@@ -1215,7 +1227,7 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     const to = a.thread ? a : move(a)
     if (to !== a) {
       if (to.selection) to.selection = moveRange(to.selection, to) ?? { ...to.selection, path: to.path }
-      Object.assign(a, to, a.behavior ? { title: behaviorTitle(to.anchor), context: behaviorContext(to, next) } : { title: askTitle(to), context: wholeFile(a) ? fileContext(to.path, next) : askContext(placeOf(to), a.code ?? '') })
+      Object.assign(a, placed(to, next))
     }
   }
 }
@@ -1870,6 +1882,8 @@ const askTitle = (x: { path: string; anchor?: LineAnchor; code?: string }) => {
   const ends = x.anchor && rangeEnds(x.anchor)
   return ends ? t(ends.to ? 'gh.askOnLines' : 'gh.askOnLine', { from: ends.from, to: ends.to ?? '' }) : x.code === undefined ? t('gh.askOnFile', { path: x.path }) : x.path
 }
+/** A card at the place it has in `review`, with the title and context of that place. */
+const placed = (a: Asked, review: Review): Asked => ({ ...a, ...(a.behavior ? { title: behaviorTitle(a.anchor), context: behaviorContext(a, review) } : { title: askTitle(a), context: wholeFile(a) ? '' : askContext(placeOf(a), a.code ?? '') }) })
 /** A place as the agent reads it: the file and its lines. */
 const placeOf = (x: { path: string; anchor?: LineAnchor }) => {
   const ends = x.anchor && rangeEnds(x.anchor)
@@ -1889,6 +1903,7 @@ function fileContext(path: string, review: Review) {
   const all = status === 'modified' ? (file!.hunks ?? []).map((x) => `${x.header}\n${hunkDiff(x, x.lines.length)}`).join('\n') : ''
   const diff = all.length > FILE_DIFF_ROOM ? `${all.slice(0, FILE_DIFF_ROOM)}…` : all
   const change = !file ? ' This review does not change it.'
+    : file.note === 'emptied' ? ' This review removes every line of it and keeps the file, now empty: read what it held at the base commit.'
     : status !== 'modified' ? ` This review ${status === 'deleted' ? 'deletes it: read it at the base commit' : 'adds it'}.`
     : `${file.previousPath ? ` This review renames it from ${promptPath(file.previousPath)}.` : ''}${diff ? ' What this review changes in it:' : ''}`
   return `The question is about the whole file ${promptPath(path)}, not about selected lines. Read the file first.${change}${diff && `\n\`\`\`diff\n${diff}\n\`\`\``}`
@@ -1927,7 +1942,7 @@ function composerEl(c: Composer): HTMLElement {
     if (!sameBox()) return
     on.composer = undefined
     host.render()
-    if (!c.anchor) focusAnchor(`${gh ? 'comment' : 'ask'}-file:${c.path}`)
+    if (!c.anchor && !c.finding) focusAnchor(`${gh ? 'comment' : 'ask'}-file:${c.path}`)
   }
   const post = (single: boolean) => {
     const text = on.drafts.get(key) ?? ''
@@ -1948,7 +1963,7 @@ function composerEl(c: Composer): HTMLElement {
     }
     const release = startAsk(key, owner)
     // The card takes the box's place at once; a refused send puts the box and its text back.
-    const card: Asked = { review: nameOf(r()!), path: c.path, anchor: c.anchor, title, ...(c.quote ? { code: c.quote.text, context: askContext(placeOf(c), c.quote.text) } : { context: fileContext(c.path, r()!) }), turns: [], selection: c.selection, inlineSelection: c.inlineSelection }
+    const card: Asked = { review: nameOf(r()!), path: c.path, anchor: c.anchor, title, ...(c.quote ? { code: c.quote.text, context: askContext(placeOf(c), c.quote.text) } : { context: '' }), turns: [], selection: c.selection, inlineSelection: c.inlineSelection }
     on.asked.push(card)
     if (sameBox()) on.composer = undefined
     dropSent(key, on) // the card holds the question now
@@ -2711,9 +2726,11 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   const side = anchor?.side ?? live?.diffSide
   const startSide = anchor?.startSide ?? live?.startDiffSide ?? side
   const origin = lineOrigin(live?.path ?? card.path, side && endLine ? { side, startSide: startSide ?? side, startLine: start ?? undefined, line: endLine } : undefined)
+  // A whole file is asked about as it is now, never as at the first question; its card keeps no diff (a save holds 64 KiB).
+  const whole = wholeFile(card)
   // The reply can quote a historical patch that has no verified position in the current review.
-  const detached = live ? placementOf(live).kind === 'apart' : !wholeFile(card) && (!anchor || desk.held.has(card.path))
-  const pinned = (first?.review && (first.review.github?.headSha ?? readHead(first.review.repo)) !== head ? undefined : first) ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
+  const detached = live ? placementOf(live).kind === 'apart' : !whole && (!anchor || desk.held.has(card.path))
+  const pinned = (whole || (first?.review && (first.review.github?.headSha ?? readHead(first.review.repo)) !== head) ? undefined : first) ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : whole ? fileContext(card.path, source) : card.context }
   const suggest = replyAsk(live)
   turn.suggest = !!suggest
   turnSources.set(turn, card.selection ? { ...pinned, selectionReview: pinned.review ?? source } : pinned)

@@ -30,7 +30,7 @@ if (syntax && scenario === 'missing') {
 }
 const seeded = (syntax && (['many', 'closed'].includes(scenario) ? syntax.many : ['deleted', 'jump'].includes(scenario) ? syntax[scenario] : scenario === 'thread' ? syntax.threadReview : syntax.review)) ?? (file === `symbols${REVIEW_EXT}` ? (await import('./symbols.js')).review : undefined) ?? (file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined)
 let text = seeded ? JSON.stringify(seeded)
-  : panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
+  : panel ? await rpc('host.read') : (q.get('persist') && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
 // without hunks; =fail: that read fails the first time.
 // =norepo: no repo either, so nothing can read them.

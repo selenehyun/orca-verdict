@@ -8266,6 +8266,18 @@ if (process.argv[5] === 'gh') {
     await until(inBox)
     assert.equal(await value(), question)
     assert.equal(await ev("document.querySelectorAll('.gh-compose').length"), 1, 'one box at a time')
+    if (!gh) {
+      // The box of a finding's question takes its place, and gives it back.
+      const boxes = () => ev(`[...document.querySelectorAll('.ask-more textarea, .gh-compose textarea')].map((e) => [e.closest('.ask-more') ? 'finding' : 'file', e.value])`)
+      await press('[data-anchor="btn.more"]')
+      await until("!!document.querySelector('.ask-more textarea')")
+      await sleep(400)
+      assert.deepEqual(await boxes(), [['finding', '']], 'only the box of the finding')
+      await press(button(path))
+      await until(inBox)
+      await sleep(400)
+      assert.deepEqual(await boxes(), [['file', question]], 'only the box of the file, with its text')
+    }
 
     // Refused: the box and its text are back, and no card is left.
     await ev('window.__refuse = true')
@@ -8275,7 +8287,11 @@ if (process.argv[5] === 'gh') {
     assert.equal(await value(), question, 'a refused send gives the text back')
     assert.equal(await ev("document.querySelectorAll('.gh-asked').length"), 0)
 
-    await ev('window.__refuse = false')
+    await ev(`(() => {
+      window.__refuse = false
+      const { set } = orca.storage
+      orca.storage.set = async (k, v) => { if (k.startsWith('asks:') && !window.__room) { window.__full = true; throw new Error('Sample storage failure') } return set(k, v) }
+    })()`)
     await press(`${top} .gh-compose textarea`)
     await key('Enter', 'Enter', MOD)
     const first = await asked(1)
@@ -8286,12 +8302,44 @@ if (process.argv[5] === 'gh') {
     await until(waits)
     await shot('file-ask-waiting')
 
-    // The tab is left and opened again while the question waits.
+    // Kept without the diff, which would fill the save; a save that failed is tried again.
+    const kept = gh ? "JSON.parse(sessionStorage.ghView ?? '{}').view?.questions" : "Object.entries(JSON.parse(sessionStorage.mem ?? '{}')).find(([k]) => k.startsWith('asks:'))?.[1].questions"
+    if (!gh) await until('window.__full')
+    await ev("window.__room = true; document.body.dispatchEvent(new Event('focusin', { bubbles: true }))")
+    await until(`!!${kept}?.length`)
+    assert.deepEqual(await ev(`${kept}.map((a) => a.context)`), [''], 'the saved card has no diff')
+
+    // The tab is left and opened again while the question waits, and the diff changed meanwhile.
     await sleep(700)
+    const mark = (n) => `const next = JSON.parse(window.__text)
+      const line = next.files.find((f) => f.path === '${path}').hunks[0].lines.find((l) => l.type === 'add')
+      line.text = '// sample edit ${n}'`
+    await ev(`(() => { ${mark(1)}; sessionStorage.setItem('review-document', JSON.stringify(next)) })()`)
+    // Two cards about line 3 of another file: one was kept with other lines than the file has now.
+    const other = 'src/api/client.ts'
+    if (!gh) await ev(`(() => {
+      const mem = JSON.parse(sessionStorage.mem)
+      const { questions } = mem[Object.keys(mem).find((k) => k.startsWith('asks:'))]
+      const card = (id, more) => ({ review: questions[0].review, path: '${other}', anchor: { line: 3, side: 'RIGHT' }, code: 'sample code', title: 'line 3', context: '${other}:3:\\nsample code', turns: [{ id, q: id, since: Date.now(), sent: true, answer: 'Sample answer' }], ...more })
+      questions.push(card('q-moved', { diff: 'other lines' }), card('q-same'))
+      sessionStorage.mem = JSON.stringify(mem)
+    })()`)
     await cdp('Page.reload')
     await until("document.readyState === 'complete' && !!window.__handlers")
     await until(waits)
     await stubs()
+    if (!gh) {
+      const under = `[...document.querySelectorAll('${file(other)} > .gh-top .gh-asked')].map((e) => /q-\\w+/.exec(e.innerText)?.[0])`
+      await until(`${under}.length > 0`)
+      assert.deepEqual(await ev(under), ['q-moved'], 'a line of another diff is no place: the card is with the file')
+      assert.equal(await ev(`document.querySelector('${file(other)} > .gh-top .gh-asked .gh-where').textContent`), other)
+      await ev("document.body.dispatchEvent(new Event('focusin', { bubbles: true }))")
+      await until(`${kept}.length === 3 && ${kept}.every((a) => a.turns[0].id === 'q-same' ? !!a.diff : !a.diff)`)
+      for (const left of [2, 1]) {
+        await ev(`[...document.querySelectorAll('.gh-asked')].find((e) => /q-(moved|same)/.test(e.innerText)).querySelector('header button[aria-label="닫기"]').click()`)
+        await until(`document.querySelectorAll('.gh-asked').length === ${left}`)
+      }
+    }
     await ev(`window.__answers[${JSON.stringify(first.id)}] = '장바구니의 **합계**를 계산해요. ${path}:3 부터 보세요.'; true`)
     await until(`document.querySelector('${top} .gh-asked')?.innerText.includes('합계')`)
     assert.ok(await ev(`!!document.querySelector('${top} .gh-asked .answer-ref')`), 'the code it names is a link')
@@ -8302,19 +8350,26 @@ if (process.argv[5] === 'gh') {
     await key('Enter', 'Enter', MOD)
     const second = await asked(1)
     assert.ok(second.prompt.includes(question) && second.prompt.includes('합계') && second.prompt.includes(`whole file ${path}`), 'the follow-up has the talk and the file')
+    assert.ok(second.prompt.includes('+// sample edit 1'), `the follow-up has the diff there is now: ${second.prompt}`)
     await ev(`window.__answers[${JSON.stringify(second.id)}] = '할인은 바뀌지 않았어요.'; true`)
     await until(`document.querySelector('${top} .gh-asked')?.innerText.includes('바뀌지 않았어요')`)
 
     // The diff changes under it: the card stays with the file.
+    const empty = 'src/emptied.css'
     await ev(`(() => {
-      const next = JSON.parse(window.__text)
-      next.files.find((f) => f.path === '${path}').hunks[0].lines.pop()
+      ${mark(2)}
+      next.files.push({ path: '${empty}', note: 'emptied', hunks: [{ header: '@@ -1,1 +0,0 @@', lines: [{ type: 'del', oldNo: 1, text: 'main {}' }] }] })
       next.notes.push({ id: 'elsewhere', file: 'docs/outside.md', line: 1, text: 'Sample note', at: '2026-12-17T09:16:00Z' })
       window.__replace(JSON.stringify(next))
     })()`)
     const outside = 'docs/outside.md'
     await until(`!!document.querySelector('${button(outside)}')`)
     assert.equal(await ev(`document.querySelectorAll('${top} .gh-asked').length`), 1)
+    await press(`${top} .gh-asked .gh-ask textarea`)
+    await type('지금은 어때?')
+    await key('Enter', 'Enter', MOD)
+    const third = await asked(2)
+    assert.ok(third.prompt.includes('+// sample edit 2') && !third.prompt.includes('sample edit 1'), `the diff changed in the open tab: ${third.prompt}`)
     await press(`${top} .gh-asked header button[aria-label="닫기"]`)
     await until("!document.querySelector('.gh-asked')")
 
@@ -8326,14 +8381,19 @@ if (process.argv[5] === 'gh') {
     await type('이 문서는 왜 있어?')
     assert.equal(await ev("document.querySelectorAll('.gh-lost').length"), 0, 'its text is not called lost')
     await key('Enter', 'Enter', MOD)
-    assert.ok((await asked(2)).prompt.includes(`whole file ${outside}, not about selected lines. Read the file first. This review does not change it.`))
+    assert.ok((await asked(3)).prompt.includes(`whole file ${outside}, not about selected lines. Read the file first. This review does not change it.`))
     await until(`!!document.querySelector('${file(outside)} > .gh-top .gh-asked .gh-waiting')`)
     await shot('file-ask-outside')
+    await press(button(empty))
+    await until(`document.activeElement === document.querySelector('${file(empty)} > .gh-top .gh-compose textarea')`)
+    await type('왜 비웠어?')
+    await key('Enter', 'Enter', MOD)
+    assert.match((await asked(4)).prompt, /This review removes every line of it and keeps the file, now empty/, 'an emptied file is not called deleted')
     if (gh) {
       await press(button('src/checkout.ts'))
       await type('새 파일은 왜 필요해?')
       await key('Enter', 'Enter', MOD)
-      const { prompt } = await asked(3)
+      const { prompt } = await asked(5)
       assert.ok(prompt.includes('Read the file first. This review adds it.') && !prompt.includes('```'), 'a new file is not pasted')
     }
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
@@ -10190,6 +10250,7 @@ if (process.argv[5] === 'gh') {
     await clear()
     await key('Escape', 'Escape')
     await key('Escape', 'Escape')
+    assert.ok(!await ev("document.activeElement.dataset.anchor?.startsWith('comment-file:')"), 'the finding’s comment does not give the focus to the file header')
     await unconfirmed(false)
     await plusAt("if (code === 'HALF')")
     await plusAt("if (code === 'TEN') return Math.max", 8)
