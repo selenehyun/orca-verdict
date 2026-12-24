@@ -124,6 +124,8 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .zone-layer { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 5; }
 .layer-zone { position: absolute; left: var(--code-left, 0px); right: 0; }
 .layer-zone .card, .layer-zone .chip, .layer-zone .note { margin-left: 0; }
+.layer-zone .changed-behavior-box { max-width: var(--old-w); }
+.layer-zone .changed-behavior-box[data-side="new"] { margin-left: var(--new-x); max-width: var(--new-w); }
 
 /* Explanations: claim first, then the steps (a chain), then how to follow them. */
 .explain-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 4px; }
