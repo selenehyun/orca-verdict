@@ -368,3 +368,66 @@ test('an untracked file is reviewed from the working tree, its lines not typed o
   assert.deepEqual(r.ok && r.review.files[0].hunks?.[0].lines.map((l) => [l.type, l.newNo, l.text]), [['add', 1, '# Reviewing'], ['add', 2, ''], ['add', 3, '- `src/a.ts`: read it first.']])
   await assert.rejects(create('src/a.ts'), /src\/a\.ts is not an untracked file/)
 })
+
+test('a new round in another folder leaves out what the person dismissed in the earlier one, and so does the round after it', async () => {
+  const { root, git } = await repo()
+  const [other, tree] = [(await repo()).root, `${root}-tree`]
+  dirs.push(tree)
+  const create = async (at: string, id: string, more: object = {}) => (await call(at, 'review_create', { id, title: 'D', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]], ...more })) as { path: string; dropped?: { id: string }[] }
+  for (const at of [root, other]) {
+    const { path } = await create(at, 'd1')
+    const r = parseReview(await readFile(path, 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join())
+    const dismissed = reduce(r.review, { type: 'dismiss', ids: ['caps'], reason: 'false-positive', at: now() }).review
+    await writeFile(path, serializeReview(reduce(dismissed, { type: 'submit', at: now() }).review))
+  }
+  await git('checkout', '-q', 'main')
+  await git('worktree', 'add', '-q', tree, 'feature')
+  const stray = await call(tree, 'review_get_ledger', { previousWorkspace: other })
+  assert.deepEqual(stray.entries, [])
+  assert.match(String(stray.warnings), /not a checkout of the same repository/)
+  assert.deepEqual((await create(tree, 'd2', { previousWorkspace: root })).dropped?.map((x) => x.id), ['caps'])
+  assert.deepEqual((await create(tree, 'd3')).dropped?.map((x) => x.id), ['caps'])
+  const ledger = await call(tree, 'review_get_ledger', {})
+  await rm(ledger.path as string)
+  assert.deepEqual(((await call(tree, 'review_get_ledger', { previousWorkspace: root })).entries as { id: string }[]).map((e) => e.id), ['d1/caps'])
+})
+
+test('a new round in another folder follows the earlier one, and a fix is not read from another repository', async () => {
+  const { root, git } = await repo()
+  const [other, clone] = [(await repo()).root, `${root}-clone`]
+  dirs.push(clone)
+  const { path } = await call(root, 'review_create', { id: 'c1', title: 'C', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]] })
+  await git('clone', '-q', '-b', 'feature', root, clone)
+  await git('-C', clone, 'remote', 'add', 'pr', 'https://github.com/o/r.git')
+  const next = async (id: string, more: object) => {
+    const out = await call(clone, 'review_create', { id, title: 'C', repo: { base: 'origin/main', head: 'feature' }, findings: [{ ...FINDINGS[0], id: 'renamed' }], previous: 'c1', previousPath: path, ...more })
+    return parseReview(await readFile(out.path as string, 'utf8')) as { review: { findings: { id: string }[] } }
+  }
+  assert.equal((await next('c2', { previousWorkspace: root })).review.findings[0]!.id, 'caps')
+  assert.equal((await next('c3', { previousWorkspace: other })).review.findings[0]!.id, 'renamed', 'only a file inside the workspace it names')
+
+  await judge(path as string)
+  const attach = (checkout: string) => call(clone, 'review_attach_fix', { read: now(), id: 'c1', workspace: root, checkout, fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], status: 'done' })
+  for (const at of [other, clone]) await writeFile(join(at, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+  await assert.rejects(attach(other), /not a checkout of the review's repository/)
+  await assert.rejects(attach(clone), /not a checkout of the review's repository/)
+  await git('remote', 'add', 'origin', 'git@github.com:o/r.git')
+  assert.deepEqual((await attach(clone)).fixed, ['caps'])
+})
+
+test('review_attach_fix reads the fix from the checkout it was made in, for a review in another one', async () => {
+  const { root, git } = await repo()
+  await call(root, 'review_create', { id: 'c1', title: 'C', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]] })
+  await judge(join(root, `.orca/reviews/c1${REVIEW_EXT}`))
+  const checkout = `${root}-pr`
+  await git('worktree', 'add', '-q', '--detach', checkout)
+  try {
+    await writeFile(join(checkout, 'src/a.ts'), 'one\ntwo\nthree\nfour\n')
+    await call(checkout, 'review_attach_fix', { read: now(), id: 'c1', workspace: root, checkout, fixes: [{ findingId: 'caps', changes: [{ line: 2, findingId: 'caps' }] }], status: 'done' })
+    const r = parseReview(await readFile(join(root, `.orca/reviews/c1${REVIEW_EXT}`), 'utf8'))
+    assert.deepEqual(r.ok && r.review.findings[0].fix?.hunks[0].lines.filter((l) => l.type !== 'ctx').map((l) => l.text), ['TWO', 'two'])
+  } finally {
+    await rm(checkout, { recursive: true, force: true })
+  }
+})
