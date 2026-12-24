@@ -198,7 +198,8 @@ declare module 'orca' {
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
       input: { github?: PrWhere; start: boolean; pr?: string }
-      output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
+      output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean
+        /** No live agent: whose closed session a question resumes, null when it starts a new agent. Missing: could not be read. */ next?: string | null }
     }
     'welcome.github': { input: { workspacePath: string }; output: { error?: string } }
     'welcome.review': { input: { workspacePath: string; action?: 'start' | 'open' }; output: { branch?: string; count?: number; state?: 'working' | 'ready'; error?: string } }

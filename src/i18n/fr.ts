@@ -706,6 +706,8 @@ export const fr: Catalog = {
   'gh.submitTitle': "Envoyer la revue",
   'gh.submitPending': "{n, plural, one {# commentaire en attente est publié} other {# commentaires en attente sont publiés}} avec elle.",
   'gh.submitNoPending': "Aucun commentaire en attente : seul le résumé ci-dessous est publié.",
+  'gh.submitUnsent': "{n, plural, one {# commentaire non envoyé ne fait} other {# commentaires non envoyés ne font}} pas partie de cette revue.",
+  'gh.submitUnsentShow': "Voir le commentaire",
   'gh.submitPlaceholder': "Résumé (facultatif pour Commenter ; Markdown)",
   'gh.event.COMMENT': "Commenter",
   'gh.event.APPROVE': "Approuver",

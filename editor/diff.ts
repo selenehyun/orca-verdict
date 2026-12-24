@@ -12,7 +12,7 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -153,6 +153,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       s.track.append(s.host)
       s.section.append(s.head, s.top, s.track, s.loose)
       sections.set(file.path, s)
+      fileSizes.observe(s.section)
     }
     if (diffEl.children[i] !== s.section) diffEl.insertBefore(s.section, diffEl.children[i] ?? null)
     const findings = r.findings.filter((f) => f.file === file.path)
@@ -1419,6 +1420,13 @@ export function mountReviewOrder(host: {
     })
     return shown.slice(0, shown.findIndex((section) => section.getBoundingClientRect().top >= view.top) + 1 || undefined)
   }
+  /** What is read: the chosen file while all of it shows, else the file at the top. */
+  const reading = (chosen = host.current()) => {
+    const view = diffEl.getBoundingClientRect()
+    const own = inView(chosen)
+    const box = own?.getBoundingClientRect()
+    return box && box.top >= view.top && box.bottom <= view.bottom ? own : readFiles()[0]
+  }
   /** The rows that keep their place when a late answer arrives: seen, chosen, or being read. */
   const pinnedRows = (chosen = currentPath()) =>
     new Set([...host.historicallySeen(), ...host.seen(), chosen ?? '', ...readFiles().map((section) => section.getAttribute('aria-label') ?? '')])
@@ -1471,20 +1479,17 @@ export function mountReviewOrder(host: {
     // Not before the wait: a review written meanwhile would be ordered by the rules with nothing held.
     guidance = { hash: read.rules ? read.hash : '', text: read.text, rules: read.rules ?? [] }
     if (!read.rules || same()) return
-    // The chosen file and the files under the eye keep their step. What is read stays where it is on screen: the chosen file while all of it shows, else the file at the top.
+    // The chosen file and the files under the eye keep their step. What is read stays where it is on screen.
     const chosen = host.current() ?? ''
     const pinned = pinnedRows(chosen)
     order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinned }), review: read.hash, unrefined: true }
     requested = ''
     host.store(at, order)
     // By hand: the browser does not hold the place at the very top.
-    const view = diffEl.getBoundingClientRect()
-    const own = inView(chosen)
-    const box = own?.getBoundingClientRect()
-    const reading = early ? undefined : box && box.top >= view.top && box.bottom <= view.bottom ? own : readFiles()[0]
-    const y = reading?.getBoundingClientRect().top ?? 0
+    const section = early ? undefined : reading(chosen)
+    const y = section?.getBoundingClientRect().top ?? 0
     host.draw()
-    const moved = reading ? reading.getBoundingClientRect().top - y : 0
+    const moved = section ? section.getBoundingClientRect().top - y : 0
     if (Math.abs(moved) > 1) diffEl.scrollTop += moved
   }
   /** The per-change refinement, on top of the rules. */
@@ -1761,6 +1766,7 @@ export function mountReviewOrder(host: {
   return {
     bar,
     redraw: draw,
+    reading,
     lift,
     followScroll() {
       if (!open || diffEl.hidden) return
