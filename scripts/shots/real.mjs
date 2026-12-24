@@ -11409,6 +11409,9 @@ if (process.argv[5] === 'starting') {
   assert.equal(await sign(), '준비 중: 리뷰 파일, GitHub, 에이전트')
   assert.deepEqual(await places(), before, 'nothing moves for it')
   await shot('all')
+  const speak = (locale) => ev(`(orca.locale = '${locale}', window.__on.theme.forEach((fn) => fn()), document.documentElement.scrollWidth - innerWidth)`)
+  assert.equal(await speak('es'), 0, 'its longest words do not widen the page')
+  await speak('ko')
   // Redrawn, the spinner is as far round as if it had never been replaced.
   for (let i = 0; i < 2; i++) {
     await sleep(230)
@@ -11552,7 +11555,23 @@ if (process.argv[5] === 'refresh-pinned') {
   const reply = `document.querySelector('#${thread} .gh-reply textarea')`
   const button = `document.querySelector('[data-anchor="header.github"] > button:last-child')`
   await wait(`!!${reply} && !!${button}`, 'The seeded review and thread loaded')
+  await sleep(700) // the start is over, and its sign's delay
   await ev(`(() => {
+    // Slow enough for the start sign, which is not for this press.
+    window.__signs = []
+    for (const name of ['gh.load', 'agent.attach']) {
+      const ask = window.__handlers[name]
+      window.__handlers[name] = async (input) => {
+        await new Promise((ok) => setTimeout(ok, 700))
+        const answer = await ask(input)
+        window.__slow = [...(window.__slow ?? []), name]
+        return answer
+      }
+    }
+    new MutationObserver(() => {
+      const sign = document.querySelector('.bar .starting')?.textContent
+      if (sign && window.__signs.at(-1) !== sign) window.__signs.push(sign)
+    }).observe(document.body, { childList: true, subtree: true })
     const reply = ${reply}
     reply.focus()
     reply.value = 'Unsent reply across the refresh'
@@ -11564,6 +11583,10 @@ if (process.argv[5] === 'refresh-pinned') {
   await wait("Array.from(document.querySelectorAll('.view-line')).some((line) => line.textContent.replace(/\u00a0/g, ' ').includes('refreshed head'))", 'The refreshed line is visible in Monaco')
   const draft = "Array.from(document.querySelectorAll('.gh-thread .gh-reply textarea')).some((box) => box.value === 'Unsent reply across the refresh')"
   await wait(draft, 'The draft follows the refreshed diff')
+  // A checkout review is its PR's from here on: read and looked for again, by another name.
+  if (checkout) await wait("window.__slow.includes('agent.attach') && window.__slow.lastIndexOf('gh.load') > 0", 'The PR and the agent were asked for again')
+  await sleep(300)
+  assert.deepEqual(await ev('window.__signs'), [], 'a refresh is not the start')
   assert.deepEqual(await ev("window.__doc.review.findings[0].decision"), decision)
   assert.equal(await ev("window.__doc.review.notes[0].line"), 18)
   const fresh = calls.find(({ name }) => name === 'gh.fresh')

@@ -419,7 +419,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .bar .starting .spin { margin-right: 6px; }
 .bar:has(.starting) .keys { flex-shrink: 1000000; } /* the key hints give way to it, not its words */
 @media (max-width: 720px) { /* the spinner alone, in the gap before what follows: nothing shrinks or wraps for it */
-  .bar .starting { width: 11px; margin-left: -23px; }
+  .bar .starting { position: relative; width: 11px; margin-left: -23px; } /* holds the hidden words: they would widen the page */
   .bar .starting > span:last-child { position: absolute; clip-path: inset(50%); }
 }
 .bar .st { gap: 0; font-size: var(--ctl-font); white-space: pre; }

@@ -1019,6 +1019,10 @@ function adopted(was: Review, next: Review) {
       savedPlaces.delete(owner)
       break
     }
+  } else {
+    // A refresh gives a checkout review its PR, so another key: its start stays over.
+    if (prRead === prOf(was)) prRead = prOf(next)
+    if (lookedFor === prOf(was)) lookedFor = prOf(next)
   }
   if (!onePr(was, next) || !same) {
     if (same) held.clear()
