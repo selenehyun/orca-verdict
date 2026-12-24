@@ -53,7 +53,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** The last undecided finding was decided and its card closed: none opens by itself. */ closed?: boolean; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** The last undecided finding was decided and its card closed: none opens by itself. */ closed?: boolean; /** The waiting fix a return went to, once. `file`: open to show it, whatever `folds` says, until the person folds it. */ fixShown?: { fix: string; file?: string }; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
@@ -1020,6 +1020,7 @@ function viewedNow(r: Review, path: string) {
 /** Folded or open by the person's choice, kept while the file's diff and Viewed state are the ones it was made on, else by the
  *  Viewed state. Undefined: neither says. */
 export function foldKept(r: Review, path: string): boolean | undefined {
+  if (prefs.fixShown?.file === path) return false
   const fold = foldAt(path)
   const viewed = viewedNow(r, path)
   const same = fold && sameDiff(fold, fileOf(r, path))
@@ -1038,6 +1039,7 @@ export function foldFile(path: string, fold: boolean) {
   if (!answered()) early.set(path, !fold)
   settleUntil = 0 // the person acts here: the opening's settling is over
   beforeViewed.delete(path)
+  if (prefs.fixShown?.file === path) delete prefs.fixShown.file
   putFold(path, { viewed: viewedNow(review, path), open: !fold, diff: diffTag(fileOf(review, path)) })
 }
 /** The next redraw opens a file the person goes to: the jump scrolls, so nothing holds the place they leave (keepTopFile). */
@@ -1054,6 +1056,7 @@ function foldViewed(path: string, viewed: boolean, queued: boolean) {
   if (!review) return
   settleUntil = 0
   if (!queued) beforeViewed.set(path, foldAt(path))
+  if (prefs.fixShown?.file === path) delete prefs.fixShown.file
   putFold(path, { viewed, ...(viewed ? {} : { open: true }), diff: diffTag(fileOf(review, path)) })
 }
 function viewedRefused(path: string, viewed: boolean) {
@@ -2086,11 +2089,20 @@ function drawOpen(another: boolean) {
   shownOnce = true
   const returning = !!prefs.lastFocused
   if (first || another) {
+    const fixes = orderFindings(review).filter(fixPending) // these still wait for the person
+    const keyOf = (f: Finding) => `${f.id} ${f.fix!.at ?? ''}`
+    const shown = fixes.find((f) => keyOf(f) === prefs.fixShown?.fix)
+    if (!shown) delete prefs.fixShown // judged: its file is folded again if it was
     if (!current() && prefs.closed && !undecided()) {
-      const fixes = orderFindings(review).filter(fixPending) // these still wait for the person
-      currentId = (fixes.find((f) => f.id === prefs.lastFocused) ?? fixes[0])?.id
-      onFile = !currentId
-      if (currentId) delete prefs.scroll // it opens on screen, not where the tab was left
+      const fix = shown ?? fixes.find((f) => f.id === prefs.lastFocused) ?? fixes[0]
+      currentId = fix?.id
+      onFile = !fix
+      // The first return goes to the fix; from then on the reading place wins.
+      if (fix && !shown) {
+        prefs.fixShown = { fix: keyOf(fix), file: fix.file }
+        delete prefs.scroll
+        savePrefs()
+      }
     }
     // The same review under another id keeps the finding in view.
     if (!current() && !onFile) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id

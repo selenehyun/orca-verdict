@@ -4336,6 +4336,16 @@ if (process.argv[5] === 'last-decision') {
   assert.equal(await ev("!!document.querySelector('.card')"), false, 'still closed after a tab return')
   // A fix that came meanwhile, on another finding in another file: its card is open and on screen on the next return.
   const kept = await ev('window.__ackBuffer()')
+  // That file was folded by hand: it opens for the fix, and the choice stays.
+  const retry = `document.querySelector('[data-anchor="code-file.src/api/retry.ts"] .name')`
+  const folds = async () => {
+    await sleep(600) // saved
+    return ev(`JSON.stringify(Object.entries(JSON.parse(sessionStorage.getItem('mem'))).find(([k]) => k.startsWith('view:'))[1].folds)`)
+  }
+  await ev(`${retry}.click()`)
+  await until(`${retry}.ariaExpanded === 'false'`)
+  const folded = await folds()
+  assert.match(folded, /"uf:/, 'folded by hand')
   await ev(`(() => {
     const r = JSON.parse(window.__ackBuffer()), f = r.findings.find((f) => f.id === 'sleep-already-aborted')
     f.decision.submitted = true
@@ -4349,6 +4359,24 @@ if (process.argv[5] === 'last-decision') {
   await sleep(1500)
   const shown = await ev(`(() => { const [c, d] = ['.card#card-sleep-already-aborted:has([data-anchor="btn.fixOk"])', '.diff'].map((s) => document.querySelector(s)?.getBoundingClientRect()); return c && [c.height > 0, c.top >= d.top, c.bottom <= d.bottom] })()`)
   assert.deepEqual(shown, [true, true, true], 'the fix that waits is on screen')
+  assert.equal(await folds(), folded, 'the fold the person chose is kept')
+  // Only once: the person reads on, and the next return is where they were.
+  await ev("document.querySelector('.diff').scrollTop += 700; true")
+  await sleep(600)
+  const left = await ev("Math.round(document.querySelector('.diff').scrollTop)")
+  assert.ok(left > 300, `scrolled on: ${left}`)
+  await cdp('Page.reload')
+  await until("!!document.querySelector('.bar .msg-line')")
+  await sleep(1500)
+  assert.equal(await ev("Math.round(document.querySelector('.diff').scrollTop)"), left, 'the second return keeps the reading place')
+  assert.equal(await ev(`${retry}.ariaExpanded`), 'true', 'still open for the fix')
+  // The fix is judged: the next return opens no card, and the file is folded again.
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.findings.find((f) => f.id === 'sleep-already-aborted').fix.verdict = 'ok'; window.__replace(JSON.stringify(r)); window.__ackBuffer() })()`)
+  await sleep(600)
+  await cdp('Page.reload')
+  await until("!!document.querySelector('.bar .msg-line')")
+  await sleep(1500)
+  assert.deepEqual(await ev(`[!!document.querySelector('.card'), ${retry}.ariaExpanded]`), [false, 'false'], 'after the fix is judged')
   await ev(`window.__replace(${JSON.stringify(kept)})`)
   await until(SAYS)
   // A new finding takes the sentence away; so does the hand-off.
