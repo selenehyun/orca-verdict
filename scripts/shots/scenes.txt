@@ -62,6 +62,7 @@
 6 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-toggle
 15 node scripts/shots/real.mjs off sample unified keys
 29 GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
+15 PERSIST=1 node scripts/shots/real.mjs quiet sample unified tabswitch-first
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small

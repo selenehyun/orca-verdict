@@ -349,7 +349,7 @@ process.on('uncaughtException', async (error) => {
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5]?.match(/^tabswitch(-first)?$/) ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 if (process.argv[5] === 'answer-agents') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Date.now = () => Date.parse('2026-12-18T09:00:00Z')" })
 }
@@ -13757,6 +13757,46 @@ if (process.argv[5] === 'tabswitch-cache') {
     throw e
   })
   console.log('PASS tabswitch-cache', JSON.stringify({ first, bound }))
+  ws.close(); chrome.kill(); process.exit(0)
+}
+// A return draws the files on screen first (PERSIST=1 node real.mjs quiet sample unified tabswitch-first): when the diff
+// shows, only they have an editor, computed and in place. The others follow without moving anything, or at once on a key.
+if (process.argv[5] === 'tabswitch-first') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 100; i++) if (await ev(expr)) return; else await sleep(50)
+    throw new Error(expr)
+  }
+  const look = `(() => { const d = document.querySelector('main.diff'); if (!d || !window.__verdict?.renders) return null
+    const screen = d.getBoundingClientRect(), files = [...d.querySelectorAll('.file:has(.track)')].filter((f) => f.querySelector('.track').offsetHeight)
+    const seen = (el) => { const b = el.getBoundingClientRect(); return b.height && b.bottom > screen.top && b.top < screen.bottom }
+    return { editors: window.__verdict.editors, open: files.length, seen: files.filter((f) => seen(f.querySelector('.track'))).length,
+      lines: files.flatMap((f) => [...f.querySelectorAll('.view-line')].filter((l) => seen(l) && l.textContent.trim()).map((l) => Math.round(l.getBoundingClientRect().top) + ' ' + l.textContent.trim())).sort() } })()`
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__shown = []; const frame = () => {
+    const v = ${look}
+    if (v && document.querySelector('main.diff').style.opacity !== '0') {
+      window.__shown.push(v)
+      if (window.__shown.length === 1 && sessionStorage.getItem('press')) (dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' })), (window.__pressed = ${look}))
+    }
+    requestAnimationFrame(frame)
+  }; requestAnimationFrame(frame)` })
+  await ev("document.querySelector('main.diff').scrollTop = 420")
+  await sleep(1200) // saved 300 ms after the scroll
+  const was = await ev(look)
+  assert.ok(was.open > was.seen && was.lines.length > 3, `the sample has a file below the screen: ${JSON.stringify(was)}`)
+  const back = async () => {
+    await cdp('Page.reload')
+    await wait(`window.__shown?.length && window.__verdict.editors >= ${was.open}`)
+    await sleep(500)
+    return ev('({ shown: window.__shown, pressed: window.__pressed })')
+  }
+  const { shown } = await back()
+  assert.equal(shown[0].editors, was.seen, 'at first only the files on screen have an editor')
+  assert.equal(shown.at(-1).editors, was.open, 'then each other open file got one, once')
+  for (const { lines } of shown) assert.deepEqual(lines, was.lines, 'the lines on screen are there from the first shown frame on, and stay')
+  await ev("sessionStorage.setItem('press', '1')")
+  assert.equal((await back()).pressed.editors, was.open, 'a key finds every file drawn')
+  console.log('PASS tabswitch-first', JSON.stringify({ open: was.open, seen: was.seen, lines: was.lines.length }))
   ws.close(); chrome.kill(); process.exit(0)
 }
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
