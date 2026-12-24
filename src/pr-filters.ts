@@ -37,6 +37,8 @@ export function setOf(filters: PrFilter[]): PrFilterSet {
   return { show: on('show'), narrow: on('narrow') }
 }
 
+const WIP = ['WIP', 'DMG']
+
 /** What 0.10.0 and older saved: a tab, two checkboxes and the text of the label setting. Anything unknown counts as never changed. */
 export type OldChoices = { tab?: unknown; assignedOnly?: unknown; hideInProgress?: unknown; labels: string[] }
 
@@ -51,7 +53,8 @@ export function builtIns({ tab, assignedOnly, hideInProgress, labels }: OldChoic
     { id: 'unapproved', group: 'show', on: review && wider, kept: wider, terms: [
       // review:required misses repositories without a branch rule, so ask for what is not approved instead.
       { field: 'author', not: true, values: ['@me'] }, { field: 'draft', values: ['false'] }, { field: 'review', not: true, values: ['approved'] }] },
-    ...(labels.length ? [{ id: 'wip', group: 'narrow' as const, on: hideInProgress !== false, kept: true, terms: [{ field: 'label' as const, not: true as const, values: labels }] }] : [])
+    // Without labels there was no checkbox and nothing was left out.
+    { id: 'wip', group: 'narrow', on: !!labels.length && hideInProgress !== false, kept: !!labels.length, terms: [{ field: 'label', not: true, values: labels.length ? labels : [...WIP] }] }
   ]
 }
 
@@ -67,7 +70,7 @@ export function wordsOf(words: { name?: unknown; description?: unknown }): Pick<
 const BUILT_IN = ['requested', 'mine', 'unapproved', 'wip']
 /** The saved filters. A damaged one is left out as a whole: without one of its terms it would show other PRs. */
 export function savedFilters(saved: unknown): PrFilter[] {
-  if (!Array.isArray(saved)) return builtIns({ labels: ['WIP', 'DMG'] })
+  if (!Array.isArray(saved)) return builtIns({ labels: WIP })
   const filters = new Map<string, PrFilter>()
   for (const filter of saved as (Partial<PrFilter> | null)[]) {
     const { id, group, on, kept, terms } = filter ?? {}

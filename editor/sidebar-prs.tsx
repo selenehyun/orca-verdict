@@ -79,10 +79,12 @@ const loading = (page: PrSnapshot) => page.projects.some(p => p.loading)
 const setNow = () => setOf(filters.value() ?? [])
 const keyNow = () => searchOf(setNow())
 const showsAll = (all: PrFilter[] | null) => !setOf(all ?? []).show.length
-/** Adds a list. The ones longest unread make room. */
+/** Adds a list. The ones longest unread make room, but never the one still on screen. */
 function withList(list: PrList, key: PrListKey, page: PrSnapshot): PrList {
   const { [key]: _, ...others } = list
-  return { ...Object.fromEntries(Object.entries(others).slice(1 - LISTS)), [key]: page }
+  const names = Object.keys(others)
+  for (const name of names.filter(name => name !== read(behind)?.key).slice(0, Math.max(0, names.length + 1 - LISTS))) delete others[name]
+  return { ...others, [key]: page }
 }
 const changedLists = (list: PrList, change: (page: PrSnapshot) => PrSnapshot): PrList =>
   Object.fromEntries(Object.entries(list).map(([key, page]) => [key, page && change(page)]))
@@ -268,12 +270,12 @@ async function loadCounts(force = false) {
   const what = JSON.stringify([account, lists, (hidden.value() ?? []).map(repo => repo.key)])
   if (!force && what === counted && read(counts).at > Date.now() - FRESH_MS) return
   const turn = ++countTurn
-  const answer = account && asked.length ? await plugin.request('prs.counts', { account, lists }, { signal }).catch(() => null) : null
+  const answer = account && asked.length ? await plugin.request('prs.counts', { account, lists, hidden: hidden.value() ?? [] }, { signal }).catch(() => null) : null
   if (signal.aborted || turn !== countTurn) return
   if (answer?.ok) {
     counted = what
     set(counts, { at: Date.now(), of: Object.fromEntries(asked.map((filter, i) => [filter.id, answer.value[i]!])) })
-  }
+  } else if (what !== counted) set(counts, { at: 0, of: {} })
   set(counting, false)
 }
 
@@ -456,7 +458,8 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
   /** Presses made before the saved choice was read. */
   let edits: ((saved: T) => T)[] = []
   let turn = 0
-  let saving = 0
+  /** Saves under way, of this panel run only: one the last run left without an answer must not count. */
+  let saves = { running: 0 }
   /** Takes the saved choice, at the start and when another window changes it. Never writes, so windows cannot chase each other. */
   async function load() {
     const signal = panelSignal
@@ -464,7 +467,7 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
     const saved = await get().catch(() => undefined)
     const before = read(shown)
     // A press made meanwhile wins over what was saved before it.
-    if (saved === undefined || signal.aborted || (before !== null && (mine !== turn || saving))) return
+    if (saved === undefined || signal.aborted || (before !== null && (mine !== turn || saves.running))) return
     const value = parse(saved)
     known = true
     set(last, value)
@@ -494,7 +497,7 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
     key,
     load,
     value: () => read(shown),
-    start: () => { known = false; edits = []; set(shown, read(last)) },
+    start: () => { known = false; edits = []; saves = { running: 0 }; set(shown, read(last)) },
     /** `strict`: the copy alone does not count either. */
     settle: (strict = false) => { if (read(shown) === null || (strict && !known && !edits.length)) set(shown, parse(undefined)) },
     /** `edit` makes the same change to what is saved, for a choice that must not replace one still unread. */
@@ -502,11 +505,12 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
       if (!edit) known = true
       else if (!known) edits.push(edit)
       turn++
-      saving++
+      const run = saves
+      run.running++
       show(value)
       // Read back once saved: another window's change during the save was skipped above.
       void save().then(() => true, () => false).then(saved => {
-        saving--
+        run.running--
         if (saved) void load()
       })
     }
@@ -891,6 +895,8 @@ function content(key: PrListKey, value: PrRead, query: string) {
   const stays = new Map(old?.projects.map(p => [p.key, p]))
   const page = own ? { ...own, projects: own.projects.map(p => p.loading ? stays.get(p.key) ?? p : p) } : old!
   const isOld = (project: PrProject) => !!old && stays.get(project.key) === project
+  /** The list a project's rows are from: they stay at the page they were on there. */
+  const listOf = (project: PrProject) => isOld(project) ? read(behind)!.key : key
   const limit = Math.max(1, Math.min(PAGE, Math.floor(80 / page.projects.length)))
   const fold = read(folded)
   const { groups: pages, offsets: offsetsByGroup } = read(view)
@@ -907,7 +913,7 @@ function content(key: PrListKey, value: PrRead, query: string) {
     const rows = project.rows.filter(pr => `${project.name} ${project.key} ${pr.title} #${pr.number} ${pr.author}`.toLowerCase().includes(query))
     if (!rows.length && (query || !(project.count || (project.loading && read(busy)) || read(held).includes(project.key)))) return []
     const expanded = query || !(fold[project.key] ?? (isOld(project) ? read(behind)!.all : all))
-    const offset = Math.min(offsetsByGroup[`${key}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
+    const offset = Math.min(offsetsByGroup[`${listOf(project)}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
     const visibleRows = expanded ? rows.slice(offset, offset + limit) : null
     for (const row of visibleRows ?? []) remainingLabels -= Math.min(reserve, row.labels?.length ?? 0)
     return [{ project, rows, visibleRows, offset }]
@@ -920,7 +926,7 @@ function content(key: PrListKey, value: PrRead, query: string) {
       remainingLabels -= extra
       return reserved + extra
     })
-    return group(page, key, value.current, limit, labelCounts)
+    return group(page, listOf(page.project), value.current, limit, labelCounts)
   })
   const failed = page.projects.filter(project => project.error)
   const unread = !own || loading(own)

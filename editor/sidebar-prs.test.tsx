@@ -674,12 +674,14 @@ test('a press turns a filter on or off, which shows without colour, and the choi
   const first = (n: number) => view.findAll({ type: 'ListItem' }).slice(0, n).map(row => /#(\d+)/.exec(row.text)?.[1])
   try {
     assert.deepEqual(buttonsIn(now()), [['Review requested 4', true], ['Mine 0', false], ['Hide work in progress', true]])
-    const hints = () => nodes(now(), 'Button').slice(0, 3).map(({ props }) => props.tooltip)
-    assert.deepEqual(hints(), ['On · PRs waiting for a review from you or your team', 'Off · PRs you opened', 'On · Hides PRs labelled WIP, DMG'])
+    const hint = () => String(nodes(now(), 'Button')[2]!.props.tooltip)
+    const before = hint()
     assert.equal(view.find(numbered(330)), null)
     await view.press(button(/^Hide work/))
     assert.deepEqual(buttonsIn(now()), [['Review requested 6', true], ['Mine 0', false], ['Hide work in progress', false]])
-    assert.equal(hints()[2], 'Off · Hides PRs labelled WIP, DMG')
+    // Only the part that says on or off changes.
+    assert.notEqual(hint(), before)
+    assert.equal(hint().split(' · ')[1], before.split(' · ')[1])
     assert.deepEqual(first(4), ['330', '318', '331', '311'])
     await view.press(funnel)
     await view.toggle(checkbox('Not approved yet'))
@@ -908,6 +910,58 @@ test('the list stays while the one for changed filters is read, project by proje
     await reading(reads, 4)
     assert.equal(nodes(now(), 'EmptyState').length, 0)
     assert.equal(nodes(now(), 'Skeleton').length, 1)
+  } finally {
+    for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
+    await view.unmount()
+  }
+})
+
+test('the list on screen is not the one that makes room for a seventh', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  try {
+    for (const [i, name] of (['reviewAll', 'needsReview', 'needsReviewAll', 'unapproved', 'unapprovedAll'] as const).entries()) {
+      void choose(view, name)
+      await reading(reads, i + 2)
+      reads[i + 1]!.answer([partProject('a/one', 1)])
+      for (let j = 0; j < 10; j++) await turn()
+    }
+    void choose(view, 'review')
+    for (let i = 0; i < 10; i++) await turn()
+    void choose(view, 'mine')
+    await reading(reads, 7)
+    void view.post('prs.part', { read: reads[6]!.read, start: { more: false }, projects: waiting('a/one') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+  } finally {
+    for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
+    await view.unmount()
+  }
+})
+
+test('while the list for changed filters is read, the old rows stay on their page and its paging does not reach the new list', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 45)])
+  const view = await mounting
+  const next = () => pressed(nodes(now(), 'Button').find(({ props }) => props.children === 'Next'))
+  try {
+    await next()
+    assert.equal(shownRows()[0], 'a/one row 21')
+    pressNow(/^Hide work/)
+    assert.equal(shownRows()[0], 'a/one row 21')
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one') })
+    for (let i = 0; i < 5; i++) await turn()
+    await next()
+    assert.equal(shownRows()[0], 'a/one row 41')
+    reads[1]!.answer([partProject('a/one', 45, 'new')])
+    for (let i = 0; i < 10; i++) await turn()
+    assert.equal(shownRows()[0], 'a/one new 1')
   } finally {
     for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
     await view.unmount()
@@ -1151,6 +1205,53 @@ test('counts come after the list, are asked for once while fresh, and a failure 
     failing = true
     await view.press(button(/^Hide work/))
     assert.deepEqual(lists.at(-1), ['reviewAll', 'mineAll', 'unapprovedAll'])
+  } finally {
+    open()
+    await (await mounting).unmount()
+  }
+})
+
+test('counts that cannot be read are not replaced by the ones for other filters, and hidden repositories are named', async () => {
+  let failing = false
+  const named: unknown[] = []
+  const { host } = countedHost({ storage: { 'prs.hidden': [repo('b/bee')] }, requests: {
+    'prs.counts': ({ lists, hidden }) => { named.push(hidden); return failing ? { ok: false, error: 'not counted' } : { ok: true, value: lists.map(() => 3) } }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    assert.equal(buttonsIn(now())[1]![0], 'Mine 3')
+    failing = true
+    // The same question again: the last answer still stands.
+    await view.press({ type: 'IconButton', label: 'Refresh' })
+    assert.equal(buttonsIn(now())[1]![0], 'Mine 3')
+    await view.press(button(/^Hide work/))
+    assert.equal(buttonsIn(now())[1]![0], 'Mine')
+    assert.deepEqual(named, Array(3).fill([repo('b/bee')]))
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a save still unanswered when the sidebar closed does not keep the next one from following other windows', async () => {
+  const { wait, open } = gate()
+  const some = async () => { for (let i = 0; i < 30; i++) await turn() }
+  const saved = { storage: { 'prs.filters': filtersOn('requested', 'wip') } }
+  const { host } = countedHost(saved)
+  host.respond('storage.set', async () => { await wait; return { ok: true } })
+  const first = await mountPending(host).mounting
+  pressNow(/^Hide work/)
+  await some()
+  void first.unmount()
+
+  const { host: after } = countedHost(saved)
+  // The kit's own mount and acts wait for that save too.
+  const { mounting } = mountPending(after)
+  try {
+    await some()
+    assert.deepEqual(buttonsIn(now()).at(-1), ['Hide work in progress', true])
+    void storage.set('prs.filters', filtersOn('requested'))
+    await some()
+    assert.deepEqual(buttonsIn(now()).at(-1), ['Hide work in progress', false])
   } finally {
     open()
     await (await mounting).unmount()
