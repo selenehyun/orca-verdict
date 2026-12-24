@@ -4,7 +4,7 @@
 // changed: the reading place, focus, selection and typed text stay.
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
-import { btn, cardLeft, checkCheckout, commentEl, focusAnchor, focusKey, h, picked, placeEl, placementOf, threadEl, threadSig, writtenOn } from './github'
+import { btn, cardLeft, checkCheckout, commentEl, focusAnchor, focusKey, h, picked, placeEl, placeHead, placementOf, threadEl, threadSig, writtenOn } from './github'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -78,14 +78,13 @@ const nameOf = (x: GhThread | GhComment) => 'comments' in x
   : `${x.author ?? t('gh.ghost')}, ${kindOf(x)}`
 /** At the right of an entry's first line: the button that opens it at full width. While it is open there, a line at the end says so. */
 function wideButton(el: HTMLElement, x: GhThread | GhComment): HTMLElement {
-  const [open, head] = [wideAt?.id === x.id, el.querySelector('.gh-th-head')]
+  const [open, place] = [wideAt?.id === x.id, el.querySelector('.gh-place > .gh-where')]
   const button = btn(t('gh.wide'), { class: 'link conv-wide', 'aria-label': `${t('gh.wide')}, ${nameOf(x)}`, 'aria-expanded': String(open), 'data-anchor': `convwide.${x.id}` }, () => {
     wideAt = { id: x.id, go: true }
     cardLeft(x.id)
     draw()
   })
-  if (!head) el.querySelector('.gh-meta')?.append(button)
-  else head.insertBefore(button, head.querySelector(':scope > :is(.gh-hint, .gh-disclosure, .spacer)')) // short badges fit before it
+  place ? place.after(button) : el.querySelector('.gh-meta')?.append(button)
   if (open) el.append(h('div', { class: 'gh-hint' }, t('gh.wideHere')))
   return el
 }
@@ -121,7 +120,7 @@ function thread(x: GhThread): HTMLElement {
     said.removeAttribute('id') // the one on the diff has it
     foldCode(said)
     cut(said, first, false)
-    el.append(h('div', { class: 'gh-th-head' }, placeEl(x)), said)
+    el.append(h('div', { class: 'gh-th-head' }, placeHead(x)), said)
     if (x.comments.length > 1 && !open) el.append(h('div', { class: 'gh-hint' }, t('gh.replies', { n: x.comments.length - 1 })))
   }
   // Folded, a resolved thread without a line has no comment to be named by.

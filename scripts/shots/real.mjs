@@ -5796,8 +5796,8 @@ if (process.argv[5] === 'gh') {
       names.push(ax.nodes.find(node => node.role?.value === 'checkbox')?.name?.value)
     }
     await ev(`window.__detailsBeforeAsk = document.querySelector('${md} details')`)
-    await ev(`document.querySelector('${card} .gh-th-head').scrollIntoView({ block: 'center' })`) // out from under the file's sticky header
-    await press(`${card} .gh-th-head button`, 'Ask')
+    await ev(`document.querySelector('${card} .gh-foot').scrollIntoView({ block: 'center' })`) // out from under the file's sticky header
+    await press(`${card} .gh-foot button`, 'Ask')
     const stateAfterAsk = await ev(`({
       redrawn: window.__detailsBeforeAsk !== document.querySelector('${md} details'),
       open: [...document.querySelectorAll('${md} details')].map(item => item.open)
@@ -6237,7 +6237,7 @@ if (process.argv[5] === 'gh') {
         await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = ${JSON.stringify({ text, at: '', agentId: 'claude', githubReply })}`)
         await shows(githubReply)
       }
-      await press(`${at} .gh-th-head button`, '질문')
+      await press(`${at} .gh-foot button`, '질문')
       await wait("document.activeElement.dataset.key === 'ask:apart-3'")
       await type('Is it used?')
       await press(`${at} button[data-send^="ask:"]`)
@@ -6743,7 +6743,7 @@ if (process.argv[5] === 'gh') {
     let asked = 0
     for (const [name, at] of Object.entries(places)) {
       if (name === 'diff') { await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`); await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`); await sleep(1500) }
-      await press(`${at} .gh-th-head button`, '질문')
+      await press(`${at} .gh-foot button`, '질문')
       await type('Which one is needed?')
       await press(`${at} button[data-send^="ask:"]`)
       await wait(`window.__asked?.length === ${++asked}`)
@@ -6862,7 +6862,7 @@ if (process.argv[5] === 'gh') {
       if (name === 'diff') { await ev(`document.querySelector('[data-anchor="ghrow.${id}"]').click()`); await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`); await sleep(1200) }
 
       if (process.env.SHOT_ONLY) {
-        await press(`${at} .gh-th-head button`, '질문')
+        await press(`${at} .gh-foot button`, '질문')
         await type('Which one is needed?')
         await press(`${at} button[data-send^="ask:"]`)
         await answer('`loading` is enough.')
@@ -6873,13 +6873,13 @@ if (process.argv[5] === 'gh') {
       }
       // No answer yet: the header's button, and Esc in the empty box goes back to it.
       await is('at first', { boxes: ['reply'], line: null, ask: ['질문'] })
-      await press(`${at} .gh-th-head button`, '질문')
+      await press(`${at} .gh-foot button`, '질문')
       await is('asking', { boxes: ['ask'], line: '답글 (바로 게시)', on: 'ask' })
       const [ask, reply] = await ev(`['.gh-ask textarea', '.one-line'].map((s) => { const b = document.querySelector('${at} ' + s).getBoundingClientRect(); return [b.left, b.right] })`)
       assert.deepEqual(ask, reply, `${name}: the question box lines up with the reply line`)
       await key('Escape', 'Escape')
       await is('Esc in the empty box', { boxes: ['reply'], line: null, on: 'ask' })
-      await press(`${at} .gh-th-head button`, '질문')
+      await press(`${at} .gh-foot button`, '질문')
       await type('Which one is needed?')
       // The thread's first question fails to send: its box is back with the words.
       await ev(`window.__fail = undefined; window.__send = window.__handlers['agent.ask']; window.__handlers['agent.ask'] = () => new Promise((_, no) => { window.__fail = () => no(new Error('sample failure')) })`)
@@ -6960,7 +6960,7 @@ if (process.argv[5] === 'gh') {
       const ids = []
       for (const q of ['One?', 'Two?']) {
         const n = await ev('window.__asked?.length ?? 0') // none since the page was opened again
-        await press(`${at} .gh-th-head button`, '질문')
+        await press(`${at} .gh-foot button`, '질문')
         await type(q)
         await press(`${at} button[data-send^="ask:"]`)
         await wait(`window.__asked?.length === ${n + 1}`)
@@ -7007,7 +7007,7 @@ if (process.argv[5] === 'gh') {
     // Every entry has it, on its first line at the right, in the narrow list.
     const all = await ev(`[...document.querySelectorAll('.conv-item')].map((e) => {
       const b = e.querySelector('.conv-wide'), box = b?.getBoundingClientRect(), item = e.getBoundingClientRect(), first = e.querySelector('.gh-where, .gh-meta')?.getBoundingClientRect()
-      return [e.dataset.id, !!b && b.textContent === '넓게 보기' && b.ariaLabel.length > 12 && item.right - box.right + parseFloat(getComputedStyle(b).paddingRight) < 12 && box.top < first.top + 24]
+      return [e.dataset.id, !!b && b.textContent === '넓게 보기' && b.ariaLabel.length > 12 && item.right - box.right + parseFloat(getComputedStyle(b).paddingRight) < 14 && box.top < first.top + 24]
     })`)
     await shot(`wide-entry-list-${tag}`)
     assert.ok(all.length > 9)
@@ -7035,12 +7035,12 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(await ev(`(() => { const e = document.querySelector('${listed}'); return [e.querySelectorAll('.gh-c').length, e.querySelectorAll('textarea, .gh-asked, .gh-reply').length, e.lastElementChild.textContent, e.querySelector('.conv-wide').ariaExpanded] })()`), [1, 0, '오른쪽에서 보는 중', 'true'], name)
 
       // Asked and answered there.
-      await press(`${wide} .gh-th-head button`, '질문')
+      await press(`${wide} .gh-foot button`, '질문')
       assert.match(await focused(), /^ask:/)
       await key('Escape', 'Escape')
       await sleep(300)
       assert.deepEqual([await open(), await focused()], [true, `ask:${id}`], `${name}: Esc in the empty box leaves the box alone`)
-      await press(`${wide} .gh-th-head button`, '질문')
+      await press(`${wide} .gh-foot button`, '질문')
       await type('Which one is needed?')
       await press(`${wide} button[data-send^="ask:"]`)
       await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = { text: '\\\`loading\\\` is enough. ' + 'It follows the request. '.repeat(30), at: '', agentId: 'claude' }`)
@@ -7103,8 +7103,8 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: true })`)
     await pressWide('apart-3')
     await key('Shift', 'ShiftLeft', 8)
-    await ev(`(() => { const b = [...document.querySelectorAll('.wide .gh-th-head button')].find((e) => e.textContent === '해결'); b.focus(); b.click() })()`)
-    await wait(`[...document.querySelectorAll('.wide .gh-th-head button')].some((e) => e.textContent === '해결 취소') && !!document.querySelector('.wide .gh-reply')`)
+    await ev(`(() => { const b = [...document.querySelectorAll('.wide .gh-foot button')].find((e) => e.textContent === '해결'); b.focus(); b.click() })()`)
+    await wait(`[...document.querySelectorAll('.wide .gh-foot button')].some((e) => e.textContent === '해결 취소') && !!document.querySelector('.wide .gh-reply')`)
     await sleep(600)
     assert.deepEqual([await open(), await ev(`document.querySelectorAll('.wide .gh-c').length > 0 && document.querySelector('.wide').contains(document.activeElement)`)], [true, true])
     // Its worktree goes, and comes back: the view says so each time the window has the focus again.
@@ -7152,8 +7152,8 @@ if (process.argv[5] === 'gh') {
       const ids = []
       for (const q of ['Edit ONE', 'Edit TWO']) {
         const n = await ev('window.__asked?.length ?? 0')
-        await ev(`document.querySelector('${at} .gh-th-head').scrollIntoView({ block: 'center' })`)
-        await press(`${at} .gh-th-head button`, '질문')
+        await ev(`document.querySelector('${at} .gh-foot').scrollIntoView({ block: 'center' })`)
+        await press(`${at} .gh-foot button`, '질문')
         await type(q)
         await press(`${at} button[data-send^="ask:"]`)
         await wait(`window.__asked?.length === ${n + 1}`)
@@ -7181,6 +7181,104 @@ if (process.argv[5] === 'gh') {
       await ev('window.__on2 = undefined')
     }
     console.log('PASS wide-entry')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
+  // The conversation tab: one box per entry, the comments of a thread joined in it, its reply box and buttons last.
+  if (scene === 'thread-boxes') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const tag = process.env.THEME ?? 'dark'
+    const item = (id) => `.conv [data-id="${id}"]`
+    const refresh = async () => { await ev(`document.querySelector('.gh-pr button:last-child').click()`); await sleep(600) }
+    // Two threads with a reply, one of them in a long path, and the resolved one that can be opened again.
+    await ev(`(() => {
+      const all = window.__gh.threads(), of = (id) => all.find((x) => x.id === id)
+      const reply = (id, body) => of(id).comments.push({ ...of(id).comments[0], id: id + '-reply', author: 'contributor', body, viewerCanUpdate: true, viewerCanDelete: true })
+      reply('apart-1', 'It is: the header uses it.')
+      reply('apart-2', 'They share one now.')
+      Object.assign(of('gone-file'), { path: 'packages/storefront/src/features/checkout/components/' + 'summary-'.repeat(8) + 'panel.tsx' })
+      Object.assign(of('done'), { viewerCanUnresolve: true })
+      window.__handlers['gh.checkout'] = async () => ({ ok: true })
+    })()`)
+    await refresh()
+    await conversation(true)
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+    await sleep(1500)
+    await ev(`document.querySelector('${item('seed-thread')}').scrollIntoView({ block: 'start' })`)
+    await sleep(300)
+    await shot(`thread-boxes-${tag}`)
+    await ev(`document.querySelector('${item('gone-file')}').scrollIntoView({ block: 'start' })`)
+    await sleep(300)
+    await shot(`thread-boxes-end-${tag}`)
+    await ev(`document.querySelector('${item('apart-1')} .conv-wide').click()`)
+    await sleep(600)
+    await shot(`thread-boxes-wide-${tag}`)
+    await key('Escape', 'Escape')
+    await sleep(300)
+
+    const boxes = await ev(`[...document.querySelectorAll('.conv-item')].map((e) => {
+      const s = getComputedStyle(e), b = e.getBoundingClientRect(), next = e.nextElementSibling?.getBoundingClientRect()
+      return { id: e.dataset.id, edges: ['Top', 'Right', 'Bottom', 'Left'].every((x) => parseFloat(s['border' + x + 'Width']) >= 1), gap: next ? next.top - b.bottom : 8, apart: s.backgroundColor !== getComputedStyle(document.querySelector('.plist')).backgroundColor }
+    })`)
+    assert.ok(boxes.length > 9)
+    assert.deepEqual(boxes.filter((b) => !b.edges || b.gap < 8 || !b.apart), [], 'every entry is a box of its own, with a gap')
+
+    // The reply is in its thread's box, beside a line from picture to picture, and the reply box and the buttons are last.
+    const thread = await ev(`(() => {
+      const box = document.querySelector('${item('apart-1')}'), said = [...box.querySelectorAll('.gh-c')], foot = box.querySelector('.gh-foot'), line = getComputedStyle(said[0], '::before')
+      const pictures = said.map((e) => e.querySelector('.gh-avatar').getBoundingClientRect()), x = said[0].getBoundingClientRect().left + parseFloat(line.left)
+      return {
+        said: said.map((e) => e.querySelector('.md').textContent), rules: said.map((e) => getComputedStyle(e).borderTopWidth),
+        line: line.width === '1px' && x > pictures[0].left && x < pictures[0].right && parseFloat(line.height) > 0 && getComputedStyle(said[1], '::before').content === 'none',
+        beside: said.every((e, i) => e.querySelector('.md').getBoundingClientRect().left >= pictures[i].right),
+        last: foot === foot.parentElement.lastElementChild && [...foot.querySelectorAll('textarea, .gh-foot > .gh-row > button')].map((e) => e.dataset.key ?? e.textContent)
+      }
+    })()`)
+    assert.deepEqual(thread, { said: ['This one repeats the label above.', 'It is: the header uses it.'], rules: ['0px', '0px'], line: true, beside: true, last: ['reply:apart-1', '질문', '해결'] })
+
+    // Tab goes on as the eye does, and the place is heard whole.
+    const stops = await ev(`[...document.querySelectorAll('${item('apart-1')} :is(button, a, textarea)')].filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top + b.height / 2), b.left] })`)
+    assert.ok(stops.every(([y, x], i) => !i || y > stops[i - 1][0] + 4 || x > stops[i - 1][1]), JSON.stringify(stops))
+    assert.deepEqual(await ev(`(() => { const e = document.querySelector('${item('apart-1')}'), place = e.querySelector('.gh-where'); return [place.textContent, place.ariaLabel, e.querySelector('.gh-folder').textContent, e.querySelector('.gh-folder').title] })()`),
+      ['widget-03.tsx:90', 'src/widget-03.tsx:90', 'src', 'src/widget-03.tsx'])
+
+    // Becoming the current one moves nothing, and it looks different.
+    const looks = () => ev(`(() => { const e = document.querySelector('${item('apart-1')}'), s = getComputedStyle(e); return [e.getBoundingClientRect().height, s.borderTopColor, s.backgroundColor] })()`)
+    const idle = await looks()
+    await ev(`document.querySelector('[data-anchor="ghrow.apart-1"]').click()`)
+    await wait(`document.querySelector('${item('apart-1')}').ariaCurrent === 'true'`)
+    const current = await looks()
+    assert.equal(current[0], idle[0])
+    assert.ok(current[1] !== idle[1] && current[2] !== idle[2], JSON.stringify([idle, current]))
+
+    // The empty reply box is open: one press on Ask below it is enough.
+    await press(`${item('apart-1')} .gh-reply textarea`)
+    await press(`${item('apart-1')} .gh-foot button`, '질문')
+    assert.equal(await ev('document.activeElement.dataset.key'), 'ask:apart-1')
+    await key('Escape', 'Escape')
+
+    // The thread is drawn again under the keyboard: it stays on Resolve.
+    const resolve = `[...document.querySelectorAll('${item('apart-1')} button')].find((e) => e.textContent === '해결')`
+    await key('Shift', 'ShiftLeft', 8)
+    await ev(`window.__was = ${resolve}; window.__was.focus(); window.__gh.threads().find((x) => x.id === 'apart-1').comments[0].body += ' Edited.'`)
+    await refresh()
+    await wait(`document.querySelector('${item('apart-1')}').textContent.includes('Edited.')`)
+    assert.deepEqual(await ev(`[window.__was.isConnected, document.activeElement === ${resolve}]`), [false, true])
+
+    // Folded, the resolved one can be opened and unresolved from its head; open, from its foot.
+    const undo = (at) => ev(`[...document.querySelectorAll('${item('done')} ${at} button')].filter((e) => e.textContent === '해결 취소').length`)
+    assert.deepEqual([await ev(`document.querySelector('${item('done')} .gh-disclosure').ariaExpanded`), await undo('.gh-th-head')], ['false', 1])
+    await press(`${item('done')} .gh-disclosure`)
+    assert.deepEqual([await ev(`document.querySelector('${item('done')} .gh-disclosure').ariaExpanded`), await undo('.gh-th-head'), await undo('.gh-foot')], ['true', 0, 1])
+
+    // The narrowest list.
+    await ev(`document.querySelector('.plist').style.width = '300px'`)
+    await sleep(300)
+    await ev(`document.querySelector('${item('gone-file')}').scrollIntoView({ block: 'start' })`)
+    await sleep(300)
+    await shot(`thread-boxes-narrow-${tag}`)
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
+    console.log('PASS thread-boxes')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
   if (scene === 'thread-steady') {
@@ -8854,13 +8952,13 @@ if (process.argv[5] === 'gh') {
       return ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
     }
     // Its button can be under the file's sticky header.
-    const toHead = async () => { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${thread} .gh-th-head').getBoundingClientRect().top - 300)`); await sleep(500) }
-    const ask = async (q) => { await toHead(); await press(`${thread} .gh-th-head button`, '질문'); await until(`!!document.querySelector('${thread} button[data-send^="ask:"]')`); await middle('button[data-send^="ask:"]'); await type(q); await press(`${thread} button[data-send^="ask:"]`); return sentId() }
+    const toHead = async () => { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${thread} .gh-foot').getBoundingClientRect().top - 300)`); await sleep(500) }
+    const ask = async (q) => { await toHead(); await press(`${thread} .gh-foot button`, '질문'); await until(`!!document.querySelector('${thread} button[data-send^="ask:"]')`); await middle('button[data-send^="ask:"]'); await type(q); await press(`${thread} button[data-send^="ask:"]`); return sentId() }
     const middle = async (sel) => { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${thread} ${sel}').getBoundingClientRect().top - 500)`); await sleep(700) }
     const openMore = async () => { await until(`!!document.querySelector('${thread} [data-anchor^="more:"]')`); await middle('[data-anchor^="more:"]'); await press(`${thread} [data-anchor^="more:"]`); await until(`!!document.querySelector('${thread} .gh-asked .gh-ask textarea')`); await middle('.gh-asked .gh-ask') }
     const follow = async (q) => { if (!(await ev(`!!document.querySelector('${thread} .gh-asked .gh-ask textarea')`))) await openMore(); await type(q); await press(`${thread} .gh-asked .gh-ask button.primary`); return sentId() }
     /** A minute without an answer: the thread takes a new question beside the late one. */
-    const wearOut = async () => { await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await until(`[...document.querySelectorAll('${thread} .gh-th-head button')].some((x) => x.textContent === '질문')`) }
+    const wearOut = async () => { await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await until(`[...document.querySelectorAll('${thread} .gh-foot button')].some((x) => x.textContent === '질문')`) }
     const answer = async (id, text, githubReply, more = {}) => {
       await ev(`Object.assign(window.__suggest, ${JSON.stringify({ [id]: { text, at: '', agentId: 'claude', githubReply, ...more } })})`)
       await until(`document.querySelector('${thread}').innerText.includes(${JSON.stringify(text)})`)
@@ -9763,7 +9861,7 @@ if (process.argv[5] === 'gh') {
     await ev('window.__reads[3](); window.__reads[4]()')
 
     // Resolving folds the thread, and unfolds nothing when the read lands.
-    await ev(`[...document.querySelectorAll('${thread} .gh-th-head button')].find(b => /해결|Resolve/.test(b.textContent)).click()`)
+    await ev(`[...document.querySelectorAll('${thread} .gh-foot button')].find(b => /해결|Resolve/.test(b.textContent)).click()`)
     await saved(6)
     await reads(6)
     assert.ok(await ev(`document.querySelector('${thread}').matches('.folded')`))

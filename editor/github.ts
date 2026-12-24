@@ -1744,19 +1744,24 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
     host.render()
     if (focused) document.getElementById(`ght-${x.id}`)?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
   }) : null
+  const unresolve = x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
+  const actions = h('div', { class: 'gh-row' },
+    answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? showBox(x.id) : showBox(x.id, x.id, `ask:${x.id}`))),
+    x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
+    folded ? null : unresolve)
+  // An empty reply box shrinks when it loses the focus: the button would move from under the pointer before the click.
+  actions.addEventListener('mousedown', (e) => document.activeElement?.matches('textarea') && actions.parentElement!.contains(document.activeElement) && e.preventDefault())
   const el = h(
     'section',
     { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'data-now': `thread:${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
     h(
       'header',
       { class: `gh-th-head${tab?.wide ? ' wide-head' : ''}` },
-      tab ? placeEl(x) : null,
+      tab?.wide ? placeEl(x) : tab ? placeHead(x) : null,
       tab?.reason && tab.reason !== 'noFile' && !nowAt(x) ? h('span', { class: 'gh-hint' }, t('gh.toFile')) : null,
-      ...(disclosure ? [disclosure] : [...heading, h('span', { class: 'spacer' })]),
-      folded || answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? showBox(x.id) : showBox(x.id, x.id, `ask:${x.id}`))),
-      x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
-      x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null,
-      tab?.wide
+      ...(disclosure ? [disclosure] : heading),
+      folded ? unresolve : null,
+      ...(tab?.wide ? [h('span', { class: 'spacer' }), tab.wide] : [])
     ),
     ...(folded
       ? mine.map(askedEl) // a question in flight stays in view when the thread folds
@@ -1769,7 +1774,7 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
             const thread = active() ? threads.find((y) => y.id === x.id) : undefined
             return thread && { review: nameOf(r()!), path: thread.path, thread: thread.id, title: t('ask.aboutThread'), context: threadContext(thread), turns: [] }
           }, undefined, () => (showBox(x.id), focusAnchor(`ask:${x.id}`))) : null,
-          !readOnly && x.viewerCanReply
+          h('div', { class: 'gh-foot' }, !readOnly && x.viewerCanReply
             ? h(
                 'div',
                 { class: 'gh-reply' },
@@ -1777,7 +1782,7 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
                 replyBox(textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply)),
                 h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-write': true, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))])
               )
-            : null
+            : null, actions)
         ])
   )
   for (const [on, off] of [['mouseenter', 'mouseleave'], ['focusin', 'focusout']] as const) {
@@ -1802,6 +1807,14 @@ export function placeEl(x: GhThread): HTMLElement {
   const p = placementOf(x)
   if (p.kind === 'apart' && p.reason === 'noFile') return h('span', { class: 'gh-where' }, lineLabel(x))
   return btn(lineLabel(x), { class: 'link gh-where', title: t(p.kind !== 'apart' ? 'gh.toCode' : nowAt(x) ? 'gh.toCodeNow' : 'gh.toFile'), 'data-anchor': `ghrow.${x.id}` }, () => reveal(x.id))
+}
+/** The same in the narrow list: the file's name and line, with the folder below. A screen reader hears the whole path. */
+export function placeHead(x: GhThread): HTMLElement {
+  const place = placeEl(x)
+  const name = x.path.lastIndexOf('/') + 1
+  if (place.matches('button')) place.setAttribute('aria-label', lineLabel(x))
+  place.textContent = lineLabel(x).slice(name)
+  return h('div', { class: 'gh-place' }, place, name ? h('div', { class: 'gh-folder', title: x.path }, x.path.slice(0, name - 1)) : null)
 }
 /** What a thread drawn whole in the conversation tab goes by: it is drawn again when this changes, and only then. */
 export const threadSig = (x: GhThread) => JSON.stringify([desk.scope, x, placementOf(x), nowAt(x), cards().filter((a) => a.thread === x.id), proposalsOf(cards().filter((a) => a.thread === x.id)), openResolved.has(x.id), askBoxes(x.id), x.comments.some((c) => c.id === desk.editing) && [desk.editing, desk.editFrom],
