@@ -1,17 +1,24 @@
 # All of scripts/check.sh without Orca's app or a login: the scenes in shards, everything else in one job.
+# With the `scenes` input, only those scenes: the title then starts with "Scenes:", and it is not a full check.
 # When to start it: AGENTS.md, Checks. Before a release: docs/reference.md, Releasing.
 name: full-check
+run-name: "${{ inputs.scenes && format('Scenes: {0}', inputs.scenes) }}" # empty: GitHub's own title
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      scenes:
+        description: Only the scenes of scripts/shots/scenes.txt that match one of these regular expressions, separated by commas. Empty runs all.
 permissions:
   contents: read
 concurrency:
-  # A branch keeps only its newest run. On main a run that has begun finishes, and only the newest waiting one stays.
-  group: full-check-${{ github.ref }}
+  # A branch keeps only its newest run. On main a run that has begun finishes, and only the newest waiting one stays;
+  # a run of chosen scenes there has its own group, so it never replaces a waiting full check.
+  group: full-check-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && inputs.scenes != '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
+  SCENES: ${{ inputs.scenes }}
   # To update Orca, change both lines. The checksum of a version:
   # gh api repos/stablyai/orca/releases/tags/v<version> --jq '.assets[] | select(.name == "orca-ide_<version>_amd64.deb").digest'
   ORCA_VERSION: 1.4.320
@@ -50,12 +57,28 @@ jobs:
           BASE_SHA: HEAD
         run: sh -x scripts/check.sh --skip-scenes
 
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: List the scenes in the run's summary
+        id: plan
+        run: node scripts/shots/scenes.mjs plan
+
   scenes:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        # As many as you like: each job takes its part of scripts/shots/scenes.txt from the number of jobs.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -83,11 +106,3 @@ jobs:
           name: failed-scenes-${{ matrix.shard }}-try-${{ github.run_attempt }}
           path: .shots/failed
           include-hidden-files: true
-
-  full-check:
-    needs: [checks, scenes]
-    if: ${{ !cancelled() }} # always() would keep a cancelled run, and the newer one behind it, waiting for a runner
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - run: '[ "${{ needs.checks.result }} ${{ needs.scenes.result }}" = "success success" ]'
