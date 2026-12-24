@@ -4895,10 +4895,12 @@ if (process.argv[5] === 'gh') {
   const press = async (sel, text, held) => {
     let p
     // A redrawn card has no size for one frame: a look in that frame finds nothing, or nothing to scroll to.
+    // Something over it, as the bar below the list, would take the press, also when a redraw just moved it there: looked again, and scrolled.
     for (let i = 0; i < 10 && !p; i++) {
-      await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60) e.scrollIntoView({ block: 'center' }); return } })()`)
+      await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60 || !e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) e.scrollIntoView({ block: 'center' }); return } })()`)
       await sleep(400)
       p = await rectOf(sel, text)
+      if (p && i < 9 && !await ev(`!!document.elementFromPoint(${p})?.closest(${JSON.stringify(sel)})`)) p = undefined
     }
     if (!p) throw new Error('no ' + sel + ' ' + (text ?? ''))
     if (held) {
