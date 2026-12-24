@@ -6002,9 +6002,9 @@ if (process.argv[5] === 'gh') {
     } else await click(...p)
     await sleep(700)
   }
-  /** For a button that a send moves (the line of unsent texts, 38 px, comes or goes): pressed once more, as a person would, only when the click did not reach it. */
+  /** For a button that a send moves (the line of unsent texts, 38 px, comes or goes): pressed once more, as a person would, only when the pointer did not go down on it: a press lost after that is the product's. */
   const pressMoving = async (sel) => {
-    await ev(`window.__missed = true; addEventListener('click', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
+    await ev(`window.__missed = false; addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
     await press(sel)
     if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
   }
@@ -6931,7 +6931,7 @@ if (process.argv[5] === 'gh') {
     assert.ok(await ev(`(() => { const zone = document.querySelector('${card}').closest('.zone-inner').parentElement.getBoundingClientRect(), box = document.querySelector('${card}').getBoundingClientRect(); return box.bottom <= zone.bottom + 1 && [...document.querySelectorAll('${card} a.pic')].every((a) => { const r = a.getBoundingClientRect(); return r.height <= 361 && r.right <= box.right }) })()`), 'the card holds them')
     await shot(`pictures-thread-${tag}`)
 
-    // The worker drops a view over 48,000 characters whole: the pictures' sizes make room for a long draft.
+    // The pictures' sizes make room for a long draft, which crosses to the worker in pieces and is kept whole.
     const saved = () => ev(`(() => { const view = sessionStorage.getItem('gh-view'), v = JSON.parse(view); return [view.length, Math.max(0, ...v.drafts.map(([, text]) => text.length)), JSON.stringify({ ...v, sizes: undefined }).length] })()`)
     const write = async (n) => {
       await ev(`(() => { const box = document.querySelector('${card} textarea'); box.value = 'x'.repeat(${n}); box.dispatchEvent(new Event('input', { bubbles: true })) })()`)
@@ -9828,7 +9828,7 @@ if (process.argv[5] === 'gh') {
   }
 
   // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
-  if (['asked', 'line-answers', 'change-approval', 'ask-redraw'].includes(scene)) {
+  if (['asked', 'line-answers', 'change-approval', 'ask-redraw', 'ask-left'].includes(scene)) {
     const test = process.env.ANSWER_TEST
     const self = scene === 'line-answers' && process.env.ANSWER_SELF
     const card = self ? '.ac-question:not([hidden])' : '.gh-asked'
@@ -9871,6 +9871,90 @@ if (process.argv[5] === 'gh') {
     const show = async (t) => { await ev(`(() => { const c = [...document.querySelectorAll('.gh-asked')].find(e => e.textContent.includes(${JSON.stringify(t)})); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 260) })()`); await sleep(700) }
     const cards = () => ev(`[...document.querySelectorAll('.gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 160))`)
     if (process.env.AGENT) await skillsCame()
+    if (scene === 'ask-left') {
+      // Orca shows the agent's workspace while it types: the frame can go before it hears how its question ended.
+      const assert = (await import('node:assert/strict')).default
+      const until = async (expression) => {
+        for (let i = 0; i < 150; i++) {
+          if (await ev(expression).catch(() => false)) return
+          await sleep(100)
+        }
+        throw new Error(expression)
+      }
+      const TEXT = '이 세 줄은 왜 이렇게 바뀌었나요?'
+      const reopen = async () => {
+        await cdp('Page.reload')
+        await until("document.readyState === 'complete' && window.__sends === 0")
+      }
+      const waits = "document.querySelector('.gh-asked .gh-waiting')?.closest('.gh-asked').innerText.includes('이 세 줄은') && window.__ended.length === 1"
+      await ev('window.__askLeft()')
+      await ask('export function discount', "'VIP'", TEXT)
+      await until("window.__sends === 1 && !!sessionStorage.ghView && JSON.parse(sessionStorage.ghView).view.sending?.length === 1")
+      // Not sent: the box is back with the text and why, also the next time the tab opens.
+      await reopen()
+      await until(waits)
+      assert.deepEqual(await ev('[window.__sends, window.__ended[0] === sessionStorage.askId]'), [0, true], 'it asks how that question ended and sends nothing')
+      await ev(`window.__refused(new Error('\u2063i18n:agent.notShown{"workspace":"sample"}'))`)
+      const back = `document.querySelector('.gh-compose textarea')?.value === '${TEXT}' && document.querySelector('.gh-compose [role=alert]')?.innerText.includes('sample') && !document.querySelector('.gh-asked')`
+      await until(back)
+      await show(TEXT)
+      await shot('ask-left-refused')
+      await until("JSON.parse(sessionStorage.ghView).view.failed?.length === 1")
+      await reopen()
+      await until(back)
+      // Sent again and lost again, this time delivered: its card waits for the answer, and nothing looks unsent.
+      await press('.gh-compose button', '질문')
+      await until("window.__sends === 1 && JSON.parse(sessionStorage.ghView).view.sending?.length === 1")
+      await reopen()
+      await until(waits)
+      await ev("window.__sent({ path: 'live', agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'sample' } })")
+      await until("JSON.parse(sessionStorage.ghView).view.questions?.[0].turns[0].sent === true")
+      assert.deepEqual(await ev(`[window.__sends, document.querySelectorAll('.gh-asked').length, !!document.querySelector('.gh-compose'), JSON.parse(sessionStorage.ghView).view.sending ?? null]`), [0, 1, false, null])
+      await shot('ask-left-sent')
+      // GitHub cannot be read: that card is still there, and a new question is kept the same way.
+      const NEXT = '한도는 어디서 정하나요?'
+      const text = (selector) => `(document.querySelector('${selector}')?.innerText ?? '')`
+      const kept = "JSON.parse(sessionStorage.ghView).view"
+      const boxed = (why) => `document.querySelector('.gh-compose textarea')?.value === '${NEXT}' && ${text('.gh-compose [role=alert]')}.includes('${why}') && document.querySelectorAll('.gh-asked').length === 1`
+      await ev("sessionStorage.setItem('ask-offline', '1')")
+      await reopen()
+      await until(waits.replace('=== 1', '=== 0'))
+      await ask('export function discount', 'discount', NEXT)
+      await until(`window.__sends === 1 && ${kept}.sending?.length === 1 && ${kept}.questions.length === 2`)
+      await reopen()
+      await until(`document.querySelectorAll('.gh-asked').length === 2 && window.__ended.length === 1`)
+      await ev(`window.__refused(new Error('\u2063i18n:agent.notShown{"workspace":"sample"}'))`)
+      await until(boxed('sample'))
+      await until(`${kept}.failed?.length === 1`)
+      await reopen()
+      await until(boxed('sample'))
+      await shot('ask-left-offline')
+      // Not kept: nothing is sent, and the box says so.
+      await ev("sessionStorage.setItem('ask-unkept', '1')")
+      await press('.gh-compose button', '질문')
+      await until(boxed('보관'))
+      assert.equal(await ev('window.__sends'), 0, 'a question the worker cannot keep is not sent')
+      await shot('ask-left-unkept')
+      // The worker restarts while a reopened page waits: the new one is asked too, and says the agent may have it.
+      await ev("sessionStorage.removeItem('ask-unkept')")
+      await press('.gh-compose button', '질문')
+      await until(`window.__sends === 1 && ${kept}.sending?.length === 1`)
+      await reopen()
+      await until('window.__ended.length === 1')
+      await ev("window.__refused(new Error('the worker stopped'))")
+      await until('window.__ended.length === 2')
+      await ev("window.__refused(new Error('\u2063i18n:agent.askUnknown'))")
+      await until(boxed('터미널'))
+      // Only the quick copy of the PR is there yet.
+      await ev("sessionStorage.removeItem('ask-offline'); sessionStorage.setItem('seed', JSON.stringify({ ...JSON.parse(sessionStorage.getItem('seed') ?? '{}'), copy: true, hold: true }))")
+      await until(`${kept}.failed?.length === 1`)
+      await reopen()
+      await until("!!document.querySelector('.gh-pr')")
+      await ask('export function discount', 'discount', NEXT)
+      await until(`window.__sends === 1 && ${kept}.sending?.length === 1 && ${kept}.questions.length === 2`)
+      console.log('PASS a question whose frame went away ends once, sent or back in its box with why')
+      process.exit(0)
+    }
     await ask('export function discount', "'VIP'", scene === 'change-approval' ? '할인 계산을 정리하고 푸시해줘' : '이 세 줄은 왜 이렇게 바뀌었나요?')
     if (scene === 'ask-redraw') {
       const assert = (await import('node:assert/strict')).default
@@ -9929,7 +10013,7 @@ if (process.argv[5] === 'gh') {
         const step = (id, step) => { for (const cb of window.__pon['gh.changeStep'] ?? []) cb({ id, step }) }
         const ask = window.__handlers['agent.ask']
         Object.assign(window.__handlers, {
-          'gh.view': () => { throw new Error('too large') },
+          'gh.view': ({ view }) => { if (!view.sending) throw new Error('too large'); return { ok: true } },
           'agent.ask': (input) => ((window.__asks ??= []).push(input), ask(input)),
           'gh.changePrepare': ({ id }) => { if (window.__plan.refuse) throw new Error('\\u2063i18n:' + window.__plan.refuse); return { token: id, ...window.__plan } },
           'gh.changeCancel': () => { if (window.__cancelFails) throw new Error('\\u2063i18n:ask.changeNotSaved'); return { state: 'cancelled', since: Date.now() } },
@@ -10458,7 +10542,7 @@ if (process.argv[5] === 'gh') {
       window.__said = []
       Object.assign(window.__handlers, {
         'ask.replies': ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) }),
-        'gh.view': ({ key, view }) => { sessionStorage.ghView = JSON.stringify({ key, view }); return { ok: true } },
+        'gh.view': ({ key, view }) => { if (key) sessionStorage.ghView = JSON.stringify({ key, view }); return { ok: true } },
         'gh.checkout': () => ({ ok: true }),
         'gh.changePrepare': ({ id }) => ({ token: id, projects: [], branch: 'sample/discount', existing: { id: 'sample', name: 'sample/discount' } }),
         'gh.changeApply': ({ context }) => (window.__work = JSON.parse(context), { state: 'sent', workId: 'sample-work', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/discount', agent: 'claude', since: Date.now(), branch: 'sample/discount' })

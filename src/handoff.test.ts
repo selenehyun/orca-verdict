@@ -123,7 +123,8 @@ if (args[1] === 'models') {
   const host = await mount('picker-raw', 'grok')
   const github = { owner: 'uncloned', repo: 'sample', number: 1, headRef: 'feature' }
   const picker = await worker!.request('agent.picker', { github }, panel) as { agents: { id: string }[] }
-  await assert.rejects(worker!.request('agent.attach', { github, start: true }, panel), /agent.noWorkspace/)
+  // No clone of the PR's repository: the review's own folder is still usable.
+  assert.deepEqual(await worker!.request('agent.attach', { github, start: false }, panel), { workspace: { id: 'picker-raw', name: workspaces(root).workspaces[0]!.name }, next: null })
   await worker!.request('agent.models', { github, agent: 'grok' }, panel)
   await worker!.request('agent.picker', { github, choice: { id: 'grok', model: 'grok-4', effort: 'high' } }, panel)
   await worker!.request('agent.picker', { github, choice: { id: 'grok' } }, panel)
