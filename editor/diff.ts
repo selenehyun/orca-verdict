@@ -779,6 +779,20 @@ export function fitHeight(s: Section, aligned = false) {
   else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (performance.now() < settleUntil) scrollToCurrent('auto') })
 }
 
+/** Draws the lines anew after the diff was hidden: Monaco keeps the width it measures shortly after it draws a line, 0 while hidden,
+ *  and then takes a press on the line's code for one past its end. Only a line that looks different is drawn anew. */
+export function measureAgain(s: Section) {
+  if (!s.editor || s.host.hidden) return
+  for (const ed of [s.editor.getOriginalEditor(), s.editor.getModifiedEditor()]) {
+    const model = ed.getModel()
+    if (!model) continue
+    const other = ed.createDecorationsCollection([{ range: new monaco.Range(1, 1, model.getLineCount() + 1, 1), options: { inlineClassName: 'drawn-anew' } }])
+    ed.render(true)
+    other.clear()
+    ed.render(true)
+  }
+}
+
 export const DIFF_PAD = 16 // .diff's top padding; the sticky file head sits that far above the visible top
 /** The editor shows the part of its track that is under the sticky line, like the page had scrolled it. */
 export function syncScroll(s: Section) {
