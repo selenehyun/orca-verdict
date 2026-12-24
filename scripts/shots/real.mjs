@@ -5841,13 +5841,13 @@ if (process.argv[5] === 'gh') {
     await check('the question box is open again', '')
     await stays('the question box is open again', title, titleTop)
 
-    // A box in the conversation tab: under the full-width view it stays in the list, and it goes with the tab or a folded list.
+    // A box in the conversation tab: the full-width view of its entry has it instead, and it goes with the tab or a folded list.
     await conversation()
     await press('.conv [data-id="apart-3"] .gh-reply textarea')
     await type('For apart-3')
     await redraw()
     await check('in the conversation tab', '')
-    await ev(`document.querySelector('.conv [data-anchor^="convcode."]').click()`)
+    await ev(`document.querySelector('[data-anchor="convwide.apart-3"]').click()`)
     await wait("!document.querySelector('.wide').hidden")
     await redraw()
     await check('with the full-width view open', '')
@@ -5887,6 +5887,25 @@ if (process.argv[5] === 'gh') {
     await sleep(300)
     await shot('not-loaded')
     assert.deepEqual(await ev("[...document.querySelectorAll('#gh-away textarea')].map((e) => e.value).sort()"), ['For apart-3', 'Half a thought', 'Why this name?'])
+
+    // In a walkthrough the code gets the room that is left when the list folds and opens.
+    await ev(`{ const review = JSON.parse(window.__text), { path } = review.files[0]; review.findings.push({ id: 'seed', file: path, line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [], explain: { steps: [{ id: 'seed-line', kind: 'code', ref: 'head', path, line: 2, note: 'Read this widget.' }] } }); window.__replace(JSON.stringify(review)) }; 0`)
+    await sleep(700)
+    await press('[data-anchor="tab.findings"]')
+    await press('[data-anchor="row.seed"]')
+    await key('e', 'KeyE')
+    await wait("!document.querySelector('.walk').hidden && !!document.querySelector('.walk-host .walk-line')")
+    await sleep(500)
+    const heights = () => ev("['.walk-host', '.walk-host .monaco-editor'].map((sel) => Math.round(document.querySelector(sel).getBoundingClientRect().height))")
+    const rooms = []
+    for (let i = 0; i < 3; i++) {
+      const [room, code] = await heights()
+      assert.equal(code, room, 'the code of a walkthrough fits its room')
+      rooms.push(room)
+      await ev(fold)
+      await sleep(400)
+    }
+    assert.ok(rooms[1] - rooms[0] > 50 && rooms[2] === rooms[0], `the list takes room from the code: ${rooms}`)
     console.log('PASS unsent-line')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }

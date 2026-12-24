@@ -1946,7 +1946,10 @@ export function render() {
     if (settle) settle()
     // What is being read stays where it is on screen. From `at`: a diff that got taller has already cut the scroll at its end.
     else if (moved && same && !restore && !returningFromWalk) diffEl.scrollTop = at + moved
-  } else drawAway()
+  } else {
+    drawAway()
+    layoutWalk() // the line takes room from the walkthrough's code too
+  }
   updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
