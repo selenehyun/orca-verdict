@@ -358,6 +358,23 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await key('Escape', 'Escape')
   await inDiff()
 
+  // Shift+F12 held on after its list opened does not walk through the places.
+  await click(...(await at('taxFor(cart.region)', 'taxFor')))
+  const usagesKey = (type, autoRepeat = false) => cdp('Input.dispatchKeyEvent', { type, key: 'F12', code: 'F12', windowsVirtualKeyCode: 123, modifiers: 8, autoRepeat })
+  await usagesKey('rawKeyDown')
+  await wait(`${files}.length === 3 && ${chosen}`)
+  const picked = await ev(chosen)
+  for (let i = 0; i < 6; i++) {
+    await usagesKey('rawKeyDown', true)
+    await sleep(60)
+  }
+  await usagesKey('keyUp')
+  await sleep(300)
+  assert.equal(await ev(chosen), picked, 'a held key walked through the list')
+  await inDiff()
+  await key('Escape', 'Escape')
+  await closed()
+
   // A name jumped to is still the one asked about when the keyboard has left the code.
   await follow(await at('taxFor(cart.region)', 'taxFor'))
   await reader('src/billing/tax.ts:65')
@@ -369,6 +386,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await closed()
   await key('Escape', 'Escape')
   await inDiff()
+  await onName('taxFor') // the diff is put back where it was until then, over any scroll
 
   // A file outside the review opens in Orca's editor from the window too, by its button or O. Another version on disk only once that is known.
   await ev(`window.__opened = [], document.querySelector('.diff').scrollTop = 24, true`)
