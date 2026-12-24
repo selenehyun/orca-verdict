@@ -398,6 +398,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
   box.append(error)
   let showSource = !!said && sourceShown.has(said.key)
   const display = () => {
+    box.classList.toggle('drawn', !toggle.hidden)
     image.hidden = showSource || toggle.hidden
     code.hidden = !image.hidden
     toggle.textContent = t(showSource ? 'diagram.picture' : 'diagram.source')

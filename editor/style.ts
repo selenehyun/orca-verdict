@@ -651,9 +651,9 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .conv .gh-banner { margin: 8px 12px; }
 /* Code in the narrow list: one row of text. */
 .conv-code { display: flex; align-items: center; gap: 8px; margin: 4px 0; font: 12px var(--orca-font-sans); color: var(--orca-muted-foreground); }
-/* The source chosen in the thread's card is no choice for the list. */
-.conv-item .gh-c .answer-diagram:has(.diagram-image svg) > div { display: none; }
-.conv-item .gh-c .answer-diagram:has(.diagram-image svg) > .diagram-image { display: block; }
+/* The source chosen in the thread's card is no choice for the list. A class: with :has(svg), every change of a large diff is slow. */
+.conv-item .gh-c .answer-diagram.drawn > div { display: none; }
+.conv-item .gh-c .answer-diagram.drawn > .diagram-image { display: block; }
 .conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; }
 .diff[inert], .walk[inert] { isolation: isolate; }
 .wide { grid-column: 2; grid-row: 1; z-index: 1; min-width: 0; overflow: auto; padding: 0 24px 24px; background: var(--orca-background); font: 13px/1.5 var(--orca-font-sans); overflow-wrap: anywhere; }
