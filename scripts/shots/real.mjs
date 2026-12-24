@@ -5512,7 +5512,21 @@ if (process.argv[5] === 'gh') {
     await redraw()
     await check('scrolled out of view', '')
 
-    // Its file folded, then open again.
+    // Its file folded, then open again, by two clicks at one place: the head stays under the pointer while the line comes and goes.
+    const top = (sel) => ev(`Math.round(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect().top)`)
+    const stays = async (what, sel, was) => { const now = await top(sel); if (now !== was) failed[what + ', moved'] = [was, now] }
+    await ev(`document.querySelector('.diff').scrollBy({ top: document.querySelector('${file}').getBoundingClientRect().top - 400, behavior: 'instant' })`)
+    await sleep(400)
+    const [x, y] = await rectOf(file), headTop = await top(file)
+    await click(x, y)
+    await sleep(500)
+    await check('its file is folded by a click', '보내지 않은 글 1개')
+    await stays('its file is folded by a click', file, headTop)
+    await click(x, y)
+    await sleep(500)
+    await check('its file is opened by a click at the same place', '')
+    await stays('its file is opened by a click at the same place', file, headTop)
+    assert.deepEqual(failed, {})
     await ev(`document.querySelector('${file}').click()`)
     await sleep(500)
     await check('its file is folded', '보내지 않은 글 1개')
@@ -5533,12 +5547,15 @@ if (process.argv[5] === 'gh') {
     await type('Why this name?')
     await redraw()
     await check('the question box is on screen, the reply is one line', '')
+    const title = `${thread} .gh-th-head`, titleTop = await top(title)
     await ev(ask)
     await sleep(500)
     await check('the question box is closed', '보내지 않은 글 1개')
+    await stays('the question box is closed', title, titleTop)
     await ev(ask)
     await sleep(500)
     await check('the question box is open again', '')
+    await stays('the question box is open again', title, titleTop)
 
     // A box in the conversation tab: under the full-width view it stays in the list, and it goes with the tab or a folded list.
     await conversation()
@@ -9375,9 +9392,10 @@ if (process.argv[5] === 'gh') {
     await sleep(1200)
     await press('.gh-asked [data-anchor^="more:"]')
     await type('Discard this follow-up')
+    await press('.gh-asked .gh-ask button', '취소') // listed above the diff only while its box is closed
     if (await ev('!!document.querySelector(\'#gh-away .fold-toggle[aria-expanded="false"]\')')) await press('#gh-away .fold-toggle')
-    await ev(`[...document.querySelectorAll('#gh-away textarea')].find(box => box.value === 'Discard this follow-up').closest('section').setAttribute('data-discard-this', '')`)
-    await press('#gh-away [data-discard-this] button', '글 버리기')
+    await press('#gh-away [data-anchor^="discard.away:"][data-anchor*=":ask-more:"]')
+    await press('.gh-asked [data-anchor^="more:"]')
     assert.equal(await ev("document.querySelector('.gh-asked textarea')?.value"), '')
   }
   if (scene === 'draft-send') {

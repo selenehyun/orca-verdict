@@ -1222,13 +1222,15 @@ function keepTopFile(r: Review) {
   if (!s) return
   const { x, box } = s
   const was = x.section.classList.contains('collapsed')
-  const head = x.head.getBoundingClientRect().top - from
+  const head = x.head.getBoundingClientRect().top
   return () => {
     const turned = x.section.classList.contains('collapsed') !== was
+    // On screen, as the line of unsent texts may have moved the diff itself. A head stuck to its top stays stuck.
+    const want = turned ? Math.max(head - edge(), Math.min(head - from, 0)) : box.top - edge()
     let at = 0
     const place = () => {
       const now = (turned ? x.head : x.section).getBoundingClientRect().top - edge()
-      const top = Math.max(0, diffEl.scrollTop + now - (turned ? head : box.top - from))
+      const top = Math.max(0, diffEl.scrollTop + now - want)
       roomBelow(top)
       diffEl.scrollTop = top
       at = diffEl.scrollTop
@@ -1756,7 +1758,8 @@ export function render() {
   const rescroll = keepPopupScroll()
   const r = review
   const resizeHandle = document.activeElement?.closest('.card-resize')
-  const resizeCard = resizeHandle && shownReview && sameReview(shownReview, r)
+  const same = !!shownReview && sameReview(shownReview, r)
+  const resizeCard = resizeHandle && same
     ? resizeHandle.closest('.card')?.id : undefined
   shownReview = r
   document.title = r.title
@@ -1817,20 +1820,24 @@ export function render() {
   // Step checks may redraw between pointerdown and click. A changed review or step still draws at once.
   redrawWalkAfterPress = !!walkPress && walkPress.review === r && walkPress.walk === walk && walkPress.button.isConnected
   if (!redrawWalkAfterPress) renderWalk()
+  // Before the diff: its text box is one of those drawAway asks for.
+  const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
+  slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
     const settle = keepTopFile(r)
     renderDiff(r, returningFromWalk, resizeCard)
-    settle?.()
-  }
+    const top = diffEl.getBoundingClientRect().top
+    drawAway()
+    const moved = diffEl.getBoundingClientRect().top - top
+    if (settle) settle()
+    else if (moved && same && !restore && !returningFromWalk) diffEl.scrollTop += moved // what is being read stays where it is on screen
+  } else drawAway()
   updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())
-  const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
-  slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   coverPage(modal)
-  drawAway()
   showNow()
   rescroll()
   hub.keepView()
