@@ -1395,6 +1395,7 @@ export const hub = mountGithub({
   },
   chooseBox,
   revealZone: revealDiffZone,
+  zoneIsDrawn,
   keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({
     diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
     anchor: () => {

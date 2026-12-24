@@ -32,25 +32,36 @@ test('links and images without visible labels show their safe destination', () =
 test('a picture GitHub writes as HTML is a link, and never its tag', () => {
   const src = 'https://github.com/user-attachments/assets/0b7f3c52-1111-4222-8333-944445555666'
   const img = `<img width="1512" height="982" alt="image" src="${src}" />`
-  const link = (text: string, href = src) => ({ t: 'link', href, title: undefined, children: [{ t: 'text', text }] })
+  const asset = '0b7f3c52-1111-4222-8333-944445555666'
+  const plain = (text: string, href: string) => ({ t: 'link', href, title: undefined, children: [{ t: 'text', text }] })
+  // What is attached on GitHub names its picture, with the size when the tag gives one.
+  const small = (text: string, href = src) => ({ ...plain(text, href), picture: { asset } })
+  const link = (text: string, href = src) => ({ ...plain(text, href), picture: { asset, width: 1512, height: 982 } })
   const p = (...inline: unknown[]) => ({ kind: 'p', inline })
   const text = (value: string) => ({ t: 'text', text: value })
   const literal = (value: string) => ({ kind: 'literal', text: value })
   for (const [source, expected] of [
     [img, [p(link('image'))]],
     [`Now:\n${img}\nBetter.`, [p(text('Now:\n'), link('image'), text('\nBetter.'))]],
-    [`<img src='${src}'>`, [p(link('image'))]],
-    [`<IMG alt="a > b &amp; c" src=${src}>`, [p(link('a > b & c'))]],
-    [`<img alt="src=https://example.com/other" src="${src}">`, [p(link('src=https://example.com/other'))]],
+    [`<img src='${src}'>`, [p(small('image'))]],
+    [`<IMG alt="a > b &amp; c" src=${src}>`, [p(small('a > b & c'))]],
+    [`<img alt="src=https://example.com/other" src="${src}">`, [p(small('src=https://example.com/other'))]],
     [`${img}\nThe **menu**`, [p(link('image')), literal('The **menu**')]],
-    [`<a href="${src}"><img src="${src}" alt="Menu" style="max-width: 100%;"></a>`, [p(link('Menu'))]],
-    [`<a href="https://example.com/run"><img alt="Run" src="${src}"></a>`, [p(link('Run', 'https://example.com/run'))]],
-    [`<a href="javascript:void(0)"><img alt="Run" src="${src}"></a>`, [p(link('Run'))]],
+    [`<a href="${src}"><img src="${src}" alt="Menu" style="max-width: 100%;"></a>`, [p(small('Menu'))]],
+    [`<a href="https://example.com/run"><img alt="Run" src="${src}"></a>`, [p(small('Run', 'https://example.com/run'))]],
+    [`<a href="javascript:void(0)"><img alt="Run" src="${src}"></a>`, [p(small('Run'))]],
     [`<p align="center">\n  <a href="${src}">${img}</a>\n  ${img}\n</p>`, [p(link('image')), p(link('image'))]],
-    [`<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="https://example.com/dark.png">\n  <img alt="Logo" src="${src}">\n</picture>`, [p(link('Logo'))]],
-    [`<picture><source srcset="https://example.com/dark.png"><img alt="Logo" src="${src}"></picture> here`, [p(link('Logo'), text(' here'))]],
+    [`<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="https://example.com/dark.png">\n  <img alt="Logo" src="${src}">\n</picture>`, [p(small('Logo'))]],
+    [`<picture><source srcset="https://example.com/dark.png"><img alt="Logo" src="${src}"></picture> here`, [p(small('Logo'), text(' here'))]],
     [`<table><tr><td>${img}</td></tr></table>`, [literal('<table><tr><td>'), p(link('image')), literal('</td></tr></table>')]],
-    [`<a href="https://example.com">${img}</a> https://example.com/next`, [p(link('image', 'https://example.com/'), text(' '), link('https://example.com/next', 'https://example.com/next'))]],
+    [`<a href="https://example.com">${img}</a> https://example.com/next`, [p(link('image', 'https://example.com/'), text(' '), plain('https://example.com/next', 'https://example.com/next'))]],
+    [`![Menu](${src})`, [p(small('Menu'))]],
+    [`[![Menu](${src})](https://example.com/run)`, [p(small('Menu', 'https://example.com/run'))]],
+    // A video is pasted as its bare address; a picture from elsewhere is not GitHub's, even in a link to one that is.
+    [src, [p(plain(src, src))]],
+    [`[Menu](${src})`, [p(plain('Menu', src))]],
+    ['![Menu](https://example.com/a.png)', [p(plain('Menu', 'https://example.com/a.png'))]],
+    [`<a href="${src}"><img alt="Menu" src="https://example.com/a.png"></a>`, [p(plain('Menu', src))]],
     // Code, comments and unsafe addresses stay as written.
     ['`' + img + '`', [p({ t: 'code', text: img })]],
     ['```html\n' + img + '\n```', [{ kind: 'code', lang: 'html', text: img }]],

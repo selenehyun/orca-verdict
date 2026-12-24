@@ -555,7 +555,6 @@ export const pt: Catalog = {
   'gh.err.stale': "O PR tem commits novos (head {detail}). Atualize antes de escrever; seu texto foi mantido.",
   'gh.err.localAhead': "O diff desta revisão não é o head do PR ({detail}). Atualize para continuar no head do PR (faça push dos seus commits antes); seu texto foi mantido.",
   'gh.err.unknownOutcome': "Não é certo que chegou ao GitHub ({detail}). Atualize para conferir antes de reenviar; seu texto foi mantido.",
-  'gh.err.notApplied': "Não chegou ao GitHub. Seu texto foi mantido; reenvie quando quiser.",
   'gh.err.changed': "Isto mudou no GitHub desde que foi exibido aqui, então nada foi enviado. A versão mais recente está na tela: confira e tente de novo. Seu texto foi mantido.",
   'gh.err.busy': "A requisição anterior ainda está sendo enviada.",
   'gh.err.noPr': "Este branch não tem pull request no GitHub.",

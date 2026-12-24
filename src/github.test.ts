@@ -1,7 +1,7 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
 import { mock } from 'node:test'
-import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, forgetPosts, listPosts, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
+import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, fetchPicture, forgetPosts, listPosts, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -196,18 +196,60 @@ test('a slow read of the comments is joined, but never shown once the PR has cha
   }
 })
 
+const PNG = '\x89PNG\r\n\x1a\n'
+/** A picture's first bytes, then `A` up to `size`. */
+const imageBytes = (start: string, size: number) => Uint8Array.from({ length: size }, (_, i) => i < start.length ? start.charCodeAt(i) : 65)
+
+test('an attached picture is read only from its own signed GitHub address, by its content, up to 5 MiB', async () => {
+  const asset = '0b7f3c52-1111-4222-8333-944445555666'
+  const good = `https://private-user-images.githubusercontent.com/1/2-${asset}.png?jwt=a&amp;b=c`
+  const read = async (src: string, answer: () => Response | Promise<Response> = () => new Response(imageBytes(PNG, 9)), id = asset) => {
+    const asked: [string, RequestInit][] = []
+    const { exec, calls } = fake(() => http(200, { data: { node: { bodyHTML: `<p><a href="https://example.com"><img alt="x" src="${src}"></a></p>` } } }))
+    const got = await fetchPicture(new GitHub(exec), 'IC_1', id, async (url, init) => (asked.push([url, init]), answer()))
+    return { got, asked, calls }
+  }
+  const { got, asked, calls } = await read(good)
+  assert.deepEqual(got, { data: 'data:image/png;base64,iVBORw0KGgpB' })
+  assert.deepEqual(calls[0]!.vars, { id: 'IC_1' })
+  const [[url, init]] = asked as [[string, RequestInit]]
+  assert.equal(url, `https://private-user-images.githubusercontent.com/1/2-${asset}.png?jwt=a&b=c`)
+  assert.deepEqual([init.redirect, init.headers], ['error', undefined], 'no redirect is followed and no token is sent')
+
+  for (const bad of [good.replace('https:', 'http:'), good.replace('.com/', '.com.evil.example/'), good.replace('private-user-images.', ''), good.replace('.com/', '.com:8443/'),
+    good.replace('https://', 'https://me:pw@'), good.replace(asset, 'other').replace('b=c', asset), `https://evil.example/${asset}.png`, `/${asset}.png`])
+    assert.deepEqual(await read(bad).then((x) => [x.got, x.asked.length]), [undefined, 0], bad)
+  assert.equal((await read(good, undefined, '../' + asset)).calls.length, 0, 'an id that is not one asks nothing')
+
+  const type = async (start: string) => (await read(good, () => new Response(imageBytes(start, 40), { headers: { 'content-type': 'image/png' } }))).got
+  assert.match((await type('\xff\xd8\xff'))!.data, /^data:image\/jpeg;/)
+  assert.match((await type('RIFF1234WEBPVP8 '))!.data, /^data:image\/webp;/)
+  assert.deepEqual([(await type('GIF89a'))!.moves, (await type('RIFF1234WEBPVP8X____ANIM'))!.moves, (await type(PNG + '____acTL'))!.moves, (await type('RIFF1234WEBPVP8 '))!.moves], [true, true, true, undefined])
+  for (const other of ['<svg xmlns="http://www.w3.org/2000/svg">', '\0\0\0 ftypmp42', '<html>']) assert.equal(await type(other), null, other)
+
+  const MiB = 1024 * 1024
+  assert.equal((await read(good, () => new Response(imageBytes(PNG, 5 * MiB)))).got?.data.length, 6_990_530)
+  let sent = 0
+  let stopped = false
+  const endless = new ReadableStream<Uint8Array>({ pull: (c) => (sent++, c.enqueue(imageBytes(PNG, MiB))), cancel: () => void (stopped = true) })
+  assert.equal((await read(good, () => new Response(endless))).got, null)
+  assert.ok(stopped && sent <= 8, `reading stops over the limit: ${sent} MiB`)
+  assert.equal((await read(good, () => new Response(imageBytes(PNG, 9), { status: 404 }))).got, undefined)
+  assert.equal((await read(good, () => Promise.reject(new TypeError('redirect')))).got, undefined)
+})
+
 test('comments carry the author avatar URL; the worker reads only GitHub avatar images as data URIs', async () => {
   const gh = new GitHub(fake((c) => http(200, { data: { repository: { pullRequest: { reviewThreads: { nodes: [threadNode('T1', [{ ...comment('c1'), author: { login: 'me', avatarUrl: 'https://avatars.githubusercontent.com/u/1?s=40&v=4' } }])], pageInfo: { hasNextPage: false } } } } } })).exec)
   const [t] = await listThreads(gh, { owner: 'o', repo: 'r', number: 7 })
   assert.equal(t.comments[0].avatarUrl, 'https://avatars.githubusercontent.com/u/1?s=40&v=4')
   const seen: string[] = []
-  const png = (type = 'image/png', status = 200, size = 3) => async (u: string) => (seen.push(u), new Response(new Uint8Array(size).fill(65), { status, headers: { 'content-type': type } }))
-  assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1?s=40&v=4', png()), 'data:image/png;base64,QUFB')
+  const png = (type = 'image/png', status = 200, size = 9) => async (u: string) => (seen.push(u), new Response(imageBytes(PNG, size), { status, headers: { 'content-type': type } }))
+  assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1?s=40&v=4', png()), 'data:image/png;base64,iVBORw0KGgpB')
   assert.equal(await fetchAvatar('https://evil.example/u/1', png()), undefined, 'another host is never fetched')
   assert.equal(await fetchAvatar('http://avatars.githubusercontent.com/u/1', png()), undefined, 'https only')
   assert.equal(await fetchAvatar('not a url', png()), undefined)
   assert.equal(seen.length, 1)
-  assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1', png('text/html')), undefined, 'images only')
+  assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1', async () => new Response('<html>', { headers: { 'content-type': 'image/png' } })), undefined, 'images only')
   assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1', png('image/png', 404)), undefined)
   assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1', png('image/png', 200, 300 * 1024)), undefined, 'size cap')
   assert.equal(await fetchAvatar('https://avatars.githubusercontent.com/u/1', async () => { throw new Error('offline') }), undefined)
@@ -609,6 +651,37 @@ test('a write whose answer GitHub could not finish is read back, not called fail
   assert.deepEqual(await answered(['addPullRequestReviewThreadReply', 'comment', 'author']), { reconciled: true })
   assert.equal(await answered(['addPullRequestReviewThreadReply', 'comment', 'author'], []), 'unknownOutcome', 'the read back can be behind the write')
   assert.equal(await answered(['addPullRequestReviewThreadReply']), 'graphql', 'the write itself was refused')
+})
+
+test('an error that names neither a field nor a kind says nothing of the write: every write is read back, never called refused', async () => {
+  const draft = { pr: { ...pr, pending: { id: 'PRR_1', count: 1, commit: pr.headSha } } }
+  const was = { body: 'old', state: 'SUBMITTED' as const }
+  const line: Mutation = { op: 'thread', path: 'a.ts', body: 'mine', anchor: { line: 2, side: 'RIGHT' } }
+  const general = [{ message: 'Something went wrong while executing your query.' }]
+  const run = async (m: Mutation, at: At, errors: object[]) => {
+    const { out, calls } = await write(m, at, {}, (c) => c.query!.startsWith('mutation') ? http(200, { data: null, errors }) : { code: 1, stderr: 'offline' })
+    return [out, calls.filter((c) => c.query!.startsWith('mutation')).length, calls.length > 1]
+  }
+  const cases: [string, Mutation, At?][] = [
+    ['line comment', line], ['line comment in a draft', line, draft], ['file comment in a draft', { op: 'thread', path: 'a.ts', body: 'mine' }, draft],
+    ['single', { ...line, op: 'single' } as Mutation], ['reply', { op: 'reply', threadId: 'T1', body: 'mine' }],
+    ['resolve', { op: 'resolve', threadId: 'T1' }], ['unresolve', { op: 'unresolve', threadId: 'T1' }],
+    ['edit', { op: 'edit', commentId: 'C1', body: 'mine', was }, { comment: was }], ['delete', { op: 'delete', commentId: 'C1', was }, { comment: was }],
+    ['viewed', { op: 'viewed', path: 'a.ts', viewed: true }], ['submit', { op: 'submit', event: 'COMMENT', body: 'mine' }],
+    ['submit of a draft', { op: 'submit', event: 'COMMENT', body: 'mine' }, draft], ['discard', { op: 'discard' }, draft]
+  ]
+  for (const [name, m, at] of cases) assert.deepEqual(await run(m, at ?? {}, general), ['unknownOutcome', 1, true], name)
+  // A new file comment's review comes first: with that one unclear, nothing is added to it and nothing deleted.
+  assert.deepEqual((await run({ op: 'thread', path: 'a.ts', body: 'mine' }, {}, general)).slice(0, 2), ['unknownOutcome', 1])
+  // Refused for sure: said as it is, with nothing read back.
+  const reply: Mutation = { op: 'reply', threadId: 'T1', body: 'mine' }
+  for (const [error, code] of [
+    [{ type: 'UNPROCESSABLE', message: 'no' }, 'graphql'], [{ type: 'FORBIDDEN', message: 'no' }, 'forbidden'], [{ type: 'RATE_LIMITED', message: 'no' }, 'rateLimited'],
+    [{ message: 'Resource protected by organization SAML enforcement.' }, 'sso']
+  ] as const) assert.deepEqual(await run(reply, {}, [error]), [code, 1, false], code)
+  // The reply GitHub saved is found, so it is not there to be sent again.
+  const saved = await write(reply, {}, {}, (c) => c.query!.startsWith('mutation') ? http(200, { data: null, errors: general }) : threadList([threadNode('T1', [comment('C2', 'mine')])]))
+  assert.deepEqual(saved.out, { reconciled: true })
 })
 
 test('a PR by URL: REST patches, blobs rebuilt where the patch is missing, binary and capped marked', async () => {

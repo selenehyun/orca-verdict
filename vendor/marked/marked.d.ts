@@ -17,6 +17,7 @@ export interface Token {
   align?: ('left' | 'center' | 'right' | null)[]
   open?: boolean
   summary?: Token[]
+  picture?: { asset: string; width?: number; height?: number }
 }
 
 export class Lexer {
