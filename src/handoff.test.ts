@@ -303,6 +303,20 @@ test('(2) no author recorded: the workspace’s newest session that no terminal 
   assert.equal(r.sessionId, 's-old')
 })
 
+test('without a running agent the tab is told whose closed session a question resumes', async () => {
+  const { root, file } = await reviewFile()
+  const attach = async (listed: unknown) => {
+    await worker?.deactivate()
+    worker = await mountWorker(main, { host: mockHost({ capabilities: CAPS, settings: { fixAgent: 'claude' }, results: { 'workspace.list': workspaces(root), 'agents.list': { agents: [] }, 'agent.listSessions': listed } }) })
+    await bindTab(file)
+    return worker.request('agent.attach', { start: false }, { panel: 'review-tour' })
+  }
+  const workspace = { id: 'ws-1', name: 'feature' }
+  assert.deepEqual(await attach({ sessions: [session('s-running', true), session('s-old', false, 'codex'), session('s-older')], truncated: false }), { workspace, next: 'codex' })
+  assert.deepEqual(await attach({ sessions: [], truncated: false }), { workspace, next: null })
+  assert.deepEqual(await attach(() => { throw new Error('busy') }), { workspace })
+})
+
 test('typing says when nothing was typed: a failed status read, a refusal, an unfocused workspace; a lost answer does not', async () => {
   const lost = (message: string) => () => {
     throw new Error(message)
@@ -928,16 +942,24 @@ test('another review that takes the file while the hand-off waits for the agent 
 test('a file unreadable right before the agent gets the prompt, and whole again soon after, does not stay marked as maybe delivered', async () => {
   const { root, file } = await reviewFile()
   let marked = ''
+  // Whole again in the second wait of pollMs, the one after the first failed try to take the mark out: a timer of its own could come before the reads.
+  let waits = 0
+  const timer = globalThis.setTimeout
+  globalThis.setTimeout = ((fn: () => void, ms?: number, ...args: []) =>
+    timer(ms === 40 && ++waits === 2 ? () => void writeFile(file, marked).then(fn) : fn, ms, ...args)) as typeof setTimeout
   const call = async (name: string) => {
     if (name === 'agent.listSessions') { // while it looks for an agent
       marked = await readFile(file, 'utf8')
       await writeFile(file, marked.slice(0, 200))
-      setTimeout(() => void writeFile(file, marked), 90)
     }
     return { agents: [], sessions: [], truncated: false }
   }
   const orca = { log: () => undefined, host: { call } } as unknown as Parameters<typeof handOff>[0]
-  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { pollMs: 40, focused: async () => true, fixAgent: 'claude' } as Parameters<typeof handOff>[3]), /handoff\.unreadable/)
+  try {
+    await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { pollMs: 40, focused: async () => true, fixAgent: 'claude' } as Parameters<typeof handOff>[3]), /handoff\.unreadable/)
+  } finally {
+    globalThis.setTimeout = timer
+  }
   assert.match(marked, /"delivering"/)
   assert.equal((await read(file)).delivering, undefined)
 })

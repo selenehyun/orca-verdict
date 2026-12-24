@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, codeLink, commentTime, conversationOf, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkTail, hunkView, joinThreads, jsonSize, lineNow, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, withSaved, type GhComment, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, codeLink, commentTime, conversationOf, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkTail, hunkView, joinThreads, jsonSize, lineNow, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, unsentComments, withSaved, type GhComment, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 import { locale, setLocale } from './i18n'
@@ -455,4 +455,14 @@ test('links to a line on github.com: a file at a full commit and a PR\'s own dif
   assert.deepEqual(codeLink(`https://github.com/o/r/blob/${sha}/src/a%20b.ts#L4-L9`), { sha, path: 'src/a b.ts', side: 'RIGHT', line: 4 })
   assert.deepEqual(codeLink(`https://github.com/O/r/pull/7/files#diff-${hash}L12`), { pr: 'o/r#7', hash, side: 'LEFT', line: 12 })
   for (const href of [`https://github.com/o/r/blob/main/a.ts#L4`, `https://github.com/o/r/blob/${sha}/a.ts`, `https://evil.example/o/r/blob/${sha}/a.ts#L4`, 'https://github.com/o/r/pull/7#issuecomment-1', 'nonsense', `https://github.com/o/r/blob/${sha}/%E0#L1`]) assert.equal(codeLink(href), undefined, href)
+})
+
+test('unsent comments are new ones, replies and changed edits, not the summary, questions, blank text or the one being sent', () => {
+  const drafts: [string, string][] = [
+    ['new:a.ts:RIGHT-2', 'On a line'], ['finding:f%3A1:new:a.ts:file', 'From a finding'], ['reply:T1', 'A reply'], ['edit:C1', 'Changed'],
+    ['edit:C2', 'As it was\nhere '], ['edit:gone', 'Its comment was deleted'], ['reply:T2', ' \n'], ['reply:T3', 'On its way'],
+    ['submit', 'The summary'], ['q:a.ts:RIGHT-2', 'A question'], ['finding:f1:q:a.ts:file', 'One about a finding'], ['ask:T1', 'One in a thread'], ['ask-more:q-1', 'A follow-up']
+  ]
+  const bodies: Record<string, string> = { C1: 'Before', C2: 'As it was\r\nhere' }
+  assert.deepEqual(unsentComments(drafts, 'reply:T3', (id) => bodies[id]), ['new:a.ts:RIGHT-2', 'finding:f%3A1:new:a.ts:file', 'reply:T1', 'edit:C1', 'edit:gone'])
 })

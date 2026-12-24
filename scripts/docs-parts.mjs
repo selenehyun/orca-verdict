@@ -1,5 +1,6 @@
 // Generated parts of docs/reference.md and README.md: settings, commands and the minimum Orca version from
-// orca-plugin.json, the MCP tools from mcp/tools.ts. Plain JS: the `node` on PATH may be too old to load .ts.
+// orca-plugin.json, the MCP tools from mcp/tools.ts, the style guide's steps from scripts/style-policy.mjs. Plain JS: the `node` on PATH may be too old to load .ts.
+import { STEPS } from './style-policy.mjs'
 
 // `<workspace>` outside backticks would render as an HTML tag and vanish; `|` would split the cell.
 const cell = (s) => s.replace(/\|/g, '\\|').replace(/</g, '&lt;').replace(/\s*\n\s*/g, ' ')
@@ -53,6 +54,9 @@ function commandsTable({ commands, keybindings }) {
   return ['| Command | Shortcut |', '| --- | --- |', ...rows].join('\n')
 }
 
+const stepsTable = () => ['| | Step | Use it for |', '| --- | --- | --- |', ...Object.entries(STEPS).flatMap(([kind, list]) => list.map(([size, name, use], i) =>
+  `| ${i ? '' : kind} | ${name ? `\`${name}\`${size && ` (${size})`}` : size} | ${use} |`))].join('\n')
+
 /** The generated blocks of each file, by marker name. */
 export function docParts(m, tools) {
   return {
@@ -62,7 +66,8 @@ export function docParts(m, tools) {
       tools: tools.map((t) => `\`${t.name}\``).join(', '),
       settings: settingsBrief(m.contributes.settings)
     },
-    'docs/reference.md': { settings: settingsTable(m.contributes.settings), tools: toolsTable(tools) }
+    'docs/reference.md': { settings: settingsTable(m.contributes.settings), tools: toolsTable(tools) },
+    'docs/styleguide.md': { steps: stepsTable() }
   }
 }
 
