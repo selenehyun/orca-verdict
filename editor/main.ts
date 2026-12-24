@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { announce, announceDrawn, behaviorId, closeCodeQuestion, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
+import { announce, announceDrawn, awayDue, awayRoom, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
 import { onFrame, onFull, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
@@ -1315,18 +1315,20 @@ const keepScroll = () => (takePlace(Date.now()), savePrefs())
 let lineLate = false
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
-/** Where a file starts on screen, or a line of it once its editor is in. */
+/** Where a file starts, or a line of it once its editor is in, below where the diff's top is without the line of unsent texts:
+ *  that line can come after the code is put back, and the place saved must be the same with it and without it. */
 function yOf(file: string, line?: number) {
   const s = sections.get(file)
   if (!s) return
   const top = line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
-  return top - diffEl.getBoundingClientRect().top
+  const edge = diffEl.getBoundingClientRect().top
+  return top - edge + awayRoom(edge)
 }
 function placeRead(): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
   if (!s) return
-  if (yOf(file)! >= 0 || !s.editor || s.host.hidden) return { file, y: yOf(file)! }
+  if (s.section.getBoundingClientRect().top >= diffEl.getBoundingClientRect().top || !s.editor || s.host.hidden) return { file, y: yOf(file)! }
   syncScroll(s)
   // The line before the first whole one: above a card at the top, so the card stays too.
   const line = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
@@ -1358,15 +1360,39 @@ export function endRestore() {
   diffEl.style.opacity = ''
   drawRest()
 }
+/** The line of unsent texts above the diff. Returns what keeps the code being read where it is on screen. */
+function drawLine() {
+  // Whole pixels, as the scroll is: a list opened and folded again leaves no rest.
+  const edge = () => Math.round(diffEl.getBoundingClientRect().top)
+  const top = edge(), at = diffEl.scrollTop
+  drawAway(undrawn)
+  const moved = edge() - top
+  // From `at`: a diff that got taller has already cut the scroll at its end.
+  // Not while a restore still puts the code back itself.
+  return () => { if (moved && (!restore || (restore.placed && !restore.anchor))) diffEl.scrollTop = at + moved }
+}
+/** The last file drawn after a return is in (diff.ts). */
+export function allDrawn() {
+  if (diffEl.hidden || undrawn.size || !awayDue() || waitsForText(allDrawn)) return
+  drawLine()()
+}
 let mapArrival: (() => void) | undefined
 diffEl.addEventListener('scrollend', () => {
   if (diffEl.scrollTop !== jumpedFrom) jumpedAt = -Infinity // where the jump began, it is the end of the scroll before it
   mapArrival?.()
 })
-for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
+const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']
+/** Input that scrolls the diff: the wheel, a finger, the middle button or the scrollbar (a press on the scroller itself), and the keys for it. */
+function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
+  const at = e.target as Node
+  if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || diffEl.contains(at))
+  return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || (e as PointerEvent).pointerType === 'touch')
+}
+for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
-  if (restore) endRestore()
+  // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
+  if (restore || scrollsDiff(e)) endRestore()
 }, { capture: true, passive: true })
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
 for (const type of ['keydown', 'click'] as const) addEventListener(type, () => drawRest(true), { capture: true, passive: true })
@@ -1396,13 +1422,15 @@ function keepTopFile(r: Review) {
   if (!s) return
   const { x, box } = s
   const was = x.section.classList.contains('collapsed')
-  const head = x.head.getBoundingClientRect().top - from
+  const head = x.head.getBoundingClientRect().top
   return () => {
     const turned = x.section.classList.contains('collapsed') !== was
+    // On screen, as the line of unsent texts may have moved the diff itself. A head stuck to the diff's top stays stuck, also when that line goes.
+    const want = !turned ? box.top - edge() : head - from < 1 ? head - from : Math.max(head - edge(), 0)
     let at = 0
     const place = () => {
       const now = (turned ? x.head : x.section).getBoundingClientRect().top - edge()
-      const top = Math.max(0, diffEl.scrollTop + now - (turned ? head : box.top - from))
+      const top = Math.max(0, diffEl.scrollTop + now - want)
       roomBelow(top)
       diffEl.scrollTop = top
       at = diffEl.scrollTop
@@ -2004,7 +2032,8 @@ export function render() {
   const reselect = keepSelection()
   const r = review
   const resizeHandle = document.activeElement?.closest('.card-resize')
-  const resizeCard = resizeHandle && shownReview && sameReview(shownReview, r)
+  const same = !!shownReview && sameReview(shownReview, r)
+  const resizeCard = resizeHandle && same
     ? resizeHandle.closest('.card')?.id : undefined
   shownReview = r
   document.title = r.title
@@ -2063,20 +2092,26 @@ export function render() {
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   const returningFromWalk = !!diffEl.hidden
   renderWalk()
-  // Monaco needs the visible diff width before swapping models or laying out its zones.
-  if (!diffEl.hidden) {
-    const settle = keepTopFile(r)
-    renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
-    if (comingBack) drawSeen(() => putBack(comingBack))
-    settle?.()
-  }
-  updateQuestionFeedback()
-  slots.bar.replaceChildren(renderBar())
+  // Before the diff: its text box is one of those drawAway asks for.
   const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
   if (mode.kind === 'finish') dropKeys() // Orca's command opens it over the window, which must not come back still recording
   const over = [mode.kind === 'finish' ? renderSummary(r) : keysDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
   // The shortcuts window is one element, kept attached: its focus and scroll stay.
   if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
+  // Monaco needs the visible diff width before swapping models or laying out its zones.
+  if (!diffEl.hidden) {
+    const settle = keepTopFile(r)
+    renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
+    if (comingBack) drawSeen(() => putBack(comingBack))
+    const keepRead = drawLine()
+    if (settle) settle()
+    else if (same && !returningFromWalk) keepRead()
+  } else {
+    drawAway()
+    layoutWalk() // the line takes room from the walkthrough's code too
+  }
+  updateQuestionFeedback()
+  slots.bar.replaceChildren(renderBar())
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   coverPage(modal)
@@ -2743,6 +2778,7 @@ export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolea
 function showLine(path: string, side: 'old' | 'new', line: number, mark = false) {
   hub.closeWide()
   leaveWalk()
+  endRestore() // nor may an opening's settling scroll back from there
   unfold(path)
   openFileSection(path)
   currentLine = { file: path, line }
