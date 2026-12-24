@@ -1,9 +1,14 @@
 import 'orca'
 
 declare module 'orca' {
-  export type PrTab = 'review' | 'mine' | 'all'
-  /** The review tab has four lists: limited to requested reviews or not, each without the PRs being worked on or, as `…All`, with them. */
-  export type PrListKey = PrTab | 'needsReview' | 'reviewAll' | 'needsReviewAll'
+  /** One qualifier of a GitHub search, checked in src/pr-filters.ts. Several values: any of them. `@me` is the person. */
+  export type PrTerm = { field: 'review-requested' | 'author' | 'draft' | 'review' | 'label'; not?: true; values: string[] }
+  /** `kept`: at hand, as a button above the list. All `terms` must hold. */
+  export type PrFilter = { id: string; group: 'show' | 'narrow'; on: boolean; kept: boolean; terms: PrTerm[] }
+  /** The filters of a list: PRs of any in `show` (every open PR without one) that pass all in `narrow`. */
+  export type PrFilterSet = { show: PrTerm[][]; narrow: PrTerm[][] }
+  /** A list's name: the search of its filters (`searchOf`). */
+  export type PrListKey = string
   export type SidebarPr = {
     number: number
     title: string
@@ -22,8 +27,8 @@ declare module 'orca' {
   export type HiddenRepo = { key: string; name: string }
   /** `at` is 0 until every project of a first read is in. */
   export type PrSnapshot = { at: number; projects: PrProject[]; warning: string | null; more?: boolean; stale?: true }
-  export type PrView = { tab: PrTab; search: string; offsets: Record<string, number>; groups: Partial<Record<PrListKey, number>> }
-  export type PrList = Partial<Record<PrListKey, PrSnapshot>>
+  export type PrView = { search: string; offsets: Record<string, number>; groups: Record<PrListKey, number> }
+  export type PrList = Record<PrListKey, PrSnapshot | undefined>
   export type PrRead = { account: string; list: PrList; current: string | null }
   /** Repositories (owner/repo) in the order their groups go first: the focused workspace's, then those of PRs opened lately. */
   export type PrOrder = { focused: string | null; recent: string[] }
@@ -40,13 +45,16 @@ declare module 'orca' {
   }
   interface PluginRequests {
     'prs.cache': {
-      input: { tab?: PrListKey; view?: PrView; clear?: true; hidden?: HiddenRepo[] }
-      output: { view?: PrView; account?: string; page?: PrSnapshot; offset?: number }
+      /** `slot`: one of the kept lists, from 0. */
+      input: { slot?: number; view?: PrView; clear?: true; hidden?: HiddenRepo[] }
+      output: { view?: PrView; account?: string; key?: PrListKey; page?: PrSnapshot; offset?: number }
     }
     'prs.account': { input: {}; output: PrResult<string> }
     /** `hidden` projects are not read. `missing`: the kept list is fresh, so read only the projects it lacks. */
-    'prs.read': { input: { tab: PrListKey; account?: string; offset?: number; read?: number; hidden?: HiddenRepo[]; missing?: boolean }; output: PrResult<PrRead> }
-    'prs.more': { input: { account: string; tab: PrListKey; key: string; after: string }; output: PrResult<PrProject> }
+    'prs.read': { input: { filters: PrFilterSet; account?: string; offset?: number; read?: number; hidden?: HiddenRepo[]; missing?: boolean }; output: PrResult<PrRead> }
+    /** How many PRs each of these lists has, in every repository that is not hidden. */
+    'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
+    'prs.more': { input: { account: string; filters: PrFilterSet; key: string; after: string }; output: PrResult<PrProject> }
     'prs.open': { input: { account: string; key: string; number: number }; output: PrResult<string> }
     'prs.order': { input: {}; output: PrOrder }
     'prs.current': { input: {}; output: string | null }

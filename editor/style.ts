@@ -51,6 +51,8 @@ export const css = String.raw`
   --surface: var(--orca-background); --line: color-mix(in srgb, var(--orca-foreground) 12%, transparent);
   --ctl: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-background)); --ctl-hover: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-background));
   --ctl-line: color-mix(in srgb, var(--orca-foreground) 22%, transparent); --ctl-line-hover: color-mix(in srgb, var(--orca-foreground) 38%, transparent);
+  /* A list of boxes: what lies between them. */
+  --well: color-mix(in srgb, var(--orca-foreground) 6%, var(--orca-background));
   --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.08);
   --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-px: 10px; --ctl-gap: 6px; --ctl-font: 12px; --ctl-radius: var(--orca-radius);
   --chip-h: 18px; --chip-px: 6px; --chip-font: 11px; --chip-radius: 999px;
@@ -62,6 +64,7 @@ export const css = String.raw`
 html.dark {
   --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
+  --well: var(--orca-background);
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
   color-scheme: dark;
 }
@@ -555,10 +558,15 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .spacer { flex: 1; }
 .gh-badge { border: 1px solid var(--ctl-line); color: var(--orca-muted-foreground); }
 .gh-badge.ok { color: var(--add); } .gh-badge.pending, .gh-badge.warn { color: var(--tone-caution); border-color: color-mix(in srgb, var(--tone-caution) 50%, transparent); }
-.gh-c { padding: 8px 0; border-top: 1px solid var(--line); }
-.gh-c:first-of-type { border-top: 0; }
+/* Comments of one thread: a line from avatar to avatar, the text beside it. */
+.gh-c { position: relative; padding: 4px 0 8px 28px; }
+.gh-c:has(+ .gh-c)::before { content: ''; position: absolute; left: 9.5px; top: 30px; bottom: -2px; width: 1px; background: var(--ctl-line); }
+/* The end of a thread: the reply box, then its buttons. */
+.gh-foot { margin: 8px -12px 0; padding: 4px 12px 0; border-top: 1px solid var(--line); }
+.gh-foot:has(> .gh-row:only-child:empty) { display: none; }
+.gh-foot > .gh-row:not(:empty) { margin-top: 4px; }
 .gh-meta { font-size: 12px; min-height: var(--ctl-h-sm); }
-.gh-avatar { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--orca-muted); color: var(--orca-muted-foreground); font: 600 11px/1 var(--orca-font-sans); }
+.gh-avatar { margin-left: -28px; display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--orca-muted); color: var(--orca-muted-foreground); font: 600 11px/1 var(--orca-font-sans); }
 .gh-avatar img { display: block; width: 100%; height: 100%; }
 /* Text actions (질문, 수정, 삭제, 접기): links, with a 24px hit area. */
 .gh .link, .gh-pr .link { min-height: var(--ctl-h-sm); padding: 0 4px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
@@ -632,18 +640,24 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-take kbd { vertical-align: top; }
 .gh-top:empty { display: none; }
 .gh-file-threads { padding: 0 0 4px; }
-/* The conversation tab (conversation.ts): entries between rules, the current one marked as a list row is. */
-.conv-item { min-width: 0; margin: 0 6px; padding: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; scroll-margin: 8px; }
-.conv-item:first-child { border-top-color: transparent; }
-.conv-item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); border-radius: 6px; }
+/* The conversation tab (conversation.ts): a box per entry, the current one marked as a list row is. */
+.plist:has(> .conv) { background: var(--well); }
+.conv-item { min-width: 0; margin: 0 8px 12px; padding: 12px; background: var(--surface); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; scroll-margin: 8px; }
+.conv-item:first-child { margin-top: 8px; }
+.conv-item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--surface)); border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
+@media (forced-colors: active) { .conv-item[aria-current="true"] { border-color: Highlight; } }
+:is(.conv-item, .conv-item > .gh-thread) > .gh-th-head { margin: -12px -12px 8px; padding: 8px 12px; background: color-mix(in srgb, var(--orca-foreground) 4%, transparent); border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
+.conv-item > .gh-thread > .gh-th-head:last-child { margin-bottom: -12px; border-bottom: 0; border-radius: 6px; } /* folded */
+.gh-place { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: start; }
+.gh-place > .gh-where { justify-self: start; }
+.gh-folder { grid-column: 1 / -1; font-family: var(--code-font); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.conv-item, .wide) .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
 .conv-item .conv-wide { margin-left: auto; padding-inline: 0; white-space: nowrap; }
-.conv-item .gh-thread[data-now] { outline-offset: 8px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
-.conv-item > .gh-c, .conv-item > .gh-th-head + .gh-c { padding: 0; border-top: 0; }
+.conv-item .gh-thread[data-now] { outline-offset: 10px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
+.conv-item > .gh-c { padding-block: 0; }
+.conv-item > .gh-c ~ .gh-hint { margin-left: 28px; }
 .conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
 .conv-item .gh-where { white-space: normal; }
-/* The list is narrow: the buttons keep together on a line of their own. */
-.conv-item .gh-th-head > .spacer { flex-basis: 100%; height: 0; }
 .conv-item .link { color: var(--focus); min-height: var(--ctl-h-sm); border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
 .conv-item[aria-current="true"] :is(.link, .md a) { color: color-mix(in srgb, var(--focus) 80%, var(--orca-foreground)); }
 .conv-cut { max-height: 9em; overflow: hidden; }
@@ -663,9 +677,10 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .wide-head { position: sticky; top: 2px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px -22px 8px; padding: 6px 22px 8px; background: var(--orca-background); box-shadow: 0 1px 0 var(--orca-border); }
 .wide pre { scroll-margin-top: 92px; }
 /* Text keeps to a width that reads well; code may use the rest. */
-.wide :is(.md > :not(.md-code), .gh-asked, .gh-ask, .gh-edit, .gh-reply) { max-width: 860px; }
-.wide > .gh-c { padding: 0; border: 0; }
-.wide-old:empty + .gh-c { border-top: 0; } /* the head has a line already */
+.wide :is(.md > :not(.md-code), .gh-asked, .gh-ask, .gh-edit, .gh-foot) { max-width: 860px; }
+.wide .gh-foot { margin-inline: 0; padding-inline: 0; }
+.wide > .gh-c { padding: 0; }
+.wide > .gh-c .gh-avatar { margin-left: 0; }
 .wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }
 .wide .link { color: var(--focus); min-height: var(--ctl-h-sm); }
 /* The agent's cursor and its cards are about the code behind. */

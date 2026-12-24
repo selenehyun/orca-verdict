@@ -17,7 +17,7 @@ import { diffSource } from '../../src/gh-model'
 import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, coded, codeOf, keyOf, keyStamp, locale, lostKeys, t, text as textOf, unreadKeys } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
-import { button, drawButtons, h, keyTag, newId } from '../diff'
+import { button, drawButtons, h, keyTag, newId, showInZone } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
@@ -516,7 +516,11 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (q.finding && !answerRow(q.id)) host.showQuestionFinding(q.finding)
     const row = answerRow(q.id)
     const focus = bubble.contains(document.activeElement)
-    if (!inSight(row)) row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    if (row && !inSight(row)) {
+      const body = row.closest('.card-body')
+      if (body) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top
+      if (!showInZone(row)) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    }
     const finish = () => {
       questionFlight = undefined
       questions.shift()
