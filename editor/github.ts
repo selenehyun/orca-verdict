@@ -5,10 +5,10 @@
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
-import { parseMarkdown, type Block, type Inline } from '../src/markdown'
+import { parseMarkdown, type Block, type Inline, type Picture } from '../src/markdown'
 import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
@@ -48,6 +48,8 @@ export type HubHost = {
   chooseBox(box: string): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
+  /** Monaco draws the card's zone where the page is now; one it has put away can still have a rectangle (split view). */
+  zoneIsDrawn(card: Element): boolean
   /** The inline box's 질문: asks about the quoted lines in the current finding's thread; false when there is none. */
   ask(id: string, quote: Quote, text: string): boolean
   selectionWaiting(id: string, range: SelectionRange): void
@@ -141,20 +143,91 @@ function refNodes(text: string, jump: Jump | undefined, refs: ReturnType<typeof 
   }
   return [...nodes, text.slice(at)]
 }
-function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>): (Node | string)[] {
+/** Attached pictures by asset, for as long as the tab is open: null is one that stays a link (it can never show, or moves where the
+ *  person wants less motion). Kept decoded, so one shown once is there in the very draw that makes its comment again. */
+const pictures = new Map<string, HTMLImageElement | null>()
+const pictureReads = new Map<string, Promise<void>>()
+/** When a picture could not be read: a link, until Refresh, or a draw a minute later, asks again (as avatars do). */
+const pictureFailed = new Map<string, number>()
+const failedLately = (asset: string) => Date.now() - (pictureFailed.get(asset) ?? -Infinity) < 60_000
+function retryPictures() {
+  pictureFailed.clear()
+  for (const a of document.querySelectorAll('.md a[data-anchor^="pic."]:not(:has(img))')) pictureSeen.observe(a)
+}
+/** Their real sizes where the comment gives none (GhView). */
+const pictureSizes = new Map<string, [number, number]>()
+/** shortcut: the tab keeps 64 MiB of pictures (about 400 usual ones) and leaves the rest links; let go of far ones if a PR needs more. */
+let pictureRoom = 64 * 1024 * 1024
+const PICTURE_HEIGHT = 360
+async function readPicture(id: string, asset: string) {
+  let img: HTMLImageElement | null = null
+  const { data, moves, never } = pictureRoom > 0 ? await whole('gh.picture', { id, asset }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined })) : { never: true }
+  if (!data && !never) return void (pictureFailed.set(asset, Date.now()), pictureReads.delete(asset))
+  try {
+    if (data && !(moves && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      const got = Object.assign(new Image(), { decoding: 'sync' })
+      await new Promise((ok, no) => Object.assign(got, { onload: ok, onerror: no, src: data }))
+      // A small file can hold a picture that takes gigabytes to draw.
+      if (got.naturalWidth * got.naturalHeight <= 50_000_000) {
+        await got.decode()
+        pictureRoom -= data.length
+        img = got
+      }
+    }
+  } catch {} // quiet: the link is there
+  pictures.set(asset, img)
+}
+const nearPicture = new WeakMap<Element, () => void>()
+const pictureSeen = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) if (isIntersecting) (pictureSeen.unobserve(target), nearPicture.get(target)?.())
+}, { rootMargin: '400px', scrollMargin: '400px' })
+/** Shows the picture in its link once that comes near the screen, in the room the comment's size gives it. */
+function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id: string) {
+  const alt = a.textContent!
+  a.dataset.anchor = `pic.${id}.${asset}`
+  const draw = () => {
+    const img = pictures.has(asset) ? pictures.get(asset) : failedLately(asset) ? null : undefined
+    if (img && !(width && height)) pictureSizes.set(asset, [img.naturalWidth, img.naturalHeight])
+    const [w, h] = width && height ? [width, height] : pictureSizes.get(asset) ?? [0, 1]
+    const wide = img === null ? 0 : Math.min(width ?? (height ? height * w / h : w), PICTURE_HEIGHT * w / h)
+    a.classList.toggle('pic', !!wide)
+    a.style.width = wide ? `${wide}px` : ''
+    a.style.aspectRatio = wide ? `${w} / ${h}` : ''
+    if (img) a.replaceChildren(Object.assign(img.cloneNode() as HTMLImageElement, { alt }))
+  }
+  draw()
+  if (pictures.get(asset)) return
+  nearPicture.set(a, () => {
+    if (!pictures.has(asset) && !failedLately(asset) && !pictureReads.has(asset)) pictureReads.set(asset, readPicture(id, asset))
+    void Promise.resolve(pictureReads.get(asset)).then(() => {
+      const card = a.closest('.zone-inner')
+      if (!card) return draw()
+      // Monaco has put the card away since: drawn once it is back, or the card would grow under the person's eyes.
+      if (!a.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(a)
+      const code = card.closest('.host')!.getBoundingClientRect()
+      const above = a.getBoundingClientRect().bottom <= code.top && code.bottom > card.closest('.diff')!.getBoundingClientRect().top
+      draw()
+      card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
+    })
+  })
+  if (!pictures.has(asset) && !failedLately(asset)) pictureSeen.observe(a)
+}
+/** `said`: the GitHub comment the text is of, whose pictures show in place. */
+function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string): (Node | string)[] {
   return parts.flatMap((p): (Node | string)[] => {
     if (p.t === 'br') return [h('br')]
     if ('text' in p) {
       const contents = jump ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
       return p.t === 'code' ? [h('code', {}, ...contents)] : contents
     }
-    if (p.t !== 'link') return [h(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : 'del', {}, ...inlineNodes(p.children, jump, paths))]
+    if (p.t !== 'link') return [h(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : 'del', {}, ...inlineNodes(p.children, jump, paths, said))]
     const href = p.href
     const a = h('a', { href, title: p.title ?? href, rel: 'noreferrer' }, ...inlineNodes(p.children))
     a.addEventListener('click', (e) => {
       e.preventDefault()
       void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
     })
+    if (p.picture && said) showPicture(a, p.picture, said)
     return [a]
   })
 }
@@ -174,6 +247,7 @@ async function placeOfLink(href: string) {
 export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
   let [detailIndex, codeIndex] = [0, 0]
   const scope = desk.scope
+  const said = /^comment:(.+)$/s.exec(cardId ?? '')?.[1]
   function render(b: Block): HTMLElement {
     if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') {
@@ -199,7 +273,7 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
       if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
       let open = saved?.content === content ? saved.open : b.open
       const el = h('details', { open },
-        b.summary ? h('summary', {}, ...inlineNodes(b.summary, jump, paths)) : null, ...b.blocks.map(render))
+        b.summary ? h('summary', {}, ...inlineNodes(b.summary, jump, paths, said)) : null, ...b.blocks.map(render))
       if (key) el.addEventListener('toggle', () => {
         if (!el.isConnected || open === el.open) return
         open = el.open
@@ -214,13 +288,13 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
     }
     if (b.kind === 'table') {
       const row = (cells: Inline[][], tag: 'th' | 'td') => h('tr', {}, ...cells.map((cell, col) =>
-        h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined }, ...inlineNodes(cell, jump, paths))))
+        h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined }, ...inlineNodes(cell, jump, paths, said))))
       return h('div', { class: 'md-table' }, h('table', {},
         h('thead', {}, row(b.header, 'th')),
         b.rows.length ? h('tbody', {}, ...b.rows.map(cells => row(cells, 'td'))) : null))
     }
     if (b.kind === 'quote') return h('blockquote', {}, ...b.blocks.map(render))
-    return h(b.kind === 'h' ? 'h4' : 'p', {}, ...inlineNodes(b.inline, jump, paths))
+    return h(b.kind === 'h' ? 'h4' : 'p', {}, ...inlineNodes(b.inline, jump, paths, said))
   }
   const box = h('div', { class: 'md' })
   for (const b of parseMarkdown(src)) box.append(render(b))
@@ -453,8 +527,10 @@ function keepView(immediate = false) {
     ...(focused ? { focus: focused } : {}),
     ...(focusKey ? { draftFocus: focusKey } : {})
   }
+  // Too long a view is lost whole (the worker keeps 48,000 characters): the pictures' sizes only where there is room, never at the cost of a draft.
+  const roomy = pictureSizes.size && jsonSize(view).bytes < 40_000
   // Question turns can change while this save is waiting, and the bridge rejects undefined fields.
-  const encoded = JSON.stringify(view)
+  const encoded = JSON.stringify({ ...view, ...(roomy ? { sizes: [...pictureSizes].slice(-100).map(([asset, size]) => [asset, ...size]) } : {}) })
   const signature = JSON.stringify([key, name, encoded])
   if (keptView === signature) return
   const at = performance.timeOrigin + performance.now()
@@ -813,6 +889,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
     if (view) {
       for (const id of view.resolved) openResolved.add(id)
       for (const id of view.more ?? []) shownWhole.add(id)
+      for (const [asset, w, h] of view.sizes ?? []) pictureSizes.set(asset, [w, h])
       showPicker = view.picker
       returnFocus = view.focus ?? ''
       focusKey = view.draftFocus ?? ''
@@ -876,6 +953,7 @@ function logRestore(request: 'gh.peek' | 'agent.peek' | 'gh.fresh', error: unkno
 const freshen = () => {
   const at = r()
   if (!at) return
+  retryPictures()
   // The press is about this review of this PR: shown another meanwhile (another round of the PR too), it ends with nothing read in or swapped.
   const pr = loadHere()?.pr
   const choice = choiceVersion

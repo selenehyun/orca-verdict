@@ -1,7 +1,7 @@
 // Styles for the review inbox: one focal point at a time. Surfaces, text, focus ring and primary come
 // from Orca's --orca-* variables (live in both themes). Orca has no variables for diff add/remove or for
 // warning/info hues, or for an accent hue (--orca-ring is neutral), so those keep their own light and dark values keyed off `html.dark`.
-// Scale: 8px spacing (4px only inside dense rows); UI text 13px and 11px, plus the code font.
+// Text sizes, radii and spacing: the steps in docs/styleguide.md.
 // Controls share one size set (--ctl-*): buttons, toggles and inputs, and one for chips/badges (--chip-*).
 export const css = String.raw`
 .changed-behavior-head { color: var(--orca-muted-foreground); font-size: 11px; padding: 8px 12px 4px; }
@@ -586,6 +586,10 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .md-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 0 14px; font: 12px var(--orca-font-sans); color: var(--orca-muted-foreground); user-select: none; }
 .md pre code { background: none; box-shadow: none; padding: 0; white-space: pre; line-height: 1.6; }
 .md a { color: var(--focus); }
+.md a.pic { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: top; border-radius: 4px; }
+.md a.pic:not(:has(img)) { background: var(--orca-muted); }
+.md a.pic img { display: block; width: 100%; aspect-ratio: inherit; object-fit: contain; }
+.md a.pic:focus-visible { outline-offset: -2px; } /* a cut comment would clip it */
 .md .md-literal { white-space: pre-wrap; overflow-wrap: anywhere; }
 .md li.md-task { list-style: none; }
 .md .md-task > input { margin: 0 6px 0 -20px; vertical-align: middle; accent-color: var(--focus); }
