@@ -114,7 +114,8 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .host .gm.question-new::before { content: '•'; font-size: 20px; }
 .gm.tone-critical { --sev: var(--tone-critical); } .gm.tone-caution { --sev: var(--tone-caution); } .gm.tone-minor { --sev: var(--tone-minor); } .gm.tone-info { --sev: var(--tone-info); } .gm.tone-neutral { --sev: var(--tone-neutral); }
 /* Above Monaco's .view-lines, which otherwise covers view zones: real clicks and text selection in a card went to the code layer. */
-.zone { white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
+/* Off macOS, Monaco lets no text inside the editor be selected; a card's can be. */
+.zone { user-select: text; white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
 .zone-inner { width: var(--zone-w, auto); margin-left: var(--zone-x, 0); padding: 4px 0; }
 .zone .card { margin: 4px 0 8px; }
 .zone .chip { width: 100%; margin: 2px 0; }
@@ -389,7 +390,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .question-response .btn { margin-top: 6px; } .question-response .md-code-head .btn { margin-top: 0; }
 .question-progress { color: var(--orca-muted-foreground); font-size: 12px; }
 .question-elapsed { display: inline-block; min-width: 4ch; font-variant-numeric: tabular-nums; }
-.question-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.question-status, .keys-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .msg .who { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); margin-right: 8px; }
 .agent-who { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .agent-who .agent-picker-mark { width: 12px; height: 12px; }
@@ -546,6 +547,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-disclosure:hover .link { color: var(--orca-foreground); }
 .gh-mark { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-foreground); }
 .gh-mark svg { width: 100%; height: 100%; fill: currentColor; }
+:is(.gh-hint, .hint):has(> .ask-mark) { display: flex; align-items: center; gap: 8px; }
 .gh-where { font-family: var(--code-font); color: var(--orca-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gh-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .spacer { flex: 1; }
@@ -632,7 +634,8 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .conv-item { min-width: 0; margin: 0 6px; padding: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; scroll-margin: 8px; }
 .conv-item:first-child { border-top-color: transparent; }
 .conv-item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); border-radius: 6px; }
-.conv-item .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
+:is(.conv-item, .wide) .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
+.conv-item .conv-wide { margin-left: auto; padding-inline: 0; white-space: nowrap; }
 .conv-item .gh-thread[data-now] { outline-offset: 8px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
 .conv-item > .gh-c, .conv-item > .gh-th-head + .gh-c { padding: 0; border-top: 0; }
 .conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
@@ -647,12 +650,9 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .conv-cut.open { max-height: none; mask-image: none; }
 .conv-cut:not(.over, .open) + .conv-more { display: none; }
 .conv .gh-banner { margin: 8px 12px; }
-/* Code in the narrow list: one row that opens its entry over the diff. */
-.conv-code { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; margin: 4px 0; padding: 0 8px; border-radius: 4px; background: var(--orca-muted); font: 12px var(--orca-font-sans); text-align: left; }
-.conv-code:hover { background: var(--ctl-hover); }
-.conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-muted-foreground); }
-.conv-code .link { padding: 0; }
-.conv-code:focus-visible { outline-offset: -2px; } /* the cut would clip it */
+/* Code in the narrow list: one row of text. */
+.conv-code { display: flex; align-items: center; gap: 8px; margin: 4px 0; font: 12px var(--orca-font-sans); color: var(--orca-muted-foreground); }
+.conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; }
 .diff[inert], .walk[inert] { isolation: isolate; }
 .wide { grid-column: 2; grid-row: 1; z-index: 1; min-width: 0; overflow: auto; padding: 0 24px 24px; background: var(--orca-background); font: 13px/1.5 var(--orca-font-sans); overflow-wrap: anywhere; }
 .wide[hidden] { display: none; }
@@ -660,6 +660,11 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* Inside the outline (2px), which it would cover. */
 .wide-head { position: sticky; top: 2px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px -22px 8px; padding: 6px 22px 8px; background: var(--orca-background); box-shadow: 0 1px 0 var(--orca-border); }
 .wide pre { scroll-margin-top: 92px; }
+/* Text keeps to a width that reads well; code may use the rest. */
+.wide :is(.md > :not(.md-code), .gh-asked, .gh-ask, .gh-edit, .gh-reply) { max-width: 860px; }
+.wide > .gh-c { padding: 0; border: 0; }
+.wide-old:empty + .gh-c { border-top: 0; } /* the head has a line already */
+.wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }
 .wide .link { color: var(--focus); min-height: var(--ctl-h-sm); }
 /* The agent's cursor and its cards are about the code behind. */
 body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det, .ac-ask) { visibility: hidden !important; }
@@ -667,9 +672,40 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }
 .gh-sel { padding-left: 16px; margin-top: -2px; }
+.gh-sel:has(.btn) { white-space: nowrap; }
+.gh-sel .btn { width: 32px; padding: 0; }
+.gh-sel .btn:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
+.gh-sel .btn + .btn { margin-left: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+.gh-sel .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }
+/* The shortcuts window (editor/keys.ts). A row's look follows Orca's ShortcutCommandBlock. */
+.keys-win { width: min(620px, calc(100vw - 32px)); height: min(740px, calc(100dvh - 32px)); padding: 0; gap: 0; }
+.keys-win [hidden] { display: none; }
+.keys-head { position: relative; display: grid; gap: 4px; padding: 16px 24px 12px; }
+.keys-head h2 { font-size: 15px; }
+.keys-head .gh-url { margin-top: 8px; height: 32px; }
+.keys-head .icon-btn { position: absolute; top: 12px; right: 16px; font-size: 15px; }
+.keys-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 24px 16px; border-top: 1px solid var(--line); }
+.keys-list h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
+.keys-box { border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; }
+.keys-row { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 4px 0; }
+.keys-row:not([hidden]) ~ .keys-row { border-top: 1px solid var(--line); }
+.keys-name { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: anywhere; }
+.keys-name .gh-badge { margin-left: 8px; vertical-align: top; }
+.keys-name small { display: block; font-size: 11px; line-height: 16px; color: var(--orca-muted-foreground); }
+.keys-name small.bad { color: var(--tone-caution); }
+.keys-win:lang(ko) :is(small, .gh-hint) { word-break: keep-all; }
+.keys-row .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); font-size: 15px; }
+@media (hover: hover) { .keys-row:not(:hover, :focus-within) .keys-remove { opacity: 0; } }
+.keys-rec { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: var(--ctl-h); padding: 0 6px; margin-right: -6px; border: 1px solid transparent; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
+.keys-rec:hover { border-color: var(--ctl-line); background: var(--ctl-hover); }
+.keys-rec[aria-pressed="true"] { padding: 0 10px; border-color: var(--orca-ring); outline: 2px solid transparent; background: var(--orca-accent); color: var(--orca-accent-foreground); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 30%, transparent); }
+.keys-rec kbd { min-width: 22px; height: 22px; background: var(--ctl); color: var(--orca-popover-foreground); }
+.keys-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 24px; border-top: 1px solid var(--line); }
+.keys-foot .gh-hint { flex: 1 1 200px; }
+@media (max-width: 520px) { .keys-head, .keys-list, .keys-foot { padding-inline: 16px; } }
 .gh-merge p { margin: 0; overflow-wrap: anywhere; } #gh-merge-facts { display: flex; flex-direction: column; gap: 8px; }
 .gh-merge-warn { font-size: 12px; color: var(--orca-foreground); }
 .gh-merge-warn::before { content: '⚠ '; content: '⚠ ' / ''; }
