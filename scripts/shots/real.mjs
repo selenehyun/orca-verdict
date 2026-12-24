@@ -16362,24 +16362,24 @@ if (process.argv[5] === 'starting') {
   console.log('PASS skills menu')
 
   // Each way a wait ends without what it waited for. The sign is on screen first, so it is seen to go.
+  // Where the agent is looked for meanwhile, it is held too: found between two readings, it would make them disagree.
   for (const [name, seed, at, last] of [
     ['a failed read', { hold: ['gh'], gh: 'gh.err.auth' }, {}, 'gh'],
-    ['a failed read over the kept copy', { hold: ['gh'], kept: true, gh: 'gh.err.network' }, {}, 'gh'],
+    ['a failed read over the kept copy', { hold: ['agent', 'gh'], kept: true, gh: 'gh.err.network' }, {}, 'gh'],
     ['an answer for another PR', { hold: ['gh'], other: true }, {}, 'gh'],
-    ['no PR for the branch', { hold: ['gh'], gh: 'gh.err.noPr' }, { file: 'sample', gh: 'checkout' }, 'gh'],
+    ['no PR for the branch', { hold: ['agent', 'gh'], gh: 'gh.err.noPr' }, { file: 'sample', gh: 'checkout' }, 'gh'],
     ['a refused bind', { hold: ['bind'], refused: true }, {}, 'bind'],
     ['a refused bind of a checkout with a kept copy', { hold: ['bind'], refused: true, kept: true }, { file: 'sample', gh: 'checkout' }, 'bind'],
     ['a review without a repository', { hold: ['bind'], bare: true }, { file: 'sample', gh: '' }, 'bind'],
     ['a failed look', { hold: ['agent'], agent: 'agent.noWorkspace' }, {}, 'agent']
   ]) {
     await open(seed, at)
-    await wait(`!!window.__open.${last}`)
+    for (const held of seed.hold) await wait(`!!window.__open.${held}`)
     await due()
     assert.match(await sign() ?? '', last === 'agent' ? /^준비 중: 에이전트$/ : seed.bare ? /^준비 중: 리뷰 파일, 에이전트$/ : /^준비 중: .*GitHub/, `${name}: shown while it waits`)
-    // Over a kept copy the agent may be found before the read ends.
     const agent = (await sign()).includes('에이전트') ? OFF : ON
     assert.deepEqual(await looks(AGENT, PICK), [agent, agent], name)
-    await answer(last)
+    for (const held of seed.hold) await answer(held)
     await none(name)
     assert.deepEqual(await looks(AGENT, PICK), [ON, ON], `${name}: on again`)
     if (seed.kept) assert.equal(await ev(`document.querySelector('${VIEWED}').getAttribute('aria-disabled')`), null)
