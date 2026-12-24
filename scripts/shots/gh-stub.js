@@ -38,6 +38,7 @@ const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}
 // Two a page, so the editor asks for the rest.
 const pageOf = (from) => ({ items: window.__gh.posts.slice(from, from + 2), ...(from + 2 < window.__gh.posts.length ? { next: from + 2 } : {}) })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
+const cold = sessionStorage.getItem('gh-cold') && new Promise((go) => { window.__readPr = go })
 window.__gh = { pr, threads: () => threads, viewed, writes: [], posts: rec.posts ?? [] }
 Object.assign(window.__handlers, {
   // The open dialog: ?local=none (no matching project), two (a choice), fork, fail (an error at checkout).
@@ -55,8 +56,9 @@ Object.assign(window.__handlers, {
   'gh.picture': async ({ id, asset }) => ((window.__pictureAsks ??= []).push([id, asset]), await window.__pictureHeld, window.__pictures?.[asset] ?? {}),
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
   // sessionStorage.ghView: the view a scene kept before it reloads the page, for the account it was kept for, as the worker does.
+  // sessionStorage 'gh-cold': no quick copy, and the PR is read only once the scene calls window.__readPr.
   'gh.load': async () => {
-    await firstLoad, await slow(q.get('pickerPr') || sessionStorage.getItem('gh-cold') ? 3000 : sessionStorage.getItem('gh-late') ? 1500 : 150)
+    await firstLoad, await cold, await slow(q.get('pickerPr') ? 3000 : sessionStorage.getItem('gh-late') ? 1500 : 150)
     const got = answer(), kept = JSON.parse(sessionStorage.ghView ?? '{}')
     return { ...got, ...(rec.view ? { view: rec.view } : {}), ...(kept.key === got.key ? { view: kept.view } : {}) }
   },
