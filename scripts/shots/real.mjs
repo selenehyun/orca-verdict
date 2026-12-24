@@ -4662,7 +4662,7 @@ if (process.argv[5] === 'finish-command') {
   console.log('PASS finish-command')
   process.exit(0)
 }
-// The last undecided finding (node real.mjs normal|off sample unified last-decision [after], PERSIST=marks): its card closes, the code stays,
+// The last undecided finding (node real.mjs normal|off sample unified last-decision [after|github], PERSIST=marks): its card closes, the code stays,
 // the finish button has the focus, and the bar says what is next until it is done.
 if (process.argv[5] === 'last-decision') {
   const assert = (await import('node:assert/strict')).default
@@ -4682,6 +4682,31 @@ if (process.argv[5] === 'last-decision') {
   const TEXT = '모두 판정했어요. ⌘↵로 리뷰를 완료하세요'.replace('⌘', process.platform === 'darwin' ? '⌘' : 'Ctrl+')
   const SAYS = `document.querySelector('.bar .msg-line').textContent === ${JSON.stringify(TEXT)}`
   await until("!!window.__text && !!document.querySelector('.card')")
+  // GH=remote with sandbox-pr1-finding: ⌘↵ in a GitHub box sends its text, so the bar does not say it finishes the review.
+  if (process.argv[6] === 'github') {
+    const thread = '#ght-PRRT_kwDOWX9GK87F8EU-'
+    const visible = `(${SAYS} && document.querySelector('.bar .msg-line').checkVisibility({ visibilityProperty: true }))`
+    await until(`!!document.querySelector('${thread}')`)
+    await sleep(1000)
+    await key('a', 'KeyA')
+    await until(visible)
+    await ev("document.querySelector('#card-negative-total').click()")
+    await until("!!document.querySelector('.card#card-negative-total')")
+    await sleep(500)
+    await key('c', 'KeyC')
+    await until("document.activeElement.matches('.gh-compose textarea')")
+    assert.deepEqual(await ev(`[${SAYS}, ${visible}]`), [true, false], 'hidden in the composer')
+    await key('Escape', 'Escape')
+    await ev('document.activeElement.blur()')
+    await until(visible)
+    await ev(`document.querySelector('${thread} .gh-reply textarea').focus()`)
+    assert.equal(await ev('document.activeElement.matches(".gh-reply textarea")'), true)
+    assert.deepEqual(await ev(`[${SAYS}, ${visible}]`), [true, false], 'hidden in a reply box')
+    await ev('document.activeElement.blur()')
+    await until(visible)
+    console.log('PASS last-decision github')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
   const seeded = await ev('window.__text')
   /** All decided but `ids`; the last of them is open. */
   const leave = async (ids, change = {}) => {
@@ -4784,6 +4809,11 @@ if (process.argv[5] === 'last-decision') {
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
 
+  // With its character, or Chrome does not press the button.
+  const enter = async () => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  }
   // Text in the card's box is back with the card. Esc in the finish dialog leaves U and the sentence as they were.
   await leave([id])
   await key('c', 'KeyC')
@@ -4792,9 +4822,7 @@ if (process.argv[5] === 'last-decision') {
   await sleep(500) // the card has its new height
   await press('.card [data-anchor="btn.accept"]')
   await done('with a text begun')
-  // With its character, or Chrome does not press the button.
-  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 })
-  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await enter()
   await until("!!document.querySelector('.summary')")
   assert.equal(await ev("document.querySelector('.bar .msg-line').textContent"), '', 'gone behind the dialog')
   await key('Escape', 'Escape')
@@ -4811,6 +4839,28 @@ if (process.argv[5] === 'last-decision') {
   await key('a', 'KeyA')
   await sleep(2600)
   assert.ok(await ev(`!!document.querySelector('.card') && ${SAYS}`), 'a finding decided before stays open')
+  // With a box open ⌘↵ sends that: the bar does not say it finishes the review.
+  await key('c', 'KeyC')
+  await until("document.activeElement.matches('.compose.in-card textarea')")
+  assert.equal(await ev("document.querySelector('.bar .msg-line').textContent"), '', 'no word on ⌘↵ with a box open')
+  await key('Escape', 'Escape')
+  await until(SAYS)
+
+  // Left for hours at a file without a finding to decide: the place is not put back, so the last finding is shown.
+  await leave([id])
+  await key('J', 'KeyJ')
+  await until("!document.querySelector('.card')")
+  await sleep(1200)
+  await ev(`(() => {
+    window.__ackBuffer()
+    const mem = JSON.parse(sessionStorage.getItem('mem'))
+    Object.entries(mem).find(([k]) => k.startsWith('view:'))[1].scroll.at -= 2 * 60 * 60_000
+    sessionStorage.setItem('mem', JSON.stringify(mem))
+  })()`)
+  await cdp('Page.reload')
+  await until("!!document.querySelector('.bar .msg-line')")
+  await sleep(1500)
+  assert.equal(await ev(`(() => { const c = document.querySelector('.card#card-${id}')?.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return !!c?.height && c.top < d.bottom && c.bottom > d.top })()`), true, 'the last finding is on screen after hours away')
 
   // The tab left and come back to: no card opens by itself, and the sentence is there.
   await leave([id])
@@ -4822,6 +4872,84 @@ if (process.argv[5] === 'last-decision') {
   await until(`document.querySelector('.bar .msg-line') && ${SAYS}`)
   await sleep(800)
   assert.equal(await ev("!!document.querySelector('.card')"), false, 'still closed after a tab return')
+  // A fix that came meanwhile, on another finding in another file: its card is open and on screen on the next return.
+  const kept = await ev('window.__ackBuffer()')
+  // That file was folded by hand: it opens for the fix, and the choice stays.
+  const retry = `document.querySelector('[data-anchor="code-file.src/api/retry.ts"] .name')`
+  const folds = async () => {
+    await sleep(600) // saved
+    return ev(`JSON.stringify(Object.entries(JSON.parse(sessionStorage.getItem('mem'))).find(([k]) => k.startsWith('view:'))[1].folds)`)
+  }
+  await ev(`${retry}.click()`)
+  await until(`${retry}.ariaExpanded === 'false'`)
+  const folded = await folds()
+  assert.match(folded, /"uf:/, 'folded by hand')
+  await ev(`(() => {
+    const r = JSON.parse(window.__ackBuffer()), f = r.findings.find((f) => f.id === 'sleep-already-aborted')
+    f.decision.submitted = true
+    f.fix = { at: '2026-12-24T01:00:00Z', hunks: [], noChange: 'Seeded' }
+    window.__replace(JSON.stringify(r))
+    window.__ackBuffer()
+  })()`)
+  await sleep(600)
+  await cdp('Page.reload')
+  await until("!!document.querySelector('.bar .msg-line')")
+  await sleep(1500)
+  const shown = await ev(`(() => { const [c, d] = ['.card#card-sleep-already-aborted:has([data-anchor="btn.fixOk"])', '.diff'].map((s) => document.querySelector(s)?.getBoundingClientRect()); return c && [c.height > 0, c.top >= d.top, c.bottom <= d.bottom] })()`)
+  assert.deepEqual(shown, [true, true, true], 'the fix that waits is on screen')
+  assert.equal(await folds(), folded, 'the fold the person chose is kept')
+  // From here on a return shows what was on screen: the first file, where it is, and a card only if one was open.
+  const fixed = 'sleep-already-aborted', card = `document.querySelector('.card#card-${fixed}')`
+  const view = () => ev(`(() => {
+    const d = document.querySelector('.diff').getBoundingClientRect()
+    const heads = [...document.querySelectorAll('.diff .file')].map((s) => ({ file: s.getAttribute('aria-label'), top: Math.round(s.getBoundingClientRect().top - d.top), bottom: s.getBoundingClientRect().bottom - d.top }))
+    const { file, top } = heads.find((s) => s.bottom > 64) // the diff's scroll-padding: ⇧J puts a file there, the one above ends 24 px higher
+    return { file, top, card: ${card}?.getBoundingClientRect().height ? Math.round(${card}.getBoundingClientRect().top - d.top) : null, folded: ${retry}.ariaExpanded === 'false' }
+  })()`)
+  const comeBack = async () => {
+    await ev('window.__ackBuffer(); true')
+    await sleep(600) // saved
+    await cdp('Page.reload')
+    await until("!!document.querySelector('.bar .msg-line')")
+    await sleep(1500)
+  }
+  const verdict = () => ev(`JSON.parse(window.__ackBuffer()).findings.find((f) => f.id === '${fixed}').fix.verdict ?? null`)
+  const cardIn = `(() => { const c = ${card}?.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return !!c?.height && c.bottom > d.top && c.top < d.bottom })()`
+  const same = async (why) => {
+    const was = await view()
+    await comeBack()
+    assert.deepEqual(await view(), was, why)
+    return was
+  }
+  // Scrolled on below the open card: A goes back to it before it decides.
+  await ev("document.querySelector('.diff').scrollTop += 700; true")
+  await sleep(600)
+  assert.ok((await same('after scrolling on')).card < -300, 'the card is open above the screen')
+  await key('a', 'KeyA')
+  await sleep(900)
+  assert.deepEqual([await verdict(), await ev(cardIn)], [null, true], 'A goes back to the open card')
+  // To another file: no card opens, and A goes back to the finding.
+  await key('J', 'KeyJ')
+  await sleep(1200)
+  const went = await same('after going to another file')
+  assert.ok(went.card === null && went.file !== 'src/api/retry.ts', JSON.stringify(went))
+  await key('a', 'KeyA')
+  await sleep(900)
+  assert.deepEqual([await verdict(), await ev(cardIn)], [null, true], 'A opens the card it left')
+  // Judged: the file folds at once. U brings the card back, and the fold the person chose is kept.
+  await key('a', 'KeyA')
+  await sleep(900)
+  assert.deepEqual([await verdict(), (await view()).folded], ['ok', true], 'folded with the verdict')
+  await key('u', 'KeyU')
+  await sleep(900)
+  assert.deepEqual([await verdict(), await ev(cardIn), await folds()], [null, true, folded], 'U shows the card again')
+  await key('a', 'KeyA')
+  await sleep(900)
+  await ev("document.querySelector('.diff').scrollTop += 200; true")
+  await sleep(600)
+  assert.deepEqual([(await same('after the fix is judged')).folded, await folds()], [true, folded])
+  await ev(`window.__replace(${JSON.stringify(kept)})`)
+  await until(SAYS)
   // A new finding takes the sentence away; so does the hand-off.
   await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.findings.push({ ...r.findings[0], id: 'new', decision: undefined, title: 'New' }); window.__replace(JSON.stringify(r)) })()`)
   await until(`!(${SAYS})`)
@@ -4837,6 +4965,18 @@ if (process.argv[5] === 'last-decision') {
   await ev(`window.__pon['handoff.done'].forEach((f) => f({ result: { agent: 'claude', at: new Date().toISOString(), path: 'live', workspace: 'sample', terminalId: 't-1', file: 'x', key: ${JSON.stringify(sent)} } }))`)
   await until("document.querySelector('.bar .send').disabled && document.querySelector('.bar .send').textContent.includes('전달')")
   assert.equal(await ev("document.querySelector('.bar .msg-line').dataset.say ?? null"), null, 'handed over')
+  // The same decision again: nothing new to send, so the finish button is off. The focus is on the finding's row in the code.
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); delete r.findings.find((f) => f.id === '${id}').decision; window.__replace(JSON.stringify(r)) })()`)
+  await until("!document.querySelector('.bar .send').disabled")
+  await ev(`(document.querySelector('.row[data-anchor="row.${id}"]') ?? document.querySelector('#card-${id}')).click()`)
+  await until(`!!document.querySelector('.card#card-${id} [data-anchor="btn.accept"]')?.getBoundingClientRect().height`)
+  await sleep(900)
+  await key('Shift', 'ShiftLeft') // by the keyboard: after a click no focus is given back
+  await ev(`document.querySelector('.card [data-anchor="btn.accept"]').focus()`)
+  await enter()
+  await until("!document.querySelector('.card') && document.querySelector('.bar .send').disabled")
+  await sleep(800)
+  assert.equal(await ev('document.activeElement.id'), 'card-' + id, 'the focus is kept with the finish button off')
   console.log('PASS last-decision after')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
@@ -7058,16 +7198,25 @@ if (process.argv[5] === 'gh') {
     assert.ok(await unfoldedNow(), 'an opened comment after reopening')
     await press(`${item('general')} .conv-more`)
     assert.ok(!await unfoldedNow(), 'its first press folds it')
-    // The PR comes three seconds late: the reading place is still found.
+    // The PR comes late: the reading place is still found.
     await ev(`document.querySelector('${item('apart-4')}').scrollIntoView({ block: 'start' }); sessionStorage.setItem('gh-cold', '1')`)
     await sleep(1000)
     const [, , left] = await tops()
     // The code is not held meanwhile: what scrolls it gets there.
     await reopen(async () => {
       await wait("!!document.querySelector('.diff .view-line') && document.querySelector('.diff').style.opacity === ''")
-      await sleep(500)
+      // A slow machine shows the code before its diffs are computed, and puts the place back until they are: wait until a scroll stays.
+      await wait(`(async () => {
+        const diff = document.querySelector('.diff')
+        diff.scrollTop -= 5
+        const top = diff.scrollTop
+        for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+        return diff.scrollTop === top
+      })()`)
       await ev("document.querySelector('.diff').scrollTo({ top: 3000, behavior: 'smooth' })")
+      await wait("document.querySelector('.diff').scrollTop === 3000")
       assert.equal(await ev("document.querySelectorAll('.conv-item').length"), 0, 'before the PR is read')
+      await ev('window.__readPr()')
     })
     assert.equal(await ev("document.querySelector('.diff').scrollTop"), 3000, 'a smooth scroll while the tab waits')
     const [, , found] = await tops()

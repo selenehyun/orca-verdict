@@ -41,6 +41,7 @@
 22 PERSIST=marks node scripts/shots/real.mjs normal sample unified last-decision after
 32 PERSIST=marks node scripts/shots/real.mjs off sample unified last-decision
 22 PERSIST=marks node scripts/shots/real.mjs off sample unified last-decision after
+10 GH=remote HOME_WS=1 PERSIST=marks node scripts/shots/real.mjs off sandbox-pr1-finding unified last-decision github
 147 node scripts/shots/real.mjs off sample unified popup
 7 node scripts/shots/real.mjs off sample unified decision-autosave
 8 node scripts/shots/real.mjs off sample unified settling
