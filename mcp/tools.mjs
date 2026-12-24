@@ -8624,7 +8624,7 @@ async function readReviews(dir, names, branch, warnings) {
   }
   return { reviews, bad };
 }
-async function syncedLedger(root, branch) {
+async function syncedLedger(root, branch, from) {
   const own2 = await readLedger(root, branch);
   const dir = reviewsDirOf(root);
   const unread = [];
@@ -8632,6 +8632,12 @@ async function syncedLedger(root, branch) {
   const entries = [];
   const settled = [];
   const aliases = [];
+  if (from && from !== root) {
+    const there = await syncedLedger(from, branch).catch((e) => ({ ...emptyLedger(branch), unread: [e.message] }));
+    entries.push(...there.entries);
+    settled.push(...Object.entries(there.dropped ?? {}).map(([id, at2]) => ({ id, at: at2 })));
+    unread.push(...there.unread ?? []);
+  }
   for (const review of reviews) {
     if (review.status === "open") continue;
     const saved = entriesOf(review, commitOf(review) ?? "");
@@ -9160,7 +9166,7 @@ ${shaped.errors.join("\n")}`);
   const earlier = round?.findings ?? [];
   const previous = round && (args.previous !== void 0 || args.previousPath !== void 0) ? round : void 0;
   if (branch === void 0 && (!into || onBranch(into))) warnings.push(`findings decided before could not be left out, and this review's decisions will not be kept for the next one: it does not say which branch it is of${repo ? ` (${repo.head} is on no local branch, or on several)` : ""}`);
-  const ledger = branch === void 0 ? emptyLedger("") : await syncedLedger(root, branch).catch((e) => {
+  const ledger = branch === void 0 ? emptyLedger("") : await ledgerOf(root, branch, args.previousWorkspace, ctx).catch((e) => {
     warnings.push(`some findings decided before may not be left out: ${e.message}`);
     return emptyLedger(branch ?? "");
   });
@@ -9519,13 +9525,20 @@ async function reviewImport(args, ctx) {
   const out = await createReview({ ...imported.input, ...pick(args, ["workspace", "id", "title", "whatItDoes", "verdict", "notChecked", "into", "review", "skill", "previous", "previousPath", "previousWorkspace"]), repo }, ctx, { strict: false, skipped: imported.skipped });
   return { source: imported.source, ...out };
 }
+async function ledgerOf(root, branch, previousWorkspace, ctx) {
+  let wrong;
+  const from = previousWorkspace === void 0 ? void 0 : await workspaceRoot({ workspace: previousWorkspace }, ctx).catch((e) => void (wrong = e.message));
+  if (from && from !== root && !await sameRepository(from, root)) wrong = `${from} is not a checkout of the same repository`;
+  const l = await syncedLedger(root, branch, wrong ? void 0 : from);
+  return wrong ? { ...l, unread: [...l.unread ?? [], `previousWorkspace: ${wrong}`] } : l;
+}
 async function reviewGetLedger(args, ctx) {
   const root = await workspaceRoot(args, ctx);
   if (args.branch !== void 0 && !isSafeRef(args.branch)) fail("branch: expected a branch name");
   try {
     const at2 = args.branch === void 0 ? await checkout(root) : void 0;
     const branch = at2 ? at2.branch ?? "HEAD" : await ledgerBranch(root, args.branch);
-    const l = await syncedLedger(root, branch).catch((e) => ({ ...emptyLedger(branch), unread: [e.message] }));
+    const l = await ledgerOf(root, branch, args.previousWorkspace, ctx).catch((e) => ({ ...emptyLedger(branch), unread: [e.message] }));
     return { branch, path: ledgerPath(root, branch), entries: l.entries, ...l.unread ? { warnings: l.unread } : {} };
   } catch (e) {
     return { entries: [], warnings: [e.message] };
@@ -9627,7 +9640,7 @@ async function sameRepository(checkout2, home, r) {
     const [dir, remotes] = await Promise.all([["rev-parse", "--path-format=absolute", "--git-common-dir"], ["remote", "-v"]].map((args) => run(at2, args).catch(() => "")));
     return [dir.trim(), ...[...remotes.matchAll(/\t(\S+) \(fetch\)/g)].map(([, url]) => repoOfRemote(url) ?? url)].filter(Boolean);
   };
-  const own2 = /* @__PURE__ */ new Set([...await of(home), ...r.github ? [`${r.github.owner}/${r.github.repo}`.toLowerCase()] : []]);
+  const own2 = /* @__PURE__ */ new Set([...await of(home), ...r?.github ? [`${r.github.owner}/${r.github.repo}`.toLowerCase()] : []]);
   return (await of(checkout2)).some((x) => own2.has(x));
 }
 async function reviewAttachFix(args, ctx) {
@@ -9914,7 +9927,7 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 - Asked for your review skills: report them with review_skills_report.
 - Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop. ${SAID_HOW}
 `;
-var PREVIOUS_WORKSPACE = { type: "string", description: "The workspace previousPath is in, when Verdict's prompt names one: another folder than the code." };
+var PREVIOUS_WORKSPACE = { type: "string", description: "The workspace of the earlier round (of previousPath), when Verdict's prompt names one: another folder than the code. What the person decided there on this branch counts here too." };
 var TOOLS = [
   {
     name: "review_guide",
@@ -10036,7 +10049,7 @@ var TOOLS = [
   {
     name: "review_get_ledger",
     description: "Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again.",
-    inputSchema: { type: "object", properties: { workspace: LOCATE.workspace, branch: { type: "string", description: "Default: the workspace's current branch." } } }
+    inputSchema: { type: "object", properties: { workspace: LOCATE.workspace, branch: { type: "string", description: "Default: the workspace's current branch." }, previousWorkspace: PREVIOUS_WORKSPACE } }
   },
   {
     name: "review_import",

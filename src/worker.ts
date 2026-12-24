@@ -14,7 +14,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
 import { ghChecks, isRepoPath, isRepoSlug, isTreePath, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
-import { AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
+import { AGAIN_NOTE, AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
 import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
@@ -857,7 +857,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const by = prev.createdBy
     const panels = new Set(panel ? [panel] : [])
     again.set(file, panels) // until its own job ends: the id is free, so no other round writes there
-    await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined, ws.path !== home.path ? home.path : undefined), { ...(prev.github ? pr : { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }), before: stillHolds(file, prev) }, `re-review ${previous}`, {
+    await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined, ws.path !== home.path ? home.path : undefined), { ...(prev.github ? { ...pr, ...('note' in pr ? { note: AGAIN_NOTE(ws.path, `${prev.github.owner}/${prev.github.repo}#${prev.github.number}`) } : {}) } : { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }), before: stillHolds(file, prev) }, `re-review ${previous}`, {
       busy: reviewingNotice,
       opened: { head: t('notify.again'), review: prev.title },
       // The editors that asked show "reviewing again" until told.

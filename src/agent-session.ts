@@ -144,7 +144,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   /** Where a prompt about a PR goes, and to whom: the one rule for the chip, a question, a skill, a hand-off and the next round.
    *  The folder: a checkout known to be the PR's, else the review's own (`home`). The agent: a session this review names, live
    *  anywhere or closed; else, only in a checkout known to be the PR's, a live one not known to be on another branch; else a new
-   *  one, told so when the folder is not on the PR's branch. `chosen`: only the agent in this terminal. */
+   *  one, told so when the folder is not known to be the PR's. `chosen`: only the agent in this terminal. */
   const agentFor = async (about: PrWhere, home: Ws, r?: Review, chosen?: string): Promise<Target> => {
     const name = `${about.owner}/${about.repo}`
     const kept = await prAgent(orca, about, about.headRef ? { headRef: about.headRef } : {})
@@ -180,7 +180,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const others = new Set([...work.map((w) => w.terminalId), ...past.filter((s) => s.branch && s.branch !== 'HEAD' && s.branch !== ws.branch?.replace(/^refs\/heads\//, '') && !onPr(github, s.branch)).map((s) => s.sessionId)])
     const free = pr && readiest(agents.filter((a) => a.ws.id === pr.id && !others.has(a.terminalId ?? '') && !others.has(a.sessionId ?? '')))
     if (free) return live(free)
-    return to(ws, { onlyNamed: true, ...(onPr(github, ws.branch) ? {} : { note: `This folder, ${ws.path}, is not on the PR's branch: the review is about ${name}#${github.number ?? ''}${github.headRef ? `, branch ${github.headRef}` : ''}${headSha ? `, commit ${headSha}` : ''}. Read the code at that commit, not as this folder has it. Do not switch this folder's branch or change its files: make any change in a git worktree of the PR's branch, and pass that worktree's path as checkout to review_attach_fix.` }) })
+    if (pr) return to(ws, { onlyNamed: true })
+    // Its branch may still be the PR's: GitHub never named one, or the name fits and only the remote does not. A fork's `main` is not ours.
+    const maybe = !github.headRef || (onPr(github, ws.branch) && ws.branch?.replace(/^refs\/heads\//, '') !== baseRef)
+    return to(ws, { onlyNamed: true, note: `This folder, ${ws.path}, is ${maybe ? 'not known to be' : 'not'} on the PR's branch: the review is about ${name}#${github.number ?? ''}${github.headRef ? `, branch ${github.headRef}` : ''}${headSha ? `, commit ${headSha}` : ''}. ${maybe ? 'Check first: it is when its branch is the PR\'s and that commit is in its history. Then work here as usual. If it is not: read' : 'Read'} the code at that commit, not as this folder has it. Do not switch this folder's branch or change its files: make any change in a git worktree of the PR's branch, and pass that worktree's path as checkout to review_attach_fix.` })
   }
   /** The review the tab is bound to, for what it says of its agents. */
   const tabReview = async (panel: string) => {

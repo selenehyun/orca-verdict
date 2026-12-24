@@ -369,6 +369,30 @@ test('an untracked file is reviewed from the working tree, its lines not typed o
   await assert.rejects(create('src/a.ts'), /src\/a\.ts is not an untracked file/)
 })
 
+test('a new round in another folder leaves out what the person dismissed in the earlier one, and so does the round after it', async () => {
+  const { root, git } = await repo()
+  const [other, tree] = [(await repo()).root, `${root}-tree`]
+  dirs.push(tree)
+  const create = async (at: string, id: string, more: object = {}) => (await call(at, 'review_create', { id, title: 'D', repo: { base: 'main', head: 'feature' }, findings: [FINDINGS[0]], ...more })) as { path: string; dropped?: { id: string }[] }
+  for (const at of [root, other]) {
+    const { path } = await create(at, 'd1')
+    const r = parseReview(await readFile(path, 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join())
+    const dismissed = reduce(r.review, { type: 'dismiss', ids: ['caps'], reason: 'false-positive', at: now() }).review
+    await writeFile(path, serializeReview(reduce(dismissed, { type: 'submit', at: now() }).review))
+  }
+  await git('checkout', '-q', 'main')
+  await git('worktree', 'add', '-q', tree, 'feature')
+  const stray = await call(tree, 'review_get_ledger', { previousWorkspace: other })
+  assert.deepEqual(stray.entries, [])
+  assert.match(String(stray.warnings), /not a checkout of the same repository/)
+  assert.deepEqual((await create(tree, 'd2', { previousWorkspace: root })).dropped?.map((x) => x.id), ['caps'])
+  assert.deepEqual((await create(tree, 'd3')).dropped?.map((x) => x.id), ['caps'])
+  const ledger = await call(tree, 'review_get_ledger', {})
+  await rm(ledger.path as string)
+  assert.deepEqual(((await call(tree, 'review_get_ledger', { previousWorkspace: root })).entries as { id: string }[]).map((e) => e.id), ['d1/caps'])
+})
+
 test('a new round in another folder follows the earlier one, and a fix is not read from another repository', async () => {
   const { root, git } = await repo()
   const [other, clone] = [(await repo()).root, `${root}-clone`]

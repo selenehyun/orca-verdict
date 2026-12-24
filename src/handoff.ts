@@ -44,10 +44,14 @@ export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
 export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefined, workspace?: string) =>
   [
     `The human judged the code review ${file} and the fixes are in. Review this branch again, as it is now (HEAD and the working tree), as a new round.`,
-    `Call the ${MCP_NAME} MCP tool review_get_ledger first: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.`,
+    `Call the ${MCP_NAME} MCP tool review_get_ledger first${workspace ? ` with previousWorkspace "${workspace}"` : ''}: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.`,
     `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, previousPath "${file}",${workspace ? ` previousWorkspace "${workspace}" (that file is in another folder than the code),` : ''} with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
     'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
   ].join(' ')
+
+/** For a next round's new agent in a folder not known to be the PR's: the code as it is now, not the commit of the earlier round. */
+export const AGAIN_NOTE = (folder: string, pr: string) =>
+  `This folder, ${folder}, may not be on the PR's branch. If it is not, fetch the current head of ${pr} and review the code there, not HEAD and the working tree here. Do not switch this folder's branch or change its files.`
 
 /** Folders a review file is not looked for in: dependencies, build output, VCS. */
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'coverage', '.next'])

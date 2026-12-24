@@ -735,7 +735,7 @@ type PrCase = {
   /** The worktree `pr` is another PR's: listed first, and called `other`. */ other?: true
   /** The branch of the PR's checkout, `fix/cart` otherwise. */ branch?: string
   /** The branch of the main folder, `feature` otherwise. */ on?: string
-  /** The review's head commit is the main folder's. */ atHead?: true
+  /** The review's head commit is the main folder's, or that of the worktree `pr`. */ atHead?: true | 'pr'
   /** The main folder's remote. */ remote?: string
   /** What GitHub said of the PR's branch before; null when it never answered. */ headRef?: string | null
 }
@@ -756,7 +756,7 @@ async function prReview(o: PrCase) {
   const review = {
     version: 4, id: 'rev-7', title: 'PR 7', findings: [finding],
     files: [{ path: 'src/a.ts', hunks: [{ oldStart: 2, oldLines: 0, newStart: 2, newLines: 1, lines: [{ type: 'add', newNo: 2, text: 'TWO' }] }] }],
-    github: { url: 'https://github.com/o/r/pull/7', owner: 'o', repo: 'r', number: 7, headSha: o.atHead ? (await main_.git('rev-parse', 'HEAD')).trim() : 'a'.repeat(40), baseSha: 'b'.repeat(40), baseRef: 'main' }, ...o.review
+    github: { url: 'https://github.com/o/r/pull/7', owner: 'o', repo: 'r', number: 7, headSha: o.atHead ? (await main_.git('-C', o.atHead === 'pr' ? join(dir, 'cart') : main_.root, 'rev-parse', 'HEAD')).trim() : 'a'.repeat(40), baseSha: 'b'.repeat(40), baseRef: 'main' }, ...o.review
   }
   const file = join(main_.root, '.orca', 'reviews', `pr-7${REVIEW_EXT}`)
   await mkdir(join(main_.root, '.orca', 'reviews'), { recursive: true })
@@ -837,16 +837,19 @@ test('a question about a PR without a checkout of its own never resumes the sess
 
 const live = (terminalId: string, sessionId?: string): Seat => ({ terminalId, state: 'done', ...(sessionId ? { sessionId } : {}) })
 const by = (sessionId: string) => ({ createdBy: { agent: 'claude', sessionId } })
-/** Where the decisions of PR 7's review go: [path, terminal, workspace], and whether a new agent is told that its folder is not on the PR's branch. */
-const CASES: [string, PrCase, [string, string, string], told?: true][] = [
-  ['no checkout of the PR: never the live agent of another PR beside the review', { noCheckout: true, live: { main: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder'], true],
+/** Where the decisions of PR 7's review go: [path, terminal, workspace], and what a new agent is told: its folder is `not` on the PR's branch, or that is not known (`check`). */
+const CASES: [string, PrCase, [string, string, string], told?: 'not' | 'check'][] = [
+  ['no checkout of the PR: never the live agent of another PR beside the review', { noCheckout: true, live: { main: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder'], 'not'],
   ['no checkout, and the session that wrote the review is closed beside another PR’s live one', { noCheckout: true, live: { main: [live('t-other-pr')] }, past: { main: [{ sessionId: 's-mine', branch: 'feature' }] }, review: by('s-mine') }, ['resume', 't-resumed', 'main folder']],
   ['open in the PR’s own checkout, another PR’s listed first, GitHub not loaded', { other: true, atHead: true, headRef: null, live: { other: [live('t-other-pr')], main: [live('t-pr')] } }, ['live', 't-pr', 'main folder']],
-  ['another PR’s checkout listed first, and none known to be the PR’s', { other: true, headRef: null, live: { other: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder'], true],
-  ['GitHub never loaded: the PR’s checkout is unknown, and the agent beside the review is not taken for the PR’s', { headRef: null, live: { main: [live('t-other-pr')], pr: [live('t-pr')] } }, ['launch', 't-new', 'main folder'], true],
+  ['another PR’s checkout listed first, and none known to be the PR’s', { other: true, headRef: null, live: { other: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder'], 'check'],
+  ['GitHub never loaded: the PR’s checkout is unknown, and the agent beside the review is not taken for the PR’s', { headRef: null, live: { main: [live('t-other-pr')], pr: [live('t-pr')] } }, ['launch', 't-new', 'main folder'], 'check'],
+  ['open in the PR’s own checkout, one commit on, GitHub never loaded', { noCheckout: true, on: 'fix/cart', headRef: null }, ['launch', 't-new', 'main folder'], 'check'],
+  ['on the PR’s branch, in a clone of the repository’s old name', { noCheckout: true, on: 'fix/cart', remote: 'https://github.com/o/old-name.git' }, ['launch', 't-new', 'main folder'], 'check'],
+  ['a checkout known by its commit, on a branch of another name', { branch: 'work', atHead: 'pr' }, ['launch', 't-new', 'cart']],
   ['signed out since: the branch GitHub named before still finds the checkout', { live: { main: [live('t-other-pr')], pr: [live('t-pr')] } }, ['live', 't-pr', 'cart']],
   ['a repository renamed since the clone', { noCheckout: true, remote: 'https://github.com/o/old-name.git', live: { main: [live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'main folder']],
-  ['a fork’s PR from its main: our main is not its checkout', { noCheckout: true, on: 'main', headRef: 'main', live: { main: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder']],
+  ['a fork’s PR from its main: our main is not its checkout', { noCheckout: true, on: 'main', headRef: 'main', live: { main: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder'], 'not'],
   ['two live agents in the checkout: the one that wrote the review', { live: { pr: [live('t-new-one'), live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'cart']],
   ['a live agent in the checkout whose session is of another branch', { live: { pr: [live('t-old', 's-other-pr')] }, past: { pr: [{ sessionId: 's-other-pr', branch: 'fix/other', running: true }] } }, ['launch', 't-new', 'cart']],
   ['a closed session of another branch in the checkout', { past: { pr: [{ sessionId: 's-other-pr', branch: 'fix/other' }] } }, ['launch', 't-new', 'cart']]
@@ -857,7 +860,8 @@ for (const [name, given, to, told] of CASES)
     const { result, error } = await handOver()
     assert.deepEqual([error, result?.path, result?.terminalId, result?.workspace], [undefined, ...to])
     const [start] = host.callsOf('agent.launch') as { prompt: string }[]
-    if (to[0] === 'launch') assert.equal(/not on the PR's branch: the review is about o\/r#7.*commit [0-9a-f]{40}/.test(start!.prompt), !!told)
+    const said = /(is not|not known to be) on the PR's branch: the review is about o\/r#7.*commit [0-9a-f]{40}/.exec(start?.prompt ?? '')
+    assert.equal(said?.[1], told && { not: 'is not', check: 'not known to be' }[told])
   })
 
 test('a question about a PR never resumes a session known to be of another branch, though its folder is on the PR’s now', async () => {
@@ -908,4 +912,13 @@ test('the next round of a PR review is asked of the PR’s live session, not of 
   await worker!.request('review.again', { tags: await tagsOf(file) })
   await until(() => sent.length > 0 || host.callsOf('agent.resume').length > 0, 'an agent is asked')
   assert.deepEqual([host.callsOf('agent.resume'), sent.map((x) => x.terminalId)], [[], ['t-pr']])
+})
+
+test('a next round with no checkout of the PR is asked for its current head, not for the commit before the fixes', async () => {
+  const done = { status: 'done', findings: [], handoff: { at: '2026-01-01T00:00:00Z', path: 'launch', agent: 'claude', terminalId: 't-gone', workspace: 'main folder', key: '' } }
+  const { file, host } = await prReview({ noCheckout: true, review: done })
+  await worker!.request('review.again', { tags: await tagsOf(file) })
+  await until(() => host.callsOf('agent.launch').length > 0, 'an agent is started')
+  const { prompt } = host.callsOf('agent.launch')[0] as { prompt: string }
+  assert.deepEqual([/current head of o\/r#7/.test(prompt), prompt.includes('a'.repeat(40)), prompt.includes('make any change')], [true, false, false])
 })
