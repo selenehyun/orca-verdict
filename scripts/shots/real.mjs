@@ -5732,6 +5732,13 @@ if (process.argv[5] === 'gh') {
     await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  /** The session's skills come as an outside write some seconds after the start: that redraw can move a button or a box as it is pressed. */
+  const skillsCame = async () => {
+    for (let i = 0; !(await ev('!!JSON.parse(window.__text).skills')); i++) {
+      if (i === 150) throw new Error('the skills of the session did not come')
+      await sleep(100)
+    }
+  }
   if (scene === 'thread-reopen') {
     const assert = (await import('node:assert/strict')).default
     for (let i = 0; i < 40 && !(await ev('window.__forced && !!__sizes()')); i++) await sleep(50)
@@ -7297,6 +7304,7 @@ if (process.argv[5] === 'gh') {
     /** How often a thread's answers and boxes are in the page: the one that is shown, and none behind it. */
     const times = (id) => ev(`['ask-more:', 'reply:'].map((k) => document.querySelectorAll('textarea[data-key^="' + k + '"]' + (k === 'reply:' ? '[data-key$="${id}"]' : '')).length).concat([...document.querySelectorAll('.gh-asked')].filter((e) => e.textContent.includes('is enough')).length, document.querySelectorAll('[id="ght-${id}"]').length)`)
     await conversation()
+    await skillsCame() // before the first text: drawn after it, the line of unsent texts moves the list 38 px
 
     // Every entry has it, on its first line at the right, in the narrow list.
     const all = await ev(`[...document.querySelectorAll('.conv-item')].map((e) => {
@@ -7417,7 +7425,7 @@ if (process.argv[5] === 'gh') {
     const fold = `[...document.querySelectorAll('.file-head .name')].find((e) => e.textContent.includes('widget-24.tsx'))`
     await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
     await wait(`${own}?.getBoundingClientRect().height > 0`)
-    await wait(`window.__text.includes('"skills"')`) // the stub's agent writes the file once, which draws every file again
+    await skillsCame()
     await sleep(800)
     await ev(`${fold}.click()`)
     await wait(`${fold}.ariaExpanded === 'false'`)
@@ -8999,11 +9007,7 @@ if (process.argv[5] === 'gh') {
     }
     const show = async (t) => { await ev(`(() => { const c = [...document.querySelectorAll('.gh-asked')].find(e => e.textContent.includes(${JSON.stringify(t)})); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 260) })()`); await sleep(700) }
     const cards = () => ev(`[...document.querySelectorAll('.gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 160))`)
-    // The session's skills come as an outside write some seconds after the start: that redraw can move the box as it is pressed.
-    for (let i = 0; process.env.AGENT && !(await ev('!!JSON.parse(window.__text).skills')); i++) {
-      if (i === 150) throw new Error('the skills of the session did not come')
-      await sleep(100)
-    }
+    if (process.env.AGENT) await skillsCame()
     await ask('export function discount', "'VIP'", scene === 'change-approval' ? '할인 계산을 정리하고 푸시해줘' : '이 세 줄은 왜 이렇게 바뀌었나요?')
     if (scene === 'ask-redraw') {
       const assert = (await import('node:assert/strict')).default
