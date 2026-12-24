@@ -5658,18 +5658,13 @@ if (process.argv[5] === 'gh') {
       await sleep(400)
       p = await rectOf(sel, text)
       if (p && i < 9 && !await ev(`!!document.elementFromPoint(${p})?.closest(${JSON.stringify(sel)})`)) p = undefined
-      if (!p || held) continue
-      // A redraw can still move it before the press lands, as the line of unsent texts does (38 px): pressed again, as a person would.
-      await ev(`window.__missed = undefined; addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
-      await click(...p)
-      if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); p = undefined }
     }
     if (!p) { await shot('not-found'); throw new Error('no ' + sel + ' ' + (text ?? '')) }
     if (held) {
       await mouse('mousePressed', ...p)
       await held()
       await mouse('mouseReleased', ...p, 1, 0)
-    }
+    } else await click(...p)
     await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
@@ -6459,6 +6454,12 @@ if (process.argv[5] === 'gh') {
         api['ask.replies'] = (input) => (window.__looked = input, { replies: Object.fromEntries(input.ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
         api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input))
       })()`)
+      // The line of unsent texts can move the button 38 px between the look and the press: pressed once more, as a person would.
+      const send = async (sel) => {
+        await ev(`addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
+        await press(sel)
+        if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
+      }
       let asked = 0
       const answer = async (text, githubReply) => {
         await wait(`window.__asked?.length === ${++asked}`)
@@ -6469,11 +6470,11 @@ if (process.argv[5] === 'gh') {
       await press(`${at} .gh-th-head button`, '질문')
       await wait("document.activeElement.dataset.key === 'ask:apart-3'")
       await type('Is it used?')
-      await press(`${at} button[data-send^="ask:"]`)
+      await send(`${at} button[data-send^="ask:"]`)
       await answer('It is.', 'Yes, the header uses it.')
       await press(`${at} [data-anchor^="more:"]`)
       await type('Only there?')
-      await press(`${at} .gh-asked .gh-ask button.primary`)
+      await send(`${at} .gh-asked .gh-ask button.primary`)
       // Answered by a session whose review_reply has no githubReply yet: the reply ends its text, and the worker's own code takes it out.
       // The person is in the empty box meanwhile.
       await wait(`window.__asked?.length === ${++asked}`)
