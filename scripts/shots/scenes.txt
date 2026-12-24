@@ -188,6 +188,7 @@
 27 GH=remote AGENT=working ANSWER_TEST=sequence PREFIX=sequence- node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
 20 GH=remote AGENT=working ANSWER_TEST=matches PREFIX=matches- node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
 20 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh draft-owner
+13 GH=remote AGENT=working LOCAL=conversation PERSIST=1 node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-kept
 19 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
 13 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-redraw
 15 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-left

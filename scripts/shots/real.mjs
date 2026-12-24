@@ -11676,6 +11676,61 @@ if (process.argv[5] === 'gh') {
     ws.close(); chrome.kill()
     process.exit(0)
   }
+  // A saved text that was sent or discarded meanwhile never comes back as unsent (PERSIST=1 LOCAL=conversation: the stub keeps the view).
+  if (scene === 'ask-kept') {
+    const assert = (await import('node:assert/strict')).default
+    const until = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const write = async (box, text) => {
+      await until(`document.querySelector('${box}')?.getBoundingClientRect().height > 0`)
+      await ev(`document.querySelector('${box}').scrollIntoView({ block: 'center' })`)
+      await sleep(800)
+      await press(box)
+      await type(text)
+    }
+    const thread = '.diff #ght-PRRT_kwDOWX9GK87F8EU-', reply = '.diff #ght-PRRT_kwDOWX9GK87F8EWF .gh-reply textarea'
+    const got = {}
+    await skillsCame()
+    await ev(`document.querySelector('${thread} .gh-foot [data-anchor^="ask:"]').click()`)
+    await write(`${thread} .gh-ask textarea`, 'Why this range?')
+    await key('Enter', 'Enter', MOD)
+    await until('window.__asked?.length === 1')
+    await sleep(600)
+    got.asked = await ev("JSON.parse(sessionStorage.getItem('gh-view')).drafts.map(([, text]) => text)")
+
+    // The same tab shows another review and then this one again. One view is saved per review, as in the worker.
+    const review = await ev('JSON.parse(window.__text)')
+    const open = async (more) => { await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...review, ...more }))})`); await sleep(1200) }
+    const other = { id: 'other-review', title: 'Another review' }
+    const texts = () => ev(`[...document.querySelectorAll('.gh-reply textarea, #gh-away textarea')].map((e) => e.value).filter(Boolean)`)
+    await ev(`(() => { const H = window.__handlers, load = H['gh.load'], put = H['gh.mutate'], views = window.__views = {}
+      H['gh.view'] = async ({ review, view }) => ((views[review] = structuredClone(view)), { ok: true })
+      H['gh.load'] = async (input) => { const { view: _, ...got } = await load(input), view = views[input.review]; return { ...got, ...(view ? { view: structuredClone(view) } : {}) } }
+      H['gh.mutate'] = (input) => new Promise((yes, no) => { window.__post = () => put(input).then(yes, no) }) })()`)
+    const saved = (text) => until(`Object.values(window.__views).some((view) => view.drafts.some((x) => x[1] === '${text}'))`)
+    await write(reply, 'Posted meanwhile')
+    await saved('Posted meanwhile')
+    await key('Enter', 'Enter', MOD)
+    await until('!!window.__post')
+    await open(other)
+    await ev('window.__post(); true')
+    await sleep(500)
+    await open({})
+    got.posted = await texts()
+    assert.deepEqual(await ev('window.__gh.writes.map((write) => write.op)'), ['reply'])
+
+    await write(reply, '')
+    await ev(`{ const box = document.querySelector('${reply}'); box.focus(); box.select() }`)
+    await type('Discarded meanwhile')
+    await saved('Discarded meanwhile')
+    await open(other)
+    await press('#gh-away .fold-toggle[aria-expanded="false"]')
+    await press('#gh-away [data-anchor^="discard.away"]')
+    await open({})
+    got.discarded = await texts()
+    assert.deepEqual(got, { asked: [], posted: [], discarded: [] })
+    console.log('PASS ask-kept')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
   if (scene === 'draft-owner') {
     const assert = (await import('node:assert/strict')).default
     const reply = '.gh-reply textarea'

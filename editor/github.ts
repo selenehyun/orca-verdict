@@ -509,6 +509,8 @@ type Desk = {
   held: Map<string, Review>
   /** The last diff its boxes were moved onto. */
   on?: Review
+  /** Its saved texts are put back once in a frame: from then on it knows more than they do. */
+  restored?: true
   /** Opened before the load said whose it was, and put together with the one that PR had (seat). */
   into?: Desk
 }
@@ -1076,6 +1078,8 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   if (!provisional && restoredView !== viewKey) {
     if (restoredView) (openResolved.clear(), shownWhole.clear())
     restoredView = viewKey
+    if (view && desk.restored) view.drafts = [] // one sent or discarded since the save would be back
+    desk.restored = true
     if (view) {
       for (const id of view.resolved) openResolved.add(id)
       for (const id of view.more ?? []) shownWhole.add(id)
@@ -2100,7 +2104,7 @@ function askBox(id: string, placeholder: string, about: () => Asked | undefined,
     on.askOpen.delete(id)
     const sent = await askTurn(card, text, { key }).finally(release)
     if (!sent) return void (drop(card), on === desk && !askBoxes(id).length && on.askOpen.add(id), keepView(), host.render())
-    if (draftOf(key, on) === text) dropSent(key, on)
+    if (draftOf(key, on) === text) (dropSent(key, on), host.render()) // the draw saves the view without it
   }
   return h(
     'div',
