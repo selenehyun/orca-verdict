@@ -937,7 +937,7 @@ export const ja: Catalog = {
   'prs.noMatch': "一致するプルリクエストがありません",
   'prs.assignedOnly': "自分に割り当てられた PR のみ",
   'prs.hideInProgress': "作業中の PR を除外",
-  'prs.hideInProgressHint': "オンにすると、{labels} ラベルの PR を隠します",
+  'prs.hideInProgressHint': "{labels} ラベルの PR を隠します",
   'prs.noneLeft': "ラベル {labels} の付いた PR を除くと、残る PR はありません",
   'prs.noReview': "あなたのレビューを待つ PR はありません",
   'prs.noNeedsReview': "レビューが必要な PR はありません",
