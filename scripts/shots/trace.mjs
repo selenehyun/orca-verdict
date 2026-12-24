@@ -31,6 +31,9 @@ function page() {
     return t.key
   }
   globalThis.clearTimeout = (key) => { stop(long.get(key)?.id); long.delete(key); stop(key) }
+  // The 30 s heartbeat never comes: how many fall in a scene depends on the machine.
+  const every = globalThis.setInterval
+  globalThis.setInterval = (fn, ms, ...args) => every(ms >= 30_000 ? () => {} : fn, ms, ...args)
   const record = (on) => {
     if (recording === on) return
     recording = on
@@ -76,23 +79,26 @@ function page() {
     orca = value
   } })
   const moving = () => document.getAnimations().filter((a) => a.playState === 'running')
-  const endless = (a) => a.effect?.getComputedTiming().endTime === Infinity
+  // Also the cursor's slow breath, too long to wait for.
+  const endless = (a) => a.effect?.getComputedTiming().endTime > 2000
   let drawn
   const look = () => { document.querySelector('.modified .view-line > span') ? drawn = performance.now() : requestAnimationFrame(look) }
   requestAnimationFrame(look)
   let held = []
   globalThis.__trace = {
     // At rest: nothing changed for longer than the 300 ms after which the editor saves its view state.
-    async rest(step) {
-      record(true)
-      const until = performance.now() + 2500
-      while (performance.now() < until && (performance.now() - last < 350 || moving().some((a) => !endless(a)))) await new Promise((r) => setTimeout(r, 25))
+    // At the end the page's timers go on, and what a scene did not wait for gets the time to come.
+    async rest(step, end) {
+      if (!end) record(true)
+      const until = performance.now() + (end ? 8000 : 2500), quiet = end ? 1500 : 350
+      while (performance.now() < until && (performance.now() - last < quiet || moving().some((a) => !endless(a)))) await new Promise((r) => setTimeout(r, 25))
       const restless = performance.now() >= until || undefined
+      record(true)
       if (step) now += 1000
       sessionStorage.setItem('trace.clock', now - RealDate.parse('2026-12-21T09:00:00Z'))
       // A spinner stands still on its first frame for the picture, also one that started part way (a negative delay).
-      held = moving().filter(endless)
-      for (const a of held) { a.pause(); a.currentTime = a.effect.getComputedTiming().delay }
+      held = moving().filter(endless).map((a) => [a, a.currentTime])
+      for (const [a] of held) { a.pause(); a.currentTime = a.effect.getComputedTiming().delay }
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
       const at = document.activeElement
       const name = (el) => el.localName + (el.id ? '#' + el.id : '') + (el.dataset.anchor ? `[${el.dataset.anchor}]` : '') + ' ' + (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 60)
@@ -101,7 +107,7 @@ function page() {
       const current = [...document.querySelectorAll('[aria-current]:not([aria-current=false])')].filter((el) => el.checkVisibility()).map((el) => name(el) + ' = ' + el.getAttribute('aria-current'))
       return { focus, current, drawn, restless, said: said.splice(0), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
     },
-    go() { for (const a of held) a.play(); held = []; record(false) }
+    go() { for (const [a, at] of held) { a.currentTime = at; a.play() } held = []; record(false) }
   }
 }
 
@@ -130,9 +136,9 @@ export function outline(nodes) {
 }
 
 /** Adds one record to the folder. A record with a part missing would be like any other such record, so the scene fails instead. */
-async function save(folder, steps, send, step, after = true) {
+async function save(folder, steps, send, step, after = true, end = false) {
   const call = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value
-  const state = await call(`globalThis.__trace?.rest(${after})`)
+  const state = await call(`globalThis.__trace?.rest(${after}, ${end})`)
   const { data } = await send('Page.captureScreenshot') ?? {}
   const tree = outline((await send('Accessibility.getFullAXTree'))?.nodes ?? [])
   await call('globalThis.__trace?.go()')
@@ -188,6 +194,6 @@ if (import.meta.main) {
   const send = (method, params = {}) => new Promise((r) => { const id = waits.size + 1; waits.set(id, r); ws.send(JSON.stringify({ id, method, params })) })
   let steps = []
   try { steps = JSON.parse(readFileSync(join(folder, 'steps.json'), 'utf8')) } catch {} // a scene of no step
-  await save(folder, steps, send, 'the end')
+  await save(folder, steps, send, 'the end', true, true)
   ws.close()
 }

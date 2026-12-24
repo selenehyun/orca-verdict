@@ -673,7 +673,7 @@ node scripts/shots/compare.mjs origin/main . all                  # every scene 
 - The page's clock moves one second per step, spinners stand still, carets are hidden, and a colour one step of 255 off counts as the same.
 - What differs is played again, up to four times, and then on the old side up to four times more. `DIFFERENT`: no play of the old side is like any of the new. `NOW VARIES`: the old side is steady and the new one is not, such as a focus that is lost now and then. `LATER`: every new play draws its first diff later. What varies on the old side too is listed as not compared; in a picture that is only those pixels. A scene that is unsteady on both sides can still end in `NOW VARIES` by chance: compare the old commit with itself to know.
 - `own` is the theme and width of `scenes.txt`. At another width a scene may give up: `CUT SHORT` says how many records were compared, and the last line how many scenes were cut short.
-- **Not seen:** a wrong frame between two records (a flash, a short loss of focus, a scroll put back at once), what shows only while the pointer rests on something, unless a click follows, a wrong colour in the same pixels as a mark that moves by itself, and the order between messages of different names.
+- **Not seen:** what the 30 s heartbeat does, as it is off; a wrong frame between two records (a flash, a short loss of focus, a scroll put back at once), what shows only while the pointer rests on something, unless a click follows, a wrong colour in the same pixels as a mark that moves by itself, and the order between messages of different names.
 - It ends with exit code 1 on any of the three and keeps both pictures in `.shots/compare/`.
 
 ### README and images
