@@ -41,7 +41,8 @@ function near(list, value) {
 }
 function sizes(value, list) {
   const allowed = new Set(['0', '0px', ...list.map(([size]) => size)])
-  const bare = value.replace(/var\([^)]*\)/g, ' ')
+  // The person's own code size has no step, nor has what follows it.
+  const bare = value.replace(/calc\(var\(--code-size\) [-+] [\d.]+px\)|var\([^)]*\)/g, ' ')
   const number = /^\s*([\d.]+)[\s,)]*$/.exec(bare) // React: fontSize: 13
   const found = number ? [`${number[1]}px`] : bare.match(new RegExp(`(?<![\\w.-])[\\d.]+${UNITS}`, 'g')) ?? []
   return found.filter((size) => !allowed.has(size))
@@ -76,7 +77,7 @@ export function findings(text) {
       const isRadius = RADIUS_PROPERTY.test(name)
       if (d.inline && !/^(?:''|"")/.test(value) && (isColour || isRadius || name === 'font-size' || name === 'font')) add(`inline ${name}`, `An inline style sets ${name}. Put it in a class in editor/style.ts.`, isColour ? 'colour' : 'steps')
       if (isColour || (name.startsWith('--') && !/^(?::root|html\.dark)\s*\{/.test(selector)))
-        for (const raw of [HEX, FUNCTION, NAMED]) for (const [found] of value.matchAll(raw)) colour(name, found)
+        for (const raw of [HEX, FUNCTION, NAMED]) for (const [found] of value.replace(/url\((?:'[^']*'|"[^"]*"|[^)]*)\)/g, ' ').matchAll(raw)) colour(name, found)
       if (name === 'font-size' || name === 'font')
         for (const size of sizes(name === 'font' ? `${value.split('/')[0]} ;` : value, STEPS.Text)) add(`text ${size}`, `${size} is not a text size here. Use ${near(STEPS.Text, size)}.`, 'steps')
       if (isRadius) {
@@ -119,7 +120,13 @@ export function added(base, head, cwd = process.cwd()) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [base = 'origin/main', head = 'HEAD'] = process.argv.slice(2)
   // With origin/main too: a pull request's base can be older than the main it merged.
-  const from = execFileSync('git', ['merge-base', head, base, 'origin/main'], { encoding: 'utf8' }).trim()
+  let from
+  try {
+    from = execFileSync('git', ['merge-base', head, base, 'origin/main'], { encoding: 'utf8', stdio: 'pipe' }).trim()
+  } catch (error) {
+    console.error(`Style check: cannot tell what this branch adds (${error.stderr.trim().split('\n')[0] || 'no commit in common with origin/main'}). Fetch origin/main with its history.`)
+    process.exit(1)
+  }
   const all = added(from, head)
   for (const x of all) console.error(`${x.path}:${x.line}: ${x.say}`)
   if (all.length) {
