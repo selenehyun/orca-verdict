@@ -1227,6 +1227,40 @@ export function applyTheme() {
     }
   })
   monaco.editor.setTheme('orca')
+  for (const code of document.querySelectorAll<HTMLElement>('code[data-lang]')) void colour(code) // the same class is another colour now
+}
+
+export function paint(code: HTMLElement, tag: string): string {
+  const name = tag.toLowerCase()
+  const lang = name && monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`))
+  if (!lang) return tag
+  code.dataset.lang = lang.id
+  void colour(code)
+  return lang.aliases?.[0] ?? lang.id
+}
+/** Of Monaco's HTML only each stretch's length and class are read: the text on screen stays the very same, with its links. */
+async function colour(code: HTMLElement) {
+  const text = code.textContent!
+  const html = await monaco.editor.colorize(text, code.dataset.lang!, { tabSize: 1 }).catch(() => '')
+  const runs = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[class^="mtk"], br')].map((e) => ({ of: e.className, n: e.tagName === 'BR' ? 1 : e.textContent!.length }))
+  if (runs.reduce((sum, x) => sum + x.n, 0) !== text.length + 1) return // plain; the last line has a break too
+  for (const old of code.querySelectorAll('[class^="mtk"]')) old.replaceWith(...old.childNodes)
+  code.normalize()
+  const nodes: Text[] = []
+  for (const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT); walker.nextNode(); ) nodes.push(walker.currentNode as Text)
+  let run = 0
+  for (const node of nodes) {
+    const parts: (Node | string)[] = []
+    for (let at = 0; at < node.length; ) {
+      while (!runs[run]!.n) run++
+      const { of, n } = runs[run]!
+      const part = node.data.slice(at, at + n)
+      parts.push(of ? h('span', { class: of }, part) : part)
+      at += part.length
+      runs[run]!.n -= part.length
+    }
+    node.replaceWith(...parts)
+  }
 }
 
 const GUIDE_KEY = 'verdict.reviewOrder.guide'

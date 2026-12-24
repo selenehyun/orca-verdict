@@ -5212,16 +5212,14 @@ if (process.argv[5] === 'gh') {
       const secondRow = table.tBodies[0].rows[1]
       const untrusted = wide.tBodies[0].rows[0]
       const details = box.querySelector('details')
-      scroller.scrollLeft = scroller.scrollWidth
       const tableBox = table.getBoundingClientRect()
       return {
         headings: [...table.tHead.rows[0].cells].map(cell => cell.textContent),
         code: table.querySelector('code').textContent,
         link: table.querySelector('a').getAttribute('href'),
         inert: untrusted.cells[1].textContent.includes('<script>') && !untrusted.querySelector('img, script, a') && !window.tableRan,
-        stripe: getComputedStyle(secondRow).backgroundColor !== getComputedStyle(secondRow.previousElementSibling).backgroundColor,
         border: getComputedStyle(secondRow.cells[0]).borderTopStyle,
-        scroll: scroller.scrollLeft > 0 && right <= Math.min(box.getBoundingClientRect().right + 1, diff.right),
+        fitsIn: scroller.scrollWidth === scroller.clientWidth && right <= Math.min(box.getBoundingClientRect().right + 1, diff.right),
         visible: tableBox.height > 0 && tableBox.top >= diff.top && tableBox.bottom <= diff.bottom,
         tail: tail.textContent,
         checkboxes: [...box.querySelectorAll('input[type=checkbox]:disabled')].map(input => input.checked),
@@ -5236,7 +5234,7 @@ if (process.argv[5] === 'gh') {
     })()`)
     assert.deepEqual(state, {
       headings: ['', 'Keyboard', 'Button'], code: 'key|tap', link: 'https://example.com/run',
-      inert: true, stripe: true, border: 'solid', scroll: true, visible: true,
+      inert: true, border: 'solid', fitsIn: true, visible: true,
       tail: 'Both runs use the same fixture.', checkboxes: [true, false], nested: 'Nested item',
       strike: 'Old results', imageLabel: 'https://example.com/preview.png', pasted: 'Pasted', closed: true, fits: true
     })
@@ -5263,6 +5261,7 @@ if (process.argv[5] === 'gh') {
       names.push(ax.nodes.find(node => node.role?.value === 'checkbox')?.name?.value)
     }
     await ev(`window.__detailsBeforeAsk = document.querySelector('${md} details')`)
+    await ev(`document.querySelector('${card} .gh-th-head').scrollIntoView({ block: 'center' })`) // out from under the file's sticky header
     await press(`${card} .gh-th-head button`, 'Ask')
     const stateAfterAsk = await ev(`({
       redrawn: window.__detailsBeforeAsk !== document.querySelector('${md} details'),
@@ -5983,6 +5982,80 @@ if (process.argv[5] === 'gh') {
     await refresh()
     assert.deepEqual([await open(), await ev(`document.querySelector('.diff').inert`), await focused()], [false, false, 'tab.conversation'], 'its comment is gone')
     console.log('PASS wide-code')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
+  // An answer with code and a table, in the conversation tab (340 px) and on the diff: the same look in both.
+  if (scene === 'answer-look') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const tag = process.env.THEME ?? 'dark'
+    const code = ["const rows = useMemo(() => {", "\tconst byId = keyBy(orders?.items, 'id') // src/widget-00.tsx:3", '  return (page?.items ?? []).map((order) => ({ order, origin: byId[order.id], label: `${order.id}: ${order.title}` }))', '}, [page, orders])'].join('\n')
+    const hostile = '</span></code></pre><img src=x onerror="window.__ran = 1"><script>window.__ran = 1</script>&lt;b&gt;\u00a0<!--'
+    const answer = ['**`loading` is enough.** The hook needs one fix.', '', '| Case | Result |', '| --- | --- |', '| The same search again after no results | `loading` stays `true` when the search is over |', '', '| Key | Value |', '| --- | --- |', `| ${'k'.repeat(160)} | long |`, '',
+      '```ts', code, '```', '', '```html', hostile, '```', '', '```nosuch', hostile, '```', '', '```', 'plain words', '```'].join('\n')
+    await ev(`(() => {
+      window.__suggest = {}
+      window.__handlers['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
+    })()`)
+    await conversation()
+    const places = { tab: '.conv [data-id="apart-3"]', diff: '#ght-seed-thread' }
+    let asked = 0
+    for (const [name, at] of Object.entries(places)) {
+      if (name === 'diff') { await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`); await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`); await sleep(1500) }
+      await press(`${at} .gh-th-head button`, '질문')
+      await type('Which one is needed?')
+      await press(`${at} button[data-send^="ask:"]`)
+      await wait(`window.__asked?.length === ${++asked}`)
+      // Every frame from the answer on: the block's size, and whether it has its colours.
+      await ev(`(() => { const sizes = (window.__sizes ??= {}).${name} = new Set(); const see = () => { const e = document.querySelector('${at} .gh-asked .md pre'); if (e?.offsetHeight) sizes.add(e.offsetWidth + 'x' + e.offsetHeight); requestAnimationFrame(see) }; see() })()`)
+      await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = ${JSON.stringify({ text: answer, at: '', agentId: 'claude' })}`)
+      await wait(`document.querySelectorAll('${at} .gh-asked .md pre').length === 4`)
+      await sleep(800)
+      await ev(`document.querySelector('${at} .gh-asked').scrollIntoView({ block: 'start' })`)
+      await sleep(400)
+      await shot(`answer-look-${name}-${tag}`)
+    }
+    if (process.env.SHOT_ONLY) process.exit(0)
+    const colours = (at) => ev(`[...new Set([...document.querySelector('${at} .gh-asked .md pre').querySelectorAll('span')].filter((e) => !e.closest('.answer-ref')).map((e) => getComputedStyle(e).color))].sort()`)
+    for (const [name, at] of Object.entries(places)) {
+      await ev(`document.querySelector('${at} .gh-asked').scrollIntoView({ block: 'start' })`)
+      await sleep(600)
+      const look = await ev(`(() => {
+        const md = document.querySelector('${at} .gh-asked .md'), pre = [...md.querySelectorAll('pre')], tables = [...md.querySelectorAll('table')].map((e) => e.parentElement)
+        return {
+          text: pre.map((e) => e.textContent), names: pre.map((e) => e.previousElementSibling?.querySelector('.lang')?.textContent), copies: pre.map((e) => !!e.previousElementSibling?.querySelector('button')),
+          spans: pre.map((e) => e.querySelectorAll('span').length > 0), ran: window.__ran ?? null, foreign: md.querySelectorAll('img, script').length,
+          scrolls: [pre[0].scrollWidth > pre[0].clientWidth, tables[0].scrollWidth > tables[0].clientWidth, tables[1].scrollWidth > tables[1].clientWidth],
+          inside: [...md.querySelectorAll('*')].every((e) => e.closest('pre, .md-table') || e.getBoundingClientRect().right <= md.getBoundingClientRect().right + 1),
+          boxes: [...document.querySelectorAll('${at} .gh-turn .msg')].map((e) => [e.classList[1], e.querySelector('.who').textContent]),
+          link: md.querySelector('pre .answer-ref')?.textContent ?? null
+        }
+      })()`)
+      assert.deepEqual(look, {
+        text: [code, hostile, hostile, 'plain words'], names: ['TypeScript', 'HTML', 'nosuch', ''], copies: [true, true, true, true],
+        spans: [true, true, false, false], ran: null, foreign: 0, scrolls: [true, false, true], inside: true,
+        boxes: [['human', '나'], ['agent', 'Claude']], link: name === 'diff' ? 'src/widget-00.tsx:3' : null
+      }, name)
+      const before = await colours(at)
+      assert.ok(before.length >= 4, `${name}: ${before}`)
+      // The copy is the code as it was written, and the person's place stays.
+      await ev(`window.__copied = undefined; { const set = DataTransfer.prototype.setData; DataTransfer.prototype.setData = function (type, text) { window.__copied = [type, text]; return set.call(this, type, text) } }`)
+      await press(`${at} .gh-asked .md .md-code button`)
+      assert.deepEqual(await ev('window.__copied'), ['text/plain', code], name)
+      assert.match(await ev(`document.querySelector('.bar').textContent`), /복사했어요/)
+    }
+    assert.deepEqual(await ev('Object.values(window.__sizes).map((x) => x.size)'), [1, 1], 'the block has one size from its first frame')
+    // The other theme: its own colours, also for an entry that was out of sight meanwhile. The words and the link stay.
+    const was = await colours(places.tab)
+    await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+    await ev(`document.documentElement.classList.toggle('dark'); (window.__on.theme ?? []).forEach((fn) => fn())`)
+    await sleep(800)
+    await conversation()
+    const [tab, diff] = [await colours(places.tab), await colours(places.diff)]
+    assert.deepEqual(tab, diff, 'both places have the same colours')
+    assert.ok(tab.filter((c) => !was.includes(c)).length >= 4, `other colours: ${was} | ${tab}`) // all but plain text's, a variable the harness keeps
+    assert.equal(await ev(`document.querySelector('${places.tab} .gh-asked .md pre').textContent`), code)
+    console.log('PASS answer-look')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
   if (scene === 'thread-steady') {

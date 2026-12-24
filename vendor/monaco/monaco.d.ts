@@ -172,5 +172,5 @@ export declare namespace editor {
 }
 
 export declare namespace languages {
-  function getLanguages(): { id: string; extensions?: string[] }[]
+  function getLanguages(): { id: string; aliases?: string[]; extensions?: string[] }[]
 }
