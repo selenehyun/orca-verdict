@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fileAt, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
@@ -730,6 +730,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       Array.isArray(view.drafts) && view.drafts.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === 'string')) &&
       typeof view.picker === 'boolean' &&
       (view.more === undefined || Array.isArray(view.more) && view.more.every((id) => typeof id === 'string')) &&
+      (view.sizes === undefined || Array.isArray(view.sizes) && view.sizes.every((s) => Array.isArray(s) && typeof s[0] === 'string' && Number.isFinite(s[1]) && Number.isFinite(s[2]))) &&
       (view.askOpen === undefined || Array.isArray(view.askOpen) && view.askOpen.every((id) => typeof id === 'string')) &&
       (view.questions === undefined || Array.isArray(view.questions) && view.questions.every((q) => q && q.review &&
         typeof q.path === 'string' && typeof q.context === 'string' && typeof q.title === 'string' &&
@@ -956,6 +957,32 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const data = await avatars.get(url)
     if (!data) avatars.delete(url)
     return data ? { data } : {}
+  })
+
+  // Attached pictures: four read at a time, over all tabs. The last used, up to 16 MiB, are there at once when a tab comes back.
+  const pictures = new Map<string, Picture>()
+  const queue: (() => void)[] = []
+  let reading = 0
+  orca.panels.handle('gh.picture', async ({ id, asset }) => {
+    const key = `${id} ${asset}`
+    let got: Picture | null | undefined = pictures.get(key)
+    if (!got) {
+      if (reading < 4) reading++
+      else await new Promise<void>((go) => queue.push(go))
+      got = await fetchPicture(githubCom(ghExec(undefined, 20_000)), id, asset)
+      const next = queue.shift()
+      next ? next() : reading--
+    }
+    if (!got) return got === null ? { never: true as const } : {}
+    pictures.delete(key)
+    pictures.set(key, got)
+    let size = [...pictures.values()].reduce((sum, p) => sum + p.data.length, 0)
+    for (const [old, p] of pictures) {
+      if (size <= 16 * 1024 * 1024) break
+      pictures.delete(old)
+      size -= p.data.length
+    }
+    return partsOf(got)
   })
 
   // Re-reads only the threads and Viewed states (after a write), keeping the key, and keeps them for the tab's next draw.
