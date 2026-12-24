@@ -84,7 +84,7 @@ const savePrefs = () => {
 }
 /** What is read may have moved without a scroll, as when a file opens above it: its place is taken again. Not before the draw: nothing is there yet. */
 const flushPrefs = () => {
-  if (drawn && prefs.scroll && !diffEl.hidden && !lineLate) takePlace(prefs.scroll.at)
+  if (drawn && prefs.scroll && !diffEl.hidden) takePlace(prefs.scroll.at)
   writePrefs()
 }
 // Best effort: a frame being torn down may not get the write out, hence the short wait above too.
@@ -1176,11 +1176,13 @@ const plist = () => slots.list.querySelector<HTMLElement>('.plist')
 function takePlace(at: number) {
   // Not while restoring (those are our own scrolls), and not while Orca hides the tab (0 wide: all reflowed).
   if (restore || !prefsKey || !innerWidth) return
+  const list = Math.round(plist()?.scrollTop ?? 0)
+  if (lineLate && prefs.scroll) return void (prefs.scroll = { ...prefs.scroll, list, at })
   const read = placeRead()
-  prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list: Math.round(plist()?.scrollTop ?? 0), at, ...(read ? { read } : {}) }
+  prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list, at, ...(read ? { read } : {}) }
 }
-const keepScroll = () => ((lineLate = false), takePlace(Date.now()), savePrefs())
-/** The restore ended before the lines of the file being read were in: the saved line stays until the next scroll. */
+const keepScroll = () => (takePlace(Date.now()), savePrefs())
+/** The restore ended before the lines of the file being read were in: the saved line stays until the diff is scrolled, not the list. */
 let lineLate = false
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
@@ -1201,7 +1203,7 @@ function placeRead(): Place | undefined {
   const line = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
   return { file, y: yOf(file, line)!, line }
 }
-diffEl.addEventListener('scroll', keepScroll, { passive: true })
+diffEl.addEventListener('scroll', () => ((lineLate = false), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return

@@ -1823,18 +1823,28 @@ if (process.argv[5] === 'order') {
       await back(finding('above', 'yarn.lock', 3))
       await check('finding above the line', lineTop(50), was)
 
-      // A key ends the restore before the lines are in: the line that was read is still kept.
-      await start(80)
-      await scrollTo(fileTop, -900)
-      await scrollTo(lineTop(50), 100)
-      was = await ev(lineTop(50))
-      const read = await ev('JSON.stringify(JSON.parse(window.__text).files)')
-      await back('for (const file of review.files) delete file.hunks')
-      await key('Shift', 'ShiftLeft', 0)
-      await sleep(700)
-      await ev('window.__cut = true')
-      await back(`review.files = ${read}`)
-      await check('a key while the lines load', lineTop(50), was)
+      // A key, or a wheel turn over the left list, ends the restore before the lines are in: the line that was read is still kept, and the list's own new place.
+      const listTop = "Math.round(document.querySelector('.plist').scrollTop)"
+      for (const what of ['a key while the lines load', 'the list scrolled while the lines load']) {
+        await start(80)
+        await scrollTo(fileTop, -900)
+        await scrollTo(lineTop(50), 100)
+        was = await ev(lineTop(50))
+        const read = await ev('JSON.stringify(JSON.parse(window.__text).files)')
+        await back('for (const file of review.files) delete file.hunks')
+        if (what.startsWith('a key')) await key('Shift', 'ShiftLeft', 0)
+        else {
+          const [x, y] = await ev("(() => { const b = document.querySelector('.plist').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()")
+          await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 60 })
+        }
+        await sleep(700)
+        const list = await ev(listTop)
+        assert.equal(list > 0, !what.startsWith('a key'), `The list is at ${list}`)
+        await ev('window.__cut = true')
+        await back(`review.files = ${read}`)
+        await check(what, lineTop(50), was)
+        await check(`${what}, the list`, listTop, list, false)
+      }
 
       // The file is gone: the pixels, as before.
       const pixels = await ev(px)
