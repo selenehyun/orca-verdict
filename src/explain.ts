@@ -80,7 +80,7 @@ export function mermaidSourceRefs(source: string, paths?: ReadonlySet<string>) {
   })
 }
 
-export type { CitationOrigin } from './format'
+export type { CitationOrigin }
 export function questionOrigin(q?: Pick<ExplainRequest, 'origin' | 'text'>, files: readonly ReviewFile[] = []): CitationOrigin | undefined {
   if (q?.origin) return q.origin
   const text = q?.text ?? ''

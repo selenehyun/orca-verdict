@@ -682,22 +682,22 @@ test('the review tab searches requested PRs, or those plus every PR still to be 
   }
 })
 
-test('the lists in progress search the same PRs by label, and page and keep each list by itself', async () => {
+test('the lists with labelled PRs search without a label filter, and page and keep each list by itself', async () => {
   const { worker, searches, host } = await seed()
-  const requested = 'ISSUE_ADVANCED repo:org/app is:pr is:open review-requested:dev label:"WIP","DMG" sort:updated-desc'
-  const wider = 'ISSUE_ADVANCED repo:org/app is:pr is:open (review-requested:dev OR (-author:dev draft:false -review:approved)) label:"WIP","DMG" sort:updated-desc'
+  const requested = 'ISSUE_ADVANCED repo:org/app is:pr is:open review-requested:dev sort:updated-desc'
+  const wider = 'ISSUE_ADVANCED repo:org/app is:pr is:open (review-requested:dev OR (-author:dev draft:false -review:approved)) sort:updated-desc'
   const rows = async (tab: PrListKey) =>
     (await worker.request('prs.cache', { tab })).page?.projects.find(p => p.key === 'org/app')?.rows.map(pr => pr.number)
   try {
     assert.ok((await worker.request('prs.account', {})).ok)
-    for (const tab of ['reviewInProgress', 'needsReviewInProgress', 'mine'] as const) assert.ok((await worker.request('prs.read', { tab })).ok)
-    assert.ok((await worker.request('prs.more', { account: 'dev', tab: 'needsReviewInProgress', key: 'org/app', after: 'seed-next' })).ok)
+    for (const tab of ['reviewAll', 'needsReviewAll', 'mine'] as const) assert.ok((await worker.request('prs.read', { tab })).ok)
+    assert.ok((await worker.request('prs.more', { account: 'dev', tab: 'needsReviewAll', key: 'org/app', after: 'seed-next' })).ok)
     assert.deepEqual(searches, [`${requested} after null`, `${wider} after null`,
       'ISSUE repo:org/app is:pr is:open author:dev sort:updated-desc after null', `${wider} after seed-next`])
-    assert.deepEqual(await rows('reviewInProgress'), [1])
-    assert.deepEqual(await rows('needsReviewInProgress'), [2, 4])
+    assert.deepEqual(await rows('reviewAll'), [1])
+    assert.deepEqual(await rows('needsReviewAll'), [2, 4])
     assert.equal(await rows('review'), undefined)
-    await until(() => 'prs.list.reviewInProgress' in host.data().storage && 'prs.list.needsReviewInProgress' in host.data().storage)
+    await until(() => 'prs.list.reviewAll' in host.data().storage && 'prs.list.needsReviewAll' in host.data().storage)
   } finally {
     await worker.deactivate()
   }
@@ -714,11 +714,6 @@ test('label names reach the search quoted, once each and at most ten; without an
     try {
       assert.ok((await worker.request('prs.read', { tab: 'review' })).ok)
       assert.deepEqual(searches, [`ISSUE_ADVANCED repo:org/app is:pr is:open review-requested:dev ${filter}sort:updated-desc after null`])
-      if (filter) continue
-      // Never the unfiltered list under the name of the filtered one.
-      const none = await worker.request('prs.read', { tab: 'reviewInProgress' })
-      assert.ok(none.ok && none.value.list.reviewInProgress!.projects.every(p => p.error && !p.rows.length))
-      assert.equal(searches.length, 1)
     } finally {
       await worker.deactivate()
     }
@@ -726,7 +721,7 @@ test('label names reach the search quoted, once each and at most ten; without an
 })
 
 test('changed labels drop the review lists filtered by the old ones, in memory, in storage and after a restart', async () => {
-  const lists = ['review', 'needsReview', 'reviewInProgress', 'needsReviewInProgress', 'mine'] as const
+  const lists = ['review', 'needsReview', 'reviewAll', 'needsReviewAll', 'mine'] as const
   const kept = async ({ worker }: { worker: Awaited<ReturnType<typeof seed>>['worker'] }) => {
     const pages = await Promise.all(lists.map(tab => worker.request('prs.cache', { tab })))
     return lists.filter((_, i) => pages[i]!.page)
@@ -742,21 +737,33 @@ test('changed labels drop the review lists filtered by the old ones, in memory, 
     await first.setLabels('wip,  Dmg')
     assert.deepEqual(await kept(first), [...lists])
     await first.setLabels('WIP')
-    assert.deepEqual(await kept(first), ['mine'])
-    await until(() => stored().length === 1)
+    assert.deepEqual(await kept(first), ['reviewAll', 'needsReviewAll', 'mine'])
+    await until(() => stored().length === 3)
     assert.ok((await first.worker.request('prs.read', { tab: 'review' })).ok)
     assert.match(first.searches.at(-1)!, / -label:"WIP" sort/)
-    assert.deepEqual(await kept(first), ['review', 'mine'])
+    assert.deepEqual(await kept(first), ['review', 'reviewAll', 'needsReviewAll', 'mine'])
   } finally {
     await first.worker.deactivate()
   }
-  for (const [labels, left] of [['WIP, DMG', [...lists]], ['WIP', ['mine']]] as const) {
+  for (const [labels, left] of [['WIP, DMG', [...lists]], ['WIP', ['reviewAll', 'needsReviewAll', 'mine']]] as const) {
     const again = await seed({ storage: structuredClone(storage), labels })
     try {
       assert.deepEqual(await kept(again), left)
     } finally {
       await again.worker.deactivate()
     }
+  }
+})
+
+test('the lists of only labelled PRs that 0.9.0 stored are deleted and never shown', async () => {
+  const old = { version: 1, account: 'dev', offset: 0, labels: 'wip,dmg', page: { at: 1, warning: null, projects: [] } }
+  const { worker, host } = await seed({ storage: { 'prs.list.reviewInProgress': old, 'prs.list.needsReviewInProgress': old } })
+  try {
+    assert.deepEqual(await worker.request('prs.cache', { tab: 'reviewAll' }), {})
+    assert.deepEqual(await worker.request('prs.cache', { tab: 'needsReviewAll' }), {})
+    await until(() => !Object.keys(host.data().storage).length)
+  } finally {
+    await worker.deactivate()
   }
 })
 
@@ -780,16 +787,16 @@ test('a list read while the labels change is not kept', async () => {
   }
 })
 
-test('another account gets none of the lists in progress, kept or stored', async () => {
+test('another account gets none of the lists with labelled PRs, kept or stored', async () => {
   const { worker, host, switchTo } = await seed()
   const stored = () => Object.keys(host.data().storage).filter(key => key.startsWith('prs.list.'))
   try {
     await worker.request('prs.account', {})
-    for (const tab of ['reviewInProgress', 'needsReviewInProgress'] as const) assert.ok((await worker.request('prs.read', { tab })).ok)
+    for (const tab of ['reviewAll', 'needsReviewAll'] as const) assert.ok((await worker.request('prs.read', { tab })).ok)
     await until(() => stored().length === 2)
     switchTo('someone-else')
     assert.ok((await worker.request('prs.account', {})).ok)
-    for (const tab of ['reviewInProgress', 'needsReviewInProgress'] as const) assert.deepEqual(await worker.request('prs.cache', { tab }), {})
+    for (const tab of ['reviewAll', 'needsReviewAll'] as const) assert.deepEqual(await worker.request('prs.cache', { tab }), {})
     await until(() => !stored().length)
   } finally {
     await worker.deactivate()

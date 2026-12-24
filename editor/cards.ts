@@ -2,16 +2,15 @@
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
-import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
+import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed, isStructured, looseHunks } from '../src/decisions'
 import { unread } from '../src/gh-model'
-import { isStructured, looseHunks } from '../src/decisions'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { announce, answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, backToFinding, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, undo } from './main'
+import { accept, act, backToFinding, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
 import { button, codeSel, fileFolded, filesShown, h, lineComment, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -1229,7 +1228,7 @@ export function bindKeys() {
     if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()
     if (walk?.answer && kind === 'none' && !typing && /^[cux?]$/i.test(e.key)) return
-    if (walk && kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
+    if (walk && kind === 'none' && !typing && !mod && !e.altKey && (walk.answer?.trail ? ['Escape'] : [' ', 'ArrowRight', 'ArrowLeft', 'Escape']).includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
     } else if (e.key === 'Escape') {
@@ -1288,6 +1287,7 @@ export function bindKeys() {
       else if (key === 'S') once(toggleFileSplit)
       else if (key === 'o' || key === 'O') once(openInOrca)
       else if (key === 'f' || key === 'F') once(() => toggleFocus(true))
+      else if (key === 'b' || key === 'B') once(toggleList)
       else if (key === 'e' || key === 'E') once(() => (walk ? closeWalk() : currentId && openWalk(currentId)))
       else if (key === '?') once(() => (codeSel && selHere() ? codeSel.open() : requestMore()))
       else return

@@ -10,10 +10,11 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { type Quote, withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
+import { backKey } from '../src/cursor/geometry'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
-import { addZone, button, exposeZones, fitHeight, h, newId, now, scrollDiffTo, sections, syncScroll } from './diff'
+import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
+import { addZone, button, exposeZones, fitHeight, h, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
@@ -25,9 +26,15 @@ type FileText = { text?: string; error?: string; path?: string; ref?: CodeRef; p
  *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
 const fileCache = new Map<string, { pending: Promise<FileText>; text?: string }>()
 /** Where `fileText` reads one side of `path`: embedded text, a checkout ref, or a pinned PR commit. */
-function sourceOf(ref: CodeRef, path: string, r = review!) {
+type Where = { workspacePath?: string; ref: string; path: string; github?: Pick<NonNullable<Review['github']>, 'owner' | 'repo' | 'number'> }
+function sourceOf(ref: CodeRef, path: string, r = review!): { content?: ReviewFile['content']; text?: string; where?: Where } {
   const file = r.files.find((f) => f.path === path)
   if (file?.content?.[ref] !== undefined) return { content: file.content, text: file.content[ref]! }
+  return whereOf(ref, path, r)
+}
+/** Where git or GitHub has it, whatever text the review embeds. */
+export function whereOf(ref: CodeRef, path: string, r: Review): { where?: Where } {
+  const file = r.files.find((f) => f.path === path)
   // A renamed file's base side is under its old path.
   const at = ref === 'base' ? (file?.previousPath ?? path) : path
   if (!r.repo) {
@@ -185,7 +192,9 @@ export function stopStrip(f: Finding, stops: Stop[], at?: number, track?: string
 }
 
 /** `track`: an on-the-spot answer's id; the walkthrough then runs on that answer's steps only. */
-export let walk: { id: string; at: number; track?: string; answer?: { finding: Finding; review: Review; scrollTop: number } } | undefined
+export let walk: { id: string; at: number; track?: string; answer?: { finding: Finding; review: Review; scrollTop: number; trail?: Trail } } | undefined
+/** The reader after a jump to a definition or a usage (editor/symbols.ts): what its header and Esc do. */
+export type Trail = { back(): void; leave(): void; /** The file the list stood on (listFile). */ listed?: string }
 export let walkStop: Stop | undefined // the stop the walk editor shows (for the cursor)
 export let walkEditor: (monaco.editor.ICodeEditor & monaco.IDisposable) | undefined
 let walkDeco: monaco.editor.IEditorDecorationsCollection | undefined
@@ -246,20 +255,39 @@ export function openWalk(id: string, at = 0, track?: string) {
   render()
 }
 /** The line-question track lives in this frame and never becomes a review finding. */
-export function openAnswerWalk(id: string, title: string, steps: Step[], source = review, error?: string) {
+export function openAnswerWalk(id: string, title: string, steps: Step[], source = review, error?: string, trail?: Trail) {
   if (!source || !shows(source) || !steps.length) return
   cancelAnswerJump()
   hub.closeWide()
   const first = steps[0]
   const path = first.kind === 'trace' ? first.hops[0].path : first.kind === 'code' ? first.path : ''
   const finding: Finding = { id, file: path, line: 1, severity: 'info', title, message: '', thread: [], explain: { steps, requests: [] } }
-  walk = { id, at: 0, answer: { finding, review: source, scrollTop: walk?.answer?.scrollTop ?? diffEl.scrollTop } }
+  walk = { id, at: 0, answer: { finding, review: source, scrollTop: walk?.answer?.scrollTop ?? diffEl.scrollTop, ...(trail ? { trail: { ...trail, listed: listFile() } } : {}) } }
   if (error !== undefined) {
     const key = checkKey(finding, walkStops(finding)[0])
     walkFailed = { key: JSON.stringify({ at: 0, key }), error }
   }
   endBatch()
   render()
+}
+/** The same reader, on the line a jump leads to. `source`: the review, with the file's text when no commit has it. */
+export function openTrail(place: { path: string; ref: CodeRef; line: number }, source: Review, trail: Trail) {
+  const id = `symbol:${newId()}`
+  openAnswerWalk(id, `${place.path}:${place.line}`, [{ ...place, id, kind: 'code', note: '' }], source, undefined, trail)
+}
+/** What the reader or walkthrough showed before a jump, or the diff. */
+export function resumeWalk(at: typeof walk) {
+  if (!at) return leaveWalk(), render()
+  walk = at
+  render()
+}
+let shownNext: (() => void) | undefined
+/** Runs once, when the reader has the next file on screen. */
+export const onceWalkShown = (then?: () => void) => void (shownNext = then)
+const tellShown = () => {
+  const then = shownNext
+  shownNext = undefined
+  then?.()
 }
 export function walkFinding() {
   if (walk?.answer) return shows(walk.answer.review) ? walk.answer.finding : undefined
@@ -292,6 +320,7 @@ export function leaveWalk() {
 }
 export function closeWalk(understood = false) {
   const from = walk?.answer
+  if (from?.trail) return from.trail.leave()
   leaveWalk()
   if (understood) flash(t('walk.done'), 2000, false)
   render()
@@ -739,7 +768,16 @@ export function renderWalk() {
   const active = document.activeElement
   const held = active instanceof HTMLElement && active.matches(':focus-visible') &&
     (buttons().includes(active) || active.matches('.narration [data-question][tabindex="-1"]')) ? active : undefined
-  const parts = [
+  const trail = walk!.answer?.trail
+  const parts = trail ? [h(
+    'div',
+    { class: 'nav trail' },
+    h('span', { class: 'where' }, `${stop.path}:${stop.line}`),
+    stop.ref === 'base' ? h('span', { class: 'side' }, t('side.base')) : null,
+    h('span', { class: 'spacer' }),
+    button([h('kbd', {}, backKey()), ` ${t('symbols.back')}`], { class: 'btn', 'aria-keyshortcuts': backKey(true) }, trail.back),
+    button([h('kbd', {}, 'Esc'), ` ${t('symbols.leave')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape' }, trail.leave)
+  )] : [
     walkHeadline(f, walk!.track),
     stopStrip(f, stops, at, walk!.track, (i) => walkStep(i - at)),
     h(
@@ -884,12 +922,13 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   walkResolved = { path: ft.path, ref: ft.ref, preferred: ft.preferred }
   showCode(true)
   if (!walkEditor) {
-    walkEditor = monaco.editor.create(walkHost, { ...typography, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })
+    walkEditor = monaco.editor.create(walkHost, { ...typography, ...overflow, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })
     exposeZones(walkEditor)
     walkDeco = walkEditor.createDecorationsCollection()
     walkMotion = walkEditor.createDecorationsCollection()
   }
   const ed = walkEditor
+  const trail = walk?.answer?.trail
   const path = ft.path ?? stop.path
   const location = walkEl.querySelector('.walk-location .where')
   if (location && path !== stop.path) location.textContent = stopWhere(at, total, stop, path)
@@ -924,7 +963,8 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const from = Math.min(stop.line, count)
   const to = Math.min(stop.endLine ?? stop.line, count)
   const c = checkOf(f, stop)
-  ed.updateOptions({ ariaLabel: `${path}, ${t(ref === 'base' ? 'side.base' : 'side.head')}` })
+  // A jump's target sits near the middle, the last lines of a file too.
+  ed.updateOptions({ ariaLabel: `${path}, ${t(ref === 'base' ? 'side.base' : 'side.head')}`, scrollBeyondLastLine: !!trail })
   walkDeco!.set([{ range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: c && c !== 'pending' && !c.ok ? 'walk-line unverified' : 'walk-line', linesDecorationsClassName: 'hot-edge' } }])
   const kind = t(stop.kind === 'claim' ? 'step.claim' : stop.kind === 'code' ? 'step.code' : 'step.path')
   const isLive = [...(f.explain?.steps ?? []), ...answersOf(f).flatMap((a) => a.steps)].find((x) => x.id === stop.stepId)?.live
@@ -938,7 +978,13 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   )
   const place = JSON.stringify([f.id, walk?.track, stop.key, uri.toString()])
   // Keep the zone the viewport is rendering. Step and answer updates replace its contents in place.
-  if (walkZone) {
+  if (trail) {
+    if (walkZone) {
+      const { id } = walkZone
+      ed.changeViewZones((acc) => acc.removeZone(id))
+      walkZone = undefined
+    }
+  } else if (walkZone) {
     const { id, zone } = walkZone
     zone.domNode.firstElementChild?.replaceChildren(note)
     if (zone.afterLineNumber !== to) {
@@ -959,6 +1005,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   if (place === walkPlace) {
     layoutWalk()
     if (reread && trailLine !== undefined) paintMotion(trailLine)
+    if (trail) return tellShown()
     if (left?.line !== stop.line || left?.endLine !== stop.endLine) {
       cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept: true })
     } else cursor?.refresh()
@@ -989,7 +1036,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     ed.revealLinesInCenter(from, to, 1)
   }
   if (left?.path !== path) {
-    const row = selectWalkFile(path)
+    const row = trail ? undefined : selectWalkFile(path)
     if (left) {
       clearTimeout(chipTimer)
       const name = (path: string) => path.split('/').at(-1)
@@ -1008,7 +1055,8 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     }
   }
   shownAt = at
-  cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept })
+  tellShown()
+  if (!trail) cursor?.signal({ kind: 'walk-step', findingId: f.id, at, total, swept })
 }
 
 /** Tab from the page goes to the walkthrough while it is open, else to the current card, brought whole into view. */

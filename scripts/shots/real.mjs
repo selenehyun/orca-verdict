@@ -468,6 +468,10 @@ if (process.argv[6] === 'thread-reopen') {
     }` })
 }
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'symbols') {
+  await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 // Build with Monaco external. The stub releases both pinned file reads after the initial paint.
 if (process.argv[5] === 'syntax') {
   const assert = (await import('node:assert/strict')).default
@@ -791,6 +795,7 @@ async function currentBox(assert) {
   await ev(`[...document.querySelectorAll('#ght-${thread} button')].find((b) => /^(Resolve|해결)/.test(b.textContent)).click()`)
   for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('#ght-${thread}.folded')`)); i++) await sleep(75)
   await box('gh-thread', 'a thread the person resolves keeps the outline')
+  for (const folded of [true, false]) { await tap('b'); assert.deepEqual([await ev(`document.body.classList.contains('list-collapsed')`), (await outlined()).boxes], [folded, ['gh-thread']], 'B folds and opens the list and leaves the outline') }
   await tap('a')
   await box('card', 'A goes back from it')
   assert.equal(await decision(), undefined)
@@ -6068,6 +6073,16 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual([await open(), await ev(`document.querySelector('.diff').inert`), await ev(`document.activeElement.closest('.list-slot') === null`)], [false, false, true], 'the focus is not in the folded list')
     await ev(`document.querySelector('.top .icon-btn').click()`)
     await sleep(300)
+    await ev(`document.querySelector(${JSON.stringify(row('code'))}).click()`)
+    await sleep(300)
+    await key('b', 'KeyB')
+    await sleep(300)
+    assert.ok(await open())
+    await key('Escape', 'Escape')
+    await sleep(300)
+    assert.deepEqual([await open(), await focused()], [false, 'header.list'], 'B, then Esc: the focus is on ≡')
+    await key('b', 'KeyB')
+    await sleep(300)
 
     // An answer whose first step arrives meanwhile opens no walkthrough over it.
     await ev(`window.__handlers['explain.ask'] = () => new Promise((ok) => { window.__answer = () => ok({ answer: 'It is short.', steps: [{ id: 'late', kind: 'code', ref: 'head', path: 'src/widget-0.tsx', line: 2, note: 'Read this.' }] }) }); document.activeElement.blur()`)
@@ -10480,6 +10495,97 @@ if (process.argv[5] === 'legacy-submission') {
   await noteSubmission(check, 'watch')
   process.exit(0)
 }
+// The list's key (PERSIST=1 WRAP=on W=900 node real.mjs off sample unified list-toggle; W=1200 ... split for the narrow-window rule): B folds
+// and opens the list as ≡ does, and the focus is never lost.
+if (process.argv[5] === 'list-toggle') {
+  const assert = (await import('node:assert/strict')).default
+  const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}list-toggle-${name}-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const button = `document.querySelector('header.top button')`
+  const state = () => ev(`(() => {
+    const b = ${button}, saved = Object.entries(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).find(([k]) => k.startsWith('view:'))?.[1]
+    return { open: b.getAttribute('aria-expanded') === 'true', drawn: getComputedStyle(document.querySelector('.panel')).visibility === 'visible',
+      saved: !!saved?.listCollapsed, onButton: document.activeElement === b, hint: [...document.querySelectorAll('.hintbar')].map((e) => e.textContent).join(' ') }
+  })()`)
+  const b = async (mods = 0) => { await key('b', 'KeyB', mods); await sleep(600) }
+  const is = async (open, what) => { const s = await state(); assert.deepEqual([s.open, s.drawn], [open, open], what); return s }
+  await sleep(500)
+  if (mode === 'split') {
+    assert.match((await is(false, 'a narrow window folds the list by itself')).hint, /\bB|B를/)
+    await shot('narrow')
+    await b()
+    assert.equal((await is(true, 'B opens the list a narrow window folded')).saved, false)
+    await b()
+    assert.equal((await is(false, 'B folds it again')).saved, true)
+    await b()
+    await is(true, 'one press opens the list folded by hand')
+    console.log('PASS list-toggle split')
+    process.exit(0)
+  }
+  await is(true, 'the list starts open')
+  assert.deepEqual(await ev(`(() => { const b = ${button}; return [b.title === b.getAttribute('aria-label') + ' (B)', b.getAttribute('aria-keyshortcuts')] })()`), [true, 'B'])
+  await b()
+  assert.equal((await is(false, 'B folds the list')).saved, true)
+  await shot('folded')
+  await b()
+  assert.equal((await is(true, 'B opens the list')).saved, false)
+  const at = await ev(`(() => { const r = ${button}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+  await click(...at)
+  await sleep(600)
+  assert.equal((await is(false, '≡ folds the list')).onButton, true, '≡ keeps the focus')
+  await b()
+  assert.equal((await is(true, 'B on ≡ opens the list')).onButton, true)
+  // A list opened by hand in a unified diff still makes room for split.
+  await key('s', 'KeyS')
+  await sleep(600)
+  await is(false, 'S folds the list in a narrow window')
+  assert.ok(await ev(`!!document.querySelector('.side-by-side')`), 'S shows split')
+  await key('s', 'KeyS')
+  await sleep(600)
+  await is(true, 'and unified opens it again')
+  // Once a press, and Mod+B is Orca's.
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'b', code: 'KeyB', autoRepeat: true })
+  await b(MOD)
+  await is(true, 'a held B and Mod+B do nothing')
+  // From read-only code too; the focus stays there.
+  await ev(`document.querySelector('.editor.modified .inputarea, .editor.modified .native-edit-context').focus()`)
+  await b()
+  await is(false, 'B folds the list from the code')
+  assert.ok(await ev(`!!document.activeElement.closest('.editor.modified')`), 'the focus stays in the code')
+  await b()
+  const gear = `document.querySelector('.ac-gear')`
+  await ev(`${gear}.focus()`)
+  await b()
+  assert.ok(await ev(`document.activeElement === ${gear}`), 'the focus stays on another header button')
+  await b()
+  for (const sel of ['.file-head .name', '.file-head [aria-keyshortcuts="O"]']) for (const to of ['folds', 'opens']) {
+    if (to === 'folds') await ev(`document.querySelector('${sel}').focus({ preventScroll: true })`)
+    await b()
+    assert.ok(await ev(`document.activeElement === document.querySelector('${sel}')`), `the focus stays on ${sel} when B ${to} the list`)
+  }
+  await ev(`document.querySelector('.panel button').focus()`)
+  await b()
+  assert.equal((await is(false, 'B folds the list from inside it')).onButton, true, 'the focus goes from the list to ≡')
+  await b()
+  await is(true, 'and opens it again')
+  // A letter in a comment box, and nothing behind a dialog.
+  await key('c', 'KeyC')
+  await sleep(500)
+  assert.ok(await ev(`document.activeElement.matches('textarea:not(.inputarea)')`), 'the comment box has the focus')
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'b', code: 'KeyB', text: 'b' })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'b', code: 'KeyB' })
+  await sleep(300)
+  assert.equal(await ev('document.activeElement.value'), 'b')
+  await is(true, 'B is a letter in the comment box')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  await key('Enter', 'Enter', MOD)
+  await sleep(500)
+  assert.ok(await ev(`!!document.querySelector('.summary')`), 'the finish dialog is open')
+  await b()
+  await is(true, 'B does nothing behind a dialog')
+  console.log('PASS list-toggle')
+  process.exit(0)
+}
 // Focus view (node real.mjs normal sample unified focus-view; GH=remote ... sandbox-pr1 for the PR guide): off unless it was
 // saved on, in every frame since the first one, and the guide's step for it stays up while F is tried on and off.
 if (process.argv[5] === 'focus-view') {
@@ -10753,7 +10859,7 @@ if (process.argv[5] === 'view-settings') {
   }
   assert.deepEqual(cut, [], 'nothing is cut in any language')
 
-  // A narrow window folds the list for itself: ≡ there opens and closes it, and what the person saved stays.
+  // A narrow window folds the list for itself: ≡ and B there open and close it, and what the person saved stays.
   await ev(`(() => { orca.locale = 'ko'; dispatchEvent(new Event('focus')) })()`)
   const list = () => ev(`(async () => {
     const key = (await orca.storage.keys()).find((k) => k.startsWith('view:'))
@@ -10766,6 +10872,12 @@ if (process.argv[5] === 'view-settings') {
     if (kept) await fold()
     const wide = [!kept, kept]
     assert.deepEqual(await list(), wide)
+    await go(520)
+    for (const open of [true, false]) {
+      await key('b', 'KeyB')
+      await sleep(400)
+      assert.deepEqual(await list(), [open, kept], `B ${open ? 'opens' : 'closes'} it at 520 px and saves nothing`)
+    }
     await go(320)
     assert.deepEqual(await list(), [false, kept], 'folded at 320 px')
     await fold()

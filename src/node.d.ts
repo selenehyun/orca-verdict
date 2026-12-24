@@ -5,7 +5,7 @@ declare module 'node:child_process' {
   export function execFile(
     file: string,
     args: string[],
-    options: { maxBuffer?: number; cwd?: string; timeout?: number; env?: Record<string, string | undefined> },
+    options: { maxBuffer?: number; cwd?: string; timeout?: number; env?: Record<string, string | undefined>; signal?: AbortSignal; encoding?: 'buffer' },
     callback: (error: Error | null, stdout: string, stderr: string) => void
   ): { stdin: { end(chunk?: string): void; on(event: 'error', fn: (error: Error) => void): void } | null }
   export function spawn(
@@ -84,6 +84,17 @@ declare module 'node:url' {
 declare module 'node:util' {
   // shortcut: untyped result, enough for the one test that wraps execFile.
   export function promisify(fn: Function): (...args: any[]) => Promise<any>
+}
+declare module 'node:worker_threads' {
+  export class Worker {
+    constructor(file: string, options: { workerData?: unknown; execArgv?: string[]; env?: Record<string, string>; resourceLimits?: { maxOldGenerationSizeMb?: number } })
+    postMessage(message: unknown): void
+    terminate(): Promise<number>
+    unref(): void
+    on(event: 'message', fn: (message: any) => void): void
+    on(event: 'error', fn: (error: Error) => void): void
+    on(event: 'exit', fn: (code: number) => void): void
+  }
 }
 declare module 'node:test' {
   export const mock: { timers: { enable(o: { apis: ('setTimeout' | 'Date')[] }): void; tick(ms: number): void; reset(): void } }

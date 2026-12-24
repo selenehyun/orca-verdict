@@ -25,8 +25,9 @@ export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate
 /** What the worker answers without the tab's file: the bind and the status report, the running director's own requests, and
  *  what names its PR itself (a read; or how a write already sent ended). */
 function needsFile(name: string, input: unknown): boolean {
-  const x = input as { github?: unknown; checkout?: unknown; again?: unknown }
+  const x = input as { github?: unknown; checkout?: unknown; again?: unknown; where?: { github?: unknown } }
   if (['review.bind', 'review.reload', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace', 'gh.picture'].includes(name)) return false
+  if (name === 'symbols.find' || name === 'symbols.text') return !x.where?.github
   return name === 'gh.load' || name === 'file.read' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
 }
 /** The code of a request that ended here, never sent (its message may be an uncoded host failure). */
@@ -41,7 +42,7 @@ async function bound(name: string, input: unknown) {
 /** A request that starts from the review tab, sent once its bind settles. */
 export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), frameRequest(...a))) as typeof orca.plugin.request
 
-type Big = 'gh.picture' | 'ask.replies' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
+type Big = 'gh.picture' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   if (name !== 'ask.replies') await bound(name, input)
