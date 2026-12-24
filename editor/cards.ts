@@ -1055,7 +1055,7 @@ export function renderBar() {
       h('span', { class: 'keys', 'data-anchor': 'bar.keys' }, ...(
         [[keys('nextFinding', 'previousFinding'), 'keys.finding'], [keys('nextFile', 'previousFile'), 'keys.file'], [keys('select'), 'keys.select'], ['Enter', 'keys.expand'], [keys('explain'), 'keys.explain'], [keys('comment'), 'keys.comment'], [keys('undo'), 'keys.undo']] as const
       ).filter(([key]) => key).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
-      h('span', { class: `msg-line${message && briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message', 'data-say': next }, (typeof message === 'string' ? message : message()) || (mode.kind !== 'finish' && next)),
+      h('span', { class: `msg-line${!message ? ' next' : briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message', 'data-say': next }, (typeof message === 'string' ? message : message()) || (mode.kind === 'none' && next)),
       h('span', { class: 'spacer' }),
       hub.startSign(),
       costButton(),
