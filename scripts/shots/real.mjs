@@ -14379,8 +14379,14 @@ if (process.argv[5] === 'starting') {
 
   // The order an agent makes from REVIEW.md: named from its first call to its last answer, and nothing waits for it.
   const ORDER = '준비 중: 리뷰 순서'
+  /** Opened, and the rest of the start is over however slow the machine is: from here a sign can only be the order's. */
+  const started = async (seed) => {
+    await open({ ...seed, hold: [...seed.hold, 'agent'] })
+    await wait('!!window.__open.agent')
+    await answer('agent')
+  }
   for (const order of ['comes', 'fails']) {
-    await open({ rules: 'new', order, hold: ['rules', 'order'] })
+    await started({ rules: 'new', order, hold: ['rules', 'order'] })
     await wait(`!!window.__open.rules && !!document.querySelector('.gh-viewed input:not(:disabled)')`)
     await sleep(300)
     assert.equal(await sign(), null, 'not before the delay')
@@ -14425,7 +14431,7 @@ if (process.argv[5] === 'starting') {
   assert.deepEqual(await ev('window.__said'), [NEXT], 'a new round is said by its own names')
   console.log('PASS REVIEW.md, a new round')
   for (const rules of ['fails', 'dies']) {
-    await open({ rules, hold: ['rules'] })
+    await started({ rules, hold: ['rules'] })
     await wait('!!window.__open.rules')
     await sleep(300)
     await due()
@@ -14436,7 +14442,7 @@ if (process.argv[5] === 'starting') {
   }
   // No file, or rules and an order that are stored: no agent works, however slow the answers are.
   for (const rules of ['none', 'stored']) {
-    await open({ rules, hold: ['rules', 'order'] })
+    await started({ rules, hold: ['rules', 'order'] })
     for (const name of ['rules', 'order']) {
       await wait(`!!window.__open.${name}`)
       await none(`REVIEW.md ${rules}, ${name} awaited`)
