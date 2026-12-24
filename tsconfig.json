@@ -4,6 +4,7 @@
   "include": [
     "src",
     "editor",
-    "mcp"
+    "mcp",
+    "scripts/shots/parts.ts"
   ]
 }
