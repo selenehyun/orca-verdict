@@ -108,6 +108,9 @@ export const pt: Catalog = {
   'file.deleted': 'Arquivo excluído',
   'file.open': '↗ Abrir arquivo',
   'file.openAria': 'Abrir arquivo: {path}',
+  'file.differs': 'No disco, {path} é outra versão, diferente da mostrada aqui. Pressione de novo para abrir mesmo assim.',
+  'file.missing': '{path} não está no disco nesta cópia de trabalho, então não pode ser aberto.',
+  'file.unread': 'Pressione de novo para abrir {path} do disco: não foi possível lê-lo aqui, então as duas versões não foram comparadas.',
 
   'step.claim': 'Afirmação',
   'step.code': 'Código',

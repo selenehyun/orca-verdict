@@ -111,6 +111,9 @@ export const en = {
   'file.deleted': 'Deleted file',
   'file.open': '↗ Open file',
   'file.openAria': 'Open file: {path}',
+  'file.differs': 'On disk, {path} is another version than the one shown here. Press again to open it anyway.',
+  'file.missing': "{path} is not on disk in this checkout, so it can't be opened.",
+  'file.unread': "Press again to open {path} from disk: it couldn't be read here, so the two versions were not compared.",
 
   // Step-by-step explanation
   'step.claim': 'Claim',

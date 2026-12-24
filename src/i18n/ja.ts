@@ -108,6 +108,9 @@ export const ja: Catalog = {
   'file.deleted': '削除されたファイル',
   'file.open': '↗ ファイルを開く',
   'file.openAria': 'ファイルを開く: {path}',
+  'file.differs': 'ディスク上の {path} は、ここに表示されている版と異なります。それでも開くには、もう一度押してください。',
+  'file.missing': 'この作業コピーのディスクに {path} がないため、開けません。',
+  'file.unread': 'もう一度押すと、ディスク上の {path} を開きます。ここでは読み込めなかったため、同じ版かどうかは比較していません。',
 
   'step.claim': '主張',
   'step.code': 'コード',
