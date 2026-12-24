@@ -12,7 +12,7 @@ import { promptPath } from '../src/pr-digest'
 import { ariaKey, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
+import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, exposeZones, fitHeight, h, keyTag, newId, now, scrollDiffTo, sections, syncScroll } from './diff'
 import { hunksDiff, keyBtn, renderBar, stepAsk } from './cards'
 
@@ -239,6 +239,7 @@ export function openWalk(id: string, at = 0, track?: string) {
   const f = review?.findings.find((x) => x.id === id)
   if (!f || !walkStops(f, track).length) return
   cancelAnswerJump()
+  hub.closeWide()
   if (currentId !== id) focusFinding(id, false)
   walk = { id, at, ...(track ? { track } : {}) }
   endBatch()
@@ -248,6 +249,7 @@ export function openWalk(id: string, at = 0, track?: string) {
 export function openAnswerWalk(id: string, title: string, steps: Step[], source = review, error?: string) {
   if (!source || !shows(source) || !steps.length) return
   cancelAnswerJump()
+  hub.closeWide()
   const first = steps[0]
   const path = first.kind === 'trace' ? first.hops[0].path : first.kind === 'code' ? first.path : ''
   const finding: Finding = { id, file: path, line: 1, severity: 'info', title, message: '', thread: [], explain: { steps, requests: [] } }
@@ -695,7 +697,7 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     // Content is arriving: it is the answer now, so the cursor's busy label goes.
     if (shown && first) cursor?.thinking(false)
     // Only when the person is still on that card and not already walking: never move them.
-    if (shown && firstStep && currentId === f.id && mode.kind === 'none' && !walk) openWalk(f.id, 0, l.answerId)
+    if (shown && firstStep && currentId === f.id && mode.kind === 'none' && !walk && hub.wideEl.hidden) openWalk(f.id, 0, l.answerId)
   })
 }
 
@@ -744,7 +746,7 @@ export function renderWalk() {
       'div',
       { class: 'nav', 'data-anchor': 'walk.nav' },
       h('span', { class: 'walk-location' },
-        h('span', { class: 'where', role: 'status', 'aria-live': 'polite' }, stopWhere(at, stops.length, stop)),
+        h('span', { class: 'where', 'data-say': true }, stopWhere(at, stops.length, stop)),
         fileChip
       ),
       h('span', { class: 'spacer' }),
@@ -928,7 +930,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const isLive = [...(f.explain?.steps ?? []), ...answersOf(f).flatMap((a) => a.steps)].find((x) => x.id === stop.stepId)?.live
   const note = h(
     'div',
-    { class: `walk-note${c && c !== 'pending' && !c.ok ? ' unverified' : ''}`, style: sevVar(f), 'data-anchor': 'walk.note' },
+    { class: `walk-note${c && c !== 'pending' && !c.ok ? ' unverified' : ''}`, style: sevVar(f), 'data-anchor': 'walk.note', 'data-now': 'step' },
     h('div', { class: 'walk-note-head' }, h('span', { class: 'sev' }, `${CIRCLED[at] ?? at + 1} ${kind}`), isLive ? h('span', { class: 'live-tag', title: t('walk.liveTagTitle') }, t('walk.liveTag')) : null, stop.symbol ? h('code', {}, stop.symbol) : null, h('span', { class: 'loc' }, `${t(ref === 'base' ? 'side.base' : 'side.head')} · ${at + 1}/${total}`)),
     h('p', {}, stop.note),
     c && c !== 'pending' && !c.ok ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: textOf(c.reason) })) : null,

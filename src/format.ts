@@ -18,7 +18,7 @@ export type FileNote = 'binary' | 'missing' | 'rebuilt' | 'renamed' | 'emptied'
 export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 'renamed', 'emptied']
 /** `hunks` absent: the file is listed by ref only; the editor asks the worker to fill it from git.
  *  `content`: whole-file text per side, for reviews without a repo (the walkthrough shows whole files).
- *  `note` (a PR opened by URL): why a file shows no lines (binary, no patch from GitHub, a pure rename) or that its
+ *  `note` (a PR opened by URL; `binary` also from git): why a file shows no lines (binary, no patch from GitHub, a pure rename) or that its
  *  diff was rebuilt from the base and head blobs. `previousPath`: a renamed file's old path. */
 export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
 /** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */

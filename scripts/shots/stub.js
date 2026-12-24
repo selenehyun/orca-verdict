@@ -71,8 +71,8 @@ if (q.has('order')) {
   const imports = [null, './types/quote', '../quote', './quote']
   text = JSON.stringify({
     ...source, id: q.get('orderOther') ? 'seed-review-order-other' : 'seed-review-order', title: 'Quote lookup', summary: '',
-    repo: orderMode === 'review-md' ? { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : (['refined', 'retry'].includes(orderMode) || (['model-pr', 'bundles'].includes(orderMode) && q.get('gh') === 'checkout')) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
-    github: (['head', 'model-pr'].includes(orderMode) || (orderMode === 'bundles' && q.get('gh'))) ? source.github : undefined,
+    repo: orderMode === 'review-md' && q.get('gh') !== 'remote' ? { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : (['refined', 'retry'].includes(orderMode) || (['model-pr', 'bundles'].includes(orderMode) && q.get('gh') === 'checkout')) ? { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40) } : undefined,
+    github: (['head', 'model-pr'].includes(orderMode) || (['bundles', 'review-md'].includes(orderMode) && q.get('gh'))) ? source.github : undefined,
     findings: orderMode === 'bundles' ? [{ id: 'quote-finding', file: 'quote.ts', line: 2, title: 'Quote skips a retry', severity: 'major', message: 'Handle a transient failure.' }] : orderMode === 'findings' ? [{ id: 'review-order-finding', file: 'src/quote.ts', line: 2, title: 'Retry can fail', severity: 'major', message: 'Handle the retry failure.' }] : [],
     notes: [],
     files: (dense || paths).map((path, i) => ({
@@ -110,6 +110,15 @@ if (['staged', 'partial'].includes(behaviorScenario)) {
 if (behaviorScenario === 'decided') {
   const doc = JSON.parse(text)
   for (const finding of doc.findings) finding.decision = { state: 'accepted', at: '2026-12-18T09:00:00Z' }
+  text = JSON.stringify(doc)
+}
+// Another hunk far below with the same TEN change, too long for one prompt.
+if (behaviorScenario === 'ask-twins') {
+  const doc = JSON.parse(text)
+  const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
+  const [del, add] = ['del', 'add'].map((type) => hunks[0].lines.find((l) => l.type === type && l.text.includes("'TEN'")).text)
+  hunks.push({ header: '@@ -60,71 +58,71 @@', lines: [{ type: 'del', oldNo: 60, text: del }, { type: 'add', newNo: 58, text: add },
+    ...Array.from({ length: 70 }, (_, i) => ({ type: 'ctx', oldNo: 61 + i, newNo: 59 + i, text: `  const total${i} = subtotal(items) // evidence line ${i} ${'.'.repeat(20)}` }))] })
   text = JSON.stringify(doc)
 }
 // default: a person who never set it gets the manifest's default (real.mjs passes it), as from Orca.
@@ -198,12 +207,13 @@ const handlers = {
     const eng = q.get('locale') === 'en'
     const hasFinding = file.includes('-finding')
     const checks = [
-      behaviorScenario === 'delete' ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return total - 10", text: 'The old TEN path subtracted ten without a floor.' }
+      ['delete', 'ask-delete'].includes(behaviorScenario) ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return total - 10", text: 'The old TEN path subtracted ten without a floor.' }
       : hasFinding ? { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities used to lower the subtotal, but now count as zero.' : '전에는 음수 수량이 소계를 낮췄지만 이제 0으로 계산돼요.' }
       : innerWidth < 900 ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'VIP') return total * 0.8", text: '전에는 VIP 코드에 할인이 없었지만 이제 20% 할인해요.' }
       : { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return Math.max(0, total - 10)", text: eng ? 'The TEN discount could go negative before, but now stops at zero.' : '전에는 TEN 할인 후 음수가 됐지만 이제 0에서 멈춰요.' },
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
     ]
+    if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }
     const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
     const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -226,16 +236,21 @@ const handlers = {
     await new Promise((resolve) => (window.__syntaxReads ??= []).push(resolve))
     return { text: ref.includes('...') ? syntax.source.base : syntax.source.head }
   },
-  // ?order=review-md: a project whose REVIEW.md speaks of the order; held back while `hold-rules` is set, as a first read is; `long-reason`: a path stands in for a reason.
+  // ?order=review-md: a project whose REVIEW.md speaks of the order; held back while `hold-rules` is set, as a first read is; `long-reason`: a path stands in for a reason; `first-pattern`: other files to read first.
   'review.rules': async (input) => {
+    // Scene review-md-draft: the answer it wants (null: a read that failed).
+    const wanted = sessionStorage.getItem('rules-answer')
+    if (wanted) return JSON.parse(wanted)
     if (q.get('order') !== 'review-md') return null
     window.__rulesAsked = input
     if (sessionStorage.getItem('hold-rules')) await new Promise((resolve) => { window.__releaseRules = resolve })
-    return { hash: 'seeded', text: 'seeded', rules: [
-      { pattern: 'apps/*/src/services/**/domain/**', target: 'first', reason: sessionStorage.getItem('long-reason') ? 'apps/shop-api/src/services/order/domain/aggregates/orderLineCalculationAndRoundingRulesForEveryCurrencyWeSell.ts' : '업무 규칙이 여기에 있음' },
+    return { hash: sessionStorage.getItem('first-pattern') ?? 'seeded', text: 'seeded', rules: [
+      { pattern: sessionStorage.getItem('first-pattern') ?? 'apps/*/src/services/**/domain/**', target: 'first', reason: sessionStorage.getItem('long-reason') ? 'apps/shop-api/src/services/order/domain/aggregates/orderLineCalculationAndRoundingRulesForEveryCurrencyWeSell.ts' : '업무 규칙이 여기에 있음' },
       { pattern: 'apps/*/src/routes/**', target: 'skim', reason: '테스트와 validation이 자동으로 적용됨' }
     ] }
   },
+  // Scene review-md-draft sets what the worker knows of the draft.
+  'skills.draft': async () => JSON.parse(sessionStorage.getItem('draft-answer') ?? '{}'),
   // A checkout review whose branch has no PR (gh-stub.js replaces this with the recorded sandbox PR).
   'gh.load': async () => { throw new Error('\u2063i18n:gh.err.noPr') },
   'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' } })

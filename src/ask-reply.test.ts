@@ -52,6 +52,41 @@ test('an inline answer can carry a proposal but no authorization', async () => {
   }
 })
 
+test('an answer can suggest a GitHub reply; one that is not plain short text never reaches the reply box', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'verdict-suggest-'))
+  const previous = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+  process.env.HOME = process.env.USERPROFILE = home
+  const worker = await mountWorker(main, { host: mockHost({}) })
+  try {
+    const send = (id: string, githubReply: unknown) => callTool('review_reply', { id, text: 'Yes.', githubReply }, { cwd: home })
+    const read = async (id: string) => {
+      const got = await worker.request('ask.replies', { ids: [id] })
+      assert.ok('replies' in got)
+      return got.replies[id]
+    }
+    await send('q-reply', ' Right, \u2764\ufe0f \u{1f468}\u200d\u{1f4bb}\r\n\r\nI will clamp `total` at 0. ')
+    assert.equal((await read('q-reply'))!.githubReply, 'Right, \u2764\ufe0f \u{1f468}\u200d\u{1f4bb}\n\nI will clamp `total` at 0.')
+    // A family, two flags, a skin tone, a heart and a heart on fire.
+    const emoji = '\u{1f468}\u200d\u{1f469}\u200d\u{1f467} \u{1f1f0}\u{1f1f7} \u{1f3f3}\ufe0f\u200d\u{1f308} \u{1f44d}\u{1f3fd} \u2764\ufe0f \u2764\ufe0f\u200d\u{1f525}'
+    await send('q-emoji', emoji)
+    assert.equal((await read('q-emoji'))!.githubReply, emoji)
+    // GitHub Markdown and tags alike come through as written: nothing is rewritten, the box shows it as text.
+    await send('q-markdown', 'Two things:\n\n- **Round** it\n- Keep <b>`VIP`</b>\n\n```suggestion\n  if (vip) return Math.round(total * 0.8)\n```')
+    assert.equal((await read('q-markdown'))!.githubReply, 'Two things:\n\n- **Round** it\n- Keep <b>`VIP`</b>\n\n```suggestion\n  if (vip) return Math.round(total * 0.8)\n```')
+    await send('q-none', '')
+    assert.equal('githubReply' in (await read('q-none'))!, false)
+    for (const bad of [['x'], null, 'x'.repeat(1001), 'a\u0007b', 'a\u202eb', 'a\u200bb', 'a\u{e0041}b', 'a\u200eb', 'a\u00adb', 'a\u3164b', 'a\u{e0100}b', 'Done' + '\u200d'.repeat(900), 'Done' + '\ufe0f\u200d\u200c'.repeat(300)])
+      await assert.rejects(send('q-bad', bad), /githubReply/)
+    // Written by something else than the tool: the answer still comes, without the reply.
+    await writeFile(join(repliesDir(home), 'q-file.json'), JSON.stringify({ text: 'Yes.', at: '', githubReply: 'a\u202eb' }))
+    assert.deepEqual(await read('q-file'), { text: 'Yes.', at: '' })
+  } finally {
+    await worker.deactivate()
+    for (const [key, value] of Object.entries(previous)) value === undefined ? delete process.env[key] : (process.env[key] = value)
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
 test('review_reply carries ordered trace hops to the line question', async () => {
   const homedir = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'
   const previous = process.env[homedir]

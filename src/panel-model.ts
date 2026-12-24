@@ -140,12 +140,17 @@ export function navOrder(m: PanelModel): string[] {
   return [...m.first, ...m.batch].flatMap((s) => s.groups.map((g) => g.lead.id))
 }
 
+/** The rows J and K go through, and which of them `id` is in (-1: none). */
+export function rowAt(m: PanelModel, id: string | undefined) {
+  const open = navOrder(m)
+  const order = open.length ? open : [...m.outside, ...m.decided].map((f) => f.id)
+  return { order, at: order.findIndex((x) => x === id || (!!id && groupTargets(m, x).includes(id))) }
+}
+
 /** J (1) and K (-1) from finding `id`: the next row as drawn, wrapping. From one that is in no open row (decided,
  *  filtered out) they start at the list's ends; with every finding decided they go through the rest. */
 export function stepRow(m: PanelModel, id: string | undefined, by: 1 | -1): string | undefined {
-  const open = navOrder(m)
-  const order = open.length ? open : [...m.outside, ...m.decided].map((f) => f.id)
-  const at = order.findIndex((x) => x === id || (!!id && groupTargets(m, x).includes(id)))
+  const { order, at } = rowAt(m, id)
   return order[at < 0 ? (by > 0 ? 0 : order.length - 1) : (at + by + order.length) % order.length]
 }
 
@@ -192,19 +197,24 @@ const FIRST = -1
 const basename = (path: string) => path.split('/').at(-1)!
 const folder = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
 const patch = (file: ReviewFile) => file.hunks?.flatMap((hunk) => hunk.lines) ?? []
+/** Nothing to read as code, whatever word is in the name. A binary file without one of these endings has the note 'binary' on a PR. */
+const media = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|heic|svg|woff2?|ttf|otf|eot|mp[34]|mov|webm|wav|ogg|pdf|zip|t?gz|jar|wasm)$/
 const imports = /^\s*(?:import\s|from\s+\S+\s+import\s|#include\s|using\s|use\s+\S+::)/
 
-function category(file: ReviewFile) {
+/** The built-in step. A file of `keep` (it has a finding or the like) is never for skimming. */
+function category(file: ReviewFile, keep: ReadonlySet<string>) {
+  const kept = keep.has(file.path)
   const path = file.path.toLowerCase()
   const name = basename(path)
   const changes = patch(file).filter((line) => line.type !== 'ctx')
   const lines = changes.filter((line) => line.text.trim())
-  if (
+  if (file.note === 'binary' || media.test(name)) return kept ? 2 : skim
+  if (!kept && (
     file.note === 'renamed' || (file.previousPath && file.hunks && !changes.length) ||
     /(?:^|\/)(?:__generated__|generated|dist|vendor)\//.test(path) ||
     /(?:^|[.-])(?:generated|gen)\.|_pb2\.py$|\.lock(?:\.json)?$|^pnpm-lock\.yaml$|^bun\.lockb$|^package-lock\.json$|^go\.sum$|^npm-shrinkwrap\.json$/.test(name) ||
     (lines.length && lines.every((line) => imports.test(line.text)))
-  ) return skim
+  )) return skim
   if (/(?:^|\/)(?:tests?|__tests__|spec|fixtures)\/|[._-](?:test|spec)\.|(?:^|\/)test_[^/]+|_test\.go$/.test(path)) return 3
   // A folder counts only by its whole name (`src/api/`, `__types__/`), a file by any part of its own (`order.schema.ts`).
   const named = (words: string) => new RegExp(`(?:^|/)_*(?:${words})_*/|(?:^|[/._-])(?:${words})(?:[._-][^/]*)?$`).test(path)
@@ -245,10 +255,10 @@ const emptySteps = (language: Locale): OrderStep[] => [
   ...labels.map((key, id) => ({ id, name: t(`order.${key}`, {}, language), reason: t(`order.${key}Reason`, {}, language), paths: [] }))
 ]
 
-export function ruleOrder(files: ReviewFile[], language: Locale): ReviewOrder {
+export function ruleOrder(files: ReviewFile[], language: Locale, keep: ReadonlySet<string> = new Set()): ReviewOrder {
   const steps = emptySteps(language)
-  for (const file of files) steps[category(file) - FIRST]!.paths.push(file.path)
-  return { steps: steps.filter((step) => step.paths.length), features: {}, relations: relationsOf(files), guided: Object.create(null) }
+  for (const file of files) steps[category(file, keep) - FIRST]!.paths.push(file.path)
+  return { steps: steps.filter((step) => step.paths.length), features: {}, relations: relationsOf(files), guided: Object.create(null), unrefined: true }
 }
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -319,7 +329,8 @@ const matches = (pattern: string[], path: string[]) =>
   wild(pattern, path, '**', (part, name) => part === name || wild(part, name, '*', (a, b) => a === '?' || a === b))
 
 /** `order` with the files REVIEW.md speaks of in the steps it names. As with a late model answer, every row up to the last pinned
- *  one stays where it is. No rule puts a file of `keep` in skim. With `only`, just these files move. */
+ *  one stays where it is, except that a file to read first goes there unless it is pinned itself. A file of `keep` is never in
+ *  skim. With `only`, just these files move. */
 export function guideOrder(order: ReviewOrder, files: ReviewFile[], language: Locale, { rules, keep, pinned, only }: {
   rules: ReviewRule[]; keep: ReadonlySet<string>; pinned: ReadonlySet<string>; only?: ReadonlySet<string>
 }): ReviewOrder {
@@ -336,12 +347,12 @@ export function guideOrder(order: ReviewOrder, files: ReviewFile[], language: Lo
   const compiled = rules.map(({ pattern, target, reason }) => ({ parts: pattern.split('/'), id: RULE_TARGETS.indexOf(target) + FIRST, reason }))
   const moves = files.flatMap((file) => {
     const { path } = file
-    if (fixed.has(path) || !owners.has(path) || (only && !only.has(path))) return []
+    if (pinned.has(path) || !owners.has(path) || (only && !only.has(path))) return []
     const names = path.split('/')
     const at = compiled.findIndex(({ parts, id }) => !(id === skim && keep.has(path)) && matches(parts, names))
-    if (at < 0 && guided[path] === undefined) return []
-    return [{ path, at: at < 0 ? compiled.length : at, id: compiled[at]?.id ?? category(file), reason: compiled[at]?.reason }]
-  }).filter(({ id }) => id >= floor).sort((a, b) => a.at - b.at)
+    if (at < 0 && guided[path] === undefined && !(owners.get(path) === skim && keep.has(path))) return []
+    return [{ path, at: at < 0 ? compiled.length : at, id: compiled[at]?.id ?? category(file, keep), reason: compiled[at]?.reason }]
+  }).filter(({ path, id }) => id === FIRST || (!fixed.has(path) && id >= floor)).sort((a, b) => a.at - b.at)
   for (const { path, id, reason } of moves) {
     const from = steps[owners.get(path)! - FIRST]!.paths
     from.splice(from.indexOf(path), 1)
@@ -360,9 +371,7 @@ export function guideOrder(order: ReviewOrder, files: ReviewFile[], language: Lo
   return { ...order, steps: steps.filter(({ paths }) => paths.length), guided }
 }
 
-/** The files a rule put in skim. */
-export const skimmedByRule = (order: ReviewOrder) =>
-  order.steps.find(({ id }) => id === skim)?.paths.filter((path) => order.guided[path] !== undefined) ?? []
+export const skimmed = (order: ReviewOrder) => order.steps.find(({ id }) => id === skim)?.paths ?? []
 
 /** The files a rule put in skim that the model lists in an earlier step: REVIEW.md's own exception holds for this change. */
 export function raisedBy(order: ReviewOrder, raw: unknown): Set<string> {
@@ -370,7 +379,7 @@ export function raisedBy(order: ReviewOrder, raw: unknown): Set<string> {
     const { id, paths, bundles } = record(item)
     return typeof id === 'number' && id >= 0 && id < skim ? [...list(paths), ...list(bundles).flatMap((bundle) => list(record(bundle).paths))] : []
   }))
-  return new Set(skimmedByRule(order).filter((path) => listed.has(path)))
+  return new Set(skimmed(order).filter((path) => order.guided[path] !== undefined && listed.has(path)))
 }
 
 /** The project's reason, when it is about every one of `paths`. */

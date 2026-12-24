@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildSides, splitAnchor, splitRow, findingLines, hunkOf, hunkRanges, modelLine, zoneAnchors } from './diff-model'
+import { buildSides, splitAnchor, splitRow, findingLines, hunkChanges, hunkOf, hunkRanges, modelLine, zoneAnchors } from './diff-model'
 import { fileStatus, isOneSided, type ReviewFile } from './format'
 
 const file: ReviewFile = {
@@ -90,40 +90,42 @@ test('new and deleted files are one side: a deleted file shows its old lines, nu
   assert.deepEqual(buildSides(added).newNos, [undefined, 1, 2])
 })
 
-test('split: shared lines pair up; a card inside a change goes to the change end on both sides, so neither side paints over code', () => {
+test('split: shared lines pair up; a card inside a change goes to the change end', () => {
   const s = buildSides(file)
   // Headers and context, [original, modified] model lines.
   assert.deepEqual(s.pairs, [[1, 1], [2, 2], [4, 4], [5, 5], [6, 6], [7, 8]])
   // Under a context line followed by another shared line: right under it on both sides.
-  assert.deepEqual(splitAnchor(s, 4), { orig: 4, mod: 4 })
-  // Under "one" (model 2), which a change follows: under the change, on both sides.
-  assert.deepEqual(splitAnchor(s, 2), { orig: 3, mod: 3 })
-  // Under an added line (TWO, model line 3): after the change on both sides (left: "two", right: "TWO").
-  assert.deepEqual(splitAnchor(s, 3), { orig: 3, mod: 3 })
-  // Under "new" (model 7) in the second hunk: the left has no line there, so its twin goes under "twenty".
-  assert.deepEqual(splitAnchor(s, 7), { orig: 6, mod: 7 })
-  // Past the last shared line: under each side's last line.
-  assert.deepEqual(splitAnchor(s, 8), { orig: 7, mod: 8 })
+  assert.equal(splitAnchor(s, 4), 4)
+  // Under "one" (model 2), which a change follows: under the change.
+  assert.equal(splitAnchor(s, 2), 3)
+  // Under an added line (TWO, model line 3), the change's last.
+  assert.equal(splitAnchor(s, 3), 3)
+  // Under "new" (model 7) in the second hunk.
+  assert.equal(splitAnchor(s, 7), 7)
+  // Past the last shared line.
+  assert.equal(splitAnchor(s, 8), 8)
 })
 
-test('split: a card under a deleted row gets a twin on the same row on the right, or the change end when the right is shorter', () => {
-  const s = buildSides(file)
-  // Original 3 ("two") is the first row of its change; the right's first row there is model 3 ("TWO").
-  assert.equal(splitRow(s, 3), 3)
-  const long = buildSides({ path: 'b.ts', hunks: [{ header: '@@ -1,4 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'a' }, { type: 'del', oldNo: 2, text: 'b' }, { type: 'del', oldNo: 3, text: 'c' }, { type: 'del', oldNo: 4, text: 'd' }, { type: 'add', newNo: 2, text: 'B' }, { type: 'ctx', oldNo: 5, newNo: 3, text: 'e' }] }] })
-  // Three deleted rows against one added: the third one's twin goes under the change's last right line.
-  assert.equal(splitRow(long, 5), 3)
-  assert.equal(splitRow(long, 3), 3)
-  // A shared line after one deleted and two added rows: its own row on the right ("e" is right model 5).
-  const grown = buildSides({ path: 'c.ts', hunks: [{ header: '@@ -1,3 +1,4 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'a' }, { type: 'del', oldNo: 2, text: 'b' }, { type: 'add', newNo: 2, text: 'X' }, { type: 'add', newNo: 3, text: 'Y' }, { type: 'ctx', oldNo: 3, newNo: 4, text: 'e' }] }] })
-  assert.equal(splitRow(grown, 4), 5)
+const hunk = (...lines: string[]) => {
+  let oldNo = 0, newNo = 0
+  return buildSides({ path: 'b.ts', hunks: [{ header: '@@ -1 +1 @@', lines: lines.map((l) => l[0] === '-' ? { type: 'del', oldNo: ++oldNo, text: l } : l[0] === '+' ? { type: 'add', newNo: ++newNo, text: l } : { type: 'ctx', oldNo: ++oldNo, newNo: ++newNo, text: l }) }] })
+}
+
+test('split: a card gets a twin on its row on the other side, and none where that side has only filler', () => {
+  const rows = (lines: string[], from: 'old' | 'new', count: number) => Array.from({ length: count }, (_, i) => splitRow(hunkChanges(hunk(...lines)), i + 1, from))
+  // Model line 1 is the hunk header. Rows: a|a, b|B, c, d, e|e.
+  assert.deepEqual(rows([' a', '-b', '-c', '-d', '+B', ' e'], 'old', 6), [1, 2, 3, undefined, undefined, 4])
+  assert.deepEqual(rows([' a', '-b', '-c', '-d', '+B', ' e'], 'new', 4), [1, 2, 3, 6])
+  // Only added, then only deleted, at the end of the file.
+  assert.deepEqual(rows([' a', '+x', '+y', ' b', '-z'], 'new', 5), [1, 2, undefined, undefined, 3])
+  assert.deepEqual(rows([' a', '+x', '+y', ' b', '-z'], 'old', 4), [1, 2, 5, undefined])
 })
 
-test('split: a box under an added row gets a twin on the same row on the left, or the change end when the left is shorter', () => {
-  const long = buildSides({ path: 'b.ts', hunks: [{ header: '@@ -1,4 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'a' }, { type: 'del', oldNo: 2, text: 'b' }, { type: 'del', oldNo: 3, text: 'c' }, { type: 'del', oldNo: 4, text: 'd' }, { type: 'add', newNo: 2, text: 'B' }, { type: 'ctx', oldNo: 5, newNo: 3, text: 'e' }] }] })
-  // "B" (model 3) sits on the row of "b" (original 3).
-  assert.equal(splitRow(long, 3, 'new'), 3)
-  // A new file: the left has only the hunk header, so every twin goes under it.
-  const added = buildSides({ path: 'n.ts', hunks: [{ header: '@@ -0,0 +1,3 @@', lines: [1, 2, 3].map((n) => ({ type: 'add' as const, newNo: n, text: `l${n}` })) }] })
-  assert.equal(splitRow(added, 3, 'new'), 1)
+test('split: rows follow the steps Monaco lines a change up in, not only the change', () => {
+  // Old line 2 became new lines 2 to 5; the words old 2 and new 5 share put them on one row.
+  const change = { originalStartLineNumber: 2, originalEndLineNumber: 2, modifiedStartLineNumber: 2, modifiedEndLineNumber: 5, charChanges: [
+    { originalStartLineNumber: 2, originalStartColumn: 1, originalEndLineNumber: 2, originalEndColumn: 1, modifiedStartLineNumber: 2, modifiedStartColumn: 1, modifiedEndLineNumber: 5, modifiedEndColumn: 1 }
+  ] }
+  assert.deepEqual([2, 3, 4, 5, 6].map((n) => splitRow([change], n, 'new', () => 20)), [undefined, undefined, undefined, 2, 3])
+  assert.equal(splitRow([change], 2, 'old', () => 20), 5)
 })

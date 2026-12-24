@@ -8,7 +8,7 @@ import { levelOf, type Level } from '../../src/format'
 import { reasonLabel } from '../../src/decisions'
 import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
-import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
+import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, rowAt, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -38,24 +38,25 @@ body.list-collapsed .panel { visibility: hidden; }
 .panel .row .g { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; text-align: center; }
 .panel .row .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; }
 .panel .row .x { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; }
-.panel .row .m { grid-column: 2 / 4; display: flex; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); opacity: .85; }
+.panel .row .m { grid-column: 2 / 4; display: flex; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); }
 .panel .row .m .verify { color: var(--orca-foreground); }
 /* A handed-over finding stays in place: the badge says it waits on the agent; an answer is news. */
 .panel .row .m .badge { white-space: nowrap; }
-.panel .row .m .badge.waiting { color: #8b5cf6; }
+.panel .row .m .badge.waiting { color: #7c3aed; }
 html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .panel .row .m .badge.answered { color: var(--orca-foreground); font-weight: 600; }
 .panel .row .m .badge.unverified { color: var(--tone-caution); }
 .panel .row .m .badge.revisit { color: var(--tone-caution); font-weight: 600; }
 .panel .row .m .badge.agreed { font: 11px var(--code-font); padding: 0 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
 .panel .row.outside::before { background: var(--orca-muted-foreground); opacity: .4; }
-.panel .row.outside .m { grid-column: 3; opacity: .7; font: 11px var(--code-font); }
+.panel .row.outside .m { grid-column: 3; font: 11px var(--code-font); }
 .panel .row[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
+.panel .row[aria-current="true"] .m .badge:is(.unverified, .revisit) { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-foreground)); }
 .panel .row.dup .x { color: var(--orca-foreground); font-weight: 600; }
 .panel .row.mute .t { color: var(--orca-muted-foreground); }
 .panel .row.compact { padding: 4px 12px 4px 16px; }
 .panel .row.compact .t { -webkit-line-clamp: 1; }
-.panel .row.compact .x { font: 11px var(--code-font); opacity: .8; }
+.panel .row.compact .x { font: 11px var(--code-font); }
 .panel .row.clean::before { background: var(--orca-muted-foreground); opacity: .4; }
 .panel .sub { margin: 0 6px 4px 36px; padding-left: 10px; border-left: 1px dashed var(--ctl-line); display: grid; }
 .panel .sub .loc { text-align: left; padding: 2px 0; font: 12px var(--code-font); color: var(--orca-muted-foreground); }
@@ -76,14 +77,15 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .cov .covbar i { display: block; height: 100%; background: var(--add); }
 .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
 .resize::after { content: ''; position: absolute; left: 2px; top: 50%; height: 28px; margin-top: -14px; width: 2px; border-radius: 1px; background: var(--ctl-line); }
+/* A 24px press area: into the diff's own margin, not over the list's rows. */
+.resize::before { content: ''; position: absolute; inset: 0 -18px 0 0; }
 .resize:hover::after { background: var(--focus); }
 
 .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 12px 8px 26px; }
 .bulk .d { flex: 1 1 100%; font-size: 12px; color: var(--orca-muted-foreground); }
-/* Sub-headings under a section (a folder, 미해결/해결됨): one size, on the rows' left edge. */
-.gh-list .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gh-list .row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabs { display: flex; gap: 4px; margin-top: 10px; }
+/* Sub-headings under a section (a folder) and the conversation's own words: one size, on the rows' left edge. */
+.conv .gh-sub, .plist > .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
 .tab { display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .tab:hover { color: var(--orca-foreground); }
 .tab[aria-selected="true"] { background: var(--orca-accent); color: var(--orca-accent-foreground); font-weight: 600; }
@@ -101,6 +103,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
 .frow .plus, .frow .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 html.dark .frow .plus { color: #3fb950; }
+html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-foreground)); } .frow.cur .minus { color: color-mix(in srgb, var(--del) 70%, var(--orca-foreground)); }
 .frow .badge { display: inline-flex; align-items: center; gap: 4px; flex: none; height: var(--chip-h); font-size: var(--chip-font); line-height: 1; color: var(--orca-muted-foreground); white-space: nowrap; }
 .frow .badge .ic { display: inline-flex; width: 12px; height: 12px; } .frow .badge .ic svg { width: 100%; height: 100%; fill: currentColor; }
 .frow .badge.warn { padding: 0 var(--chip-px); border-radius: var(--chip-radius); color: var(--tone-caution); border: 1px solid color-mix(in srgb, var(--tone-caution) 50%, transparent); }
@@ -108,7 +111,7 @@ html.dark .frow .plus { color: #3fb950; }
 
 /** What the panel needs from the editor. */
 export type PanelHost = {
-  behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string }[]
+  behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean; id: string }[]
   focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined
   currentId(): string | undefined
@@ -130,12 +133,12 @@ export type PanelHost = {
   dismiss(): void
   mode(): string
   render(): void
-  /** The GitHub threads section, when the review is linked to a PR. */
-  github?(): HTMLElement | null
+  /** The PR's comments and threads, when the review is linked to one: how many once it is read, and the list. */
+  conversation?(): { count?: number; el(): HTMLElement } | undefined
   /** GitHub's Viewed files, when linked: then they, not the opened files, count as seen. */
   fileGroups?(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement): HTMLElement
   viewed?(): string[] | undefined
-  /** 지적 / 파일: which list shows. Files is the default while there is nothing to decide. */
+  /** 지적 / 파일 / 대화: which list shows. Files is the default while there is nothing to decide. */
   tab(): ListTab
   setTab(tab: ListTab): void
   /** Every changed file, in review order, for the files tab. */
@@ -143,7 +146,7 @@ export type PanelHost = {
   /** Sets GitHub Viewed for a file (only an explicit check does); undefined when the review is not linked. */
   toggleViewed?(path: string): void
 }
-export type ListTab = 'findings' | 'files'
+export type ListTab = 'findings' | 'files' | 'conversation'
 export type FileRow = { path: string; plus: number; minus: number; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
 type Child = Node | string | false | undefined | null
@@ -175,18 +178,20 @@ document.head.append(style)
 
 let host: PanelHost | undefined
 const openGroups = new Set<string>()
+let shownTab: ListTab | undefined
+const scrolls: Partial<Record<ListTab, number>> = {}
 /** Folds the person opened (true) or closed (false). */
 const openFolds: Record<string, boolean | undefined> = {}
 
 const root = h('aside', { class: 'panel', 'data-anchor': 'list' })
 const head = h('div', { class: 'ph' })
-const list = h('div', { class: 'plist' })
+const list = h('div', { class: 'plist', id: 'list-panel', role: 'tabpanel' })
 const foot = h('div', { class: 'pfoot' })
 const handle = h('div', { class: 'resize', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Home End Enter', 'data-anchor': 'panel.resize' })
 root.append(head, list, foot, handle)
 /** Labels on the panel's fixed elements, set on every paint so a language switch reaches them. */
 function labelFixed() {
-  root.setAttribute('aria-label', t('panel.aria'))
+  root.setAttribute('aria-label', t('tabs.aria'))
   handle.setAttribute('aria-label', t('panel.widthAria'))
   handle.title = t('panel.widthTitle')
 }
@@ -207,7 +212,7 @@ handle.setAttribute('aria-valuemax', String(WIDTH.max))
 
 export function mountPanel(next: PanelHost) {
   host = next
-  return { render: paint, targets, after, step }
+  return { render: paint, targets, after, step, place }
 }
 
 /** The list as the person sees it (a skill chip's filter applied): what A/D, J/K and the next focus go by. */
@@ -225,6 +230,12 @@ function step(id: string | undefined, by: 1 | -1): string | undefined {
   const m = drawn()
   return m && stepRow(m, id, by)
 }
+/** The row's number among those J and K go through, as "3/7, "; '' for a finding in none of them. */
+function place(id: string): string {
+  const m = drawn()
+  const { order, at } = m ? rowAt(m, id) : { order: [], at: -1 }
+  return at < 0 ? '' : `${at + 1}/${order.length}, `
+}
 /** The undecided findings from the row after `id` on, as drawn. */
 function after(id: string | undefined): Finding[] {
   const m = drawn()
@@ -239,24 +250,34 @@ function paint(r: Review): HTMLElement {
   const m = panelModel(r)
   const cur = host?.currentId()
   labelFixed()
-  head.replaceChildren(...header(m), tabs(r))
-  const scroll = list.scrollTop
-  const gh = [host?.github?.()].filter((x): x is HTMLElement => !!x)
-  const places = host?.tab() === 'findings' ? host.behavior?.() ?? [] : []
+  const talk = host?.conversation?.()
+  const tab = host!.tab()
+  list.setAttribute('aria-labelledby', `tab-${tab}`)
+  head.replaceChildren(...header(m), tabs(r, talk))
+  // Each list keeps its own place while another one shows.
+  if (shownTab && shownTab !== tab) scrolls[shownTab] = list.scrollTop
+  const scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.scrollTop
+  const places = tab === 'findings' ? host!.behavior?.() ?? [] : []
   list.classList.toggle('with-changed-behavior', !!places.length)
-  if (host?.tab() === 'files') {
-    const rows = host.files()
-    list.replaceChildren(host.fileGroups?.(rows, fileTree) ?? fileTree(rows), ...gh)
+  if (tab === 'conversation' && talk) {
+    // The same element each time, its entries too: only what changed is drawn, and the browser keeps the place around it.
+    const el = talk.el()
+    if (list.firstElementChild !== el) list.replaceChildren(el)
+  }
+  else if (tab === 'files') {
+    const rows = host!.files()
+    list.replaceChildren(host!.fileGroups?.(rows, fileTree) ?? fileTree(rows))
   }
   else {
     const behavior = places.length && h('div', { class: 'section changed-behavior-list' },
-      h('div', { class: 'changed-behavior-head' }, t('behavior.title')),
+      h('div', { class: 'changed-behavior-head', role: 'heading', 'aria-level': '2' }, t('behavior.title')),
       ...places.map((p) => btn([h('span', { class: 'tx' }, p.text), h('small', {}, `${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`)], {
-        class: 'row changed-behavior-row', title: p.text
+        class: 'row changed-behavior-row', title: p.text, 'aria-expanded': String(p.open), 'data-anchor': `row:${p.id}`, 'data-now-row': p.id
       }, () => host?.focusBehavior?.(p))))
-    list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...(behavior ? [behavior] : []), ...gh, ...cleanRows(r))
+    list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...(behavior ? [behavior] : []), ...cleanRows(r))
   }
-  list.scrollTop = scroll
+  if (tab !== 'conversation' || shownTab !== tab) list.scrollTop = scroll
+  shownTab = tab
   const cov = cleanFiles(r, seenPaths())
   const covLine = cov.total
     ? btn(
@@ -278,15 +299,15 @@ function paint(r: Review): HTMLElement {
 
 function header(m: PanelModel): HTMLElement[] {
   const { open, agent, done } = m.counts
-  return [h('div', { class: 'big', 'data-anchor': 'panel.count', role: 'status', 'aria-live': 'polite' }, h('b', {}, String(open)), h('span', {}, t('panel.count', { agent, done })))]
+  return [h('div', { class: 'big', 'data-anchor': 'panel.count' }, h('b', {}, String(open)), h('span', {}, t('panel.count', { agent, done })))]
 }
 
-/** 지적 n | 파일 n: the two lists. */
-function tabs(r: Review): HTMLElement {
+/** 지적 n | 파일 n | 대화 n: the lists. */
+function tabs(r: Review, talk: ReturnType<NonNullable<PanelHost['conversation']>>): HTMLElement {
   const cur = host!.tab()
   const tab = (id: ListTab, label: string) =>
-    btn([label], { class: 'tab', role: 'tab', 'aria-selected': String(cur === id), 'data-anchor': `tab.${id}` }, () => host!.setTab(id))
-  return h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('tabs.aria') }, tab('findings', t('tabs.findings', { n: r.findings.length })), tab('files', t('tabs.files', { n: r.files.length })))
+    btn([label], { class: 'tab', role: 'tab', id: `tab-${id}`, 'aria-controls': 'list-panel', tabindex: cur === id ? '0' : '-1', 'aria-selected': String(cur === id), 'data-anchor': `tab.${id}` }, () => host!.setTab(id))
+  return h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('tabs.aria') }, tab('findings', t('tabs.findings', { n: r.findings.length })), tab('files', t('tabs.files', { n: r.files.length })), talk && tab('conversation', talk.count === undefined ? t('gh.conversation') : t('tabs.conversation', { n: talk.count })))
 }
 
 /** The files tab: like a "Files changed" list, by folder, each with its counts, threads and Viewed box. */
@@ -371,8 +392,9 @@ function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) 
       class: `row${g ? ' dup' : ''}${f.decision ? ' mute' : ''}`,
       style: `--sev: var(--tone-${levelFor(f).tone})`,
       'aria-current': String(isCur),
+      'data-now-row': isCur ? `card:${cur}` : undefined,
       'aria-expanded': g ? String(openGroups.has(g.key)) : undefined,
-      'aria-label': g ? t('row.ariaGroup', { level: levelFor(f).label, title: f.title, n: g.members.length }) : t('row.ariaOne', { level: levelFor(f).label, title: f.title, file: f.file, line: f.line }),
+      'aria-description': g ? levelFor(f).label : `${levelFor(f).label}, ${f.file}`,
       'data-anchor': g ? `group.${g.lead.id}` : `row.${f.id}`
     },
     () => {
@@ -386,7 +408,7 @@ function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) 
     h(
       'div',
       { class: 'sub', 'data-anchor': `group.${g.lead.id}.places` },
-      ...g.members.map((x) => btn([`${short(x.file)}:${x.line}`], { class: 'loc', 'aria-current': String(x.id === cur), 'data-anchor': `row.${x.id}` }, () => host!.focus(x.id)))
+      ...g.members.map((x) => btn([`${short(x.file)}:${x.line}`], { class: 'loc', 'aria-current': String(x.id === cur), 'data-now-row': `card:${x.id}`, 'data-anchor': `row.${x.id}` }, () => host!.focus(x.id)))
     )
   ]
 }
@@ -397,7 +419,7 @@ function toggleGroup(key: string) {
 function sevHead(s: SevSection) {
   return h(
     'div',
-    { class: 'sec', 'data-anchor': `section.${s.sev}` },
+    { class: 'sec', role: 'heading', 'aria-level': '2', 'data-anchor': `section.${s.sev}` },
     dot(s.level),
     h('span', { class: 'name', style: `color: var(--tone-${s.level.tone})` }, s.level.label),
     h('span', { class: 'cnt' }, String(s.open)),
@@ -488,7 +510,7 @@ function cleanRows(r: Review): HTMLElement[] {
   if (isOpen('clean'))
     for (const f of cov.files)
       sec.append(
-        btn([h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○'), h('span', { class: 't', title: f.path }, short(f.path)), h('span', { class: 'x' }, f.seen ? t('clean.seen') : '')], { class: `row compact clean${f.seen ? ' mute' : ''}`, 'aria-label': t('clean.aria', { path: f.path, seen: f.seen ? 'yes' : 'no' }), 'data-anchor': `file.${f.path}` }, () => host!.showFile(f.path))
+        btn([h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○'), h('span', { class: 't', title: f.path }, short(f.path)), h('span', { class: 'x' }, f.seen ? t('clean.seen') : '')], { class: `row compact clean${f.seen ? ' mute' : ''}`, 'aria-description': f.path, 'data-anchor': `file.${f.path}` }, () => host!.showFile(f.path))
       )
   return [sec]
 }
@@ -534,18 +556,27 @@ function sizeByKey(key: string) {
   host?.render()
 }
 
+/** The arrows, Home and End choose a list as a click does; the keyboard stays on its tab, which is drawn again. */
+function tabByKey(from: HTMLElement, key: string) {
+  const all = [...head.querySelectorAll<HTMLElement>('.tab')]
+  const next = all.at(key === 'Home' ? 0 : key === 'End' ? -1 : (all.indexOf(from) + (key === 'ArrowLeft' ? -1 : 1)) % all.length)!
+  next.click()
+  document.getElementById(next.id)?.focus()
+}
+
 // ---- keys: registered before the editor's own listener, so these win; the rest pass through ----
 document.addEventListener(
   'keydown',
   (e) => {
     const r = host?.review()
     if (!host || !r || e.defaultPrevented || e.altKey || inPopup(e)) return
-    const t = e.target as HTMLElement
+    const t = (document.activeElement ?? e.target) as HTMLElement // Tab on a remark's quote gives the focus back first
     if (t.matches('textarea, input') && !t.classList.contains('inputarea')) return
     const mod = e.metaKey || e.ctrlKey
     const idle = host.mode() === 'none'
     if (mod) return
     else if (t === handle && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(e.key)) sizeByKey(e.key)
+    else if (t.matches('.tab') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) tabByKey(t, e.key)
     else if (!idle) return
     else if (e.key === 'Enter' && !t.closest('button, a, summary')) {
       const cur = host.currentId()
@@ -554,12 +585,15 @@ document.addEventListener(
       if (!g) return
       if (!e.repeat) (toggleGroup(g.key), host.render())
     } else if (e.key === 'Escape' && t.closest('.card')) t.blur()
-    // Only from nowhere (the page) or read-only code before the card: Tab on any other control goes on to the next one, and
+    // Only from nowhere (the page), the start card's end or read-only code before the card: Tab on any other control goes on to the next one, and
     // from code after the card (a later file, the walkthrough) it would go round for ever.
-    else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.inputarea, .native-edit-context'))) {
+    else if (e.key === 'Tab' && !e.shiftKey && (t === document.body || t.matches('.inputarea, .native-edit-context, .ac-start li:last-child button'))) {
+      const start = t === document.body && document.querySelector<HTMLElement>('.ac-start:not([hidden]) button')
       const card = document.getElementById(`card-${host.currentId()}`)
+      if (t.closest('.editor.original [data-caret]')) return // by keyboard: the new side is next
       if (t !== document.body && !(card && t.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)) return
-      if (!host.focusCurrent()) return
+      if (start) start.focus()
+      else if (!host.focusCurrent()) return
     } else return
     e.preventDefault()
     e.stopPropagation()

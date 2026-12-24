@@ -4,10 +4,10 @@
 import { MCP_NAME } from '../src/build.mjs'
 import type { Finding, Review } from '../src/format'
 import { mergeSkills, runActive, runningSkill, type Skill, type SkillStatus } from '../src/skills'
-import type { SkillsWhere } from '../src/protocol'
+import type { ReviewMdDraft, SkillsWhere } from '../src/protocol'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { btn, busyBtn, failNote, focusSoon, h } from './github'
-import { focusTerminal, ofTab, pendingActions, sent, tab, why } from './pending'
+import { focusTerminal, ofTab, onFrame, pendingActions, sent, tab, why } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -23,6 +23,8 @@ export type SkillsHost = {
   opening(): boolean
   /** Why the last 에이전트 열기 failed (until the next press). */
   openFailed(): string | undefined
+  /** The repository is known to have no REVIEW.md, and one can be drafted in it. */
+  draftable(): boolean
   where(): Omit<SkillsWhere, 'review'>
   /** Asks review.bind again (it failed when the review opened); `bound` is set when it finds the file. */
   rebind(): Promise<void>
@@ -55,7 +57,12 @@ export function mountSkills(next: SkillsHost) {
   addEventListener('pointerdown', (e) => {
     if (open && !(e.target as Element | null)?.closest?.('.skills-wrap')) (open = false), host.render()
   })
-  return { button, chips, filtered, sessionLooked }
+  onFrame('skills.draftChanged', () => void lookDraft())
+  // Orca may miss an agent's last status (its terminal was closed): asked again while the draft is being written.
+  setInterval(() => {
+    if (drafts?.draft?.kind === 'writing' && document.visibilityState === 'visible' && innerWidth > 0) void lookDraft()
+  }, 15_000)
+  return { button, chips, filtered, sessionLooked: (pressed?: boolean) => (void lookDraft(), sessionLooked(pressed)), notice }
 }
 
 const whereOf = (tags: string[]): SkillsWhere => ({ ...host.where(), review: { tags } })
@@ -222,6 +229,74 @@ function run() {
   }).then((ok) => !ok && !open && still(at) && presses.error(key) !== host.openFailed() && host.flash(textOf(presses.error(key) ?? '')))
 }
 
+const draftKey = () => `review-md ${host.cost()}`
+const draftRepo = () => {
+  const { owner, repo } = host.review()?.github ?? {}
+  return owner && repo ? { github: { owner, repo } } : {}
+}
+/** How the REVIEW.md draft of the review `of` stands. Undefined: not known, so the row says nothing. */
+let drafts: { of: string; draft?: ReviewMdDraft; notice?: { project: string; name?: string } } | undefined
+let draftLooks = 0
+async function lookDraft() {
+  const of = host.cost()
+  const turn = ++draftLooks
+  if (!host.review()) return
+  const out = await tab('skills.draft', draftRepo()).catch(() => undefined)
+  if (turn !== draftLooks) return
+  const now = out && of === host.cost() ? { of, ...out } : undefined
+  if (JSON.stringify(now) === JSON.stringify(drafts)) return
+  drafts = now
+  host.render()
+}
+const draftKnown = () => (drafts?.of === host.cost() ? drafts : undefined)
+/** REVIEW.md 초안 만들기: an agent in a new worktree. The review stays as it is. */
+function draft() {
+  const at = shownNow()
+  const key = draftKey()
+  if (presses.busy(key)) return
+  void presses.run(key, async () => {
+    const { workspace, ready } = await tab('skills.draftReviewMd', draftRepo(), { timeoutMs: 120_000 })
+    await lookDraft()
+    if (ready) return // it was there already: the row and the notice say so
+    host.flash(t('skills.draftStarted', { workspace }))
+    if (!open || !still(at)) return
+    open = false
+    focusSoon(() => document.querySelector<HTMLElement>('.skills-btn')?.focus())
+  }).then((ok) => {
+    if (ok) return
+    if (!open || !still(at)) return host.flash(textOf(presses.error(key) ?? ''))
+    document.querySelector('.skills-md [role=alert]')?.scrollIntoView({ block: 'nearest' }) // it makes the row taller
+  })
+}
+/** Goes to the draft (`go`), or puts its notice away. */
+const seenDraft = (project: string, go?: true) =>
+  void presses.run(`draft ${project}`, () => tab('skills.draftSeen', { project, ...(go ? { open: go } : {}) })).then((ok) => {
+    if (!ok) return host.flash(textOf(presses.error(`draft ${project}`) ?? ''))
+    if (go) (open = false), host.render() // seen before: the look below changes nothing
+    void lookDraft()
+  })
+const viewDraft = (project: string) => busyBtn(t('skills.viewDraft'), { class: 'btn sm' }, presses.busy(`draft ${project}`), () => seenDraft(project, true))
+/** Over the review: a finished draft the person has not been told of, until they go there or put it away. */
+function notice(): HTMLElement[] {
+  const n = draftKnown()?.notice
+  const said = `${n?.name ? `${n.name}: ` : ''}${t('skills.draftReady')}`
+  return n ? [h('div', { class: 'hintbar draft-ready', 'data-say': said }, said, ' ', viewDraft(n.project), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => seenDraft(n.project)))] : []
+}
+/** The menu's last row, only where the repository has no REVIEW.md and the change under review adds none: the button, or how the draft stands. */
+function draftRow() {
+  const known = draftKnown()
+  if (!known || !host.draftable() || host.review()?.files.some((f) => f.path === 'REVIEW.md')) return ''
+  const { kind, project, terminalId, asks, starting } = known.draft ?? {}
+  const why = !kind ? t('skills.noReviewMdWhy') : starting ? t('skills.draftStarting') : ''
+  const make = (label: string) => busyBtn(label, { class: 'btn sm', 'aria-describedby': why ? 'skills-md-why' : undefined }, presses.busy(draftKey()), draft)
+  return h('div', { class: 'skills-md', role: 'group', 'aria-labelledby': 'skills-md' },
+    h('b', { id: 'skills-md' }, asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd')),
+    why ? h('p', { class: 'hint', id: 'skills-md-why' }, why) : null,
+    h('div', { class: 'skills-foot' }, failNote(presses, draftKey(), draft), h('span', { class: 'spacer' }),
+      terminalId && kind !== 'ready' ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(terminalId, host.flash)) : null,
+      kind === 'ready' ? viewDraft(project!) : kind === 'stopped' ? make(t('action.retry')) : kind ? null : make(t('skills.draftReviewMd'))))
+}
+
 function popover(r: Review): HTMLElement {
   const s = host.session()
   const { list, refreshing } = shown(r)
@@ -230,14 +305,14 @@ function popover(r: Review): HTMLElement {
     e.stopPropagation() // the review's own keys (A, D, J, ...) stay out of the popover
   })
   const refresh = refreshing
-    ? h('span', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.refreshing'))
+    ? h('span', { class: 'hint', 'data-say': t('skills.refreshing') }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.refreshing'))
     : btn(t('skills.refresh'), { class: 'link' }, () => void (s ? ask(true) : background(true)).then(() => host.render()))
   pop.append(h('div', { class: 'skills-head' }, h('b', {}, t('skills.button')), refresh))
   if (!list) {
     const pending = s ? asked.has(askOf(s)) : place().bg === 'running'
     const failed = (s && askFailed.get(askOf(s))) || place().failed
     if (failed && !pending) pop.append(h('p', { class: 'hint', role: 'alert' }, failed))
-    else if (pending) pop.append(h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
+    else if (pending) pop.append(h('p', { class: 'hint', 'data-say': t('skills.loading') }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', t('skills.loading')))
     if (s) pop.append(h('p', { class: 'hint' }, t('skills.mcpHelp', { server: MCP_NAME })))
     // Nothing to list and nothing on its way (no workspace for the background call): open the agent.
     const openFailed = host.openFailed()
@@ -246,6 +321,7 @@ function popover(r: Review): HTMLElement {
         h('p', { class: 'hint' }, t('skills.noSession')),
         h('div', { class: 'skills-foot' }, openFailed ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(openFailed)) : null, h('span', { class: 'spacer' }), busyBtn(t(openFailed ? 'action.retry' : 'agent.open'), { class: 'btn sm primary' }, host.opening(), () => void host.openAgent()))
       )
+    pop.append(draftRow())
     return pop
   }
   if (!list.length) pop.append(h('p', { class: 'hint' }, t('skills.empty')))
@@ -267,7 +343,7 @@ function popover(r: Review): HTMLElement {
     ul.append(h('li', {}, h('label', {}, box, h('span', { class: 'skills-name' }, sk.name, typedMark), sk.description ? h('span', { class: 'skills-desc' }, sk.description) : null)))
   }
   paint()
-  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), failNote(presses, runKey(), run), runBtn))
+  pop.append(ul, h('div', { class: 'skills-foot' }, runActive(r) ? h('span', { class: 'hint' }, t('skills.running')) : !s ? h('span', { class: 'hint' }, t('skills.opensAgent')) : null, h('span', { class: 'spacer' }), failNote(presses, runKey(), run), runBtn), draftRow())
   return pop
 }
 
@@ -277,7 +353,7 @@ function button(): HTMLElement | null {
   if (!r) return null
   const b = btn([t('skills.button'), ' ▾'], { class: 'btn skills-btn', 'aria-haspopup': 'dialog', 'aria-expanded': String(open), title: t('skills.title') }, () => {
     open = !open
-    if (open) sessionLooked()
+    if (open) void lookDraft(), sessionLooked()
     host.render()
     const field = open && document.querySelector<HTMLElement>('.skills-pop input, .skills-pop button')
     if (field) focusSoon(() => { if (field.isConnected && host.review() === r) field.focus() })
@@ -317,7 +393,7 @@ function chips(): HTMLElement | null {
         () => ((filter = filter === x.name ? undefined : x.name), host.filtered())
       )
     }),
-    statusNote ? h('span', { class: 'hint', role: 'status' }, textOf(statusNote)) : null,
+    statusNote ? h('span', { class: 'hint', 'data-say': true }, textOf(statusNote)) : null,
     queued ? busyBtn(t('skills.cancel'), { class: 'btn sm' }, presses.busy('cancel'), cancel) : null,
     // A failed skill: its chip's tooltip says why (with the session's last lines); its terminal shows the rest.
     showIn ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(showIn, host.flash)) : null,

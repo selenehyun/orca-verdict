@@ -3,24 +3,26 @@
 // through Orca's own create (hooks, setup), started at the fetched PR head. Orca's create always makes a
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
-import type { HiddenRepo, PrOrder, PrPart, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
+import type { HiddenRepo, PluginRequestOutput, PrOrder, PrPart, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes } from './agent-session'
+import { MCP_NAME } from './build.mjs'
+import { inWorkspace, launch, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
 import { execProgram, lineOf } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { byName, IN_PROGRESS_SETTING, inProgressLabels, rehide } from './pr-labels'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 
-export type Run = (bin: 'git' | 'gh', args: string[], cwd: string) => Promise<string>
-export const run: Run = async (bin, args, cwd) => {
+export type Run = (bin: 'git' | 'gh', args: string[], cwd: string, /** For git. */ timeout?: number) => Promise<string>
+export const run: Run = async (bin, args, cwd, timeout) => {
   if (bin === 'gh') {
     const r = await ghExec(cwd)(args)
     if (r.missing) throw new GhError('noGh', 'gh')
     if (r.code !== 0) throw new Error(r.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`)
     return r.stdout
   }
-  return new Promise((ok, no) => execProgram('git', args, { cwd }, (e, out, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok(String(out)))))
+  return new Promise((ok, no) => execProgram('git', args, { cwd, timeout }, (e, out, err) => (e ? no(new Error((e as { killed?: boolean }).killed && timeout ? `git ${args[0]} did not finish in ${timeout / 1000} s` : String(err).trim() || e.message)) : ok(String(out)))))
 }
 
 type WorktreeProject = { id: string; name: string; path: string; remote: string }
@@ -41,13 +43,11 @@ export type PrInfo = {
  *  URL does not count: the PR is fetched through that remote. */
 export async function projectsFor(orca: OrcaWorkerApi, repo: string, exec: Run): Promise<WorktreeProject[]> {
   const { projects } = await orca.host.call('project.list')
-  const out: WorktreeProject[] = []
-  for (const p of projects.filter((x) => x.kind === 'git' && (x.hostId === 'local' || x.hostId === null))) {
+  return (await Promise.all(projects.filter((x) => x.kind === 'git' && (x.hostId === 'local' || x.hostId === null)).map(async (p) => {
     const lines = await exec('git', ['remote', '-v'], p.path).catch(() => '')
     const remote = fetchRemotes(lines).find(([, url]) => repoOfRemote(url!) === repo.toLowerCase())?.[0]
-    if (remote) out.push({ id: p.id, name: p.name, path: p.path, remote })
-  }
-  return out
+    return remote ? [{ id: p.id, name: p.name, path: p.path, remote }] : []
+  }))).flat()
 }
 
 export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): Promise<PrInfo> {
@@ -180,6 +180,192 @@ export async function openPrLocally(
   if (made && made !== local) await exec('git', ['branch', '-d', made], ws.path).catch(() => '')
   step('open')
   return { file: await open(ws.path), workspaceId, created: true }
+}
+
+type Ws = { id: string; name: string; path: string }
+type DraftProject = Omit<WorktreeProject, 'remote'> & { remote?: string }
+/** The Orca project on this machine a REVIEW.md can be drafted in: one of the PR's repository (the tab's own first), else the
+ *  tab's. None for an SSH project, a plain folder or a repository Orca does not know. */
+export async function reviewMdProject(orca: OrcaWorkerApi, tab: { id: string }, github?: { owner: string; repo: string }, exec: Run = run): Promise<DraftProject | undefined> {
+  const own = (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === tab.id)?.projectId
+  if (github) {
+    const found = await projectsFor(orca, `${github.owner}/${github.repo}`, exec)
+    return found.find((p) => p.id === own) ?? found[0]
+  }
+  const p = own && (await orca.host.call('project.list')).projects.find((x) => x.id === own && x.kind === 'git' && local(x.hostId))
+  if (!p) return
+  const remotes = fetchRemotes(await exec('git', ['remote', '-v'], p.path)).map(([name]) => name!)
+  return { id: p.id, name: p.name, path: p.path, remote: remotes.find((name) => name === 'origin') ?? remotes[0] }
+}
+
+/** Fixed text: nothing from the repository or the PR goes into it. */
+const REVIEW_MD_PROMPT = [
+  'Draft a REVIEW.md for the repository in this worktree. Verdict made the worktree for this, from the default branch.',
+  `Call the ${MCP_NAME} MCP tool review_guide with { topic: "init-review-md" } and follow the skill it returns. If you do not have that tool, stop and tell the person.`,
+  'Hand the draft over as a Verdict review, as its last section says: Verdict opens it for the person once your turn ends.',
+  'Commit, push or open a pull request only when the person asks for it.'
+].join(' ')
+
+type ReviewMdDraft = NonNullable<PluginRequestOutput<'skills.draft'>['draft']>
+const DRAFTS_KEY = 'reviewMd.drafts'
+/** The worktree of a project's draft: when an agent was started there and its terminal, when that is certain; the file opened
+ *  for the person (`opened`), and that they went there or put the notice away (`seen`). */
+type Draft = { project: DraftProject; id: string; at?: number; terminalId?: string; opened?: string; seen?: true }
+/** Every project's draft, kept in the plugin's storage. A worktree of a build that stored none is found by its name. */
+export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<string>; quietly: (ws: Ws, rel: string) => Promise<void>; show: (ws: Ws, rel: string) => Promise<void> }, exec: Run = run) {
+  const drafts = new Map<string, Draft>()
+  let saves: Promise<unknown> = Promise.resolve()
+  const save = () => (saves = saves.then(() => orca.storage.set(DRAFTS_KEY, JSON.parse(JSON.stringify([...drafts.values()])))).catch((e: unknown) => orca.log(`REVIEW.md drafts not saved: ${String(e)}`)))
+  const keep = (d: Draft) => (drafts.set(d.project.id, d), save())
+  const forget = (id: string) => drafts.delete(id) && save()
+  const failed = (e: unknown) => void orca.log(`REVIEW.md draft: ${String(e)}`)
+
+  /** Merged, as far as this clone knows (no fetch): what the draft was for is done. */
+  const onDefault = async (p: DraftProject) => {
+    const refs = p.remote ? [`refs/remotes/${p.remote}/HEAD`, `refs/verdict/default/${p.remote}`] : ['HEAD']
+    return (await Promise.all(refs.map((ref) => exec('git', ['ls-tree', '--full-tree', ref, '--', 'REVIEW.md'], p.path).catch(() => '')))).some(Boolean)
+  }
+  /** The project's draft worktree, and how the draft in it stands; no state: nothing written there yet, or it was thrown away. */
+  async function look(p: DraftProject): Promise<{ ws: Ws; d: Draft; file?: string; state?: ReviewMdDraft } | undefined> {
+    const { workspaces, truncated } = await orca.host.call('workspace.list')
+    let d = drafts.get(p.id)
+    let ws: Ws | undefined = d && workspaces.find((w) => w.id === d!.id)
+    if (d && !ws) {
+      if (truncated) throw new Error(coded('gh.local.lost')) // it may be among those left out
+      forget(p.id)
+      d = undefined
+    }
+    if (!d) {
+      const named = workspaces.filter((w) => w.projectId === p.id && local(w.hostId) && w.path !== p.path && [w.name, w.branch ?? ''].some((name) => /(^|\/)review-md(-\d+)?$/.test(name)))
+      const dated = await Promise.all(named.map(async (w) => ({ w, t: (await reviewMdDraft(w.path))?.t ?? 0 })))
+      const newest = dated.filter((x) => x.t).sort((a, b) => b.t - a.t)[0]
+      if (!newest) return
+      ws = newest.w
+      d = { project: p, id: ws.id }
+    }
+    if (await onDefault(p)) return void forget(p.id)
+    // Another look or a press may have kept one meanwhile: one record per project, so it opens once.
+    const kept = drafts.get(p.id)
+    if (kept && kept.id !== d.id) return look(p)
+    if (!kept) keep(d)
+    d = kept ?? d
+    const [on, { agents }] = await Promise.all([reviewMdDraft(ws!.path), orca.host.call('agents.list', { workspaceId: d.id })])
+    const file = on?.rel
+    const at = { ws: ws!, d, ...(file ? { file } : {}) }
+    const own = (list: typeof agents) => list.find((a) => a.terminalId === d!.terminalId) ?? list[0]
+    const agent = own(agents.filter((a) => a.state !== 'done')) ?? own(agents)
+    const terminalId = agent?.terminalId ?? d.terminalId
+    const as = (kind: ReviewMdDraft['kind'], more: Partial<ReviewMdDraft> = {}) => ({ ...at, state: { kind, project: p.id, ...(terminalId ? { terminalId } : {}), ...more } })
+    // Handed over as a review: finished, though its agent may go on to poll for the decisions. A bare file may still grow.
+    if (file && file !== 'REVIEW.md') return as('ready')
+    if (agent && agent.state !== 'done') return as('writing', agent.state === 'working' ? {} : { asks: agent.agent ?? 'agent' })
+    if (file) return as('ready')
+    if (d.opened || !d.at) return at
+    // It may still be starting, or its terminal waits for the person.
+    const recent = Date.now() - d.at < STARTING_MS
+    if (agent || !d.terminalId ? recent : await sessionIn(orca, d.id, d.terminalId) !== 'gone') return as('writing', { starting: true })
+    // A closed terminal is no way there.
+    return { ...at, state: { kind: 'stopped', project: p.id, ...(agent?.terminalId ? { terminalId: agent.terminalId } : {}) } }
+  }
+  /** `look`, and a finished draft opens behind what the person is doing: once, and again when its review comes after the file. */
+  async function settle(p: DraftProject) {
+    const found = await look(p)
+    const { d, ws, file, state } = found ?? {}
+    if (d && ws && file && state?.kind === 'ready' && !d.seen && d.opened !== file) {
+      const before = d.opened
+      d.opened = file // at once: another look meanwhile opens no second one
+      await deps.quietly(ws, file).then(save, (e: unknown) => (d.opened = before, failed(e)))
+    }
+    return found
+  }
+  const changed = () => orca.panels.post('skills.draftChanged', {})
+  let loading: Promise<void> | undefined
+  /** Read once; a failed read is an error and is tried again, since a save over it would lose the drafts. */
+  const load = () => (loading ??= orca.storage.get(DRAFTS_KEY).then((v) => {
+    for (const d of Array.isArray(v) ? v as unknown as Draft[] : []) if (typeof d?.id === 'string' && typeof d.project?.id === 'string' && typeof d.project.path === 'string') drafts.set(d.project.id, d)
+  }).catch((e: unknown) => ((loading = undefined), Promise.reject(e))))
+  const settleAll = (which: (d: Draft) => boolean) => load().then(() => Promise.all([...drafts.values()].filter(which).map((d) => settle(d.project).catch(failed).then(changed)))).catch(failed)
+
+  const drafting = new Map<string, Promise<{ workspace: string; ready?: true }>>()
+  async function draftIn(p: DraftProject): Promise<{ workspace: string; ready?: true }> {
+    await load()
+    const found = await settle(p)
+    let ws = found?.ws
+    const left = (e: Error) => new Error(coded('skills.draftLeft', { workspace: ws!.name, error: e.message }))
+    const state = found?.state
+    if (state?.kind === 'ready') return { workspace: ws!.name, ready: true }
+    if (state?.kind === 'writing') {
+      if (!state.starting || (state.terminalId && Date.now() - found!.d.at! < STARTING_MS)) return { workspace: ws!.name }
+      throw left(new Error(coded('skills.draftStarting'))) // never a second agent beside it
+    }
+    // The remote's default branch as it is now, in a place of Verdict's own. Without a remote Orca picks the base.
+    let base: string | undefined
+    if (p.remote) {
+      const into = `refs/verdict/default/${p.remote}`
+      // Under the press's own 120 s, so it says why, and a stuck fetch does not hold up the next press.
+      await exec('git', ['fetch', '--no-tags', p.remote, `+HEAD:${into}`], p.path, 100_000)
+      base = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
+      // The row went by the review's base branch as this clone last saw it.
+      if (await exec('git', ['ls-tree', '--full-tree', base, '--', 'REVIEW.md'], p.path)) throw (forget(p.id), new Error(coded('skills.draftExists')))
+    }
+    if (!ws) {
+      const create = orca.host.call('workspace.create', { projectId: p.id, name: 'review-md', ...(base ? { baseBranch: base } : {}) }).then(({ workspaceId }) => (deps.autoOpened.add(workspaceId), workspaceId))
+      holdAutoOpen.add(create)
+      const id = await create.finally(() => holdAutoOpen.delete(create))
+      keep({ project: p, id })
+      ws = (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === id)
+      if (!ws) throw new Error(coded('gh.local.lost'))
+    }
+    const { id, name } = ws
+    try {
+      const { terminalId } = await launch(orca, id, REVIEW_MD_PROMPT)
+      await keep({ project: p, id, at: Date.now(), terminalId })
+    } catch (e) {
+      // Refused outright: the next press starts one here. Otherwise it may be running.
+      await keep({ project: p, id, ...((e as { untyped?: true }).untyped ? {} : { at: Date.now() }) })
+      throw left(e as Error)
+    }
+    return { workspace: name }
+  }
+  const seen = (d: Draft | undefined) => void (d && !d.seen && ((d.seen = true), save(), changed()))
+  return {
+    /** Opens the chosen agent on the draft in a new worktree, in the background. A press meanwhile, from any tab, gets the same one. */
+    start(p: DraftProject) {
+      const running = drafting.get(p.id)
+      if (running) return running
+      const job = draftIn(p).finally(() => (drafting.delete(p.id), changed()))
+      drafting.set(p.id, job)
+      return job
+    },
+    /** The draft of the tab's project, and the first finished one of any project the person has not been told of. */
+    async state(p: DraftProject | undefined, here?: string): Promise<{ draft?: ReviewMdDraft; notice?: { project: string; name?: string } }> {
+      await load()
+      const draft = p && (await settle(p))?.state
+      for (const d of [...drafts.values()]) {
+        if (d.seen || d.id === here) continue
+        const state = d.project.id === p?.id ? draft : (await settle(d.project).catch(failed))?.state
+        if (state?.kind === 'ready') return { ...(draft ? { draft } : {}), notice: { project: d.project.id, ...(d.project.id === p?.id ? {} : { name: d.project.name }) } }
+      }
+      return draft ? { draft } : {}
+    },
+    /** The notice's or the row's button (`open`), or the notice put away. */
+    async tell(project: string, open?: true) {
+      await load()
+      const d = drafts.get(project)
+      if (open) {
+        const found = d && await look(d.project)
+        if (!found?.file) throw (changed(), new Error(coded('skills.draftGone')))
+        await deps.show(found.ws, found.file)
+      }
+      seen(d)
+    },
+    /** The person is on a review in this workspace. */
+    visited: (workspace: string) => seen([...drafts.values()].find((d) => d.id === workspace && d.opened)),
+    /** The worker started: a draft may have been finished while none ran. */
+    resume: () => settleAll(() => true),
+    /** An agent changed status. */
+    moved: (e: Parameters<ReturnType<typeof inWorkspace>>[0]) => settleAll((d) => inWorkspace(d.id, d.terminalId)(e))
+  }
 }
 
 type Project = { id: string; path: string; name: string }

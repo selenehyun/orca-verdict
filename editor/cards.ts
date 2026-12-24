@@ -10,9 +10,9 @@ import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { type Action, actionOf, ariaKey, coded, codeOf, type Key, keyOf, locale, t, text as textOf } from '../src/i18n'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
-import { answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
-import { button, codeSel, filesShown, h, keyTag, now, selHere } from './diff'
+import { announce, answerPlaces, agentWho, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
+import { accept, act, backToFinding, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
+import { button, codeSel, fileFolded, filesShown, h, keyTag, lineComment, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
@@ -249,7 +249,7 @@ export function sentChip(r: Review) {
   if (!last || handoffBusy() || unsure) return null
   const { changed } = resend(r, last.key)
   if (changed) return button([t('handoff.resend', { n: changed }), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
-  return h('span', { class: 'progress', role: 'status', 'data-anchor': 'header.status' }, sentText(last))
+  return h('span', { class: 'progress', 'data-say': true, 'data-anchor': 'header.status' }, sentText(last))
 }
 export function listenHandoff() {
   onFrame('handoff.progress', ({ text, terminalId }) => {
@@ -288,13 +288,13 @@ function renderHandoff(r: Review) {
   if (done)
     return h(
       'div',
-      { class: 'handoff', role: 'status' },
-      h('span', {}, t('handoff.where', { path: t(done.queued ? 'handoff.queued' : `handoff.path.${done.path}`), workspace: done.workspace })),
+      { class: 'handoff' },
+      h('span', { 'data-say': true }, t('handoff.where', { path: t(done.queued ? 'handoff.queued' : `handoff.path.${done.path}`), workspace: done.workspace })),
       h('span', { class: 'who' }, `${done.agent}${done.sessionId ? ` · ${t('handoff.session', { id: done.sessionId.slice(0, 8) })}` : ''} · ${new Date(done.at).toLocaleTimeString(locale())}`),
       button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(done.terminalId, flash)),
       // The worker wrote the file and the tab reloaded it: nothing to save.
       h('span', { class: 'who' }, t('handoff.noSave')),
-      last?.unrecorded ? h('span', { class: 'warn' }, t('handoff.unrecorded')) : null
+      last?.unrecorded ? h('span', { class: 'warn', 'data-say': true }, t('handoff.unrecorded')) : null
     )
   const code = codeOf(last?.error)
   // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.
@@ -306,8 +306,8 @@ function renderHandoff(r: Review) {
   if (code === 'handoff.unsure' || code === 'handoff.restarted')
     return h(
       'div',
-      { class: 'warn', role: 'status' },
-      h('span', {}, textOf(last!.error)),
+      { class: 'warn' },
+      h('span', { 'data-say': true }, textOf(last!.error)),
       ' ',
       busyBtn(t('handoff.check'), { class: 'btn sm', 'data-anchor': 'handoff.check' }, presses.busy('check'), () => void checkHandoff()),
       failNote(presses, 'check', () => void checkHandoff())
@@ -317,7 +317,7 @@ function renderHandoff(r: Review) {
     const term = last.terminalId
     // The agent waits for an answer in its terminal: the way there sits next to the wait.
     const go = term && button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(term, flash))
-    return h('p', { class: 'hint', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(last.text), go || null)
+    return h('p', { class: 'hint', 'data-say': textOf(last.text) }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(last.text), go || null)
   }
   return null
 }
@@ -467,7 +467,7 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
   })
   const card = h(
     'article',
-    { class: `card${structured ? ' parts-card' : ''}${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
+    { class: `card${structured ? ' parts-card' : ''}${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, 'data-now': `card:${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
     h('header', { class: 'card-head' },
       h('h3', { 'data-anchor': 'card.title' }, f.title),
       h('div', { class: 'meta' },
@@ -686,7 +686,7 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
   if (!questions.length && (at !== undefined || !f.thread.length)) return null
   const message = (m: Finding['thread'][number]) =>
     h('div', { class: `msg ${m.from}` }, m.from === 'human' ? h('span', { class: 'who' }, t(m.handoff === false ? 'who.me' : 'who.meHanded')) : agentWho(m.agentId), m.from === 'agent' ? answerMarkdown(m.text, [], m.citationsStale ? null : review, undefined, `finding-message:${f.id}:${m.id}`) : m.text)
-  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
+  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log', 'aria-live': 'off' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
     ...[
       ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
       ...questions.map((q) => {
@@ -726,28 +726,31 @@ function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
 
 const announcedQuestions = new Set<string>()
 let questionClock: number | undefined
-let waitingStatus: HTMLElement | undefined
+/** How many answers each finding had when it was last drawn. */
+let answersBefore: { of: Review; count: Map<string, number> } | undefined
+function announceAnswers(r: Review) {
+  const count = new Map(r.findings.map((f) => [f.id, f.thread.filter((e) => e.from === 'agent').length +
+    (f.explain?.requests ?? []).filter((q) => q.answeredLive || (q.answeredAt && !f.thread.some((e) => e.requestId === q.id))).length]))
+  if (answersBefore && sameReview(answersBefore.of, r))
+    for (const f of r.findings) {
+      const n = count.get(f.id)! - (answersBefore.count.get(f.id) ?? Infinity)
+      if (n > 0) announce(`${t('delta.answered', { n })}: ${f.title}`, 'answer')
+    }
+  answersBefore = { of: r, count }
+}
 export function updateQuestionFeedback() {
   window.clearTimeout(questionClock)
+  if (review) announceAnswers(review)
   const waiting = review?.findings.flatMap((f) => [
     ...(f.explain?.requests.filter((q) => (q.agent || q.kind === 'question') && waitingForAgent(q)) ?? []),
     ...pendingAgentRequests(f).flatMap(({ request, sending }) => sending || waitingForAgent(request) ? [request] : [])
   ]) ?? []
-  if (!waiting.length) {
-    if (waitingStatus) waitingStatus.textContent = ''
-    return
-  }
+  if (!waiting.length) return
   const next = [...document.querySelectorAll<HTMLElement>('.question-response:has([data-since])')].reverse()
     .find((row) => !announcedQuestions.has(row.dataset.question!))?.dataset.question
   if (next) {
-    if (!waitingStatus) {
-      waitingStatus = h('div', { class: 'question-status', role: 'status', 'aria-live': 'polite' })
-      document.body.append(waitingStatus)
-    }
     announcedQuestions.add(next)
-    waitingStatus.textContent = ''
-    const status = waitingStatus
-    requestAnimationFrame(() => { status.textContent = `${answerAgentName(waiting.find((q) => q.id === next)?.recipientId)} · ${t('ask.waitingReply')}` })
+    announce(`${answerAgentName(waiting.find((q) => q.id === next)?.recipientId)} · ${t('ask.waitingReply')}`, 'waiting')
   }
   questionClock = window.setTimeout(() => {
     if (waiting.some((q) => !waitingForAgent(q))) return render()
@@ -864,7 +867,7 @@ function liveRow(l: Live) {
     'div',
     { class: 'answer-row live', 'data-question': l.request.id, 'data-retry-of': l.request.retryOf },
     h('div', { class: 'answer-head' }, questionOf(l) ? `“${questionOf(l)}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)),
-    h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', doing, button(t('action.cancel'), { class: 'link' }, cancelLive))
+    h('div', { class: 'progress', 'data-say': doing }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', doing, button(t('action.cancel'), { class: 'link' }, cancelLive))
   )
 }
 
@@ -887,9 +890,9 @@ function answerRow(f: Finding, a: Answer) {
     { class: 'answer-row' },
     h(
       'div',
-      { class: 'answer-head', role: 'status' },
+      { class: 'answer-head' },
       `${stepLabel(f, a.stepId)}${head}${stops.length ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`,
-      l?.state === 'thinking' ? h('span', { class: 'more-coming' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` ${t('answer.coming')}`) : null
+      l?.state === 'thinking' ? h('span', { class: 'more-coming', 'data-say': t('answer.coming') }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` ${t('answer.coming')}`) : null
     ),
     a.answer || a.verdict ? h('div', { class: 'answer-text' }, a.verdict ? h('span', { class: `verdict v-${a.verdict}` }, verdictLabel(a.verdict)) : null, a.verdict ? ' ' : null, a.answer ? answerMarkdown(a.answer, a.steps, source, origin, `finding-answer:${f.id}:${a.id}`) : null) : null,
     a.evidence?.length
@@ -1042,6 +1045,8 @@ export function renderBar() {
   const opened = currentLine?.file
   const unchecked = review && !currentId && opened && prefs.opened.includes(opened) ? finishSummary(review, new Set(prefs.opened)).unopenedFiles : []
   const nextUnchecked = review && nextUncheckedFile(review, unchecked, opened)
+  const status = t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })
+  const picked = selected.size ? status.indexOf(' · ') : 0 // where what X picked ends: a narrow bar shows only that
   return h(
     'footer',
     { class: 'bar-wrap', 'data-anchor': 'bar' },
@@ -1052,14 +1057,14 @@ export function renderBar() {
       h('span', { class: 'keys', 'data-anchor': 'bar.keys' }, ...(
         [[keys('nextFinding', 'previousFinding'), 'keys.finding'], [keys('nextFile', 'previousFile'), 'keys.file'], [keys('select'), 'keys.select'], ['Enter', 'keys.expand'], [keys('explain'), 'keys.explain'], [keys('comment'), 'keys.comment'], [keys('undo'), 'keys.undo']] as const
       ).filter(([key]) => key).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
-      h('span', { class: `msg-line${briefMessage ? ' passing' : ''}`, role: 'status', 'aria-live': 'polite', 'data-anchor': 'bar.message' }, typeof message === 'string' ? message : message()),
+      h('span', { class: `msg-line${briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message' }, typeof message === 'string' ? message : message()),
       h('span', { class: 'spacer' }),
       costButton(),
       nextUnchecked ? button(t('summary.nextUnchecked'), { class: 'btn sm', 'data-anchor': 'bar.nextUnchecked' }, () => {
         showFile(nextUnchecked)
         document.querySelector<HTMLElement>('[data-anchor="bar.nextUnchecked"], [data-anchor="bar.send"]')?.focus({ preventScroll: true })
       }) : null,
-      h('span', { class: 'st' }, t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })),
+      h('span', { class: `st${picked ? ' picked' : ''}` }, status.slice(0, picked), h('span', {}, status.slice(picked))),
       sendButton(done)
     )
   )
@@ -1169,6 +1174,16 @@ export function renderSummary(r: Review) {
 }
 
 // ---- keys ----
+const reasonsOpen = () => mode.kind === 'dismiss'
+/** Whether one of the keys that first go back (backToFinding), an action's or an option's number, does something on the finding. */
+function acts(key: string, f = current()): boolean {
+  if (!f) return false
+  if (key === 'explain') return walkStops(f).length > 0
+  // A fix waiting for its verdict shows only the fix buttons: a number would change the choice behind it.
+  if (/\d/.test(key)) return !!f.options?.[Number(key) - 1] && needsDecision(f) && !fixPending(f)
+  if (key !== 'dismiss' && fixPending(f)) return true
+  return key !== 'fixAgain' && !f.options?.length && targets().length > 0
+}
 // One capturing listener on the frame, so these keys win over Monaco's bindings. Monaco's own input area
 // (focused when the person clicks into code) is read-only and is not typing; its find box is.
 export function bindKeys() {
@@ -1182,7 +1197,9 @@ export function bindKeys() {
     const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
     const mod = e.metaKey || e.ctrlKey // any modifier: 1-9 stay off
     const plain = !mod && !e.altKey
+    const digit = plain && /^[1-9]$/.test(e.key) ? e.key : undefined
     const action = actionOf(e)
+    const isOne = (...of: Action[]) => !!action && of.includes(action)
     if (mode.kind !== 'finish' && inPopup(e)) {
       // Esc closes an open popover or menu from anywhere (a modal dialog has its own Esc).
       const openers = () => [...document.querySelectorAll<HTMLElement>('[aria-haspopup]')]
@@ -1204,27 +1221,40 @@ export function bindKeys() {
         return
       }
     }
+    // A comment open over the code: moves close it on their way, the keys that decide first go back to the finding (backToFinding), and any
+    // other review key only closes it, as what it acts on is hidden. Over a walkthrough they all only close it: that is still open behind.
+    const goesBack = !walk && mode.kind !== 'more' && (typing || !!digit || isOne('accept', 'dismiss', 'explain', 'fixAgain'))
+    if (!hub.wideEl.hidden && !goesBack && !document.querySelector('[aria-modal="true"]')) {
+      if (typing ? mode.kind === 'dismiss' && e.key === 'Enter' : digit || (plain && e.key === 'Escape') || (modKey(e) && e.key === 'Enter' && (mode.kind === 'comment' || mode.kind === 'more'))
+        || isOne('accept', 'dismiss', 'fixAgain', 'comment', 'select', 'undo', 'explain', 'viewed', 'layout', 'fileLayout', 'focusView', 'openFile', 'ask')) {
+        once(() => (hub.closeWide(e.key === 'Escape'), render()))
+        e.preventDefault()
+        return e.stopPropagation()
+      }
+      if (plain && !typing && !action) return
+    }
     // Space on a button presses it, as everywhere.
     if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()
-    if (walk?.answer && kind === 'none' && !typing && (/^[1-9]$/.test(e.key) || (action && ['accept', 'dismiss', 'comment', 'fixAgain', 'undo', 'select', 'ask'].includes(action)))) return
+    if (walk?.answer && kind === 'none' && !typing && isOne('comment', 'undo', 'select', 'ask')) return
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
     } else if (e.key === 'Escape') {
       if (kind === 'none' && !selected.size) {
-        if (typing || !closeBehavior()) return
+        const asking = document.querySelector<HTMLButtonElement>('.changed-behavior-box.asking [aria-expanded]')
+        if (typing || !(asking ? (asking.click(), true) : closeBehavior())) return
       } else once(kind === 'none' ? clearSelected : cancel)
     } else if (modKey(e) && e.key === 'Enter') {
       if (kind === 'finish' && !t.closest('.summary')) return
       once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))
     } else if (typing) {
-      if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => mode.kind === 'dismiss' && dismiss(mode.reason, draft))
+      if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => backToFinding(reasonsOpen) ? document.querySelector<HTMLElement>('.bar-wrap .compose input')?.focus({ preventScroll: true }) : mode.kind === 'dismiss' && dismiss(mode.reason, draft))
       else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
       else if (mode.kind === 'more' && inBox(t) && /^[123]$/.test(e.key) && !draft) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
       else return
     } else if (!plain && !action) return
-    else if (plain && mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => dismiss(Number(e.key) - 1, draft))
+    else if (plain && mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => backToFinding(reasonsOpen) || dismiss(Number(e.key) - 1, draft))
     else if (plain && kind === 'more' && /^[123]$/.test(e.key)) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') {
       if (e.key !== 'Enter' || !t.matches('.summary .primary')) return
@@ -1233,8 +1263,13 @@ export function bindKeys() {
     else {
       const files = listTab() === 'files'
       const fix = !!current() && fixPending(current()!)
-      // A fix waiting for its verdict shows only the fix buttons: a number would change the choice behind it.
-      if (plain && /^[1-9]$/.test(e.key) && current()?.options?.[Number(e.key) - 1] && needsDecision(current()!) && !fix) once(() => choose(currentId!, current()!.options![Number(e.key) - 1]))
+      const deciding = digit ?? (isOne('accept', 'dismiss', 'fixAgain') ? action : undefined)
+      const goes = deciding ?? (!walk && action === 'explain' ? action : undefined)
+      if (goes && !e.repeat && backToFinding((f) => acts(goes, f), !!digit || goes === 'fixAgain')) { /* the next press acts */ }
+      // A folded file hides the finding these keys would decide: it opens first.
+      // With findings picked, Dismiss and Accept act on those, but Accept on a fix that waits for its verdict acts on this one.
+      else if (current() && deciding && !walk && !(selected.size && (action === 'dismiss' || (action === 'accept' && !fix))) && fileFolded(review!, current()!.file)) once(() => focusFinding(currentId))
+      else if (digit && acts(digit)) once(() => choose(currentId!, current()!.options![Number(digit) - 1]))
       else if (action === 'nextFinding') files ? stepFile(1) : stepFinding(1)
       else if (action === 'previousFinding') files ? stepFile(-1) : stepFinding(-1)
       else if (action === 'viewed' && hub.active()) once(() => hub.toggleViewed(currentLine?.file ?? current()?.file ?? review!.files[0].path))
@@ -1248,6 +1283,8 @@ export function bindKeys() {
       else if (action === 'accept') once(accept)
       else if (action === 'dismiss') once(() => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 }))
       else if (action === 'comment') once(() => {
+        const onLine = lineComment()
+        if (onLine) return onLine()
         const f = current()
         if (f && hub.active() && walk) closeWalk()
         if (!f || !hub.composeFinding(f)) startComment()

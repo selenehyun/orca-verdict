@@ -50,6 +50,7 @@ export declare namespace editor {
   type IMouseTarget = { type: number; position: { lineNumber: number; column: number } | null }
   type IEditorMouseEvent = { target: IMouseTarget; event: { browserEvent: MouseEvent } }
   type IEditorOptions = {
+    tabIndex?: number
     ariaLabel?: string
     smoothScrolling?: boolean
     readOnly?: boolean
@@ -104,17 +105,21 @@ export declare namespace editor {
     layoutContentWidget(widget: IContentWidget): void
     removeContentWidget(widget: IContentWidget): void
     getDomNode(): HTMLElement | null
+    getContainerDomNode(): HTMLElement
     getScrolledVisiblePosition(position: { lineNumber: number; column: number }): { top: number; left: number; height: number } | null
     getTargetAtClientPoint(clientX: number, clientY: number): IMouseTarget | null
-    onDidScrollChange(listener: () => void): IDisposable
+    onDidScrollChange(listener: (e: { scrollLeftChanged: boolean }) => void): IDisposable
     onDidLayoutChange(listener: () => void): IDisposable
     onDidChangeModel(listener: () => void): IDisposable
     onDidChangeViewZones(listener: () => void): IDisposable
     onDidChangeHiddenAreas(listener: () => void): IDisposable
     setHiddenAreas(ranges: Range[]): void
     getContentHeight(): number
-    getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number }
+    getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number; contentWidth: number }
     getTopForLineNumber(line: number): number
+    getTopForPosition(line: number, column: number): number
+    getPosition(): { lineNumber: number; column: number } | null
+    focus(): void
     getBottomForLineNumber(line: number): number
     render(forceRedraw?: boolean): void
     setScrollTop(top: number): void
@@ -135,6 +140,7 @@ export declare namespace editor {
     createDecorationsCollection(decorations?: IModelDeltaDecoration[]): IEditorDecorationsCollection
     changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void
     updateOptions(options: IEditorOptions): void
+    setSelection(selection: ISelection): void
     setSelections(selections: Selection[]): void
     getModel(): ITextModel | null
     setModel(model: ITextModel | null): void
@@ -152,6 +158,7 @@ export declare namespace editor {
     updateOptions(options: IDiffEditorOptions): void
     layout(dimension?: { width: number; height: number }): void
     onDidUpdateDiff(listener: () => void): IDisposable
+    getLineChanges(): import('../../src/diff-model').LineChange[] | null
   }
   function create(domElement: HTMLElement, options?: IEditorOptions & { value?: string; language?: string }): ICodeEditor & IDisposable
   function createDiffEditor(domElement: HTMLElement, options?: IDiffEditorOptions & { theme?: string }): IStandaloneDiffEditor

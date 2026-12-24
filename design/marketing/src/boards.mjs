@@ -72,7 +72,7 @@ export function boards(sizes) {
     { id: 'feature-pr', w: 1200, h: 800,
       html: feature(f.pr, frag('pr', { x: 72, y: 56, scale: 1056 / need('pr').width, crop: [0, 0, need('pr').width, 640] }) +
         `<div class="at" style="inset:0;background:linear-gradient(180deg, transparent 250px, var(--canvas) 600px)"></div>` +
-        frag('prThread', { x: 260, y: 318, scale: 868 / need('prThread').width })) },
+        frag('prThread', { x: 260, y: 327, scale: 868 / need('prThread').width })) },
 
     { id: 'feature-explain', w: 1200, h: 800,
       html: feature(f.explain, frag('explain', { x: 72, y: 64, scale: 1056 / need('explain').width })) },

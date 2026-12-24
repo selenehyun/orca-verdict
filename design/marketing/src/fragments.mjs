@@ -137,6 +137,9 @@ const asking = {
   }
 }
 
+/** 예제 답. 실제로는 모델이 씁니다. basis는 diff의 줄 그대로여야 제품이 받습니다. */
+const BEHAVIOR = { hunk: 'src/cart.ts#0', basis: '    sum += item.price * item.qty', text: 'Negative quantities used to lower the subtotal, but now count as zero.' }
+
 /** 화면 하나에서 여러 조각을 자릅니다.
  *  box: 네모의 [왼쪽, 위, 오른쪽, 아래]를 정하는 요소. pad: 변마다 바깥으로 넓힐 px. text: 네모 안에 꼭 보여야 할 글자.
  *  marks: 시안이 조각 안에서 다시 짚어야 하는 요소. center: 찍기 전에 화면 가운데로 옮김. */
@@ -194,7 +197,7 @@ const SCREENS = {
   pr: {
     file: `readme-pr${REVIEW_EXT}`, gh: true, whole: true, mode: 'split', w: 1280, h: 760, act: (p) => p.until(thread, 'PR 대화'),
     cut: {
-      pr: { box: all('document.body'), text: ['1 pending', 'Submit review', 'cart.ts', 'Viewed', 'GitHub threads', 'Unresolved'] }
+      pr: { box: all('document.body'), text: ['1 pending', 'Submit review', 'cart.ts', 'Viewed', 'Files 4', 'Conversation'] }
     }
   },
   prThread: {
@@ -205,6 +208,15 @@ const SCREENS = {
 
 SCREENS.pluginPr = {
   ...SCREENS.pr, w: 2000, h: 785,
+  act: async (p) => {
+    await SCREENS.pr.act(p)
+    // 기본으로 켜진 Changed behavior. README의 좁은 화면에서는 문장이 잘려 여기서만 보여 줍니다. 하네스는 꺼 두므로 켜고, 답 문장만 예제로 줍니다.
+    await p.ev(`(window.__handlers['explain.changedBehavior'] = async () => ({ checks: ${JSON.stringify([BEHAVIOR])} }), orca.settings.set('changedBehavior', true))`)
+    await p.until(`document.querySelector('.changed-behavior-inline')?.checkVisibility()`, '달라진 동작')
+    // 달라진 동작이 오면 목록이 Findings로 바뀝니다. 이 그림은 바뀐 파일 목록을 보여 줍니다.
+    await p.ev(`${anchor('tab.files')}.click()`)
+    await p.until(`${anchor('tab.files')}.getAttribute('aria-selected') === 'true'`, 'Files 탭')
+  },
   cut: { pr: { ...SCREENS.pr.cut.pr, marks: { thread } } }
 }
 const askLine = `[...document.querySelectorAll(".line-numbers")].find(e => e.checkVisibility() && e.textContent.trim() === "12")`
