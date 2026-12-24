@@ -31,7 +31,13 @@ declare module 'orca' {
   export type PrPart = { read: number; projects: PrProject[]; start?: { more: boolean } }
   export type PrResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
-  interface PluginPanelEvents { 'prs.active': string | null; 'prs.opened': null; 'prs.part': PrPart; 'prs.reviewed': { account: string; key: string } }
+  interface PluginPanelEvents {
+    'prs.active': string | null
+    'prs.opened': null
+    'prs.part': PrPart
+    /** A review was sent in this repository, or its PR `merged` was merged. */
+    'prs.reviewed': { account: string; key: string; merged?: number }
+  }
   interface PluginRequests {
     'prs.cache': {
       input: { tab?: PrListKey; view?: PrView; clear?: true; hidden?: HiddenRepo[] }
