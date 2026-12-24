@@ -119,10 +119,11 @@ export function failNote(p: Pending, key: string, retry: () => void): HTMLElemen
 
 /** The frame may not use navigator.clipboard; a copy the person pressed for goes through. */
 function copyText(text: string) {
-  const put = (e: ClipboardEvent) => (e.clipboardData!.setData('text/plain', text), e.preventDefault())
-  document.addEventListener('copy', put)
+  // On the window first: the cursor's listener takes a copy for reading the selected words.
+  const put = (e: ClipboardEvent) => (e.clipboardData!.setData('text/plain', text), e.preventDefault(), e.stopPropagation())
+  addEventListener('copy', put, true)
   if (document.execCommand('copy')) host.flash(t('gh.copied'))
-  document.removeEventListener('copy', put)
+  removeEventListener('copy', put, true)
 }
 
 // ---- Markdown, built from text nodes only (src/gh-model.ts): no raw HTML; links open outside, https only ----
@@ -168,14 +169,14 @@ async function placeOfLink(href: string) {
   return file && anchorLine(file, link.side, link.line) ? { path: file.path, side: link.side, line: link.line } : undefined
 }
 export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
-  let detailIndex = 0
+  let [detailIndex, codeIndex] = [0, 0]
   const scope = desk.scope
   function render(b: Block): HTMLElement {
     if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') {
       const code = h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))
       return h('div', { class: 'md-code' },
-        h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm' }, () => copyText(b.text))),
+        h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': cardId && `copy.${cardId}.${codeIndex++}` }, () => copyText(b.text))),
         h('pre', {}, code))
     }
     if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
@@ -1622,14 +1623,14 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
     if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]
-  const firstWords = markdown(firstLine)
-  firstWords.querySelector('.md-code')?.remove() // a fence alone: its header is no words of the comment
+  const firstWords = folded ? markdown(firstLine) : undefined
+  firstWords?.querySelector('.md-code')?.remove() // a fence alone: its header is no words of the comment
   const heading = [
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
     x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
     tab && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
-    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(firstWords.textContent || firstLine).slice(0, 80)}`) : null
+    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(firstWords?.textContent || firstLine).slice(0, 80)}`) : null
   ]
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
@@ -2655,6 +2656,8 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   // The reply can quote a historical patch that has no verified position in the current review.
   const detached = live ? placementOf(live).kind === 'apart' : !anchor || desk.held.has(card.path)
   const pinned = (first?.review && (first.review.github?.headSha ?? readHead(first.review.repo)) !== head ? undefined : first) ?? { review: detached ? null : source, origin, context: live ? threadContext(live, detached ? undefined : source) : card.context }
+  const suggest = replyAsk(live)
+  turn.suggest = !!suggest
   turnSources.set(turn, card.selection ? { ...pinned, selectionReview: pinned.review ?? source } : pinned)
   card.turns.push(turn)
   if (!first && !card.thread && !card.behavior) host.chooseBox(`ask:${turn.id}`) // it takes the place of the box it was written in
@@ -2670,7 +2673,7 @@ async function askTurn(card: Asked, q: string): Promise<boolean> {
   // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments.
   const front = place + (before.length > EARLIER_ROOM && said.length <= COMMENT_ROOM ? said + talk : talk + said)
   const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
-  const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length, replyAsk(live))
+  const out = await askAgent(q, front + end, undefined, turn.id, stays, revision || undefined, turn.prHead !== undefined, end.length, suggest)
   if (!out) {
     if (card.selection) host.selectionCancelled(turn.id)
     card.turns.splice(card.turns.indexOf(turn), 1)
@@ -2721,7 +2724,7 @@ function poll() {
     const ids = new Set(open.map(replyKey))
     toLook = toLook.filter((id) => ids.has(id))
     if (!toLook.length) toLook = [...ids]
-    void whole('ask.replies', { ids: toLook.splice(0, 50) })
+    void whole('ask.replies', { ids: toLook.splice(0, 50), suggest: open.filter((x) => x.suggest).map(replyKey) })
       .then(({ replies }) => {
         let got = false
         for (const x of open) {
@@ -2871,7 +2874,7 @@ function prepareChange(turn: Turn, note?: string) {
   const state = changeState(turn)
   if (!key || !turn.prHead || !turn.proposal || state.loading) return
   Object.assign(state, { loading: true, note, error: undefined })
-  void tab('gh.changePrepare', { key, id: turn.id, head: turn.prHead, proposal: turn.proposal }, LONG).then((target) => {
+  void tab('gh.changePrepare', { key, id: turn.id, head: turn.prHead, proposal: turn.proposal, suggest: turn.suggest }, LONG).then((target) => {
     state.target = state.step = undefined
     if ('delivery' in target) return showDelivery(turn, target.delivery)
     if ('step' in target) return void (state.step = target.step)
@@ -2909,7 +2912,7 @@ function changeBox(card: Asked, turn: Turn) {
   if (delivery) return changeGroup(turn, 'gh-change', delivery.workspace,
     h('div', {}, delivery.workspace),
     turn.workAnswer === undefined ? h('ul', {}, ...changes, going(delivery)) : null,
-    turn.workAnswer !== undefined ? h('div', {}, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review))
+    turn.workAnswer !== undefined ? h('div', {}, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review, undefined, `thread-work:${turn.id}`))
       : delivery.state === 'sending' ? h('div', { 'data-say': true }, t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }))
         // The clock is outside: inside, a screen reader would read it out every second.
         : h('div', {}, h('span', { 'data-say': true }, t('ask.changeDone.send'), ' · ', displayAgent(delivery.agent), ' ', t(turn.late ? 'ask.late' : 'ask.changeWorking')), ' ',
@@ -2948,6 +2951,7 @@ function changeBox(card: Asked, turn: Turn) {
     keepView(true)
     const live = threads.find((x) => x.id === card.thread)
     const suggest = replyAsk(live)
+    turn.suggest = !!suggest
     const context = JSON.stringify({ ...(suggest ? { replyRequest: suggest } : {}), location: card.path, lines: card.anchor, code: card.code, context: turnSources.get(turn)?.context ?? card.context, ...(live ? { comments: saidIn(live) } : {}),
       conversation: card.turns.slice(0, card.turns.indexOf(turn) + 1).map(({ q, answer, workAnswer }) => ({ q, answer, ...(workAnswer ? { result: workAnswer } : {}) })) })
     return sent('gh.changeApply', { token: target!.token, ...(state.project ? { projectId: state.project } : {}), choice: turn.choice!, context }, LONG)

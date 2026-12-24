@@ -384,7 +384,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .question-response { min-height: 36px; }
 .question-response.question-landed { background: rgba(var(--agent-line), .16); box-shadow: inset 3px 0 rgb(var(--agent-line)); }
 .question-response .answer-text { white-space: pre-wrap; }
-.question-response .btn { margin-top: 6px; }
+.question-response .btn { margin-top: 6px; } .question-response .md-code-head .btn { margin-top: 0; }
 .question-progress { color: var(--orca-muted-foreground); font-size: 12px; }
 .question-elapsed { display: inline-block; min-width: 4ch; font-variant-numeric: tabular-nums; }
 .question-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -524,7 +524,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-change ul, .gh-change ol { padding-inline-start: 1.25em; margin-block: 6px; }
 .gh-change ol { list-style: none; padding-inline-start: 0; color: var(--orca-muted-foreground); }
 .gh-change .gh-row { flex-wrap: wrap; }
-.gh-q { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gh-q { white-space: pre-wrap; overflow-wrap: anywhere; } .ac-question .gh-q { margin: 4px 0; font-weight: 600; }
 .gh-waiting, .gh-late { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--orca-muted-foreground); font-size: 12px; }
 .gh-elapsed { font-variant-numeric: tabular-nums; }
 .gh-compose .gh-where { font-family: var(--orca-font-sans); }
@@ -574,7 +574,8 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .md blockquote { padding-left: 8px; border-left: 2px solid var(--line); color: var(--orca-muted-foreground); }
 .md code { font: 12px var(--code-font); background: color-mix(in srgb, var(--orca-foreground) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orca-foreground) 8%, transparent); padding: 1px 4px; border-radius: 4px; }
 .md pre { margin: 0; padding: 8px 14px 12px; overflow-x: auto; }
-.md-code, .answer-diagram > pre { background: var(--orca-background); border: 1px solid var(--line); border-radius: var(--orca-radius); overflow: hidden; }
+.md-code, .answer-diagram > pre { background: var(--orca-background); border: 1px solid var(--line); border-radius: var(--orca-radius); }
+.md-code { overflow: hidden; }
 .md-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 0 14px; font: 12px var(--orca-font-sans); color: var(--orca-muted-foreground); user-select: none; }
 .md pre code { background: none; box-shadow: none; padding: 0; white-space: pre; line-height: 1.6; }
 .md a { color: var(--focus); }
@@ -616,11 +617,11 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-top:empty { display: none; }
 .gh-file-threads { padding: 0 0 4px; }
 /* The conversation tab (conversation.ts): entries between rules, the current one marked as a list row is. */
-.conv-item { min-width: 0; margin: 0 6px; padding: 8px 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; scroll-margin: 8px; }
+.conv-item { min-width: 0; margin: 0 6px; padding: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; scroll-margin: 8px; }
 .conv-item:first-child { border-top-color: transparent; }
 .conv-item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); border-radius: 6px; }
 .conv-item .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
-.conv-item .gh-thread[data-now] { outline-offset: 4px !important; } /* main.ts showNow draws it inside, over the boxes */
+.conv-item .gh-thread[data-now] { outline-offset: 8px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
 .conv-item > .gh-c, .conv-item > .gh-th-head + .gh-c { padding: 0; border-top: 0; }
 .conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
 .conv-item .gh-where { white-space: normal; }
@@ -767,6 +768,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .skill-chip.queued, .skill-chip.cancelled { color: var(--orca-muted-foreground); } .skill-chip.cancelled { text-decoration: line-through; }
 .gh-ask { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }
 .msg > :is(.gh-ask, .gh-row) { margin: 8px 0 0; padding: 0; background: none; }
+.gh-thread .gh-ask { padding: 0; background: none; } /* as wide as the reply box below it */
 .file-note { color: var(--orca-muted-foreground); padding: 8px 12px; }
 .file-status.renamed { font-family: var(--code-font); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
