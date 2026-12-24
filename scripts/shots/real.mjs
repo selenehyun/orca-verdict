@@ -4900,10 +4900,12 @@ if (process.argv[5] === 'gh') {
   const press = async (sel, text, held) => {
     let p
     // A redrawn card has no size for one frame: a look in that frame finds nothing, or nothing to scroll to.
+    // Something over it, as the bar below the list, would take the press, also when a redraw just moved it there: looked again, and scrolled.
     for (let i = 0; i < 10 && !p; i++) {
-      await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60) e.scrollIntoView({ block: 'center' }); return } })()`)
+      await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60 || !e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) e.scrollIntoView({ block: 'center' }); return } })()`)
       await sleep(400)
       p = await rectOf(sel, text)
+      if (p && i < 9 && !await ev(`!!document.elementFromPoint(${p})?.closest(${JSON.stringify(sel)})`)) p = undefined
     }
     if (!p) throw new Error('no ' + sel + ' ' + (text ?? ''))
     if (held) {
@@ -5516,6 +5518,7 @@ if (process.argv[5] === 'gh') {
 
     // A thread without a line has its reply box here alone: the reply an answer suggests shows in it, and is used up at the press.
     if (process.env.AGENT) {
+      if (process.env.W) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
       await conversation()
       const at = item('apart-3'), box = `document.querySelector('${at} .gh-reply textarea')`
       const suggested = () => ev(`(() => { const g = document.querySelector('${at} .gh-ghost'); return g?.checkVisibility() ? g.firstChild.textContent : null })()`)
@@ -5523,7 +5526,7 @@ if (process.argv[5] === 'gh') {
       await ev(`(() => {
         const api = window.__handlers, read = api['gh.reload']
         window.__suggest = {}
-        api['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
+        api['ask.replies'] = (input) => (window.__looked = input, { replies: Object.fromEntries(input.ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
         api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input))
       })()`)
       let asked = 0
@@ -5541,10 +5544,31 @@ if (process.argv[5] === 'gh') {
       await press(`${at} .gh-asked .gh-ask textarea`)
       await type('Only there?')
       await press(`${at} .gh-asked .gh-ask button.primary`)
-      await answer('In two places.', 'Yes, the header and the footer use it.')
-      await ev(`${box}.scrollIntoView({ block: 'center' })`)
+      // Answered by a session whose review_reply has no githubReply yet: the reply ends its text, and the worker's own code takes it out.
+      // The person is in the empty box meanwhile.
+      await wait(`window.__asked?.length === ${++asked}`)
+      const prompt = await ev('window.__asked.at(-1)')
+      const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)[1]
+      await ev(`${box}.scrollIntoView({ block: 'center' }); ${box}.focus()`)
+      await wait(`window.__looked?.ids.includes('${id}')`)
+      const { takeReplies, writeReply } = await import('../../src/ask-reply.ts')
+      const { mkdtempSync, rmSync } = await import('node:fs')
+      const home = mkdtempSync(join((await import('node:os')).tmpdir(), 'verdict-old-session-'))
+      await writeReply(home, id, { text: 'In two places.\n\n````github-reply\nYes, the header and the footer use it.\n````', at: '', agentId: 'claude' })
+      const taken = await takeReplies(home, [id], await ev('window.__looked.suggest'))
+      rmSync(home, { recursive: true })
+      await ev(`Object.assign(window.__suggest, ${JSON.stringify(taken)})`)
+      await wait(`document.querySelector('${at} .gh-asked').innerText.includes('In two places.')`)
       await sleep(300)
       await shot(`conversation-suggested-${tag}`)
+      const room = await ev(`(() => { const card = document.querySelector('${at} .gh-thread').getBoundingClientRect(); return ['textarea', '.gh-hint', '.gh-row button'].map((part) => { const b = document.querySelector('${at} .gh-reply ' + part).getBoundingClientRect(); return Math.min(b.left - card.left, card.right - b.right, card.bottom - b.bottom) }) })()`)
+      console.log('REPLY ROOM', JSON.stringify(room))
+      assert.ok(room.every((gap) => gap >= 8), `the reply part keeps clear of the card's edges: ${room}`)
+      assert.ok(prompt.includes('If review_reply lacks githubReply') && prompt.includes('fenced ````github-reply'))
+      assert.equal(await suggested(), 'Yes, the header and the footer use it.')
+      assert.equal(await ev(`document.querySelector('${at} .gh-asked').innerText.includes('footer')`), false, 'the reply is not in the answer too')
+      assert.equal(await ev(`document.activeElement === ${box}`), true, 'the person is still in the box')
+      assert.equal(await ev(`(() => { const b = document.querySelector('${at} .gh-take').getBoundingClientRect(); return !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('.gh-take') })()`), true, 'its Tab key is in view, nothing scrolled')
       assert.deepEqual(await ev(`[...document.querySelectorAll('${at} .gh-ghost, ${at} .gh-ghost *')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 1)`), [], 'nothing runs out sideways')
       await ev(`${box}.focus()`)
       await key('Tab', 'Tab')
@@ -7811,8 +7835,14 @@ if (process.argv[5] === 'gh') {
     // (Here, the closed one is asked again for the steps below.)
     await press(`${thread} .gh-asked:last-of-type button[aria-label="닫기"]`)
     assert.equal(await suggested(), null)
-    await answer(await ask('다른 곳은 정말 괜찮아?'), '네, 괜찮습니다.', NEWEST)
+    const last = await ask('다른 곳은 정말 괜찮아?')
+    await toBox()
+    await focus()
+    await answer(last, '네, 괜찮습니다.', NEWEST)
     await shows(NEWEST)
+    assert.equal(await inBox(), true) // it shows in a box that has the focus already
+    await shot('focused')
+    await toBox()
 
     // Tab takes it as text the person can undo; so does its key under the mouse. Neither posts.
     await focus()

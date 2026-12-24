@@ -505,7 +505,7 @@ export function replyRequest(x: GhThread, pr: Pick<PrMeta, 'viewer' | 'author'>)
     reviewer: 'A reviewer judges the author\'s change or answer and never promises a change, unless the comments say they will make it.',
     unknown: 'Do not guess a role: stay neutral and promise no change.'
   }[role]
-  return `Also pass githubReply as its description says: a reply for this GitHub thread, in GitHub Flavored Markdown without HTML, from the side of its poster: ${facts}. ${stance}`
+  return `Also pass githubReply as its description says: a reply for this GitHub thread, in GitHub Flavored Markdown without HTML, from the side of its poster: ${facts}. ${stance} If review_reply lacks githubReply, end text with the reply (max 1000 characters, no heading) in a block fenced \`\`\`\`github-reply.`
 }
 
 /** Big lists cross in pages of at most `budget` JSON bytes and `most` values (jsonSize). `alone: false` (a page that shares its answer): an item over the budget waits for a page of its own. */
