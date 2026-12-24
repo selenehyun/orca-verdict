@@ -10,7 +10,7 @@ The look is **monochrome and quiet**: neutral greys carry the screen, and colour
 - Take a grey (muted, accent, border) before a colour.
 - Take a variable before a value.
 
-Older code does not follow all of this yet. New and changed lines do; leave the rest alone.
+Older code does not follow all of this yet. New lines do; leave the rest alone.
 
 ## Colour
 
@@ -62,18 +62,27 @@ Verdict adds these on top. Cards and controls sit one step off the page, in both
 
 Use these and nothing between them. A variable, where there is one, comes before the number.
 
-| | Steps | Use them for |
+<!-- generated:steps (scripts/docs.mjs; do not edit) -->
+
+| | Step | Use it for |
 | --- | --- | --- |
 | Text | 10px | Key chips inside a button or row |
-| | 11px, `--chip-font` | Captions, hints, chips |
-| | 12px, `--ctl-font` | Buttons, labels, times, secondary lines, inline code |
-| | 13px | Everything people read: comments, answers, cards, text fields |
-| | 15px | The title of a finding or a dialog |
+|  | `--chip-font` (11px) | Captions, hints, chips |
+|  | `--ctl-font` (12px) | Buttons, labels, times, secondary lines, inline code |
+|  | 13px | Everything people read: comments, answers, cards, text fields |
+|  | 15px | The title of a finding or a dialog |
 | Radius | 4px | Small things inside a box: key chips, inline code |
-| | 6px | Boxes and rows |
-| | 10px | Menus, popovers, dialogs |
-| | `--ctl-radius`, `--orca-radius` | Buttons and text fields; code blocks and tables |
-| | `--chip-radius`, 50% | Chips; dots and avatars |
+|  | 6px | Boxes and rows |
+|  | 10px | Menus, popovers, dialogs |
+|  | `--ctl-radius` | Buttons and text fields |
+|  | `--orca-radius` | Code blocks and tables |
+|  | `--chip-radius` | Chips |
+|  | 50% | Dots and avatars |
+
+<!-- /generated:steps -->
+
+| | Steps | Use them for |
+| --- | --- | --- |
 | Spacing | 2px, 4px, 6px | Inside a control or a dense row |
 | | 8px, 12px | Inside a box, between its parts |
 | | 16px, 24px | Between boxes, around the page and dialogs |
@@ -81,12 +90,16 @@ Use these and nothing between them. A variable, where there is one, comes before
 | | `--ctl-h-sm` (24px) | Controls inside a box or a dense bar. 24px is the smallest press area |
 | | `--chip-h` (18px) | Chips |
 
+`scripts/style-policy.mjs`, part of `scripts/check-ci.sh`, fails when a branch adds a raw colour, a text size or radius that is not a step, or an inline `style` that sets one of these. When a value has to stay, say why on its line: `/* style-ok: <reason> */`.
+
 These stay outside the steps for a reason:
 
 - **Code** in the diff and in a finding's rows is `var(--code-size)` in `var(--code-font)`, from the person's editor settings.
 - **The welcome page's** headings (17px, and 23px to 35px) and **the list's count** (26px) are the only big text.
 - **A finding's claim** (14px) is the one sentence the person decides on.
 - **Marks drawn as text** (`●`, `▸`, `+`, `•`) take the size at which they look right.
+- **Dialogs** are rounder than a menu: twice Orca's radius (`.gh-submit`, `.summary`). A `.gh-submit` title is 14px.
+- **The one-line field** `.gh-url` is 34px high: on the welcome page and in the dialog that opens a PR, it is what people came for.
 - **A joined pair**, such as a button and its menu arrow, is round on its outer side only.
 
 Orca's radius is 10px by default and can change with a theme, so `--ctl-radius` is not the same as 6px. The seeded shots use 6px.
@@ -118,6 +131,8 @@ Two levels, no third:
 | A result that passes | `flash(text, 2000)`: the message line in the bottom bar, spoken too | A dialog |
 | A message to act on | `.gh-banner`, with `.warn` or `.err`; inside a dialog `.warn` | `flash`: it goes away |
 | Work going on | `.spin` with words that name the work | A spinner alone |
+
+`sh scripts/shots/parts.sh` draws most of them in their states, one picture per part and theme and a sheet of them all, in `.shots/parts/`. With a name (`buttons`, `chips`, `dialog`, …) it draws only that part; `--dark` or `--light` only that theme. Look there before you build a part, and again after you change one. A new part or state goes in `scripts/shots/parts.ts`, drawn by the function the screen uses.
 
 Do not style one of these to act like another: focus and `Esc` work differently in each.
 
