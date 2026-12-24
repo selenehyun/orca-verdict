@@ -467,7 +467,7 @@ export const pt: Catalog = {
   'select.askTitle': 'Abre Perguntar com o texto selecionado citado ({key.ask})',
   'tut.1': '{n, plural, one {# apontamento} other {# apontamentos}} para decidir. Vou mostrar em ordem, do mais importante para o menos {step} · Esc para pular',
   'tut.drag': "Arraste assim sobre o código que quer entender. O agente explica na hora {step} · Esc para pular",
-  'tut.ask': "Quer saber mais? Pressione {key.ask} para perguntar sobre este código {step}",
+  'tut.ask': "Quer saber mais? Pressione {key.ask} ou o ícone de interrogação ao lado do código para perguntar sobre este código {step}",
   'tut.question': "Por que este código é necessário?",
   'tut.example': "Há uma pergunta de exemplo. Envie e a resposta chega aqui. Só praticando? Esc fecha {step}",
   'tut.own': "Envie e a resposta chega aqui {step}",

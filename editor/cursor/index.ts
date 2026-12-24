@@ -119,7 +119,7 @@ let asks = 0
 
 const LEVEL_KEY = 'cursorLevel'
 const COLOR_KEY = 'cursorColor'
-const TUTORIAL_KEY = 'cursor.tutorial' // 'done' (before it had the drag and ask steps) | 'asked' (with them) | 'skipped' | 'told'; absent = never seen
+const TUTORIAL_KEY = 'cursor.tutorial' // 'done' (before it had the drag and ask steps) | 'asked' (with them, or they started by themselves) | 'skipped' | 'told'; absent = never seen
 const TAG_KEY = 'cursor.tagSeen'
 const TAG_TIMES = 3
 /** Events the director is asked about; the rest are handled by rules alone. PR mode's idle and skim are
@@ -1728,10 +1728,10 @@ export function mountCursor(host: CursorHost): CursorApi {
       return true
     }
     const open = host.asking()
-    // One without code (a finding's own, before any drag) is not the guide's.
-    const box = open?.code || cue.id === ask?.id || cue.id === example?.id ? open : undefined
     const sel = answer?.event.sel
     const picked = sel?.where === 'code' && sel.how !== 'click' && sel.path && sel.side && sel.line ? sel : undefined
+    // One without code (a finding's own, open before the drag) is not the guide's.
+    const box = open?.code || (cue.id === ask?.id && !picked) || cue.id === example?.id ? open : undefined
     // Sent or closed: the ask step is done. Without an agent the drag is the last of the two.
     if (cue.id === example?.id ? !box : (box || picked) && (cue.id === show.id || !ask)) {
       engine.pass()
@@ -1756,6 +1756,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     Object.assign(cue, { id: next.id, text })
     return true
   }
+  /** The code of the drag and ask steps, if they can work: with the cursor off a selection gets no card, and a walkthrough shows its own code. */
+  const codeToTeach = () => (level !== 'off' && !host.walking() && (host.canAsk() || director?.available) ? codeToDrag() : undefined)
   /** False when there is nothing to show. `only`: the drag and ask steps. */
   function startTutorial(manual: boolean, only = false): boolean {
     if (level === 'off' && !manual) return false
@@ -1765,11 +1767,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     const f = host.current()
     // A pull-request review may have no findings: its guide shows the GitHub controls instead.
     const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
-    const ask = host.canAsk()
-    // With the cursor off a selection gets no card; a walkthrough shows its own code.
-    const code = level !== 'off' && !host.walking() && (ask || director?.available) ? codeToDrag() : undefined
+    const code = codeToTeach()
     const cues = tutorialCues({
-      ask,
+      ask: host.canAsk(),
       only,
       ...(code ? { code } : {}),
       todo: progress(r).total - progress(r).decided,
@@ -1786,20 +1786,23 @@ export function mountCursor(host: CursorHost): CursorApi {
     return true
   }
 
-  /** Starts by itself at most once. Saved before it plays: Orca can remove this tab at any moment. Read again first: an empty
-   *  answer can also mean that Orca could not open its storage, or that another tab played it since. Not saved: not played.
+  /** Starts by itself at most once: the guide (`from` null), or its drag and ask steps for who finished it before it had them
+   *  ('done'). Saved before it plays: Orca can remove this tab at any moment. Read again first: an empty answer can also mean
+   *  that Orca could not open its storage, or that another tab played it since. Not saved: not played.
    *  shortcut: two tabs that open for the first time within milliseconds can both play it. */
-  async function startTutorialOnce() {
+  async function startTutorialOnce(from: null | 'done') {
+    const saved = from ? 'asked' : 'skipped' // the whole guide until its last step: leaving in the middle is skipping
     try {
       const seen = await orca.storage.get(TUTORIAL_KEY)
-      if (typeof seen === 'string') return void (tutorial = seen)
-      await orca.storage.set(TUTORIAL_KEY, 'skipped') // until the last step: leaving in the middle is skipping
+      if (typeof seen === 'string' && seen !== from) return void (tutorial = seen)
+      if (from && !seen) return
+      await orca.storage.set(TUTORIAL_KEY, saved)
     } catch (e) {
       return console.warn('tutorial not started: its state was not saved', e)
     }
-    if (tutorial !== null || engine.has('tutorial')) return // started by hand meanwhile
-    tutorial = 'skipped'
-    startTutorial(false)
+    if (tutorial !== from || engine.has('tutorial')) return // started by hand meanwhile
+    tutorial = saved
+    startTutorial(false, !!from)
   }
 
   function onEnded(cue: Planned, reason: string) {
@@ -2056,7 +2059,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
     // A refused read (Orca's call limit, say) is not "never seen", nor is the cursor known to be on: nothing starts by itself.
-    tutorial = refused ? 'done' : typeof tut === 'string' ? tut : null
+    tutorial = refused ? 'asked' : typeof tut === 'string' ? tut : null
     savedLevel = asLevel(lv) ?? DEFAULT_LEVEL
     setLevel(savedLevel, false)
   })()
@@ -2113,9 +2116,9 @@ export function mountCursor(host: CursorHost): CursorApi {
         window.setTimeout(function first(tries = 10) {
           if (tutorial === undefined) return void window.setTimeout(first, 100)
           if (engine.has('tutorial')) return
-          if (tutorial === null && level !== 'off') void startTutorialOnce()
+          if (tutorial === null && level !== 'off') void startTutorialOnce(null)
           else if (tutorial === 'done' && level !== 'off') {
-            if (!holdBack() && startTutorial(false, true)) saveTutorial('asked')
+            if (!holdBack() && codeToTeach()) void startTutorialOnce('done')
             else if (tries) window.setTimeout(first, 1000, tries - 1)
           } else if (tutorial === 'skipped' && level !== 'off') {
             engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')

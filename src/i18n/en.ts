@@ -477,7 +477,7 @@ export const en = {
   'select.askTitle': 'Opens Ask with the selected text quoted ({key.ask})',
   'tut.1': "{n, plural, one {# finding} other {# findings}} to decide. I'll show them in order, most important first {step} · Esc to skip",
   'tut.drag': "Drag over code you wonder about, like this. The agent explains it right away {step} · Esc to skip",
-  'tut.ask': "Want to know more? Press {key.ask} to ask about this code {step}",
+  'tut.ask': "Want to know more? Press {key.ask} or the question mark icon beside the code to ask about it {step}",
   'tut.question': "Why is this code needed?",
   'tut.example': "An example question is in the box. Send it and the answer comes here. Only practicing? Esc closes it {step}",
   'tut.own': "Send it and the answer comes here {step}",

@@ -467,7 +467,7 @@ export const fr: Catalog = {
   'select.askTitle': 'Ouvre Demander avec le texte sélectionné cité ({key.ask})',
   'tut.1': '{n, plural, one {# remarque} other {# remarques}} à décider. Je vous les montre dans l’ordre, de la plus importante à la moins importante {step} · Échap pour passer',
   'tut.drag': "Faites glisser ainsi sur le code à comprendre. L'agent l'explique aussitôt {step} · Échap pour passer",
-  'tut.ask': "Envie d'en savoir plus ? Appuyez sur {key.ask} pour poser une question sur ce code {step}",
+  'tut.ask': "Envie d'en savoir plus ? Appuyez sur {key.ask} ou sur l'icône point d'interrogation à côté du code pour poser une question sur ce code {step}",
   'tut.question': "Pourquoi ce code est-il nécessaire ?",
   'tut.example': "Voici un exemple de question. Envoyez-la : la réponse arrive ici. Pour un simple essai, Échap ferme {step}",
   'tut.own': "Envoyez-la : la réponse arrive ici {step}",

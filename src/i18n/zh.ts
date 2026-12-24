@@ -467,7 +467,7 @@ export const zh: Catalog = {
   'select.askTitle': '引用所选文本打开提问 ({key.ask})',
   'tut.1': '有 {n} 条意见需要判断。我会从最重要的开始依次展示 {step} · Esc 跳过',
   'tut.drag': "像这样拖选想了解的代码，智能体会马上解释 {step} · Esc 跳过",
-  'tut.ask': "想进一步了解？按 {key.ask} 就这段代码提问 {step}",
+  'tut.ask': "想进一步了解？按 {key.ask} 或代码旁的问号图标，就这段代码提问 {step}",
   'tut.question': "为什么需要这段代码？",
   'tut.example': "已填入一个示例问题。发送后，回答会显示在这里。只想练习的话，按 Esc 关闭 {step}",
   'tut.own': "发送后，回答会显示在这里 {step}",

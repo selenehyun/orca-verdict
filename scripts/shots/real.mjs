@@ -3759,6 +3759,28 @@ if (process.argv[5] === 'tutorial') {
       assert.equal(await ev(guide), '', 'Esc skips the guide')
       assert.equal(await ev("document.querySelector('.ask-more textarea')?.value"), mine, 'the question stays')
     })
+    await part('put-aside', async () => {
+      await askFinding()
+      await cdp('Input.insertText', { text: mine })
+      await ev("[...document.querySelectorAll('.editor.modified .view-line')].find((e) => e.textContent.replaceAll('\\u00a0', ' ').includes('{ retries: 5 }')).scrollIntoView({ block: 'center' })")
+      await sleep(600)
+      await select('{ retries: 5 }', '{ retries: 5 }')
+      await until(label('?를 눌러'), "the ask step's words, not those of the finding's box")
+      await key('?', 'Slash', 8)
+      await until(`document.activeElement.matches('.gh-compose textarea') && document.activeElement.value === '${example}'`, 'the example in the box on the code')
+      assert.ok(await ev("!document.querySelector('.ask-more')"), "the finding's question steps aside")
+      await key('Escape', 'Escape')
+      await until(`!document.querySelector('.gh-compose') && document.querySelector('.ask-more textarea')?.value === '${mine}'`, "the finding's question is back")
+      await sleep(600)
+      assert.equal(await ev(guide), '', 'the guide is over')
+      await ev('document.activeElement.blur()')
+      await key('h', 'KeyH')
+      await until(label('1/10'), 'the whole guide')
+      await key('Escape', 'Escape')
+      await sleep(400)
+      assert.equal(await ev(guide), '', 'Esc skips it')
+      assert.equal(await ev("document.querySelector('.ask-more textarea')?.value"), mine, 'the question stays')
+    })
     await part('quick-choice', async () => {
       await showFinding()
       await select('{ retries: 5 }', '{ retries: 5 }')
@@ -14576,7 +14598,7 @@ if (process.argv[5] === 'tutorial-once') {
   const fails = []
   const check = (ok, name, seen) => { console.log(ok ? 'ok  ' : 'FAIL', name); if (!ok) fails.push(`${name}: ${JSON.stringify(seen)}`) }
   // Every label of the first seconds of a review.
-  const open = async (storage, state) => {
+  const open = async (storage, state, tenths = 30) => {
     if (state !== undefined) await ev(state ? `orca.storage.set('cursor.tutorial', '${state}')` : `orca.storage.delete('cursor.tutorial')`)
     await ev(`sessionStorage.setItem('storage', '${storage}')`)
     await cdp('Page.reload')
@@ -14584,7 +14606,7 @@ if (process.argv[5] === 'tutorial-once') {
     for (let i = 0; i < 100 && !(await ev(`!!document.querySelector('.editor.modified .view-line')`)); i++) await sleep(100)
     check(await ev(`!!document.querySelector('.editor.modified .view-line')`), `the review opens (${storage})`)
     const seen = new Set()
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < tenths; i++) {
       await sleep(100)
       for (const text of (await ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent)`)) ?? []) seen.add(text)
     }
@@ -14598,10 +14620,18 @@ if (process.argv[5] === 'tutorial-once') {
   check(pointer.test(text), 'the one pointer to the settings menu instead', text)
   text = await open('works')
   check(!guide.test(text) && !pointer.test(text), 'then neither', text)
-  for (const storage of ['read refused', 'first read empty']) {
-    text = await open(storage, 'done')
+  for (const [storage, state] of [['read refused', 'done'], ['first read empty', 'asked']]) {
+    text = await open(storage, state)
     check(!guide.test(text), `finished long ago, ${storage}: no guide`, text)
   }
+  // Finished before the guide had its drag and ask steps: these two, once. Their labels go on after the count.
+  const steps = /\b[12]\/2\b/
+  text = await open('save refused', 'done', 60)
+  check(!steps.test(text), 'its new steps, save refused: not shown', text)
+  text = await open('works', 'done', 60)
+  check(steps.test(text), 'its new steps play', text)
+  text = await open('works', undefined, 60)
+  check(!steps.test(text), 'left in the middle: not again on return', text)
   for (const storage of ['save refused', 'level refused']) {
     text = await open(storage, null)
     check(!guide.test(text), `never seen, ${storage}: no guide`, text)
