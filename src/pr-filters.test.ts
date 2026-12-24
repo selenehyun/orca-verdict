@@ -1,6 +1,6 @@
 import type { PrFilter, PrFilterSet, PrTerm } from 'orca'
 import { assert, test } from 'orca/testing'
-import { builtIns, savedFilters, searchOf, setOf, validSet } from './pr-filters'
+import { applied, builtIns, savedFilters, searchOf, setOf, undone, validSet } from './pr-filters'
 
 const requested: PrTerm[] = [{ field: 'review-requested', values: ['@me'] }]
 const mine: PrTerm[] = [{ field: 'author', values: ['@me'] }]
@@ -19,6 +19,31 @@ test('the first group is joined with OR, the second with AND, and @me becomes th
   ] as [PrFilterSet, string][]) assert.equal(searchOf(set, 'dev'), search)
 })
 
+test('every kind of condition is written the way GitHub understands it, with an age worked out at each search', () => {
+  const realNow = Date.now
+  Date.now = () => 1798093800000
+  try {
+    // Each form was tried on public repositories: `author:a,b`, `-"fix" in:title` and `created:<@today-2d` find nothing.
+    for (const [term, search, key] of [
+      [{ field: 'created', values: ['older 2 days'] }, 'created:<2026-12-22T06:30:00Z', 'created:older 2 days'],
+      [{ field: 'updated', values: ['newer 12 hours'] }, 'updated:>2026-12-23T18:30:00Z', 'updated:newer 12 hours'],
+      [{ field: 'author', values: ['@me', 'mina'] }, '(author:dev OR author:mina)', '(author:@me OR author:mina)'],
+      [{ field: 'author', not: true, values: ['app/dependabot', 'app/renovate'] }, '-author:app/dependabot -author:app/renovate', '-author:app/dependabot -author:app/renovate'],
+      [{ field: 'title', not: true, values: ['release', 'bump version'] }, 'NOT "release" in:title NOT "bump version" in:title', 'NOT "release" in:title NOT "bump version" in:title'],
+      [{ field: 'title', values: ['C#'] }, '"C#" in:title', '"C#" in:title'],
+      [{ field: 'base', not: true, values: ['release/1.x'] }, '-base:"release/1.x"', '-base:"release/1.x"'],
+      [{ field: 'status', values: ['failure', 'pending'] }, '(status:failure OR status:pending)', '(status:failure OR status:pending)'],
+      [{ field: 'comments', values: ['<=0'] }, 'comments:<=0', 'comments:<=0']
+    ] as [PrTerm, string, string][]) {
+      const set = { show: [], narrow: [[term]] }
+      assert.ok(validSet(set), search)
+      assert.deepEqual([searchOf(set, 'dev'), searchOf(set)], [search, key])
+    }
+  } finally {
+    Date.now = realNow
+  }
+})
+
 test('a label cannot end its quotes and add a qualifier', () => {
   assert.equal(searchOf({ show: [], narrow: [[{ field: 'label', values: ['a" repo:x/y "', 'b\\'] }]] }), 'label:"a\\" repo:x/y \\"","b\\\\"')
 })
@@ -29,7 +54,11 @@ test('only known qualifiers with known values are accepted', () => {
   for (const term of [
     { field: 'repo', values: ['a/b'] }, { field: 'org', values: ['a'] }, { field: 'user', values: ['a'] }, { field: 'is', values: ['closed'] },
     { field: 'sort', values: ['created'] }, { field: 'toString', values: ['x'] }, { field: '__proto__', values: ['x'] }, { field: ['label'], values: ['x'] },
-    { field: 'author', values: ['@me repo:a/b'] }, { field: 'author', values: ['someone'] }, { field: 'draft', values: ['false OR is:closed'] },
+    { field: 'author', values: ['@me repo:a/b'] }, { field: 'author', values: ['-x'] }, { field: 'author', values: ['a,b'] }, { field: 'mentions', values: ['org/team'] },
+    { field: 'created', values: ['@today-3d'] }, { field: 'created', values: ['<2026-01-01'] }, { field: 'created', values: ['older 0 days'] }, { field: 'created', values: ['older 2 weeks'] },
+    { field: 'created', not: true, values: ['older 2 days'] }, { field: 'updated', values: ['older 2 days', 'newer 3 days'] }, { field: 'comments', values: ['>=5 is:closed'] }, { field: 'comments', values: ['5'] },
+    { field: 'status', values: ['error'] }, { field: 'title', values: ['a" repo:x/y "b'] }, { field: 'title', values: ['a\\'] }, { field: 'title', values: ['['] }, { field: 'title', values: ['a\nb'] },
+    { field: 'base', values: ['main repo:x/y'] }, { field: 'base', values: ['"'] }, { field: 'draft', values: ['true', 'false'] }, { field: 'draft', values: ['false OR is:closed'] },
     { field: 'draft', values: [false] }, { field: 'review', values: ['*'] }, { field: 'label', values: [' '] }, { field: 'label', values: ['x'.repeat(201)] },
     { field: 'label', values: [] }, { field: 'label', values: 'WIP' }, { field: 'label', values: Array(11).fill('x') }, { field: 'label', not: 'yes', values: ['x'] },
     { field: 'label' }, {}, null, 'is:closed', 1
@@ -69,9 +98,35 @@ test('own words are kept trimmed, and unusable ones do not cost the filter', () 
 
 test('damaged saved filters are left out as a whole, and nothing usable means the built-in ones', () => {
   const good = { id: 'mine', group: 'show', on: true, kept: false, terms: mine }
-  assert.deepEqual(savedFilters([null, 3, good, { ...good, on: false }, { ...good, id: 'other' }, { ...good, id: 'requested', group: 'both' },
+  assert.deepEqual(savedFilters([null, 3, good, { ...good, on: false }, { ...good, id: 'other' }, { ...good, id: 'own-1', name: 'Ours' }, { ...good, id: 'own-2', name: 'Broken', terms: [] }, { ...good, id: 'requested', group: 'both' },
     { ...good, id: 'unapproved', terms: [...unapproved.slice(0, 2), { field: 'repo', values: ['a/b'] }] }, { id: 'wip', group: 'narrow', on: 'yes', terms: wip }]),
-  [good, { id: 'wip', group: 'narrow', on: false, kept: false, terms: wip }])
+  [good, { ...good, id: 'own-1', name: 'Ours' }, { id: 'wip', group: 'narrow', on: false, kept: false, terms: wip }])
   assert.deepEqual(savedFilters([]), [])
   for (const saved of [null, undefined, {}, 'x']) assert.deepEqual(states(savedFilters(saved)), ['requested on kept', 'mine kept', 'unapproved', 'wip on kept'])
+})
+
+const own = (id: string, change: Partial<PrFilter> = {}): PrFilter => ({ id, group: 'show', on: true, kept: true, name: id, terms: mine, ...change })
+
+test('changes are made in order and at the place asked for, and all of them or none', () => {
+  const all = [own('a', { description: 'Old words' }), own('b'), own('c')]
+  const ids = (changes: Parameters<typeof applied>[1]) => applied(all, changes)?.map(({ id }) => id).join('')
+  assert.equal(ids([{ id: 'd', filter: own('d'), before: 'b' }, { id: 'c', gone: true }, { id: 'a', change: {}, before: 'end' }]), 'dba')
+  assert.equal(ids([{ id: 'b', change: { on: false } }, { id: 'd', filter: own('d') }]), 'abcd')
+  // A filter that is there is put back in its own place.
+  assert.equal(ids([{ id: 'b', filter: own('b', { on: false }) }]), 'abc')
+  for (const wrong of [{ id: 'x', gone: true as const }, { id: 'x', change: { on: true } }, { id: 'a', change: {}, before: 'x' }, { id: 'a', change: {}, before: 'a' }])
+    assert.equal(ids([{ id: 'b', change: { on: false } }, wrong]), undefined)
+  // Words that told of the old conditions go with them.
+  assert.deepEqual(applied(all, [{ id: 'a', change: { terms: requested } }])![0], { id: 'a', group: 'show', on: true, kept: true, name: 'a', terms: requested })
+  assert.equal(applied(all, [{ id: 'a', change: { on: false } }])![0]!.description, 'Old words')
+  assert.equal(applied([], Array.from({ length: 21 }, (_, i) => ({ id: `n${i}`, filter: own(`n${i}`) }))), null)
+})
+
+test('Undo takes back everything one request did and nothing the person did since', () => {
+  const before = [own('a'), own('b'), own('c')]
+  const after = applied(before, [{ id: 'a', gone: true }, { id: 'b', change: { name: 'B', on: false } }, { id: 'c', change: {}, before: 'b' }, { id: 'n', filter: own('n') }])!
+  assert.deepEqual(undone(after, before, after), before)
+  const since = [...after.map(filter => filter.id === 'c' ? { ...filter, on: false } : filter), own('later')]
+  assert.deepEqual(undone(since, before, after), [own('a'), own('b'), own('c', { on: false }), own('later')])
+  assert.deepEqual(undone(after.filter(({ id }) => id !== 'c'), before, after).map(({ id }) => id), ['a', 'b'])
 })

@@ -1,30 +1,64 @@
-import type { PrFilter, PrFilterSet, PrTerm } from 'orca'
+import type { PrFilter, PrFilterChange, PrFilterSet, PrTerm } from 'orca'
 
+/** The person, a login, or an app such as `app/dependabot`. */
+const person = (value: string) => /^(@me|(app\/)?[a-z\d][\w-]{0,99})$/i.test(value)
+/** Kept relative and worked out at each search: GitHub's own `@today-2d` finds nothing through the API. */
+const age = (value: string) => /^(older|newer) [1-9]\d{0,2} (hours|days)$/.test(value)
 /** What each qualifier may be asked for. GitHub answers 0 without an error for one it does not know, so nothing else reaches a search. */
 const VALUES: Record<PrTerm['field'], (value: string) => boolean> = {
-  'review-requested': value => value === '@me',
-  author: value => value === '@me',
+  'review-requested': person,
+  author: person,
+  'reviewed-by': person,
+  commenter: person,
+  mentions: person,
+  assignee: person,
+  status: value => ['success', 'failure', 'pending'].includes(value),
+  // GitHub looks for whole words. It ignores signs, and signs alone find nothing.
+  title: value => value.length <= 100 && /[\p{L}\p{N}]/u.test(value) && !/[\p{C}"\\]/u.test(value),
+  base: value => value.length <= 200 && /^[^\s\p{C}"\\]+$/u.test(value),
+  comments: value => /^[<>]=\d{1,4}$/.test(value),
+  created: age,
+  updated: age,
   draft: value => value === 'true' || value === 'false',
   review: value => ['none', 'required', 'approved', 'changes_requested'].includes(value),
   label: value => !!value.trim() && value.length <= 200
 }
 
+const ONE: PrTerm['field'][] = ['draft', 'comments', 'created', 'updated']
+export const PEOPLE: PrTerm['field'][] = ['review-requested', 'author', 'reviewed-by', 'commenter', 'mentions', 'assignee']
+export const FIELDS = Object.keys(VALUES) as PrTerm['field'][]
+
 function validTerm(term: unknown): term is PrTerm {
   const { field, not, values } = (term ?? {}) as Partial<PrTerm>
   return typeof field === 'string' && Object.hasOwn(VALUES, field) && (not === undefined || not === true) &&
-    Array.isArray(values) && values.length > 0 && values.length <= 10 && values.every(value => typeof value === 'string' && VALUES[field](value))
+    Array.isArray(values) && values.length > 0 && values.length <= 10 && values.every(value => typeof value === 'string' && VALUES[field](value)) &&
+    // The opposite of these is written with the other value.
+    (!ONE.includes(field) || (values.length === 1 && (!not || field === 'draft')))
 }
-const validTerms = (terms: unknown): terms is PrTerm[] => Array.isArray(terms) && terms.length > 0 && terms.every(validTerm)
+export const validTerms = (terms: unknown): terms is PrTerm[] => Array.isArray(terms) && terms.length > 0 && terms.length <= 10 && terms.every(validTerm)
 
 export function validSet(set: unknown): set is PrFilterSet {
   const { show, narrow } = (set ?? {}) as Partial<PrFilterSet>
   return [show, narrow].every(group => Array.isArray(group) && group.every(validTerms))
 }
 
-const termText = ({ field, not, values }: PrTerm, me: string) => `${not ? '-' : ''}${field}:${values.map(value =>
-  field === 'label' ? `"${value.replace(/[\\"]/g, '\\$&')}"` : value === '@me' ? me : value).join(',')}`
+const quoted = (value: string) => `"${value.replace(/[\\"]/g, '\\$&')}"`
+function termText({ field, not, values }: PrTerm, me: string) {
+  // Only labels may be joined with a comma: GitHub finds nothing for `author:a,b`.
+  if (field === 'label') return `${not ? '-' : ''}label:${values.map(quoted).join(',')}`
+  const texts = values.map(value => {
+    // `-"word" in:title` finds nothing.
+    if (field === 'title') return `${not ? 'NOT ' : ''}${quoted(value)} in:title`
+    const [side, n, unit] = value.split(' ')
+    const text = field === 'base' ? quoted(value) : value === '@me' ? me
+      : (field === 'created' || field === 'updated') && me !== '@me' ? `${side === 'older' ? '<' : '>'}${new Date(Date.now() - Number(n) * (unit === 'days' ? 24 : 1) * 3_600_000).toISOString().slice(0, 19)}Z` : value
+    return `${not ? '-' : ''}${field}:${text}`
+  })
+  return not || texts.length < 2 ? texts.join(' ') : `(${texts.join(' OR ')})`
+}
 
-/** The GitHub search of a set of filters: any of `show`, and all of `narrow`. Empty for every open PR. With `@me` it also names the set's list. */
+/** The GitHub search of a set of filters: any of `show`, and all of `narrow`. Empty for every open PR. With `@me` it is not sent
+ *  but names the set's list, so an age stays as it is saved. */
 export function searchOf({ show, narrow }: PrFilterSet, me = '@me'): string {
   const texts = show.map(terms => terms.map(term => termText(term, me)).join(' '))
   const any = texts.length > 1 ? `(${texts.map((text, i) => show[i]!.length > 1 ? `(${text})` : text).join(' OR ')})` : texts[0]
@@ -68,14 +102,49 @@ export function wordsOf(words: { name?: unknown; description?: unknown }): Pick<
 }
 
 const BUILT_IN = ['requested', 'mine', 'unapproved', 'wip']
+/** The built-in filters as they are at first. */
+export const atFirst = () => builtIns({ labels: WIP })
+/** Each filter of the first group is counted by a search of its own. */
+export const MOST_FILTERS = 20
+/** Letters of a request in words. */
+export const MOST_ASKED = 500
 /** The saved filters. A damaged one is left out as a whole: without one of its terms it would show other PRs. */
 export function savedFilters(saved: unknown): PrFilter[] {
   if (!Array.isArray(saved)) return builtIns({ labels: WIP })
   const filters = new Map<string, PrFilter>()
   for (const filter of saved as (Partial<PrFilter> | null)[]) {
     const { id, group, on, kept, terms } = filter ?? {}
-    if (typeof id === 'string' && BUILT_IN.includes(id) && !filters.has(id) && (group === 'show' || group === 'narrow') && validTerms(terms))
+    if (typeof id === 'string' && (BUILT_IN.includes(id) || wordsOf(filter!).name) && !filters.has(id) && (group === 'show' || group === 'narrow') && validTerms(terms))
       filters.set(id, { id, group, on: on === true, kept: kept === true, terms, ...wordsOf(filter!) })
   }
   return [...filters.values()]
+}
+
+/** The filters after changes asked for in words, or null when one of them no longer fits: then none is made. */
+export function applied(all: PrFilter[], changes: PrFilterChange[]): PrFilter[] | null {
+  let next = all
+  for (const { id, gone, filter, change, before } of changes) {
+    const at = next.findIndex(one => one.id === id)
+    const { description, ...was } = next[at] ?? {} as PrFilter
+    if (at < 0 && !filter) return null
+    const rest = next.filter(one => one.id !== id)
+    if (gone) {
+      next = rest
+      continue
+    }
+    // An old description must not stand for new conditions.
+    const now = filter ?? { ...was, ...(description && !change?.terms && { description }), ...change }
+    const to = before === 'end' || (before === undefined && at < 0) ? rest.length : before === undefined ? at : rest.findIndex(one => one.id === before)
+    if (to < 0) return null
+    next = [...rest.slice(0, to), now, ...rest.slice(to)]
+  }
+  return next.length > MOST_FILTERS ? null : next
+}
+
+/** Takes back in one step what turned `before` into `after`. Filters it did not touch stay as they are in `all`. */
+export function undone(all: PrFilter[], before: PrFilter[], after: PrFilter[]): PrFilter[] {
+  const same = (a: PrFilter, b?: PrFilter) => JSON.stringify(a) === JSON.stringify(b)
+  const byId = (filters: PrFilter[], id: string) => filters.find(filter => filter.id === id)
+  return [...before.flatMap(filter => same(filter, byId(after, filter.id)) ? byId(all, filter.id) ?? [] : filter),
+    ...all.filter(({ id }) => !byId(before, id) && !byId(after, id))]
 }

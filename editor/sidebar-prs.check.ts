@@ -76,8 +76,8 @@ export const seeded = answer(samples)
 const count = (page?: PrSnapshot) => page?.projects.reduce((n, project) => n + project.count, 0) ?? 0
 export const listRequests = {
   'prs.account': { ok: true as const, value: 'dev' },
-  'prs.read': ({ filters }: { filters: PrFilterSet }) => answer({ [asked(filters)]: samples[asked(filters)] }),
-  'prs.counts': ({ lists }: { lists: PrFilterSet[] }) => ({ ok: true as const, value: lists.map(filters => count(samples[asked(filters)])) }),
+  'prs.read': ({ filters }: { filters: PrFilterSet }) => answer({ [asked(filters)]: samples[asked(filters)] ?? review }),
+  'prs.counts': ({ lists }: { lists: PrFilterSet[] }) => ({ ok: true as const, value: lists.map(filters => count(samples[asked(filters)] ?? review)) }),
   'prs.current': seeded.value.current
 }
 
@@ -93,6 +93,7 @@ export default defineCheck({
   withInProgress: saved('requested'),
   movedLabels: { requests: listRequests, settings: { inProgressLabels: 'WIP, DMG, On hold, Blocked, Later' } },
   ownWords: { requests: listRequests, storage: { 'prs.filters': filtersOn('requested', 'wip').map(filter => filter.id === 'wip' ? { ...filter, name: 'Ready only', description: 'Leaves out what is not ready' } : filter) } }, // i18n-exempt: seeded filter
+  asked: { requests: listRequests, storage: { 'prs.filters': [...filtersOn('requested', 'wip'), { id: 'own-1', group: 'narrow', on: true, kept: true, name: 'Waiting for more than two days', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created', values: ['older 2 days'] }] }] } }, // i18n-exempt: seeded filter
   hidden: { requests: listRequests, storage: { 'prs.hidden': [{ key: 'example/billing', name: 'billing' }] } },
   loadingReview: loading('requested'),
   loadingMine: loading('mine'),

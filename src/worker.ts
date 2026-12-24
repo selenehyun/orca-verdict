@@ -25,6 +25,7 @@ import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, open
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
+import { askRequests } from './pr-ask'
 import { sidebarRequests } from './pr-local'
 import { symbolRequests } from './symbols'
 
@@ -231,6 +232,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const sessionDeps = { ...ghDeps, peekWorkspace, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite }
   directorRequests(orca, sessionDeps)
   const noteSidebarReview = sidebarRequests(orca, (ref, path, as) => openPullRequest(orca, ghDeps, ref, path, as))
+  askRequests(orca)
   const { drafts } = githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
   void drafts.resume()
   void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`))

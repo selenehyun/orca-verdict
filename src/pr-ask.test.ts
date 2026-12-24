@@ -1,0 +1,118 @@
+import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { PrFilter } from 'orca'
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { githubCom } from './github'
+import { askRequests, changesOf } from './pr-ask'
+
+const filters: PrFilter[] = [
+  { id: 'requested', group: 'show', on: true, kept: true, name: 'Review requested', description: 'Waiting for you', terms: [{ field: 'review-requested', values: ['@me'] }] },
+  { id: 'own-1', group: 'narrow', on: false, kept: false, name: 'Small talk', description: 'Few comments', terms: [{ field: 'comments', values: ['<=2'] }] }
+]
+const old = { field: 'created', not: false, values: ['older 2 days'] }
+const add = { do: 'add', id: 'waiting', name: '이틀 넘음', description: '만든 지 이틀이 지난 PR만 남깁니다.', group: 'narrow', terms: [old] }
+const changes = (...steps: unknown[]) => changesOf({ changes: steps, refusal: '' }, filters, () => 'own-new')
+
+test('an answer of several steps becomes checked changes: add, change, delete, restore and order', () => {
+  assert.deepEqual(changes(add, { do: 'change', id: 'own-1', on: true, before: 'waiting' }, { do: 'delete', id: 'requested' }, { do: 'restore', id: 'wip', kept: false }), [
+    { id: 'own-new', filter: { id: 'own-new', group: 'narrow', on: true, kept: true, name: '이틀 넘음', description: '만든 지 이틀이 지난 PR만 남깁니다.', terms: [{ field: 'created', values: ['older 2 days'] }] } },
+    { id: 'own-1', change: { on: true }, before: 'own-new' },
+    { id: 'requested', gone: true },
+    { id: 'wip', filter: { id: 'wip', group: 'narrow', on: true, kept: false, terms: [{ field: 'label', not: true, values: ['WIP', 'DMG'] }] } }
+  ])
+  // Empty fields are left out, and words already on screen are not saved as the person's own.
+  assert.deepEqual(changes({ do: 'change', id: 'requested', name: 'Review requested', description: '', terms: [], before: '', kept: false }), [{ id: 'requested', change: { kept: false } }])
+  // Words that do not fit are cut, not refused, and hidden signs go.
+  const [long] = changes({ ...add, name: `a\u202e\n${'n'.repeat(60)}`, description: 'd'.repeat(300) })!
+  assert.deepEqual([long!.filter!.name, long!.filter!.description!.length], [`a ${'n'.repeat(37)}…`, 100])
+})
+
+test('one bad part drops the whole answer', () => {
+  const good = { do: 'change', id: 'own-1', on: true }
+  assert.ok(changes(good))
+  for (const bad of [
+    null, 'delete', {}, { do: 'drop', id: 'own-1' }, { do: 'delete' }, { do: 'delete', id: 'nobody' }, { do: 'change', id: 'mine', on: true }, { do: 'restore', id: 'own-1' },
+    { do: 'change', id: 'own-1', on: 'yes' }, { do: 'change', id: 'own-1', group: 'both' }, { do: 'change', id: 'own-1', before: 'nobody' }, { do: 'change', id: 'own-1', before: 4 },
+    { ...add, id: 'requested' }, { ...add, name: ' ' }, { ...add, group: undefined }, { ...add, terms: [] }, { ...add, terms: undefined }, { ...add, terms: 'is:closed' },
+    { ...add, terms: [old, { field: 'repo', not: false, values: ['a/b'] }] }, { ...add, terms: [{ field: 'is', not: false, values: ['closed'] }] },
+    { ...add, terms: [{ field: 'author', not: false, values: ['x repo:a/b'] }] }, { ...add, terms: [{ field: 'title', not: false, values: ['x" OR is:closed "'] }] },
+    { ...add, terms: [{ field: 'created', not: false, values: ['2026-01-01'] }] }, { ...add, terms: [{ field: 'created', not: true, values: ['older 2 days'] }] },
+    { ...add, terms: [{ field: 'label', not: 'no', values: ['x'] }] }, { ...add, terms: [null] }
+  ]) assert.equal(changes(good, bad), null, JSON.stringify(bad))
+  for (const answer of [undefined, null, 'text', {}, { changes: {} }, { changes: [] }, { changes: Array(21).fill(good) }]) assert.equal(changesOf(answer, filters), null)
+})
+
+async function asking(answer: unknown, known: string[] = []) {
+  const searched: string[] = []
+  const prompts: string[] = []
+  const worker = await mountWorker({ default: orca => askRequests(orca, {
+    gh: githubCom(async (_, stdin) => {
+      const { variables } = JSON.parse(stdin!) as { variables: Record<string, string> }
+      searched.push(...Object.values(variables))
+      const data = Object.fromEntries(Object.values(variables).map((search, i) => [`p${i}`, { issueCount: known.some(login => search.endsWith(`-author:${login}`)) ? 7 : 0 }]))
+      return { code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify({ data })}`, stderr: '' }
+    }),
+    ask: async prompt => { prompts.push(prompt); if (answer instanceof Error) throw answer; return answer }
+  }) }, { host: mockHost({ capabilities: ['settings:own'] }) })
+  return { worker, searched, prompts, ask: (text: string) => worker.request('prs.ask', { text, filters }) }
+}
+
+test('a refusal is passed on and changes nothing, also beside changes, and an unusable answer says so', async () => {
+  for (const [answer, result] of [
+    [{ changes: [add], refusal: ' GitHub cannot search by size. ' }, { ok: true, value: { refusal: 'GitHub cannot search by size.' } }],
+    [{ changes: [], refusal: '' }, { ok: false, error: '\u2063i18n:prs.askUnusable' }],
+    ['is:closed', { ok: false, error: '\u2063i18n:prs.askUnusable' }]
+  ]) {
+    const { worker, ask, searched } = await asking(answer)
+    try {
+      assert.deepEqual(await ask('Only small ones'), result)
+      assert.deepEqual(searched, [])
+    } finally {
+      worker.deactivate()
+    }
+  }
+})
+
+test('a login GitHub does not know changes nothing: leaving that author out would empty the list', async () => {
+  const without = { ...add, terms: [{ field: 'author', not: true, values: ['@me', 'mina', 'app/dependabot'] }] }
+  for (const known of [['mina', 'app/dependabot'], ['app/dependabot']]) {
+    const { worker, ask, searched } = await asking({ changes: [without], refusal: '' }, known)
+    try {
+      const answer = await ask('Without mina')
+      assert.equal(answer.ok, known.length === 2)
+      if (!answer.ok) assert.match(answer.error, /^\u2063i18n:prs\.askUnknown.*mina/)
+      assert.deepEqual(searched, ['is:pr created:<2010-10-01 -author:mina', 'is:pr created:<2010-10-01 -author:app/dependabot'])
+    } finally {
+      worker.deactivate()
+    }
+  }
+})
+
+test("the person's agent is started without tools, gets the filters and the request only, and its failure is told", async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'verdict-ask-')))
+  const cli = join(dir, 'claude')
+  const log = join(dir, 'log')
+  await writeFile(cli, `#!${process.execPath}
+const { appendFileSync } = require('node:fs')
+appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n')
+process.stdin.once('data', (d) => {
+  appendFileSync(${JSON.stringify(log)}, d)
+  if (String(d).includes('fail')) { process.stderr.write('Not logged in'); process.exit(1) }
+  console.log(JSON.stringify({ type: 'result', is_error: false, structured_output: { changes: [{ do: 'delete', id: 'own-1' }], refusal: '' } }))
+})`)
+  await chmod(cli, 0o755)
+  const worker = await mountWorker({ default: orca => askRequests(orca) }, { host: mockHost({ capabilities: ['settings:own'], settings: { directorCliPath: cli } }) })
+  try {
+    assert.deepEqual(await worker.request('prs.ask', { text: 'Drop small talk', filters }), { ok: true, value: { changes: [{ id: 'own-1', gone: true }] } })
+    const [args, sent] = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(args[args.indexOf('--tools') + 1], '')
+    assert.ok(args.includes('--strict-mcp-config'))
+    assert.match(sent.message.content, /"id":"own-1","name":"Small talk"[^]*Their request:\nDrop small talk$/)
+    const failed = await worker.request('prs.ask', { text: 'fail', filters })
+    assert.ok(!failed.ok && failed.error.startsWith('\u2063i18n:cli.signedOut'), JSON.stringify(failed))
+  } finally {
+    worker.deactivate()
+    await rm(dir, { recursive: true })
+  }
+})

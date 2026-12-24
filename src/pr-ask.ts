@@ -1,0 +1,203 @@
+// The sidebar's text box: the person's words become changes to their filters. Their agent answers with data only. Every id,
+// condition and value of it is checked here, and one bad part drops the whole answer: a search GitHub does not understand
+// finds nothing and says nothing, so PRs would be missing without a word.
+import { randomUUID } from 'node:crypto'
+import type { PrFilter, PrFilterChange, PrResult } from 'orca'
+import type { OrcaWorkerApi } from 'orca/worker'
+import { runnerOf } from './agent-session'
+import { CodexProcess } from './agents'
+import { cliArgs, CliProcess } from './director'
+import { cliProblem, EXPLAIN_MODEL } from './explainer'
+import { ghExec, githubCom } from './github'
+import { coded, codeOf, LANGUAGE_NAME, locale } from './i18n'
+import { applied, atFirst, FIELDS, MOST, MOST_ASKED, MOST_FILTERS, PEOPLE, savedFilters, validTerms, wordsOf } from './pr-filters'
+
+const ASK_MS = 60_000
+const MOST_CHANGES = 20
+const string = { type: 'string' }
+const flag = { type: 'boolean' }
+const ANSWER = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['changes', 'refusal'],
+  properties: {
+    changes: { type: 'array', items: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['do', 'id'],
+      properties: {
+        do: { type: 'string', enum: ['add', 'change', 'delete', 'restore'] },
+        id: string, name: string, description: string,
+        group: { type: 'string', enum: ['show', 'narrow'] },
+        on: flag, kept: flag,
+        terms: { type: 'array', items: {
+          type: 'object', additionalProperties: false, required: ['field', 'not', 'values'],
+          properties: { field: { type: 'string', enum: FIELDS }, not: flag, values: { type: 'array', items: string } }
+        } },
+        before: string
+      }
+    } },
+    refusal: string
+  }
+}
+
+const SYSTEM = `You change the filters of a list of open GitHub pull requests as the person asks. You answer with data; you cannot search or see any pull request.
+
+A filter has terms, and all of them must hold. Two groups:
+- "show": which PRs the list has. A PR is listed when ANY filter of this group that is on matches. With none on, every open PR is listed.
+- "narrow": ALL filters of this group that are on must match as well. Wishes such as "only ..." or "hide ..." belong here.
+"on": the filter works now. "kept": its button is above the list.
+
+A term is {field, not, values}. A PR matches when any of the values fits; with "not": true, when none does.
+- author, assignee, reviewed-by, commenter, mentions, review-requested: "@me" for the person who asks (review-requested @me includes their teams), a GitHub login, or an app as "app/dependabot". Use a login only as the person wrote it. When they give a person's real name or a team, refuse and ask for the login.
+- draft: "true" or "false", one value, "not": false.
+- review: "none", "required", "approved", "changes_requested".
+- status (checks of the last commit): "success", "failure", "pending" (pending also covers PRs without checks).
+- label: exact label names.
+- title: whole words or phrases in the title; no parts of words, no patterns.
+- base: the branch it merges into, by its full name.
+- comments: one value, ">=5" or "<=0", "not": false.
+- created (opened), updated (last activity): one value, "older 2 days" or "newer 12 hours", "not": false. Only hours or days, 1 to 999. "older 2 days" means more than two days ago.
+Nothing else can be checked: no size, files, repository, organisation, sorting, closed or merged PRs, texts of comments, number of approvals, OR between different fields inside one filter (two "show" filters do that).
+
+Changes, made in the order you give them:
+- "add": a new filter. "id": a short word of your own, to name it in "before". Give name, description, group and terms. It is on and kept unless the person wants otherwise.
+- "change": an existing filter by its id. Give only what changes. "terms" replaces all its terms, and then give a description that fits the new ones too.
+- "delete": an existing filter by its id.
+- "restore": a built-in filter by its id (they are listed below), deleted or changed, back with its first words and terms. It is on and kept unless you say otherwise: when everything should be as at the start, give the "on" and "kept" listed there.
+"before": the id of the filter it should come right before, or "end". Leave it out when the order does not matter.
+"name": at most ${MOST.name} characters, a few plain words, different from the other names. "description": one short sentence of at most ${MOST.description} characters on which PRs it leaves in or out. Write both in the language of the request.
+Do not change what was not asked for. When an existing filter already does what is asked, turn it on or keep it instead of adding a second one. There can be at most ${MOST_FILTERS} filters.
+
+When any part of the request cannot be done with these fields, is not about these filters, or is too unclear to act on, make no change at all: give an empty "changes" and in "refusal" say in one or two short sentences why, and what is possible instead. Write it in the language of the request, for a person who does not know the field names. Otherwise "refusal" is "".`
+
+const shown = ({ id, name, description, group, on, kept, terms }: PrFilter) => ({ id, ...(name && { name }), ...(description && { description }), group, on, kept, terms })
+const promptOf = (text: string, filters: PrFilter[], language: string) => [
+  `The person's filters, in order:\n${JSON.stringify(filters.map(shown))}`,
+  `The built-in filters as they were at first:\n${JSON.stringify(atFirst())}`,
+  `The language of their screen, for a request that is in none: ${language}`,
+  `Their request:\n${text}`
+].join('\n\n')
+
+/** One line without signs that cannot be seen, no longer than fits. */
+const line = (text: unknown, most: number) => {
+  const plain = typeof text === 'string' ? text.replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, ' ').trim() : ''
+  return plain.length > most ? `${plain.slice(0, most - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : plain
+}
+
+/** The agent's answer as changes, or null when any part of it is not one we know. */
+export function changesOf(answer: unknown, filters: PrFilter[], newId = () => `own-${randomUUID()}`): PrFilterChange[] | null {
+  const { changes } = (answer ?? {}) as { changes?: unknown }
+  if (!Array.isArray(changes) || !changes.length || changes.length > MOST_CHANGES) return null
+  /** The agent's own word for a new filter, and the id it got. */
+  const ids = new Map<string, string>()
+  const out: PrFilterChange[] = []
+  for (const step of changes as (Record<string, unknown> | null)[]) {
+    if (!step || typeof step !== 'object' || typeof step.id !== 'string') return null
+    const wanted = step.id
+    if (step.do === 'add') {
+      if (ids.has(wanted) || filters.some(filter => filter.id === wanted)) return null
+      ids.set(wanted, newId())
+    }
+    const id = ids.get(wanted) ?? wanted
+    if (step.do === 'delete') {
+      out.push({ id, gone: true })
+      continue
+    }
+    for (const key of ['on', 'kept']) if (step[key] !== undefined && typeof step[key] !== 'boolean') return null
+    if (step.group !== undefined && step.group !== 'show' && step.group !== 'narrow') return null
+    if (step.before !== undefined && typeof step.before !== 'string') return null
+    // Codex names every field, so an empty one is one left out.
+    const given = Array.isArray(step.terms) && !step.terms.length ? undefined : step.terms
+    const terms = Array.isArray(given) ? given.map(term => {
+      const { field, not, values } = (term ?? {}) as Record<string, unknown>
+      return { field, ...(not !== false && not !== undefined && { not }), values }
+    }) : given
+    if (terms !== undefined && !validTerms(terms)) return null
+    const now = filters.find(filter => filter.id === id)
+    const words = wordsOf({ name: line(step.name, MOST.name), description: line(step.description, MOST.description) })
+    // What is on screen already is not the person's own: the built-in words follow the language.
+    if (now && words.name === now.name) delete words.name
+    if (now && words.description === now.description) delete words.description
+    const change = {
+      ...words, ...(terms && { terms }), ...(step.group !== undefined && { group: step.group as PrFilter['group'] }),
+      ...(step.on !== undefined && { on: step.on as boolean }), ...(step.kept !== undefined && { kept: step.kept as boolean })
+    }
+    const before = step.before ? { before: ids.get(step.before as string) ?? step.before as string } : {}
+    const { name, group } = change
+    if (step.do === 'change') out.push({ id, change, ...before })
+    else if (step.do === 'restore') {
+      const first = atFirst().find(filter => filter.id === id)
+      if (!first) return null
+      out.push({ id, filter: { ...first, on: change.on ?? true, kept: change.kept ?? true }, ...before })
+    } else if (step.do === 'add' && name && group && terms) out.push({ id, filter: { on: true, kept: true, ...change, id, name, group, terms }, ...before })
+    else return null
+  }
+  return applied(filters, out) && out
+}
+
+/** One question to the person's agent, in a process of its own with no tools. */
+async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal): Promise<unknown> {
+  const { agent, model, effort, cli, missing } = await runnerOf(orca, 'explain')
+  if (!cli) throw new Error(missing)
+  signal.throwIfAborted()
+  const process = agent === 'codex' ? new CodexProcess([cli], { system: SYSTEM, schema: ANSWER, model: model || undefined, effort })
+    : new CliProcess([cli], cliArgs(model || EXPLAIN_MODEL, effort, { title: '', findings: [] }, { system: SYSTEM, schema: ANSWER }), () => {})
+  let late: ReturnType<typeof setTimeout> | undefined
+  const stop = () => process.kill()
+  signal.addEventListener('abort', stop)
+  try {
+    return await new Promise((resolve, reject) => {
+      late = setTimeout(() => reject(new Error(coded('live.timeout', { s: ASK_MS / 1000 }))), ASK_MS)
+      process.send(prompt, ({ raw, error }) => error ? reject(new Error(cliProblem(error, cli))) : resolve(raw))
+    })
+  } finally {
+    clearTimeout(late)
+    signal.removeEventListener('abort', stop)
+    process.kill()
+  }
+}
+
+/** The logins GitHub does not know. Leaving out an unknown author finds nothing at all, without an error. */
+async function unknownPeople(gh: ReturnType<typeof githubCom>, changes: PrFilterChange[]): Promise<string[]> {
+  const people = [...new Set(changes.flatMap(({ filter, change }) => (filter ?? change)?.terms ?? [])
+    .filter(({ field }) => PEOPLE.includes(field)).flatMap(({ values }) => values).filter(value => value !== '@me'))]
+  if (!people.length) return []
+  // GitHub's first pull requests: few, always there, and seen by everyone.
+  const query = `query(${people.map((_, i) => `$q${i}: String!`).join(',')}) { ${people.map((_, i) => `p${i}: search(type: ISSUE_ADVANCED, query: $q${i}, first: 1) { issueCount }`).join(' ')} }`
+  const variables = Object.fromEntries(people.map((login, i) => [`q${i}`, `is:pr created:<2010-10-01 -author:${login}`]))
+  const { data, errors } = await gh.rest<{ data?: Record<string, { issueCount: number } | null>; errors?: { message: string }[] }>('graphql', { method: 'POST', noWait: true, body: { query, variables } })
+  if (!data || errors?.length) throw new Error(coded('gh.err.graphql', { detail: errors?.[0]?.message ?? '' }))
+  return people.filter((_, i) => !data[`p${i}`]?.issueCount)
+}
+
+export function askRequests(orca: OrcaWorkerApi, io = {
+  gh: githubCom(ghExec(undefined, 25_000)),
+  ask: (prompt: string, signal: AbortSignal) => askAgent(orca, prompt, signal)
+}) {
+  orca.panels.handle('prs.ask', async (input, { signal }): Promise<PrResult<{ changes: PrFilterChange[] } | { refusal: string }>> => {
+    const started = Date.now()
+    let outcome = 'refused'
+    try {
+      const text = typeof input.text === 'string' ? input.text.trim() : ''
+      const filters = Array.isArray(input.filters) ? savedFilters(input.filters) : []
+      if (!text || text.length > MOST_ASKED) throw new Error(coded('prs.askUnusable'))
+      const answer = await io.ask(promptOf(text, filters, LANGUAGE_NAME[locale()]), signal)
+      const refusal = line((answer as { refusal?: unknown } | null | undefined)?.refusal, 400)
+      if (refusal) return { ok: true, value: { refusal } }
+      const changes = changesOf(answer, filters)
+      if (!changes) throw new Error(coded('prs.askUnusable'))
+      const unknown = await unknownPeople(io.gh, changes)
+      if (unknown.length) throw new Error(coded('prs.askUnknown', { people: unknown.join(', ') }))
+      outcome = `${changes.length} changes`
+      return { ok: true, value: { changes } }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      outcome = codeOf(message) ?? 'failed'
+      return { ok: false, error: codeOf(message) ? message : coded('gh.err.network', { detail: message.slice(0, 300) }) }
+    } finally {
+      // Never the words themselves: they may name people and projects.
+      orca.log(`filters asked for: ${outcome}, ${Date.now() - started} ms`)
+    }
+  })
+}

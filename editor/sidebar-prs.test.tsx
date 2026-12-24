@@ -1,4 +1,4 @@
-import { settings, storage, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
+import { settings, storage, type PrFilterChange, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { answer, asked, filtersOn, keys, listRequests, samples, seeded, type Seeded } from './sidebar-prs.check.ts'
@@ -888,6 +888,80 @@ test('a filter deleted in another window while it is edited here closes the form
     await outside(filtersOn('requested').filter(({ id }) => id !== 'mine'))
     assert.equal(view.find(field(/^Name$/)), null)
     assert.equal(view.findAll({ type: 'Checkbox' }).length, 3)
+  } finally {
+    await view.unmount()
+  }
+})
+
+const box = field(/^Write what to add/)
+const waitingFilter = { id: 'own-1', group: 'narrow' as const, on: true, kept: true, name: 'Over two days', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created' as const, values: ['older 2 days'] }] }
+const says = (text: string | RegExp) => ({ type: 'Text', text })
+
+test('words change several filters in one go while everything else works, and one Undo takes all of it back', async () => {
+  const held = gate()
+  const asks: { text: string; filters: { id: string; name?: string; description?: string }[] }[] = []
+  const changes: PrFilterChange[] = [{ id: 'own-1', filter: waitingFilter }, { id: 'mine', gone: true }, { id: 'unapproved', change: { kept: false }, before: 'requested' }]
+  const { host } = countedHost({ requests: { 'prs.ask': async input => { asks.push(input); await held.wait; return { ok: true, value: { changes } } } } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const ids = () => (host.data().storage['prs.filters'] as { id: string; on: boolean }[]).map(({ id, on }) => `${id}${on ? ' on' : ''}`)
+  try {
+    await view.press(funnel)
+    assert.equal(nodes(now(), 'Button').find(({ props }) => props.children === 'Send')!.props.disabled, true)
+    await view.type(box, 'Over two days, and drop mine')
+    pressNow(/^Send$/)
+    for (let i = 0; i < 5; i++) await turn()
+    // A second press asks nothing more, the list and the words stay, and a filter can still be turned off.
+    pressNow(/^Send$/)
+    pressNow(/^Hide work/)
+    for (let i = 0; i < 20; i++) await turn()
+    assert.equal(asks.length, 1)
+    assert.deepEqual([asks[0]!.text, asks[0]!.filters[3]], ['Over two days, and drop mine', { ...filtersOn('wip')[3], name: 'Hide work in progress', description: 'Hides PRs labelled WIP, DMG', kept: true }])
+    assert.equal(nodes(now(), 'Spinner').at(-1)!.props.label, 'Working on the filters…')
+    assert.equal(nodes(now(), 'Input')[1]!.props.value, 'Over two days, and drop mine')
+    assert.ok(nodes(now(), 'ListItem').length > 2)
+
+    held.open()
+    await view.settled()
+    assert.deepEqual(ids(), ['unapproved', 'requested on', 'wip', 'own-1 on'])
+    assert.equal(view.valueOf(box), '')
+    for (const line of ['Added “Over two days”, on and above the list. Only PRs opened more than two days ago', '“Mine” deleted', 'Changed the order', 'PRs left: 4'])
+      assert.ok(view.find(says(line)), line)
+    await view.press(pencil('Over two days'))
+    assert.ok(view.find(says('Opened longer ago than 2 days')))
+    await view.press(button(/^Cancel$/))
+
+    await view.press(button(/^Undo$/))
+    assert.deepEqual(ids(), ['requested on', 'mine', 'unapproved', 'wip'])
+    assert.equal(view.find(button(/^Undo$/)), null)
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    held.open()
+    await view.unmount()
+  }
+})
+
+test('a refusal, a failure and an answer for a filter that is gone change nothing, say why and keep the words', async () => {
+  let reply: () => PrResult<{ changes: PrFilterChange[] } | { refusal: string }> = () => ({ ok: true, value: { refusal: 'GitHub cannot search by size.' } })
+  const { host, reads } = countedHost({ requests: { 'prs.ask': () => reply() } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    const before = JSON.stringify(host.data().storage['prs.filters'])
+    await view.type(box, 'Only small ones')
+    for (const [next, problem] of [
+      [reply, 'GitHub cannot search by size.'],
+      [() => ({ ok: false, error: '\u2063i18n:prs.askUnusable' }), /^The agent's answer could not be used/],
+      [() => ({ ok: true, value: { changes: [{ id: 'own-1', filter: waitingFilter }, { id: 'gone', change: { on: true } }] } }), /^The filters changed meanwhile/],
+      [() => { throw new Error('worker gone') }, /worker gone/]
+    ] as [typeof reply, string | RegExp][]) {
+      reply = next
+      await view.press(button(/^Send$/))
+      assert.ok(view.find(says(problem)), String(problem))
+      assert.equal(view.valueOf(box), 'Only small ones')
+      assert.equal(JSON.stringify(host.data().storage['prs.filters']), before)
+      assert.equal(view.find(button(/^Undo$/)), null)
+    }
+    assert.deepEqual(reads, ['review'])
   } finally {
     await view.unmount()
   }

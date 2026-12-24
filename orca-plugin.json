@@ -116,7 +116,7 @@
       {
         "key": "agentRunner",
         "title": "Agent for the plugin's own calls",
-        "description": "Which agent CLI runs explain and check on the spot. Auto = the agent that wrote the review when it is claude or codex, else claude. The cursor's director always runs on claude.",
+        "description": "Which agent CLI runs explain and check on the spot, and changes the sidebar's filters in words. Auto = the agent that wrote the review when it is claude or codex, else claude. The cursor's director always runs on claude.",
         "type": "string",
         "default": "auto",
         "enum": ["auto", "claude", "codex"],
@@ -141,7 +141,7 @@
       {
         "key": "explainModel",
         "title": "Explain on the spot: model",
-        "description": "The model that explains a finding on the spot with walkthrough steps. \"recommended\" = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override.",
+        "description": "The model that explains a finding on the spot with walkthrough steps, and changes the sidebar's filters in words. \"recommended\" = each agent's recommended model: claude claude-sonnet-5-5; codex its own default model. Type a model name to override.",
         "type": "string",
         "default": "recommended"
       },
