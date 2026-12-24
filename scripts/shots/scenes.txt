@@ -240,6 +240,10 @@
 15 GH=remote LOCAL=conversation THEME=dark W=1400 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
 15 GH=remote LOCAL=conversation THEME=light W=760 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
 12 GH=remote AGENT=working LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh conversation
+12 PERSIST=1 GH=remote LOCAL=pictures THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh pictures
+12 PERSIST=1 GH=remote LOCAL=pictures THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off thread-scroll split gh pictures
+6 GH=remote LOCAL=pictures THEME=dark W=320 node scripts/shots/real.mjs off thread-scroll unified gh pictures
+6 GH=remote LOCAL=pictures THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh pictures
 25 GH=remote AGENT=working LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh answer-look
 25 GH=remote AGENT=working LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh answer-look
 25 PERSIST=1 GH=remote AGENT=working LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh one-box
