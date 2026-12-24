@@ -259,6 +259,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await key('Escape', 'Escape')
   await closed()
   await onName('Mode')
+  await sleep(600)
+  assert.deepEqual(await tops('original', ['2', '3', '7']), await tops('modified', ['4', '5', '11']), 'the two numbers are level again after the peek')
 
   // Peek at one definition without leaving.
   await click(...(await at('taxFor(cart.region)', 'taxFor')))

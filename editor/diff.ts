@@ -854,7 +854,8 @@ export function syncScroll(s: Section) {
   const ed = s.editor.getModifiedEditor()
   const max = ed.getContentHeight() - s.host.offsetHeight
   const want = max <= 0 ? 0 : Math.min(max, Math.max(0, s.host.getBoundingClientRect().top - s.track.getBoundingClientRect().top))
-  if (ed.getScrollTop() !== want) ed.setScrollTop(want)
+  // The old side too: Monaco can put it back at an earlier place when it grows, and a new side with no room to scroll does not follow.
+  for (const side of [s.editor.getOriginalEditor(), ed]) if (side.getScrollTop() !== want) side.setScrollTop(want)
 }
 
 /** The part of the diff that code can show in: under the file's sticky head when `head`. */
