@@ -193,7 +193,7 @@ test('a question about the PR made from the draft goes to the draft’s worktree
   await git('clone', '-q', join(far, 'origin.git'), at.path)
   for (const dir of ['.', at.path]) await git('-C', dir, 'remote', 'set-url', 'origin', 'https://github.com/o/app.git')
   const github = { owner: 'o', repo: 'app', headRef: 'review-md-1' }
-  assert.deepEqual(await worker.request('agent.attach', { github, start: false }), { workspace: { id: 'draft-1', name: 'review-md-1' } })
+  assert.deepEqual(await worker.request('agent.attach', { github, start: false }), { workspace: { id: 'draft-1', name: 'review-md-1' }, next: null })
 })
 
 test('a finished draft opens as its review, behind the one in view, and is told until the person goes there', async () => {

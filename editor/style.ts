@@ -545,6 +545,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-disclosure:hover .link { color: var(--orca-foreground); }
 .gh-mark { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-foreground); }
 .gh-mark svg { width: 100%; height: 100%; fill: currentColor; }
+:is(.gh-hint, .hint):has(> .ask-mark) { display: flex; align-items: center; gap: 8px; }
 .gh-where { font-family: var(--code-font); color: var(--orca-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gh-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .spacer { flex: 1; }

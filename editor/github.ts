@@ -6,9 +6,9 @@
 import type { PluginRequestOutput } from 'orca'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import { anchorLine, carryReview, changedFiles, codeLink, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
-import { answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
+import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { parseMarkdown, type Block, type Inline, type Picture } from '../src/markdown'
 import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
@@ -47,7 +47,9 @@ export type HubHost = {
   openFiles(paths: string[], go?: true | 'inPlace'): void
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
-  revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number): void
+  revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
+  /** Opens the conversation tab, also from a folded list. */
+  showConversation(): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** Monaco draws the card's zone where the page is now; one it has put away can still have a rectangle (split view). */
   zoneIsDrawn(card: Element): boolean
@@ -94,6 +96,30 @@ function ghMark() {
   el.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>'
   return el
 }
+/** Who gets the question of this box, in the place of a comment's GitHub mark. `finding`: the words so far of a question about a finding. */
+export function askMark(finding?: string) {
+  const el = h('span', { class: 'gh-mark ask-mark', 'data-finding': finding !== undefined })
+  showAsker(el, finding)
+  return el
+}
+/** The agent the worker gives it to (deliver): the running session's, else the closed one's it resumes, else the one chosen in the
+ *  header. Until that is known, the mark is empty and as wide. */
+function showAsker(el: HTMLElement, text = el.closest('.ask-more, .gh-compose')?.querySelector('textarea')?.value) {
+  // A finding's question without a session, or one that asks for a check, goes to a background call (askLive), whose agent the editor does not know.
+  const background = el.dataset.finding !== undefined && (!sessionReady() || routeMode(text) === 'investigate')
+  const agent = background ? '' : session.agent?.agent ?? session.next ?? (session.next === null && picker ? shownChoice().id : '')
+  const name = agent && displayAgent(agent)
+  if (el.dataset.agent === agent && el.title === name) return
+  el.dataset.agent = agent
+  el.title = name
+  if (name) el.role = 'img'
+  else el.removeAttribute('role')
+  el.ariaLabel = name || null
+  el.replaceChildren(...(agent ? [agentIcon(agent)] : []))
+}
+/** In place: an open box keeps its focus and text. */
+const showAskers = () => document.querySelectorAll<HTMLElement>('.ask-mark').forEach((el) => showAsker(el))
+document.addEventListener('input', showAskers)
 /** Octicons link-external-16 (MIT). The host only opens the default browser (shell.openExternal); it has no built-in-browser call. */
 function extIcon() {
   const el = h('span', { class: 'ic', 'aria-hidden': 'true' })
@@ -1912,7 +1938,7 @@ function askBox(id: string, placeholder: string, about: () => Asked | undefined,
     { class: 'gh-ask' },
     notSent(key),
     textBox(key, placeholder, () => void send(), '', onEscape, undefined, undefined, cancel),
-    h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')), h('span', { class: 'spacer' }), cancel ? btn(t('action.cancel'), { class: 'btn sm' }, cancel) : null, btn([t('agent.send'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void send()))
+    h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, askMark(), sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')), h('span', { class: 'spacer' }), cancel ? btn(t('action.cancel'), { class: 'btn sm' }, cancel) : null, btn([t('agent.send'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void send()))
   )
 }
 
@@ -2061,7 +2087,7 @@ function composerEl(c: Composer): HTMLElement {
   return h(
     'section',
     { class: 'gh gh-compose', 'data-now': 'compose', 'aria-label': t('gh.composeAria', { where }) },
-    h('header', { class: 'gh-th-head' }, gh ? ghMark() : null, h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
+    h('header', { class: 'gh-th-head' }, gh ? ghMark() : askMark(c.finding && draftOf(key)), h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', 'data-say': true }, blocked) : null,
     notSent(key),
     textBox(key, t(posts ? 'gh.composePlaceholder' : 'gh.askPlaceholder'), primary, '', close, JSON.stringify([posts ? 'post' : 'ask', c.finding, c.quote]), c),
@@ -2256,6 +2282,46 @@ function awayTexts(): Away[] {
     const all = new Map([...(d.submitEvent === 'COMMENT' ? [] : [['submit', ''] as const]), ...d.drafts])
     return [...all].filter(([key, text]) => !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
+}
+/** This PR's and account's comments that are not on GitHub, also those whose box is on screen. Another round's come last. */
+const unsentHere = () => [...new Set([desk, ...desks])].filter((d) => d.of === desk.of).flatMap((d) =>
+  unsentComments(d.drafts, d.inflight?.key, (id) => threadOf(`edit:${id}`)?.comments.find((c) => c.id === id)?.body).filter((key) => !untouched(d, key)).map((key) => ({ on: d, key })))
+/** Closes the submit dialog and goes to that comment's box, or to its text in the list above the diff when no box can hold it. */
+function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
+  desk.submitOpen = false
+  const box = boxOf(key)
+  const x = threadOf(key)
+  const file = box && r()?.files.find((f) => f.path === box.path)
+  const drawn = on === desk && (box
+    ? file && (!box.finding || r()!.findings.some((f) => f.id === box.finding)) && (!box.anchor || unread(file) || anchorLine(file, box.anchor.side, box.anchor.line))
+    : x && !(x.isResolved && remote() && !hasCheckout()) && (key.startsWith('edit:') || x.viewerCanReply))
+  if (!drawn) {
+    awayOpen = true
+    host.render()
+    return focusSoon(() => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`copy.away:${on.scope}:${key}`)}"]`)?.focus())
+  }
+  const input = () => document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"][data-box-scope="${on.scope}"]`)
+  const arrive = () => (input()?.focus({ preventScroll: true }), input()?.scrollIntoView({ block: 'nearest' }))
+  if (x?.isResolved) openResolved.add(x.id)
+  const edited = x?.comments.find((c) => key === `edit:${c.id}`)
+  if (edited && desk.editing !== edited.id) {
+    if (untouched(desk, `edit:${desk.editing}`)) desk.drafts.delete(`edit:${desk.editing}`)
+    Object.assign(desk, { editing: edited.id, editFrom: edited.body })
+  }
+  if (box && !(desk.composer && composerKey(desk.composer) === key)) desk.composer = box
+  if (x && key.startsWith('reply:')) for (const id of askBoxes(x.id)) desk.askOpen.delete(id) // one box at a time, as showBox
+  focusKey = key
+  redrawDraft(desk, key)
+  if (x && placementOf(x).kind === 'apart') {
+    choose(x.id)
+    host.showConversation()
+    markEntry(x.id, true)
+    return input()?.scrollIntoView({ block: 'nearest' }) // the box takes the focus itself (focusKey)
+  }
+  host.chooseBox(x ? `thread:${x.id}` : 'compose')
+  host.openFiles([(box ?? x)!.path], true)
+  host.revealZone((box ?? x)!.path, () => x ? document.getElementById(`ght-${x.id}`) : document.querySelector<HTMLElement>('.gh-compose'),
+    (card, top) => (input() ?? card).getBoundingClientRect().bottom - top, arrive)
 }
 let awayOpen: boolean | undefined
 /** Those texts, by PR and account, to read and copy whatever is on screen. Folded until asked for, open when the PR failed to load. */
@@ -2703,6 +2769,7 @@ function overlay(): HTMLElement | null {
   if (!desk.submitOpen || !load || desk.of !== deskOf()) return null
   const on = desk
   const pending = load.pr.pending?.count ?? 0
+  const unsent = unsentHere()
   const submit = () => void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
   const radio = (ev: Desk['submitEvent']) => {
     const input = h('input', { type: 'radio', name: 'gh-event', value: ev, 'data-anchor': `submit.${ev}` }) as HTMLInputElement
@@ -2717,9 +2784,12 @@ function overlay(): HTMLElement | null {
   summary.dataset.anchor = 'submit.text'
   const dialog = h(
     'div',
-    { class: 'gh gh-submit', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('gh.submitTitle') },
+    { class: 'gh gh-submit', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('gh.submitTitle'), 'aria-describedby': unsent.length ? 'gh-submit-unsent' : undefined },
     h('h2', {}, t('gh.submitTitle')),
     h('p', { class: 'gh-hint' }, pending ? t('gh.submitPending', { n: pending }) : t('gh.submitNoPending')),
+    unsent.length
+      ? h('div', { class: 'gh-banner warn' }, h('span', { id: 'gh-submit-unsent' }, t('gh.submitUnsent', { n: unsent.length })), btn(t('gh.submitUnsentShow'), { class: 'btn sm', 'data-anchor': 'submit.unsent' }, () => goToUnsent(unsent[0]!)))
+      : null,
     summary,
     h('div', { class: 'gh-radios', role: 'radiogroup' }, radio('COMMENT'), radio('APPROVE'), radio('REQUEST_CHANGES')),
     desk.notice ? h('p', { class: 'gh-banner err', role: 'alert' }, textOf(desk.notice)) : null,
@@ -3208,7 +3278,7 @@ function askedEl(a: Asked): HTMLElement {
   const follow = !takesMore(a) ? null
     : a.thread && !on.askOpen.has(box) ? h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), btn(t('ask.followUp'), { class: 'btn sm', 'data-anchor': box }, open))
     : h('div', { class: 'gh-ask' }, notSent(key), textBox(key, t(earlier(a.turns).length <= EARLIER_ROOM ? 'ask.more' : 'ask.button'), () => void more(), '', undefined, undefined, undefined, a.thread ? back : undefined),
-        h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), a.thread ? btn(t('action.cancel'), { class: 'btn sm' }, back) : null, btn([t('agent.ask'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void more())))
+        h('div', { class: 'gh-row' }, askMark(), h('span', { class: 'spacer' }), a.thread ? btn(t('action.cancel'), { class: 'btn sm' }, back) : null, btn([t('agent.ask'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn sm primary', 'data-send': key }, () => void more())))
   const turnEl = (x: Turn) => {
     const change = changeBox(a, x)
     const { review: source, origin } = turnSources.get(x)!
@@ -3251,7 +3321,7 @@ function askedEl(a: Asked): HTMLElement {
 }
 
 // ---- the agent session: "에이전트 열기" and questions with context (src/agent-session.ts) ----
-type Session = { workspace?: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; error?: string; asked?: string }
+type Session = { workspace?: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; next?: string | null; error?: string; asked?: string }
 let session: Session = {}
 /** The review the session on screen was looked up for (prOf): an answer for another one's does not land here. */
 let sessionOf = ''
@@ -3599,20 +3669,25 @@ const openKey = () => `agent.open ${r() ? prOf(r()!) : ''}`
 const pending = pendingActions(() => host.render())
 /** 에이전트 열기 (the chip, the skills popover): agent.launch can take seconds, so the chip shows it at once and one press launches one. */
 const openSession = () => pending.run(openKey(), () => lookSession(true)).then(() => undefined)
+/** Raised by each lookup, and once an agent was opened or got a question: the answer of a lookup from before that is old. */
+let looks = 0
 async function lookSession(start: boolean) {
+  const look = start ? 0 : ++looks
+  const old = () => !start && look !== looks
   const of = r() && prOf(r()!)
   const here = () => !!r() && prOf(r()!) === of
   const ask = { ...sessionWhere(), start, ...(loadHere() ? { pr: loadHere()!.pr.url } : {}) }
   try {
     const out = await tab('agent.attach', ask, start ? LONG : undefined).finally(() => { if (of && here()) lookedFor = of })
     if (!here()) return
-    session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
+    if (start) looks++
+    if (!old()) session = { workspace: out.workspace, next: out.next, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
     if (!here()) {
       if (start) throw e // kept for when that review is back
       return
     }
-    session = { error: why(e) }
+    if (!old()) session = { error: why(e) }
     if (start) {
       host.flash(textOf(session.error!))
       host.sessionLooked?.(start)
@@ -3675,6 +3750,7 @@ function sessionChip(): HTMLElement | null {
     sessionLooked = key
     void lookSession(false)
   }
+  showAskers()
   const a = session.agent
   const choice = shownChoice()
   const name = displayAgent(choice.id)
@@ -3779,6 +3855,7 @@ async function askAgent(question: string, context: string, about: AboutFinding |
       return outcomeOf(box!.ask.id)
     }))
     if (!here()) return out
+    looks++
     session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()

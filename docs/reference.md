@@ -235,6 +235,8 @@ When you are elsewhere in Orca, a desktop notification tells you when the agent 
 
 Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace.
 
+A question box starts with the icon of the agent that gets the question, where a comment box has the GitHub mark: the running session's, else that of the closed session the question reopens, else the chosen agent's. The place stays empty until that is known, and for a question about a finding that a background call answers: one without a session, or one that asks for a check.
+
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed. A skill that ended without a finding says **No findings** on its chip, and the agent's verdict and what it could not check stand in the review's header. With several skills, the header shows the pressed chip's lines, else those of the last skill that left any. The chip keeps its plain check mark when Verdict cannot be sure: findings came without the skill's name, were dropped or refused, or an import failed.
 
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
@@ -302,6 +304,7 @@ The PR picker accepts a URL, an `owner/repo#123` reference or a PR number for th
 
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. On a finding, `C` includes a short description of the problem and offers a suggested fix when available. Insert the suggestion with `Tab` and edit it before posting.
 - A reply, a new comment and a resolved or reopened thread show as soon as GitHub has saved them. Verdict then reads the whole PR again behind them and corrects what differs. **Submit review** and **Discard pending review** in the submit dialog wait for that read.
+- The submit dialog counts the comments, replies and changed edits you wrote for this PR but did not send, since they are not part of the review. You can submit all the same. **View comment** closes the dialog, keeps your summary and verdict, and goes to the first one's box, or to its text in the list above the diff when its place is gone.
 - Ask an agent about a thread, and its answer can also suggest a reply, written from your side as the PR's author or as a reviewer. The suggestion appears in grey in the empty reply box: `Tab` puts it in as text, `Esc` hides it, and nothing is posted until you press reply. Each new answer replaces it. Text already in the box stays.
 - A thread shows one box at a time. **Ask a follow-up** at the end of the last answer opens the question box there and folds the reply box to one line. That line, **Cancel** or `Esc` in the empty box goes back, and so does sending. Text in either box is kept. The thread's own **Ask** is there while no answer offers a follow-up.
 - Checking **Viewed** (the box in the file header or the **Files** tab, or `V`) folds the file at once, and unchecking opens it. A file already Viewed opens folded, one GitHub marks as changed since opens unfolded in a PR of up to 60 files, and a write GitHub refuses puts the file back. Click the file name to open a Viewed file or fold another one. That choice stays over a reload, a restart and a refresh until the file's diff or its Viewed state changes. Going to a finding, thread or line in a folded file opens it and leaves Viewed as it is, and a key that would decide a finding in a folded file opens it first. A file marked Viewed on GitHub while you write in it stays open, and what you open, fold or go to before GitHub answers stays that way. A local review without a PR remembers folds too.
@@ -653,6 +656,7 @@ sh scripts/shots/build.sh                          # bundles editor/main.ts into
 sh scripts/shots/shots.sh before-                  # every GitHub surface: .shots/before-<scene>-*.png (dark, narrow, light)
 sh scripts/shots/align.sh align-before             # row alignment probe and 2x row shots
 sh scripts/shots/inputs.sh before-                 # every text input and textarea, dark and light
+sh scripts/shots/parts.sh [name] [--dark|--light]  # single parts in their states, and a sheet of them: .shots/parts/
 PREFIX=x- GH=remote node scripts/shots/real.mjs quiet sandbox-pr1.orcareview unified gh comment   # one scene
 PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch x /tmp/out   # leave the tab and come back: frame log, render count, shots
 ```
