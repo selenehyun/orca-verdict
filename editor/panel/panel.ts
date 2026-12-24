@@ -184,13 +184,13 @@ const openFolds: Record<string, boolean | undefined> = {}
 
 const root = h('aside', { class: 'panel', 'data-anchor': 'list' })
 const head = h('div', { class: 'ph' })
-const list = h('div', { class: 'plist' })
+const list = h('div', { class: 'plist', id: 'list-panel', role: 'tabpanel' })
 const foot = h('div', { class: 'pfoot' })
 const handle = h('div', { class: 'resize', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Home End Enter', 'data-anchor': 'panel.resize' })
 root.append(head, list, foot, handle)
 /** Labels on the panel's fixed elements, set on every paint so a language switch reaches them. */
 function labelFixed() {
-  root.setAttribute('aria-label', t('panel.aria'))
+  root.setAttribute('aria-label', t('tabs.aria'))
   handle.setAttribute('aria-label', t('panel.widthAria'))
   handle.title = t('panel.widthTitle')
 }
@@ -251,6 +251,7 @@ function paint(r: Review): HTMLElement {
   labelFixed()
   const talk = host?.conversation?.()
   const tab = host!.tab()
+  list.setAttribute('aria-labelledby', `tab-${tab}`)
   head.replaceChildren(...header(m), tabs(r, talk))
   // Each list keeps its own place while another one shows.
   if (shownTab && shownTab !== tab) scrolls[shownTab] = list.scrollTop
@@ -268,7 +269,7 @@ function paint(r: Review): HTMLElement {
   }
   else {
     const behavior = places.length && h('div', { class: 'section changed-behavior-list' },
-      h('div', { class: 'changed-behavior-head' }, t('behavior.title')),
+      h('div', { class: 'changed-behavior-head', role: 'heading', 'aria-level': '2' }, t('behavior.title')),
       ...places.map((p) => btn([h('span', { class: 'tx' }, p.text), h('small', {}, `${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`)], {
         class: 'row changed-behavior-row', title: p.text, 'aria-expanded': String(p.open), 'data-anchor': `row:${p.id}`, 'data-now-row': p.id
       }, () => host?.focusBehavior?.(p))))
@@ -304,7 +305,7 @@ function header(m: PanelModel): HTMLElement[] {
 function tabs(r: Review, talk: ReturnType<NonNullable<PanelHost['conversation']>>): HTMLElement {
   const cur = host!.tab()
   const tab = (id: ListTab, label: string) =>
-    btn([label], { class: 'tab', role: 'tab', 'aria-selected': String(cur === id), 'data-anchor': `tab.${id}` }, () => host!.setTab(id))
+    btn([label], { class: 'tab', role: 'tab', id: `tab-${id}`, 'aria-controls': 'list-panel', tabindex: cur === id ? '0' : '-1', 'aria-selected': String(cur === id), 'data-anchor': `tab.${id}` }, () => host!.setTab(id))
   return h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('tabs.aria') }, tab('findings', t('tabs.findings', { n: r.findings.length })), tab('files', t('tabs.files', { n: r.files.length })), talk && tab('conversation', talk.count === undefined ? t('gh.conversation') : t('tabs.conversation', { n: talk.count })))
 }
 
@@ -392,7 +393,7 @@ function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) 
       'aria-current': String(isCur),
       'data-now-row': isCur ? `card:${cur}` : undefined,
       'aria-expanded': g ? String(openGroups.has(g.key)) : undefined,
-      'aria-label': g ? t('row.ariaGroup', { level: levelFor(f).label, title: f.title, n: g.members.length }) : t('row.ariaOne', { level: levelFor(f).label, title: f.title, file: f.file, line: f.line }),
+      'aria-description': g ? levelFor(f).label : `${levelFor(f).label}, ${f.file}`,
       'data-anchor': g ? `group.${g.lead.id}` : `row.${f.id}`
     },
     () => {
@@ -417,7 +418,7 @@ function toggleGroup(key: string) {
 function sevHead(s: SevSection) {
   return h(
     'div',
-    { class: 'sec', 'data-anchor': `section.${s.sev}` },
+    { class: 'sec', role: 'heading', 'aria-level': '2', 'data-anchor': `section.${s.sev}` },
     dot(s.level),
     h('span', { class: 'name', style: `color: var(--tone-${s.level.tone})` }, s.level.label),
     h('span', { class: 'cnt' }, String(s.open)),
@@ -508,7 +509,7 @@ function cleanRows(r: Review): HTMLElement[] {
   if (isOpen('clean'))
     for (const f of cov.files)
       sec.append(
-        btn([h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○'), h('span', { class: 't', title: f.path }, short(f.path)), h('span', { class: 'x' }, f.seen ? t('clean.seen') : '')], { class: `row compact clean${f.seen ? ' mute' : ''}`, 'aria-label': t('clean.aria', { path: f.path, seen: f.seen ? 'yes' : 'no' }), 'data-anchor': `file.${f.path}` }, () => host!.showFile(f.path))
+        btn([h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○'), h('span', { class: 't', title: f.path }, short(f.path)), h('span', { class: 'x' }, f.seen ? t('clean.seen') : '')], { class: `row compact clean${f.seen ? ' mute' : ''}`, 'aria-description': f.path, 'data-anchor': `file.${f.path}` }, () => host!.showFile(f.path))
       )
   return [sec]
 }
@@ -554,18 +555,27 @@ function sizeByKey(key: string) {
   host?.render()
 }
 
+/** The arrows, Home and End choose a list as a click does; the keyboard stays on its tab, which is drawn again. */
+function tabByKey(from: HTMLElement, key: string) {
+  const all = [...head.querySelectorAll<HTMLElement>('.tab')]
+  const next = all.at(key === 'Home' ? 0 : key === 'End' ? -1 : (all.indexOf(from) + (key === 'ArrowLeft' ? -1 : 1)) % all.length)!
+  next.click()
+  document.getElementById(next.id)?.focus()
+}
+
 // ---- keys: registered before the editor's own listener, so these win; the rest pass through ----
 document.addEventListener(
   'keydown',
   (e) => {
     const r = host?.review()
     if (!host || !r || e.defaultPrevented || e.altKey || inPopup(e)) return
-    const t = e.target as HTMLElement
+    const t = (document.activeElement ?? e.target) as HTMLElement // Tab on a remark's quote gives the focus back first
     if (t.matches('textarea, input') && !t.classList.contains('inputarea')) return
     const mod = e.metaKey || e.ctrlKey
     const idle = host.mode() === 'none'
     if (mod) return
     else if (t === handle && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(e.key)) sizeByKey(e.key)
+    else if (t.matches('.tab') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) tabByKey(t, e.key)
     else if (!idle) return
     else if (e.key === 'Enter' && !t.closest('button, a, summary')) {
       const cur = host.currentId()

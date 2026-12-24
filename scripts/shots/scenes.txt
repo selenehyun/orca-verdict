@@ -131,6 +131,10 @@
 9 GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
 29 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
 9 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
+26 node scripts/shots/real.mjs active sample unified remark-keys
+16 node scripts/shots/real.mjs active sample unified remark-keys finish
+16 node scripts/shots/real.mjs active sample unified remark-keys bare
+26 node scripts/shots/real.mjs active sample unified remark-keys code
 12 node scripts/shots/real.mjs active sample unified walk-motion
 10 node scripts/shots/real.mjs active sample unified walk-glide
 28 node scripts/shots/real.mjs active sample unified walk-anchor
