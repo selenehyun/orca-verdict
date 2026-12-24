@@ -718,6 +718,7 @@ export const es: Catalog = {
   'gh.lostText': "Texto sin enviar",
   'gh.lostThread': "Comentario o hilo eliminado",
   'gh.lostTextHint': "Su lugar ya no está en el pull request. Copia lo que necesites y descártalo.",
+  'storage.full': "El almacenamiento de Verdict en este equipo está lleno y todas sus revisiones están en uso. La posición de lectura, los archivos vistos y los costes no se guardarán hasta que alguna lleve un día sin usarse.",
   'draft.failed': 'No se pudo guardar este borrador en este equipo. {detail}',
   'draft.tooLong': 'El borrador es demasiado largo para guardarlo. Copia el texto antes de salir de la pestaña.',
   'box.unknownHint': "Resultado del envío desconocido. El texto se conserva aquí hasta que aparezca la pregunta guardada.",

@@ -45,6 +45,8 @@ type Deps = {
   tabWs: (panel: string) => Promise<Ws>
   peekWorkspace?: (review?: string, tag?: string) => string | undefined
   sessionWrite: typeof updateReview
+  /** Notes a cached answer as one of the review with this ledger (storage.ts), so that it goes with it. */
+  shares: (ledger: string | undefined, key: string) => void
 }
 export type SessionAgent = { terminalId: string; agent: string; state: string }
 
@@ -656,7 +658,7 @@ export async function runnerOf(orca: OrcaWorkerApi, role: Role, author?: string,
 }
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
-export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' | 'tabFile' | 'sessionWrite'>) {
+export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' | 'tabFile' | 'sessionWrite' | 'shares'>) {
   /** Traces hold code: for the owner only, and outside every checkout, where no .gitignore or link of a branch reaches them. */
   const writeTrace = async (t: NonNullable<Session['trace']>) => {
     try {
@@ -822,7 +824,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       const cacheKey = `review-order-v1:${digest}`
       const stored = await orca.storage.get(cacheKey).catch(() => null)
       const saved = typeof stored === 'string' ? JSON.parse(stored).result as unknown : null
-      if (saved) return logged('cached', saved)
+      if (saved) return deps.shares(cost, cacheKey), logged('cached', saved)
       const home = await deps.tabWs(panel.id).catch(() => undefined)
       // The tab's verified local workspace guards CLI selection. The process runs outside it and only receives the diff.
       const runner = await runnerFor(panel.id, 'director', home?.path ?? process.cwd(), author)
@@ -836,7 +838,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       const prompt = `${guide ? `${fenceUntrusted(guide, REVIEW_MD_MAX_BYTES)}\n\n` : ''}${fenceUntrusted(JSON.stringify({ files, relations }), 60_000)}`
       const { raw, failed } = await askOnce(runner.cli, args, home?.path, prompt, cost)
       const answer = logged(failed ?? (raw ? 'ok' : 'empty_result'), failed ? null : raw ?? null)
-      if (answer.result) await orca.storage.set(cacheKey, JSON.stringify(answer)).catch(() => undefined)
+      if (answer.result) await orca.storage.set(cacheKey, JSON.stringify(answer)).then(() => deps.shares(cost, cacheKey), () => undefined)
       return answer
     })().catch(() => logged('worker_error'))
     orderCalls.set(digest, run)
@@ -1115,7 +1117,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         if (stopped()) return {}
         const stored = await orca.storage.get(key).catch(() => null)
         if (stopped()) return {}
-        if (Array.isArray(stored)) return { checks: validateChecks({ checks: stored }, hunks) }
+        if (Array.isArray(stored)) return deps.shares(cost, key), { checks: validateChecks({ checks: stored }, hunks) }
         const path = await str('directorCliPath', '')
         if (stopped()) return {}
         const cli = await findCli(path, undefined, 'claude', checkout)
@@ -1144,7 +1146,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
           }, undefined, undefined, false, costTo(orca, cost, 'explain'))
         })
         if (stopped() || !result.checks) return {}
-        await orca.storage.set(key, result.checks).catch(() => {})
+        await orca.storage.set(key, result.checks).then(() => deps.shares(cost, key), () => {})
         return stopped() ? {} : result
       }
       run = { controller, waiting: 0, ready, work: work().catch(() => ({})) }

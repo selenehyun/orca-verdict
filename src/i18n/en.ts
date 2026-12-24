@@ -730,6 +730,7 @@ export const en = {
   'gh.lostText': "Unsent text",
   'gh.lostThread': "Deleted comment or thread",
   'gh.lostTextHint': "Its place is no longer in the pull request. Copy what you need, then discard it.",
+  'storage.full': "Verdict's storage on this machine is full, and the reviews in it are all in use. Reading place, seen files and costs are not saved until one goes unused for a day.",
   'draft.failed': 'Could not save this draft on this machine. {detail}',
   'draft.tooLong': 'This draft is too long to store. Copy the text before leaving the tab.',
   'box.unknownHint': "Send result unknown. This text stays here until the saved question appears.",

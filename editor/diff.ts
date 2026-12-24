@@ -1,5 +1,5 @@
 import type { PluginRequestInput } from 'orca'
-import { frameRequest, sent, tab } from './pending'
+import { frameRequest, sent, tab, store } from './pending'
 import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
@@ -1503,6 +1503,8 @@ export function mountReviewOrder(host: {
   let asked = ''
   let guidanceReady: Promise<void> = Promise.resolve()
   let touched = false
+  /** When the first frame with this diff was drawn: a slow start is not time to read. */
+  let drawnAt: number | undefined
   /** The order shown was not kept from an earlier visit. */
   let fresh = true
   for (const event of ['pointerdown', 'keydown', 'wheel']) addEventListener(event, () => { touched = true }, { capture: true, passive: true })
@@ -1564,7 +1566,7 @@ export function mountReviewOrder(host: {
     if (!read || at !== key || !files) return
     if (read.draftable) (draftable = true), host.draw()
     const same = () => (order.review ?? '') === read.hash
-    const early = fresh && !touched && performance.now() - orderStarted < SETTLE_MS
+    const early = fresh && !touched && (drawnAt === undefined || performance.now() - drawnAt < SETTLE_MS)
     // A jump under way, or the old place being put back, would end off its file when others land above it: late rules wait until the diff is at rest.
     for (let from; read.rules && !same() && !early && (restore || from !== diffEl.scrollTop);) {
       from = diffEl.scrollTop
@@ -1630,7 +1632,7 @@ export function mountReviewOrder(host: {
   function endGuide() {
     done = true
     guide = undefined
-    void orca.storage.set(GUIDE_KEY, true).catch(() => {})
+    void store(GUIDE_KEY, true).catch(() => {})
   }
 
   function changeMap(next: boolean) {
@@ -1890,6 +1892,8 @@ export function mountReviewOrder(host: {
         guidanceOf = base
         orderReason = undefined
         orderStarted = performance.now()
+        drawnAt = undefined
+        requestAnimationFrame(() => { if (key === head) drawnAt ??= performance.now() })
         turn++
         files = undefined
         open = host.map()?.open === true
