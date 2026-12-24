@@ -896,7 +896,7 @@ export const en = {
   'agent.state.blocked': "needs you",
   'agent.state.waiting': "needs you",
   'agent.state.done': "ready",
-  'agent.noWorkspace': "{remote, select, none {No Orca workspace has {repo} checked out. Add one (or open its folder) to ask an agent about this PR.} other {{repo} is checked out only in {remote}, a remote (SSH) workspace. Verdict runs agents and git on this machine only: add a local workspace of {repo} to ask an agent about this PR.}}",
+  'agent.noWorkspace': "{remote, select, none {No Orca workspace has this PR of {repo} checked out. Add one (or open its folder) to ask an agent about this PR.} other {{repo} is checked out only in {remote}, a remote (SSH) workspace. Verdict runs agents and git on this machine only: add a local workspace of {repo} to ask an agent about this PR.}}",
   'agent.blocked': "{agent} needs your input",
   'agent.blockedHow': "It's waiting for an answer in its terminal. Click Verdict in the status bar to go there.",
   'agent.blockedAsk': "{agent} is waiting for an answer in its terminal, so this wasn't sent. Its terminal is open now: answer it, then ask again.",

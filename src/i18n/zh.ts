@@ -884,7 +884,7 @@ export const zh: Catalog = {
   'agent.state.blocked': "需要你",
   'agent.state.waiting': "需要你",
   'agent.state.done': "就绪",
-  'agent.noWorkspace': "{remote, select, none {没有检出 {repo} 的 Orca 工作区。添加一个（或打开其文件夹）即可就此 PR 询问智能体。} other {{repo} 只检出在远程（SSH）工作区 {remote} 中。Verdict 只在本机运行智能体和 git：添加 {repo} 的本地工作区后即可就此 PR 询问智能体。}}",
+  'agent.noWorkspace': "{remote, select, none {没有检出 {repo} 中这个 PR 的 Orca 工作区。添加一个（或打开其文件夹）即可就此 PR 询问智能体。} other {{repo} 只检出在远程（SSH）工作区 {remote} 中。Verdict 只在本机运行智能体和 git：添加 {repo} 的本地工作区后即可就此 PR 询问智能体。}}",
   'agent.blocked': "{agent} 需要你的输入",
   'agent.blockedHow': "它正在终端中等待回答。点击状态栏中的 Verdict 前往。",
   'agent.blockedAsk': "{agent} 正在终端中等待回答，因此未发送。已打开它的终端：回答后再问一次。",

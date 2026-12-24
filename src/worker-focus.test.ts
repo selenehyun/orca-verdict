@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { makeRepo, until, tagsOf } from './test-repo'
+import { makeRepo, until, tagsOf, usedVerdictHost } from './test-repo'
+import { submissionKey } from './decisions'
 import * as main from './worker'
 import { setLocale } from './i18n'
 
@@ -248,14 +249,14 @@ async function twoCopies(ctx: Ctx, agents: () => { terminalId: string; state: st
   const hostWith = (storage = {}, more: Record<string, unknown> = {}) => hostOn(root, bot, focus, {
     'workspace.open': () => ((focus.ctx = inRepo), { opened: true }),
     'terminal.list': () => ({ terminals: [...agents().map((a) => a.terminalId), ...starting()].map((id) => ({ id })), truncated: false }),
-    'agents.list': () => ({ agents: agents().map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a })) }),
-    'agent.listSessions': { sessions: [] },
+    'agents.list': (p: { workspaceId?: string }) => ({ agents: (p.workspaceId === 'ws-bot' ? [] : agents()).map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a })) }),
+    'agent.listSessions': { sessions: [], truncated: false },
     'terminal.focus': { focused: true },
     'terminal.sendText': (p: { terminalId: string; text: string }) => (sent.push(p), { accepted: true }),
     ...more
   }, storage)
   const host = hostWith()
-  const where = { github: { owner: 'o', repo: 'r' }, home: bot, review: { tags: await tagsOf(file(bot)) } }
+  const where = { github: { owner: 'o', repo: 'r', headRef: 'feature' }, home: bot, review: { tags: await tagsOf(file(bot)) } }
   const run = async () => JSON.parse(await readFile(file(bot), 'utf8')).skillRun as { items: { status: string; note?: string }[] } | undefined
   // The person picks the editor's file of the two when the tab opens (no panel named: the requests below name none either).
   const bind = async () => void (await worker!.request('review.bind', { title: 'PR', findingIds: [], id: 'rev-1', tags: await tagsOf(file(bot)), chosen: file(bot) }))
@@ -371,7 +372,7 @@ test('a question about a finding names the file its editor is bound to, not the 
   const { bot, file, host, sent, bind } = await twoCopies(inRepo, () => [{ terminalId: 't-1', state: 'done' }])
   worker = await mountWorker(main, { host })
   await bind()
-  await worker.request('agent.ask', { github: { owner: 'o', repo: 'r' }, prompt: 'why?', review: { tags: await tagsOf(file(bot)) }, findingId: 'f1' })
+  await worker.request('agent.ask', { github: { owner: 'o', repo: 'r', headRef: 'feature' }, prompt: 'why?', review: { tags: await tagsOf(file(bot)) }, findingId: 'f1' })
   assert.ok(sent[0].text.includes(`review_answer using {"path":${JSON.stringify(file(bot))},"review":"rev-1","findingId":"f1","workspace":${JSON.stringify(bot)}} plus text.`), sent[0].text)
 })
 
@@ -557,7 +558,7 @@ test('a run started in another workspace while the cancelled one’s driver is s
   await worker.request('skills.run', { ...where, session: 't-a', names: ['self-review'], typed: ['self-review'] })
   const first = JSON.parse(await readFile(file(bot), 'utf8')).skillRun.id
   await worker.request('skills.cancel', { ...where, review: await tags(), run: first })
-  await worker.request('skills.run', { ...where, github: { owner: 'o', repo: 'r', number: 7 }, review: await tags(), session: 't-b', names: ['self-review'], typed: ['self-review'] })
+  await worker.request('skills.run', { ...where, github: { owner: 'o', repo: 'r', number: 7, headRef: 'feature' }, review: await tags(), session: 't-b', names: ['self-review'], typed: ['self-review'] })
   await until(() => host.callsOf('terminal.sendText').some((c) => (c as { terminalId: string }).terminalId === 't-b'), '/self-review goes to the new run’s session', 5000)
 })
 
@@ -674,7 +675,7 @@ async function slowSwitch(agents: () => { terminalId: string; state: string }[],
 
 test('a question about lines reaches the agent of another workspace once, and the person is back in the review', async () => {
   const { focus, host, sent, refusals } = await slowSwitch(() => [{ terminalId: 't-1', state: 'done' }])
-  const out = await worker!.request('agent.ask', { github: { owner: 'o', repo: 'r' }, prompt: 'why this line?' })
+  const out = await worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', headRef: 'feature' }, prompt: 'why this line?' })
   assert.deepEqual([out.terminalId, sent.map((x) => x.text), refusals], ['t-1', ['why this line?'], []])
   await until(() => focus.ctx === inBot, 'the review is shown again')
   assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'ws-repo' }, { workspaceId: 'ws-bot' }])
@@ -682,7 +683,7 @@ test('a question about lines reaches the agent of another workspace once, and th
 
 test('a tab that lost sight of its question hears how it ended, and the question never goes twice', async () => {
   const { focus, sent } = await slowSwitch(() => [{ terminalId: 't-1', state: 'done' }])
-  const ask = { id: 'q-lines', github: { owner: 'o', repo: 'r' }, prompt: 'why this line?' }
+  const ask = { id: 'q-lines', github: { owner: 'o', repo: 'r', headRef: 'feature' }, prompt: 'why this line?' }
   // Orca drops the frame while the agent's workspace shows: nobody hears this answer.
   void worker!.request('agent.ask', ask, { panel: 'gone' })
   await until(() => focus.ctx === inRepo, 'the agent’s workspace shows')
@@ -695,7 +696,7 @@ test('a tab that lost sight of its question hears how it ended, and the question
 
 test('a question that failed before anything was typed says it was not sent, and why', async () => {
   const { sent } = await slowSwitch(() => { throw new Error('the window is closing') })
-  const ask = { id: 'q-failed', github: { owner: 'o', repo: 'r' }, prompt: 'why this line?' }
+  const ask = { id: 'q-failed', github: { owner: 'o', repo: 'r', headRef: 'feature' }, prompt: 'why this line?' }
   await assert.rejects(worker!.request('agent.ask', ask), /handoff\.notTyped.*the window is closing/)
   await assert.rejects(worker!.request('agent.asked', { id: 'q-failed' }), /handoff\.notTyped.*the window is closing/)
   assert.deepEqual(sent, [])
@@ -703,7 +704,7 @@ test('a question that failed before anything was typed says it was not sent, and
 
 test('a person who went to a third workspace while Orca was slow stays there', async () => {
   const { focus, host, sent } = await slowSwitch(() => [{ terminalId: 't-1', state: 'done' }], { stuck: true })
-  const asked = assert.rejects(worker!.request('agent.ask', { github: { owner: 'o', repo: 'r' }, prompt: 'why this line?' }), /agent\.notShown/)
+  const asked = assert.rejects(worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', headRef: 'feature' }, prompt: 'why this line?' }), /agent\.notShown/)
   await until(() => host.callsOf('workspace.open').length === 1, 'the switch was asked for')
   focus.ctx = { ...inBot, workspaceId: 'ws-third', displayName: 'third' }
   await asked
@@ -715,7 +716,7 @@ test('a question whose workspace Orca does not show is not sent, says so in the 
   const f1 = { id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [] }
   await writeFile(file(bot), JSON.stringify({ ...JSON.parse(await readFile(file(bot), 'utf8')), findings: [f1] }))
   await worker!.request('review.bind', { title: 'PR', findingIds: ['f1'], id: 'rev-1', tags: await tagsOf(file(bot)), chosen: file(bot) })
-  const github = { owner: 'o', repo: 'r' }
+  const github = { owner: 'o', repo: 'r', headRef: 'feature' }
   const tags = await tagsOf(file(bot))
   await Promise.all([
     assert.rejects(worker!.request('agent.ask', { id: 'q-lines', github, prompt: 'why this line?' }), /agent\.notShown/),
@@ -725,4 +726,225 @@ test('a question whose workspace Orca does not show is not sent, says so in the 
   const [q] = JSON.parse(await readFile(file(bot), 'utf8')).findings[0].explain.requests
   assert.deepEqual([q.id, /agent\.notShown/.test(q.error)], ['q1', true])
   assert.deepEqual([sent, focus.ctx, host.callsOf('workspace.open').at(-1)], [[], inBot, { workspaceId: 'ws-bot' }])
+})
+
+type Seat = { terminalId: string; /** `starting`: its terminal is open, and Orca lists no agent there yet. */ state: string; sessionId?: string; stateStartedAt?: number }
+type Past = { sessionId: string; branch: string; running?: boolean }
+type PrCase = {
+  live?: Record<string, Seat[]>; past?: Record<string, Past[]>; review?: object; noCheckout?: true
+  /** The worktree `pr` is another PR's: listed first, and called `other`. */ other?: true
+  /** The branch of the PR's checkout, `fix/cart` otherwise. */ branch?: string
+  /** The branch of the main folder, `feature` otherwise. */ on?: string
+  /** The review's head commit is the main folder's, or that of the worktree `pr`. */ atHead?: true | 'pr'
+  /** The main folder's remote. */ remote?: string
+  /** What GitHub said of the PR's branch before; null when it never answered. */ headRef?: string | null
+  /** The terminal of the agent started for the PR before, from its chip or a question. */ chat?: string
+}
+/** A PR's review open in the repo's main folder (`main`); the PR's branch is checked out in another worktree (`pr`), unless `noCheckout`. */
+async function prReview(o: PrCase) {
+  const main_ = await makeRepo()
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'pr-checkout-')))
+  const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
+  cleanup.push(main_.root, dir, bin)
+  await main_.git('remote', 'add', 'origin', o.remote ?? 'https://github.com/o/r.git')
+  const branch = o.branch ?? (o.other ? 'fix/other' : 'fix/cart')
+  await main_.git('worktree', 'add', '-q', '-b', branch, join(dir, 'cart'))
+  await main_.git('-C', join(dir, 'cart'), 'commit', '-q', '--allow-empty', '-m', 'its own')
+  // gh is signed out: the branch name stands; never the machine's own gh.
+  await writeFile(join(bin, 'gh'), '#!/bin/sh\necho "gh auth login" >&2\nexit 4\n', { mode: 0o755 })
+  process.env.PATH = `${bin}:${PATH}`
+  const finding = { id: 'f1', severity: 'major', file: 'src/a.ts', line: 2, title: 'T', message: 'M', thread: [] }
+  const review = {
+    version: 4, id: 'rev-7', title: 'PR 7', findings: [finding],
+    files: [{ path: 'src/a.ts', hunks: [{ oldStart: 2, oldLines: 0, newStart: 2, newLines: 1, lines: [{ type: 'add', newNo: 2, text: 'TWO' }] }] }],
+    github: { url: 'https://github.com/o/r/pull/7', owner: 'o', repo: 'r', number: 7, headSha: o.atHead ? (await main_.git('-C', o.atHead === 'pr' ? join(dir, 'cart') : main_.root, 'rev-parse', 'HEAD')).trim() : 'a'.repeat(40), baseSha: 'b'.repeat(40), baseRef: 'main' }, ...o.review
+  }
+  const file = join(main_.root, '.orca', 'reviews', `pr-7${REVIEW_EXT}`)
+  await mkdir(join(main_.root, '.orca', 'reviews'), { recursive: true })
+  const base = JSON.stringify(review)
+  await writeFile(file, base)
+  const listed = [
+    { id: 'main', kind: 'worktree', name: 'main folder', path: main_.root, branch: o.on ?? 'feature', hostId: 'local' },
+    ...(o.noCheckout ? [] : [{ id: o.other ? 'other' : 'pr', kind: 'worktree', name: 'cart', path: join(dir, 'cart'), branch: `refs/heads/${branch}`, hostId: 'local' }])
+  ]
+  if (o.other) listed.reverse()
+  const focus = { on: 'main' }
+  const live: Record<string, Seat[]> = { ...o.live }
+  const sent: { terminalId: string; text: string }[] = []
+  const seats = (id?: string) => (live[id ?? ''] ?? []).map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a }))
+  const host = usedVerdictHost({
+    storage: o.chat ? { 'pr-agent:o/r#7': { terminalId: o.chat } } : {},
+    results: {
+      'workspace.list': { workspaces: listed, truncated: false },
+      'workspace.readContext': () => ({ workspaceId: focus.on, branch: '', displayName: focus.on, terminals: [] }),
+      'workspace.open': (p: { workspaceId: string }) => (setTimeout(() => (focus.on = p.workspaceId), 50), { opened: true }),
+      'statusBar.update': { ok: true },
+      'editor.open': { opened: true },
+      'notifications.show': { delivered: true },
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: seats(p.workspaceId).filter((a) => a.state !== 'starting') }),
+      'terminal.list': (p: { workspaceId?: string }) => ({ terminals: seats(p.workspaceId).map((a) => ({ id: a.terminalId })), truncated: false }),
+      'agent.listSessions': (p: { workspaceId: string }) => ({ sessions: (o.past?.[p.workspaceId] ?? []).map((s) => ({ agent: 'claude', running: false, title: 't', workspaceId: p.workspaceId, hostId: 'local', createdAt: 1, updatedAt: 1, messageCount: 1, totalTokens: 1, ...s })), truncated: false }),
+      'agent.resume': (p: { workspaceId: string; sessionId: string }) => ((live[p.workspaceId] ??= []).push({ terminalId: 't-resumed', state: 'done', sessionId: p.sessionId }), { terminalId: 't-resumed', started: true }),
+      'agent.launch': { terminalId: 't-new' },
+      'terminal.sendText': (p: { terminalId: string; text: string }) => {
+        if (!seats(focus.on).some((a) => a.terminalId === p.terminalId)) throw new Error('terminal is outside the active worktree')
+        sent.push(p)
+        return { accepted: true }
+      }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  await worker.request('review.bind', { title: 'PR 7', findingIds: (review.findings as unknown[]).length ? ['f1'] : [], id: 'rev-7', tags: await tagsOf(file) })
+  // As the page asks once GitHub has answered: the worker keeps the branch for those that ask without it.
+  if (o.headRef !== null) await worker.request('agent.attach', { github: { owner: 'o', repo: 'r', number: 7, headRef: o.headRef ?? 'fix/cart' }, start: false })
+  const at = '2026-01-01T00:00:00Z'
+  const text = JSON.stringify({ ...review, status: 'submitted', findings: [{ ...finding, decision: { state: 'accepted', at, sentAt: at, submitted: true } }] })
+  const handOver = async () => {
+    await worker!.request('review.handoff', { tags: await tagsOf(file), submitted: { text, base } })
+    await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'the hand-off ends', 8000)
+    return (worker!.posts.find((p) => p.event === 'handoff.done')!.payload as { result?: { path: string; terminalId: string; workspace: string }; error?: string })
+  }
+  return { root: main_.root, pr: join(dir, 'cart'), file, focus, host, sent, handOver }
+}
+const otherPr = [{ sessionId: 's-other-pr', branch: 'fix/other' }]
+
+test('a PR review’s findings go to the PR’s live session in its own checkout, not to an old session of another PR beside the review', async () => {
+  const { root, pr, focus, host, sent, handOver } = await prReview({ live: { pr: [{ terminalId: 't-pr', state: 'done' }] }, past: { main: otherPr } })
+  const { result, error } = await handOver()
+  assert.deepEqual([error, result?.path, result?.terminalId, result?.workspace], [undefined, 'live', 't-pr', 'cart'])
+  assert.deepEqual([host.callsOf('agent.resume'), sent.map((x) => x.terminalId)], [[], ['t-pr']])
+  // The review is not in the agent's folder: the prompt says where it is, and where the fix is read from.
+  assert.ok(sent[0].text.includes(`workspace: "${root}"`) && sent[0].text.includes(`checkout: "${pr}"`))
+  await until(() => focus.on === 'main', 'the review is shown again')
+})
+
+test('with no live session, a PR review’s findings go to a session of this review, else to a new agent in the PR’s checkout', async () => {
+  const past = { main: [...otherPr, { sessionId: 's-mine', branch: 'feature' }], pr: [{ sessionId: 's-unknown', branch: 'fix/cart' }] }
+  const none = await prReview({ past })
+  assert.equal((await none.handOver()).result?.path, 'launch')
+  assert.deepEqual([none.host.callsOf('agent.resume'), none.host.callsOf('agent.launch').map((c) => (c as { workspaceId: string }).workspaceId)], [[], ['pr']])
+  await worker!.deactivate()
+  const mine = await prReview({ past, review: { createdBy: { agent: 'claude', sessionId: 's-mine' } } })
+  assert.equal((await mine.handOver()).result?.path, 'resume')
+  assert.deepEqual(mine.host.callsOf('agent.resume').map((c) => (c as { sessionId: string }).sessionId), ['s-mine'])
+})
+
+test('the chip of a PR names the closed session a press resumes: one of this review, never another PR’s', async () => {
+  const next = async (o: PrCase) => {
+    await prReview({ noCheckout: true, ...o })
+    const { next } = await worker!.request('agent.attach', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, start: false })
+    await worker!.deactivate()
+    return next
+  }
+  assert.equal(await next({ past: { main: otherPr } }), null)
+  assert.equal(await next({ past: { main: [...otherPr, { sessionId: 's-mine', branch: 'feature' }] }, review: { createdBy: { agent: 'claude', sessionId: 's-mine' } } }), 'claude')
+})
+
+test('a question about a PR without a checkout of its own never resumes the session of another PR', async () => {
+  const { host } = await prReview({ past: { main: otherPr }, noCheckout: true })
+  const github = { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }
+  assert.equal((await worker!.request('agent.ask', { github, prompt: 'why?' })).path, 'launch')
+  assert.deepEqual(host.callsOf('agent.resume'), [])
+})
+
+const live = (terminalId: string, sessionId?: string): Seat => ({ terminalId, state: 'done', ...(sessionId ? { sessionId } : {}) })
+const by = (sessionId: string) => ({ createdBy: { agent: 'claude', sessionId } })
+/** Where the decisions of PR 7's review go: [path, terminal, workspace], and what a new agent is told: its folder is `not` on the PR's branch, or that is not known (`check`). */
+const CASES: [string, PrCase, [string, string, string], told?: 'not' | 'check'][] = [
+  ['no checkout of the PR: never the live agent of another PR beside the review', { noCheckout: true, live: { main: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder'], 'not'],
+  ['no checkout, and the session that wrote the review is closed beside another PR’s live one', { noCheckout: true, live: { main: [live('t-other-pr')] }, past: { main: [{ sessionId: 's-mine', branch: 'feature' }] }, review: by('s-mine') }, ['resume', 't-resumed', 'main folder']],
+  ['open in the PR’s own checkout, another PR’s listed first, GitHub not loaded', { other: true, atHead: true, headRef: null, live: { other: [live('t-other-pr')], main: [live('t-pr')] } }, ['live', 't-pr', 'main folder']],
+  ['another PR’s checkout listed first, and none known to be the PR’s', { other: true, headRef: null, live: { other: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder'], 'check'],
+  ['GitHub never loaded: the PR’s checkout is unknown, and the agent beside the review is not taken for the PR’s', { headRef: null, live: { main: [live('t-other-pr')], pr: [live('t-pr')] } }, ['launch', 't-new', 'main folder'], 'check'],
+  ['open in the PR’s own checkout, one commit on, GitHub never loaded', { noCheckout: true, on: 'fix/cart', headRef: null }, ['launch', 't-new', 'main folder'], 'check'],
+  ['on the PR’s branch, in a clone of the repository’s old name', { noCheckout: true, on: 'fix/cart', remote: 'https://github.com/o/old-name.git' }, ['launch', 't-new', 'main folder'], 'check'],
+  ['a checkout known by its commit, on a branch of another name', { branch: 'work', atHead: 'pr' }, ['launch', 't-new', 'cart']],
+  ['signed out since: the branch GitHub named before still finds the checkout', { live: { main: [live('t-other-pr')], pr: [live('t-pr')] } }, ['live', 't-pr', 'cart']],
+  ['a repository renamed since the clone', { noCheckout: true, remote: 'https://github.com/o/old-name.git', live: { main: [live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'main folder']],
+  ['a fork’s PR from its main: our main is not its checkout', { noCheckout: true, on: 'main', headRef: 'main', live: { main: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder'], 'not'],
+  ['two live agents in the checkout: the one that wrote the review', { live: { pr: [live('t-new-one'), live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'cart']],
+  ['the one that wrote the review works, and the agent started from the chip is free', { noCheckout: true, chat: 't-chat', live: { main: [live('t-chat'), { ...live('t-mine', 's-mine'), state: 'working' }] }, review: by('s-mine') }, ['live', 't-mine', 'main folder']],
+  ['the one that wrote the review is free, and so is a newer agent started from the chip', { chat: 't-chat', live: { pr: [{ ...live('t-chat'), stateStartedAt: 2 }, live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'cart']],
+  ['the one that wrote the review is closed, and the agent started from the chip is live', { noCheckout: true, chat: 't-chat', live: { main: [live('t-chat')] }, past: { main: [{ sessionId: 's-mine', branch: 'feature' }] }, review: by('s-mine') }, ['resume', 't-resumed', 'main folder']],
+  ['a live agent in the checkout whose session is of another branch', { live: { pr: [live('t-old', 's-other-pr')] }, past: { pr: [{ sessionId: 's-other-pr', branch: 'fix/other', running: true }] } }, ['launch', 't-new', 'cart']],
+  ['a closed session of another branch in the checkout', { past: { pr: [{ sessionId: 's-other-pr', branch: 'fix/other' }] } }, ['launch', 't-new', 'cart']]
+]
+for (const [name, given, to, told] of CASES)
+  test(`the agent of a PR review: ${name}`, async () => {
+    const { host, handOver } = await prReview(given)
+    const { result, error } = await handOver()
+    assert.deepEqual([error, result?.path, result?.terminalId, result?.workspace], [undefined, ...to])
+    const [start] = host.callsOf('agent.launch') as { prompt: string }[]
+    const said = /(is not|not known to be) on the PR's branch: the review is about o\/r#7.*commit [0-9a-f]{40}/.exec(start?.prompt ?? '')
+    assert.equal(said?.[1], told && { not: 'is not', check: 'not known to be' }[told])
+  })
+
+test('a question about a PR never resumes a session known to be of another branch, though its folder is on the PR’s now', async () => {
+  const { host } = await prReview({ past: { pr: otherPr } })
+  const github = { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }
+  assert.equal((await worker!.request('agent.ask', { github, prompt: 'why?' })).path, 'launch')
+  assert.deepEqual(host.callsOf('agent.resume'), [])
+})
+
+test('a session just resumed beside the review is waited for there, not looked for in the PR’s checkout', async () => {
+  const seat = { ...live('t-resumed', 's-mine'), state: 'starting' }
+  const { host, sent } = await prReview({ live: { main: [seat] } })
+  const asked = worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, prompt: 'why?', terminalId: 't-resumed' })
+  asked.catch(() => {})
+  await until(() => host.callsOf('terminal.list').length > 0, 'it looks for the session')
+  seat.state = 'done'
+  assert.equal((await asked).terminalId, 't-resumed')
+  assert.deepEqual(sent.map((x) => x.terminalId), ['t-resumed'])
+})
+
+test('the second question goes to the agent the first one started, not to one more', async () => {
+  const seats: Record<string, Seat[]> = { main: [live('t-other-pr')] }
+  const { host, sent } = await prReview({ noCheckout: true, live: seats })
+  const ask = () => worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, prompt: 'why?' })
+  assert.equal((await ask()).terminalId, 't-new')
+  seats.main!.push(live('t-new'))
+  assert.equal((await ask()).terminalId, 't-new')
+  assert.deepEqual([host.callsOf('agent.launch').length, sent.map((x) => x.terminalId)], [1, ['t-new']])
+})
+
+test('asking again waits for the first agent while it works, also in another folder than the PR’s checkout', async () => {
+  const at = '2026-01-01T00:00:00Z'
+  const asked = { id: 'f1', severity: 'major', file: 'src/a.ts', line: 2, title: 'T', message: 'M', thread: [], decision: { state: 'accepted', at, sentAt: at, submitted: true } }
+  const { file, sent } = await prReview({
+    branch: 'pr-7', // found by its name alone
+    live: { main: [{ terminalId: 't-first', state: 'working' }], pr: [live('t-pr')] },
+    review: { status: 'submitted', findings: [asked], handoff: { at, path: 'live', agent: 'claude', terminalId: 't-first', workspace: 'main folder', key: submissionKey({ findings: [asked] } as never) } }
+  })
+  await worker!.request('review.handoff', { tags: await tagsOf(file), again: true, of: { id: 'rev-7', title: 'PR 7' } as never })
+  await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'the hand-off ends', 8000)
+  assert.match((worker!.posts.find((p) => p.event === 'handoff.done')!.payload as { error?: string }).error ?? '', /handoff\.working/)
+  assert.deepEqual(sent, [])
+})
+
+test('the status item asks the PR’s agent for the next round, and tells it which folder the earlier one is in', async () => {
+  const at = '2026-01-01T00:00:00Z'
+  const { root, file, sent } = await prReview({ live: { main: [live('t-other-pr')], pr: [live('t-pr')] }, review: { status: 'done', findings: [], handoff: { at, path: 'launch', agent: 'claude', terminalId: 't-gone', workspace: 'main folder', key: '' } } })
+  await worker!.request('review.status', { text: '0/0', review: { title: 'PR 7', findingIds: [], id: 'rev-7', tags: await tagsOf(file) }, tone: 'success' })
+  await worker!.command('review.openLatest')
+  await until(() => sent.length > 0, 'an agent is asked')
+  assert.deepEqual([sent[0]!.terminalId, sent[0]!.text.includes(`previousWorkspace "${root}"`)], ['t-pr', true])
+})
+
+test('the next round of a PR review is asked of the PR’s live session, not of another PR’s', async () => {
+  const at = '2026-01-01T00:00:00Z'
+  const done = { status: 'done', findings: [], handoff: { at, path: 'resume', agent: 'claude', sessionId: 's-other-pr', terminalId: 't-gone', workspace: 'main folder', key: '' } }
+  const { file, host, sent } = await prReview({ live: { pr: [{ terminalId: 't-pr', state: 'done' }] }, past: { main: otherPr }, review: done })
+  await worker!.request('review.bind', { title: 'PR 7', findingIds: [], id: 'rev-7', tags: await tagsOf(file) })
+  await worker!.request('review.again', { tags: await tagsOf(file) })
+  await until(() => sent.length > 0 || host.callsOf('agent.resume').length > 0, 'an agent is asked')
+  assert.deepEqual([host.callsOf('agent.resume'), sent.map((x) => x.terminalId)], [[], ['t-pr']])
+})
+
+test('a next round with no checkout of the PR is asked for its current head, not for the commit before the fixes', async () => {
+  const done = { status: 'done', findings: [], handoff: { at: '2026-01-01T00:00:00Z', path: 'launch', agent: 'claude', terminalId: 't-gone', workspace: 'main folder', key: '' } }
+  const { file, host } = await prReview({ noCheckout: true, review: done })
+  await worker!.request('review.again', { tags: await tagsOf(file) })
+  await until(() => host.callsOf('agent.launch').length > 0, 'an agent is started')
+  const { prompt } = host.callsOf('agent.launch')[0] as { prompt: string }
+  assert.deepEqual([/current head of o\/r#7/.test(prompt), prompt.includes('a'.repeat(40)), prompt.includes('make any change')], [true, false, false])
 })

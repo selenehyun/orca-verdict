@@ -892,7 +892,7 @@ var en = {
   "agent.state.blocked": "needs you",
   "agent.state.waiting": "needs you",
   "agent.state.done": "ready",
-  "agent.noWorkspace": "{remote, select, none {No Orca workspace has {repo} checked out. Add one (or open its folder) to ask an agent about this PR.} other {{repo} is checked out only in {remote}, a remote (SSH) workspace. Verdict runs agents and git on this machine only: add a local workspace of {repo} to ask an agent about this PR.}}",
+  "agent.noWorkspace": "{remote, select, none {No Orca workspace has this PR of {repo} checked out. Add one (or open its folder) to ask an agent about this PR.} other {{repo} is checked out only in {remote}, a remote (SSH) workspace. Verdict runs agents and git on this machine only: add a local workspace of {repo} to ask an agent about this PR.}}",
   "agent.blocked": "{agent} needs your input",
   "agent.blockedHow": "It's waiting for an answer in its terminal. Click Verdict in the status bar to go there.",
   "agent.blockedAsk": "{agent} is waiting for an answer in its terminal, so this wasn't sent. Its terminal is open now: answer it, then ask again.",
@@ -1959,7 +1959,7 @@ var es = {
   "agent.state.blocked": "te necesita",
   "agent.state.waiting": "te necesita",
   "agent.state.done": "lista",
-  "agent.noWorkspace": "{remote, select, none {Ning\xFAn espacio de trabajo de Orca tiene {repo}. A\xF1ade uno (o abre su carpeta) para preguntar a un agente sobre este PR.} other {{repo} solo est\xE1 en {remote}, un espacio de trabajo remoto (SSH). Verdict ejecuta agentes y git solo en este equipo: a\xF1ade un espacio de trabajo local de {repo} para preguntar a un agente sobre este PR.}}",
+  "agent.noWorkspace": "{remote, select, none {Ning\xFAn espacio de trabajo de Orca tiene este PR de {repo}. A\xF1ade uno (o abre su carpeta) para preguntar a un agente sobre este PR.} other {{repo} solo est\xE1 en {remote}, un espacio de trabajo remoto (SSH). Verdict ejecuta agentes y git solo en este equipo: a\xF1ade un espacio de trabajo local de {repo} para preguntar a un agente sobre este PR.}}",
   "agent.blocked": "{agent} necesita tu respuesta",
   "agent.blockedHow": "Espera una respuesta en su terminal. Haz clic en Verdict en la barra de estado para ir all\xED.",
   "agent.blockedAsk": "{agent} espera una respuesta en su terminal, as\xED que no se envi\xF3. Su terminal ya est\xE1 abierta: responde y vuelve a preguntar.",
@@ -3026,7 +3026,7 @@ var fr = {
   "agent.state.blocked": "a besoin de vous",
   "agent.state.waiting": "a besoin de vous",
   "agent.state.done": "pr\xEAte",
-  "agent.noWorkspace": "{remote, select, none {Aucun espace de travail Orca ne contient {repo}. Ajoutez-en un (ou ouvrez son dossier) pour interroger un agent sur cette PR.} other {{repo} n'est extrait que dans {remote}, un espace de travail distant (SSH). Verdict n'ex\xE9cute les agents et git que sur cette machine : ajoutez un espace de travail local de {repo} pour interroger un agent sur cette PR.}}",
+  "agent.noWorkspace": "{remote, select, none {Aucun espace de travail Orca ne contient cette PR de {repo}. Ajoutez-en un (ou ouvrez son dossier) pour interroger un agent sur cette PR.} other {{repo} n'est extrait que dans {remote}, un espace de travail distant (SSH). Verdict n'ex\xE9cute les agents et git que sur cette machine : ajoutez un espace de travail local de {repo} pour interroger un agent sur cette PR.}}",
   "agent.blocked": "{agent} attend votre r\xE9ponse",
   "agent.blockedHow": "Il attend une r\xE9ponse dans son terminal. Cliquez sur Verdict dans la barre d'\xE9tat pour y aller.",
   "agent.blockedAsk": "{agent} attend une r\xE9ponse dans son terminal : rien n'a \xE9t\xE9 envoy\xE9. Son terminal est ouvert : r\xE9pondez, puis reposez la question.",
@@ -4093,7 +4093,7 @@ var ja = {
   "agent.state.blocked": "\u8981\u5BFE\u5FDC",
   "agent.state.waiting": "\u8981\u5BFE\u5FDC",
   "agent.state.done": "\u5F85\u6A5F\u4E2D",
-  "agent.noWorkspace": "{remote, select, none {{repo} \u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u3057\u305F Orca \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u8FFD\u52A0\u3059\u308B\u304B\u30D5\u30A9\u30EB\u30C0\u30FC\u3092\u958B\u304F\u3068\u3001\u3053\u306E PR \u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u8CEA\u554F\u3067\u304D\u307E\u3059\u3002} other {{repo} \u306F\u30EA\u30E2\u30FC\u30C8\uFF08SSH\uFF09\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9 {remote} \u306B\u3057\u304B\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002Verdict \u306F\u3053\u306E\u30DE\u30B7\u30F3\u3067\u306E\u307F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3068 git \u3092\u5B9F\u884C\u3057\u307E\u3059\u3002\u3053\u306E PR \u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u8CEA\u554F\u3059\u308B\u306B\u306F\u3001{repo} \u306E\u30ED\u30FC\u30AB\u30EB\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u8FFD\u52A0\u3057\u3066\u304F\u3060\u3055\u3044\u3002}}",
+  "agent.noWorkspace": "{remote, select, none {{repo} \u306E\u3053\u306E PR \u3092\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u3057\u305F Orca \u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u8FFD\u52A0\u3059\u308B\u304B\u30D5\u30A9\u30EB\u30C0\u30FC\u3092\u958B\u304F\u3068\u3001\u3053\u306E PR \u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u8CEA\u554F\u3067\u304D\u307E\u3059\u3002} other {{repo} \u306F\u30EA\u30E2\u30FC\u30C8\uFF08SSH\uFF09\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9 {remote} \u306B\u3057\u304B\u30C1\u30A7\u30C3\u30AF\u30A2\u30A6\u30C8\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002Verdict \u306F\u3053\u306E\u30DE\u30B7\u30F3\u3067\u306E\u307F\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3068 git \u3092\u5B9F\u884C\u3057\u307E\u3059\u3002\u3053\u306E PR \u306B\u3064\u3044\u3066\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u8CEA\u554F\u3059\u308B\u306B\u306F\u3001{repo} \u306E\u30ED\u30FC\u30AB\u30EB\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u8FFD\u52A0\u3057\u3066\u304F\u3060\u3055\u3044\u3002}}",
   "agent.blocked": "{agent} \u304C\u5165\u529B\u3092\u5F85\u3063\u3066\u3044\u307E\u3059",
   "agent.blockedHow": "\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u307E\u3059\u3002\u30B9\u30C6\u30FC\u30BF\u30B9\u30D0\u30FC\u306E Verdict \u3092\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068\u305D\u306E\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u79FB\u52D5\u3057\u307E\u3059\u3002",
   "agent.blockedAsk": "{agent} \u304C\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u308B\u305F\u3081\u9001\u4FE1\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u305D\u306E\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u958B\u304D\u307E\u3057\u305F\u3002\u56DE\u7B54\u3057\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u8CEA\u554F\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
@@ -5160,7 +5160,7 @@ var ko = {
   "agent.state.blocked": "\uD655\uC778 \uD544\uC694",
   "agent.state.waiting": "\uD655\uC778 \uD544\uC694",
   "agent.state.done": "\uB300\uAE30",
-  "agent.noWorkspace": "{remote, select, none {{repo}\uB97C \uCCB4\uD06C\uC544\uC6C3\uD55C Orca \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uAC00 \uC5C6\uC5B4\uC694. \uD558\uB098\uB97C \uCD94\uAC00\uD558\uAC70\uB098 \uD3F4\uB354\uB97C \uC5F4\uBA74 \uC774 PR\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uBB3C\uC744 \uC218 \uC788\uC5B4\uC694.} other {{repo}\uB294 \uC6D0\uACA9(SSH) \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 {remote}\uC5D0\uB9CC \uCCB4\uD06C\uC544\uC6C3\uB418\uC5B4 \uC788\uC5B4\uC694. Verdict\uB294 \uC774 \uCEF4\uD4E8\uD130\uC5D0\uC11C\uB9CC \uC5D0\uC774\uC804\uD2B8\uC640 git\uC744 \uC2E4\uD589\uD574\uC694. \uC774 PR\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC9C8\uBB38\uD558\uB824\uBA74 {repo}\uC758 \uB85C\uCEEC \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uCD94\uAC00\uD558\uC138\uC694.}}",
+  "agent.noWorkspace": "{remote, select, none {{repo}\uC758 \uC774 PR\uC744 \uCCB4\uD06C\uC544\uC6C3\uD55C Orca \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uAC00 \uC5C6\uC5B4\uC694. \uD558\uB098\uB97C \uCD94\uAC00\uD558\uAC70\uB098 \uD3F4\uB354\uB97C \uC5F4\uBA74 \uC774 PR\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uBB3C\uC744 \uC218 \uC788\uC5B4\uC694.} other {{repo}\uB294 \uC6D0\uACA9(SSH) \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4 {remote}\uC5D0\uB9CC \uCCB4\uD06C\uC544\uC6C3\uB418\uC5B4 \uC788\uC5B4\uC694. Verdict\uB294 \uC774 \uCEF4\uD4E8\uD130\uC5D0\uC11C\uB9CC \uC5D0\uC774\uC804\uD2B8\uC640 git\uC744 \uC2E4\uD589\uD574\uC694. \uC774 PR\uC5D0 \uB300\uD574 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC9C8\uBB38\uD558\uB824\uBA74 {repo}\uC758 \uB85C\uCEEC \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uCD94\uAC00\uD558\uC138\uC694.}}",
   "agent.blocked": "{agent}\uAC00 \uC785\uB825\uC744 \uAE30\uB2E4\uB824\uC694",
   "agent.blockedHow": "\uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4\uC694. \uC0C1\uD0DC \uD45C\uC2DC\uC904\uC758 Verdict\uB97C \uB20C\uB7EC \uADF8 \uD130\uBBF8\uB110\uB85C \uAC00\uC138\uC694.",
   "agent.blockedAsk": "{agent}\uAC00 \uD130\uBBF8\uB110\uC5D0\uC11C \uB2F5\uC744 \uAE30\uB2E4\uB9AC\uACE0 \uC788\uC5B4 \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uC5B4\uC694. \uADF8 \uD130\uBBF8\uB110\uC744 \uC5F4\uC5C8\uC5B4\uC694. \uB2F5\uD55C \uB4A4 \uB2E4\uC2DC \uBB3C\uC5B4\uBCF4\uC138\uC694.",
@@ -6227,7 +6227,7 @@ var pt = {
   "agent.state.blocked": "precisa de voc\xEA",
   "agent.state.waiting": "precisa de voc\xEA",
   "agent.state.done": "pronta",
-  "agent.noWorkspace": "{remote, select, none {Nenhum espa\xE7o de trabalho do Orca tem {repo}. Adicione um (ou abra a pasta dele) para perguntar a um agente sobre este PR.} other {{repo} s\xF3 est\xE1 em {remote}, um espa\xE7o de trabalho remoto (SSH). O Verdict executa agentes e git s\xF3 nesta m\xE1quina: adicione um espa\xE7o de trabalho local de {repo} para perguntar a um agente sobre este PR.}}",
+  "agent.noWorkspace": "{remote, select, none {Nenhum espa\xE7o de trabalho do Orca tem este PR de {repo}. Adicione um (ou abra a pasta dele) para perguntar a um agente sobre este PR.} other {{repo} s\xF3 est\xE1 em {remote}, um espa\xE7o de trabalho remoto (SSH). O Verdict executa agentes e git s\xF3 nesta m\xE1quina: adicione um espa\xE7o de trabalho local de {repo} para perguntar a um agente sobre este PR.}}",
   "agent.blocked": "{agent} precisa da sua resposta",
   "agent.blockedHow": "Ele est\xE1 esperando uma resposta no terminal. Clique em Verdict na barra de status para ir at\xE9 l\xE1.",
   "agent.blockedAsk": "{agent} est\xE1 esperando uma resposta no terminal, ent\xE3o nada foi enviado. O terminal dele j\xE1 est\xE1 aberto: responda e pergunte de novo.",
@@ -7294,7 +7294,7 @@ var zh = {
   "agent.state.blocked": "\u9700\u8981\u4F60",
   "agent.state.waiting": "\u9700\u8981\u4F60",
   "agent.state.done": "\u5C31\u7EEA",
-  "agent.noWorkspace": "{remote, select, none {\u6CA1\u6709\u68C0\u51FA {repo} \u7684 Orca \u5DE5\u4F5C\u533A\u3002\u6DFB\u52A0\u4E00\u4E2A\uFF08\u6216\u6253\u5F00\u5176\u6587\u4EF6\u5939\uFF09\u5373\u53EF\u5C31\u6B64 PR \u8BE2\u95EE\u667A\u80FD\u4F53\u3002} other {{repo} \u53EA\u68C0\u51FA\u5728\u8FDC\u7A0B\uFF08SSH\uFF09\u5DE5\u4F5C\u533A {remote} \u4E2D\u3002Verdict \u53EA\u5728\u672C\u673A\u8FD0\u884C\u667A\u80FD\u4F53\u548C git\uFF1A\u6DFB\u52A0 {repo} \u7684\u672C\u5730\u5DE5\u4F5C\u533A\u540E\u5373\u53EF\u5C31\u6B64 PR \u8BE2\u95EE\u667A\u80FD\u4F53\u3002}}",
+  "agent.noWorkspace": "{remote, select, none {\u6CA1\u6709\u68C0\u51FA {repo} \u4E2D\u8FD9\u4E2A PR \u7684 Orca \u5DE5\u4F5C\u533A\u3002\u6DFB\u52A0\u4E00\u4E2A\uFF08\u6216\u6253\u5F00\u5176\u6587\u4EF6\u5939\uFF09\u5373\u53EF\u5C31\u6B64 PR \u8BE2\u95EE\u667A\u80FD\u4F53\u3002} other {{repo} \u53EA\u68C0\u51FA\u5728\u8FDC\u7A0B\uFF08SSH\uFF09\u5DE5\u4F5C\u533A {remote} \u4E2D\u3002Verdict \u53EA\u5728\u672C\u673A\u8FD0\u884C\u667A\u80FD\u4F53\u548C git\uFF1A\u6DFB\u52A0 {repo} \u7684\u672C\u5730\u5DE5\u4F5C\u533A\u540E\u5373\u53EF\u5C31\u6B64 PR \u8BE2\u95EE\u667A\u80FD\u4F53\u3002}}",
   "agent.blocked": "{agent} \u9700\u8981\u4F60\u7684\u8F93\u5165",
   "agent.blockedHow": "\u5B83\u6B63\u5728\u7EC8\u7AEF\u4E2D\u7B49\u5F85\u56DE\u7B54\u3002\u70B9\u51FB\u72B6\u6001\u680F\u4E2D\u7684 Verdict \u524D\u5F80\u3002",
   "agent.blockedAsk": "{agent} \u6B63\u5728\u7EC8\u7AEF\u4E2D\u7B49\u5F85\u56DE\u7B54\uFF0C\u56E0\u6B64\u672A\u53D1\u9001\u3002\u5DF2\u6253\u5F00\u5B83\u7684\u7EC8\u7AEF\uFF1A\u56DE\u7B54\u540E\u518D\u95EE\u4E00\u6B21\u3002",
@@ -9318,7 +9318,7 @@ async function readReviews(dir, names, branch, warnings) {
   }
   return { reviews, bad };
 }
-async function syncedLedger(root, branch) {
+async function syncedLedger(root, branch, from) {
   const own2 = await readLedger(root, branch);
   const dir = reviewsDirOf(root);
   const unread = [];
@@ -9326,6 +9326,12 @@ async function syncedLedger(root, branch) {
   const entries = [];
   const settled = [];
   const aliases = [];
+  if (from && from !== root) {
+    const there = await syncedLedger(from, branch).catch((e) => ({ ...emptyLedger(branch), unread: [e.message] }));
+    entries.push(...there.entries);
+    settled.push(...Object.entries(there.dropped ?? {}).map(([id, at2]) => ({ id, at: at2 })));
+    unread.push(...there.unread ?? []);
+  }
   for (const review of reviews) {
     if (review.status === "open") continue;
     const saved = entriesOf(review, commitOf(review) ?? "");
@@ -9854,7 +9860,7 @@ ${shaped.errors.join("\n")}`);
   const earlier = round?.findings ?? [];
   const previous = round && (args.previous !== void 0 || args.previousPath !== void 0) ? round : void 0;
   if (branch === void 0 && (!into || onBranch(into))) warnings.push(`findings decided before could not be left out, and this review's decisions will not be kept for the next one: it does not say which branch it is of${repo ? ` (${repo.head} is on no local branch, or on several)` : ""}`);
-  const ledger = branch === void 0 ? emptyLedger("") : await syncedLedger(root, branch).catch((e) => {
+  const ledger = branch === void 0 ? emptyLedger("") : await ledgerOf(root, branch, args.previousWorkspace, ctx).catch((e) => {
     warnings.push(`some findings decided before may not be left out: ${e.message}`);
     return emptyLedger(branch ?? "");
   });
@@ -10161,14 +10167,14 @@ async function reviewSkillDone(args, ctx) {
   if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } };
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, promptReview(saved), typeof args.workspace === "string" ? args.workspace : void 0, saved.skillRun?.id) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
 }
-async function previousRound(root, dir, id, { head, branch }, { previous, previousPath, workspace }, ctx, warnings) {
+async function previousRound(root, dir, id, { head, branch }, { previous, previousPath, previousWorkspace, workspace }, ctx, warnings) {
   const read = async (file) => {
     const p = parseReview(await readFile3(file, "utf8").catch(() => ""));
     return p.ok ? { ...p.review, id: p.review.id ?? basename2(file).slice(0, -EXT.length) } : void 0;
   };
   const isPrevious = (r) => !!r && (previous === void 0 || r.id === previous);
   if (previousPath !== void 0) {
-    const at2 = await locateFile({ path: previousPath, ...workspace !== void 0 ? { workspace } : {} }, ctx).catch((e) => void warnings.push(`previousPath: not read: ${e.message}`));
+    const at2 = await locateFile({ path: previousPath, ...(previousWorkspace ?? workspace) !== void 0 ? { workspace: previousWorkspace ?? workspace } : {} }, ctx).catch((e) => void warnings.push(`previousPath: not read: ${e.message}`));
     const r = at2 && await read(at2.file);
     if (r && isPrevious(r)) return r;
   }
@@ -10210,8 +10216,15 @@ async function reviewImport(args, ctx) {
   }
   const repo = args.repo ?? imported.input.repo;
   if (!repo && args.into === void 0) fail("repo: code-review findings carry no base/head; give repo { base, head } (the branch the review read)");
-  const out = await createReview({ ...imported.input, ...pick(args, ["workspace", "id", "title", "whatItDoes", "verdict", "notChecked", "into", "review", "skill", "previous", "previousPath"]), repo }, ctx, { strict: false, skipped: imported.skipped });
+  const out = await createReview({ ...imported.input, ...pick(args, ["workspace", "id", "title", "whatItDoes", "verdict", "notChecked", "into", "review", "skill", "previous", "previousPath", "previousWorkspace"]), repo }, ctx, { strict: false, skipped: imported.skipped });
   return { source: imported.source, ...out };
+}
+async function ledgerOf(root, branch, previousWorkspace, ctx) {
+  let wrong;
+  const from = previousWorkspace === void 0 ? void 0 : await workspaceRoot({ workspace: previousWorkspace }, ctx).catch((e) => void (wrong = e.message));
+  if (from && from !== root && !await sameRepository(from, root)) wrong = `${from} is not a checkout of the same repository`;
+  const l = await syncedLedger(root, branch, wrong ? void 0 : from);
+  return wrong ? { ...l, unread: [...l.unread ?? [], `previousWorkspace: ${wrong}`] } : l;
 }
 async function reviewGetLedger(args, ctx) {
   const root = await workspaceRoot(args, ctx);
@@ -10219,7 +10232,7 @@ async function reviewGetLedger(args, ctx) {
   try {
     const at2 = args.branch === void 0 ? await checkout(root) : void 0;
     const branch = at2 ? at2.branch ?? "HEAD" : await ledgerBranch(root, args.branch);
-    const l = await syncedLedger(root, branch).catch((e) => ({ ...emptyLedger(branch), unread: [e.message] }));
+    const l = await ledgerOf(root, branch, args.previousWorkspace, ctx).catch((e) => ({ ...emptyLedger(branch), unread: [e.message] }));
     return { branch, path: ledgerPath(root, branch), entries: l.entries, ...l.unread ? { warnings: l.unread } : {} };
   } catch (e) {
     return { entries: [], warnings: [e.message] };
@@ -10316,8 +10329,18 @@ async function commitFiles(root, commit) {
 }
 var emptyTree = async (root) => (await run(root, ["hash-object", "-t", "tree", "/dev/null"])).trim();
 var fixedFile = (files, path) => files.find((d) => d.path === path && fileStatus(d) !== "deleted") ?? files.find((d) => d.previousPath === path) ?? files.find((d) => d.path === path);
+async function sameRepository(checkout2, home, r) {
+  const of = async (at2) => {
+    const [dir, remotes] = await Promise.all([["rev-parse", "--path-format=absolute", "--git-common-dir"], ["remote", "-v"]].map((args) => run(at2, args).catch(() => "")));
+    return [dir.trim(), ...[...remotes.matchAll(/\t(\S+) \(fetch\)/g)].map(([, url]) => repoOfRemote(url) ?? url)].filter(Boolean);
+  };
+  const own2 = /* @__PURE__ */ new Set([...await of(home), ...r?.github ? [`${r.github.owner}/${r.github.repo}`.toLowerCase()] : []]);
+  return (await of(checkout2)).some((x) => own2.has(x));
+}
 async function reviewAttachFix(args, ctx) {
-  const { file, root, review: r, update } = await locate(args, ctx);
+  const { file, root: home, review: r, update } = await locate(args, ctx);
+  const root = args.checkout === void 0 ? home : await workspaceRoot({ workspace: args.checkout }, ctx);
+  if (root !== home && !await sameRepository(root, home, r)) fail(`checkout: ${root} is not a checkout of the review's repository`);
   if (args.commit !== void 0 && !isSafeRef(args.commit)) fail("commit: expected a git ref");
   const resolved = args.commit === void 0 ? void 0 : (await run(root, ["rev-parse", "--verify", "--quiet", `${args.commit}^{commit}`]).catch(() => "")).trim();
   const complete = Array.isArray(args.fixes) && args.fixes.every((fx) => isObj4(fx) && (fx.hunks !== void 0 || fx.noChange !== void 0));
@@ -10598,6 +10621,7 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 - Asked for your review skills: report them with review_skills_report.
 - Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop. ${SAID_HOW}
 `;
+var PREVIOUS_WORKSPACE = { type: "string", description: "The workspace of the earlier round (of previousPath), when Verdict's prompt names one: another folder than the code. What the person decided there on this branch counts here too." };
 var TOOLS = [
   {
     name: "review_guide",
@@ -10617,6 +10641,7 @@ var TOOLS = [
         skill: SKILL,
         previous: { type: "string", description: "A re-review: the earlier round's review id, so Orca compares this round with it." },
         previousPath: { type: "string", description: "A re-review: the absolute path of the earlier round's file, as Verdict's prompt names it (the file may have another name or folder than its id says)." },
+        previousWorkspace: PREVIOUS_WORKSPACE,
         title: { type: "string" },
         summary: { type: "string" },
         whatItDoes: { type: "string", description: "\uBCC0\uACBD \uB0B4\uC6A9 \uC694\uC57D: what this change does, 2-3 sentences, in the user's language." },
@@ -10718,7 +10743,7 @@ var TOOLS = [
   {
     name: "review_get_ledger",
     description: "Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again.",
-    inputSchema: { type: "object", properties: { workspace: LOCATE.workspace, branch: { type: "string", description: "Default: the workspace's current branch." } } }
+    inputSchema: { type: "object", properties: { workspace: LOCATE.workspace, branch: { type: "string", description: "Default: the workspace's current branch." }, previousWorkspace: PREVIOUS_WORKSPACE } }
   },
   {
     name: "review_import",
@@ -10730,6 +10755,7 @@ var TOOLS = [
         path: { type: "string", description: "Absolute path of the .json report inside the workspace." },
         previous: { type: "string", description: "The earlier round's review id." },
         previousPath: { type: "string", description: "The absolute path of the earlier round's review file." },
+        previousWorkspace: PREVIOUS_WORKSPACE,
         into: INTO,
         review: LOCATE.review,
         skill: SKILL,
@@ -10769,6 +10795,7 @@ var TOOLS = [
       type: "object",
       properties: {
         ...LOCATE,
+        checkout: { type: "string", description: "Absolute path of the checkout you made the fixes in, when Verdict's prompt names one: the review is in another folder." },
         commit: { type: "string", description: "Optional: only when the fix is already committed." },
         usage: { ...USAGE, description: "Optional: what this fix cost you; added up over calls. Shown as the fix agent row." },
         checks: {

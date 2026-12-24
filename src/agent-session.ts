@@ -9,7 +9,7 @@ import type { PluginRequestInput, PluginRequestOutput } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
-import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, changeWork, closedSession, deliver, inWorkspace, launch, modelCatalog, readSnapshot, nothingTyped, OUTSIDE, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
+import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, changeWork, closedSession, deliver, inWorkspace, launch, liveAgents, localWorkspaces, modelCatalog, readSnapshot, nothingTyped, OUTSIDE, RESUMABLE, type Target, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun, typable } from './skills'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
@@ -27,7 +27,7 @@ import { promptReview, sameReview } from './merge'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale, t } from './i18n'
-import { execProgram, isSafeRef, onEnd, outside, smallFileAtTip, spawnCli } from './git'
+import { execProgram, gitHead, isSafeRef, onEnd, outside, smallFileAtTip, spawnCli } from './git'
 import { nearbyDecisions } from './ledger-io'
 import { reduce } from './decisions'
 import { type ReviewRule, reviewRules, RULE_TARGETS } from './panel-model'
@@ -43,6 +43,7 @@ type Deps = {
   /** The verified workspace of the file the panel's tab is bound to (worker.ts): every tab request runs there, never in the
    *  focused workspace nor one the editor names. */
   tabWs: (panel: string) => Promise<Ws>
+  tabPath?: (panel: string) => Promise<string>
   peekWorkspace?: (review?: string, tag?: string) => string | undefined
   sessionWrite: typeof updateReview
   /** Notes a cached answer as one of the review with this ledger (storage.ts), so that it goes with it. */
@@ -57,19 +58,14 @@ export const fetchRemotes = (out: string) => out.split('\n').map((l) => l.split(
 export const remotesOf = (cwd: string) =>
   new Promise<string[][]>((resolve) => execProgram('git', ['-C', cwd, 'remote', '-v'], {}, (e, out) => resolve(e ? [] : fetchRemotes(String(out)))))
 
-/** The workspace a PR belongs to: same repo (any remote), the PR's own checkout preferred: `pr-<n>` (src/pr-local.ts names
- *  it so when another worktree has the head branch's name, as a fork's `main` does), then the head branch. */
-export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string, number?: number, skip?: Set<string>): Promise<Ws | undefined> {
-  const { workspaces } = await orca.host.call('workspace.list')
-  const local = workspaces.filter((w) => (w.hostId === 'local' || w.hostId === null) && !skip?.has(w.id))
+/** The checkout known to be a PR's, none when no folder is: `pr-<n>` (src/pr-local.ts names it so when another worktree has the
+ *  head branch's name, as a fork's `main` does), then the head branch, then the folder at its head commit. `home` first of equals. */
+export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?: string, number?: number, o: { skip?: Set<string>; headSha?: string; baseRef?: string; home?: string } = {}): Promise<Ws | undefined> {
+  const local = (await localWorkspaces(orca)).filter((w) => !o.skip?.has(w.id)).sort((a, b) => Number(b.id === o.home) - Number(a.id === o.home))
   // Every folder's remotes at once: one git call per workspace, in sequence, held up each 질문 and 실행.
   // shortcut: one git process per workspace at once, unbounded; cap it if people keep dozens of workspaces.
   const remotes = await Promise.all(local.map((w) => remotesOf(w.path)))
-  const same: (Ws & { origin: boolean })[] = []
-  local.forEach((w, i) => {
-    const hits = remotes[i].filter(([, u]) => repoOfRemote(u) === repo.toLowerCase())
-    if (hits.length) same.push({ ...w, origin: hits.some(([n]) => n === 'origin') })
-  })
+  const same = local.filter((_, i) => remotes[i].some(([, u]) => repoOfRemote(u) === repo.toLowerCase()))
   const on = (is: (name: string) => boolean) => same.filter((w) => w.branch && is(w.branch.replace(/^refs\/heads\//, '')))
   // The same branch name is not the same PR (a fork's `main`, a `pr-12` made by hand): passed over when gh resolves that checkout to another PR or none,
   // as prInfo checks. gh missing, signed out or slow says nothing, so the branch name stands then.
@@ -87,12 +83,23 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
     const is = !number || (await isThePr(w.path).catch(() => undefined))
     if (is) return w
     if (is === false) not.add(w)
-    else unsure ??= w // only where no other is surely it
+    else if (w.branch?.replace(/^refs\/heads\//, '') !== o.baseRef) unsure ??= w // only where no other is surely it; a fork's `main` is no proof on ours
   }
   if (unsure) return unsure
-  // Any other checkout of the repo has its code; one just found to be another PR's is not taken by this way either.
-  const left = same.filter((w) => !not.has(w))
-  return left.find((w) => w.origin) ?? left[0]
+  const heads = o.headSha ? await Promise.all(local.map((w) => gitHead(w.path))) : []
+  return local.find((w, i) => heads[i] && heads[i] === o.headSha && !not.has(w))
+}
+
+/** What is known of a PR beside its review: its head branch, for who asks without GitHub's answer (signed out, the status item),
+ *  and the agent last started for it, which no review names. */
+export async function prAgent(orca: OrcaWorkerApi, { owner, repo, number }: PrWhere, more: { headRef?: string; terminalId?: string } = {}): Promise<{ headRef?: string; terminalId?: string }> {
+  if (!number) return more
+  // shortcut: one small record per PR, never swept; sweep them as change records are if people review thousands.
+  const key = `pr-agent:${owner}/${repo}#${number}`.toLowerCase()
+  const was = (await orca.storage.get(key).catch(() => undefined)) as { headRef?: string; terminalId?: string } | null | undefined
+  const now = { ...was, ...more }
+  if (JSON.stringify(now) !== JSON.stringify(was ?? {})) await orca.storage.set(key, now).catch((e: unknown) => orca.log(`agent of a PR not kept: ${String(e)}`))
+  return now
 }
 
 /** A remote (SSH, runtime) workspace that looks like the repo's (its project or its folder named after it): Verdict can't read its git from here, so the refusal names it instead of saying there is none. */
@@ -131,27 +138,82 @@ function fitQuestion(text: string, limit: number): string {
 }
 
 export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSignal) {
-  /** The agent's workspace: a PR review's own checkout of the PR, else the tab's file's (`home`, verified when given). */
-  const place = async (panel: string, github?: PrWhere, home?: Ws): Promise<Ws> => {
-    // A tab whose file is lost acts on nothing, a PR opened by URL too.
-    const own = home ?? (await deps.tabWs(panel))
-    if (!github) return own
-    const made = (await changeWork(orca)).filter((w) => w.created && w.workspaceId !== own.id).map((w) => w.workspaceId)
-    const ws = await workspaceForPr(orca, `${github.owner}/${github.repo}`, github.headRef, github.number, new Set(made))
-    if (!ws) throw new Error(coded('agent.noWorkspace', { repo: `${github.owner}/${github.repo}`, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
-    return ws
+  /** The PR's branch: its head, or the `pr-<n>` of a checkout Verdict made. */
+  const onPr = (github: PrWhere, branch?: string | null) => {
+    const name = branch?.replace(/^refs\/heads\//, '')
+    return !!name && (name === github.headRef || (!!github.number && isPrBranch(name, github.number)))
+  }
+  /** Where a prompt about a PR goes, and to whom: the one rule for the chip, a question, a skill, a hand-off and the next round.
+   *  The folder: a checkout known to be the PR's, else the review's own (`home`). The agent: a session this review names, live
+   *  anywhere (its author first) or closed; else, only in a checkout known to be the PR's, a live one not known to be on another branch; else a new
+   *  one, told so when the folder is not known to be the PR's. `chosen`: only the agent in this terminal. `handsOver`: the closed
+   *  author comes before the agent started for the PR, which was told not to change code. */
+  const agentFor = async (about: PrWhere, home: Ws, r?: Review, chosen?: string, handsOver?: boolean): Promise<Target> => {
+    const name = `${about.owner}/${about.repo}`
+    const kept = await prAgent(orca, about, about.headRef ? { headRef: about.headRef } : {})
+    const github = { ...about, headRef: about.headRef ?? kept.headRef }
+    const work = await changeWork(orca)
+    const { headSha, baseRef } = r?.github ?? {}
+    const pr = await workspaceForPr(orca, name, github.headRef, github.number, { headSha, baseRef, home: home.id, skip: new Set(work.filter((w) => w.created && w.workspaceId !== home.id).map((w) => w.workspaceId)) })
+    if (!pr && !(await gitHead(home.path))) throw new Error(coded('agent.noWorkspace', { repo: name, remote: (await remoteFor(orca, github.repo).catch(() => undefined)) ?? 'none' }))
+    const local = await localWorkspaces(orca)
+    const ws = pr ?? local.find((w) => w.id === home.id) ?? home
+    // An older build recorded a resumed session here that could be another PR's.
+    const handed = r?.handoff?.path === 'resume' ? undefined : r?.handoff
+    const sessions = new Set(chosen ? [] : [r?.createdBy?.sessionId, handed?.sessionId])
+    const author = chosen ? undefined : r?.createdBy?.sessionId
+    const chat = handsOver && author ? kept.terminalId : undefined
+    const terminals = new Set(chosen ? [chosen] : [r?.skillRun?.session, handed?.terminalId, chat ? undefined : kept.terminalId])
+    const to = (at: Ws, who: Omit<Target, 'ws' | 'focused' | 'show'>): Target => at.id === home.id ? { ws: at, focused: () => isFocused(home), ...who } : {
+      ws: at, ...who,
+      // The review's workspace comes back once the text is typed. Not pulled away from where the person went meanwhile.
+      focused: async () => (await isFocused(home)) || isFocused(at),
+      show: async () => {
+        if (!(await isFocused(home)) && !(await isFocused(at))) throw new Error(coded('handoff.notFocused', { workspace: home.name }))
+        return bring(at)
+      }
+    }
+    const agents = await liveAgents(orca, local)
+    const live = (a: (typeof agents)[number]) => to(a.ws, { terminalId: a.terminalId!, agent: a.agent ?? 'agent', state: a.state })
+    // The author gets its own review's decisions, also while it works and another agent of the PR is free.
+    const named = readiest(agents.filter((a) => author && a.sessionId === author)) ?? readiest(agents.filter((a) => (a.terminalId && terminals.has(a.terminalId)) || (a.sessionId && sessions.has(a.sessionId))))
+    if (named) return live(named)
+    if (chosen) {
+      // Just opened or resumed: Orca lists its terminal before its agent.
+      const open = await Promise.all(local.map((w) => orca.host.call('terminal.list', { workspaceId: w.id }).then((l) => l.terminals.some((x) => x.id === chosen), () => false)))
+      return to(local.find((_, i) => open[i]) ?? ws, { terminalId: chosen })
+    }
+    const places = [...new Set([ws.id, home.id, local.find((w) => w.name === handed?.workspace)?.id])].flatMap((id) => local.find((w) => w.id === id) ?? [])
+    const past = (await Promise.all(places.map(async (w) => (await orca.host.call('agent.listSessions', { workspaceId: w.id, limit: 50 })).sessions.map((s) => ({ ...s, ws: w }))))).flat()
+    const closed = past.filter((s) => sessions.has(s.sessionId) && !s.running && RESUMABLE.has(s.agent))
+    const started = chat && !closed.some((s) => s.sessionId === author) && agents.find((a) => a.terminalId === chat)
+    if (started) return live(started)
+    if (closed[0]) return to(closed[0].ws, { sessionId: closed[0].sessionId, agent: closed[0].agent })
+    const others = new Set([...work.map((w) => w.terminalId), ...past.filter((s) => s.branch && s.branch !== 'HEAD' && s.branch !== ws.branch?.replace(/^refs\/heads\//, '') && !onPr(github, s.branch)).map((s) => s.sessionId)])
+    const free = pr && readiest(agents.filter((a) => a.ws.id === pr.id && !others.has(a.terminalId ?? '') && !others.has(a.sessionId ?? '')))
+    if (free) return live(free)
+    if (pr) return to(ws, { onlyNamed: true })
+    // Its branch may still be the PR's: GitHub never named one, or the name fits and only the remote does not. A fork's `main` is not ours.
+    const maybe = !github.headRef || (onPr(github, ws.branch) && ws.branch?.replace(/^refs\/heads\//, '') !== baseRef)
+    return to(ws, { onlyNamed: true, note: `This folder, ${ws.path}, is ${maybe ? 'not known to be' : 'not'} on the PR's branch: the review is about ${name}#${github.number ?? ''}${github.headRef ? `, branch ${github.headRef}` : ''}${headSha ? `, commit ${headSha}` : ''}. ${maybe ? 'Check first: it is when its branch is the PR\'s and that commit is in its history. Then work here as usual. If it is not: read' : 'Read'} the code at that commit, not as this folder has it. Do not switch this folder's branch or change its files: make any change in a git worktree of the PR's branch, and pass that worktree's path as checkout to review_attach_fix.` })
+  }
+  /** The review the tab is bound to, for what it says of its agents. */
+  const tabReview = async (panel: string) => {
+    const p = parseReview(await readFile((await deps.tabPath?.(panel)) ?? '', 'utf8').catch(() => ''))
+    return p.ok ? p.review : undefined
   }
   /** The review's file, for a prompt to the agent in `ws`: the one the tab is bound to, and only that one. `read`: the review in
    *  it as the tab shows it, with the id every prompt names it by (given by a write when it has none), for the check right before
    *  the prompt goes (stillHolds). One that does not parse cannot be checked then: refused. `workspace` names
    *  its workspace in the prompt when it is not the agent's own (the MCP tools look there by default). */
-  const locate = async (panel: string, review: SkillsWhere['review'], github?: PrWhere) => {
+  const locate = async (panel: string, review: SkillsWhere['review'], github?: PrWhere, chosen?: string) => {
     const at = await deps.tabFile(panel, review.tags)
-    const ws = await place(panel, github, at.ws)
     const r = parseReview(at.text)
     if (!r.ok) throw new Error(coded('handoff.unreadable'))
+    const to = github && (await agentFor(github, at.ws, r.review, chosen))
+    const ws = to?.ws ?? at.ws
     const { id } = r.review.id ? r.review : await deps.sessionWrite(at.file, (now) => (sameReview(r.review, now) ? now : coded('handoff.otherReview')))
-    return { ws, file: at.file, text: at.text, workspace: at.ws.path !== ws.path ? at.ws.path : undefined, read: { ...r.review, id } }
+    return { ws, to, file: at.file, text: at.text, workspace: at.ws.path !== ws.path ? at.ws.path : undefined, read: { ...r.review, id } }
   }
   /** Orca types into terminals of the focused workspace only. */
   const isFocused = (ws: Ws) => deps.resolveWorkspace().then((w) => w.id === ws.id, () => false)
@@ -232,15 +294,22 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   }))
 
   orca.panels.handle('agent.attach', async ({ github, start, pr }, { panel }) => {
-    const ws = await place(panel.id, github)
-    const live = await liveAgent(orca, ws)
+    const home = await deps.tabWs(panel.id)
+    const to = github && (await agentFor(github, home, await tabReview(panel.id)))
+    const ws = to?.ws ?? home
+    const live = to ? to.terminalId && { terminalId: to.terminalId, agent: to.agent!, state: to.state! } : await liveAgent(orca, ws)
     if (live || !start) {
       if (live && start) await orca.host.call('terminal.focus', { terminalId: live.terminalId })
       if (live) return { workspace: { id: ws.id, name: ws.name }, agent: live }
-      const next = await closedSession(orca, ws.id).then((s) => ({ next: s?.agent ?? null }), (e: unknown) => (orca.log(`agent.attach: no closed sessions read: ${String(e)}`), {}))
+      const next = to ? { next: to.sessionId ? to.agent : null } : await closedSession(orca, ws.id).then((s) => ({ next: s?.agent ?? null }), (e: unknown) => (orca.log(`agent.attach: no closed sessions read: ${String(e)}`), {}))
       return { workspace: { id: ws.id, name: ws.name }, ...next }
     }
-    const { terminalId, agent } = await launch(orca, ws.id, SESSION_PROMPT(pr ?? ws.name))
+    if (to?.sessionId) {
+      const { terminalId } = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: to.agent as never, sessionId: to.sessionId })
+      return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: to.agent!, state: 'working' }, launched: true }
+    }
+    const { terminalId, agent } = await launch(orca, ws.id, [SESSION_PROMPT(pr ?? ws.name), to?.note].filter(Boolean).join('\n\n'))
+    if (github) await prAgent(orca, github, { terminalId })
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent, state: 'working' }, launched: true }
   })
 
@@ -312,14 +381,16 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     let typing = false
     const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request?.id))
     try {
-      const at = review && findingId ? await locate(panel.id, review, github) : undefined
-      const ws = at?.ws ?? (await place(panel.id, github))
+      const at = review && findingId ? await locate(panel.id, review, github, terminalId) : undefined
+      const home = at?.ws ?? (await deps.tabWs(panel.id))
+      const to = at ? at.to : github && (await agentFor(github, home, await tabReview(panel.id), terminalId))
+      const ws = to?.ws ?? home
       const skip = await workTerminals(orca)
       if (request && (!at || !/^[\w-]{1,80}$/.test(request.id))) throw new Error(coded('agent.findingGone'))
       if (request) {
         if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
         const { agents } = await orca.host.call('agents.list', { workspaceId: ws.id })
-        target ??= readiest(agents.filter((a) => !skip.has(a.terminalId ?? '')))?.terminalId ?? undefined
+        target ??= to ? to.terminalId : readiest(agents.filter((a) => !skip.has(a.terminalId ?? '')))?.terminalId ?? undefined
         const recipient = target && agents.find((agent) => agent.terminalId === target)
         if (!recipient) throw new Error(coded('agent.questionNoSession'))
         recipientId = answerAgentId(recipient.agent)
@@ -356,15 +427,16 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       const text = intent ? `${fitQuestion(asked, 4094 - intent.length)}\n\n${intent}` : fitQuestion(asked, 4096)
       orca.log(`${tag}: delivering in ${ws.id}${target ? ` to ${target}` : ''}${at ? ` for ${at.file}#${findingId}` : ''}`)
       // The person stays in the review: the agent's workspace shows only while the text is typed.
-      let back: Awaited<ReturnType<typeof bring>>
       const show = async () => {
-        back = await bring(ws)
-        if (request && cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
+        const back = await bring(ws)
+        if (!request || !cancelled.has(request.id)) return back
+        await back?.()
+        throw new Error(coded('live.cancelled'))
       }
       typing = true
-      const sent = await deliver(orca, ws, text, { anyLive: true, skip, ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), focused: async () => true, show, idleWaitMs: 0 })
-        .finally(() => back?.())
+      const sent = await deliver(orca, ws, text, { ...(to ?? { anyLive: true, skip }), ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), focused: async () => true, show, idleWaitMs: 0 })
       orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
+      if (github && sent.path === 'launch') await prAgent(orca, github, { terminalId: sent.terminalId })
       if (at && findingId && request)
         void watchQuestion(at, sent.terminalId, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
       return { ...sent, workspace: { id: ws.id, name: ws.name } }
@@ -401,7 +473,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   })
   orca.panels.handle('ask.replies', async ({ ids, suggest }) => partsOf({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : [], Array.isArray(suggest) ? suggest : []) }))
   // 리뷰 스킬: the review file the session reports into.
-  const reviewOf = ({ github, review }: SkillsWhere, panel: string) => locate(panel, review, github)
+  const reviewOf = ({ github, review, session }: SkillsWhere & { session: string }, panel: string) => locate(panel, review, github, session)
   // Each tab of a review asks on open: one ask per session and review a minute (a refresh forces one). Nobody pressed
   // anything then (no `force`, no `pressed`): Orca's focus stays where it is, and an unfocused workspace is refused. Once
   // nobody knows whether an ask went (Infinity), only a press asks again.
@@ -658,7 +730,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     })
     return { ok: true as const }
   })
-  return { adopt }
+  /** Whose a PR's review is. Undefined: no PR's review. */
+  const target = async (home: Ws, r: Review, handsOver?: boolean) => (r.github ? agentFor({ owner: r.github.owner, repo: r.github.repo, number: r.github.number }, home, r, undefined, handsOver) : undefined)
+  return { adopt, target }
 }
 
 // ---- the agent cursor's director ----

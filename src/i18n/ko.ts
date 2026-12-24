@@ -884,7 +884,7 @@ export const ko: Catalog = {
   'agent.state.blocked': "확인 필요",
   'agent.state.waiting': "확인 필요",
   'agent.state.done': "대기",
-  'agent.noWorkspace': "{remote, select, none {{repo}를 체크아웃한 Orca 워크스페이스가 없어요. 하나를 추가하거나 폴더를 열면 이 PR에 대해 에이전트에게 물을 수 있어요.} other {{repo}는 원격(SSH) 워크스페이스 {remote}에만 체크아웃되어 있어요. Verdict는 이 컴퓨터에서만 에이전트와 git을 실행해요. 이 PR에 대해 에이전트에게 질문하려면 {repo}의 로컬 워크스페이스를 추가하세요.}}",
+  'agent.noWorkspace': "{remote, select, none {{repo}의 이 PR을 체크아웃한 Orca 워크스페이스가 없어요. 하나를 추가하거나 폴더를 열면 이 PR에 대해 에이전트에게 물을 수 있어요.} other {{repo}는 원격(SSH) 워크스페이스 {remote}에만 체크아웃되어 있어요. Verdict는 이 컴퓨터에서만 에이전트와 git을 실행해요. 이 PR에 대해 에이전트에게 질문하려면 {repo}의 로컬 워크스페이스를 추가하세요.}}",
   'agent.blocked': "{agent}가 입력을 기다려요",
   'agent.blockedHow': "터미널에서 답을 기다리고 있어요. 상태 표시줄의 Verdict를 눌러 그 터미널로 가세요.",
   'agent.blockedAsk': "{agent}가 터미널에서 답을 기다리고 있어 보내지 않았어요. 그 터미널을 열었어요. 답한 뒤 다시 물어보세요.",
