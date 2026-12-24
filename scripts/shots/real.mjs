@@ -4905,7 +4905,7 @@ if (process.argv[5] === 'gh') {
       await sleep(400)
       p = await rectOf(sel, text)
     }
-    if (!p) throw new Error('no ' + sel + ' ' + (text ?? ''))
+    if (!p) { await shot('not-found'); throw new Error('no ' + sel + ' ' + (text ?? '')) }
     if (held) {
       await mouse('mousePressed', ...p)
       await held()
