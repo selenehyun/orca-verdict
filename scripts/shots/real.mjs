@@ -940,8 +940,15 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await ev('window.__behavior.review'), true, 'the review is on screen before the request')
   if (level === 'off' || scenario === 'decided') assert.equal(await ev('window.__behavior.card'), false)
   await wait("!!document.querySelector('.editor.modified .view-line')")
-  await sleep(300)
-  const beforeAnswer = await shape()
+  // The opening still settles on the current finding (settleUntil in editor/main.ts): start from a screen that held for 600 ms.
+  let beforeAnswer = await shape()
+  for (let held = 0, i = 0; held < 4; i++) {
+    assert.ok(i < 60, 'the screen settles before the answer')
+    await sleep(150)
+    const now = await shape()
+    held = now === beforeAnswer ? held + 1 : 0
+    beforeAnswer = now
+  }
   await sleep(300)
   assert.equal(await shape(), beforeAnswer)
   assert.equal(await ev(present), false)
@@ -1017,13 +1024,20 @@ if (process.argv[5] === 'changed-behavior') {
           }),
           card: !!host.querySelector('.layer-zone [id^="card-"]'), others: others.length,
           full: others.every((r) => Math.abs(r.left - code('original').left) <= 1 && Math.abs(r.right - host.getBoundingClientRect().right) <= 1),
-          apart: others.every((r) => r.bottom <= box.top || box.bottom <= r.top)
+          apart: others.every((r) => r.bottom <= box.top || box.bottom <= r.top),
+          // Code lines of either side between the note and the finding's row: none when they share a line.
+          between: (() => {
+            const row = host.querySelector('.layer-zone [id^="card-"]')?.getBoundingClientRect()
+            if (!row) return null
+            const [from, to] = row.top < box.top ? [row.bottom, box.top] : [box.bottom, row.top]
+            return [...host.querySelectorAll('.view-line')].filter((l) => { const r = l.getBoundingClientRect(), y = r.top + r.height / 2; return r.height && y > from && y < to }).length
+          })()
         }
       })()`)
       console.log(name, JSON.stringify(at))
       const width = asking ? at.room : Math.min(380, at.room)
       const ok = at.side === side && at.asking === asking && at.left === 0 && at.reachable && at.apart && at.full &&
-        (mode === 'split' ? at.width === width && at.others > 0 && at.card === finding : at.width <= width)
+        (mode === 'split' ? at.width === width && at.others > 0 && at.card === finding && (!finding || (at.between === 0) === (side === 'old')) : at.width <= width)
       if (!ok) failed.push(`${name} ${JSON.stringify(at)}`)
       await shot(name)
     }
