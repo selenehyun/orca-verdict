@@ -545,6 +545,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-disclosure:hover .link { color: var(--orca-foreground); }
 .gh-mark { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-foreground); }
 .gh-mark svg { width: 100%; height: 100%; fill: currentColor; }
+:is(.gh-hint, .hint):has(> .ask-mark) { display: flex; align-items: center; gap: 8px; }
 .gh-where { font-family: var(--code-font); color: var(--orca-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gh-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .spacer { flex: 1; }
@@ -631,7 +632,8 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .conv-item { min-width: 0; margin: 0 6px; padding: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; scroll-margin: 8px; }
 .conv-item:first-child { border-top-color: transparent; }
 .conv-item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); border-radius: 6px; }
-.conv-item .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
+:is(.conv-item, .wide) .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
+.conv-item .conv-wide { margin-left: auto; padding-inline: 0; white-space: nowrap; }
 .conv-item .gh-thread[data-now] { outline-offset: 8px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
 .conv-item > .gh-c, .conv-item > .gh-th-head + .gh-c { padding: 0; border-top: 0; }
 .conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
@@ -646,12 +648,9 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .conv-cut.open { max-height: none; mask-image: none; }
 .conv-cut:not(.over, .open) + .conv-more { display: none; }
 .conv .gh-banner { margin: 8px 12px; }
-/* Code in the narrow list: one row that opens its entry over the diff. */
-.conv-code { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; margin: 4px 0; padding: 0 8px; border-radius: 4px; background: var(--orca-muted); font: 12px var(--orca-font-sans); text-align: left; }
-.conv-code:hover { background: var(--ctl-hover); }
-.conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-muted-foreground); }
-.conv-code .link { padding: 0; }
-.conv-code:focus-visible { outline-offset: -2px; } /* the cut would clip it */
+/* Code in the narrow list: one row of text. */
+.conv-code { display: flex; align-items: center; gap: 8px; margin: 4px 0; font: 12px var(--orca-font-sans); color: var(--orca-muted-foreground); }
+.conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; }
 .diff[inert], .walk[inert] { isolation: isolate; }
 .wide { grid-column: 2; grid-row: 1; z-index: 1; min-width: 0; overflow: auto; padding: 0 24px 24px; background: var(--orca-background); font: 13px/1.5 var(--orca-font-sans); overflow-wrap: anywhere; }
 .wide[hidden] { display: none; }
@@ -659,6 +658,11 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 /* Inside the outline (2px), which it would cover. */
 .wide-head { position: sticky; top: 2px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px -22px 8px; padding: 6px 22px 8px; background: var(--orca-background); box-shadow: 0 1px 0 var(--orca-border); }
 .wide pre { scroll-margin-top: 92px; }
+/* Text keeps to a width that reads well; code may use the rest. */
+.wide :is(.md > :not(.md-code), .gh-asked, .gh-ask, .gh-edit, .gh-reply) { max-width: 860px; }
+.wide > .gh-c { padding: 0; border: 0; }
+.wide-old:empty + .gh-c { border-top: 0; } /* the head has a line already */
+.wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }
 .wide .link { color: var(--focus); min-height: var(--ctl-h-sm); }
 /* The agent's cursor and its cards are about the code behind. */
 body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det, .ac-ask) { visibility: hidden !important; }

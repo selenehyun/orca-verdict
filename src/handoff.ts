@@ -627,6 +627,11 @@ export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: De
   await typeInto(orca, ws.id, to.terminalId, prompt, o.terminalId ? (state) => !!state && !ASKS.has(state) : undefined).finally(() => back?.())
   return to
 }
+/** The closed session a prompt resumes: the named one, else the workspace's newest that no terminal runs. */
+export async function closedSession(orca: OrcaWorkerApi, workspaceId: string, sessionId?: string) {
+  const { sessions } = await orca.host.call('agent.listSessions', { workspaceId, limit: 50 })
+  return sessions.find((s) => !s.running && RESUMABLE.has(s.agent) && (!sessionId || s.sessionId === sessionId))
+}
 /** The session deliver types into, live or resumed, ready for it; undefined: a new agent is needed. */
 async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Sent | undefined> {
   if (o.onlyNamed && !o.terminalId && !o.sessionId) return
@@ -660,10 +665,9 @@ async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Se
       return { path: 'live', agent: live.agent ?? o.agent ?? 'agent', ...(live.sessionId ? { sessionId: live.sessionId } : {}), terminalId: live.terminalId!, ...(IDLE.has(live.state) ? {} : { queued: true }) }
     }
   }
-  // (2) Resume an earlier session: the named one, else the workspace's newest that no terminal runs.
-  const { sessions } = await orca.host.call('agent.listSessions', { workspaceId: ws.id, limit: 50 })
-  const pick = sessions.find((s) => s.sessionId === o.sessionId && !s.running) ?? (o.sessionId ? undefined : sessions.find((s) => !s.running && RESUMABLE.has(s.agent)))
-  if (pick && RESUMABLE.has(pick.agent)) {
+  // (2) Resume an earlier session.
+  const pick = await closedSession(orca, ws.id, o.sessionId)
+  if (pick) {
     await canType()
     const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
     // The resumed agent gets the prompt once it is ready (or after 60 s), like a launch prompt, by the live path's rule.

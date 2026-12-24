@@ -104,7 +104,8 @@ Object.assign(window.__handlers, {
   'gh.asks': async () => ({}),
   'gh.view': async ({ view }) => (keepsView && sessionStorage.setItem('gh-view', JSON.stringify(view)), { ok: true }),
   'gh.openPr': async () => ({ file: `sandbox-pr1${REVIEW_EXT}` }),
-  'agent.attach': async ({ start }) => (await slow(200), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : {}) }),
+  // Scene ask-mark sets whose closed session a question would resume ({}: that could not be read), and holds the lookup on open.
+  'agent.attach': async ({ start }) => (await (sessionStorage.getItem('agent-hold') ? new Promise((go) => { window.__answerLookup = go }) : slow(200)), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : JSON.parse(sessionStorage.getItem('agent-next') ?? '{"next":null}')) }),
   'agent.ask': async ({ prompt, pr }) => (await slow(200), window.__askKeep = pr?.keep, window.__asked = [...(window.__asked ?? []), prompt], { path: `sandbox-pr1${REVIEW_EXT}`, agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'verdict-sandbox' } }),
   // ?stale=1: the session's Verdict tools predate review_reply (the late hint asks for a restart).
   'ask.session': async () => (q.get('stale') ? { stale: true } : { stale: false }),

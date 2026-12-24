@@ -828,6 +828,17 @@ test('with no live session, a PR review’s findings go to a session of this rev
   assert.deepEqual(mine.host.callsOf('agent.resume').map((c) => (c as { sessionId: string }).sessionId), ['s-mine'])
 })
 
+test('the chip of a PR names the closed session a press resumes: one of this review, never another PR’s', async () => {
+  const next = async (o: PrCase) => {
+    await prReview({ noCheckout: true, ...o })
+    const { next } = await worker!.request('agent.attach', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, start: false })
+    await worker!.deactivate()
+    return next
+  }
+  assert.equal(await next({ past: { main: otherPr } }), null)
+  assert.equal(await next({ past: { main: [...otherPr, { sessionId: 's-mine', branch: 'feature' }] }, review: { createdBy: { agent: 'claude', sessionId: 's-mine' } } }), 'claude')
+})
+
 test('a question about a PR without a checkout of its own never resumes the session of another PR', async () => {
   const { host } = await prReview({ past: { main: otherPr }, noCheckout: true })
   const github = { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }
