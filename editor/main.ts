@@ -1356,6 +1356,7 @@ export const hub = mountGithub({
   where: () => (refusal ? {} : inWorkspace(review)),
   render: () => render(),
   opened: () => loaded,
+  ordering: () => readingOrder.ordering(),
   foldViewed,
   viewedRefused,
   afterText: (draw) => { if (!waitsForText(() => { draw(); render() })) draw() },

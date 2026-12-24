@@ -109,7 +109,7 @@ declare module 'orca' {
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an
      *  agent read out of it, once per content. No `rules`: none stored and `ask` is off, or the agent did not answer. Null: the
      *  file could not be read. `draftable`: there is no such file, and `skills.draftReviewMd` can make a worktree to draft it in. */
-    'review.rules': { input: { github?: Pick<GithubSource, 'owner' | 'repo' | 'baseSha' | 'baseRef'>; base?: string; ask: boolean; author?: string; cost?: string }; output: { hash: string; text?: string; rules?: ReviewRule[]; draftable?: true } | null }
+    'review.rules': { input: { /** Named again in `review.ordering`. */ key?: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'baseSha' | 'baseRef'>; base?: string; ask: boolean; author?: string; cost?: string }; output: { hash: string; text?: string; rules?: ReviewRule[]; draftable?: true } | null }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
     'review.order': { input: { key: string; /** REVIEW.md's text, for guidance that depends on what changed. */ guide?: string; author?: string; language: string; files: { path: string; step: number; excerpt: string }[]; relations: [string, string][]; cost?: string }; output: { result: unknown; ms: number } }
     'director.open': { input: { brief: ReviewBrief; /** The tab's frame and the cursor's generation in it: an older one is refused. */ turn?: [string, number]; /** The review's ledger key: what the call costs is booked there. */ cost?: string }; output: DirectorStatus }
@@ -234,6 +234,8 @@ declare module 'orca' {
     /** A REVIEW.md draft moved on: ask skills.draft how it stands. */
     'skills.draftChanged': Record<string, never>
     'gh.choiceHeld': { id: string }
+    /** An agent really started on the order made from REVIEW.md, in review.rules or review.order: for the editor that asked with this `key`. */
+    'review.ordering': { key: string }
     /** The sidebar opened this PR's kept review file: a tab already showing it reads GitHub again. */
     'gh.reopened': { owner: string; repo: string; number: number }
     /** The "Review: finish" palette command: open review editors show their finish screen. */

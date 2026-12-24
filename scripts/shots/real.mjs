@@ -12481,6 +12481,21 @@ if (process.argv[5] === 'starting') {
         const send = H[name]
         H[name] = (input) => (window.__sent.push(name), send(input))
       }
+      // The order from REVIEW.md. As in the worker, the event goes out only where an agent is really asked.
+      const orders = (input) => window.__pon['review.ordering']?.forEach((fn) => fn({ key: input.key, verdictFrame: input.verdictFrame }))
+      if (seed.rules) H['review.rules'] = async (input) => {
+        if (['new', 'fails', 'dies'].includes(seed.rules)) orders(input)
+        await held('rules')
+        if (seed.rules === 'dies') throw Object.assign(new Error('host did not answer'), { code: 'timeout' })
+        if (seed.rules === 'none') return { hash: '', rules: [] }
+        return { hash: 'seeded', text: 'seeded', ...(seed.rules === 'fails' ? {} : { rules: [{ pattern: '**/*.md', target: 'skim', reason: 'seeded' }] }) }
+      }
+      if (seed.rules) H['review.order'] = async (input) => {
+        if (input.guide && seed.rules === 'new') orders(input)
+        await held('order')
+        const ids = [...new Set(input.files.map(({ step }) => step))]
+        return { ms: 1, result: seed.order === 'fails' ? null : { relations: [], steps: ids.map((id) => ({ id, name: 'seeded ' + id, reason: 'seeded', bundles: [], paths: input.files.filter(({ step }) => step === id).map(({ path }) => path) })) } }
+      }
       H['agent.attach'] = async (input) => (input.start && window.__sent.push('agent'), await held('agent'), fails(seed.agent), attach ? attach(input) : { workspace: { id: 'ws1', name: 'sample' } })
     } })
   })()` })
@@ -12499,6 +12514,7 @@ if (process.argv[5] === 'starting') {
     url.searchParams.set('file', file + REVIEW_EXT)
     url.searchParams.set('gh', gh)
     url.searchParams.set('many', many)
+    url.searchParams.set('level', seed.rules ? 'quiet' : 'off') // Off asks no agent for an order
     await cdp('Page.navigate', { url: 'about:blank' })
     await cdp('Page.navigate', { url: url.href })
     await wait("!!document.querySelector('.bar .send') && !!window.__asked?.bind")
@@ -12700,6 +12716,60 @@ if (process.argv[5] === 'starting') {
     if (seed.kept) assert.equal(await ev(`document.querySelector('${VIEWED}').getAttribute('aria-disabled')`), null)
     await together()
     console.log('PASS', name)
+  }
+
+  // The order an agent makes from REVIEW.md: named from its first call to its last answer, and nothing waits for it.
+  const ORDER = '준비 중: 리뷰 순서'
+  for (const order of ['comes', 'fails']) {
+    await open({ rules: 'new', order, hold: ['rules', 'order'] })
+    await wait(`!!window.__open.rules && !!document.querySelector('.gh-viewed input:not(:disabled)')`)
+    await sleep(300)
+    assert.equal(await sign(), null, 'not before the delay')
+    await due()
+    assert.equal(await sign(), ORDER)
+    assert.deepEqual([await looks(AGENT, PICK, VIEWED, RESOLVE), await ev('window.__off')], [[ON, ON, ON, ON], []], 'nothing is off for it')
+    await press(VIEWED)
+    assert.deepEqual(await sentNow(), ['gh.mutate'])
+    await shot('order')
+    await answer('rules')
+    await wait('!!window.__open.order')
+    assert.equal(await sign(), ORDER, 'one wait through both calls')
+    await answer('order')
+    assert.equal(await ev("document.querySelector('.review-order').textContent.includes('seeded')"), order === 'comes')
+    await none(`the order ${order}`)
+    assert.deepEqual(await ev('window.__said'), [ORDER], 'said once')
+    await together()
+    console.log('PASS REVIEW.md, the order', order)
+  }
+  await open({ rules: 'new', hold: ['gh', 'rules'] })
+  await wait('!!window.__open.rules && !!window.__open.gh')
+  await due()
+  assert.equal(await sign(), '준비 중: GitHub, 에이전트, 리뷰 순서', 'last, beside the others')
+  await answer('gh')
+  assert.equal(await sign(), ORDER)
+  assert.deepEqual(await looks(VIEWED), [ON])
+  await together()
+  for (const rules of ['fails', 'dies']) {
+    await open({ rules, hold: ['rules'] })
+    await wait('!!window.__open.rules')
+    await sleep(300)
+    await due()
+    assert.equal(await sign(), ORDER, rules)
+    await answer('rules')
+    await none(`REVIEW.md ${rules}`)
+    console.log('PASS REVIEW.md', rules)
+  }
+  // No file, or rules and an order that are stored: no agent works, however slow the answers are.
+  for (const rules of ['none', 'stored']) {
+    await open({ rules, hold: ['rules', 'order'] })
+    for (const name of ['rules', 'order']) {
+      await wait(`!!window.__open.${name}`)
+      await none(`REVIEW.md ${rules}, ${name} awaited`)
+      await answer(name)
+    }
+    await none(`REVIEW.md ${rules}`)
+    assert.deepEqual(await ev('window.__signs'), [])
+    console.log('PASS REVIEW.md', rules)
   }
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [])
   console.log('PASS starting')

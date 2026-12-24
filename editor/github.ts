@@ -27,6 +27,8 @@ export type HubHost = {
   render(): void
   /** The tab's bind to its file is over, bound or refused. */
   opened(): boolean
+  /** An agent is working on the review order made from REVIEW.md. */
+  ordering(): boolean
   /** Viewed was pressed on a file; `queued`: while an earlier press is still on its way. */
   foldViewed(path: string, viewed: boolean, queued: boolean): void
   /** GitHub did not take it: the file is `viewed` again. */
@@ -3486,17 +3488,19 @@ function needs<T extends HTMLElement>(what: 'pr' | 'agent', el: T): T {
   }, true)
   return el
 }
-/** Names it at the bar's right once it took 400 ms. Read out once: a name that drops out is no news. */
+/** Names it at the bar's right once it took 400 ms. Read out once, and again when the order joins: a name that drops out is no news.
+ *  The review order keeps its own 400 ms (editor/diff.ts) and turns nothing off. */
 function startSign() {
   const { opened, pr, agent } = startWaits()
+  const order = host.ordering() ? t('order.title').toLowerCase() : ''
   if (opened && !pr && !agent) {
     clearTimeout(signTimer)
-    ;[signTimer, signDue, signSaid] = [0, false, '']
-    return null
-  }
-  signTimer ||= window.setTimeout(() => (signDue = true, host.render()), 400)
-  if (!signDue) return null
-  const names = [opened ? '' : t('bar.starting.file'), pr ? 'GitHub' : '', agent ? t('who.agent').toLowerCase() : '']
+    ;[signTimer, signDue] = [0, false]
+    if (!order) signSaid = ''
+  } else signTimer ||= window.setTimeout(() => (signDue = true, host.render()), 400)
+  if (!signDue && !order) return null
+  const names = [...(signDue ? [opened ? '' : t('bar.starting.file'), pr ? 'GitHub' : '', agent ? t('who.agent').toLowerCase() : ''] : []), order]
+  if (!signSaid.includes(order)) signSaid = ''
   const text = t('bar.starting', { names: names.filter(Boolean).join(', ') })
   // Each redraw's spinner goes on from where the last one was.
   return h('span', { class: 'starting', title: text, 'data-say': (signSaid ||= text) },
