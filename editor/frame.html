@@ -1,50 +1,5 @@
 <!-- The review editor's page. Orca turns the JSX of every .tsx file into calls to orca/jsx-runtime. Its own components
      panel (the sidebar) maps that name to Orca's elements; a custom editor's page has no map, so this one maps it to React. -->
 <script type="importmap">{ "imports": { "orca/jsx-runtime": "../vendor/react/jsx-runtime.js" } }</script>
-<link rel="preload" as="style" href="../vendor/monaco/monaco.css">
-<link rel="modulepreload" href="./cards.ts">
-<link rel="modulepreload" href="./conversation.ts">
-<link rel="modulepreload" href="./cursor/anchors.ts">
-<link rel="modulepreload" href="./cursor/index.ts">
-<link rel="modulepreload" href="./cursor/renderer.ts">
-<link rel="modulepreload" href="./diff.ts">
-<link rel="modulepreload" href="./github.ts">
-<link rel="modulepreload" href="./main.ts">
-<link rel="modulepreload" href="./panel/panel.ts">
-<link rel="modulepreload" href="./pending.ts">
-<link rel="modulepreload" href="./skills.ts">
-<link rel="modulepreload" href="./style.ts">
-<link rel="modulepreload" href="./symbols.ts">
-<link rel="modulepreload" href="./sync.ts">
-<link rel="modulepreload" href="./walk.ts">
-<link rel="modulepreload" href="../src/build.mjs">
-<link rel="modulepreload" href="../src/cost.ts">
-<link rel="modulepreload" href="../src/cursor/cue.ts">
-<link rel="modulepreload" href="../src/cursor/engine.ts">
-<link rel="modulepreload" href="../src/cursor/geometry.ts">
-<link rel="modulepreload" href="../src/cursor/interact.ts">
-<link rel="modulepreload" href="../src/cursor/pr-signals.ts">
-<link rel="modulepreload" href="../src/cursor/screen.ts">
-<link rel="modulepreload" href="../src/decisions.ts">
-<link rel="modulepreload" href="../src/diff-model.ts">
-<link rel="modulepreload" href="../src/explain.ts">
-<link rel="modulepreload" href="../src/format.ts">
-<link rel="modulepreload" href="../src/gh-model.ts">
-<link rel="modulepreload" href="../src/i18n.ts">
-<link rel="modulepreload" href="../src/i18n/en.ts">
-<link rel="modulepreload" href="../src/i18n/es.ts">
-<link rel="modulepreload" href="../src/i18n/fr.ts">
-<link rel="modulepreload" href="../src/i18n/ja.ts">
-<link rel="modulepreload" href="../src/i18n/ko.ts">
-<link rel="modulepreload" href="../src/i18n/pt.ts">
-<link rel="modulepreload" href="../src/i18n/zh.ts">
-<link rel="modulepreload" href="../src/markdown.ts">
-<link rel="modulepreload" href="../src/merge.ts">
-<link rel="modulepreload" href="../src/panel-model.ts">
-<link rel="modulepreload" href="../src/pr-digest.ts">
-<link rel="modulepreload" href="../src/protocol.ts">
-<link rel="modulepreload" href="../src/skills.ts">
-<link rel="modulepreload" href="../vendor/marked/marked.js">
-<link rel="modulepreload" href="../vendor/monaco/monaco.js">
 <div id="root"></div>
 <script type="module" src="./main.ts"></script>

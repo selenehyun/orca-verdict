@@ -1,11 +1,9 @@
 // Orca serves a frame's entry (a custom editor's, or a panel's that is not components) as the frame's HTML page, and as a
 // module only to that page's own script tag: a module that imports the entry gets HTML, and the frame stays blank.
 // A custom editor's entry is a page here, for its import map: Orca compiles JSX to orca/jsx-runtime, which only that map finds.
-// That page also names every module of its script (`modulepreload`), so that all are fetched at once: without it the
-// browser finds them a level of imports at a time. `--write` puts the list in the page.
-// Fails on an unshipped entry, script or JSX runtime, a module that imports an entry, or an old list. Run from check.sh.
+// Fails on an unshipped entry, script or JSX runtime, or a module that imports an entry. Run from check.sh.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 
@@ -38,13 +36,6 @@ try {
     const markdown = inputs['src/markdown.ts']
     if (markdown && (markdown.imports.length !== 1 || markdown.imports[0].path !== lexer || inputs[lexer]?.imports.length !== 0)) {
       throw new Error('src/markdown.ts may only import the standalone vendored lexer')
-    }
-    if (entry.endsWith('.html')) {
-      const html = readFileSync(entry, 'utf8')
-      const links = Object.keys(inputs).sort().map((file) => `<link rel="modulepreload" href="${posix.relative(posix.dirname(entry), file).replace(/^(?!\.)/, './')}">\n`).join('')
-      const next = html.replace(/(?:<link rel="modulepreload" [^\n]*\n)*(?=<div id="root">)/, links)
-      if (process.argv[2] === '--write') writeFileSync(entry, next)
-      else if (next !== html) throw new Error(`${entry}: its modulepreload list is not what ${script} loads: run node scripts/frame-entries.mjs --write`)
     }
     for (const [file, { imports }] of Object.entries(inputs)) {
       const imported = imports.find((i) => entries.includes(i.path))
