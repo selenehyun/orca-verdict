@@ -108,6 +108,8 @@ export const ko: Catalog = {
   'file.deleted': '삭제된 파일',
   'file.open': '↗ 파일 열기',
   'file.openAria': '파일 열기: {path}',
+  'file.differs': '디스크에 있는 {path} 파일은 여기 보이는 버전과 달라요. 그래도 열려면 한 번 더 누르세요.',
+  'file.missing': '이 체크아웃의 디스크에 {path} 파일이 없어서 열 수 없어요.',
 
   'step.claim': '주장',
   'step.code': '코드',

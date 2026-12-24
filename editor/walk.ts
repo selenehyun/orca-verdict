@@ -1,6 +1,6 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
-import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/format'
+import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, type CheckStatus, checkSummary, type ProjectCheck, textTag } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
@@ -14,7 +14,7 @@ import { backKey } from '../src/cursor/geometry'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
-import { addZone, button, exposeZones, fitHeight, h, keyTag, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
+import { addZone, button, exposeZones, fitHeight, h, keyTag, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
 import { hunksDiff, keyBtn, renderBar, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
@@ -209,6 +209,11 @@ let shownAt = 0
 let walkZone: { id: string; zone: monaco.editor.IViewZone } | undefined
 /** Each step file's text as it was read: Monaco's own has one kind of line end. */
 const walkTexts = new WeakMap<monaco.editor.ITextModel, string>()
+/** The file a jump shows, and the tag of its text; none while it is read. */
+export function trailFile() {
+  const model = walkStop && walkEditor?.getModel()
+  return model ? { path: walkStop!.path, shown: textTag(walkTexts.get(model)!.replace(/\r\n/g, '\n')) } : undefined
+}
 /** What the ask box in the walkthrough was drawn for. */
 let askDrawn: { mode: unknown; locale: string } | undefined
 /** The step last brought into view and announced: a redraw of the same one moves nothing. */
@@ -775,6 +780,7 @@ export function renderWalk() {
     h('span', { class: 'where' }, `${stop.path}:${stop.line}`),
     stop.ref === 'base' ? h('span', { class: 'side' }, t('side.base')) : null,
     h('span', { class: 'spacer' }),
+    openFileButton(stop.path),
     button([h('kbd', {}, backKey()), ` ${t('symbols.back')}`], { class: 'btn', 'aria-keyshortcuts': backKey(true) }, trail.back),
     button([h('kbd', {}, 'Esc'), ` ${t('symbols.leave')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape' }, trail.leave)
   )] : [

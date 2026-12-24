@@ -108,6 +108,8 @@ export const zh: Catalog = {
   'file.deleted': '已删除的文件',
   'file.open': '↗ 打开文件',
   'file.openAria': '打开文件：{path}',
+  'file.differs': '磁盘上的 {path} 与此处显示的版本不同。再按一次仍可打开。',
+  'file.missing': '此检出的磁盘上没有 {path}，无法打开。',
 
   'step.claim': '论点',
   'step.code': '代码',

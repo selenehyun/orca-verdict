@@ -108,6 +108,8 @@ export const fr: Catalog = {
   'file.deleted': 'Fichier supprimé',
   'file.open': '↗ Ouvrir le fichier',
   'file.openAria': 'Ouvrir le fichier : {path}',
+  'file.differs': 'Sur le disque, {path} est une autre version que celle affichée ici. Appuyez encore pour l’ouvrir quand même.',
+  'file.missing': '{path} n’est pas sur le disque dans cette copie de travail et ne peut donc pas être ouvert.',
 
   'step.claim': 'Affirmation',
   'step.code': 'Code',

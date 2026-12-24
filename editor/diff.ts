@@ -34,6 +34,8 @@ export function button(label: Child | Child[], attrs: Record<string, string | bo
 }
 /** The key an action has now, for a button's end; nothing when it has none. */
 export const keyTag = (a: Action) => (keyOf(a) ? h('kbd', {}, keyOf(a)) : null)
+/** Opens the file in Orca's editor, as the key does. */
+export const openFileButton = (path: string) => button([t('file.open'), keyTag('openFile')], { class: 'btn', 'aria-label': t('file.openAria', { path }), 'aria-keyshortcuts': ariaKey('openFile') }, () => openInOrca(path))
 export const now = () => new Date().toISOString()
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
@@ -274,7 +276,7 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
     file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
     // Outside the change: no line counts, and nothing on GitHub to mark viewed.
     ...(away ? [] : [h('span', { class: 'plus' }, `+${plus}`), h('span', { class: 'minus' }, `−${minus}`), ...hub.fileHeadExtras(file.path)]),
-    button([t('file.open'), keyTag('openFile')], { class: 'btn', 'aria-label': t('file.openAria', { path: file.path }), 'aria-keyshortcuts': ariaKey('openFile') }, () => openInOrca(file.path))
+    openFileButton(file.path)
   )
 }
 

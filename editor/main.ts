@@ -22,7 +22,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } fro
 import { ledgerKey } from '../src/cost'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
-import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
 import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
@@ -1106,9 +1106,23 @@ function noteViewed(r: Review) {
   }
   if (answered()) early.clear()
 }
+/** The file of a jump whose text on disk is another one, once the person was told. */
+let toldApart = ''
+/** `path`: without one, the file in view. After a jump that is the jump's file, as it is at the reviewed commit: when the disk
+ *  has another version, that opens only when asked again, knowing it. */
 export function openInOrca(path = currentLine?.file ?? current()?.file) {
-  if (!path || !review) return
-  tab('review.openFile', { path }).catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
+  const trail = !!walk?.answer?.trail
+  const jump = trail ? trailFile() : undefined
+  const at = trail ? jump?.path : path
+  if (!at || !review) return
+  const apart = JSON.stringify(jump)
+  const shown = jump && toldApart !== apart ? jump.shown : undefined
+  toldApart = ''
+  tab('review.openFile', { path: at, ...(shown ? { shown } : {}) }).then((done) => {
+    if (done.opened) return
+    if (done.disk === 'differs') toldApart = apart
+    flash(t(`file.${done.disk}`, { path: at }))
+  }).catch((e: Error) => flash(t('error.openFile', { error: textOf(why(e)) })))
 }
 listenHandoff()
 // A restarted worker has no binding for this tab: bound again at once, where it was bound before.
