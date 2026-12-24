@@ -10357,10 +10357,23 @@ if (process.argv[5] === 'gh') {
         await backFromAnswerCitation()
         await openAnswer()
         if (await ev(`!document.querySelector('${card} .answer-diagram pre').hidden`)) await press(`${card} .answer-diagram button`, '다이어그램 보기')
+        if (self) {
+          // No PR can be read here: 25 s after the first try the banner says so, and the card glides down to its new place.
+          const top = () => ev(`document.querySelector('.gh-banner.err') && document.querySelector('${card}').getBoundingClientRect().top`)
+          let was = null, now = null
+          for (let i = 0; i < 200 && (now === null || now !== was); i++) { await sleep(200); was = now; now = await top() }
+          assert.ok(now !== null && now === was, 'The banner is up and the card is still')
+        }
         await press(`${card} .diagram-ref`, 'src/one.ts:2')
         assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/one.ts:2/, 'The first citation in a label has its own click target')
         await backFromAnswerCitation()
         await openAnswer()
+        if (self) {
+          await press(`${card} .diagram-ref`, 'src/one.ts:2', async () => { await ev(`document.querySelector('.gh-banner.err').style.display = 'none'; dispatchEvent(new Event('resize')); 0`); await sleep(400) })
+          assert.equal(await ev(`document.querySelector('.walk').hidden`), false, 'A card whose place changes during a press moves after the release')
+          await backFromAnswerCitation()
+          await openAnswer()
+        }
         await ev(`[...document.querySelectorAll('${card} .diagram-ref')].find(e => e.textContent === 'src/two.ts:3').focus()`)
         await key('Enter', 'Enter')
         await sleep(500)
