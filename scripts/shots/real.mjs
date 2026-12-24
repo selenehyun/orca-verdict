@@ -4262,6 +4262,11 @@ if (process.argv[5] === 'last-decision') {
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
 
+  // With its character, or Chrome does not press the button.
+  const enter = async () => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  }
   // Text in the card's box is back with the card. Esc in the finish dialog leaves U and the sentence as they were.
   await leave([id])
   await key('c', 'KeyC')
@@ -4270,9 +4275,7 @@ if (process.argv[5] === 'last-decision') {
   await sleep(500) // the card has its new height
   await press('.card [data-anchor="btn.accept"]')
   await done('with a text begun')
-  // With its character, or Chrome does not press the button.
-  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 })
-  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await enter()
   await until("!!document.querySelector('.summary')")
   assert.equal(await ev("document.querySelector('.bar .msg-line').textContent"), '', 'gone behind the dialog')
   await key('Escape', 'Escape')
@@ -4289,6 +4292,12 @@ if (process.argv[5] === 'last-decision') {
   await key('a', 'KeyA')
   await sleep(2600)
   assert.ok(await ev(`!!document.querySelector('.card') && ${SAYS}`), 'a finding decided before stays open')
+  // With a box open ⌘↵ sends that: the bar does not say it finishes the review.
+  await key('c', 'KeyC')
+  await until("document.activeElement.matches('.compose.in-card textarea')")
+  assert.equal(await ev("document.querySelector('.bar .msg-line').textContent"), '', 'no word on ⌘↵ with a box open')
+  await key('Escape', 'Escape')
+  await until(SAYS)
 
   // The tab left and come back to: no card opens by itself, and the sentence is there.
   await leave([id])
@@ -4300,6 +4309,22 @@ if (process.argv[5] === 'last-decision') {
   await until(`document.querySelector('.bar .msg-line') && ${SAYS}`)
   await sleep(800)
   assert.equal(await ev("!!document.querySelector('.card')"), false, 'still closed after a tab return')
+  // A fix that came meanwhile waits for the person: its card is open on the next return.
+  const kept = await ev('window.__ackBuffer()')
+  await ev(`(() => {
+    const r = JSON.parse(window.__ackBuffer()), f = r.findings.find((f) => f.id === '${id}')
+    f.decision.submitted = true
+    f.fix = { at: '2026-12-24T01:00:00Z', hunks: [], noChange: 'Seeded' }
+    window.__replace(JSON.stringify(r))
+    window.__ackBuffer()
+  })()`)
+  await sleep(600)
+  await cdp('Page.reload')
+  await until("!!document.querySelector('.bar .msg-line')")
+  await sleep(1500)
+  assert.equal(await ev(`!!document.querySelector('.card#card-${id} [data-anchor="btn.fixOk"]')`), true, 'the fix that waits is open')
+  await ev(`window.__replace(${JSON.stringify(kept)})`)
+  await until(SAYS)
   // A new finding takes the sentence away; so does the hand-off.
   await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.findings.push({ ...r.findings[0], id: 'new', decision: undefined, title: 'New' }); window.__replace(JSON.stringify(r)) })()`)
   await until(`!(${SAYS})`)
@@ -4315,6 +4340,18 @@ if (process.argv[5] === 'last-decision') {
   await ev(`window.__pon['handoff.done'].forEach((f) => f({ result: { agent: 'claude', at: new Date().toISOString(), path: 'live', workspace: 'sample', terminalId: 't-1', file: 'x', key: ${JSON.stringify(sent)} } }))`)
   await until("document.querySelector('.bar .send').disabled && document.querySelector('.bar .send').textContent.includes('전달')")
   assert.equal(await ev("document.querySelector('.bar .msg-line').dataset.say ?? null"), null, 'handed over')
+  // The same decision again: nothing new to send, so the finish button is off. The focus is on the finding's row in the code.
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); delete r.findings.find((f) => f.id === '${id}').decision; window.__replace(JSON.stringify(r)) })()`)
+  await until("!document.querySelector('.bar .send').disabled")
+  await ev(`(document.querySelector('.row[data-anchor="row.${id}"]') ?? document.querySelector('#card-${id}')).click()`)
+  await until(`!!document.querySelector('.card#card-${id} [data-anchor="btn.accept"]')?.getBoundingClientRect().height`)
+  await sleep(900)
+  await key('Shift', 'ShiftLeft') // by the keyboard: after a click no focus is given back
+  await ev(`document.querySelector('.card [data-anchor="btn.accept"]').focus()`)
+  await enter()
+  await until("!document.querySelector('.card') && document.querySelector('.bar .send').disabled")
+  await sleep(800)
+  assert.equal(await ev('document.activeElement.id'), 'card-' + id, 'the focus is kept with the finish button off')
   console.log('PASS last-decision after')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
