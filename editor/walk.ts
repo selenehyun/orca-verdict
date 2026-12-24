@@ -12,7 +12,7 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, keepPopupFocus, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
+import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, exposeZones, fitHeight, h, newId, now, scrollDiffTo, sections, syncScroll } from './diff'
 import { hunksDiff, kbtn, renderBar, stepAsk } from './cards'
 
