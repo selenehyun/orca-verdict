@@ -1,6 +1,6 @@
 // The cursor's geometry and motion, as plain math: where each form sits for a target rect, the two
 // springs, and code-line rects from Monaco's numbers. Pure, so it is tested without a screen.
-import { t } from '../i18n'
+import { mac, t } from '../i18n'
 import type { Form } from './cue'
 import type { Planned } from './engine'
 
@@ -15,12 +15,15 @@ export const SPRING = { position: { k: 520, c: 40 }, shape: { k: 320, c: 22 } } 
 export const springOf = (key: (typeof SHAPE_KEYS)[number]) => (key === 'x' || key === 'y' || key === 'op' ? SPRING.position : SPRING.shape)
 
 export type SpringState = { v: number; vel: number; t: number }
-/** One semi-implicit Euler step (mass 1); dt in seconds, capped so a stalled frame cannot explode. */
+/** One frame of semi-implicit Euler (mass 1); dt in seconds. A slow frame is taken in steps of 32 ms at most: one long step
+ *  would explode, a shorter one would arrive late. After a second it is at rest anyway. */
 export function stepSpring(s: SpringState, p: { k: number; c: number }, dt: number): void {
-  const h = Math.min(dt, 0.032)
-  const a = -p.k * (s.v - s.t) - p.c * s.vel
-  s.vel += a * h
-  s.v += s.vel * h
+  for (let left = Math.min(dt, 1); left > 0; left -= 0.032) {
+    const h = Math.min(left, 0.032)
+    const a = -p.k * (s.v - s.t) - p.c * s.vel
+    s.vel += a * h
+    s.v += s.vel * h
+  }
 }
 /** At rest: close enough that stopping the frame loop shows no jump. */
 export const isSettled = (s: SpringState) => Math.abs(s.v - s.t) < 0.1 && Math.abs(s.vel) < 0.1
@@ -256,7 +259,6 @@ export function guideFrame(
   return { frame: { form: cue.arrive ?? 'pointer', rect: real }, arrived, px: null }
 }
 
-const mac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '')
 /** The platform's shortcut modifier is down: Cmd on macOS, Ctrl elsewhere. */
 export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (mac() ? e.metaKey : e.ctrlKey)
 /** A shortcut as this platform names it: ⌘ reads Ctrl+ and ⌥ Alt+ off macOS. */

@@ -371,9 +371,10 @@ export class CursorRenderer {
       const dx = this.s.x.v - x
       const dy = this.s.y.v - y
       const distance = Math.hypot(dx, dy)
-      // A long reveal or a stalled frame should not turn one spring tick into a jump.
-      if (distance > 32) {
-        const scale = 32 / distance
+      // A long reveal should not turn one spring tick into a jump: 32 px a frame at 60 Hz, and as fast when frames are slower.
+      const most = 32 * Math.max(1, dt * 60)
+      if (distance > most) {
+        const scale = most / distance
         this.s.x.v = x + dx * scale
         this.s.y.v = y + dy * scale
         this.s.x.vel *= scale
@@ -521,6 +522,7 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-menu :is(button.ac-row, .ac-levels button):is(:hover, :focus-visible) { background: var(--ctl-hover); }
 .ac-menu small { color: var(--orca-muted-foreground); font-size: 11px; overflow-wrap: anywhere; }
 .ac-menu:lang(ko) small { word-break: keep-all; }
+.ac-menu .ac-keys { display: block; padding: 4px 8px; }
 .ac-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .ac-row [aria-expanded]::after { content: '▾'; }
 .ac-row [aria-expanded="true"]::after { content: '▴'; }

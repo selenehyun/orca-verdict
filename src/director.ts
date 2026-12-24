@@ -19,6 +19,8 @@ export type ReviewBrief = {
   /** Orca's UI language (BCP-47): the language the cursor's labels are written in. */
   locale?: string
   findings: { id: string; severity: string; title: string; claim: string; file: string; line: number; endLine?: number }[]
+  /** The review keys the person changed (src/i18n.ts changedKeys): the prompt's are the defaults. */
+  keys?: string
   /** The agent that wrote the review (`createdBy.agent`): `auto` runs the plugin's calls on it when it can. */
   agent?: string
   /** The code the review shows (codeKey, src/cursor/pr-signals.ts): another one is another session. */
@@ -68,6 +70,8 @@ const STUCK_MS = 60_000
 
 // ---------- prompt ----------
 
+/** After the prompt, so a person who changed no key has the same prompt as before. */
+const ownKeys = ({ keys }: ReviewBrief) => (keys ? `\n\n## Keys\nThis person changed the keys of these actions: ${keys}. Name these, not the ones above; for an action with no key, name its button.\n` : '')
 const anchorList = Object.entries(ELEMENT_ANCHORS)
   .map(([id, what]) => `- ${id}: ${what}`)
   .concat('- row.<findingId>, group.<findingId>, file.<path>: one finding row, a same-cause group row, a finding-free file row in the last fold (fold.clean)', '- chip.<findingId>: a closed finding card in the diff, under its lines (the open one is card)')
@@ -233,7 +237,7 @@ export function cliArgs(model: string, effort: string, brief: ReviewBrief, custo
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages',
-    '--system-prompt', custom?.system ?? (brief.pr ? systemPromptPr({ ...brief, pr: brief.pr }) : systemPrompt(brief)) + EXPLICIT_SELECTION,
+    '--system-prompt', custom?.system ?? (brief.pr ? systemPromptPr({ ...brief, pr: brief.pr }) : systemPrompt(brief)) + ownKeys(brief) + EXPLICIT_SELECTION,
     '--json-schema', JSON.stringify(custom?.schema ?? (brief.pr ? PR_SCHEMA : PLAN_SCHEMA)),
     '--tools', '',
     '--strict-mcp-config',

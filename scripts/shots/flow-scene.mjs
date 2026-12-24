@@ -248,6 +248,18 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
         }, 'waiting timer did not advance')
       }) !== 'PASS') break
       await until(flow.reloadHeld, 'the acknowledgement reload did not start')
+      // The walkthrough's question stays in sight; the card's is scrolled away, so its answer opens at the cursor.
+      if (reduced) await ev(`(() => {
+        window.__answerPlace = { landed: false, bubble: false }
+        new MutationObserver(() => {
+          if (${query(row + '.question-landed')}) window.__answerPlace.landed = true
+          if (${query('.ac-question:not([hidden]):not(.waiting)')}) window.__answerPlace.bubble = true
+        }).observe(document.body, { subtree: true, childList: true, attributeFilter: ['class', 'hidden'] })
+      })()`)
+      else {
+        await ev(`${query('.diff')}.scrollTop = 1e6`)
+        await until(() => ev(`!(${query(row)}?.getBoundingClientRect().bottom > ${query('.diff')}.getBoundingClientRect().top)`), 'the card is still on screen')
+      }
       if (name === 'finding') flow.saveOtherTab()
       const notices = await ev('window.__answerNotices ?? 0')
       const reloads = await ev('window.__flowReloads ?? 0')
@@ -261,38 +273,42 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
           await until(() => ev(`window.__review().findings[0].explain.requests.find(q => q.id === ${JSON.stringify(request.id)})?.answeredAt`), 'file watcher did not deliver the newer answer')
         }
       } finally { flow.releaseReload() }
-      if (await step(`${name} arrived`, async () => {
+      const arrived = () => step(`${name} arrived`, async () => {
         await until(() => ev(`(window.__flowReloads ?? 0) > ${reloads}`), 'earlier reload did not finish')
         if (name === 'walkthrough') assert.ok(await ev(`window.__review().findings[0].explain.requests.find(q => q.id === ${JSON.stringify(request.id)})?.answeredAt`), 'the earlier reload replaced the newer answer in the buffer')
         await until(() => status(`${row} .answer-text`, '음수 합계가 결제에 전달되지 않도록 막습니다.'), 'MCP answer is not visible at its question')
         if (name === 'finding') assert.equal(await ev('window.__review().summary'), 'A separate tab saved this review.')
         if (name === 'walkthrough') assert.ok(await ev(`${query(`${row} button`)}?.textContent.includes('따라가기')`), 'trace answer lost its Follow action')
-      }) !== 'PASS') break
-      await step(`${name} cursor answer`, async () => {
-        const bubble = `.ac-question[data-question="${request.id}"]:not([hidden]):not(.waiting)`
-        const end = reduced ? '음수 합계가 결제에 전달되지 않도록 막습니다.' : '검토가 끝났습니다.'
-        await until(() => ev(`(() => {
-          const answer = ${query(bubble)}
-          return answer?.textContent.includes(${JSON.stringify(end)})
-            && Math.abs(answer.parentElement.getBoundingClientRect().width - answer.offsetWidth) < 1
-        })()`), 'the cursor did not open the full answer')
-        if (!reduced) {
+      })
+      if (reduced) {
+        if (await arrived() !== 'PASS') break
+        await step(`${name} answer only at its step`, async () => {
+          assert.deepEqual(await ev('window.__answerPlace'), { landed: true, bubble: false })
+        })
+      } else {
+        await step(`${name} cursor answer`, async () => {
+          const bubble = `.ac-question[data-question="${request.id}"]:not([hidden]):not(.waiting)`
+          await until(() => ev(`(() => {
+            const answer = ${query(bubble)}
+            return answer?.textContent.includes('검토가 끝났습니다.')
+              && Math.abs(answer.parentElement.getBoundingClientRect().width - answer.offsetWidth) < 1
+          })()`), 'the cursor did not open the full answer')
           assert.equal(await ev(`${query(bubble + ' strong')}?.textContent`), '검증 순서')
           await until(() => ev(`!!${query(bubble + ' .diagram-image:not([hidden]) svg')}`), 'the answer did not render the Mermaid diagram')
-        }
-      })
-      await step(`${name} cursor closed`, async () => {
-        await until(() => ev(`!!${query('.ac-question:not([hidden]) .ac-question-close')}`), 'the answer has no close button', 1000)
-        const closeState = await ev(`(() => {
-          const button = ${query('.ac-question-close')}
-          const cursor = button.closest('.ac')
-          button.click()
-          return { flying: cursor.getAnimations().length > 0, highlighted: !!${query(row + '.question-landed')} }
-        })()`)
-        assert.equal(closeState.flying, !reduced)
-        assert.equal(closeState.highlighted, reduced)
-        await until(() => ev(`!!${query(row + '.question-landed')} && !${query('.ac-question:not([hidden])')}`), 'the matching answer row was not highlighted')
-      })
+        })
+        await step(`${name} cursor closed`, async () => {
+          await until(() => ev(`!!${query('.ac-question:not([hidden]) .ac-question-close')}`), 'the answer has no close button', 1000)
+          const closeState = await ev(`(() => {
+            const button = ${query('.ac-question-close')}
+            const cursor = button.closest('.ac')
+            button.click()
+            return { flying: cursor.getAnimations().length > 0, highlighted: !!${query(row + '.question-landed')} }
+          })()`)
+          assert.deepEqual(closeState, { flying: true, highlighted: false })
+          await until(() => ev(`!!${query(row + '.question-landed')} && !${query('.ac-question:not([hidden])')}`), 'the matching answer row was not highlighted')
+        })
+        if (await arrived() !== 'PASS') break
+      }
     }
     await step('Finish after closing and reopening', async () => {
       await reopen()
@@ -300,7 +316,7 @@ export async function scene({ flow, flowPath, flowStart, root, site, ev, cdp, cl
       await until(() => ev(`!!${query('.summary .send-review')}`), 'finish dialog did not open in the reopened review')
     })
     for (const row of rows) console.log(row.join(' | '))
-    return rows.length === 15 && rows.every((row) => row[1] === 'PASS') ? 0 : 1
+    return rows.length === 14 && rows.every((row) => row[1] === 'PASS') ? 0 : 1
   }
 
   await step('Open latest', async () => {

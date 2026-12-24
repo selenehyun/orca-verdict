@@ -3,7 +3,9 @@ import { Lexer, Marked, type Token } from '../vendor/marked/marked.js'
 export type Inline =
   | { t: 'text' | 'code' | 'br'; text: string }
   | { t: 'b' | 'i' | 'del'; children: Inline[] }
-  | { t: 'link'; href: string; title?: string; children: Inline[] }
+  | { t: 'link'; href: string; title?: string; children: Inline[]; picture?: Picture }
+/** A picture attached on GitHub, with the size its comment gives it. */
+export type Picture = { asset: string; width?: number; height?: number }
 export type Block =
   | { kind: 'p'; inline: Inline[] }
   | { kind: 'h'; depth: number; inline: Inline[] }
@@ -48,12 +50,18 @@ function attribute(tag: string, name: string) {
     if (key.toLowerCase() === name) return value.find(v => v !== undefined)
   }
 }
+/** Only what was attached on GitHub: a picture from elsewhere stays a link. */
+function attached(src: string, img = ''): Picture | undefined {
+  const asset = /^https:\/\/github\.com\/user-attachments\/assets\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/.exec(src)?.[1]
+  const [width, height] = ['width', 'height'].map(name => Number(/^\d+$/.exec(attribute(img, name) ?? '')?.[0]) || undefined)
+  return asset ? { asset, ...(width ? { width } : {}), ...(height ? { height } : {}) } : undefined
+}
 /** The tag as Markdown's image token, or as its link when an <a> goes elsewhere. Without a safe address it stays text. */
 function pictureToken(raw: string, wrappers: string, img: string): Token | undefined {
   const src = attribute(img, 'src')
   if (!src || !safeHref(decode(src))) return
   const link = attribute(/<a(?=\s)[^]*/i.exec(wrappers)?.[0] ?? '', 'href')
-  return { type: 'image', raw, href: link && safeHref(decode(link)) ? link : src, text: attribute(img, 'alt')?.trim() || 'image' }
+  return { type: 'image', raw, href: link && safeHref(decode(link)) ? link : src, text: attribute(img, 'alt')?.trim() || 'image', picture: attached(decode(src), img) }
 }
 
 // Recognize only pictures and simple details containers; all other HTML stays text.
@@ -170,9 +178,12 @@ export function parseMarkdown(src: string): Block[] {
           const children: Inline[] = type === 'link' && !part.autolink && part.tokens
             ? inlines(part.tokens, depth + 1, true)
             : [{ t: 'text', text: part.autolink ? text : decode(text) }]
+          const image = type === 'image' ? part : part.tokens?.length === 1 && part.tokens[0].type === 'image' ? part.tokens[0] : undefined
+          const picture = image && ('picture' in image ? image.picture : attached(decode(image.href ?? '')))
           out.push({
             t: 'link', href, title: part.title ? decode(part.title) : undefined,
-            children: hasVisibleText(children) ? children : [{ t: 'text', text: href }]
+            children: hasVisibleText(children) ? children : [{ t: 'text', text: href }],
+            ...(picture ? { picture } : {})
           })
         } else out.push({ t: 'text', text: raw })
       } else if (type === 'codespan') out.push({ t: 'code', text })
