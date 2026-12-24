@@ -11721,11 +11721,11 @@ if (process.argv[5] === 'keys-window') {
   // Taken, fixed, then Esc: nothing is saved and the window stays.
   await tap(chip('undo'))
   await press('j', 'KeyJ')
-  assert.deepEqual([(await row('undo'))[0], (await row('undo'))[2]], ['키를누르세요…', 'J 키는 “다음 지적”에서 쓰고 있어요. 다른 키를 눌러 주세요.'])
+  assert.deepEqual([(await row('undo'))[0], (await row('undo'))[2]], ['키를누르세요…', 'J 키는 “다음 지적”에서 쓰고 있어요. 다른 키를 눌러 주세요. Esc를 누르면 취소해요.'])
   await shot('conflict')
   for (const [k, code, name] of [['Tab', 'Tab', 'Tab'], ['ArrowDown', 'ArrowDown', '↓'], ['1', 'Digit1', '1']]) {
     await press(k, code)
-    assert.equal((await row('undo'))[2], `${name} 키는 리뷰에서 하는 일이 정해져 있어요. 다른 키를 눌러 주세요.`)
+    assert.equal((await row('undo'))[2], `${name} 키는 리뷰에서 하는 일이 정해져 있어요. 다른 키를 눌러 주세요. Esc를 누르면 취소해요.`)
   }
   await press('Escape', 'Escape')
   assert.deepEqual([await row('undo'), await open(), await saved('keyUndo') ?? '', await focused()], [['U', false, ''], true, '', 'keys.undo'])
@@ -11768,6 +11768,15 @@ if (process.argv[5] === 'keys-window') {
   assert.deepEqual(await row('layout'), ['S', false, '키를 저장하지 못했어요. 다시 시도해 주세요.'])
   assert.equal(await ev(`document.querySelector('.ac-menu [aria-keyshortcuts]').getAttribute('aria-keyshortcuts')`), 'S', 'the key in force')
   await shot('failed')
+  // T is refused after Y took its place: Y is saved, and the row does not say otherwise.
+  await ev(`orca.settings.set = (...a) => a[1] === 'T' ? new Promise((_, no) => { window.__refuse = no }) : __settings.set(...a)`)
+  for (const [k, code] of [['t', 'KeyT'], ['y', 'KeyY']]) {
+    await tap(chip('openFile'))
+    await press(k, code)
+  }
+  await ev(`__refuse(new Error('refused'))`)
+  await sleep(200)
+  assert.deepEqual([await row('openFile'), await saved('keyOpenFile')], [['Y', true, ''], 'Y'])
   await ev(`Object.assign(orca.settings, __settings)`)
 
   // Changed in Orca's settings meanwhile; and a default another action has now.
@@ -11783,8 +11792,24 @@ if (process.argv[5] === 'keys-window') {
   await ev(`(() => { const i = document.querySelector('.keys-win input'); i.value = 'q'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   assert.deepEqual(await shown(), ['선택'])
   await ev(`(() => { const i = document.querySelector('.keys-win input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
-  await tap('[data-key="keys.resetAll"]')
-  assert.equal(await ev(`[...document.querySelectorAll('.keys-row .gh-badge')].filter((e) => e.checkVisibility()).length`), 0)
+  // Reset all asks for a second press; a press on anything else in between takes the first back.
+  const resetAll = '[data-key="keys.resetAll"]'
+  const left = () => ev(`[[...document.querySelectorAll('.keys-row .gh-badge')].filter((e) => e.checkVisibility()).length, document.querySelector('${resetAll}').textContent]`)
+  const asks = [5, '키 5개를 기본값으로 되돌리려면 한 번 더 누르세요']
+  await tap(resetAll)
+  assert.deepEqual(await left(), asks)
+  await shot('reset')
+  await tap('.keys-win input')
+  assert.deepEqual(await left(), [5, '모두 기본값으로'], 'a click elsewhere')
+  await ev(`document.querySelector('${resetAll}').focus()`)
+  await enter(3)
+  assert.deepEqual(await left(), asks, 'a held Enter is one press')
+  await press('Tab', 'Tab')
+  assert.deepEqual(await left(), [5, '모두 기본값으로'], 'another key')
+  await ev(`document.querySelector('${resetAll}').focus()`)
+  await enter()
+  await enter()
+  assert.deepEqual(await left(), [0, '모두 기본값으로'])
   assert.deepEqual([(await row('select'))[0], (await row('comment'))[0], (await row('viewed'))[0], await page()], ['X', 'C', 'V', was], 'nothing of the review moved')
 
   assert.ok(await ev(`(() => { const b = document.querySelector('.keys-win').getBoundingClientRect(), l = document.querySelector('.keys-list'); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && l.scrollWidth <= l.clientWidth })()`), 'it fits')
@@ -11792,6 +11817,17 @@ if (process.argv[5] === 'keys-window') {
   assert.deepEqual([await open(), await ev(`document.activeElement.matches('.ac-gear')`), await ev(`!!document.querySelector('body > [inert]')`)], [false, true, false], 'Esc closes it, and the focus is on the gear')
   await press('b', 'KeyB')
   assert.notEqual(await page(), was, 'and the review keys work again')
+
+  // Orca's finish command while a key is recorded: its dialog takes the window's place, and the window does not come back with it.
+  await tap('.ac-gear')
+  await tap('[data-anchor="keys.open"]')
+  await tap(chip('accept'))
+  await ev(`__pon['review.finish'].forEach((f) => f({}))`)
+  await sleep(400)
+  assert.deepEqual([await open(), await ev(`!!document.querySelector('.summary')`)], [false, true])
+  await tap('[data-anchor="finish.finding"]')
+  await press('z', 'KeyZ')
+  assert.deepEqual([await open(), await ev(`!!document.querySelector('body > [inert]')`), await saved('keyAccept')], [false, false, ''], 'the finding is in reach, and Z is no new key')
   console.log('PASS keys-window')
   process.exit(0)
 }

@@ -23,6 +23,8 @@ let said: HTMLElement
 let recording: Action | undefined
 /** Why a key was not taken or saved, in its row until the next try. */
 const notes = new Map<Action, string>()
+/** Reset all was pressed once: a second press does it. */
+let armed = false
 
 export const keysOpen = () => !!el
 export function openKeys() {
@@ -30,9 +32,14 @@ export function openKeys() {
   render()
   el?.querySelector('input')?.focus()
 }
-function close() {
+/** Without a redraw: the finish dialog takes its place (render). */
+export function dropKeys() {
   el = recording = undefined
+  armed = false
   notes.clear()
+}
+function close() {
+  dropKeys()
   render()
   document.querySelector<HTMLElement>('.ac-gear')?.focus()
 }
@@ -79,7 +86,7 @@ function row(a: Action) {
     const lost = lostKeys().find((x) => x.action === a)
     const unread = unreadKeys().find((x) => x.id === a)
     const bad = notes.get(a) ?? (on ? undefined : lost ? t('keys.taken', { action, key: lost.key, other: nameOf(lost.to) }) : unread && t('keys.unread', unread))
-    const text = bad ?? (on ? t('keys.hint') : '')
+    const text = bad && on ? t('keys.refused', { why: bad }) : bad ?? (on ? t('keys.hint') : '')
     if (note.textContent !== text) note.textContent = text // spoken once
     note.classList.toggle('bad', !!bad)
   })
@@ -102,6 +109,18 @@ function build() {
     none.textContent = groups.every((g) => g.hidden) ? t('keys.noMatch') : ''
   })
   said = h('p', { class: 'keys-said', role: 'status' })
+  const changed = () => actions.filter(isChanged)
+  const resetAll = button('', { class: 'btn', 'data-key': 'keys.resetAll' }, () => {
+    if (!changed().length) return
+    armed = !armed
+    if (!armed) return void save(changed(), '')
+    update()
+    said.textContent = resetAll.textContent
+  })
+  updates.push(() => {
+    resetAll.textContent = armed ? t('keys.resetConfirm', { n: changed().length }) : t('keys.resetAll')
+    resetAll.classList.toggle('danger', armed)
+  })
   el = h('div', { class: 'overlay' }, h('div', { class: 'gh gh-submit keys-win', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'keys-title', 'aria-describedby': 'keys-help' },
     h('div', { class: 'keys-head' },
       h('h2', { id: 'keys-title' }, t('keys.title')),
@@ -111,19 +130,23 @@ function build() {
     h('div', { class: 'keys-list' }, ...groups, none),
     h('div', { class: 'keys-foot' },
       h('div', { class: 'gh-hint' }, t('keys.orcaFirst', { key: keyLabel('⌘B') })),
-      button(t('keys.resetAll'), { class: 'btn', 'data-key': 'keys.resetAll' }, () => {
-        const changed = actions.filter(isChanged)
-        if (changed.length) void save(changed, '')
-      })),
+      resetAll),
     said))
   update()
 }
 
+/** Any press but a second one on Reset all takes the first back. */
+function disarm(e: Event) {
+  if (!armed || (e.target as Element).closest?.('[data-key="keys.resetAll"]') && (!(e instanceof KeyboardEvent) || /^(Enter| )$/.test(e.key))) return
+  armed = false
+  update()
+}
 // On the window, in capture, and added as this module loads: before every other handler of the review's keys. While the window is open
 // none of them hears a key, so one that is recorded never decides a finding.
 addEventListener('keydown', (e) => {
   if (!el?.isConnected) return
   e.stopImmediatePropagation()
+  disarm(e)
   const esc = e.key === 'Escape' && !e.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
   if (recording) {
     e.preventDefault()
@@ -142,5 +165,6 @@ addEventListener('keydown', (e) => {
 }, true)
 // A click elsewhere cancels; at the click, not the press, so that nothing moves from under the pointer.
 addEventListener('click', (e) => {
+  disarm(e)
   if (recording && !(e.target as Element).closest?.(`[data-key="keys.${recording}"]`)) record()
 }, true)

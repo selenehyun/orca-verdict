@@ -338,7 +338,10 @@ export function recordKey(a: Action, e: Press & { isComposing?: boolean; keyCode
   if (e.isComposing || e.keyCode === 229 || /^(Shift|Control|Alt|AltGraph|Meta|CapsLock|Fn|FnLock|Hyper|Super)$/.test(e.key)) return undefined
   let key = heard(e)
   // With Hangul or another script on, the key's place says which letter it is. A Latin letter that is not A-Z (é, ñ) is a key of its own.
-  if (/^\p{L}$/u.test(key) && !/^\p{Script=Latin}$/u.test(key)) key = placed(e.code)
+  if (/^\p{L}$/u.test(key) && !/^\p{Script=Latin}$/u.test(key)) {
+    key = placed(e.code)
+    if (key && e.shiftKey) key = SHIFTED[BASE.indexOf(key)] ?? key
+  }
   if (/^[a-z]$/i.test(key)) key = e.shiftKey ? key.toUpperCase() : key.toLowerCase() // whatever Caps Lock says
   const setting = key.replace(/^[A-Z]$/, 'Shift+$&').replace('Meta+', 'Cmd+').replace('Control+', 'Ctrl+').replace(/[a-z]$/, (c) => c.toUpperCase())
   if (!key || parseKey(setting) !== key) {

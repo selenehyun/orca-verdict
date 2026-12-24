@@ -13,7 +13,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
-import { keysDialog, keysOpen, openKeys } from './keys'
+import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
 import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
@@ -276,7 +276,7 @@ export async function saveKeys(values: Record<string, string>): Promise<string[]
       keysRead = { ...keysRead, [key]: value }
     } catch (e) {
       console.warn('key not saved', e)
-      failed.push(key)
+      if (keysSaving[key] === value) failed.push(key) // else a newer key took its place
     }
     if (keysSaving[key] === value) delete keysSaving[key]
   }))
@@ -1858,6 +1858,7 @@ export function render() {
   updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())
   const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
+  if (mode.kind === 'finish') dropKeys() // Orca's command opens it over the window, which must not come back still recording
   const over = [mode.kind === 'finish' ? renderSummary(r) : keysDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
   // The shortcuts window is one element, kept attached: its focus and scroll stay.
   if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)

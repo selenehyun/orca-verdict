@@ -206,7 +206,7 @@ Choose **Change shortcuts…** (`단축키 바꾸기…`) in View settings. The 
 - **While it waits for a key,** `Esc` or a click elsewhere cancels, and a modifier alone does nothing. No review key acts while the window is open.
 - **A key that another action uses,** or one that is not changeable, is not saved. The row says why and waits for another key.
 - **With Hangul or another non-Latin script on,** the key's place counts: the `ㅁ` key gives `A`. The single letters still work in a review only with Latin input on.
-- **`↺`** goes back to the default key and **`×`** leaves the action without one. **Reset all** resets every changed key.
+- **`↺`** goes back to the default key and **`×`** leaves the action without one. **Reset all** resets every changed key after a second press.
 - **If Orca can't save a key,** the row says so and shows the key that works.
 
 Each action also has a `Key: …` setting under Settings → Plugins → Verdict, which holds the same key as text:
