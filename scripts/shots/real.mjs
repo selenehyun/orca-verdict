@@ -13324,12 +13324,15 @@ if (process.argv[5] === 'reopened') {
   await wait('window.__loads === 2')
   await sleep(500)
   assert.deepEqual([await ev(banner), await ev(kept)], ['', typed], 'nothing new: all stays')
+  const place = `document.querySelector('.diff .file').getBoundingClientRect().top`, was = await ev(place)
   await ev('window.__moved = true')
   await ev(press(1))
   await wait(`(${banner}).includes('c0ffee')`)
   assert.equal(await ev('window.__loads'), 3)
   // As on any read that finds new commits, a line's thread moves to the conversation tab, with its text.
-  assert.deepEqual(await ev(kept), [90, 'Unsent on the file'])
+  assert.deepEqual((await ev(kept)).slice(1), ['Unsent on the file'])
+  // That text is now listed above the diff. On screen the code makes room for the banner (8 px margin) only: the scroll takes up that line's height.
+  assert.equal(await ev(`Math.round(${place} - document.querySelector('.gh-banner').getBoundingClientRect().height - 8)`), Math.round(was), 'the code stays below the banner')
   await conversation()
   await wait(`[...document.querySelectorAll('.conv textarea')].some((box) => box.value === 'Unsent on the line')`)
   await ev('window.__offline = true')
