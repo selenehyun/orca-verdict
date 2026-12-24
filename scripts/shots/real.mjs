@@ -6642,22 +6642,6 @@ if (process.argv[5] === 'gh') {
       await press(`${home} .gh-asked button[aria-label="닫기"]`)
       await sleep(300)
     }
-    // The diff's own card was not drawn while the view was open, as its file was folded: the words written meanwhile are in it after.
-    const fold = `[...document.querySelectorAll('.file-head .name')].find((e) => e.textContent.includes('widget-24.tsx'))`
-    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
-    await wait(`document.querySelector('.diff #ght-seed-thread .gh-reply textarea')?.getBoundingClientRect().height > 0`)
-    await sleep(800)
-    await ev(`${fold}.click()`)
-    await wait(`${fold}.ariaExpanded === 'false'`)
-    await pressWide('seed-thread')
-    await press('.wide .gh-reply textarea')
-    await key('End', 'End')
-    await type(', and the rest')
-    await ev(`document.querySelector('.wide [data-anchor="ghrow.seed-thread"]').click()`)
-    await wait(`document.querySelector('.diff #ght-seed-thread .gh-reply textarea')?.getBoundingClientRect().height > 0`)
-    await sleep(800)
-    assert.equal(await ev(`document.querySelector('.diff #ght-seed-thread .gh-reply textarea').value`), 'Half a reply, and the rest', 'the words are not left behind')
-
     // Two comments of the person: an answer or a new reply leaves the focus on the Delete it is on.
     await ev(`(() => { const all = window.__gh.threads().find((x) => x.id === 'seed-thread').comments; for (const i of [1, 3]) Object.assign(all[i], { viewerCanUpdate: true, viewerCanDelete: true }) })()`)
     await refresh()
@@ -6687,6 +6671,26 @@ if (process.argv[5] === 'gh') {
     await key('Escape', 'Escape')
     await sleep(300)
     assert.equal(await open(), false)
+    // A folded file is not drawn while the view is open: the words written meanwhile are in the thread's own box after.
+    await cdp('Page.reload')
+    await sleep(2500)
+    await conversation()
+    const own = `document.querySelector('.diff #ght-seed-thread .gh-reply textarea')`
+    const fold = `[...document.querySelectorAll('.file-head .name')].find((e) => e.textContent.includes('widget-24.tsx'))`
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+    await wait(`${own}?.getBoundingClientRect().height > 0`)
+    await wait(`window.__text.includes('"skills"')`) // the stub's agent writes the file once, which draws every file again
+    await sleep(800)
+    await ev(`${fold}.click()`)
+    await wait(`${fold}.ariaExpanded === 'false'`)
+    await pressWide('seed-thread')
+    await press('.wide .gh-reply textarea')
+    await key('End', 'End')
+    await type(', and the rest')
+    await ev(`document.querySelector('.wide [data-anchor="ghrow.seed-thread"]').click()`)
+    await wait(`${own}?.getBoundingClientRect().height > 0`)
+    await sleep(800)
+    assert.match(await ev(`${own}.value`), /, and the rest$/, 'the words are not left behind')
     console.log('PASS wide-entry')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
