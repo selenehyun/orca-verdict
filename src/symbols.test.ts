@@ -414,7 +414,7 @@ const LOST: [string, string, string][] = [
   ["import type { K } from 'k'\ninterface Ctx { log: K }\ndeclare function f(o: { log: string }): B\ndeclare function f(o: object): C\ndeclare const c: Ctx\nf(c).id", 'f(c).id', 'id'],
   ["import type { K } from 'k'\ninterface In { log: K[] }\ninterface Ctx { in: In }\ndeclare function f(o: { c: { in: { log: string[] } }[] }): B\ndeclare function f(o: object): C\ndeclare const c: Ctx\nf({ c: [c] }).id", '}).id', 'id'],
   // It is in what a class field is made with, and nothing written says so.
-  ...['log = new K()', 'log = k', 'get log() { return k }', 'log = new In()'].map((log): [string, string, string] => [`import { K, k } from 'k'\nclass In { a = k }\nclass Ctx { ${log} }\ndeclare function f(o: { log: { level: string } }): B\ndeclare function f(o: object): C\nf(new Ctx()).id`, ').id', 'id'])
+  ...['log = new K()', 'log = k', 'get log() { return k }', 'log = new In()', 'log = make()'].map((log): [string, string, string] => [`import { K, k } from 'k'\ndeclare function make(): K\nclass In { a = k }\nclass Ctx { ${log} }\ndeclare function f(o: { log: { level: string } }): B\ndeclare function f(o: object): C\nf(new Ctx()).id`, ').id', 'id'])
 ]
 test('a name whose meaning a package that is not installed can change has no answer', async () => {
   const types = { 'package.json': '{ "dependencies": { "k": "1" } }', 'star.ts': "export * from 'k'\n", 't.ts': 'export interface B { id: number }\nexport interface C { id: 2 }\nexport class D { id = 3 }\n' }

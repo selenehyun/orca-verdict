@@ -550,7 +550,11 @@ export class Finder {
     const walk = (n) => {
       if (found.lost || ts.isBlock(n)) return
       // A member without a written type has what its value has.
-      if (ts.isClassElement(n) && !n.type && checker.typeToString(checker.getTypeAtLocation(n), undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any')) return void (found.lost = true)
+      if (ts.isClassElement(n) && !n.type) {
+        const type = checker.getTypeAtLocation(n)
+        if (checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation).includes('$Any')) return void (found.lost = true)
+        for (const symbol of [type.symbol, type.aliasSymbol]) if (symbol) found.symbols.add(symbol)
+      }
       const name = ts.isTypeReferenceNode(n) ? n.typeName : ts.isExpressionWithTypeArguments(n) || ts.isNewExpression(n) ? n.expression : ts.isTypeQueryNode(n) ? n.exprName : ts.isImportTypeNode(n) ? (n.qualifier ?? n.argument) : undefined
       if (name) {
         let symbol = checker.getSymbolAtLocation(name)
