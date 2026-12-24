@@ -9671,7 +9671,13 @@ if (process.argv[5] === 'gh') {
     // Esc closes and gives the focus back; the draft stays, also while a comment on the file is written.
     await key('Escape', 'Escape')
     await until(`!document.querySelector('.gh-compose') && document.activeElement === document.querySelector('${button(path)}')`)
-    assert.ok(await ev(`(() => { const b = document.querySelector('${button(path)}'); return b.getBoundingClientRect().top + b.clientTop + parseFloat(getComputedStyle(b, '::after').top) >= document.querySelector('${file(path)} .file-head').getBoundingClientRect().bottom })()`), 'the top line of the code box does not cross the name of the button')
+    // The line is the last pixel of the title row. The name, with its edge, is below it, or above it where the row has a second line.
+    const [nameTop, nameEnd, rowEnd] = await ev(`(() => {
+      const b = document.querySelector('${button(path)}'), look = getComputedStyle(b, '::after'), px = (x) => parseFloat(look[x])
+      const top = b.getBoundingClientRect().top + b.clientTop + px('top')
+      return [top - 1, top + px('height') + (look.boxSizing === 'border-box' ? 0 : px('paddingTop') + px('paddingBottom')) + 1, b.closest('.file-head').getBoundingClientRect().bottom]
+    })()`)
+    assert.ok(nameTop >= rowEnd || nameEnd <= rowEnd - 1, `the top line of the code box does not cross the name of the button: ${[nameTop, nameEnd, rowEnd]}`)
     await shot('file-ask-focus')
     if (gh) {
       await press(`${file(path)} [data-anchor="comment-file:${path}"]`)
