@@ -3496,9 +3496,8 @@ function startSign() {
   if (opened && !pr && !agent) {
     clearTimeout(signTimer)
     ;[signTimer, signDue] = [0, false]
-    if (!order) signSaid = ''
   } else signTimer ||= window.setTimeout(() => (signDue = true, host.render()), 400)
-  if (!signDue && !order) return null
+  if (!signDue && !order) return (signSaid = '', null)
   const names = [...(signDue ? [opened ? '' : t('bar.starting.file'), pr ? 'GitHub' : '', agent ? t('who.agent').toLowerCase() : ''] : []), order]
   if (!signSaid.includes(order)) signSaid = ''
   const text = t('bar.starting', { names: names.filter(Boolean).join(', ') })

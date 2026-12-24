@@ -12746,9 +12746,25 @@ if (process.argv[5] === 'starting') {
   await due()
   assert.equal(await sign(), '준비 중: GitHub, 에이전트, 리뷰 순서', 'last, beside the others')
   await answer('gh')
-  assert.equal(await sign(), ORDER)
+  await wait(`document.querySelector('.bar .starting')?.textContent === '${ORDER}'`) // the look for the agent follows the read
   assert.deepEqual(await looks(VIEWED), [ON])
   await together()
+  // Another review lands in the file meanwhile: its own wait is read out, not the one said before.
+  await ev(`(() => {
+    window.__said = []
+    window.__holdAll = true
+    window.__handlers['review.rules'] = () => new Promise(() => {})
+    const next = JSON.parse(window.__text)
+    window.__replace(JSON.stringify({ ...next, id: 'new-round', github: { ...next.github, number: 2, url: next.github.url.replace(/1$/, '2') } }))
+  })()`)
+  await wait('window.__asked.gh === 2')
+  await sleep(300)
+  await due()
+  const NEXT = '준비 중: GitHub, 에이전트'
+  assert.equal(await sign(), NEXT)
+  await wait('window.__said.length > 0')
+  assert.deepEqual(await ev('window.__said'), [NEXT], 'a new round is said by its own names')
+  console.log('PASS REVIEW.md, a new round')
   for (const rules of ['fails', 'dies']) {
     await open({ rules, hold: ['rules'] })
     await wait('!!window.__open.rules')
