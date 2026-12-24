@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { deflateSync } from 'node:zlib'
-import { differences, pictureDiff } from './compare.mjs'
+import { differences, later, pictureDiff } from './compare.mjs'
 
 // An RGB picture, 2 pixels wide: each row is its filter and 6 values.
 const part = (type, data) => { const head = Buffer.alloc(8); head.writeUInt32BE(data.length); head.write(type, 4); return Buffer.concat([head, data, Buffer.alloc(4)]) }
@@ -33,6 +33,12 @@ test('a mark that never looks the same twice hides no difference beside it', () 
 
 test('a step that is missing is a difference', () => {
   assert.ok(differences([play(step(), step())], [play(step())]).found.some((d) => d.name === 'focus after key j #2'))
+})
+
+test('a slower first diff counts only when every play is slower', () => {
+  assert.equal(later([500, 520], [700, 720]), true)
+  assert.equal(later([500, 900], [700, 920]), false)
+  assert.equal(later([500], []), false)
 })
 
 test('says where two pictures differ, through each row filter', () => {

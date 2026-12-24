@@ -669,7 +669,7 @@ node scripts/shots/compare.mjs origin/main . all                  # every scene 
 ```
 
 - Both sides play this checkout's scenes, so a scene that names a new control fails on the old side.
-- The page's clock moves one second per step, spinners stand still, carets are hidden, and a colour one step of 255 off counts as the same. What still differs is played again, up to four times. It counts only when no play of one side is like any play of the other. What varies on one commit, such as a moving mark, is listed as not compared; in a picture that is only those pixels.
+- The page's clock moves one second per step, spinners stand still, carets are hidden, and a colour one step of 255 off counts as the same. What still differs is played again, up to four times. It counts only when no play of one side is like any play of the other. What varies on one commit, such as a moving mark, is listed as not compared; in a picture that is only those pixels. A later first diff counts when every play is later.
 - `own` is the theme and width of `scenes.txt`. At another width a scene may give up: `CUT SHORT` says how many steps were compared.
 - It ends with exit code 1 on a difference and keeps both pictures in `.shots/compare/`.
 

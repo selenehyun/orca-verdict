@@ -128,6 +128,12 @@ function play(dir, command, to) {
   return { exit: status === 0 ? 'passes' : `fails: ${signal ?? error ?? 'exit ' + status}`, steps, to }
 }
 
+/** Whether every play of the new side drew its first diff later than every one of the old: one slow play is the machine. */
+export const later = (olds, news) => {
+  const [a, b] = [Math.max(...olds), Math.min(...news)]
+  return Number.isFinite(b - a) && b > a * 1.3 && b - a > 100
+}
+
 const median = (list) => list.toSorted((a, b) => a - b)[list.length >> 1]
 
 if (import.meta.main) {
@@ -150,11 +156,12 @@ if (import.meta.main) {
   let bad = 0, short = 0
   for (const [i, command] of plan.entries()) {
     const plays = [[], []]
-    let result
+    let result, late
     // A difference counts when it comes back every time; what varies on one commit alone does not.
-    for (let n = 0; n < TRIES && (!n || result.found.length); n++) {
+    for (let n = 0; n < TRIES && (!n || result.found.length || late); n++) {
       for (const side of n % 2 ? [1, 0] : [0, 1]) plays[side].push(play(dirs[side], command, join(temp, `${i}-${side}-${n}`)))
       result = differences(...plays)
+      late = later(...plays.map((list) => list.flatMap(({ steps }) => steps[0]?.drawn ?? [])))
     }
     plays.forEach((list, side) => list.forEach(({ steps }) => { if (steps[0]?.drawn) drawn[side].push(steps[0].drawn) }))
     const first = plays[0].find((p) => p.exit === 'passes') ?? plays[0][0], ends = first.exit === 'passes'
@@ -163,6 +170,7 @@ if (import.meta.main) {
     if (!first.steps.length || (!ends && own.includes(command))) { bad++; console.log('  the scene does not hold on the old side') }
     else if (!ends) short++
     if (result.found.length) bad++
+    if (late) { bad++; console.log('  DIFFERENT the first diff is drawn later in every play') }
     for (const { name, old: a, new: b, where } of result.found.slice(0, 12)) {
       let what = `${JSON.stringify(a?.value)?.slice(0, 300) ?? 'absent'} is now ${JSON.stringify(b?.value)?.slice(0, 300) ?? 'absent'}`
       if (where) {
@@ -178,7 +186,6 @@ if (import.meta.main) {
   }
   const [a, b] = drawn.map(median)
   console.log(`First drawn diff, median of ${drawn[0].length} and ${drawn[1].length} plays: ${Math.round(a)} ms, now ${Math.round(b)} ms`)
-  if (b > a * 1.3 && b - a > 100) { bad++; console.log('DIFFERENT the first diff is drawn later') }
   if (short) console.log(`${short} scenes gave up at a width that is not theirs: compared until then`)
   console.log(bad ? `${bad} differences` : 'No difference')
   if (bad) process.exitCode = 1

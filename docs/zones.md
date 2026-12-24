@@ -1,6 +1,6 @@
 # What each zone of the review screen promises
 
-The review screen moves from `h()` to React zone by zone. This is what a move must keep, read from the code and the scenes at `2afdb5a8`. `node scripts/shots/compare.mjs` ([How to run it](reference.md#same-screen-check)) finds a broken promise only where a scene goes, so write a scene for each **No scene** line of a zone on `main` before that zone moves. When a promise changes on purpose, change it here in the same PR.
+The review screen moves from `h()` to React zone by zone. This is what a move must keep, read from the code and the scenes at `795be4cb`. `node scripts/shots/compare.mjs` ([How to run it](reference.md#same-screen-check)) finds a broken promise only where a scene goes, so write a scene for each **No scene** line of a zone on `main` before that zone moves. When a promise changes on purpose, change it here in the same PR.
 
 "No scene" means that no command in `scripts/shots/scenes.txt` presses that key or reaches that state. A unit test may still cover the rule behind it. `real.mjs` also has scenes that `scenes.txt` does not run, such as `skills`, `draft-owner` and `draft-send`: run them once by hand, and add them when they pass.
 
@@ -106,10 +106,11 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Keys:** `C` on a line writes a comment; in a box `⌘↵`, `Esc` and `Tab` (suggestion). `Esc` in an empty question box gives the reply box back. Text boxes stop every other key.
 - **Focus:** `focusKey` names the box that takes it when drawn; `focusSoon` gives up when the person has gone on (`focusEpoch`).
 - **One box:** a thread shows one question box or its reply box, never both; the reply box is one line meanwhile, and no typed word is lost (`showBox`, `askBoxes`).
+- **Pictures:** one attached to a comment loads near the screen, in the room its size gives; one that arrives above the reading place does not move it. One that cannot show stays a link (`showPicture`).
 - **Kept:** each review round's `desk` (texts, open boxes, question cards, verdict), over a refresh to a new head and in the worker's memory while the editor tab lives.
 - **Said:** an answer, a suggested reply, an edit that waits for approval, sending.
-- **State:** `desk`, `threads`, `posts`, `load`, `busy`, `picked`, `focusKey`, `viewed`: 74 `let` in `github.ts`, 2 of them read elsewhere. It calls the rest through `HubHost`.
-- **Scenes:** `gh draft-remount`, `gh box-space`, `gh change-approval`, `gh line-answers`, `gh optimistic`, `gh saved-at-once`, `gh reply-suggestion`, `gh finding-ghost`, `gh review-md-draft`, `gh thread-scroll`, `gh thread-steady`, `gh selection-marks`, `gh threadask`, `gh one-box`, `gh answer-look`, `pr-intent`.
+- **State:** `desk`, `threads`, `posts`, `load`, `busy`, `picked`, `focusKey`, `viewed`: 75 `let` in `github.ts`, 2 of them read elsewhere. It calls the rest through `HubHost`.
+- **Scenes:** `gh draft-remount`, `gh box-space`, `gh change-approval`, `gh line-answers`, `gh optimistic`, `gh saved-at-once`, `gh reply-suggestion`, `gh finding-ghost`, `gh review-md-draft`, `gh thread-scroll`, `gh thread-steady`, `gh selection-marks`, `gh threadask`, `gh one-box`, `gh answer-look`, `gh pictures`, `pr-intent`.
 - **No scene:** none found.
 
 ## Walkthrough
