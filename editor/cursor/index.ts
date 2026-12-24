@@ -358,10 +358,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     const rows = [...document.querySelectorAll<HTMLElement>(`.question-response[data-question="${CSS.escape(id)}"]`)].filter((row) => row.getClientRects().length > 0)
     return rows.find(inSight) ?? rows[0]
   }
-  /** The person is in the open answer: the keyboard, a press or a text selection. */
+  /** The person is in the open answer: the keyboard (`:focus-within` ends when the window loses the focus), a press or a text selection. */
   const inBubble = () => {
     const sel = getSelection()
-    return bubble.matches(':focus-within, :active') || (!!sel && !sel.isCollapsed && bubble.contains(sel.anchorNode))
+    return bubble.contains(document.activeElement) || bubble.matches(':active') || (!!sel && !sel.isCollapsed && bubble.contains(sel.anchorNode))
   }
   function land({ id, finding }: LineQuestion) {
     if (!finding) return
@@ -460,13 +460,16 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     renderer.el.style.visibility = ''
     // Read in their cards while an earlier question holds the cursor: they need no turn.
-    const read = questions.slice(1).filter((next) => inSight(answerRow(next.id)))
+    const read = questions.slice(1).filter((next) => document.hasFocus() && inSight(answerRow(next.id)))
     if (read.length) {
       questions.splice(0, questions.length, ...questions.filter((next) => !read.includes(next)))
       read.forEach(land)
       return placeQuestion()
     }
-    if (response && inSight(answerRow(q.id)) && !inBubble()) return closeQuestion(), true
+    if (response && inSight(answerRow(q.id)) && !inBubble()) {
+      if (document.hasFocus()) return closeQuestion(), true
+      response = undefined // the person is in another window: the dots stay, and it lands when they are back
+    }
     if (response && q.finding && response.parentElement !== bubble && settle !== -1) {
       settle ||= window.setTimeout(() => ((settle = -1), draw()), 200)
       response = undefined // made again as it opens: a diagram is drawn only on the page
@@ -533,6 +536,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const leave = () => { if (!bubble.hidden && response) setTimeout(draw) }
   bubble.addEventListener('focusout', leave)
   addEventListener('pointerup', leave)
+  addEventListener('focus', () => draw())
   document.addEventListener('selectionchange', leave)
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.repeat || bubble.hidden || !response || answer || host.blocked() || host.composing() || inPopup(e)) return
