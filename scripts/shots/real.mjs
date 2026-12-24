@@ -1413,6 +1413,29 @@ if (process.argv[5] === 'agent-picker-pr') {
     return x === start.x && y === start.y && width === start.width && Math.abs(height - start.height) <= 12
   })()`))
   if (mode === 'ok') await capture(process.env.GH === 'checkout' ? 'ready' : 'uncloned')
+  if (mode === 'fail') {
+    // A question that opened nothing, sent again and delivered: the reason leaves the header. The same for a handover.
+    const send = "document.querySelector('button[data-send^=\"ask:\"]')"
+    const reason = "!!document.querySelector('.agent-picker-error')"
+    const unknown = '\u2063i18n:agent.defaultUnknown{"reason":"timeout"}'
+    await ev(`window.__askWas = window.__handlers['agent.ask']
+      window.__handlers['agent.ask'] = async () => { throw new Error(${JSON.stringify(unknown)}) }
+      ;[...document.querySelectorAll('.gh-th-head button')].find((b) => b.textContent.trim().startsWith('질문')).click()`)
+    await wait(`!!${send}`)
+    await ev("document.querySelector('.gh-ask textarea').focus()")
+    await cdp('Input.insertText', { text: 'Is it used?' })
+    await ev(`${send}.click()`)
+    await wait(reason)
+    await wait(`!!${send}`)
+    await ev(`window.__handlers['agent.ask'] = window.__askWas; ${send}.click()`)
+    await wait("!document.querySelector('.agent-chip').innerText.includes('열기')")
+    assert.equal(await ev(reason), false, 'a delivered question leaves no reason')
+    const handover = (data) => ev(`(() => { const { id, title } = JSON.parse(window.__text); window.__pon['handoff.done'].forEach((f) => f({ of: { id, title, findings: [] }, ...${JSON.stringify(data)} })) })()`)
+    await handover({ error: unknown })
+    await wait(reason)
+    await handover({ result: { agent: 'claude', at: '2026-12-18T10:00:00Z', path: 'live', workspace: 'verdict-sandbox', terminalId: 't1', key: 'v6;' } })
+    await wait(`!${reason}`)
+  }
   console.log(`PASS agent-picker-pr (${process.env.GH}, ${mode})`)
   process.exit(0)
 }

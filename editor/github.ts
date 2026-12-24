@@ -3393,7 +3393,9 @@ function pickAgent(button: HTMLButtonElement) {
 const sessionReady = () => !!session.agent
 onFrame('handoff.done', ({ error, of }) => {
   const review = r()
-  if (review && of && sameReview(of, review) && choiceError(error)) {
+  if (!review || !of || !sameReview(of, review)) return
+  // Delivered after a press that opened nothing: that reason is over.
+  if (error ? choiceError(error) : codeOf(session.error) === 'agent.defaultUnknown') {
     session = { ...session, error }
     host.render()
   }
@@ -3564,7 +3566,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     }
     const out = await (finding ? ofTab(ask) : ask([]))
     if (!here()) return out
-    session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
+    session = { ...session, error: undefined, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()
     return out
