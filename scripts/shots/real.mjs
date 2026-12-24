@@ -13270,6 +13270,79 @@ if (process.argv[5] === 'tabswitch-cache') {
   console.log('PASS tabswitch-cache', JSON.stringify({ first, bound }))
   ws.close(); chrome.kill(); process.exit(0)
 }
+// The guide starts by itself at most once, and never on a doubt (PERSIST=1): a reload stands for leaving the tab and
+// coming back. `storage` says what Orca does on the next load, `state` what is stored before it.
+if (process.argv[5] === 'tutorial-once') {
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    let host, reads = 0
+    const how = sessionStorage.getItem('storage')
+    Object.defineProperty(window, 'orca', { configurable: true, get: () => host, set(value) {
+      host = value
+      const { get, set } = host.storage
+      const level = host.settings.get
+      host.storage.get = async (key) => {
+        if (key === 'cursor.tutorial' && how === 'read refused') throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
+        // Orca answers null, with no error, when it cannot open its storage file for a moment.
+        if (key === 'cursor.tutorial' && how === 'first read empty' && !reads++) return null
+        return get(key)
+      }
+      host.storage.set = async (key, value) => {
+        if (key === 'cursor.tutorial' && how === 'save refused') throw new Error('storage full')
+        return set(key, value)
+      }
+      host.settings.get = async (key) => {
+        if (key === 'cursorLevel' && how === 'level refused') throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
+        return level(key)
+      }
+    } })
+  }` })
+  const fails = []
+  const check = (ok, name, seen) => { console.log(ok ? 'ok  ' : 'FAIL', name); if (!ok) fails.push(`${name}: ${JSON.stringify(seen)}`) }
+  // Every label of the first seconds of a review.
+  const open = async (storage, state) => {
+    if (state !== undefined) await ev(state ? `orca.storage.set('cursor.tutorial', '${state}')` : `orca.storage.delete('cursor.tutorial')`)
+    await ev(`sessionStorage.setItem('storage', '${storage}')`)
+    await cdp('Page.reload')
+    await sleep(300)
+    for (let i = 0; i < 100 && !(await ev(`!!document.querySelector('.editor.modified .view-line')`)); i++) await sleep(100)
+    check(await ev(`!!document.querySelector('.editor.modified .view-line')`), `the review opens (${storage})`)
+    const seen = new Set()
+    for (let i = 0; i < 30; i++) {
+      await sleep(100)
+      for (const text of (await ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent)`)) ?? []) seen.add(text)
+    }
+    return [...seen].join('\n')
+  }
+  const guide = /\d+\/\d+$/m, pointer = /톱니바퀴\(보기 설정\)/
+  let text = await open('works', null)
+  check(guide.test(text), 'the first review ever plays the guide', text)
+  text = await open('works')
+  check(!guide.test(text), 'left in the middle: no guide on return', text)
+  check(pointer.test(text), 'the one pointer to the settings menu instead', text)
+  text = await open('works')
+  check(!guide.test(text) && !pointer.test(text), 'then neither', text)
+  for (const storage of ['read refused', 'first read empty']) {
+    text = await open(storage, 'done')
+    check(!guide.test(text), `finished long ago, ${storage}: no guide`, text)
+  }
+  for (const storage of ['save refused', 'level refused']) {
+    text = await open(storage, null)
+    check(!guide.test(text), `never seen, ${storage}: no guide`, text)
+  }
+  // Started by hand and skipped after a refused read: what is stored stays.
+  await open('read refused', 'done')
+  await key('h', 'KeyH')
+  await sleep(1500)
+  text = await ev(`document.querySelector('.ac.lbl .ac-txt.in')?.textContent`)
+  check(guide.test(text), 'H still plays it', text)
+  await key('Escape', 'Escape')
+  await sleep(300)
+  text = await ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
+  check(text === 'done', 'skipping that one keeps what is stored', text)
+  if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
+  console.log('PASS tutorial-once')
+  process.exit(0)
+}
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
 // case. Orca unmounts a custom editor's frame when another file tab is shown, so coming back is a fresh load
 // with only orca.storage kept: here a reload with the stub's storage kept. The person scrolls the diff and the

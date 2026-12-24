@@ -1643,6 +1643,22 @@ export function mountCursor(host: CursorHost): CursorApi {
     draw()
   }
 
+  /** Starts by itself at most once. Saved before it plays: Orca can remove this tab at any moment. Read again first: an empty
+   *  answer can also mean that Orca could not open its storage, or that another tab played it since. Not saved: not played.
+   *  shortcut: two tabs that open for the first time within milliseconds can both play it. */
+  async function startTutorialOnce() {
+    try {
+      const seen = await orca.storage.get(TUTORIAL_KEY)
+      if (typeof seen === 'string') return void (tutorial = seen)
+      await orca.storage.set(TUTORIAL_KEY, 'skipped') // until the last step: leaving in the middle is skipping
+    } catch (e) {
+      return console.warn('tutorial not started: its state was not saved', e)
+    }
+    if (tutorial !== null || engine.has('tutorial')) return // started by hand meanwhile
+    tutorial = 'skipped'
+    startTutorial(false)
+  }
+
   function onEnded(cue: Planned, reason: string) {
     if (cue.source !== 'tutorial') return
     if (cue.id === tut.last && (reason === 'done' || reason === 'until')) saveTutorial('done')
@@ -1886,15 +1902,17 @@ export function mountCursor(host: CursorHost): CursorApi {
   // ---- start ----
   void updateBehaviorSetting()
   void (async () => {
+    let refused = false
     const [lv, tut, tags, col] = await Promise.all([
-      orca.settings.get(LEVEL_KEY).catch(() => undefined),
-      orca.storage.get(TUTORIAL_KEY).catch(() => null),
+      orca.settings.get(LEVEL_KEY).catch(() => void (refused = true)),
+      orca.storage.get(TUTORIAL_KEY).catch(() => void (refused = true)),
       orca.storage.get(TAG_KEY).catch(() => null),
       orca.settings.get(COLOR_KEY).catch(() => undefined)
     ])
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
-    tutorial = typeof tut === 'string' ? tut : null
+    // A refused read (Orca's call limit, say) is not "never seen", nor is the cursor known to be on: nothing starts by itself.
+    tutorial = refused ? 'done' : typeof tut === 'string' ? tut : null
     savedLevel = asLevel(lv) ?? DEFAULT_LEVEL
     setLevel(savedLevel, false)
   })()
@@ -1950,7 +1968,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         window.setTimeout(function first() {
           if (tutorial === undefined) return void window.setTimeout(first, 100)
           if (engine.has('tutorial')) return
-          if (tutorial === null && level !== 'off') startTutorial(false)
+          if (tutorial === null && level !== 'off') void startTutorialOnce()
           else if (tutorial === 'skipped' && level !== 'off') {
             engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')
             saveTutorial('told')
