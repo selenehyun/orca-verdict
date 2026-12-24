@@ -114,7 +114,8 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .host .gm.question-new::before { content: '•'; font-size: 20px; }
 .gm.tone-critical { --sev: var(--tone-critical); } .gm.tone-caution { --sev: var(--tone-caution); } .gm.tone-minor { --sev: var(--tone-minor); } .gm.tone-info { --sev: var(--tone-info); } .gm.tone-neutral { --sev: var(--tone-neutral); }
 /* Above Monaco's .view-lines, which otherwise covers view zones: real clicks and text selection in a card went to the code layer. */
-.zone { white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
+/* Off macOS, Monaco lets no text inside the editor be selected; a card's can be. */
+.zone { user-select: text; white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
 .zone-inner { width: var(--zone-w, auto); margin-left: var(--zone-x, 0); padding: 4px 0; }
 .zone .card { margin: 4px 0 8px; }
 .zone .chip { width: 100%; margin: 2px 0; }
