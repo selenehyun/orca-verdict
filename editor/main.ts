@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
+import { announce, announceDrawn, behaviorId, closeCodeQuestion, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -893,8 +893,10 @@ function settleBox() {
     scrollToCard(mode.id)
   }
   for (const x of asideBoxes) if (!x.copyOnly) x.mode = carriedBox(x.mode)
-  if (!boxShown(mode)) putAside()
-  if (mode.kind === 'none' && (!currentId || justDecided !== currentId) && bringBack()) cameBack = true
+  // One question box on screen: the one about code, opened over the finding's.
+  const asking = !walk && hub.box()?.action === 'ask'
+  if (!boxShown(mode) || (asking && mode.kind === 'more')) putAside()
+  if (mode.kind === 'none' && (!currentId || justDecided !== currentId) && bringBack((m) => !asking || m.kind !== 'more')) cameBack = true
 }
 export function openMode(next: Mode) {
   if (!drawn) return // pressed on the review before (act)
@@ -905,6 +907,7 @@ export function openMode(next: Mode) {
   if (currentId) justDecided = undefined
   const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
   if (quote && !draft.trim() && mode.kind === 'more') (discardBox(mode), mode = { kind: 'none' }) // only another quote was picked: nothing typed to keep
+  if (next.kind === 'more' && !walk) closeCodeQuestion()
   putAside()
   // The same kind of box put aside here comes back as it was. A new quote is a new question: never under another one's text.
   if (next.kind === 'dismiss') {
