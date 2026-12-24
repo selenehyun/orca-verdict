@@ -6849,16 +6849,25 @@ if (process.argv[5] === 'gh') {
     assert.ok(await unfoldedNow(), 'an opened comment after reopening')
     await press(`${item('general')} .conv-more`)
     assert.ok(!await unfoldedNow(), 'its first press folds it')
-    // The PR comes three seconds late: the reading place is still found.
+    // The PR comes late: the reading place is still found.
     await ev(`document.querySelector('${item('apart-4')}').scrollIntoView({ block: 'start' }); sessionStorage.setItem('gh-cold', '1')`)
     await sleep(1000)
     const [, , left] = await tops()
     // The code is not held meanwhile: what scrolls it gets there.
     await reopen(async () => {
       await wait("!!document.querySelector('.diff .view-line') && document.querySelector('.diff').style.opacity === ''")
-      await sleep(500)
+      // A slow machine shows the code before its diffs are computed, and puts the place back until they are: wait until a scroll stays.
+      await wait(`(async () => {
+        const diff = document.querySelector('.diff')
+        diff.scrollTop -= 5
+        const top = diff.scrollTop
+        for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+        return diff.scrollTop === top
+      })()`)
       await ev("document.querySelector('.diff').scrollTo({ top: 3000, behavior: 'smooth' })")
+      await wait("document.querySelector('.diff').scrollTop === 3000")
       assert.equal(await ev("document.querySelectorAll('.conv-item').length"), 0, 'before the PR is read')
+      await ev('window.__readPr()')
     })
     assert.equal(await ev("document.querySelector('.diff').scrollTop"), 3000, 'a smooth scroll while the tab waits')
     const [, , found] = await tops()
