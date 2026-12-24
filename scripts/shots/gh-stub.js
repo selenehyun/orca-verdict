@@ -33,6 +33,7 @@ const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendi
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
 // The worker's memory of an open tab, for the scenes that reopen one.
 const keepsView = q.get('behavior')?.startsWith('ask') || ['conversation', 'pictures'].includes(q.get('local'))
+const pieces = {}
 // A copy, as from the worker: a later write never changes what the editor holds.
 const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, ...(window.__gh.postsFailed ? { postsFailed: window.__gh.postsFailed } : {}), first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) }, posts: window.__gh.postsFailed ? { items: window.__gh.posts.filter((c) => c.review) } : pageOf(0) }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
 // Two a page, so the editor asks for the rest.
@@ -102,7 +103,9 @@ Object.assign(window.__handlers, {
     return structuredClone({ ...(m.op === 'thread' || m.op === 'reply' ? { pendingId } : {}), ...(saved ? { saved } : {}) })
   },
   'gh.asks': async () => ({}),
-  'gh.view': async ({ view }) => (keepsView && sessionStorage.setItem('gh-view', JSON.stringify(view)), { ok: true }),
+  // A view over one message crosses in pieces (editor/pending.ts sent), joined here as the worker does.
+  ...(keepsView ? { 'upload.part': async ({ token = `u${Object.keys(pieces).length}`, text }) => ((pieces[token] = (pieces[token] ?? '') + text), { token }) } : {}),
+  'gh.view': async (input) => (keepsView && sessionStorage.setItem('gh-view', JSON.stringify((input.upload ? JSON.parse(pieces[input.upload]) : input).view)), { ok: true }),
   'gh.openPr': async () => ({ file: `sandbox-pr1${REVIEW_EXT}` }),
   // Scene ask-mark sets whose closed session a question would resume ({}: that could not be read), and holds the lookup on open.
   'agent.attach': async ({ start }) => (await (sessionStorage.getItem('agent-hold') ? new Promise((go) => { window.__answerLookup = go }) : slow(200)), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : JSON.parse(sessionStorage.getItem('agent-next') ?? '{"next":null}')) }),

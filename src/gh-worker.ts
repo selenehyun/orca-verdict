@@ -363,7 +363,7 @@ const movedBase = async (gh: GitHub, ref: PrRef, pr: PrMeta, since?: { baseSha: 
   // Unreadable: the load goes on without it, and says so (새로고침 reports it; a line write reads it again and refuses then).
   since?.mergeBase && pr.baseSha !== since.baseSha ? { ...pr, ...(await mergeBaseOf(gh, ref, pr.baseSha, pr.headSha).then((mergeBase) => ({ mergeBase }), (e: Error) => ({ mergeBaseError: e.message }))) } : pr
 
-export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref: PrRef, viewer: string) => void) {
+export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref: PrRef, viewer: string, merged: boolean) => void) {
   // Every PR loaded, for the worker's life: a name and a folder each. A tab still in view may write to any of them.
   const cache = new Map<string, Entry>()
   // Each load's lists, for its own pages; a tab pages right after its load, so the 20 newest are plenty.
@@ -789,7 +789,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     try {
       const info = await readMerge(new GitHub(ghExec(e.cwd)), e.ref, viewer)
       if (typeof info === 'string') {
-        if (info === 'closed' && lostMerges.delete(lock)) reviewed?.(e.ref, viewer)
+        if ((info === 'merged' || info === 'closed') && lostMerges.delete(lock)) reviewed?.(e.ref, viewer, info === 'merged')
         return info === 'unapproved' ? { unapproved: true } : {}
       }
       const known = lostMerges.get(lock)
@@ -838,7 +838,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     change(e.ref)
     try {
       const result = await write()
-      if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge') reviewed?.(e.ref, viewer)
+      if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge') reviewed?.(e.ref, viewer, mutation.op === 'merge')
       return result
     } catch (err) {
       if (mutation.op === 'merge' && err instanceof GhError && err.code === 'unknownOutcome') lostMerges.set(lock, { head: expectedHead, at: Date.now() })

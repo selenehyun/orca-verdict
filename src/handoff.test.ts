@@ -146,6 +146,7 @@ if (args[1] === 'models') {
   }
 
   const gone = await mount('picker-gone', 'old-agent')
+  await worker!.request('agent.picker', {}, panel)
   await assert.rejects(worker!.request('agent.ask', { prompt: 'Keep this question' }, panel), /agent\.choiceUnavailable.*old-agent/)
   assert.deepEqual(gone.callsOf('agent.launch'), [])
   const oldModel = await mount('picker-old-model', JSON.stringify({ id: 'grok', model: 'grok-3' }))
@@ -165,6 +166,58 @@ if (args[1] === 'models') {
     else await open
     assert.deepEqual(fallback.callsOf('agent.launch').map((p) => (p as { agent: string }).agent), ['grok'])
   }
+})
+
+test('with no agent chosen, a slow list is waited for and opens the default of Orca; one that cannot be read opens nothing', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-default-agent-'))
+  const cli = join(dir, 'orca')
+  const asked = join(dir, 'asked')
+  const before = process.env.ORCA_CLI_COMMAND
+  process.env.ORCA_CLI_COMMAND = cli
+  cleanupPicker = async () => {
+    if (before === undefined) delete process.env.ORCA_CLI_COMMAND
+    else process.env.ORCA_CLI_COMMAND = before
+    await rm(dir, { recursive: true, force: true })
+  }
+  const answer = (reply: string) => writeFile(cli, `#!/bin/sh\necho x >> '${asked}'\n${reply}\n`, { mode: 0o700 })
+  const list = (grokIsDefault: boolean) => `echo '${JSON.stringify({ ok: true, result: { agents: [{ id: 'claude', name: 'Claude', default: false }, { id: 'grok', name: 'Grok', default: grokIsDefault }] } })}'`
+  const mount = async (id: string, fixAgent = '') => {
+    await worker?.deactivate()
+    const listed = workspaces(root)
+    listed.workspaces[0]!.id = id
+    const host = mockHost({ capabilities: CAPS, settings: { fixAgent }, results: { 'workspace.list': listed, 'agents.list': { agents: [] }, 'agent.launch': { terminalId: 't-new' } } })
+    worker = await mountWorker(main, { host })
+    await bindTab(file)
+    return { open: () => worker!.request('agent.attach', { start: true }, { panel: 'review-tour' }), agents: () => host.callsOf('agent.launch').map((p) => (p as { agent: string }).agent) }
+  }
+
+  await answer(`sleep 2; ${list(true)}`)
+  const slow = await mount('default-slow')
+  await slow.open()
+  assert.deepEqual(slow.agents(), ['grok'])
+
+  await answer('exit 1')
+  const unread = await mount('default-unread')
+  await assert.rejects(unread.open(), /agent\.defaultUnknown/)
+  const { choice, error } = await worker!.request('agent.picker', {}, { panel: 'review-tour' }) as { choice?: object; error?: string }
+  assert.deepEqual([choice, error], [undefined, '1'], 'the header names no agent either')
+  assert.deepEqual(unread.agents(), [])
+  await answer(list(true))
+  await unread.open()
+  assert.deepEqual(unread.agents(), ['grok'], 'the next press reads it again')
+
+  await answer(list(false))
+  const none = await mount('default-none')
+  await assert.rejects(none.open(), /agent\.defaultUnknown/)
+  assert.deepEqual(none.agents(), [])
+
+  // The person's own choice needs no list.
+  await rm(asked)
+  const chosen = await mount('default-chosen', 'claude')
+  await chosen.open()
+  assert.deepEqual(chosen.agents(), ['claude'])
+  await assert.rejects(readFile(asked, 'utf8'), /ENOENT/)
 })
 
 test('(1) the live session that wrote the review: a working agent gets the prompt at once (queued), a blocked one only once answered', async () => {
