@@ -9,7 +9,7 @@ import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView } from './protocol'
 import { IDLE, typable } from './skills'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
-import { changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState } from './gh-model'
+import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
@@ -102,7 +102,7 @@ const changeDeskKey = (source: string, review: string, ref: PrRef, viewer: strin
 /** A send record outlives every proposal it could stop from going out twice: an older proposal is refused (answerOf). */
 export const sweepChanges = async (orca: OrcaWorkerApi) => {
   for (const key of await orca.storage.keys()) {
-    if (!key.startsWith(CHANGE_SENT) && !key.startsWith(CHANGE_DESK)) continue
+    if (!key.startsWith(CHANGE_SENT) && !key.startsWith(CHANGE_DESK) && !key.startsWith(ASKS_DESK)) continue
     const kept = (await orca.storage.get(key)) as { since?: number; at?: number } | null
     if (Date.now() - (kept?.since ?? kept?.at ?? Date.now()) > CHANGE_KEPT_MS) await orca.storage.delete(key)
   }

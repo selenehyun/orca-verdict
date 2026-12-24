@@ -1331,7 +1331,7 @@ if (process.argv[5] === 'changed-behavior') {
     finish()
   }
   if (scenario === 'toggle') {
-    await ev(`[...document.querySelectorAll('.file-head button')].find(b => ['Comment on file', '파일 댓글'].includes(b.textContent.trim()))?.click()`)
+    await ev(`document.querySelector('.file-head [data-anchor^="comment-file:"]')?.click()`)
     await wait("!!document.querySelector('.gh-compose textarea')")
     await ev("document.querySelector('.gh-compose textarea').focus()")
     await cdp('Input.insertText', { text: 'Unsent text survives switching' })
@@ -9759,6 +9759,288 @@ if (process.argv[5] === 'gh') {
     console.log('PASS select-buttons', gh ? 'comment and ask' : 'ask')
     process.exit(0)
   }
+  // Ask about a whole file from its header, with a PR (GH=remote) or without one: the buttons, the box under the header, a refused
+  // send, the card while it waits and over a tab return, its answer and follow-up, a folded file and one outside the change.
+  if (scene === 'file-ask') {
+    const assert = (await import('node:assert/strict')).default
+    const gh = !!process.env.GH
+    const path = gh ? 'src/cart.ts' : 'src/api/retry.ts'
+    const file = (p) => `.file[aria-label="${p}"]`
+    const top = `${file(path)} > .gh-top`
+    const button = (p) => `${file(p)} [data-anchor="ask-file:${p}"]`
+    const name = '파일 전체에 대해 질문'
+    const until = async (condition) => {
+      for (let i = 0; i < 150; i++) {
+        if (await ev(condition)) return
+        await sleep(100)
+      }
+      throw new Error(condition + '\n' + await ev(`document.querySelector('${top}')?.innerText`) + '\n' + logs.slice(-5).join('\n'))
+    }
+    const stubs = () => ev(`(() => {
+      window.__asked = []
+      window.__answers = {}
+      Object.assign(window.__handlers, {
+        'agent.ask': async ({ prompt }) => {
+          if (window.__refuse) throw new Error('\u2063i18n:agent.notShown{"workspace":"Sample refusal"}')
+          window.__asked.push(prompt)
+          return { path: 'sample', agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'sample' } }
+        },
+        'ask.replies': async ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__answers[id]).map((id) => [id, { text: window.__answers[id], at: '', agentId: 'claude' }])) }),
+        'gh.view': async ({ key, view }) => { sessionStorage.ghView = JSON.stringify({ key, view }); return { ok: true } }
+      })
+    })()`)
+    const pair = (p) => ev(`[...document.querySelectorAll('${file(p)} .gh-pair button')].map((b) => [b.ariaLabel, b.title, b.textContent, !!b.querySelector('svg')])`)
+    const inBox = `document.activeElement === document.querySelector('${top} .gh-compose textarea')`
+    const value = () => ev(`document.querySelector('${top} .gh-compose textarea')?.value`)
+    const asked = async (n) => {
+      await until(`window.__asked.length === ${n}`)
+      const prompt = await ev('window.__asked.at(-1)')
+      return { prompt, id: /review_reply \{ id: "([^"]+)"/.exec(prompt)?.[1] }
+    }
+    const fits = () => ev(`[...document.querySelectorAll('${file(path)} .file-head button, ${top} button, ${top} textarea')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth) }).map((e) => e.outerHTML)`)
+    await until(`!!document.querySelector('${button(path)}')`)
+    await stubs()
+    const asks = [name, name, '', true], comments = ['파일 전체에 댓글', '파일 전체에 댓글', '', true]
+    assert.deepEqual(await pair(path), gh ? [comments, asks] : [asks], 'the buttons of the file header')
+
+    // A folded file opens first; the box is right under the header, with the caret in it.
+    if (await ev(`document.querySelector('${file(path)} .name').getAttribute('aria-expanded') === 'true'`)) await press(`${file(path)} .name`)
+    assert.equal(await ev(`document.querySelector('${file(path)} .name').getAttribute('aria-expanded')`), 'false')
+    await press(button(path))
+    await until(inBox)
+    assert.equal(await ev(`document.querySelector('${file(path)} .name').getAttribute('aria-expanded')`), 'true', 'the folded file opened')
+    assert.equal(await ev(`document.querySelector('${top} .gh-where').textContent`), `${path} ${name}`)
+    assert.equal(await ev(`document.querySelector('${top} .gh-compose').getAttribute('aria-label')`), `${path} ${name}`)
+    const gap = await ev(`document.querySelector('${top} .gh-compose').getBoundingClientRect().top - document.querySelector('${file(path)} .file-head').getBoundingClientRect().bottom`)
+    assert.ok(gap >= 0 && gap < 12, `right under the header: ${gap}`)
+    const question = '이 파일이 하는 일이 뭐야?'
+    await type(question)
+    assert.deepEqual(await fits(), [], 'nothing is cut off')
+    await shot('file-ask-box')
+
+    // Esc closes and gives the focus back; the draft stays, also while a comment on the file is written.
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.gh-compose') && document.activeElement === document.querySelector('${button(path)}')`)
+    // The line is the last pixel of the title row. The name, with its edge, is below it, or above it where the row has a second line.
+    const [nameTop, nameEnd, rowEnd, nameLeft, rowLeft] = await ev(`(() => {
+      const b = document.querySelector('${button(path)}'), look = getComputedStyle(b, '::after'), px = (x) => parseFloat(look[x])
+      const { top: y, right } = b.getBoundingClientRect(), row = b.closest('.file-head').getBoundingClientRect(), top = y + b.clientTop + px('top'), border = look.boxSizing === 'border-box'
+      return [top - 1, top + px('height') + (border ? 0 : px('paddingTop') + px('paddingBottom')) + 1, row.bottom,
+        right - b.clientLeft - px('width') - (border ? 0 : px('paddingLeft') + px('paddingRight')) - 1, row.left]
+    })()`)
+    assert.ok(nameTop >= rowEnd || nameEnd <= rowEnd - 1, `the top line of the code box does not cross the name of the button: ${[nameTop, nameEnd, rowEnd]}`)
+    assert.ok(nameLeft >= rowLeft, `the name of the button is not cut at the left: ${[nameLeft, rowLeft]}`)
+    await shot('file-ask-focus')
+    if (gh) {
+      await press(`${file(path)} [data-anchor="comment-file:${path}"]`)
+      await until(inBox)
+      assert.equal(await value(), '', 'a comment does not get the text of the question')
+      assert.match(await ev(`document.querySelector('${top}').innerText`), /리뷰/)
+    }
+    await press(button(path))
+    await until(inBox)
+    assert.equal(await value(), question)
+    assert.equal(await ev("document.querySelectorAll('.gh-compose').length"), 1, 'one box at a time')
+    if (!gh) {
+      // The box of a finding's question takes its place, and gives it back.
+      const boxes = () => ev(`[...document.querySelectorAll('.ask-more textarea, .gh-compose textarea')].map((e) => [e.closest('.ask-more') ? 'finding' : 'file', e.value])`)
+      await press('[data-anchor="btn.more"]')
+      await until("!!document.querySelector('.ask-more textarea')")
+      await sleep(400)
+      assert.deepEqual(await boxes(), [['finding', '']], 'only the box of the finding')
+      await press(button(path))
+      await until(inBox)
+      await sleep(400)
+      assert.deepEqual(await boxes(), [['file', question]], 'only the box of the file, with its text')
+    }
+
+    // Refused: the box and its text are back, and no card is left.
+    await ev('window.__refuse = true')
+    await key('Enter', 'Enter', MOD)
+    await until("document.body.innerText.includes('Sample refusal')")
+    await until(`!!document.querySelector('${top} .gh-compose')`)
+    assert.equal(await value(), question, 'a refused send gives the text back')
+    const reason = () => ev(`document.querySelector('${top} .gh-compose [role=alert]')?.innerText`)
+    assert.match(await reason(), /Sample refusal/, 'the box says why')
+    assert.equal(await ev("document.querySelectorAll('.gh-asked').length"), 0)
+
+    // Orca drops the frame before it hears how the question ended: the next one asks, and sends nothing again.
+    const waits = `!!document.querySelector('${top} .gh-asked .gh-waiting') && !document.querySelector('.gh-compose')`
+    const view = "JSON.parse(sessionStorage.ghView ?? '{}').view"
+    const reopen = async () => {
+      await cdp('Page.reload')
+      await until("document.readyState === 'complete' && window.__sends === 0")
+    }
+    const leave = async () => {
+      await press(`${top} .gh-compose textarea`)
+      await key('Enter', 'Enter', MOD)
+      await until(`window.__sends === 1 && ${view}?.sending?.length === 1`)
+      await reopen()
+      await until(`${waits} && window.__ended.length === 1`)
+      assert.deepEqual(await ev("[window.__sends, window.__ended[0] === sessionStorage.askId, document.querySelectorAll('.gh-asked').length]"), [0, true, 1])
+    }
+    await ev('window.__askLeft()')
+    await leave()
+    await ev(`window.__refused(new Error('\u2063i18n:agent.notShown{"workspace":"sample"}'))`)
+    await until(`!!document.querySelector('${top} .gh-compose') && !document.querySelector('.gh-asked')`)
+    assert.equal(await value(), question, 'a question that did not go is back in the box of the file')
+    assert.match(await reason(), /sample/)
+    await until("getComputedStyle(document.querySelector('.diff')).opacity === '1'") // hidden until its place is back
+    await ev(`document.querySelector('${top} .gh-compose').scrollIntoView({ block: 'center' })`)
+    await until(`(() => { const b = document.querySelector('${top} .gh-compose textarea'), at = b.getBoundingClientRect(); return document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2) === b })()`)
+    await shot('file-ask-left')
+    await until(`${view}.failed?.length === 1`)
+    await reopen()
+    await until(`!!document.querySelector('${top} .gh-compose [role=alert]')`)
+    assert.equal(await value(), question)
+    await leave()
+    await ev("window.__sent({ path: 'live', agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'sample' } })")
+    await until(`${view}.questions?.[0].turns[0].sent === true && !${view}.sending`)
+    // Kept by the worker, and without a PR in storage too: one card.
+    if (!gh) await until("Object.entries(JSON.parse(sessionStorage.mem ?? '{}')).some(([k, v]) => k.startsWith('asks:') && v.questions.length === 1)")
+    await reopen()
+    await until(waits)
+    await sleep(400)
+    assert.deepEqual(await ev("[document.querySelectorAll('.gh-asked').length, window.__sends, window.__ended.length]"), [1, 0, 0])
+    await press(`${top} .gh-asked header button[aria-label="닫기"]`)
+    await until(`!document.querySelector('.gh-asked') && !${view}.questions`)
+    await ev("sessionStorage.removeItem('ask-left')")
+    await cdp('Page.reload')
+    await until(`document.readyState === 'complete' && window.__sends === undefined && !!document.querySelector('${button(path)}')`)
+    await stubs()
+    assert.equal(await ev("document.querySelectorAll('.gh-asked').length"), 0)
+    await press(button(path))
+    await until(inBox)
+    await type(question)
+
+    await ev(`(() => {
+      window.__refuse = false
+      const { set } = orca.storage
+      orca.storage.set = async (k, v) => { if (k.startsWith('asks:') && !window.__room) throw new Error('storage exceeds 5242880 bytes'); return set(k, v) }
+      window.__handlers['storage.free'] = async () => { window.__freed = true; return { ok: true } }
+    })()`)
+    await press(`${top} .gh-compose textarea`)
+    await key('Enter', 'Enter', MOD)
+    const first = await asked(1)
+    assert.ok(first.id, 'the answer comes back to the review')
+    assert.ok(first.prompt.includes(`The question is about the whole file ${path}, not about selected lines.`), first.prompt)
+    assert.match(first.prompt, /What this review changes in it:\n+```diff\n@@/)
+    await until(waits)
+    await shot('file-ask-waiting')
+
+    // Kept without the diff, which would fill the save. A save refused by a full storage asks for room; with none, it is tried again.
+    const kept = gh ? "JSON.parse(sessionStorage.ghView ?? '{}').view?.questions" : "Object.entries(JSON.parse(sessionStorage.mem ?? '{}')).find(([k]) => k.startsWith('asks:'))?.[1].questions"
+    if (!gh) await until('window.__freed')
+    await ev("window.__room = true; document.body.dispatchEvent(new Event('focusin', { bubbles: true }))")
+    await until(`!!${kept}?.length`)
+    assert.deepEqual(await ev(`${kept}.map((a) => a.context)`), [''], 'the saved card has no diff')
+
+    // The tab is left and opened again while the question waits, and the diff changed meanwhile.
+    await sleep(700)
+    const mark = (n) => `const next = JSON.parse(window.__text)
+      const line = next.files.find((f) => f.path === '${path}').hunks[0].lines.find((l) => l.type === 'add')
+      line.text = '// sample edit ${n}'`
+    const renamed = 'src/api/main.ts'
+    await ev(`(() => { ${mark(1)}
+      const file = next.files.find((f) => f.path === 'src/api/index.ts')
+      if (file) Object.assign(file, { path: '${renamed}', previousPath: file.path })
+      sessionStorage.setItem('review-document', JSON.stringify(next)) })()`)
+    // Two cards about line 3 of another file: one was kept with other lines than the file has now. Two on a file that is renamed.
+    const other = 'src/api/client.ts'
+    if (!gh) await ev(`(() => {
+      const mem = JSON.parse(sessionStorage.mem)
+      const { questions } = mem[Object.keys(mem).find((k) => k.startsWith('asks:'))]
+      const card = (id, more) => ({ review: questions[0].review, path: '${other}', anchor: { line: 3, side: 'RIGHT' }, code: 'sample code', title: 'line 3', context: '${other}:3:\\nsample code', turns: [{ id, q: id, since: Date.now(), sent: true, answer: 'Sample answer' }], ...more })
+      questions.push(card('q-moved', { diff: 'other lines' }), card('q-same'), card('q-renamed', { path: 'src/api/index.ts', anchor: undefined, code: undefined, context: '' }), card('q-lines', { path: 'src/api/index.ts' }))
+      sessionStorage.mem = JSON.stringify(mem)
+    })()`)
+    await cdp('Page.reload')
+    await until("document.readyState === 'complete' && !!window.__handlers")
+    await until(waits)
+    await stubs()
+    if (!gh) {
+      const under = (p) => `[...document.querySelectorAll('${file(p)} > .gh-top .gh-asked')].map((e) => /q-\\w+/.exec(e.innerText)?.[0])`
+      await until(`${under(other)}.length > 0`)
+      assert.deepEqual(await ev(under(other)), ['q-moved'], 'a line of another diff is no place: the card is with the file')
+      assert.equal(await ev(`document.querySelector('${file(other)} > .gh-top .gh-asked .gh-where').textContent`), other)
+      await ev("document.body.dispatchEvent(new Event('focusin', { bubbles: true }))")
+      await until(`${kept}.length === 5 && ${kept}.every((a) => a.turns[0].id === 'q-same' ? !!a.diff : !a.diff)`)
+      if (await ev(`document.querySelector('${file(renamed)} .name').getAttribute('aria-expanded') === 'false'`)) await press(`${file(renamed)} .name`)
+      await sleep(400)
+      assert.deepEqual(await ev(under(renamed)), ['q-renamed', 'q-lines'], 'the cards are with the file under its new name')
+      assert.equal(await ev(`document.querySelector('${file(renamed)} > .gh-top .gh-where').textContent`), `${renamed} ${name}`)
+      await press(`${file(renamed)} > .gh-top .gh-ask textarea`)
+      await type('이름이 왜 바뀌었어?')
+      await key('Enter', 'Enter', MOD)
+      const { prompt } = await asked(1)
+      assert.ok(prompt.includes(`whole file ${renamed}, not about selected lines. Read the file first. This review renames it from src/api/index.ts.`), prompt)
+      assert.match(prompt, /What this review changes in it:\n+```diff/, 'the diff is right under its label, also after earlier questions')
+      await ev('window.__asked = []')
+      for (const left of [4, 3, 2, 1]) {
+        await ev(`[...document.querySelectorAll('.gh-asked')].find((e) => /q-(moved|same|renamed|lines)/.test(e.innerText)).querySelector('header button[aria-label="닫기"]').click()`)
+        await until(`document.querySelectorAll('.gh-asked').length === ${left}`)
+      }
+    }
+    await ev(`window.__answers[${JSON.stringify(first.id)}] = '장바구니의 **합계**를 계산해요. ${path}:3 부터 보세요.'; true`)
+    await until(`document.querySelector('${top} .gh-asked')?.innerText.includes('합계')`)
+    assert.ok(await ev(`!!document.querySelector('${top} .gh-asked .answer-ref')`), 'the code it names is a link')
+    assert.deepEqual(await fits(), [], 'nothing is cut off')
+    await shot('file-ask-answer')
+    await press(`${top} .gh-asked .gh-ask textarea`)
+    await type('그럼 할인은?')
+    await key('Enter', 'Enter', MOD)
+    const second = await asked(1)
+    assert.ok(second.prompt.includes(question) && second.prompt.includes('합계') && second.prompt.includes(`whole file ${path}`), 'the follow-up has the talk and the file')
+    assert.ok(second.prompt.includes('+// sample edit 1'), `the follow-up has the diff there is now: ${second.prompt}`)
+    await ev(`window.__answers[${JSON.stringify(second.id)}] = '할인은 바뀌지 않았어요.'; true`)
+    await until(`document.querySelector('${top} .gh-asked')?.innerText.includes('바뀌지 않았어요')`)
+
+    // The diff changes under it: the card stays with the file.
+    const empty = 'src/emptied.css'
+    await ev(`(() => {
+      ${mark(2)}
+      next.files.push({ path: '${empty}', note: 'emptied', hunks: [{ header: '@@ -1,1 +0,0 @@', lines: [{ type: 'del', oldNo: 1, text: 'main {}' }] }] })
+      next.notes.push({ id: 'elsewhere', file: 'docs/outside.md', line: 1, text: 'Sample note', at: '2026-12-17T09:16:00Z' })
+      window.__replace(JSON.stringify(next))
+    })()`)
+    const outside = 'docs/outside.md'
+    await until(`!!document.querySelector('${button(outside)}')`)
+    assert.equal(await ev(`document.querySelectorAll('${top} .gh-asked').length`), 1)
+    await press(`${top} .gh-asked .gh-ask textarea`)
+    await type('지금은 어때?')
+    await key('Enter', 'Enter', MOD)
+    const third = await asked(2)
+    assert.ok(third.prompt.includes('+// sample edit 2') && !third.prompt.includes('sample edit 1'), `the diff changed in the open tab: ${third.prompt}`)
+    await press(`${top} .gh-asked header button[aria-label="닫기"]`)
+    await until("!document.querySelector('.gh-asked')")
+
+    // A file outside the change: ask only, and it works there.
+    assert.deepEqual(await pair(outside), [asks])
+    await press(`${file(outside)} .name`)
+    await press(button(outside))
+    await until(`document.activeElement === document.querySelector('${file(outside)} > .gh-top .gh-compose textarea')`)
+    await type('이 문서는 왜 있어?')
+    assert.equal(await ev("document.querySelectorAll('.gh-lost').length"), 0, 'its text is not called lost')
+    await key('Enter', 'Enter', MOD)
+    assert.ok((await asked(3)).prompt.includes(`whole file ${outside}, not about selected lines. Read the file first. This review does not change it.`))
+    await until(`!!document.querySelector('${file(outside)} > .gh-top .gh-asked .gh-waiting')`)
+    await shot('file-ask-outside')
+    await press(button(empty))
+    await until(`document.activeElement === document.querySelector('${file(empty)} > .gh-top .gh-compose textarea')`)
+    await type('왜 비웠어?')
+    await key('Enter', 'Enter', MOD)
+    assert.match((await asked(4)).prompt, /This review removes every line of it and keeps the file, now empty/, 'an emptied file is not called deleted')
+    if (gh) {
+      await press(button('src/checkout.ts'))
+      await type('새 파일은 왜 필요해?')
+      await key('Enter', 'Enter', MOD)
+      const { prompt } = await asked(5)
+      assert.ok(prompt.includes('Read the file first. This review adds it.') && !prompt.includes('```'), 'a new file is not pasted')
+    }
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    console.log('PASS file-ask', gh ? 'comment and ask' : 'ask')
+    process.exit(0)
+  }
   // Ask in place (gh asked): select, 질문, the card waits (spinner, elapsed); the stubbed review_reply answers it
   if (scene === 'selection-question') {
     const assert = (await import('node:assert/strict')).default
@@ -11703,9 +11985,9 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__pon['handoff.progress'].forEach((f) => f({ text: '\\u2063i18n:handoff.agentBusyWait', terminalId: 't-1' }))`)
     await sleep(400); await shot('handoff-wait')
   }
-  // A file comment box (파일 댓글), typed into.
+  // A file comment box, typed into.
   if (scene === 'filecomment') {
-    await press('button', '파일 댓글'); await type('이 파일 전체에 대한 댓글이에요.'); await shot('file-comment')
+    await press('[data-anchor^="comment-file:"]'); await type('이 파일 전체에 대한 댓글이에요.'); await shot('file-comment')
   }
   // The review's own boxes (no GitHub): comment (C), dismiss note (D), ask for more (?), each focused.
   if (scene === 'inputs') {
@@ -11866,7 +12148,7 @@ if (process.argv[5] === 'gh') {
     const box = `document.querySelector('.gh-compose textarea')`
     const value = () => ev(`${box}?.value`)
     const ghost = () => ev(`${box}?.matches(':placeholder-shown') && ${box}.placeholder`)
-    const fileComment = () => press('.file[aria-label="src/cart.ts"] button[title^="파일 전체에 대한 "]')
+    const fileComment = () => press('.file[aria-label="src/cart.ts"] [data-anchor^="comment-file:"]')
     const clear = async () => {
       await ev(`${box}.select()`)
       await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 })
@@ -11940,6 +12222,7 @@ if (process.argv[5] === 'gh') {
     await clear()
     await key('Escape', 'Escape')
     await key('Escape', 'Escape')
+    assert.ok(!await ev("document.activeElement.dataset.anchor?.startsWith('comment-file:')"), 'the finding’s comment does not give the focus to the file header')
     await unconfirmed(false)
     await plusAt("if (code === 'HALF')")
     await plusAt("if (code === 'TEN') return Math.max", 8)
@@ -13193,7 +13476,7 @@ if (process.argv[5] === 'gh') {
     await press(`${thread} .gh-edit button`, '취소')
 
     // A new comment on a file, closed with its text kept.
-    await press('button', '파일 댓글')
+    await press('[data-anchor^="comment-file:"]')
     await type('About the whole file')
     await key('Escape', 'Escape')
     await wait(`!document.querySelector('.gh-compose')`)
