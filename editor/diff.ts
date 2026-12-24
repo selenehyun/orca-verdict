@@ -320,7 +320,7 @@ const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
   minimap: { enabled: false },
   scrollBeyondLastLine: false,
   // The page scrolls, not each editor: the wheel passes through (sideways scrolling: see the host's wheel handler).
-  scrollbar: { vertical: 'hidden', horizontal: 'auto', alwaysConsumeMouseWheel: false, handleMouseWheel: false },
+  scrollbar: { vertical: 'hidden', horizontal: 'auto', useShadows: false, alwaysConsumeMouseWheel: false, handleMouseWheel: false },
   overviewRulerLanes: 0,
   renderOverviewRuler: false,
   renderLineHighlight: 'none',

@@ -10668,6 +10668,78 @@ if (process.argv[5] === 'gh') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
     await press('button', '해결'); await sleep(900); await shot('resolved')
   }
+  // GH=remote ... thread-scroll split|unified gh title-line: the code box shows its whole top line and both corners right under
+  // the file's title row, at rest and with the row stuck, at every zoom. Read from the painted pixels.
+  if (scene === 'title-line') {
+    const assert = (await import('node:assert/strict')).default
+    const split = process.argv[4] === 'split'
+    const file = '.file[aria-label="src/widget-24.tsx"]'
+    const failed = []
+    const look = async (name, picture) => {
+      const at = await ev(`(() => {
+        const of = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom } }
+        const host = document.querySelector('${file} .host')
+        return { box: of(host), head: of(document.querySelector('${file} .file-head')), radius: parseFloat(getComputedStyle(host).borderTopLeftRadius), split: !!host.querySelector('.side-by-side'), half: host.querySelector('.editor.modified').getBoundingClientRect().left }
+      })()`)
+      assert.equal(at.split, split, 'the asked view')
+      assert.ok(Math.abs(at.head.bottom - at.box.top) < 0.6, `${name}: the box starts under the title row`)
+      const { data } = await cdp('Page.captureScreenshot')
+      const got = await ev(`(async () => {
+        const image = await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob())
+        const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d', { willReadFrequently: true })
+        const css = (color) => { pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data] }
+        const root = getComputedStyle(document.documentElement), page = css(root.getPropertyValue('--orca-background')), edge = css(root.getPropertyValue('--orca-border'))
+        pen.drawImage(image, 0, 0)
+        const d = devicePixelRatio, { left, right, top } = ${JSON.stringify(at.box)}, r = ${at.radius}
+        const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+        const pixel = (x, y) => [...pen.getImageData(x, y, 1, 1).data]
+        // How much of the edge's colour the best pixel of an area has: 1 is all of it, 0 the page or anything else.
+        const line = (x0, x1, y0, y1) => { let best = 0; for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) best = Math.max(best, 1 - far(pixel(x, y), edge) / far(page, edge)); return best }
+        let whole = 1
+        for (let x = Math.ceil((left + r) * d); x < (right - r) * d - 1; x++) whole = Math.min(whole, line(x, x + 1, (top - 1) * d - 0.5, top * d))
+        // On the round edge at 45 degrees, and the page outside it: a square corner has the whole line there, a round one at most its blur.
+        const arc = (r + 0.5) * Math.SQRT1_2, corner = (x, way) => {
+          const cx = (x + way * (r - arc)) * d, cy = (top + r - arc) * d
+          return { round: line(cx - 1, cx + 1, cy - 1, cy + 1), outside: far(pixel(Math.floor(x * d + way * 0.5), Math.floor(top * d + 0.5)), page) / far(page, edge) }
+        }
+        // No shadow under the top line (in the right half's empty gutter), nor on the left half's first row before the divider.
+        const at = (x, y) => pixel(Math.round((x + ${at.half}) * d), Math.round((top + y) * d))
+        const shade = Math.max(far(at(6, 1), page), ${split && name.endsWith('rest')} ? far(at(-3, 8), at(-14, 8)) : 0)
+        return { whole, shade, left: corner(left, 1), right: corner(right, -1) }
+      })()`)
+      console.log(name, JSON.stringify(got))
+      if (got.whole < 0.6) failed.push(`${name}: the top line is cut (${got.whole.toFixed(2)})`)
+      if (got.shade > 2) failed.push(`${name}: a shadow in the box (${got.shade.toFixed(1)})`)
+      for (const side of ['left', 'right']) {
+        if (got[side].round < 0.4) failed.push(`${name}: no ${side} corner (${got[side].round.toFixed(2)})`)
+        if (got[side].outside > 0.5) failed.push(`${name}: something outside the ${side} corner`)
+      }
+      if (picture) {
+        const clip = await cdp('Page.captureScreenshot', { clip: { x: at.box.left - 22, y: at.head.top - 8, width: at.box.right - at.box.left + 44, height: at.head.bottom - at.head.top + 60, scale: 1 } })
+        writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}title-line-${process.argv[4]}-${process.env.THEME ?? 'dark'}-${picture}.png`), Buffer.from(clip.data, 'base64'))
+      }
+    }
+    // [zoom, pixels per point]: the browser's zoom steps on a plain and a retina screen.
+    for (const [zoom, dpr] of [[1, 2], [1, 1], [0.9, 1], [1.1, 1], [1.25, 1], [1.5, 1], [0.9, 2], [1.1, 2], [1.25, 2]]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(1400 / zoom), height: Math.round(900 / zoom), deviceScaleFactor: zoom * dpr, mobile: false })
+      // Down from the page's top edge: 200 is at rest, the others are stuck. Editors draw late: until the place holds.
+      for (const [place, down] of [['rest', 200], ['stuck', -1], ['stuck-far', -1200.5]]) {
+        for (let i = 0, held = 0; held < 5; i++) {
+          assert.ok(i < 200, 'the place holds')
+          held = await ev(`new Promise((done) => {
+            const d = document.querySelector('.diff'), off = document.querySelector('${file} .track').getBoundingClientRect().top - document.querySelector('${file} .file-head').offsetHeight - d.getBoundingClientRect().top - ${down}
+            d.scrollBy({ top: off, behavior: 'instant' })
+            setTimeout(() => done(Math.abs(off) < 1), 30)
+          })`) ? held + 1 : 0
+        }
+        await look(`zoom ${zoom} at ${dpr}x, ${place}`, zoom === 1 && dpr === 2 && place)
+      }
+    }
+    assert.deepEqual(failed, [])
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    console.log(`PASS title-line ${process.argv[4]} ${process.env.THEME ?? 'dark'}`)
+    process.exit(0)
+  }
   if (scene === 'viewed-fold') {
     // GH=remote PERSIST=1 LOCAL=viewed ... thread-scroll: the PR cases. PERSIST=1 ... sample: a review without a PR.
     // Every case starts from a fresh load and runs, so one failure does not hide the next.

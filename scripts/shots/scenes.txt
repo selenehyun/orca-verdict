@@ -264,3 +264,7 @@
 25 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-followup 11
 11 THEME=dark node scripts/shots/real.mjs off symbols unified symbols
 11 THEME=light node scripts/shots/real.mjs off symbols split symbols
+17 GH=remote LOCAL=left-zone THEME=dark WRAP=off node scripts/shots/real.mjs off thread-scroll split gh title-line
+17 GH=remote LOCAL=left-zone THEME=light WRAP=on node scripts/shots/real.mjs off thread-scroll split gh title-line
+17 GH=remote LOCAL=left-zone THEME=dark WRAP=on node scripts/shots/real.mjs off thread-scroll unified gh title-line
+17 GH=remote LOCAL=left-zone THEME=light WRAP=off node scripts/shots/real.mjs off thread-scroll unified gh title-line

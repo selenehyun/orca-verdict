@@ -91,7 +91,12 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 
 /* Monaco diff editors: one per file, as tall as their content; the page scrolls. */
 .track { position: relative; }
-.host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; box-shadow: 0 0 0 1px var(--orca-border); }
+.host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: clip; overflow-clip-margin: 1px; }
+/* The edge lies around the code and is drawn over it: at a zoom such as 90% Monaco's lines can reach half a pixel into it. */
+.host::after { content: ''; position: absolute; inset: -1px; z-index: 6; border: 1px solid var(--orca-border); border-radius: calc(var(--orca-radius) + 1px); pointer-events: none; } /* style-ok: the outer edge of a 1px line around .host */
+/* The halves meet in the box's own line, not in Monaco's shadows. */
+.host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
+.host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
 .host .monaco-editor:not([data-caret]) .cursors-layer, .host .cursor-secondary { display: none; } /* secondary: revealAnchors */
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }
@@ -296,7 +301,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 /* Diff */
 .diff { overflow: auto; padding: 16px 24px 48px; min-width: 0; scroll-padding: 64px; }
 .file { margin-bottom: 24px; }
-.file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); font: 12px var(--code-font); color: var(--orca-muted-foreground); }
+/* The clear border leaves room for the top line of the code box (.host::after), which lies in the title row's last pixel. */
+.file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 8px 7px; border-bottom: 1px solid transparent; min-height: 44px; background: var(--orca-background) padding-box; font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .file.current .file-head { color: var(--orca-foreground); }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
