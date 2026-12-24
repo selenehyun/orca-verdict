@@ -1453,6 +1453,14 @@ let documentPending = false
 let shownReview: Review | undefined
 let shownPressContext = ''
 let heldKey = ''
+/** Findings whose answer landed during a press. Clearing their marks redraws the page, so it waits for the release: the pressed button would get no click. */
+const seenInPress = new Set<string>()
+function answerSeen(id: string) {
+  seenInPress.delete(id)
+  if (!delta().answered.includes(id)) return
+  lookAt({ kind: 'finding', id })
+  render()
+}
 const waiting = new Set<() => void>()
 function waitsForText(draw: () => void) {
   if (composing && !composing.isConnected) composed()
@@ -1477,6 +1485,7 @@ function released() {
     walkPress = undefined
     drawWaiting()
     if (redrawWalkAfterPress) render()
+    seenInPress.forEach(answerSeen)
   })
 }
 addEventListener('pointerdown', (e) => {
@@ -2547,9 +2556,9 @@ cursor = mountCursor({
     focusFinding(id, false)
   },
   answerSeen: (id) => {
-    if (!document.hasFocus() || !delta().answered.includes(id)) return
-    lookAt({ kind: 'finding', id })
-    render()
+    if (!document.hasFocus()) return
+    if (pressed) seenInPress.add(id)
+    else answerSeen(id)
   },
   ensure: ensureTarget,
   reveal: revealTarget,
