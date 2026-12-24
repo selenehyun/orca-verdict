@@ -5574,7 +5574,8 @@ if (process.argv[5] === 'gh') {
     await shot(`pictures-${tag}`)
 
     // In a thread on the diff, read past its pictures while they are on their way.
-    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: holding })
+    // The size of the thread's picture is forgotten at each reload, so its room is not kept before it arrives.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `${holding}; { const v = JSON.parse(sessionStorage.getItem('gh-view')); if (v?.sizes) sessionStorage.setItem('gh-view', JSON.stringify({ ...v, sizes: v.sizes.filter(([a]) => a !== '${asset(7)}') })) }` })
     const card = '#ght-seed-thread'
     const openThread = async () => {
       await cdp('Page.reload')
@@ -5628,15 +5629,15 @@ if (process.argv[5] === 'gh') {
     await shot(`pictures-thread-${tag}`)
 
     // The worker drops a view over 48,000 characters whole: the pictures' sizes make room for a long draft.
-    const saved = () => ev(`(() => { const view = sessionStorage.getItem('gh-view'), v = JSON.parse(view); return [view.length, Math.max(0, ...v.drafts.map(([, text]) => text.length)), !!v.sizes] })()`)
+    const saved = () => ev(`(() => { const view = sessionStorage.getItem('gh-view'), v = JSON.parse(view); return [view.length, Math.max(0, ...v.drafts.map(([, text]) => text.length)), JSON.stringify({ ...v, sizes: undefined }).length] })()`)
     const write = async (n) => {
       await ev(`(() => { const box = document.querySelector('${card} textarea'); box.value = 'x'.repeat(${n}); box.dispatchEvent(new Event('input', { bubbles: true })) })()`)
       await sleep(600)
       return saved()
     }
-    const [short, , kept] = await write(1000)
-    assert.ok(kept, 'the sizes are kept with a short draft')
-    const long = 1000 + 47_990 - short
+    const [short, , bare] = await write(1000)
+    assert.ok(short > bare, 'the sizes are kept with a short draft')
+    const long = 1000 + 47_990 - bare
     const [length, draft] = await write(long)
     assert.deepEqual([length <= 48_000, draft], [true, long], `the draft is kept: ${length}`)
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
