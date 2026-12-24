@@ -14,17 +14,33 @@ export type SkillStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 /** `typed`: a user-only skill, started by typing /name (the worker's driver, driveRun below).
  *  `id`: this run's, in its review_skill_done calls, so a late report from a cancelled run of the same skill ends nothing. */
 export type SkillRun = { session: string; id?: string; items: SkillItem[] }
-/** `note`: why it failed, or, while it runs, what it waits for. */
-type SkillItem = { name: string; status: SkillStatus; typed?: true; note?: string }
+/** `note`: why it failed, or, while it runs, what it waits for.
+ *  `verdict`, `notChecked`: what the agent said at its end (review_skill_done), apart from the review's own lines.
+ *  `had`: the findings in the review when it started, while nothing the agent sent makes the count doubtful.
+ *  `none`: it is done and certainly added no finding. Absent: it did, or nobody can tell (an older Verdict drops both). */
+type SkillItem = { name: string; status: SkillStatus; typed?: true; note?: string; had?: number; none?: true } & SkillSaid
+export type SkillSaid = { verdict?: string; notChecked?: string }
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const STATUSES: readonly SkillStatus[] = ['queued', 'running', 'done', 'failed', 'cancelled']
 const NAME_MAX = 120
 const DESC_MAX = 300
+export const SAID_MAX = 500
 /** Text as it may reach an agent's terminal, where a control character is a key press: prompts quote diff lines,
  *  paths and names from the repo. Line breaks stay (as \n, never Enter), a tab becomes spaces, the rest shows as �. */
 export const typable = (text: string) => text.replace(/\r\n?/g, '\n').replace(/\t/g, '  ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '�')
+
+/** The agent's closing lines, each on one line and cut to SAID_MAX; anything else is left out, never refused. */
+function saidOf(raw: { verdict?: unknown; notChecked?: unknown }): SkillSaid {
+  const out: SkillSaid = {}
+  for (const k of ['verdict', 'notChecked'] as const) {
+    const v = raw[k]
+    const chars = typeof v === 'string' ? [...typable(v).replace(/\s+/g, ' ').trim()] : []
+    if (chars.length) out[k] = chars.length > SAID_MAX ? `${chars.slice(0, SAID_MAX - 1).join('')}…` : chars.join('')
+  }
+  return out
+}
 
 const oneLine = (v: string) => typable(v) === v && !v.includes('\n')
 const isName = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.length <= NAME_MAX && oneLine(v) && !/[`"]/.test(v)
@@ -54,31 +70,42 @@ export function parseSkillRun(raw: unknown): SkillRun | string {
   const items: SkillRun['items'] = []
   for (const [i, x] of raw.items.entries()) {
     if (!isObj(x) || !isName(x.name) || !STATUSES.includes(x.status as SkillStatus)) return `items[${i}]: expected { name, status: ${STATUSES.join('|')} }`
-    items.push({ name: x.name, status: x.status as SkillStatus, ...(x.typed === true ? { typed: true as const } : {}), ...(typeof x.note === 'string' && x.note.trim() ? { note: x.note.slice(0, 300) } : {}) })
+    items.push({ name: x.name, status: x.status as SkillStatus, ...(x.typed === true ? { typed: true as const } : {}), ...(typeof x.note === 'string' && x.note.trim() ? { note: x.note.slice(0, 300) } : {}), ...(x.status === 'done' ? saidOf(x) : {}), ...(Number.isInteger(x.had) ? { had: x.had as number } : {}), ...(x.status === 'done' && x.none === true ? { none: true as const } : {}) })
   }
   return { session: raw.session, ...(typeof raw.id === 'string' && /^[a-z0-9]{1,20}$/.test(raw.id) ? { id: raw.id } : {}), items }
 }
 
-type WithRun = { skillRun?: SkillRun }
+type WithRun = { skillRun?: SkillRun; findings?: { skill?: string }[] }
 export const runningSkill = (r: WithRun) => r.skillRun?.items.find((x) => x.status === 'running')
 /** Still going: one running, or some queued. */
 export const runActive = (r: WithRun) => !!r.skillRun?.items.some((x) => x.status === 'running' || x.status === 'queued')
 
 /** A run's id: chosen before the run is written, so the driver's saved record and the file name the same run. */
 export const newRunId = () => Math.random().toString(36).slice(2).padEnd(8, '0').slice(0, 8)
+/** The findings a skill starts with. */
+const had = (r: WithRun) => (r.findings ? { had: r.findings.length } : {})
 /** A new run: the first skill runs now, the rest wait. Refused while one is still going. */
 export function startRun<R extends WithRun>(r: R, session: string, names: string[], typed: string[] = [], id = newRunId()): R | string {
   if (runActive(r)) return 'a skill run is still going; cancel it first'
   if (!isSession(session)) return 'session: the terminal the skills run in'
   const uniq = [...new Set(names)]
   if (!uniq.length || uniq.some((n) => !isName(n))) return 'names: one or more skill names'
-  return { ...r, skillRun: { session, id, items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
+  return { ...r, skillRun: { session, id, items: uniq.map((name, i) => ({ name, status: i ? 'queued' : 'running', ...(i ? {} : had(r)), ...(typed.includes(name) ? { typed: true as const } : {}) })) } }
 }
 
 const noted = ({ note: _was, ...x }: SkillItem, note?: string): SkillItem => ({ ...x, ...(note?.trim() ? { note: note.trim().slice(0, 300) } : {}) })
 /** Says on the running skill `name` what it waits for (undefined: it goes on). */
 export const holdSkill = <R extends WithRun>(r: R, name: string, note?: string, run?: string): R =>
   !r.skillRun || (run && run !== r.skillRun.id) ? r : { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => (x.name === name && x.status === 'running' ? noted(x, note) : x)) } }
+
+/** The agent sent findings (or a report that failed) under the name `skill`, or none: whatever became of them (added,
+ *  dropped, refused), the skill they may be of can no longer be said to have found nothing. */
+export function sentFindings<R extends WithRun>(r: R, skill: unknown): R {
+  const items = r.skillRun?.items ?? []
+  const nobody = !items.some((x) => x.name === skill)
+  const doubted = (x: SkillItem) => (x.had !== undefined || x.none) && (nobody || x.status === 'running' || x.name === skill)
+  return items.some(doubted) ? { ...r, skillRun: { ...r.skillRun!, items: items.map((x) => (doubted(x) ? { ...x, had: undefined, none: undefined } : x)) } } : r
+}
 
 /** Everything not finished is dropped, the running one too (a stuck agent must not keep the run open);
  *  its findings still come in, and its review_skill_done just ends the chain. */
@@ -96,9 +123,10 @@ export function endLostRun<R extends WithRun>(r: R, run: string | undefined, not
 
 /** `name` finished: marked, and the next queued one starts.
  *  `note`: why it failed (the agent's reason, or what the driver saw), shown on its chip.
+ *  `said`: the agent's closing lines, kept when it is done.
  *  `run` left out ends only a run that has no id (started by an older build): with one, the report may be an earlier run's.
  *  The refusal never names the id, or a stale report would be sent again with it. */
-export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed', note?: string, run?: string): { review: R; next?: string; nextTyped?: true } | string {
+export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done' | 'failed', note?: string, run?: string, said: { verdict?: unknown; notChecked?: unknown } = {}): { review: R; next?: string; nextTyped?: true } | string {
   if (run && run !== r.skillRun?.id) return { review: r }
   const items = r.skillRun?.items ?? []
   const at = items.findIndex((x) => x.name === name && x.status === 'running')
@@ -106,7 +134,10 @@ export function finishSkill<R extends WithRun>(r: R, name: string, status: 'done
   if (at < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? 'none'})`
   if (!run && r.skillRun?.id) return `run: required for ${name}; pass the run id from the prompt that asked for this skill. If that prompt named none, it was for an earlier run: stop here`
   const nextAt = items.findIndex((x) => x.status === 'queued')
-  const next = items.map((x, i) => (i === at ? { ...noted(x, note), status } : i === nextAt ? { ...x, status: 'running' as const } : x))
+  const { had: before, ...ended } = items[at]
+  // An import still on its way may bring findings yet.
+  const none = status === 'done' && before !== undefined && before === r.findings?.length && !r.findings.some((f) => f.skill === name) && codeOf(ended.note) !== 'skills.importing'
+  const next = items.map((x, i) => (i === at ? { ...noted(ended, note), status, ...(status === 'done' ? saidOf(said) : {}), ...(none ? { none: true as const } : {}) } : i === nextAt ? { ...x, status: 'running' as const, ...had(r) } : x))
   return { review: { ...r, skillRun: { ...r.skillRun!, items: next } }, ...(nextAt >= 0 ? { next: items[nextAt].name, ...(items[nextAt].typed ? { nextTyped: true as const } : {}) } : {}) }
 }
 
@@ -120,7 +151,9 @@ export function mergeSkills(reported: Skill[] | undefined, scanned: Skill[]): Sk
 
 /** The review's place as the MCP tools take it, and its id, which they refuse another review by; `workspace` when the review is not in the agent's own. */
 const at = (path: string, review?: string, workspace?: string, key = 'path') => `${workspace ? `workspace: "${workspace}", ` : ''}${key}: "${path}"${review ? `, review: "${review}"` : ''}`
-const doneCall = (path: string, name: string, review?: string, workspace?: string, run?: string) => `review_skill_done { ${at(path, review, workspace)}, name: "${name}"${run ? `, run: "${run}"` : ''}, status: "done" }`
+const doneCall = (path: string, name: string, review?: string, workspace?: string, run?: string) => `review_skill_done { ${at(path, review, workspace)}, name: "${name}"${run ? `, run: "${run}"` : ''}, status: "done", verdict, notChecked }`
+/** What those two are for; without them the skill still ends well. */
+export const SAID_HOW = 'verdict is the skill\'s conclusion and notChecked what it could not check, each one or two sentences in the user\'s language (leave out one that has nothing to say); Verdict shows both on the review. Anything worth knowing that is not a finding belongs in verdict.'
 
 /** Asks the session for its review skills (sent through deliver()). */
 export const askSkillsPrompt = (path: string, session: string, review?: string, workspace?: string) =>
@@ -136,7 +169,7 @@ export const importPrompt = (path: string, name: string, review?: string, worksp
   [
     `[Verdict] The /${name} skill you just ran has finished. Put the findings it reported into the review at ${path}:`,
     `review_import { ${at(path, review, workspace, 'into')}, skill: "${name}", data (its findings or report), repo } or review_create { ${at(path, review, workspace, 'into')}, skill: "${name}", findings }.`,
-    `Then call ${doneCall(path, name, review, workspace, run)}. If it produced no report (it refused or stopped early), call it with the same name and run, status "failed" and a reason; never import an earlier report instead. Do not change code.`
+    `Then call ${doneCall(path, name, review, workspace, run)}. ${SAID_HOW} If it produced no report (it refused or stopped early), call it with the same name and run, status "failed" and a reason; never import an earlier report instead. Do not change code.`
   ].join(' ')
 
 /** Runs one skill and says how to report it; review_skill_done returns the next one's prompt. */
@@ -144,7 +177,7 @@ export const runSkillPrompt = (path: string, name: string, review?: string, work
   [
     `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base...head, or its files), reviewing only, without changing code.`,
     `Put its findings into that review: review_import { ${at(path, review, workspace, 'into')}, skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${at(path, review, workspace, 'into')}, skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
-    `When it has finished, also with no findings, call ${doneCall(path, name, review, workspace, run)}.`,
+    `When it has finished, also with no findings, call ${doneCall(path, name, review, workspace, run)}. ${SAID_HOW}`,
     `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
     'Its result names the next skill to run, if any; run nothing else.'
   ].join(' ')
