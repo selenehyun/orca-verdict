@@ -901,6 +901,7 @@ export const en = {
   'skills.status.queued': "Queued",
   'skills.status.running': "Running",
   'skills.status.done': "Done",
+  'skills.status.none': "No findings",
   'skills.status.failed': "Failed",
   'skills.status.cancelled': "Cancelled",
   'git.noPath': "{path} is not in {ref}",

@@ -161,6 +161,8 @@
 19 node scripts/shots/real.mjs quiet sample unified drag-explain
 18 HOME=$SCENE_HOME GH=remote PERSIST=marks AGENT=working ANSWER_BOX=1 node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh selection-question
 60 GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
+6 THEME=dark W=1000 node scripts/shots/real.mjs off sample unified gh skill-none
+6 THEME=light W=1000 node scripts/shots/real.mjs off sample unified gh skill-none
 51 GH=remote AGENT=working ANSWER_SELF=1 PREFIX=self- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
 13 GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=edited PREFIX=edited- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
 13 GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=unpinned PREFIX=unpinned- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers

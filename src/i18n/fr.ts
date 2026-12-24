@@ -889,6 +889,7 @@ export const fr: Catalog = {
   'skills.status.queued': "En attente",
   'skills.status.running': "En cours",
   'skills.status.done': "Terminé",
+  'skills.status.none': "Aucun constat",
   'skills.status.failed': "Échec",
   'skills.status.cancelled': "Annulé",
   'git.noPath': "{path} n'est pas dans {ref}",

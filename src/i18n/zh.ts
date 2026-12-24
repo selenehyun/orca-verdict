@@ -889,6 +889,7 @@ export const zh: Catalog = {
   'skills.status.queued': "排队中",
   'skills.status.running': "运行中",
   'skills.status.done': "完成",
+  'skills.status.none': "无发现",
   'skills.status.failed': "失败",
   'skills.status.cancelled': "已取消",
   'git.noPath': "{ref} 中没有 {path}",

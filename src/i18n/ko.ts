@@ -889,6 +889,7 @@ export const ko: Catalog = {
   'skills.status.queued': "대기",
   'skills.status.running': "실행 중",
   'skills.status.done': "완료",
+  'skills.status.none': "지적 없음",
   'skills.status.failed': "실패",
   'skills.status.cancelled': "취소",
   'git.noPath': "{path}이(가) {ref}에 없어요",

@@ -200,7 +200,7 @@ When you are elsewhere in Orca, a desktop notification tells you when the agent 
 
 Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace.
 
-**Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed.
+**Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed. A skill that ended without a finding says **No findings** on its chip, and the agent's verdict and what it could not check stand in the review's header. With several skills, the header shows the pressed chip's lines, else those of the last skill that left any. The chip keeps its plain check mark when Verdict cannot be sure: findings came without the skill's name, were dropped or refused, or an import failed.
 
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
 Unsent questions, comments and dismiss notes stay on this computer. When you reopen the same agent review file, matching boxes return and other drafts are available to copy or discard. If you leave a tab before a submission finishes saving, Verdict can restore its edits when you reopen the same review file and offers anything it cannot safely restore as text to copy or discard.
@@ -431,7 +431,7 @@ The bottom bar's right side shows what this review's model calls cost so far (`�
 
 A v4 review (any finding with `kind` or `basis`) lists findings by what the person has to do instead of by severity: **수정할 지적** (`defect`), **판정할 지적** (`decide`, and any finding the ledger asks to decide again), **참고** (`improvement`), and **발생 가능성이 있는 지적** (`reach: 'hypothetical'`, one accept-all / dismiss-all line). `confirmed` findings come before `plausible` ones, which carry `미검증`; `agreedBy` shows as `+N`. `pre-existing` findings fold into **변경 범위 밖 지적** and are not decided or counted.
 
-The header shows 변경 내용 요약, 판정 and 확인하지 못한 항목 when the agent gave them. The card reads: the consequence as title, one basis line (`규칙` with a link to the guide, `요구사항` or `시나리오`, and the quote), then 배경 / 발생 상황 / 결과 / 수정 방법 and any suggested edit as a small diff (never applied). A decide card has the options as buttons (`1`–`9`) instead of accept and dismiss. A fix shows each hunk with the finding it serves or its reason; a hunk with neither is marked 설명 없는 변경 and the cursor points at it.
+The header shows 변경 내용 요약, 판정 and 확인하지 못한 항목 when the agent gave them. A review skill's own 판정 and 확인하지 못한 항목 (`review_skill_done`) are kept with that skill in `skillRun.items` and come after the review's own, with the skill's name when either could be another's. The card reads: the consequence as title, one basis line (`규칙` with a link to the guide, `요구사항` or `시나리오`, and the quote), then 배경 / 발생 상황 / 결과 / 수정 방법 and any suggested edit as a small diff (never applied). A decide card has the options as buttons (`1`–`9`) instead of accept and dismiss. A fix shows each hunk with the finding it serves or its reason; a hunk with neither is marked 설명 없는 변경 and the cursor points at it.
 
 ## Document format (v4)
 
@@ -546,7 +546,7 @@ The plugin's MCP server is `verdict`. Its `instructions`, which every agent sess
 | `review_get_explain_requests` | `workspace?` `id?` `path?` `review?` `findingId?` `requestId?` | Open requests from the human, with each finding’s current steps and any answer already shown on the spot. |
 | `review_add_explain_steps` | `workspace?` `id?` `path?` `review?` `findingId` `steps` `answers?` | Append explanation steps to a finding (code steps and traces with snippets copied from the real files; a wrong path, line or snippet shows as failed verification; notes in the user's language) and mark the requests they answer. |
 | `review_skills_report` | `workspace?` `id?` `path?` `review?` `session` `skills` | Only when Verdict asks: report the review skills you can invoke in this session (built-in, user, project and plugin skills that review code), each { name as you invoke it, description: one line in the user's language }. |
-| `review_skill_done` | `workspace?` `id?` `path?` `review?` `name` `run?` `status?` `reason?` | A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). |
+| `review_skill_done` | `workspace?` `id?` `path?` `review?` `name` `run?` `status?` `reason?` `verdict?` `notChecked?` | A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). |
 
 <!-- /generated:tools -->
 

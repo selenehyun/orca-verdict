@@ -9833,6 +9833,45 @@ if (process.argv[5] === 'gh') {
       await shot(`skill-import-${name}`)
     }
   }
+  // A review skill that ended without a finding: its chip says so, and its closing lines stand with the review's own.
+  if (scene === 'skill-none') {
+    const assert = (await import('node:assert/strict')).default
+    const ready = { verdict: '바로 병합할 수 있습니다. 간격을 바꿔도 전체 상한은 그대로입니다.', notChecked: '실제 배포 환경의 설정값은 보지 않았습니다.' }
+    const show = async (items, more = {}) => {
+      const { verdict: _v, notChecked: _n, whatItDoes: _w, ...doc } = JSON.parse(await ev('window.__text'))
+      await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...doc, findings: [], ...more, skillRun: { session: 't1', items } }))})`)
+      await sleep(400)
+    }
+    const seen = () => ev(`({ chips: [...document.querySelectorAll('.skill-chip')].map((x) => x.textContent), titles: [...document.querySelectorAll('.skill-chip')].map((x) => x.title.split('\\n')[0]), brief: [...document.querySelectorAll('.brief p')].map((x) => [...x.children].map((y) => y.textContent).join(': ')) })`)
+    const name = 'ponytail:ponytail-review'
+    // Everything the live region says from here on.
+    await ev(`(() => { window.__spoken = []; new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n.dataset?.kind) window.__spoken.push(n.textContent) }).observe(document.body, { childList: true, subtree: true }) })()`)
+    await show([{ name, status: 'running', had: 0 }])
+    assert.deepEqual((await seen()).chips, [name])
+    await show([{ name, status: 'done', none: true, ...ready }])
+    await shot('skill-none')
+    assert.deepEqual(await seen(), { chips: [`✓${name} · 지적 없음`], titles: [`${name} · 지적 없음 · 눌러서 이 스킬의 지적만 보기`], brief: [`판정: ${ready.verdict}`, `확인하지 못한 항목: ${ready.notChecked}`] })
+    await press('.skill-chip'); await press('.skill-chip'); await sleep(200) // redraws say nothing again
+    assert.deepEqual((await ev('window.__spoken')).filter((x) => x.includes(name)), [`${name} · 지적 없음`])
+    // An older session leaves the lines out.
+    await show([{ name, status: 'done', none: true }])
+    assert.deepEqual(await seen().then((x) => [x.chips, x.brief]), [[`✓${name} · 지적 없음`], []])
+    // Not known, and failed: never "no findings".
+    await show([{ name, status: 'done' }])
+    assert.deepEqual((await seen()).chips, [`✓${name}`])
+    await show([{ name, status: 'failed', none: true, note: 'x' }])
+    assert.deepEqual(await seen().then((x) => [x.chips, x.titles]), [[`!${name}`], [`${name} · 실패 · 눌러서 이 스킬의 지적만 보기`]])
+    // Two skills beside the review's own lines: the last one's, or the pressed chip's, by name.
+    await show([{ name, status: 'done', none: true, ...ready }, { name: 'code-review', status: 'done', none: true, verdict: '문제가 없습니다.' }], { verdict: '1번을 먼저 수정하세요.' })
+    assert.deepEqual((await seen()).brief, ['판정: 1번을 먼저 수정하세요.', '판정: code-review · 문제가 없습니다.'])
+    await shot('skill-none-two')
+    await press('.skill-chip'); await sleep(200)
+    assert.deepEqual((await seen()).brief, ['판정: 1번을 먼저 수정하세요.', `판정: ${name} · ${ready.verdict}`, `확인하지 못한 항목: ${name} · ${ready.notChecked}`])
+    // The longest line without a space stays inside the window.
+    await show([{ name, status: 'done', none: true, verdict: 'x'.repeat(500) }])
+    assert.ok(await ev("document.querySelector('.brief .verdict span').getBoundingClientRect().right <= innerWidth"))
+    console.log('PASS skill-none')
+  }
   // The menu's last row, only where the repository is known to have no REVIEW.md (src/pr-local.ts reviewMdDrafts).
   if (scene === 'review-md-draft') {
     const assert = (await import('node:assert/strict')).default

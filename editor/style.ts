@@ -377,7 +377,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .fix-hunk.loose { box-shadow: inset 3px 0 0 var(--tone-caution); }
 .fix-hunk.loose .hunk-note { color: var(--tone-caution); font-weight: 600; }
 .brief { display: grid; gap: 2px; padding: 8px 16px 8px; font-size: 12.5px; line-height: 1.5; border-bottom: 1px solid var(--orca-border); background: var(--orca-card); }
-.brief p { margin: 0; display: flex; gap: 10px; max-width: 1100px; }
+.brief p { margin: 0; display: flex; gap: 10px; max-width: 1100px; overflow-wrap: anywhere; }
 .brief b { flex: none; width: 9.5em; color: var(--orca-muted-foreground); font-weight: 600; }
 .brief .verdict span { font-weight: 600; }
 .thread { margin-top: 12px; display: grid; gap: 8px; }
