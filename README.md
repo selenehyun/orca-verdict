@@ -91,7 +91,7 @@ See [review keys and drafts](docs/reference.md#using-it) and [how the agent rece
   <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files beside a split diff, with a pending reply in a thread">
 </picture>
 
-Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply. **Ask a follow-up** at the end of an answer opens a question box there.
+Where a comment box has the GitHub mark, a question box has the icon of the agent that gets the question. Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply. **Ask a follow-up** at the end of an answer opens a question box there.
 
 The **Conversation** tab lists the PR's comments, review summaries and threads. Press a thread's file and line to see it in the code while the list keeps your place. Code in a comment is one row there: press it to read the comment at full width over the diff, and press `Esc` to go back to the code where you left it.
 
