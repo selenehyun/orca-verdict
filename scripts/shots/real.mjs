@@ -8736,7 +8736,7 @@ if (process.argv[5] === 'gh') {
     if (gh) {
       await press('.gh-sel button:not([aria-keyshortcuts])')
       await until("document.querySelector('.gh-compose textarea') === document.activeElement")
-      assert.ok(await ev("!!document.querySelector('.gh-compose .gh-mark')"), 'comment opens the GitHub comment box')
+      assert.ok(await ev("!!document.querySelector('.gh-compose .gh-mark:not(.ask-mark)')"), 'comment opens the GitHub comment box')
       await key('Escape', 'Escape')
       await sleep(400)
       await select()
@@ -8744,7 +8744,7 @@ if (process.argv[5] === 'gh') {
     await press('.gh-sel button[aria-keyshortcuts="?"]')
     await until("document.querySelector('.gh-compose textarea') === document.activeElement")
     const pressed = await box()
-    assert.ok(await ev("!document.querySelector('.gh-compose .gh-mark')"), 'ask opens the question box')
+    assert.ok(await ev("!!document.querySelector('.gh-compose .ask-mark') && !document.querySelector('.gh-compose .gh-mark:not(.ask-mark)')"), 'ask opens the question box')
     await key('Escape', 'Escape')
     await sleep(400)
     await select()
