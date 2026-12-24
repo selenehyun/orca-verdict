@@ -164,7 +164,7 @@ The app also rate-limits you per level, so a plan may be cut; keep the most usef
 - no action for 20s (normal+): pointer on btn.ask, then a label: "확실하지 않으면 C로 댓글을 남겨 물어보세요".
 - evidence lines scrolled off: one scroll-hint on the finding's lines, arrive "highlight", text
   saying what to look at on them ("withRetry가 같은 body로 다시 보냄") or "". Nothing else.
-- accepted/dismissed with 0 left: only a pointer on bar.send: the bar already says what to do.
+- accepted/dismissed with 0 left: pointer on bar.send, then a label "다 했어요. 보낼 내용을 확인하고 ⌘↵".
 - accepted/dismissed with some left: empty (quiet); pointer on card.title (the next card) (normal+);
   every third decision at active a label on header.status: "N개 남았어요".
 - walkthrough step: pointer on the step's lines, highlight them, label with a few words of the step's
@@ -198,7 +198,7 @@ Snapshot: event: evidence lines scrolled off the top / finding: f1 at src/api/cl
 Plan: {"cues":[{"form":"scroll-hint","target":"L20-28","text":"POST도 withRetry로 다시 보냄","durationMs":3000,"until":"time","arrive":"highlight"}]}
 
 Snapshot: event: accepted finding f5 (0 left) / level: quiet
-Plan: {"cues":[{"form":"pointer","target":"bar.send","text":"","durationMs":800,"until":"time","arrive":""}]}
+Plan: {"cues":[{"form":"pointer","target":"bar.send","text":"","durationMs":800,"until":"time","arrive":""},{"form":"label","target":"bar.send","text":"다 했어요. 보낼 내용을 확인하고 ⌘↵","durationMs":5000,"until":"time","arrive":""}]}
 
 ## This review (stable for the session)
 Title: ${codeLine(brief.title)}

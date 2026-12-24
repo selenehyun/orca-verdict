@@ -34,10 +34,6 @@
 6 W=900 node scripts/shots/real.mjs off sample unified finish-dialog
 6 W=900 node scripts/shots/real.mjs off sample unified finish-dialog ready
 6 THEME=light W=1440 node scripts/shots/real.mjs off sample unified finish-dialog files
-32 PERSIST=marks node scripts/shots/real.mjs normal sample unified last-decision
-22 PERSIST=marks node scripts/shots/real.mjs normal sample unified last-decision after
-32 PERSIST=marks node scripts/shots/real.mjs off sample unified last-decision
-22 PERSIST=marks node scripts/shots/real.mjs off sample unified last-decision after
 147 node scripts/shots/real.mjs off sample unified popup
 7 node scripts/shots/real.mjs off sample unified decision-autosave
 7 node scripts/shots/real.mjs off sample unified answer-recovery

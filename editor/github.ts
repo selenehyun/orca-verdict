@@ -119,10 +119,11 @@ export function failNote(p: Pending, key: string, retry: () => void): HTMLElemen
 
 /** The frame may not use navigator.clipboard; a copy the person pressed for goes through. */
 function copyText(text: string) {
-  const put = (e: ClipboardEvent) => (e.clipboardData!.setData('text/plain', text), e.preventDefault())
-  document.addEventListener('copy', put)
+  // On the window first: the cursor's listener takes a copy for reading the selected words.
+  const put = (e: ClipboardEvent) => (e.clipboardData!.setData('text/plain', text), e.preventDefault(), e.stopPropagation())
+  addEventListener('copy', put, true)
   if (document.execCommand('copy')) host.flash(t('gh.copied'))
-  document.removeEventListener('copy', put)
+  removeEventListener('copy', put, true)
 }
 
 // ---- Markdown, built from text nodes only (src/gh-model.ts): no raw HTML; links open outside, https only ----
@@ -168,14 +169,14 @@ async function placeOfLink(href: string) {
   return file && anchorLine(file, link.side, link.line) ? { path: file.path, side: link.side, line: link.line } : undefined
 }
 export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
-  let detailIndex = 0
+  let [detailIndex, codeIndex] = [0, 0]
   const scope = desk.scope
   function render(b: Block): HTMLElement {
     if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') {
       const code = h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))
       return h('div', { class: 'md-code' },
-        h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm' }, () => copyText(b.text))),
+        h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': cardId && `copy.${cardId}.${codeIndex++}` }, () => copyText(b.text))),
         h('pre', {}, code))
     }
     if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
@@ -1616,14 +1617,14 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
     if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]
-  const firstWords = markdown(firstLine)
-  firstWords.querySelector('.md-code')?.remove() // a fence alone: its header is no words of the comment
+  const firstWords = folded ? markdown(firstLine) : undefined
+  firstWords?.querySelector('.md-code')?.remove() // a fence alone: its header is no words of the comment
   const heading = [
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
     x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
     tab && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
-    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(firstWords.textContent || firstLine).slice(0, 80)}`) : null
+    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(firstWords?.textContent || firstLine).slice(0, 80)}`) : null
   ]
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
@@ -2892,7 +2893,7 @@ function changeBox(card: Asked, turn: Turn) {
   if (delivery) return changeGroup(turn, 'gh-change', delivery.workspace,
     h('div', {}, delivery.workspace),
     turn.workAnswer === undefined ? h('ul', {}, ...changes, going(delivery)) : null,
-    turn.workAnswer !== undefined ? h('div', {}, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review))
+    turn.workAnswer !== undefined ? h('div', {}, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review, undefined, `thread-work:${turn.id}`))
       : delivery.state === 'sending' ? h('div', { 'data-say': true }, t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }))
         // The clock is outside: inside, a screen reader would read it out every second.
         : h('div', {}, h('span', { 'data-say': true }, t('ask.changeDone.send'), ' · ', displayAgent(delivery.agent), ' ', t(turn.late ? 'ask.late' : 'ask.changeWorking')), ' ',

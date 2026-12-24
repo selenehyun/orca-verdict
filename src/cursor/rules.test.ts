@@ -53,7 +53,7 @@ test('resting on a button says its key; on anything else, nothing', () => {
 
 test('after a decision: the end points at send, otherwise the cursor goes along (pointer from normal up), recaps at active', () => {
   const d = (decided: number, remaining: number) => ({ kind: 'decision' as const, id: 'f1', state: 'accepted' as const, decided, remaining })
-  assert.deepEqual(plan(rulesFor(d(7, 0), ctx('quiet'))), ['pointer@bar.send'])
+  assert.deepEqual(plan(rulesFor(d(7, 0), ctx('quiet'))), ['pointer@bar.send', 'label@bar.send "모두 판정했어요. ⌘↵로 리뷰를 완료하세요"'])
   assert.deepEqual(rulesFor(d(1, 6), ctx('quiet')), [])
   assert.deepEqual(plan(rulesFor(d(1, 6), ctx('normal'))), ['pointer@card.title'])
   assert.deepEqual(plan(rulesFor(d(3, 4), ctx('active'))), ['label@header.status "4개 남았어요"'])
