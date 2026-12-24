@@ -1827,11 +1827,14 @@ export function render() {
   if (!diffEl.hidden) {
     const settle = keepTopFile(r)
     renderDiff(r, returningFromWalk, resizeCard)
-    const top = diffEl.getBoundingClientRect().top
+    // Whole pixels, as the scroll is: a list opened and folded again leaves no rest.
+    const edge = () => Math.round(diffEl.getBoundingClientRect().top)
+    const top = edge(), at = diffEl.scrollTop
     drawAway()
-    const moved = diffEl.getBoundingClientRect().top - top
+    const moved = edge() - top
     if (settle) settle()
-    else if (moved && same && !restore && !returningFromWalk) diffEl.scrollTop += moved // what is being read stays where it is on screen
+    // What is being read stays where it is on screen. From `at`: a diff that got taller has already cut the scroll at its end.
+    else if (moved && same && !restore && !returningFromWalk) diffEl.scrollTop = at + moved
   } else drawAway()
   updateQuestionFeedback()
   slots.bar.replaceChildren(renderBar())

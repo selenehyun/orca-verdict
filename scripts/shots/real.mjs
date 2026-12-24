@@ -5514,7 +5514,7 @@ if (process.argv[5] === 'gh') {
 
     // Its file folded, then open again, by two clicks at one place: the head stays under the pointer while the line comes and goes.
     const top = (sel) => ev(`Math.round(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect().top)`)
-    const stays = async (what, sel, was) => { const now = await top(sel); if (now !== was) failed[what + ', moved'] = [was, now] }
+    const stays = async (what, sel, was, slack = 0) => { const now = await top(sel); if (Math.abs(now - was) > slack) failed[what + ', moved'] = [was, now] }
     await ev(`document.querySelector('.diff').scrollBy({ top: document.querySelector('${file}').getBoundingClientRect().top - 400, behavior: 'instant' })`)
     await sleep(400)
     const [x, y] = await rectOf(file), headTop = await top(file)
@@ -5576,9 +5576,22 @@ if (process.argv[5] === 'gh') {
     await ev(list)
     await sleep(400)
     await check('the list is open again', '')
-    await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+    // Another tab brings the line, its list opens and folds, the first tab takes the line away: the code stays in place, wherever the diff is scrolled to.
+    const tab = (name) => `document.querySelector('[data-anchor="tab.${name}"]').click()`, fold = "document.querySelector('#gh-away .fold-toggle').click()"
+    for (const [where, from] of [['top', 0], ['middle', 500], ['end', 1e6]]) {
+      await scrollTo(from)
+      const was = await top(file)
+      for (const [what, act, want] of [['another tab', tab('files'), '보내지 않은 글 1개'], ['its list opens', fold, '보내지 않은 글 1개'], ['its list folds', fold, '보내지 않은 글 1개'], ['its tab again', tab('conversation'), '']]) {
+        await ev(act)
+        await sleep(400)
+        await check(`${what}, ${where}`, want)
+        await stays(`${what}, ${where}`, file, was, where === 'end' ? 1 : 0) // the end of the scroll is a whole pixel, the list's height is not
+      }
+      console.log('UNSENT LINE', where, await ev("[document.querySelector('.diff').scrollTop, document.querySelector('.diff').scrollHeight, document.querySelector('.diff').clientHeight].join()"))
+    }
+    assert.deepEqual(failed, {})
+    await ev(tab('files'))
     await sleep(400)
-    await check('another tab', '보내지 않은 글 1개')
 
     // Another PR, which cannot be loaded: all three texts are there to copy.
     await ev(`window.__handlers['gh.load'] = async () => { throw new Error('Offline') }; { const review = JSON.parse(window.__text); Object.assign(review, { id: 'other-pr', title: 'Another PR' }); Object.assign(review.github, { number: 43, url: 'https://github.com/fixture/widgets/pull/43' }); window.__replace(JSON.stringify(review)) }; 0`)
