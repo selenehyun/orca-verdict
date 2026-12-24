@@ -1,5 +1,5 @@
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Tab, Tabs, Text, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
-import { hiddenRepos, hidesLabels, IN_PROGRESS_SETTING, inProgressLabels, rehide } from '../src/pr-labels'
+import { hiddenRepos, hidesLabels, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from '../src/pr-labels'
 import { codeOf, setLocale, t, text } from '../src/i18n'
 import type { HiddenRepo, PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSnapshot, PrTab, PrView, SidebarPr } from 'orca'
 
@@ -320,7 +320,7 @@ export function setup(ctx: PanelContext) {
     currentRevision++
     set(state, { ...read(state), current })
   }))
-  ctx.subscriptions.push(plugin.on('prs.reviewed', async ({ account, key }) => {
+  ctx.subscriptions.push(plugin.on('prs.reviewed', async ({ account, key, merged }) => {
     await recovery
     if (ctx.signal.aborted) return
     const value = read(state)
@@ -329,7 +329,8 @@ export function setup(ctx: PanelContext) {
     const list = { ...value.list }
     for (const tab of lists) {
       const page = list[tab]
-      if (page?.projects.some(p => p.key === key)) list[tab] = { ...page, stale: true }
+      if (page?.projects.some(p => p.key === key))
+        list[tab] = { ...page, stale: true, projects: merged ? page.projects.map(p => withoutMerged(p, new Set([`${key}#${merged}`]))) : page.projects }
     }
     set(state, { ...value, list })
     if (visible && !read(busy) && list[listOf(read(view).tab)]?.stale) void refresh()
