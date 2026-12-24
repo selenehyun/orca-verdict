@@ -1,5 +1,27 @@
 import { defineCheck } from 'orca/testing'
-import type { PrListKey, PrRead, PrResult, PrSnapshot, PrTab } from 'orca'
+import { searchOf } from '../src/pr-filters'
+import type { PrFilter, PrFilterSet, PrRead, PrResult, PrSnapshot } from 'orca'
+
+const noWip = '-label:"WIP","DMG"'
+const unapproved = '-author:@me draft:false -review:approved'
+const wider = `(review-requested:@me OR (${unapproved}))`
+/** The sets of filters the samples have a list for, by the search that names it. */
+export const keys = {
+  review: `review-requested:@me ${noWip}`, reviewAll: 'review-requested:@me',
+  needsReview: `${wider} ${noWip}`, needsReviewAll: wider,
+  unapproved: `${unapproved} ${noWip}`, unapprovedAll: unapproved,
+  mine: `author:@me ${noWip}`, mineAll: 'author:@me', all: noWip, everything: ''
+}
+export type Seeded = keyof typeof keys
+/** The sample a set of filters asks for, else its search. */
+export const asked = (filters: PrFilterSet) => (Object.entries(keys).find(([, key]) => key === searchOf(filters))?.[0] ?? searchOf(filters)) as Seeded
+/** The saved filters with these on. The third one is at hand here, unlike at the start. */
+export const filtersOn = (...on: string[]): PrFilter[] => [
+  { id: 'requested', group: 'show', on: on.includes('requested'), kept: true, terms: [{ field: 'review-requested', values: ['@me'] }] },
+  { id: 'mine', group: 'show', on: on.includes('mine'), kept: true, terms: [{ field: 'author', values: ['@me'] }] },
+  { id: 'unapproved', group: 'show', on: on.includes('unapproved'), kept: true, terms: [{ field: 'author', not: true, values: ['@me'] }, { field: 'draft', values: ['false'] }, { field: 'review', not: true, values: ['approved'] }] },
+  { id: 'wip', group: 'narrow', on: on.includes('wip'), kept: true, terms: [{ field: 'label', not: true, values: ['WIP', 'DMG'] }] }
+]
 
 const now = Date.now()
 const review: PrSnapshot = {
@@ -38,33 +60,45 @@ const withLabelled = (page: PrSnapshot, ages: Record<number, number>): PrSnapsho
     labels: [j ? { name: 'DMG', color: 'd73a49' } : { name: 'WIP', color: 'fbca04' }] }))].sort((a, b) => b.updated! - a.updated!)
   return { ...project, count: rows.length, rows }
 }) })
-export const seeded = {
-  ok: true,
-  value: {
-    account: 'dev',
-    list: { review, needsReview, reviewAll: withLabelled(review, { 330: 5_400_000, 331: 36_000_000 }), needsReviewAll: withLabelled(needsReview, { 330: 5_400_000, 331: 36_000_000, 332: 900_000 }), mine: { ...review, projects: [] }, all: review },
-    current: 'example/web-app#318'
-  }
-} satisfies PrResult<PrRead>
-export const listRequests = { 'prs.account': { ok: true as const, value: 'dev' }, 'prs.read': ({ tab }: { tab: PrListKey }) => ({ ...seeded, value: { ...seeded.value, list: { [tab]: seeded.value.list[tab] } } }), 'prs.current': seeded.value.current }
+const only = (page: PrSnapshot, ...numbers: number[]): PrSnapshot => ({ ...page, projects: page.projects.map(project => {
+  const rows = project.rows.filter(row => numbers.includes(row.number))
+  return { ...project, count: rows.length, rows }
+}).filter(project => project.count) })
+/** The sample lists by their short names. */
+export const samples: Record<Seeded, PrSnapshot> = {
+  review, needsReview, reviewAll: withLabelled(review, { 330: 5_400_000, 331: 36_000_000 }), needsReviewAll: withLabelled(needsReview, { 330: 5_400_000, 331: 36_000_000, 332: 900_000 }),
+  unapproved: only(needsReview, 325), unapprovedAll: only(withLabelled(needsReview, { 332: 900_000 }), 325, 332),
+  mine: { ...review, projects: [] }, mineAll: { ...review, projects: [] }, all: review, everything: review
+}
+export const answer = (list: Partial<Record<Seeded, PrSnapshot>>, account = 'dev', current: string | null = 'example/web-app#318') =>
+  ({ ok: true as const, value: { account, current, list: Object.fromEntries(Object.entries(list).map(([name, page]) => [keys[name as Seeded] ?? name, page])) } }) satisfies PrResult<PrRead>
+export const seeded = answer(samples)
+const count = (page?: PrSnapshot) => page?.projects.reduce((n, project) => n + project.count, 0) ?? 0
+export const listRequests = {
+  'prs.account': { ok: true as const, value: 'dev' },
+  'prs.read': ({ filters }: { filters: PrFilterSet }) => answer({ [asked(filters)]: samples[asked(filters)] ?? review }),
+  'prs.counts': ({ lists }: { lists: PrFilterSet[] }) => ({ ok: true as const, value: lists.map(filters => count(samples[asked(filters)] ?? review)) }),
+  'prs.current': seeded.value.current
+}
 
-// A settled check can show the cold list by seeding a response with no completed tab.
-const loading = (tab: PrTab) => ({
-  requests: {
-    ...listRequests,
-    'prs.cache': ({ tab: key }: { tab?: PrListKey }) => key ? {} : { view: { tab, search: '', offsets: {}, groups: {} } },
-    'prs.read': { ok: true as const, value: { account: 'dev', list: {}, current: null } }
-  }
+// A settled check can show the cold list by seeding a response with no completed list.
+const loading = (...on: string[]) => ({
+  requests: { ...listRequests, 'prs.cache': {}, 'prs.read': answer({}) },
+  storage: { 'prs.filters': filtersOn(...on, 'wip') }
 })
+const saved = (...on: string[]) => ({ requests: listRequests, storage: { 'prs.filters': filtersOn(...on) } })
 export default defineCheck({
   grouped: { requests: listRequests },
-  needsReview: { requests: listRequests, storage: { 'prs.assignedOnly': false } },
-  withInProgress: { requests: listRequests, storage: { 'prs.hideInProgress': false } },
-  manyLabels: { requests: listRequests, settings: { inProgressLabels: 'WIP, DMG, On hold, Blocked, Later' } },
+  needsReview: saved('requested', 'unapproved', 'wip'),
+  withInProgress: saved('requested'),
+  movedLabels: { requests: listRequests, settings: { inProgressLabels: 'WIP, DMG, On hold, Blocked, Later' } },
+  ownWords: { requests: listRequests, storage: { 'prs.filters': filtersOn('requested', 'wip').map(filter => filter.id === 'wip' ? { ...filter, name: 'Ready only', description: 'Leaves out what is not ready' } : filter) } }, // i18n-exempt: seeded filter
+  asked: { requests: listRequests, storage: { 'prs.filters': [...filtersOn('requested', 'wip'), { id: 'own-1', group: 'narrow', on: true, kept: true, name: 'Waiting for more than two days', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created', values: ['older 2 days'] }] }] } }, // i18n-exempt: seeded filter
+  longName: { requests: listRequests, storage: { 'prs.filters': [...filtersOn('requested', 'wip'), { id: 'own-1', group: 'narrow', on: true, kept: true, name: '아주 긴 이름의 필터가 좁은 사이드바에서 어떻게 보이는지 확인하는 예시다', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created', values: ['older 2 days'] }] }] } }, // i18n-exempt: seeded filter
   hidden: { requests: listRequests, storage: { 'prs.hidden': [{ key: 'example/billing', name: 'billing' }] } },
-  loadingReview: loading('review'),
+  loadingReview: loading('requested'),
   loadingMine: loading('mine'),
-  loadingAll: loading('all'),
-  empty: { requests: { ...listRequests, 'prs.read': { ok: true, value: { ...seeded.value, list: { review: { ...review, projects: [] } }, current: null } } } },
+  loadingAll: loading(),
+  empty: { requests: { ...listRequests, 'prs.read': answer({ review: { ...review, projects: [] } }) } },
   signedOut: { requests: { ...listRequests, 'prs.account': { ok: false, error: '\u2063i18n:gh.err.auth' }, 'prs.read': { ok: false, error: '\u2063i18n:gh.err.auth' }, 'prs.current': null } }
 })
