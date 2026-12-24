@@ -149,6 +149,18 @@ if (mode === 'steady') {
   thread.comments[0].body = 'Long feedback.\n\n'.repeat(60)
   recording.threads.push({ ...thread, id: 'below-thread', startLine: 182, line: 182, comments: [{ ...thread.comments[1], id: 'below-comment' }] })
 }
+// A long file whose two threads are most of its height, and a short one below it.
+if (mode === 'held') {
+  files.splice(2)
+  files[0].hunks[0].lines.length = 40
+  files[1].hunks[0].lines.length = 6
+  recording.viewed = Object.fromEntries(files.map((f) => [f.path, 'UNVIEWED']))
+  const thread = recording.threads[0]
+  recording.threads = [8, 20].map((line) => ({
+    ...thread, id: `held-${line}`, path: path(0), isResolved: false, startLine: line, line, originalStartLine: line, originalLine: line,
+    comments: Array.from({ length: 5 }, (_, i) => ({ ...thread.comments[0], id: `held-${line}-${i}`, body: 'Long feedback.\n\n'.repeat(8) }))
+  }))
+}
 if (mode === 'conversation') {
   const at = (day, hour = 9) => `2026-12-${day}T0${hour}:00:00Z`
   const post = (id, author, createdAt, body, more = {}) => ({ id, ...(author ? { author } : {}), createdAt, body, url: `${github.url}#${id}`, state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false, ...more })

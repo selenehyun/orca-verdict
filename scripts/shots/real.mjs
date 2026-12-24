@@ -8674,6 +8674,51 @@ if (process.argv[5] === 'gh') {
     console.log('PASS thread-steady', mode)
     process.exit(0)
   }
+  // LOCAL=held: the file that a fold keeps in place loses over a screen, as its threads were resolved on GitHub, with no input in between.
+  // It then ends above the screen: the page goes with it, and the room below never fills the diff.
+  if (scene === 'held-file') {
+    const assert = (await import('node:assert/strict')).default
+    const until = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } assert.fail(expr) }
+    const look = () => ev(`(() => {
+      const diff = document.querySelector('.diff'), top = diff.getBoundingClientRect().top
+      return { pane: diff.clientHeight, room: parseFloat(getComputedStyle(diff).paddingBottom), filesEnd: Math.round([...diff.querySelectorAll('.file')].at(-1).getBoundingClientRect().bottom - top) }
+    })()`)
+    const last = '.file[aria-label="src/widget-01.tsx"]'
+    // The last file folds by a click before GitHub is read again, or with that same read, as Viewed there.
+    for (const folds of ['before', 'with']) {
+      if (folds === 'with') { await ev('window.__old = true'); await cdp('Page.reload') }
+      await until("!window.__old && document.querySelector('.track')?.offsetHeight > 2000") // both threads are in
+      await sleep(1000)
+      const [x, y] = await ev("(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()")
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 1e5 }) // the opening's settling is over
+      await sleep(700)
+      if (folds === 'before') {
+        await click(...await rectOf(`${last} .file-head .name`))
+        await until(`document.querySelector('${last}').classList.contains('collapsed')`)
+        await sleep(300)
+      }
+      const before = await look()
+      await ev(`(() => {
+        for (const t of window.__gh.threads()) t.isResolved = true
+        if (${folds === 'with'}) window.__gh.viewed['src/widget-01.tsx'] = 'VIEWED'
+        document.querySelector('[data-anchor="btn.ghRefresh"]').click()
+      })()`)
+      await until(`document.querySelector('${last}').classList.contains('collapsed') && document.querySelector('.track').offsetHeight < 1500`)
+      await sleep(1000)
+      const after = await look()
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -40 })
+      await sleep(500)
+      const turned = await look()
+      console.log('HELD', folds, JSON.stringify({ before, after, turned }))
+      await shot(`held-file-${mode}-${folds}`)
+      for (const now of [after, turned]) {
+        assert.equal(now.pane, before.pane, 'the room below does not grow the diff')
+        assert.ok(now.filesEnd > 200, `code is on screen: ${JSON.stringify(now)}`)
+      }
+    }
+    console.log('PASS held-file')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
   if (scene === 'thread-scroll') {
     const assert = (await import('node:assert/strict')).default
     const scenario = process.env.LOCAL ?? 'line'

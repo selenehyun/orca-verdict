@@ -1458,6 +1458,7 @@ function keepTopFile(r: Review) {
     const want = !turned ? box.top - edge() : head - from < 1 ? head - from : Math.max(head - edge(), 0)
     let at = 0
     const place = () => {
+      if (x.section.offsetHeight + want <= 0) return // the file would end above the screen: nothing of it is left to hold
       const now = (turned ? x.head : x.section).getBoundingClientRect().top - edge()
       const top = Math.max(0, diffEl.scrollTop + now - want)
       roomBelow(top)
