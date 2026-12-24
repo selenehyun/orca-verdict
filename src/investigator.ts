@@ -2,8 +2,7 @@
 // bundle) runs one `claude -p` in the review's workspace with read-only tools, streams what it is
 // checking, and ends in a verdict (확인됨 / 아님 / 확인 못 함) with its evidence.
 import { CliProcess, type UsageListener } from './director'
-import { CodexProcess } from './agents'
-import type { Agent } from './agents'
+import { CodexProcess, type Agent } from './agents'
 import { cliProblem, findingLines, numbersOf, placeText, quotedCode, range } from './explainer'
 import { coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { type ExplainAsk, routeMode } from './explain'

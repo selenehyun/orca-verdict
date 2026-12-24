@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag } from '../src/format'
+import { type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -15,17 +15,16 @@ import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mo
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
-import { inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
-import type { ReviewOrder } from '../src/panel-model'
+import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
-import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
+import { wireSymbols } from './symbols'
 import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
@@ -54,7 +53,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** The last undecided finding was decided and its card closed: none opens by itself. */ closed?: boolean; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
@@ -199,6 +198,8 @@ export function setDraft(next: string) {
   keepBox(mode, next)
   cameBack = false // the person typed in it
 }
+/** The file the list and the reading order stand on. A jump to a definition leaves them where they were. */
+export const listFile = () => (walk?.answer?.trail ? walk.answer.trail.listed : walk ? walkStop?.path : currentLine?.file)
 export function setCurrentLine(next: { file: string; line: number }) {
   const fileChanged = currentLine?.file !== next.file
   currentLine = next
@@ -374,6 +375,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
     announce(`${panel.place(id)}${lvl(f).label}, ${f.title}`, 'finding')
   }
   prefs.lastFocused = id
+  prefs.closed = false
   savePrefs()
   if (delta().fixed.includes(id) || delta().answered.includes(id)) lookAt({ kind: 'finding', id })
   render()
@@ -507,6 +509,7 @@ export function showFile(path: string, header = false, place?: Behavior) {
 /** Decides and says so (`said`), then moves on to the next undecided row of the list as it was drawn. False: not taken, nothing changed. */
 function decide(action: Action, said: string): boolean {
   const rows = panel.after(currentId)
+  const before = review ? undecided() : 0
   if (!act(action)) return false
   flash(said, 2000, false)
   if (action.type === 'dismiss') (discardBox(mode), mode = { kind: 'none' }) // its note went with it
@@ -514,6 +517,7 @@ function decide(action: Action, said: string): boolean {
   justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
   if (next) focusFinding(next.id)
+  else if (before && !undecided()) closeLast()
   else render()
   return true
 }
@@ -562,6 +566,7 @@ export function undo() {
   const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
   const visible = (f: Finding) => {
     if (walk) return walk.id === f.id
+    if (!currentId && f.id === justDecided) return true // just closed by its decision (closeLast)
     const section = sections.get(f.file)
     const card = (section?.host.hidden ? section.loose : section?.host)?.querySelector(`#card-${CSS.escape(f.id)}`)
     if (!card?.matches('.card')) return false
@@ -573,7 +578,7 @@ export function undo() {
       && Math.max(left, viewport.left, clip.left, 0) < Math.min(right, viewport.right, clip.right, innerWidth)
   }
   const shown = new Set(findings.filter(visible).map((f) => f.id))
-  if (findings.length && (!currentId || !shown.size)) {
+  if (findings.length && ((!currentId && !justDecided) || !shown.size)) {
     const f = findings[0]
     focusFinding(f.id, false)
     return scrollToCard(f.id)
@@ -587,8 +592,24 @@ export function undo() {
   if (next === review) return flash(t('toast.undoStale'), 4000)
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
   setReview(next)
-  if (walk && !undone.includes(walk.id)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+  if (walk ? !undone.includes(walk.id) : !currentId) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
   flash(t('toast.undone'), 2000)
+}
+const undecided = () => {
+  const p = progress(review!)
+  return p.total - p.decided
+}
+/** The last undecided finding was decided: its card closes, and the keyboard is on the finish button. */
+function closeLast() {
+  leaveWalk()
+  prefs.lastFocused = currentId
+  prefs.closed = onFile = true
+  savePrefs()
+  currentId = undefined
+  chosenBoxes = []
+  render()
+  byPointer = false // also after a click the focus is there to stay: redraws keep it (backOn)
+  document.querySelector<HTMLElement>('[data-anchor="bar.send"]')?.focus({ preventScroll: true })
 }
 function scrollToCard(id: string) {
   requestAnimationFrame(() => {
@@ -866,7 +887,7 @@ export function openMode(next: Mode) {
   const f = box && current()
   const at = next.kind !== 'finish' && !walk && current()
   if (at) unfold(at.file) // the box, or the reasons, are in the card: its file opens
-  justDecided = undefined
+  if (currentId) justDecided = undefined
   const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
   if (quote && !draft.trim() && mode.kind === 'more') (discardBox(mode), mode = { kind: 'none' }) // only another quote was picked: nothing typed to keep
   putAside()
@@ -1146,7 +1167,7 @@ export const readingOrder = mountReviewOrder({
     prefs.readingOrder = { head, order }
     writePrefs()
   },
-  current: () => (walk ? walkStop?.path : currentLine?.file) ?? current()?.file,
+  current: () => listFile() ?? current()?.file,
   map: () => prefs.orderMap,
   storeMap: (open, scroll) => {
     prefs.orderMap = { open, scroll }
@@ -1327,7 +1348,7 @@ const panel = mountPanel({
     savePrefs()
     render()
   },
-  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: (walk ? walkStop?.path : currentLine?.file) === f.path })) : []),
+  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
   toggleViewed: (path) => hub.toggleViewed(path)
 })
@@ -2105,6 +2126,7 @@ function drawOpen(another: boolean) {
   shownOnce = true
   const returning = !!prefs.lastFocused
   if (first || another) {
+    if (prefs.closed && !undecided()) onFile = true
     // The same review under another id keeps the finding in view.
     if (!current() && !onFile) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
     settleUntil = performance.now() + 1500
@@ -2264,6 +2286,7 @@ function show(result: ParseResult, same = false) {
   }
 }
 
+wireSymbols()
 bindKeys()
 
 // ---- Orca wiring ----
@@ -2375,7 +2398,7 @@ diffResize.observe(document.body)
 diffResize.observe(diffEl)
 
 /** What the cursor may point at in code: each file's diff sides, or the walkthrough's file. */
-function codeViews(): CodeView[] {
+export function codeViews(): CodeView[] {
   const views: CodeView[] = []
   if (walk) {
     if (!walkEditor || !walkStop || !walkAtShownStop()) return views
@@ -2456,10 +2479,14 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
     if (path) place = { ...place, path, ref: ref ?? place.ref, resolveSuffix: undefined, deletedFallback: undefined }
     file = review?.files.find((f) => f.path === path)
   }
-  const side = place.ref === 'base' ? 'LEFT' : 'RIGHT'
-  if (!file || anchorLine(file, side, place.line) === undefined) return read()
-  if (inDeletedZone(file, side, place.line)) return read()
-  showLine(file.path, side === 'LEFT' ? 'old' : 'new', place.line)
+  if (!file || !showInDiff(file, place.ref, place.line)) read()
+}
+/** Goes to a line in the diff; false when the diff does not show it, or not at a place of its own. */
+export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolean {
+  const side = ref === 'base' ? 'LEFT' : 'RIGHT'
+  if (anchorLine(file, side, line) === undefined || inDeletedZone(file, side, line)) return false
+  showLine(file.path, side === 'LEFT' ? 'old' : 'new', line)
+  return true
 }
 /** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment. */
 function showLine(path: string, side: 'old' | 'new', line: number, mark = false) {
@@ -2581,7 +2608,7 @@ cursor = mountCursor({
   walking: () => !!walk,
   walk: () => {
     const f = walkFinding()
-    return f && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
+    return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
   blocked: () => mode.kind === 'finish' || !hub.wideEl.hidden,
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.

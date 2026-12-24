@@ -468,6 +468,10 @@ if (process.argv[6] === 'thread-reopen') {
     }` })
 }
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'symbols') {
+  await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 // Build with Monaco external. The stub releases both pinned file reads after the initial paint.
 if (process.argv[5] === 'syntax') {
   const assert = (await import('node:assert/strict')).default
@@ -4136,6 +4140,184 @@ if (process.argv[5] === 'finish-command') {
   console.log('PASS finish-command')
   process.exit(0)
 }
+// The last undecided finding (node real.mjs normal|off sample unified last-decision [after], PERSIST=marks): its card closes, the code stays,
+// the finish button has the focus, and the bar says what is next until it is done.
+if (process.argv[5] === 'last-decision') {
+  const assert = (await import('node:assert/strict')).default
+  const shot = async (name) => writeFileSync(join(OUT, `last-decision-${name}-${level}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const until = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(`${expr}: ${await ev('document.body.innerText.slice(-300)')} ${logs.join(' ')}`)
+  }
+  const press = async (sel) => {
+    const at = await ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r?.height ? [r.x + r.width / 2, r.y + r.height / 2] : null })()`)
+    assert.ok(at, sel)
+    await click(...at)
+  }
+  const TEXT = '모두 판정했어요. ⌘↵로 리뷰를 완료하세요'.replace('⌘', process.platform === 'darwin' ? '⌘' : 'Ctrl+')
+  const SAYS = `document.querySelector('.bar .msg-line').textContent === ${JSON.stringify(TEXT)}`
+  await until("!!window.__text && !!document.querySelector('.card')")
+  const seeded = await ev('window.__text')
+  /** All decided but `ids`; the last of them is open. */
+  const leave = async (ids, change = {}) => {
+    const review = JSON.parse(seeded)
+    for (const f of review.findings) {
+      delete f.decision
+      if (!ids.includes(f.id)) f.decision = { state: 'accepted', at: '2026-12-18T10:00:00Z' }
+      else Object.assign(f, change)
+    }
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify(review))})`)
+    await until(`!(${SAYS})`)
+    await ev(`document.querySelector('.row[data-anchor="row.${ids.at(-1)}"]').click()`)
+    await until(`!!document.querySelector('.card#card-${ids.at(-1)}')?.getBoundingClientRect().height`)
+    await sleep(900)
+  }
+  const place = (line) => ev(`(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replace(/\\u00a0/g, ' ').includes(${JSON.stringify(line)})); return l && Math.round(l.getBoundingClientRect().top) })()`)
+  const state = () => ev(`({ card: !!document.querySelector('.card'), says: ${SAYS}, focus: document.activeElement.dataset.anchor, dialog: !!document.querySelector('.summary') })`)
+  const closed = { card: false, says: true, focus: 'bar.send', dialog: false }
+  const undone = async (id, why) => {
+    await key('u', 'KeyU')
+    await until(`!!document.querySelector('.card#card-${id}')`)
+    await sleep(300)
+    assert.equal(await ev(`JSON.parse(window.__ackBuffer()).findings.some((f) => f.id === '${id}' && f.decision)`), false, why)
+    assert.equal(await ev(`document.querySelector('.bar .msg-line').dataset.say ?? null`), null, why + ': the sentence is gone')
+  }
+  const id = 'post-not-idempotent', code = "method: 'POST'"
+
+  if (process.argv[6] === 'shots') {
+    await leave([id])
+    await shot('open')
+    await key('a', 'KeyA')
+    await sleep(2600)
+    await shot('decided')
+    await sleep(4500)
+    await shot('later')
+    process.exit(0)
+  }
+  const done = async (why) => {
+    await until("!document.querySelector('.card')")
+    await until(SAYS)
+    await sleep(200)
+    assert.deepEqual(await state(), closed, why)
+  }
+  if (process.argv[6] !== 'after') {
+    // A screen reader's lines, as they come.
+    await ev(`window.__said = []; new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((n) => window.__said.push(n.textContent)))).observe(document.querySelector('.question-status'), { childList: true }); true`)
+    for (const how of ['key', 'button']) {
+      await leave([id])
+      const before = [await place(code), await ev("document.querySelector('.diff').scrollTop")]
+      assert.ok(before[0])
+      await ev('window.__said.length = 0')
+      how === 'key' ? await key('a', 'KeyA') : await press('.card [data-anchor="btn.accept"]')
+      await until("!document.querySelector('.card')")
+      await sleep(300)
+      assert.deepEqual([await place(code), await ev("document.querySelector('.diff').scrollTop")], before, how + ': the code stays')
+      await sleep(how === 'key' ? 5500 : 2200) // longer than the 5 s the cursor's words had
+      assert.deepEqual(await state(), closed, how)
+      await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), title: 'Redrawn' })); true`)
+      await until("document.querySelector('h1').textContent === 'Redrawn'")
+      assert.deepEqual(await state(), closed, how + ': redrawn')
+      assert.equal(await ev(`window.__said.filter((x) => x.includes('모두 판정했어요')).length`), 1, how + ': said once')
+      assert.equal(await ev(`[...document.querySelectorAll('.ac-label, .ac-layer *')].some((x) => x.checkVisibility() && x.textContent.includes('모두 판정했어요'))`), false, 'the cursor does not repeat it')
+      await undone(id, how)
+    }
+    // Dismissed with a reason.
+    await leave([id])
+    await key('d', 'KeyD')
+    await sleep(200)
+    await key('1', 'Digit1')
+    await done('dismissed')
+    await undone(id, 'dismissed')
+
+    // A picked option.
+    await leave([id], { options: ['Send a key', 'Never retry'] })
+    await key('2', 'Digit2')
+    await done('a picked option')
+
+    // Several at once: U brings back the one that was open, the next U the other.
+    await leave(['magic-retries', id])
+    for (const x of ['magic-retries', id]) {
+      await ev(`document.querySelector('.row[data-anchor="row.${x}"]').click()`)
+      await sleep(200)
+      await key('x', 'KeyX')
+    }
+    await key('a', 'KeyA')
+    await done('several')
+    await undone(id, 'several')
+
+    // From its walkthrough: the code is back at the finding.
+    await leave([id])
+    await key('e', 'KeyE')
+    await until("!document.querySelector('.walk').hidden")
+    await sleep(300)
+    await key('a', 'KeyA')
+    await done('a walkthrough')
+    assert.ok(await ev("document.querySelector('.walk').hidden"))
+    const at = await place(code)
+    assert.ok(at > 60 && at < await ev('innerHeight - 60'), 'the finding is on screen: ' + at)
+    console.log('PASS last-decision')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
+
+  // Text in the card's box is back with the card. Esc in the finish dialog leaves U and the sentence as they were.
+  await leave([id])
+  await key('c', 'KeyC')
+  await until("document.activeElement.matches('.compose.in-card textarea')")
+  await cdp('Input.insertText', { text: 'Half a thought' })
+  await sleep(500) // the card has its new height
+  await press('.card [data-anchor="btn.accept"]')
+  await done('with a text begun')
+  // With its character, or Chrome does not press the button.
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await until("!!document.querySelector('.summary')")
+  assert.equal(await ev("document.querySelector('.bar .msg-line').textContent"), '', 'gone behind the dialog')
+  await key('Escape', 'Escape')
+  await done('back from the dialog')
+  await undone(id, 'after the dialog')
+  assert.equal(await ev("document.querySelector('.compose.in-card textarea')?.value"), 'Half a thought')
+
+  // Decided again from the list: the card stays, as before.
+  await key('Escape', 'Escape')
+  await key('a', 'KeyA')
+  await done('accepted again')
+  await ev(`document.querySelector('.row[data-anchor="row.${id}"]')?.click() ?? document.querySelector('#card-${id}').click()`)
+  await until("!!document.querySelector('.card')")
+  await key('a', 'KeyA')
+  await sleep(2600)
+  assert.ok(await ev(`!!document.querySelector('.card') && ${SAYS}`), 'a finding decided before stays open')
+
+  // The tab left and come back to: no card opens by itself, and the sentence is there.
+  await leave([id])
+  await key('a', 'KeyA')
+  await done('before leaving the tab')
+  await ev('window.__ackBuffer(); true') // saved
+  await sleep(600)
+  await cdp('Page.reload')
+  await until(`document.querySelector('.bar .msg-line') && ${SAYS}`)
+  await sleep(800)
+  assert.equal(await ev("!!document.querySelector('.card')"), false, 'still closed after a tab return')
+  // A new finding takes the sentence away; so does the hand-off.
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.findings.push({ ...r.findings[0], id: 'new', decision: undefined, title: 'New' }); window.__replace(JSON.stringify(r)) })()`)
+  await until(`!(${SAYS})`)
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.findings.pop(); window.__replace(JSON.stringify(r)) })()`)
+  await until(SAYS)
+  await ev(`(() => { window.__handlers['review.diskText'] = async () => ({ text: window.__text }); window.__handlers['review.handoff'] = async () => ({}) })()`)
+  await press('[data-anchor="bar.send"]')
+  await until("!!document.querySelector('.summary .send-review')")
+  await press('.summary .send-review')
+  bundle('src/decisions.ts')
+  const { submissionKey } = await import(join(OUT, 'rd', 'decisions.mjs'))
+  const sent = submissionKey(JSON.parse(await ev('window.__ackBuffer()')))
+  await ev(`window.__pon['handoff.done'].forEach((f) => f({ result: { agent: 'claude', at: new Date().toISOString(), path: 'live', workspace: 'sample', terminalId: 't-1', file: 'x', key: ${JSON.stringify(sent)} } }))`)
+  await until("document.querySelector('.bar .send').disabled && document.querySelector('.bar .send').textContent.includes('전달')")
+  assert.equal(await ev("document.querySelector('.bar .msg-line').dataset.say ?? null"), null, 'handed over')
+  console.log('PASS last-decision after')
+  process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+}
 if (process.argv[5] === 'review-frames') {
   await ev(`(() => {
     const disk = JSON.stringify({ ...JSON.parse(window.__text), title: 'Latest client review' })
@@ -4896,10 +5078,12 @@ if (process.argv[5] === 'gh') {
   const press = async (sel, text, held) => {
     let p
     // A redrawn card has no size for one frame: a look in that frame finds nothing, or nothing to scroll to.
+    // Something over it, as the bar below the list, would take the press, also when a redraw just moved it there: looked again, and scrolled.
     for (let i = 0; i < 10 && !p; i++) {
-      await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60) e.scrollIntoView({ block: 'center' }); return } })()`)
+      await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60 || !e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) e.scrollIntoView({ block: 'center' }); return } })()`)
       await sleep(400)
       p = await rectOf(sel, text)
+      if (p && i < 9 && !await ev(`!!document.elementFromPoint(${p})?.closest(${JSON.stringify(sel)})`)) p = undefined
     }
     if (!p) throw new Error('no ' + sel + ' ' + (text ?? ''))
     if (held) {
@@ -5512,6 +5696,7 @@ if (process.argv[5] === 'gh') {
 
     // A thread without a line has its reply box here alone: the reply an answer suggests shows in it, and is used up at the press.
     if (process.env.AGENT) {
+      if (process.env.W) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
       await conversation()
       const at = item('apart-3'), box = `document.querySelector('${at} .gh-reply textarea')`
       const suggested = () => ev(`(() => { const g = document.querySelector('${at} .gh-ghost'); return g?.checkVisibility() ? g.firstChild.textContent : null })()`)
@@ -5519,7 +5704,7 @@ if (process.argv[5] === 'gh') {
       await ev(`(() => {
         const api = window.__handlers, read = api['gh.reload']
         window.__suggest = {}
-        api['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
+        api['ask.replies'] = (input) => (window.__looked = input, { replies: Object.fromEntries(input.ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
         api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input))
       })()`)
       let asked = 0
@@ -5537,10 +5722,31 @@ if (process.argv[5] === 'gh') {
       await press(`${at} .gh-asked .gh-ask textarea`)
       await type('Only there?')
       await press(`${at} .gh-asked .gh-ask button.primary`)
-      await answer('In two places.', 'Yes, the header and the footer use it.')
-      await ev(`${box}.scrollIntoView({ block: 'center' })`)
+      // Answered by a session whose review_reply has no githubReply yet: the reply ends its text, and the worker's own code takes it out.
+      // The person is in the empty box meanwhile.
+      await wait(`window.__asked?.length === ${++asked}`)
+      const prompt = await ev('window.__asked.at(-1)')
+      const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)[1]
+      await ev(`${box}.scrollIntoView({ block: 'center' }); ${box}.focus()`)
+      await wait(`window.__looked?.ids.includes('${id}')`)
+      const { takeReplies, writeReply } = await import('../../src/ask-reply.ts')
+      const { mkdtempSync, rmSync } = await import('node:fs')
+      const home = mkdtempSync(join((await import('node:os')).tmpdir(), 'verdict-old-session-'))
+      await writeReply(home, id, { text: 'In two places.\n\n````github-reply\nYes, the header and the footer use it.\n````', at: '', agentId: 'claude' })
+      const taken = await takeReplies(home, [id], await ev('window.__looked.suggest'))
+      rmSync(home, { recursive: true })
+      await ev(`Object.assign(window.__suggest, ${JSON.stringify(taken)})`)
+      await wait(`document.querySelector('${at} .gh-asked').innerText.includes('In two places.')`)
       await sleep(300)
       await shot(`conversation-suggested-${tag}`)
+      const room = await ev(`(() => { const card = document.querySelector('${at} .gh-thread').getBoundingClientRect(); return ['textarea', '.gh-hint', '.gh-row button'].map((part) => { const b = document.querySelector('${at} .gh-reply ' + part).getBoundingClientRect(); return Math.min(b.left - card.left, card.right - b.right, card.bottom - b.bottom) }) })()`)
+      console.log('REPLY ROOM', JSON.stringify(room))
+      assert.ok(room.every((gap) => gap >= 8), `the reply part keeps clear of the card's edges: ${room}`)
+      assert.ok(prompt.includes('If review_reply lacks githubReply') && prompt.includes('fenced ````github-reply'))
+      assert.equal(await suggested(), 'Yes, the header and the footer use it.')
+      assert.equal(await ev(`document.querySelector('${at} .gh-asked').innerText.includes('footer')`), false, 'the reply is not in the answer too')
+      assert.equal(await ev(`document.activeElement === ${box}`), true, 'the person is still in the box')
+      assert.equal(await ev(`(() => { const b = document.querySelector('${at} .gh-take').getBoundingClientRect(); return !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('.gh-take') })()`), true, 'its Tab key is in view, nothing scrolled')
       assert.deepEqual(await ev(`[...document.querySelectorAll('${at} .gh-ghost, ${at} .gh-ghost *')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 1)`), [], 'nothing runs out sideways')
       await ev(`${box}.focus()`)
       await key('Tab', 'Tab')
@@ -7807,8 +8013,14 @@ if (process.argv[5] === 'gh') {
     // (Here, the closed one is asked again for the steps below.)
     await press(`${thread} .gh-asked:last-of-type button[aria-label="닫기"]`)
     assert.equal(await suggested(), null)
-    await answer(await ask('다른 곳은 정말 괜찮아?'), '네, 괜찮습니다.', NEWEST)
+    const last = await ask('다른 곳은 정말 괜찮아?')
+    await toBox()
+    await focus()
+    await answer(last, '네, 괜찮습니다.', NEWEST)
     await shows(NEWEST)
+    assert.equal(await inBox(), true) // it shows in a box that has the focus already
+    await shot('focused')
+    await toBox()
 
     // Tab takes it as text the person can undo; so does its key under the mouse. Neither posts.
     await focus()

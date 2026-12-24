@@ -87,6 +87,44 @@ test('an answer can suggest a GitHub reply; one that is not plain short text nev
   }
 })
 
+test('an answer without the githubReply field can end with the reply in a block; anything else stays in the answer', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'verdict-reply-block-'))
+  const previous = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+  process.env.HOME = process.env.USERPROFILE = home
+  const worker = await mountWorker(main, { host: mockHost({}) })
+  try {
+    await mkdir(repliesDir(home), { recursive: true })
+    const read = async (text: string, more = {}, suggest = ['q-old']) => {
+      await writeFile(join(repliesDir(home), 'q-old.json'), JSON.stringify({ text, at: '', ...more }))
+      const got = await worker.request('ask.replies', { ids: ['q-old'], suggest })
+      assert.ok('replies' in got)
+      return got.replies['q-old']
+    }
+    const good = 'It is used.\n\n````github-reply\nYes, it is.\n````\n'
+    assert.deepEqual(await read(good), { at: '', text: 'It is used.', githubReply: 'Yes, it is.' })
+    assert.deepEqual(await read('Code:\n```ts\na()\n```\r\n```github-reply\r\nYes.\r\n```\r\n'), { at: '', text: 'Code:\n```ts\na()\n```', githubReply: 'Yes.' })
+    assert.deepEqual(await read('Round it.\n````github-reply\nPlease round:\n```suggestion\n  return 1\n```\n````'), { at: '', text: 'Round it.', githubReply: 'Please round:\n```suggestion\n  return 1\n```' })
+    // The field wins, and a question that asked for no reply gets none.
+    assert.deepEqual(await read(good, { githubReply: 'From the field.' }), { at: '', text: good, githubReply: 'From the field.' })
+    assert.deepEqual(await read(good, {}, []), { at: '', text: good })
+    for (const plain of [
+      'A.\n````github-reply\nnever closed',
+      'A.\n````github-reply\nclosed by too few\n```',
+      'A.\n```github-reply\nTwo:\n```suggestion\nx\n```\n```',
+      'A.\n````github-reply\nin the middle\n````\nMore.',
+      'A.\n````md\n```github-reply\nan example\n```\n````',
+      'A.\n````github-reply\n' + 'x'.repeat(1001) + '\n````',
+      'A.\n````github-reply\nhid\u202eden\n````',
+      'A.\n````github-reply\n````',
+      '````github-reply\nnothing else\n````'
+    ]) assert.deepEqual(await read(plain), { at: '', text: plain })
+  } finally {
+    await worker.deactivate()
+    for (const [key, value] of Object.entries(previous)) value === undefined ? delete process.env[key] : (process.env[key] = value)
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
 test('review_reply carries ordered trace hops to the line question', async () => {
   const homedir = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'
   const previous = process.env[homedir]

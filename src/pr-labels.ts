@@ -1,4 +1,4 @@
-import type { HiddenRepo, PrProject } from 'orca'
+import type { HiddenRepo, PrListKey, PrProject } from 'orca'
 
 export const IN_PROGRESS_SETTING = 'inProgressLabels'
 /** The labels of the setting's text, as GitHub tells them apart: case does not count. Anything but text is an unread setting. */
@@ -6,6 +6,9 @@ export function inProgressLabels(setting: unknown): string[] {
   const names = (typeof setting === 'string' ? setting : 'WIP, DMG').split(',').map(name => name.trim()).filter(Boolean)
   return [...new Map(names.map(name => [name.toLowerCase(), name])).values()].slice(0, 10)
 }
+
+/** Whether this list leaves out the PRs with one of those labels. */
+export const hidesLabels = (key: PrListKey) => key === 'review' || key === 'needsReview'
 
 const MOST = 100
 
