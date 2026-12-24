@@ -7343,7 +7343,7 @@ if (process.argv[5] === 'gh') {
   }
 
   // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
-  if (['asked', 'line-answers', 'change-approval', 'ask-redraw'].includes(scene)) {
+  if (['asked', 'line-answers', 'change-approval', 'ask-redraw', 'ask-left'].includes(scene)) {
     const test = process.env.ANSWER_TEST
     const self = scene === 'line-answers' && process.env.ANSWER_SELF
     const card = self ? '.ac-question:not([hidden])' : '.gh-asked'
@@ -7389,6 +7389,49 @@ if (process.argv[5] === 'gh') {
     for (let i = 0; process.env.AGENT && !(await ev('!!JSON.parse(window.__text).skills')); i++) {
       if (i === 150) throw new Error('the skills of the session did not come')
       await sleep(100)
+    }
+    if (scene === 'ask-left') {
+      // Orca shows the agent's workspace while it types: the frame can go before it hears how its question ended.
+      const assert = (await import('node:assert/strict')).default
+      const until = async (expression) => {
+        for (let i = 0; i < 150; i++) {
+          if (await ev(expression).catch(() => false)) return
+          await sleep(100)
+        }
+        throw new Error(expression)
+      }
+      const TEXT = '이 세 줄은 왜 이렇게 바뀌었나요?'
+      const reopen = async () => {
+        await cdp('Page.reload')
+        await until("document.readyState === 'complete' && window.__sends === 0")
+      }
+      const waits = "document.querySelector('.gh-asked .gh-waiting')?.closest('.gh-asked').innerText.includes('이 세 줄은') && window.__ended.length === 1"
+      await ev('window.__askLeft()')
+      await ask('export function discount', "'VIP'", TEXT)
+      await until("window.__sends === 1 && !!sessionStorage.ghView && JSON.parse(sessionStorage.ghView).view.sending?.length === 1")
+      // Not sent: the box is back with the text and why, also the next time the tab opens.
+      await reopen()
+      await until(waits)
+      assert.deepEqual(await ev('[window.__sends, window.__ended[0] === sessionStorage.askId]'), [0, true], 'it asks how that question ended and sends nothing')
+      await ev(`window.__refused(new Error('\u2063i18n:agent.notShown{"workspace":"sample"}'))`)
+      const back = `document.querySelector('.gh-compose textarea')?.value === '${TEXT}' && document.querySelector('.gh-compose [role=alert]')?.innerText.includes('sample') && !document.querySelector('.gh-asked')`
+      await until(back)
+      await show(TEXT)
+      await shot('ask-left-refused')
+      await until("JSON.parse(sessionStorage.ghView).view.failed?.length === 1")
+      await reopen()
+      await until(back)
+      // Sent again and lost again, this time delivered: its card waits for the answer, and nothing looks unsent.
+      await press('.gh-compose button', '질문')
+      await until("window.__sends === 1 && JSON.parse(sessionStorage.ghView).view.sending?.length === 1")
+      await reopen()
+      await until(waits)
+      await ev("window.__sent({ path: 'live', agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'sample' } })")
+      await until("JSON.parse(sessionStorage.ghView).view.questions?.[0].turns[0].sent === true")
+      assert.deepEqual(await ev(`[window.__sends, document.querySelectorAll('.gh-asked').length, !!document.querySelector('.gh-compose'), JSON.parse(sessionStorage.ghView).view.sending ?? null]`), [0, 1, false, null])
+      await shot('ask-left-sent')
+      console.log('PASS a question whose frame went away ends once, sent or back in its box with why')
+      process.exit(0)
     }
     await ask('export function discount', "'VIP'", scene === 'change-approval' ? '할인 계산을 정리하고 푸시해줘' : '이 세 줄은 왜 이렇게 바뀌었나요?')
     if (scene === 'ask-redraw') {

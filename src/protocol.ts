@@ -30,7 +30,9 @@ export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's fi
 
 export type GhTurn = { id: string; q: string; since: number; /** Its place among the questions, asked or approved: a clock can go back. */ order?: number; /** Its place before an approval that is still being sent. */ askedOrder?: number; sent?: boolean; answer?: string; /** It asked for a GitHub reply. */ suggest?: boolean; /** The GitHub reply its last answer suggests. */ githubReply?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
 export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; /** The changed-behavior sentence it was asked from. */ behavior?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
-export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
+export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[]; /** The open box whole (`composer` is its key): a question's box needs the lines it is about. */ box?: object; sending?: GhSending[]; /** Why a box's question was not sent, by its draft key. */ failed?: [string, string][] }
+/** A question on its way: the draft it is from (`key`) and, for one about lines, the box its card took the place of. */
+export type GhSending = { id: string; key: string; text: string; box?: object }
 /** What approving a proposal would do now. The card shows it, and the worker sends only while it still holds. */
 export type ChangePlan = {
   pr: string; viewer: string; branch: string; projects: { id: string; name: string }[]
@@ -201,9 +203,11 @@ declare module 'orca' {
     'agent.models': { input: { workspacePath?: string; github?: PrWhere; agent: string; restore?: true }; output: { models?: AgentModel[]; stale?: true } }
     /** Finding questions go to the attached terminal and use review_answer; other questions can resume or launch. */
     'agent.ask': {
-      input: { github?: PrWhere; prompt: string; /** The loaded PR, and how much of `prompt` its description must leave whole (the question; its context may be cut). */ pr?: PrIntent & { keep: number }; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
+      input: { /** A question about lines: asked again under its id, it is not sent again (agent.asked says how it ended). */ id?: string; github?: PrWhere; prompt: string; /** The loaded PR, and how much of `prompt` its description must leave whole (the question; its context may be cut). */ pr?: PrIntent & { keep: number }; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
+    /** How the question sent under `id` ended, once it has: for a tab that lost sight of it. Never sends anything. */
+    'agent.asked': { input: { id: string }; output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } } }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
     'ask.replies': { input: { ids: string[]; /** Those whose question asked for a GitHub reply. */ suggest?: string[] }; output: { replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer

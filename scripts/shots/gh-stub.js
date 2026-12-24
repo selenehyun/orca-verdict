@@ -109,6 +109,19 @@ Object.assign(window.__handlers, {
   'ask.replies': async ({ ids }) => { const r = window.__replies ?? {}; const replies = {}; for (const id of ids) if (r[id]) (replies[id] = { text: r[id], at: now() }), delete r[id]; return { replies } }
 })
 
+// The ask-left scene: no question is answered in the frame that sent it, a reopened one asks how it ended (window.__sent, __refused).
+window.__askLeft = () => {
+  sessionStorage.setItem('ask-left', '1')
+  window.__sends = 0
+  window.__ended = []
+  Object.assign(window.__handlers, {
+    'gh.view': ({ key, view }) => (sessionStorage.ghView = JSON.stringify({ key, view }), { ok: true }),
+    'agent.ask': ({ id }) => (window.__sends++, sessionStorage.askId = id, new Promise(() => {})),
+    'agent.asked': ({ id }) => (window.__ended.push(id), new Promise((ok, no) => { window.__sent = ok; window.__refused = no }))
+  })
+}
+if (sessionStorage.getItem('ask-left')) window.__askLeft()
+
 if (q.get('pickerPr')) {
   let reads = 0
   window.__handlers['agent.picker'] = async ({ choice }) => {

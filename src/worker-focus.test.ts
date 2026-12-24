@@ -648,3 +648,64 @@ test('a second run pressed while one runs is saved beside it: the first run’s 
   const both = writes.find((w) => Object.keys(w.value ?? {}).filter((k) => k.startsWith(file(bot))).length === 2)
   assert.ok(both && Object.values(both.value).some((d) => d.sent), JSON.stringify(writes.map((w) => Object.keys(w.value ?? {}))))
 })
+
+/** Orca as it is: workspace.open only asks the window to switch, the focus changes a moment later, and a terminal outside the
+ *  focused workspace is refused until then. */
+async function slowSwitch(agents: () => { terminalId: string; state: string }[], more: { stuck?: true } = {}) {
+  const x = await twoCopies(inBot, agents)
+  let switching: ReturnType<typeof setTimeout> | undefined
+  const refusals: string[] = []
+  const host = x.hostWith({}, {
+    'workspace.open': (p: { workspaceId: string }) => {
+      clearTimeout(switching)
+      if (!more.stuck) switching = setTimeout(() => (x.focus.ctx = p.workspaceId === 'ws-repo' ? inRepo : inBot), 150)
+      return { opened: true }
+    },
+    'terminal.sendText': (p: { terminalId: string; text: string }) => {
+      if (x.focus.ctx !== inRepo) throw (refusals.push(p.terminalId), new Error('terminal is outside the active worktree'))
+      x.sent.push(p)
+      return { accepted: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  await x.bind()
+  return { ...x, host, refusals }
+}
+
+test('a question about lines reaches the agent of another workspace once, and the person is back in the review', async () => {
+  const { focus, host, sent, refusals } = await slowSwitch(() => [{ terminalId: 't-1', state: 'done' }])
+  const out = await worker!.request('agent.ask', { github: { owner: 'o', repo: 'r' }, prompt: 'why this line?' })
+  assert.deepEqual([out.terminalId, sent.map((x) => x.text), refusals], ['t-1', ['why this line?'], []])
+  await until(() => focus.ctx === inBot, 'the review is shown again')
+  assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'ws-repo' }, { workspaceId: 'ws-bot' }])
+})
+
+test('a tab that lost sight of its question hears how it ended, and the question never goes twice', async () => {
+  const { focus, sent } = await slowSwitch(() => [{ terminalId: 't-1', state: 'done' }])
+  const ask = { id: 'q-lines', github: { owner: 'o', repo: 'r' }, prompt: 'why this line?' }
+  // Orca drops the frame while the agent's workspace shows: nobody hears this answer.
+  void worker!.request('agent.ask', ask, { panel: 'gone' })
+  await until(() => focus.ctx === inRepo, 'the agent’s workspace shows')
+  const ended = await worker!.request('agent.asked', { id: 'q-lines' }, { panel: 'reopened' })
+  assert.deepEqual([ended.terminalId, sent.length], ['t-1', 1])
+  await worker!.request('agent.ask', ask, { panel: 'reopened' })
+  assert.equal(sent.length, 1)
+  await assert.rejects(worker!.request('agent.asked', { id: 'q-other' }), /agent\.askUnknown/)
+})
+
+test('a question whose workspace Orca does not show is not sent, says so in the review, and leaves the review on screen', async () => {
+  const { bot, file, focus, host, sent } = await slowSwitch(() => [{ terminalId: 't-1', state: 'done' }], { stuck: true })
+  const f1 = { id: 'f1', severity: 'major', file: 'a.ts', line: 1, title: 'T', message: 'M', thread: [] }
+  await writeFile(file(bot), JSON.stringify({ ...JSON.parse(await readFile(file(bot), 'utf8')), findings: [f1] }))
+  await worker!.request('review.bind', { title: 'PR', findingIds: ['f1'], id: 'rev-1', tags: await tagsOf(file(bot)), chosen: file(bot) })
+  const github = { owner: 'o', repo: 'r' }
+  const tags = await tagsOf(file(bot))
+  await Promise.all([
+    assert.rejects(worker!.request('agent.ask', { id: 'q-lines', github, prompt: 'why this line?' }), /agent\.notShown/),
+    assert.rejects(worker!.request('agent.ask', { github, prompt: 'why?', review: { tags }, findingId: 'f1', request: { id: 'q1', kind: 'question', text: 'why?', at: '2026-01-01T00:00:00Z' } }), /agent\.notShown/)
+  ])
+  await assert.rejects(worker!.request('agent.asked', { id: 'q-lines' }), /agent\.notShown/)
+  const [q] = JSON.parse(await readFile(file(bot), 'utf8')).findings[0].explain.requests
+  assert.deepEqual([q.id, /agent\.notShown/.test(q.error)], ['q1', true])
+  assert.deepEqual([sent, focus.ctx, host.callsOf('workspace.open').at(-1)], [[], inBot, { workspaceId: 'ws-bot' }])
+})

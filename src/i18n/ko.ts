@@ -841,6 +841,8 @@ export const ko: Catalog = {
   'agent.stoppedHow': "{tail, select, none {상태 표시줄의 Verdict를 눌러 터미널에서 이유를 확인한 뒤 다시 요청하세요.} other {마지막 출력: “{tail}”. 상태 표시줄의 Verdict를 눌러 터미널을 연 뒤 다시 요청하세요.}}",
   'agent.gaveUp': "{what}. {how}",
   'agent.questionNoSession': '답변할 에이전트 세션이 없어요. 리뷰 상단에서 에이전트를 열거나 시작한 뒤 다시 물어보세요.',
+  'agent.notShown': "에이전트가 있는 {workspace}를 Orca가 열지 못해 질문을 보내지 않았어요. 다시 물어보세요.",
+  'agent.askUnknown': "이 질문이 전달됐는지 확인하지 못했어요. 에이전트가 이미 받았을 수 있으니 터미널을 확인한 뒤 다시 물어보세요.",
   'agent.findingGone': "이 지적이 리뷰 파일에 더는 없어서 질문을 보내지 않았어요. 리뷰를 다시 열고 다시 물어보세요.",
   'statusbar.more': "{text} · 외 {n}개",
   'skills.fail.lastLines': "마지막 출력: “{tail}”.",
