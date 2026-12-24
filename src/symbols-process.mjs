@@ -10,3 +10,4 @@ const thread = new Worker(new URL('./symbols-thread.mjs', import.meta.url), { wo
 thread.on('message', (m) => process.send(m))
 process.on('message', (m) => thread.postMessage(m))
 process.on('disconnect', () => process.kill(process.pid, 'SIGKILL'))
+if (!process.connected) process.kill(process.pid, 'SIGKILL') // gone before this listened

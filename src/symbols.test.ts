@@ -570,25 +570,30 @@ async function handler(life: AbortSignal) {
   symbolRequests({ log() {}, panels: { post() {}, handle: (name: string, answer: Find) => name === 'symbols.find' && (ask = answer) } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life)
   return (path: string, line: number, col: number, word: string, signal = life) => ask({ id: path, want: 'definition', where: { ref: 'feature' }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
 }
-/** The process the next search starts, once it was told a text with `part` in it. */
-const engineTold = (part: string) => new Promise<ChildProcess>((ok) => {
+/** The process the next search starts, once it was sent a message that `is` the one. */
+const engineSent = (is: (m: { type: string; id?: number; value?: unknown }) => boolean) => new Promise<ChildProcess>((ok) => {
   // Told of before it is started: what it runs is known right after.
   subscribe('child_process', function made({ process: child }) {
     queueMicrotask(() => {
       if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
       unsubscribe('child_process', made)
-      const send = child.send
+      const send = child.send!
       child.send = (m) => {
-        const { value } = m as { value?: unknown }
         const sent = send.call(child, m)
-        if (Array.isArray(value) && value.some((text) => String(text).includes(part))) ok(child)
+        if (is(m as Parameters<typeof is>[0])) ok(child)
         return sent
       }
     })
   })
 })
-// An abort is how V8 ends a process whose thread needs more memory than Node leaves it at its limit.
-for (const how of ['cancelled', 'aborted'])
+/** The system refuses the next process with this error number; Node does the rest. */
+const refuseNext = (errno: number) => subscribe('child_process', function made({ process: child }) {
+  unsubscribe('child_process', made)
+  ;(child as unknown as { _handle: { spawn(): number } })._handle.spawn = () => -errno
+})
+// An abort is how V8 ends a process whose thread needs more memory than Node leaves it at its limit. Without a free file
+// descriptor (24, EMFILE) Node returns a process that never started; without memory (12, ENOMEM) it throws.
+for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file descriptor for the next process', 24], ['aborted with no memory for the next process', 12]] as [string, number?][])
   test(`a search the thread cannot end, ${how}, ends alone, and the others go on`, async () => {
     // TypeScript makes a pattern of a config a regular expression: this one takes minutes.
     const slow = `${'b'.repeat(60)}/x.ts`
@@ -596,16 +601,21 @@ for (const how of ['cancelled', 'aborted'])
     const life = new AbortController()
     const search = await handler(life.signal)
     // The thread is lost once it is told what the config says: nothing is read after that.
-    const lost = engineTold('*b*b')
+    const lost = engineSent((m) => Array.isArray(m.value) && m.value.some((text) => String(text).includes('*b*b')))
+    const queued = engineSent((m) => m.type === 'find' && m.id === 2)
     try {
       const stop = new AbortController()
       const stuck = search(slow, 1, 14, 'a', stop.signal)
       const engine = await Promise.race([lost, stuck.then(() => assert.fail('it ended before it was lost'))])
       const waiting = search('src/cart.ts', 6, 33, 'apply')
+      await queued
+      if (errno) refuseNext(errno)
       if (how === 'cancelled') stop.abort()
       else engine.kill('SIGABRT')
       assert.deepEqual(await stuck, { state: 'unknown', limit: true })
-      assert.deepEqual((await waiting).places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
+      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true })
+      const { places } = await (errno ? search('src/cart.ts', 6, 33, 'apply') : waiting)
+      assert.deepEqual(places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
     } finally {
       life.abort()
     }

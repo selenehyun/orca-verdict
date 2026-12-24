@@ -23,8 +23,10 @@ declare module 'node:child_process' {
   }
   export type ChildProcess = {
     spawnargs: string[]
+    pid?: number
     channel?: { unref(): void }
-    send(message: unknown): boolean
+    /** None when it could not start. */
+    send?(message: unknown): boolean
     kill(signal: 'SIGKILL' | 'SIGABRT'): boolean
     unref(): void
     on(event: 'message', fn: (message: any) => void): void

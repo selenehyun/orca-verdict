@@ -224,7 +224,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     owed = 0
     clearTimeout(watch)
     inThread.clear()
-    gone?.kill('SIGKILL')
+    // One that could not start has no pid, and a kill would go to Verdict's own process group.
+    if (gone?.pid) gone.kill('SIGKILL')
   }
   /** Ends the thread for the one search it does not come back from; those waiting behind it get a new one. */
   const stuck = () => {
@@ -232,14 +233,19 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     jobs.delete(turn!)
     end()
     job?.done(cut(job))
-    if (jobs.size) thread = start()
-    for (const { message } of jobs.values()) thread!.send(message)
+    try {
+      if (jobs.size) thread = start()
+    } catch (e) {
+      orca.log(`symbols process: ${(e as Error).message}`)
+      drop()
+    }
+    // No `send`: it could not start, and its error event ends these searches.
+    for (const { message } of jobs.values()) thread!.send?.(message)
   }
   /** A thread that ended by itself, out of memory: that is the search it was on, too. */
   const fell = (w: ChildProcess) => w === thread && (turn === undefined ? drop() : stuck())
   /** Ends the thread; a search still in it ends as cut short. */
   const drop = () => {
-    if (!thread) return
     end()
     for (const [id, job] of jobs) (jobs.delete(id), job.done(cut(job)))
   }
@@ -267,7 +273,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         const tell = (told: object) => {
           if (w !== thread) return
           owed--
-          w.send({ type: 'told', n: m.n, ...told })
+          w.send?.({ type: 'told', n: m.n, ...told })
           heard()
         }
         void answer.then((value) => tell({ value }), (e: unknown) => tell({ error: e instanceof Error ? e.message : String(e) }))
@@ -366,11 +372,11 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }
     return new Promise<SymbolAnswer>((done, fail) => {
       stop.addEventListener('abort', () => {
-        thread?.send({ type: 'cancel', id: n })
+        thread?.send?.({ type: 'cancel', id: n })
         if (turn === n) heard()
       }, { once: true })
       jobs.set(n, { source, ...(source.scope ? { room: { left: MAX_REMOTE_FILES } } : {}), signal: stop, rows: 0, message, done, fail, send: (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }) })
-      thread!.send(message)
+      thread!.send?.(message)
     }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a))
   })
   /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */
