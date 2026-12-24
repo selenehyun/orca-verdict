@@ -613,6 +613,7 @@ export const ko: Catalog = {
   'gh.lessCode': "코드 접기",
   'gh.codeLines': "코드 {n}줄",
   'gh.wide': "넓게 보기",
+  'gh.wideHere': "오른쪽에서 보는 중",
   'gh.backToCode': "코드로 돌아가기",
   'gh.unread.comments': "일반 댓글을 읽지 못했어요.",
   'gh.unread.reviews': "리뷰 총평을 읽지 못했어요.",

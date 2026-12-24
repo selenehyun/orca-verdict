@@ -613,6 +613,7 @@ export const ja: Catalog = {
   'gh.lessCode': "コードを隠す",
   'gh.codeLines': "コード {n} 行",
   'gh.wide': "広く表示",
+  'gh.wideHere': "右側に表示中",
   'gh.backToCode': "コードに戻る",
   'gh.unread.comments': "全体へのコメントを読み込めませんでした。",
   'gh.unread.reviews': "レビューの総評を読み込めませんでした。",

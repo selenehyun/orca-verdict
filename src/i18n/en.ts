@@ -625,6 +625,7 @@ export const en = {
   'gh.lessCode': "Show less code",
   'gh.codeLines': "{n, plural, one {# line of code} other {# lines of code}}",
   'gh.wide': "Open wide",
+  'gh.wideHere': "Open on the right",
   'gh.backToCode': "Back to the code",
   'gh.unread.comments': "Could not read the general comments.",
   'gh.unread.reviews': "Could not read the review summaries.",

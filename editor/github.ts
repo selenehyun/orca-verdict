@@ -12,7 +12,7 @@ import { parseMarkdown, type Block, type Inline } from '../src/markdown'
 import { codeOf, coded, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
-import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl } from './conversation'
+import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -469,7 +469,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -583,7 +583,7 @@ const hasCheckout = () => {
   const review = r()
   return !!review && (!!review.repo || checkoutFor === loadSource(review))
 }
-function checkCheckout(fresh = false) {
+export function checkCheckout(fresh = false) {
   const review = r()
   if (!review?.github || review.repo) return Promise.resolve(true)
   const key = loadSource(review)
@@ -1366,11 +1366,14 @@ function sliceMarks(ranges: MarkRange[], start: number, end: number): MarkRange[
 }
 const markIds = (ranges: MarkRange[]) => ranges.flatMap(({ first, size }) => Array.from({ length: size }, (_, i) => first + i))
 
+/** Where the caret was in a box left: it is there again when the box is drawn in another place. */
+const carets = new Map<string, [number, number]>()
 function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void, operation?: string, composer?: Composer, /** Esc in the empty box. */ leave?: () => void) {
   const on = desk
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const ta = h('textarea', { class: 'gh-input', rows: '3', placeholder, 'aria-label': placeholder, 'data-key': key, 'data-box': operation, 'data-box-scope': on.scope }) as HTMLTextAreaElement
   ta.value = on.drafts.get(key) ?? ''
+  if (carets.has(key)) ta.setSelectionRange(...carets.get(key)!)
   /** What a dismissed suggestion is remembered by. */
   const offer = () => composer ?? replyTurn(key)
   const ghost = () => {
@@ -1446,7 +1449,7 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     if (x) on.about.set(key, lineLabel(x))
   })
   ta.addEventListener('focus', () => (focusKey = key))
-  ta.addEventListener('blur', () => focusKey === key && (focusKey = ''))
+  ta.addEventListener('blur', () => (carets.set(key, [ta.selectionStart, ta.selectionEnd]), focusKey === key && (focusKey = '')))
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation()
     if (on !== desk) return
@@ -1604,11 +1607,16 @@ export function commentEl(c: GhComment, readOnly: boolean): HTMLElement {
   )
 }
 
-/** A thread as a card on the diff, or whole in the conversation tab (`tab`: it has no line there) with the row of the code it was written on. */
-export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement }): HTMLElement {
+/** A thread as a card on the diff, or whole in the conversation tab (`tab`: it has no line there) with the row of the code it was written on.
+ *  `wide`: at full width, with the button that closes it. It is drawn there alone, and its card on the diff behind is an empty one as high. */
+export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElement; wide?: HTMLElement }): HTMLElement {
+  if (!tab && wideId() === x.id) {
+    const was = document.querySelector<HTMLElement>(`.diff :is([id="ght-${CSS.escape(x.id)}"], [data-held="${CSS.escape(x.id)}"])`)
+    return h('div', { class: was?.className ?? 'gh gh-thread', 'data-held': x.id, style: `box-sizing: border-box; height: ${was?.offsetHeight ?? 0}px` })
+  }
   const on = desk
   const state = threadState(x)
-  const folded = x.isResolved && !openResolved.has(x.id)
+  const folded = x.isResolved && !openResolved.has(x.id) && !tab?.wide
   const readOnly = x.isResolved && remote() && !hasCheckout()
   const checkoutError = readOnly && checkoutFailure?.source === loadSource(r()!) ? checkoutFailure.message : ''
   const replyKey = `reply:${x.id}`
@@ -1630,10 +1638,10 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
     x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
-    tab && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
+    tab?.reason && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
     folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(firstWords?.textContent || firstLine).slice(0, 80)}`) : null
   ]
-  const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
+  const disclosure = x.isResolved && !tab?.wide ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
     if (folded) (openResolved.add(x.id), void checkCheckout())
     else {
@@ -1649,13 +1657,14 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
     { class: `gh gh-thread ${state}${folded ? ' folded' : ''}`, id: `ght-${x.id}`, 'data-now': `thread:${x.id}`, 'aria-label': t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) }) },
     h(
       'header',
-      { class: 'gh-th-head' },
+      { class: `gh-th-head${tab?.wide ? ' wide-head' : ''}` },
       tab ? placeEl(x) : null,
-      tab && tab.reason !== 'noFile' && !nowAt(x) ? h('span', { class: 'gh-hint' }, t('gh.toFile')) : null,
+      tab?.reason && tab.reason !== 'noFile' && !nowAt(x) ? h('span', { class: 'gh-hint' }, t('gh.toFile')) : null,
       ...(disclosure ? [disclosure] : [...heading, h('span', { class: 'spacer' })]),
       folded || answered ? null : btn(t('agent.ask'), { class: 'btn sm', title: t('agent.askTitle'), 'aria-expanded': String(on.askOpen.has(x.id)), 'data-anchor': `ask:${x.id}` }, () => (on.askOpen.has(x.id) ? showBox(x.id) : showBox(x.id, x.id, `ask:${x.id}`))),
       x.viewerCanResolve && !x.isResolved ? btn(t('gh.resolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, () => void write(on, 'resolve', { op: 'resolve', threadId: x.id })) : null,
-      x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null
+      x.viewerCanUnresolve && x.isResolved && !readOnly ? busyBtn(t('gh.unresolve'), { class: 'btn sm', disabled: !!busy, 'data-write': true }, busy === 'unresolve', () => void write(on, 'unresolve', { op: 'unresolve', threadId: x.id })) : null,
+      tab?.wide
     ),
     ...(folded
       ? mine.map(askedEl) // a question in flight stays in view when the thread folds
@@ -2533,6 +2542,7 @@ function conversation(): { count?: number; el(): HTMLElement } | undefined {
 function reveal(id: string) {
   const x = threads.find((y) => y.id === id)
   if (!x) return
+  closeWide()
   const card = () => document.getElementById(`ght-${id}`)
   const again = fromList && picked === id
   choose(id, true)
@@ -2615,7 +2625,7 @@ function sig(path: string): string {
   const asking = host.behaviors().some((p) => p.open && p.path === path && desk.askOpen.has(behaviorId(p))) && [sessionReady() && session.agent?.agent]
   if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), sending, cut, asking]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, proposalsOf(mine), sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure])
+  return JSON.stringify([desk.scope, mine, proposalsOf(mine), sending, cut, threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), load?.pr.pending?.id, hasCheckout(), checkoutFailure, threads.some((x) => x.path === path && x.id === wideId()) && wideId()])
 }
 
 // ---- questions about selected lines, answered in place ----

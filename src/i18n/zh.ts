@@ -613,6 +613,7 @@ export const zh: Catalog = {
   'gh.lessCode': "收起代码",
   'gh.codeLines': "代码 {n} 行",
   'gh.wide': "展开查看",
+  'gh.wideHere': "正在右侧查看",
   'gh.backToCode': "返回代码",
   'gh.unread.comments': "无法读取一般评论。",
   'gh.unread.reviews': "无法读取评审总结。",
