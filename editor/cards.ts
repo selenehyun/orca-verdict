@@ -1212,6 +1212,8 @@ export function bindKeys() {
       return e.stopPropagation()
     }
     if (typing && t.closest('.gh')) return
+    // A list's own keys: arrows, Space and the letters that find an entry.
+    if (plain && e.key !== 'Escape' && t.matches('select')) return
     // A cursor redraw can replace the focused reply button before the browser dispatches its click.
     if (!mod && !e.altKey && (e.key === 'Enter' || e.key === ' ')) {
       const replyButton = t.closest<HTMLButtonElement>('.walk .question-response button')

@@ -136,6 +136,11 @@ var en = {
   "walk.next": "Next \u2192",
   "walk.back": "Back to changes",
   "walk.unreadable": "// Can't read {ref}:{path}: {error}",
+  "cited.several": "{n} files end with {path}. Showing:",
+  "cited.partial": "{n, plural, one {# file ends} other {# files end}} with {path}. GitHub sent only part of its file list, so there may be more. Showing:",
+  "cited.none": "No file at this commit ends with {path}",
+  "cited.truncated": "GitHub sent only part of its file list, and no file in it ends with {path}",
+  "cited.browse": "Browse files on GitHub",
   "walk.liveTag": "Instant explanation",
   "walk.liveTagTitle": "Made on the spot for your question. Not a step the agent wrote.",
   "symbols.definitions": "Definitions",
@@ -1141,6 +1146,11 @@ var es = {
   "walk.next": "Siguiente \u2192",
   "walk.back": "Volver a los cambios",
   "walk.unreadable": "// No se puede leer {ref}:{path}: {error}",
+  "cited.several": "{n} archivos terminan en {path}. Se muestra:",
+  "cited.partial": "{n, plural, one {# archivo termina} other {# archivos terminan}} en {path}. GitHub envi\xF3 solo parte de su lista de archivos, as\xED que puede haber m\xE1s. Se muestra:",
+  "cited.none": "Ning\xFAn archivo de este commit termina en {path}",
+  "cited.truncated": "GitHub envi\xF3 solo parte de su lista de archivos y ninguno de ellos termina en {path}",
+  "cited.browse": "Ver los archivos en GitHub",
   "walk.liveTag": "Explicaci\xF3n al momento",
   "walk.liveTagTitle": "Creada al momento para tu pregunta. No es un paso que escribi\xF3 el agente.",
   "symbols.definitions": "Definiciones",
@@ -2139,6 +2149,11 @@ var fr = {
   "walk.next": "Suivant \u2192",
   "walk.back": "Retour aux modifications",
   "walk.unreadable": "// Impossible de lire {ref}:{path} : {error}",
+  "cited.several": "{n} fichiers se terminent par {path}. Affich\xE9 :",
+  "cited.partial": "{n, plural, one {# fichier se termine} other {# fichiers se terminent}} par {path}. GitHub n\u2019a envoy\xE9 qu\u2019une partie de sa liste de fichiers, il peut y en avoir d\u2019autres. Affich\xE9 :",
+  "cited.none": "Aucun fichier de ce commit ne se termine par {path}",
+  "cited.truncated": "GitHub n\u2019a envoy\xE9 qu\u2019une partie de sa liste de fichiers, et aucun d\u2019eux ne se termine par {path}",
+  "cited.browse": "Parcourir les fichiers sur GitHub",
   "walk.liveTag": "Explication imm\xE9diate",
   "walk.liveTagTitle": "Cr\xE9\xE9e sur le moment pour votre question. Ce n'est pas une \xE9tape \xE9crite par l'agent.",
   "symbols.definitions": "D\xE9finitions",
@@ -3137,6 +3152,11 @@ var ja = {
   "walk.next": "\u6B21\u3078 \u2192",
   "walk.back": "\u5909\u66F4\u5185\u5BB9\u3078\u623B\u308B",
   "walk.unreadable": "// {ref}:{path} \u3092\u8AAD\u3081\u307E\u305B\u3093: {error}",
+  "cited.several": "{path} \u3067\u7D42\u308F\u308B\u30D5\u30A1\u30A4\u30EB\u304C {n} \u4EF6\u3042\u308A\u307E\u3059\u3002\u8868\u793A\u4E2D:",
+  "cited.partial": "{path} \u3067\u7D42\u308F\u308B\u30D5\u30A1\u30A4\u30EB\u304C {n} \u4EF6\u898B\u3064\u304B\u308A\u307E\u3057\u305F\u3002GitHub \u304C\u30D5\u30A1\u30A4\u30EB\u4E00\u89A7\u306E\u4E00\u90E8\u3060\u3051\u3092\u8FD4\u3057\u305F\u305F\u3081\u3001\u307B\u304B\u306B\u3082\u3042\u308B\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002\u8868\u793A\u4E2D:",
+  "cited.none": "\u3053\u306E\u30B3\u30DF\u30C3\u30C8\u306B\u306F {path} \u3067\u7D42\u308F\u308B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093",
+  "cited.truncated": "GitHub \u304C\u30D5\u30A1\u30A4\u30EB\u4E00\u89A7\u306E\u4E00\u90E8\u3060\u3051\u3092\u8FD4\u3057\u3001\u305D\u306E\u4E2D\u306B {path} \u3067\u7D42\u308F\u308B\u30D5\u30A1\u30A4\u30EB\u306F\u3042\u308A\u307E\u305B\u3093",
+  "cited.browse": "GitHub \u3067\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u308B",
   "walk.liveTag": "\u305D\u306E\u5834\u306E\u8AAC\u660E",
   "walk.liveTagTitle": "\u8CEA\u554F\u3092\u53D7\u3051\u3066\u305D\u306E\u5834\u3067\u4F5C\u3063\u305F\u8AAC\u660E\u3067\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u66F8\u3044\u305F\u30B9\u30C6\u30C3\u30D7\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
   "symbols.definitions": "\u5B9A\u7FA9",
@@ -4135,6 +4155,11 @@ var ko = {
   "walk.next": "\uB2E4\uC74C \u2192",
   "walk.back": "\uBCC0\uACBD \uB0B4\uC6A9\uC73C\uB85C \uC774\uB3D9",
   "walk.unreadable": "// {ref}:{path}\uB97C \uC77D\uC744 \uC218 \uC5C6\uC5B4\uC694: {error}",
+  "cited.several": "{path}\uB85C \uB05D\uB098\uB294 \uD30C\uC77C\uC774 {n}\uAC1C \uC788\uC5B4\uC694. \uC9C0\uAE08 \uBCF4\uB294 \uD30C\uC77C:",
+  "cited.partial": "{path}\uB85C \uB05D\uB098\uB294 \uD30C\uC77C\uC744 {n}\uAC1C \uCC3E\uC558\uC5B4\uC694. GitHub\uAC00 \uD30C\uC77C \uBAA9\uB85D\uC744 \uC77C\uBD80\uB9CC \uBCF4\uB0B4\uC11C \uB354 \uC788\uC744 \uC218 \uC788\uC5B4\uC694. \uC9C0\uAE08 \uBCF4\uB294 \uD30C\uC77C:",
+  "cited.none": "\uC774 \uCEE4\uBC0B\uC5D0\uB294 {path}\uB85C \uB05D\uB098\uB294 \uD30C\uC77C\uC774 \uC5C6\uC5B4\uC694",
+  "cited.truncated": "GitHub\uAC00 \uD30C\uC77C \uBAA9\uB85D\uC744 \uC77C\uBD80\uB9CC \uBCF4\uB0C8\uACE0, \uADF8 \uC548\uC5D0\uB294 {path}\uB85C \uB05D\uB098\uB294 \uD30C\uC77C\uC774 \uC5C6\uC5B4\uC694",
+  "cited.browse": "GitHub\uC5D0\uC11C \uD30C\uC77C \uCC3E\uC544\uBCF4\uAE30",
   "walk.liveTag": "\uC989\uC11D \uC124\uBA85",
   "walk.liveTagTitle": "\uC9C8\uBB38\uC5D0 \uB9DE\uCDB0 \uBC14\uB85C \uB9CC\uB4E0 \uC124\uBA85\uC774\uC5D0\uC694. \uC5D0\uC774\uC804\uD2B8\uAC00 \uC791\uC131\uD55C \uC124\uBA85 \uB2E8\uACC4\uC640\uB294 \uBCC4\uAC1C\uC608\uC694.",
   "symbols.definitions": "\uC815\uC758",
@@ -5133,6 +5158,11 @@ var pt = {
   "walk.next": "Pr\xF3xima \u2192",
   "walk.back": "Voltar \xE0s altera\xE7\xF5es",
   "walk.unreadable": "// N\xE3o foi poss\xEDvel ler {ref}:{path}: {error}",
+  "cited.several": "{n} arquivos terminam em {path}. Mostrando:",
+  "cited.partial": "{n, plural, one {# arquivo termina} other {# arquivos terminam}} em {path}. O GitHub enviou s\xF3 parte da lista de arquivos, ent\xE3o pode haver mais. Mostrando:",
+  "cited.none": "Nenhum arquivo deste commit termina em {path}",
+  "cited.truncated": "O GitHub enviou s\xF3 parte da lista de arquivos, e nenhum deles termina em {path}",
+  "cited.browse": "Ver os arquivos no GitHub",
   "walk.liveTag": "Explica\xE7\xE3o na hora",
   "walk.liveTagTitle": "Feita na hora para a sua pergunta. N\xE3o \xE9 uma etapa escrita pelo agente.",
   "symbols.definitions": "Defini\xE7\xF5es",
@@ -6131,6 +6161,11 @@ var zh = {
   "walk.next": "\u4E0B\u4E00\u6B65 \u2192",
   "walk.back": "\u8FD4\u56DE\u53D8\u66F4",
   "walk.unreadable": "// \u65E0\u6CD5\u8BFB\u53D6 {ref}:{path}\uFF1A{error}",
+  "cited.several": "\u6709 {n} \u4E2A\u6587\u4EF6\u7684\u8DEF\u5F84\u4EE5 {path} \u7ED3\u5C3E\u3002\u5F53\u524D\u663E\u793A\uFF1A",
+  "cited.partial": "\u627E\u5230 {n} \u4E2A\u8DEF\u5F84\u4EE5 {path} \u7ED3\u5C3E\u7684\u6587\u4EF6\u3002GitHub \u53EA\u8FD4\u56DE\u4E86\u90E8\u5206\u6587\u4EF6\u5217\u8868\uFF0C\u53EF\u80FD\u8FD8\u6709\u5176\u4ED6\u6587\u4EF6\u3002\u5F53\u524D\u663E\u793A\uFF1A",
+  "cited.none": "\u6B64\u63D0\u4EA4\u4E2D\u6CA1\u6709\u8DEF\u5F84\u4EE5 {path} \u7ED3\u5C3E\u7684\u6587\u4EF6",
+  "cited.truncated": "GitHub \u53EA\u8FD4\u56DE\u4E86\u90E8\u5206\u6587\u4EF6\u5217\u8868\uFF0C\u5176\u4E2D\u6CA1\u6709\u8DEF\u5F84\u4EE5 {path} \u7ED3\u5C3E\u7684\u6587\u4EF6",
+  "cited.browse": "\u5728 GitHub \u4E0A\u6D4F\u89C8\u6587\u4EF6",
   "walk.liveTag": "\u5373\u65F6\u8BB2\u89E3",
   "walk.liveTagTitle": "\u9488\u5BF9\u4F60\u7684\u63D0\u95EE\u5373\u65F6\u751F\u6210\u7684\u8BB2\u89E3\uFF0C\u4E0D\u662F\u667A\u80FD\u4F53\u5199\u7684\u6B65\u9AA4\u3002",
   "symbols.definitions": "\u5B9A\u4E49",
@@ -8499,7 +8534,7 @@ function parseUnifiedDiff(diff) {
   }
   return one.filter((f) => f.path).map(bothSides);
 }
-var gitShow = (cwd, ref, path, resolveSuffix = false) => gitFileAt(cwd, ref, path, resolveSuffix).then((file) => file.text);
+var gitShow = (cwd, ref, path) => gitFileAt(cwd, ref, path).then((file) => file.text);
 async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
   const refs = ref.split("...");
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error("ref must be a plain git ref");
@@ -8516,10 +8551,11 @@ async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
       return /^\d+ blob /.test(item) && item.endsWith("/" + path) ? [item.slice(tab + 1)] : [];
     });
     if (matches.length === 1) return gitFileAt(cwd, at2, matches[0]);
-    if (matches.length > 1) throw new Error(`More than one file matches ${path}`);
+    if (!matches.length) throw new Error(coded("cited.none", { path }));
+    return { path, text: "", matches };
   }
-  if (isDir && !resolveSuffix) throw new Error(coded("git.notFile", { path }));
-  throw new Error(listed === "" || isDir ? coded("git.noPath", { path, ref }) : `git cat-file failed: ${error.message}`);
+  if (isDir) throw new Error(coded("git.notFile", { path }));
+  throw new Error(listed === "" ? coded("git.noPath", { path, ref }) : `git cat-file failed: ${error.message}`);
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
