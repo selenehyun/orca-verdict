@@ -132,6 +132,8 @@ Two levels, no third:
 | A message to act on | `.gh-banner`, with `.warn` or `.err`; inside a dialog `.warn` | `flash`: it goes away |
 | Work going on | `.spin` with words that name the work | A spinner alone |
 
+`sh scripts/shots/parts.sh` draws most of them in their states, one picture per part and theme and a sheet of them all, in `.shots/parts/`. With a name (`buttons`, `chips`, `dialog`, …) it draws only that part; `--dark` or `--light` only that theme. Look there before you build a part, and again after you change one. A new part or state goes in `scripts/shots/parts.ts`, drawn by the function the screen uses.
+
 Do not style one of these to act like another: focus and `Esc` work differently in each.
 
 ### Buttons

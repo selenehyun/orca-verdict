@@ -1,5 +1,5 @@
 # All of scripts/check.sh without Orca's app or a login: the scenes in shards, everything else in one job.
-# It does not replace the local run before a release: docs/reference.md, Releasing.
+# When to start it: AGENTS.md, Checks. Before a release: docs/reference.md, Releasing.
 name: full-check
 on:
   push:
@@ -7,6 +7,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # A branch keeps only its newest run. On main a run that has begun finishes, and only the newest waiting one stays.
+  group: full-check-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
   # To update Orca, change both lines. The checksum of a version:
   # gh api repos/stablyai/orca/releases/tags/v<version> --jq '.assets[] | select(.name == "orca-ide_<version>_amd64.deb").digest'
@@ -82,7 +86,7 @@ jobs:
 
   full-check:
     needs: [checks, scenes]
-    if: always()
+    if: ${{ !cancelled() }} # always() would keep a cancelled run, and the newer one behind it, waiting for a runner
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -84,6 +84,8 @@ if (q.has('order')) {
       ] }]
     }))
   })
+  // Scene review-md return: the file as it is on disk when the tab comes back.
+  text = sessionStorage.getItem('away') ?? text
 }
 let diffReads = 0
 let selectionTimedOut = false
@@ -272,7 +274,7 @@ const handlers = {
   'skills.draft': async () => JSON.parse(sessionStorage.getItem('draft-answer') ?? '{}'),
   // A checkout review whose branch has no PR (gh-stub.js replaces this with the recorded sandbox PR).
   'gh.load': async () => { throw new Error('\u2063i18n:gh.err.noPr') },
-  'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' } })
+  'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' }, next: null })
 }
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
 if (q.get('real')) for (const name of ['open', 'plan']) handlers[`director.${name}`] = async (input) => (name === 'plan' && window.__log.push({ plan: input.screen.event.kind, at: performance.now() }), (await fetch(`/director/${name}`, { method: 'POST', body: JSON.stringify(input) })).json())
@@ -399,6 +401,8 @@ globalThis.orca = {
         window.__releaseDraftRead = () => { sessionStorage.removeItem('hold-draft-read'); resolve() }
       })
     }
+    // Scene review-md return: a review that is left while it still loads.
+    if (k.startsWith('cost:') && sessionStorage.getItem('hold-cost')) await new Promise(() => {})
     return mem[k] ?? null
   }, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
