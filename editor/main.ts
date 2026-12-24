@@ -11,11 +11,11 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes } from './github'
+import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
-import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
+import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
@@ -138,7 +138,8 @@ export let mode: Mode = { kind: 'none' }
 export let draft = ''
 export let expanded = new Set<string>()
 export let openTexts = new Set<string>() // cards whose long text the person expanded
-export let message = ''
+/** A function where the words name a key: it can change while they show. */
+export let message: string | (() => string) = ''
 /** It goes by itself after a moment; the others stay until the next one. */
 export let briefMessage = false
 /** Whether the last bind that settled gave this tab its file. */
@@ -212,10 +213,10 @@ export function setCurrentLine(next: { file: string; line: number }) {
   })
 }
 /** The last action's result in the bar, for 2 s (errors stay until the next one). */
-export function flash(text: string, ms = 0, draw = true) {
+export function flash(text: string | (() => string), ms = 0, draw = true) {
   message = text
   briefMessage = ms > 0
-  announce(text)
+  announce(typeof text === 'string' ? text : text())
   clearTimeout(messageTimer)
   if (ms) messageTimer = window.setTimeout(() => ((message = ''), render()), ms)
   if (draw) render()
@@ -241,14 +242,29 @@ function checkLocale() {
   }
 }
 document.documentElement.lang = locale()
+// The keys people chose (src/i18n.ts): read before the first render, and again when one changes in Orca's settings.
+// Orca can refuse the read (its message limit): it is asked again until it answers, and setKeys says which keys work meanwhile.
+let keysTimer = 0
+async function readKeys() {
+  const settings = await orca.settings.get().catch((e: { retryAfterMs?: number }) => {
+    console.warn('keys not read', e)
+    clearTimeout(keysTimer)
+    keysTimer = window.setTimeout(readKeys, e.retryAfterMs ?? 1000)
+  })
+  if (setKeys(settings ?? undefined)) (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render())
+}
+/** The agent cursor; mounted once the page skeleton exists (bottom of this file). */
+export let cursor: CursorApi | undefined
+await readKeys()
+orca.settings.onDidChange(({ key }) => {
+  if (isKeySetting(key)) void readKeys()
+})
 let diskChanged = false
 const markDiskChanged = () => {
   diskChanged = true
   queueMicrotask(() => review && render())
 }
 export const docApi = await start(markDiskChanged)
-/** The agent cursor; mounted once the page skeleton exists (bottom of this file). */
-export let cursor: CursorApi | undefined
 
 export function setReview(next: Review) {
   const was = review
@@ -506,7 +522,7 @@ export function showFile(path: string, header = false, place?: Behavior) {
   else sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
 /** Decides and says so (`said`), then moves on to the next undecided row of the list as it was drawn. False: not taken, nothing changed. */
-function decide(action: Action, said: string): boolean {
+function decide(action: Action, said: string | (() => string)): boolean {
   const rows = panel.after(currentId)
   const before = review ? undecided() : 0
   if (!act(action)) return false
@@ -523,11 +539,11 @@ function decide(action: Action, said: string): boolean {
 export function accept() {
   const ids = targets()
   if (!ids.length) return
-  if (decide({ type: 'accept', ids, at: now() }, t('toast.accepted', { n: ids.length }))) decided(ids, 'accepted')
+  if (decide({ type: 'accept', ids, at: now() }, () => t('toast.accepted', { n: ids.length }))) decided(ids, 'accepted')
 }
 /** A decide finding: the option the person picked is its decision, handed over like any other. */
 export function choose(id: string, choice: string) {
-  if (decide({ type: 'choose', ids: [id], choice, at: now() }, t('toast.chosen', { choice }))) decided([id], 'accepted')
+  if (decide({ type: 'choose', ids: [id], choice, at: now() }, () => t('toast.chosen', { choice }))) decided([id], 'accepted')
 }
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id))
 /** A dismiss begun on other findings than the keys act on now ends (a walkthrough opened over it). */
@@ -553,7 +569,7 @@ export function dismiss(reasonIndex: number, text: string) {
   // A note was written for all of them: with one gone it is not used for the rest.
   if (!ids.length || (text.trim() && ids.length < mode.ids.length)) return stop()
   const n = ids.length
-  const said = t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) })
+  const said = () => t('toast.dismissed', { n, reason: reasonLabel(DISMISS_REASONS[reasonIndex]) })
   if (decide({ type: 'dismiss', ids, reason: DISMISS_REASONS[reasonIndex], text: text.trim() || undefined, at: now() }, said)) decided(ids, 'dismissed')
 }
 function cardOnScreen(f: Finding) {
@@ -1504,7 +1520,7 @@ addEventListener('keydown', (e) => {
   if (!typed) return
   // One of these may send or close the box. Typed into it, it is an `input` right after.
   if (document.activeElement === typed) return void (/^(Enter|Escape|Tab|[123])$/.test(e.key) && (typed = undefined))
-  if (alone || ((e.metaKey || e.ctrlKey) && e.key !== 'Enter')) return
+  if (alone || ((e.metaKey || e.ctrlKey) && e.key !== 'Enter' && !actionOf(e))) return
   if (/^(Escape|Tab|Arrow.*)$/.test(e.key)) typed = undefined
   else flash(t('box.keysHeld'), 4000)
   if (e.key === 'Escape' || typed) e.preventDefault(), e.stopImmediatePropagation()
@@ -1521,6 +1537,14 @@ let documentPending = false
 let shownReview: Review | undefined
 let shownPressContext = ''
 let heldKey = ''
+/** Findings whose answer landed during a press. Clearing their marks redraws the page, so it waits for the release: the pressed button would get no click. */
+const seenInPress = new Set<string>()
+function answerSeen(id: string) {
+  seenInPress.delete(id)
+  if (!delta().answered.includes(id)) return
+  lookAt({ kind: 'finding', id })
+  render()
+}
 const waiting = new Set<() => void>()
 function waitsForText(draw: () => void) {
   if (composing && !composing.isConnected) composed()
@@ -1545,6 +1569,7 @@ function released() {
     walkPress = undefined
     drawWaiting()
     if (redrawWalkAfterPress) render()
+    seenInPress.forEach(answerSeen)
   })
 }
 addEventListener('pointerdown', (e) => {
@@ -1774,7 +1799,7 @@ export function render() {
     h(
       'header',
       { class: 'top', 'data-anchor': 'header' },
-      button('≡', { class: 'icon-btn', 'data-anchor': 'header.list', 'aria-label': listLabel, title: `${listLabel} (B)`, 'aria-keyshortcuts': 'B', 'aria-expanded': String(!list.collapsed) }, toggleList),
+      button('≡', { class: 'icon-btn', 'data-anchor': 'header.list', 'aria-label': listLabel, title: withKey(listLabel, 'list'), 'aria-keyshortcuts': ariaKey('list'), 'aria-expanded': String(!list.collapsed) }, toggleList),
       h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
       hub.header(),
       hub.sessionChip(),
@@ -1855,10 +1880,13 @@ export function selectWalkFile(path: string) {
   return next
 }
 
-/** The review's header lines, each only when the agent wrote it: what the change does, the verdict, what it could not check. */
+/** The review's header lines, each only when the agent wrote it: what the change does, the verdict, what it could not check;
+ *  then what a review skill's run said of the last two. */
 function renderBrief(r: Review): HTMLElement[] {
   const line = (cls: string, k: Key, v?: string) => (v ? h('p', { class: cls }, h('b', {}, t(k)), h('span', {}, v)) : null)
-  const lines = [line('does', 'head.whatItDoes', r.whatItDoes), line('verdict', 'head.verdict', r.verdict), line('nc', 'head.notChecked', r.notChecked)].filter((x): x is HTMLParagraphElement => !!x)
+  const run = skills.said(r)
+  const of = (v?: string) => v && run?.name ? `${run.name} · ${v}` : v
+  const lines = [line('does', 'head.whatItDoes', r.whatItDoes), line('verdict', 'head.verdict', r.verdict), line('nc', 'head.notChecked', r.notChecked), line('verdict', 'head.verdict', of(run?.verdict)), line('nc', 'head.notChecked', of(run?.notChecked))].filter((x): x is HTMLParagraphElement => !!x)
   return lines.length ? [h('section', { class: 'brief', 'data-anchor': 'header.brief', 'aria-label': t('head.aria') }, ...lines)] : []
 }
 
@@ -2625,6 +2653,11 @@ cursor = mountCursor({
   showQuestionFinding: (id) => {
     if (walk) leaveWalk()
     focusFinding(id, false)
+  },
+  answerSeen: (id) => {
+    if (!document.hasFocus()) return
+    if (pressed) seenInPress.add(id)
+    else answerSeen(id)
   },
   ensure: ensureTarget,
   reveal: revealTarget,

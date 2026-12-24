@@ -49,6 +49,8 @@
 6 node scripts/shots/real.mjs off sample unified review-frames
 7 node scripts/shots/real.mjs off sample unified finish-command
 16 node scripts/shots/real.mjs off sample unified finding-answers
+28 node scripts/shots/real.mjs off sample unified answer-place
+28 THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off sample unified answer-place
 12 node scripts/shots/real.mjs off sample unified self-review-github
 6 node scripts/shots/real.mjs off sample unified walk-question-local
 8 node scripts/shots/real.mjs off sample unified agent-picker
@@ -59,6 +61,7 @@
 32 GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
 13 PERSIST=1 WRAP=on W=900 node scripts/shots/real.mjs off sample unified list-toggle
 6 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-toggle
+15 node scripts/shots/real.mjs off sample unified keys
 29 GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
@@ -160,6 +163,8 @@
 19 node scripts/shots/real.mjs quiet sample unified drag-explain
 18 HOME=$SCENE_HOME GH=remote PERSIST=marks AGENT=working ANSWER_BOX=1 node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh selection-question
 60 GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
+6 THEME=dark W=1000 node scripts/shots/real.mjs off sample unified gh skill-none
+6 THEME=light W=1000 node scripts/shots/real.mjs off sample unified gh skill-none
 51 GH=remote AGENT=working ANSWER_SELF=1 PREFIX=self- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
 13 GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=edited PREFIX=edited- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
 13 GH=remote AGENT=working ANSWER_SELF=1 ANSWER_TEST=unpinned PREFIX=unpinned- node scripts/shots/real.mjs off sandbox-pr1 unified gh line-answers
@@ -233,6 +238,8 @@
 12 GH=remote AGENT=working LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh conversation
 25 GH=remote AGENT=working LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh answer-look
 25 GH=remote AGENT=working LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh answer-look
+25 PERSIST=1 GH=remote AGENT=working LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh one-box
+25 PERSIST=1 GH=remote AGENT=working LOCAL=conversation THEME=light node scripts/shots/real.mjs off thread-scroll unified gh one-box
 10 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount comment
 11 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount dismiss
 10 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount ask
