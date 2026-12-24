@@ -13,7 +13,7 @@
 
 ## Testing
 
-<!-- How you proved it works: list what ran on this head (tsc, check-ci.sh, unit tests of the changed files), the link to its GitHub full check, and any seeded shots. -->
+<!-- How you proved it works: list what ran on this head (tsc, check-ci.sh, unit tests of the changed files), the related scenes by name with the link to their GitHub run, or to the full check when AGENTS.md asks for it, and any seeded shots. -->
 
 ## Risk
 
@@ -24,7 +24,7 @@
 ## Checklist
 
 - [ ] Small and focused; no conflict with `main`
-- [ ] Checks pass on this head and are listed under Testing: tsc, `scripts/check-ci.sh`, unit tests of the changed files, and the GitHub full check (docs only: not needed)
+- [ ] Checks pass on this head and are listed under Testing: tsc, `scripts/check-ci.sh`, unit tests of the changed files, and the related scenes or full check on GitHub (docs only: not needed)
 - [ ] Before/after shots for UI changes, or `N/A` with reason
 - [ ] README checked against this change (`node scripts/docs.mjs`, then the `readme-check` skill)
 - [ ] Shots use seeded data only

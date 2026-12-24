@@ -7,6 +7,7 @@ import { DISMISS_REASONS, type Finding, type Review, levelOf, type Level } from 
 import { reasonLabel } from '../../src/decisions'
 import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
+import { store } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, rowAt, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
@@ -143,7 +144,7 @@ export type PanelHost = {
   /** Every changed file, in review order, for the files tab. */
   files(): FileRow[]
   /** Sets GitHub Viewed for a file (only an explicit check does); undefined when the review is not linked. */
-  toggleViewed?(path: string): void
+  viewedToggle?(path: string): (checked: boolean) => void
   /** Its Viewed box, off until the PR's first read ends. */
   needsPr?(el: HTMLElement): void
 }
@@ -322,12 +323,13 @@ function fileTree(rows: FileRow[], directories = true): HTMLElement {
       dir = d
       if (d && directories) box.append(h('div', { class: 'dir' }, d))
     }
-    const viewedBox = f.viewed && host?.toggleViewed
+    const viewedBox = f.viewed && host?.viewedToggle
       ? (() => {
           const c = h('input', { type: 'checkbox', 'data-anchor': `file.viewed.${f.path}`, 'aria-label': t('files.viewedAria', { path: f.path }), title: t('files.viewedAria', { path: f.path }) }) as HTMLInputElement
           c.checked = f.viewed === 'VIEWED'
-          c.addEventListener('change', () => host!.toggleViewed!(f.path))
-          host!.needsPr?.(c)
+          const toggle = host.viewedToggle!(f.path)
+          c.addEventListener('change', () => toggle(c.checked))
+          host.needsPr?.(c)
           return h('label', { class: 'cb' }, c)
         })()
       : h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○')
@@ -524,17 +526,15 @@ handle.addEventListener('pointerdown', (e) => {
   const startX = e.clientX
   const startW = root.getBoundingClientRect().width
   document.body.classList.add('list-sized') // a width dragged here wins over the narrow-editor cap
-  let frame = 0
   const move = (ev: PointerEvent) => {
     setWidth(startW + ev.clientX - startX)
-    cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(() => host?.render())
+    host?.render()
   }
   const up = () => {
     handle.removeEventListener('pointermove', move)
     handle.removeEventListener('pointerup', up)
     handle.removeEventListener('pointercancel', up)
-    void orca.storage.set(WIDTH_KEY, root.getBoundingClientRect().width).catch((err: unknown) => console.warn('panel width not saved', err))
+    void store(WIDTH_KEY, root.getBoundingClientRect().width).catch((err: unknown) => console.warn('panel width not saved', err))
     host?.render()
   }
   handle.addEventListener('pointermove', move)
@@ -544,7 +544,7 @@ handle.addEventListener('pointerdown', (e) => {
 function resetWidth() {
   document.body.classList.remove('list-sized')
   setWidth(WIDTH.initial)
-  void orca.storage.set(WIDTH_KEY, WIDTH.initial).catch(() => {})
+  void store(WIDTH_KEY, WIDTH.initial).catch(() => {})
   host?.render()
 }
 handle.addEventListener('dblclick', resetWidth)
@@ -554,7 +554,7 @@ function sizeByKey(key: string) {
   const w = root.getBoundingClientRect().width
   document.body.classList.add('list-sized')
   const set = setWidth(key === 'Home' ? WIDTH.min : key === 'End' ? WIDTH.max : w + (key === 'ArrowLeft' ? -20 : 20))
-  void orca.storage.set(WIDTH_KEY, set).catch((err: unknown) => console.warn('panel width not saved', err))
+  void store(WIDTH_KEY, set).catch((err: unknown) => console.warn('panel width not saved', err))
   host?.render()
 }
 

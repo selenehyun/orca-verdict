@@ -1,5 +1,5 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
-import type { AnswerAgentId, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
+import type { AnswerAgentId, CitedFile, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
 import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
 import type { InvestigateResult } from './investigator'
@@ -81,6 +81,10 @@ export type SymbolAnswer =
 
 declare module 'orca' {
   interface PluginRequests {
+    /** The tab is still open: its review's records are in use. */
+    'review.used': { input: Record<string, never>; output: { ok: true } }
+    /** Orca refused a write because storage is full: makes room (src/storage.ts). */
+    'storage.free': { input: Record<string, never>; output: { ok: true } }
     /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
     /** `shown`: the tag of the text on screen. When the file on disk holds something else, it is not opened and the answer says so. */
     'review.openFile': { input: { path: string; shown?: string }; output: { opened: true } | { opened: false; disk: 'missing' | 'differs' } }
@@ -99,7 +103,7 @@ declare module 'orca' {
     /** One file's whole text at a git ref, for the walkthrough. A pinned PR can also read from GitHub. */
     'file.read': {
       input: { ref: string; path: string; resolveSuffix?: boolean; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }
-      output: { text: string; path?: string } | Parts
+      output: Omit<CitedFile, 'path'> & { /** With `resolveSuffix`. */ path?: string } | Parts
     }
     /** Go to definition, or usages, of a name: by meaning, in the reviewed commit (src/symbols.ts). Usages arrive as
      *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. */
@@ -247,6 +251,8 @@ declare module 'orca' {
     /** The tab lost its binding (the status item found it so): bind again, to the same file only. */
     'review.rebind': Record<string, never>
     'review.diskChanged': { tag?: string }
+    /** A record was not saved: storage is full and no more may go. */
+    'storage.full': Record<string, never>
     'review.reloadDisk': Record<string, never>
     /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
      *  passed the format and no-repeat checks. */
