@@ -75,7 +75,7 @@ const ROOT = new URL('../../', import.meta.url).pathname
 /** Where screen text lives. Prompts and model-facing descriptions (director, explainer, investigator,
  *  cue anchors, MCP) are not UI: they are English and tell the model which language to write. */
 const UI = ['editor', 'src/decisions.ts', 'src/explain.ts', 'src/panel-model.ts', 'src/cost.ts', 'src/handoff.ts', 'src/worker.ts', 'src/cursor/geometry.ts', 'src/cursor/replay.ts', 'src/cursor/screen.ts']
-const files = (p: string): string[] => (statSync(join(ROOT, p)).isDirectory() ? readdirSync(join(ROOT, p)).flatMap((f) => files(join(p, f))) : p.endsWith('.ts') && !p.endsWith('.test.ts') ? [p] : [])
+const files = (p: string): string[] => (statSync(join(ROOT, p)).isDirectory() ? readdirSync(join(ROOT, p)).flatMap((f) => files(join(p, f))) : /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p) ? [p] : [])
 /** String literals (quotes and template text) of one line with its comments removed. */
 const literals = (line: string): string[] => {
   const code = line.replace(/\/\/.*$/, '').replace(/^\s*\*.*$/, '').replace(/\/\*.*?\*\//g, '')

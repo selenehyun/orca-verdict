@@ -53,9 +53,9 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/cursor/engine.ts` | The cue queue and scheduler: priority, rate limits per quietness level, no repeats, yield to typing, stale cancel, rules first then the director's plan |
 | `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs, line-rect math, guides to off-screen targets and the colour palettes. Also holds the instant fallback rules per event and the tutorial scripts |
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
-| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects), `signals.ts` (discrete events), `index.ts` (wiring, the header's View settings menu) |
+| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects, and the input that becomes discrete events), `index.ts` (wiring, the header's View settings menu) |
 | `editor/sync.ts` | The only code that talks to the document: `session({ decode, encode, merge })`, merge by id |
-| `editor/frame.ts` | The editor's entry, only `import './main'`: Orca answers a request for an entry with the frame's HTML page, so no module may import it (`scripts/frame-entries.mjs` checks) |
+| `editor/frame.html` | The editor's page: it loads `main.ts` and maps `orca/jsx-runtime` to React ([React in the review frame](#react-in-the-review-frame)). Orca answers a request for an entry with a page, so no module may import it (`scripts/frame-entries.mjs` checks) |
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
 | `editor/cards.ts` | The finding cards, comment and dismiss boxes, the bottom bar, 마치기 and the hand-off, and the editor's keys |
@@ -67,6 +67,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
 | `vendor/typescript/`, `scripts/vendor-typescript.sh` | TypeScript 5.9.3 as one minified file (3.5 MB) and the declarations of the language and the DOM. Loaded only by the search thread. Do not edit the generated files |
+| `vendor/react/`, `scripts/vendor-react.sh` | React and react-dom 19.3.1 (Orca's version) as one production ES module, `react.js` (218 KB), and its types. `jsx-runtime.js` and `react-dom.js` only name parts of it. `react-dom.d.ts` and `csstype.d.ts` are hand-written; do not edit the other files |
 | `scripts/vendor-monaco.sh`, `scripts/monaco-entry.js` | Rebuild `vendor/monaco/` in a scratch npm folder: editor core, diff editor, and Monarch grammars for TS/JS/CSS/HTML/Markdown/shell/YAML/Python/Go/Rust plus a JSON tokenizer |
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
@@ -361,7 +362,7 @@ A purple guide (one element, never the person's pointer) that shows where to loo
 
 ```mermaid
 flowchart LR
-  S[signals.ts: events] --> R[rules.ts: instant cues]
+  S[anchors.ts: events] --> R[rules.ts: instant cues]
   S --> D[director.plan in the worker: claude CLI, 2.5 s deadline]
   R --> E[engine.ts: priority, rate limits, stale cancel]
   D -->|replaces the rule cues for the same screen| E
@@ -590,12 +591,25 @@ The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as
 
 One grey outline marks the box to look at now, and its list row has `aria-current` (in the Conversation tab the entry of the last thread gone to keeps it). `editor/main.ts` (`nowBox`) alone decides which box: a comment open over the code, else a walkthrough's step, else the box the person last went to that is still open, else the current finding, and none behind a dialog. New answers, approvals and failures never move it. A new box joins by giving its element a unique `data-now` name (and its list row the same name in `data-now-row`), and calls `chooseBox` with that name only where the person's own action opens it.
 
+### React in the review frame
+
+The review screen moves from `h()` to React one zone at a time. No screen uses React yet, and nothing loads `vendor/react/` until one does. A React file in `editor/` starts like this:
+
+```tsx
+/** @jsxImportSource ../vendor/react */
+import { useState } from '../vendor/react/react.js'
+```
+
+Two things give JSX its meaning, and both are needed. Orca ignores that comment: it compiles the JSX of every `.tsx` file to `orca/jsx-runtime`, and the import map in `editor/frame.html` points that name to React. In the sidebar (`editor/sidebar-prs.tsx`) Orca's own page points it to Orca's elements. `tsc` and the esbuild of `scripts/shots/build.sh` have no import map and read the comment: without it `tsc` takes the file for a sidebar file. A `.tsx` file therefore belongs to one of the two pages, never to both. Its path in the comment is relative to the file.
+
+Orca refuses a bare import such as `react`, so import the files of `vendor/react/` by path.
+
 ### Screenshots without Orca
 
 `scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`, `examples/` and `src/build.mjs`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
 
 ```sh
-sh scripts/shots/build.sh                          # bundles editor/frame.ts into .shots/main.js; rerun after editor changes
+sh scripts/shots/build.sh                          # bundles editor/main.ts into .shots/main.js; rerun after editor changes
 sh scripts/shots/shots.sh before-                  # every GitHub surface: .shots/before-<scene>-*.png (dark, narrow, light)
 sh scripts/shots/align.sh align-before             # row alignment probe and 2x row shots
 sh scripts/shots/inputs.sh before-                 # every text input and textarea, dark and light

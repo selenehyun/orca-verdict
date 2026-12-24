@@ -17,7 +17,7 @@ test('orca plugin validate reports no errors and no warnings', async () => {
 })
 
 test('no import names a folder: validate cannot follow one, so its files go unchecked', () => {
-  const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n)) : /\.m?ts$/.test(n) && !n.endsWith('.d.ts') ? [join(dir, n)] : []))
+  const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n)) : /\.(?:m?ts|tsx)$/.test(n) && !n.endsWith('.d.ts') ? [join(dir, n)] : []))
   const is = (p: string, kind: 'isDirectory' | 'isFile') => {
     try {
       return statSync(p)[kind]()
@@ -28,7 +28,7 @@ test('no import names a folder: validate cannot follow one, so its files go unch
   const folders = ['src', 'editor', 'mcp'].flatMap((d) => files(join(root, d))).flatMap((f) =>
     [...readFileSync(f, 'utf8').matchAll(/\bfrom\s*'(\.{1,2}\/[^']+)'/g)]
       .map((m) => resolve(dirname(f), m[1]))
-      .filter((p) => is(p, 'isDirectory') && !['.ts', '.mts', '.js', '.mjs'].some((x) => is(p + x, 'isFile')))
+      .filter((p) => is(p, 'isDirectory') && !['.ts', '.tsx', '.mts', '.js', '.mjs'].some((x) => is(p + x, 'isFile')))
       .map((p) => `${f.slice(root.length + 1)} → ${p.slice(root.length + 1)}/ (name its index file)`)
   )
   assert.deepEqual(folders, [])
