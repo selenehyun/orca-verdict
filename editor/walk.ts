@@ -14,7 +14,7 @@ import { backKey } from '../src/cursor/geometry'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
-import { addZone, button, exposeZones, fitHeight, h, keyTag, measureAgain, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
+import { addZone, button, exposeZones, fitHeight, h, keyTag, measureAgain, measureZones, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
 import { hunksDiff, keyBtn, renderBar, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
@@ -1076,7 +1076,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
       zone.afterLineNumber = to
       ed.changeViewZones((acc) => acc.layoutZone(id))
     }
-  } else ed.changeViewZones((acc) => { walkZone = addZone(ed, acc, to, [note], 96) })
+  } else ed.changeViewZones((acc) => measureZones(acc, [walkZone = addZone(ed, acc, to, [note], 96)]))
   walkStop = lastWalkStop = { ...stop, path, ref }
   fileCount.textContent = `${at + 1}/${total}`
   const paintMotion = (leftLine: number) => {

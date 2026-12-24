@@ -418,8 +418,9 @@ const canDismiss = (f: Finding) => !f.options?.length && needsDecision(f)
 
 // ---- actions ----
 let answerJump = 0
-/** Keeps the thread the person went to in place when the layout changes, until their next input or another jump. */
-export let holdZone: (() => void) | undefined
+/** Keeps the thread the person went to in place when the layout changes, until their next input or another jump. `was`: the scroll before
+ *  that change, as a file that gets shorter can cut it at the page's end. */
+export let holdZone: ((was: number) => void) | undefined
 export const cancelAnswerJump = () => {
   answerJump++
   holdZone = undefined
@@ -1457,13 +1458,14 @@ function keepTopFile(r: Review) {
     const want = !turned ? box.top - edge() : head - from < 1 ? head - from : Math.max(head - edge(), 0)
     let at = 0
     const place = () => {
+      if (x.section.offsetHeight + want <= 0) return // the file would end above the screen: nothing of it is left to hold
       const now = (turned ? x.head : x.section).getBoundingClientRect().top - edge()
       const top = Math.max(0, diffEl.scrollTop + now - want)
       roomBelow(top)
       diffEl.scrollTop = top
       at = diffEl.scrollTop
     }
-    const hold = () => { if (diffEl.scrollTop === at) place() }
+    const hold = (was: number) => { if (was === at) place() }
     place()
     // An opened file gets its height some frames later, and the browser would keep the file below it in place.
     diffEl.style.overflowAnchor = 'none'
@@ -2481,6 +2483,8 @@ function drawOpen(another: boolean) {
   draw()
   comingBack = undefined
   if (back) restoreScroll(back)
+  // Not where the last review was scrolled to: one move to its own place, before the first frame.
+  else if (another) (diffEl.scrollTop = 0), scrollToCurrent('auto')
   // A PR opened by URL names its PR; a checkout review needs its workspace first (loads).
   if (review.github) hub.sync(review)
   cursor?.signal({ kind: 'review-opened', returning })
@@ -2888,8 +2892,8 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
     const at = place()
     if (at !== undefined) {
       // Scrolled since by something that sends no input here (a screen reader): the thread is not held any more.
-      holdZone = () => {
-        if (diffEl.scrollTop !== top) return
+      holdZone = (was) => {
+        if (was !== top) return
         diffEl.style.overflowAnchor = 'none'
         place()
         requestAnimationFrame(() => requestAnimationFrame(anchored)) // once this growth is laid out

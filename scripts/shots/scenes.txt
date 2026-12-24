@@ -44,6 +44,14 @@
 10 GH=remote HOME_WS=1 PERSIST=marks node scripts/shots/real.mjs off sandbox-pr1-finding unified last-decision github
 50 GH=remote HOME_WS=1 PERSIST=marks node scripts/shots/real.mjs off sandbox-pr1-finding unified hidden-box
 50 GH=remote HOME_WS=1 PERSIST=marks node scripts/shots/real.mjs off sandbox-pr1-finding split hidden-box
+36 GH=remote HOME_WS=1 PERSIST=marks SLOW=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified new-card
+36 GH=remote HOME_WS=1 PERSIST=marks SLOW=1 node scripts/shots/real.mjs off sandbox-pr1-finding split new-card
+50 GH=remote HOME_WS=1 PERSIST=marks SLOW=4 node scripts/shots/real.mjs off sandbox-pr1-finding unified new-card
+50 GH=remote HOME_WS=1 PERSIST=marks SLOW=4 node scripts/shots/real.mjs off sandbox-pr1-finding split new-card
+28 GH=remote HOME_WS=1 PERSIST=marks SLOW=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified new-card others
+28 GH=remote HOME_WS=1 PERSIST=marks SLOW=1 node scripts/shots/real.mjs off sandbox-pr1-finding split new-card others
+35 GH=remote HOME_WS=1 PERSIST=marks SLOW=4 node scripts/shots/real.mjs off sandbox-pr1-finding unified new-card others
+35 GH=remote HOME_WS=1 PERSIST=marks SLOW=4 node scripts/shots/real.mjs off sandbox-pr1-finding split new-card others
 147 node scripts/shots/real.mjs off sample unified popup
 7 node scripts/shots/real.mjs off sample unified decision-autosave
 8 node scripts/shots/real.mjs off sample unified settling
@@ -252,6 +260,8 @@
 8 GH=remote SLOW=2 LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh thread-steady
 8 GH=remote SLOW=1 LOCAL=steady node scripts/shots/real.mjs off thread-scroll split gh thread-steady
 8 GH=remote SLOW=2 LOCAL=steady node scripts/shots/real.mjs off thread-scroll split gh thread-steady
+8 GH=remote LOCAL=held node scripts/shots/real.mjs off thread-scroll unified gh held-file
+8 GH=remote LOCAL=held node scripts/shots/real.mjs off thread-scroll split gh held-file
 5 GH=remote LOCAL=stacked node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 8 GH=remote LOCAL=left-zone node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 6 GH=remote LOCAL=refresh node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
