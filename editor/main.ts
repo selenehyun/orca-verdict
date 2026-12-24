@@ -1510,7 +1510,7 @@ const panel = mountPanel({
   },
   files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
-  toggleViewed: (path) => hub.toggleViewed(path)
+  viewedToggle: (path) => hub.viewedToggle(path)
 })
 /** 지적 / 파일. Files (like GitHub's "Files changed") while there is nothing to decide, until the person picks. */
 let tabPicked: 'findings' | 'files' | undefined
@@ -1682,6 +1682,7 @@ addEventListener('keydown', (e) => {
     if (ime) endComposing()
     if (e.repeat && heldKey === e.code) return e.preventDefault(), e.stopImmediatePropagation()
   }
+  if (e.code === 'Space' && target.closest('button, summary, [type="checkbox"], [type="radio"]')) spaceDown = true
   if (!typed) return
   // One of these may send or close the box. Typed into it, it is an `input` right after.
   if (document.activeElement === typed) return void (/^(Enter|Escape|Tab|[123])$/.test(e.key) && (typed = undefined))
@@ -1696,13 +1697,15 @@ let composing: HTMLElement | undefined
 let pressed = false
 /** The press began on a send button: a redraw before its release would replace the button, and the browser would send no click. */
 let pressedSend = false
-let walkPress: { button: Element; review: typeof review; walk: typeof walk } | undefined
-let redrawWalkAfterPress = false
+/** Space is down on a control: its click comes on the release, and only if the control is still there. */
+let spaceDown = false
+/** What waits came during a press, not a composition: the click is for the button on screen and goes through. */
+let forPress = false
 let documentPending = false
 let shownReview: Review | undefined
 let shownPressContext = ''
 let heldKey = ''
-/** Findings whose answer landed during a press. Clearing their marks redraws the page, so it waits for the release: the pressed button would get no click. */
+/** Findings whose answer landed during a press: seen once it is over. */
 const seenInPress = new Set<string>()
 function answerSeen(id: string) {
   seenInPress.delete(id)
@@ -1711,9 +1714,15 @@ function answerSeen(id: string) {
   render()
 }
 const waiting = new Set<() => void>()
+/** Whether `draw` waits: for a composed text, or for the release of a press, whose button or selection it would replace. What the
+ *  person's own event draws (a drag over code moving the file in view) does not wait, and their click draws what waited first. The
+ *  pointerdown itself waits: a popover it closes would take the button from under it. */
 function waitsForText(draw: () => void) {
   if (composing && !composing.isConnected) composed()
-  if (!composing && !(pressed && pressedSend) && !waiting.size) return false
+  if (forPress && event?.type === 'click') drawWaiting()
+  const held = pressed && pressedSend || (pressed || spaceDown) && (!(event instanceof UIEvent) || event.type === 'pointerdown')
+  if (!composing && !held && !waiting.size) return false
+  if (!waiting.size) forPress = !composing
   waiting.add(draw)
   return true
 }
@@ -1722,7 +1731,7 @@ function composed() {
   setTimeout(drawWaiting)
 }
 function drawWaiting() {
-  if (composing || pressed) return
+  if (composing || pressed || spaceDown) return
   const draws = [...waiting]
   waiting.clear()
   for (const draw of draws) draw()
@@ -1731,9 +1740,7 @@ function released() {
   pressed = false
   setTimeout(() => {
     if (pressed) return
-    walkPress = undefined
     drawWaiting()
-    if (redrawWalkAfterPress) render()
     seenInPress.forEach(answerSeen)
   })
 }
@@ -1741,15 +1748,14 @@ addEventListener('pointerdown', (e) => {
   pressed = true
   const target = e.isPrimary && e.button === 0 && e.target instanceof Element ? e.target : undefined
   pressedSend = !!target?.closest('button[data-send]')
-  const button = target?.closest('.walk .narration button:not(:disabled)')
-  walkPress = button ? { button, review, walk } : undefined
 }, true)
-for (const type of ['pointerup', 'pointercancel']) addEventListener(type, released, true)
+// A native menu can take the release.
+for (const type of ['pointerup', 'pointercancel', 'contextmenu']) addEventListener(type, released, true)
 addEventListener('pointermove', (e) => { if (pressed && !e.buttons) released() }, true)
 addEventListener('compositionstart', (e) => void (composing = e.target as HTMLElement), true)
 addEventListener('focusin', (e) => { if (composing && composing !== e.target) composed() }, true)
 for (const type of ['compositionend', 'focusout']) addEventListener(type, (e) => { if (e.target === composing) composed() }, true)
-addEventListener('blur', () => { composed(); released(); heldKey = '' })
+addEventListener('blur', () => { spaceDown = false; composed(); released(); heldKey = '' })
 // Not released() here: the press that brings the focus back begins before this event.
 addEventListener('focus', () => {
   if (composing !== document.activeElement) composed()
@@ -1757,7 +1763,10 @@ addEventListener('focus', () => {
 new MutationObserver(() => {
   if (composing && (!composing.isConnected || composing.closest('[hidden]'))) composed()
 }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] })
-addEventListener('keyup', (e) => { if (e.code === heldKey) heldKey = '' }, true)
+addEventListener('keyup', (e) => {
+  if (e.code === heldKey) heldKey = ''
+  if (spaceDown) spaceDown = false, setTimeout(drawWaiting) // any key: macOS sends none for Space once Cmd is down
+}, true)
 function endComposing() {
   const box = composing
   if (box) {
@@ -1769,7 +1778,7 @@ function endComposing() {
 // A press on the old DOM redraws first. Only a send to the same box can be replayed on the new DOM.
 const pressContext = () => JSON.stringify([currentId, hub.pressContext()])
 export function beforePress(event?: Event, replay?: (same: boolean, text?: string) => boolean, box?: HTMLTextAreaElement) {
-  if (!waiting.size && !documentPending) return false
+  if (!documentPending && (!waiting.size || (forPress && !replay))) return false
   const before = shownReview
   const context = shownPressContext
   event?.preventDefault()
@@ -1778,7 +1787,7 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
   endComposing()
   const text = box?.value
   if (event?.target instanceof Element && !event.target.matches(BOX)) typed = undefined
-  pressed = false
+  pressed = spaceDown = false
   drawWaiting()
   if (replay?.(!documentPending && !!before && !!review && sameReview(before, review) && context === pressContext(), text)) return true
   flash(t('toast.pressAgain'), 4000)
@@ -1818,6 +1827,41 @@ function keepTyping() {
   }
   layOut(now) // or the letters typed until the next frame are lost
   give(30)
+}
+/** Text selected in a card, a thread or a walkthrough step, selected again in the one a redraw put in its place. */
+function keepSelection() {
+  const s = getSelection()
+  const from = s && !s.isCollapsed ? s.getRangeAt(0).cloneRange() : undefined
+  const parent = from?.commonAncestorContainer
+  const box = (parent instanceof Element ? parent : parent?.parentElement)?.closest<HTMLElement>('.card, .gh-thread, .narration, .walk-note')
+  if (!from || !box) return
+  const { startContainer, endContainer } = from
+  const text = from.toString()
+  const lead = document.createRange()
+  lead.setStart(box, 0)
+  lead.setEnd(startContainer, from.startOffset)
+  const was = lead.toString().length
+  return () => {
+    if (startContainer.isConnected && endContainer.isConnected) return
+    const now = box.id ? document.getElementById(box.id) : firstSeen(box.matches('.walk-note') ? '.walk-note' : '.narration')
+    if (!now || !text) return
+    // Something new above it moved it: the nearest place with the same words.
+    let start = -1
+    for (let i = now.textContent.indexOf(text); i >= 0; i = now.textContent.indexOf(text, i + 1)) if (start < 0 || Math.abs(i - was) < Math.abs(start - was)) start = i
+    if (start < 0) return
+    layOut(now) // Monaco shows a new card one frame later, and hidden text cannot be selected
+    const range = document.createRange()
+    const walker = document.createTreeWalker(now, NodeFilter.SHOW_TEXT)
+    for (let at = 0, node = walker.nextNode() as Text | null; node; at += node.length, node = walker.nextNode() as Text | null) {
+      if (start >= at && start < at + node.length) range.setStart(node, start - at)
+      if (start + text.length <= at + node.length) {
+        range.setEnd(node, start + text.length - at)
+        break
+      }
+    }
+    s!.removeAllRanges()
+    s!.addRange(range)
+  }
 }
 /** A popup drawn again, or taken off the page and put back, is scrolled to where it was. */
 function keepPopupScroll() {
@@ -1947,6 +1991,7 @@ export function render() {
   counts.renders++
   leftFocus()
   const rescroll = keepPopupScroll()
+  const reselect = keepSelection()
   const r = review
   const resizeHandle = document.activeElement?.closest('.card-resize')
   const same = !!shownReview && sameReview(shownReview, r)
@@ -2008,9 +2053,7 @@ export function render() {
   diffEl.inert = walkEl.inert = !hub.wideEl.hidden
   if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   const returningFromWalk = !!diffEl.hidden
-  // Step checks may redraw between pointerdown and click. A changed review or step still draws at once.
-  redrawWalkAfterPress = !!walkPress && walkPress.review === r && walkPress.walk === walk && walkPress.button.isConnected
-  if (!redrawWalkAfterPress) renderWalk()
+  renderWalk()
   // Before the diff: its text box is one of those drawAway asks for.
   const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
   if (mode.kind === 'finish') dropKeys() // Orca's command opens it over the window, which must not come back still recording
@@ -2046,6 +2089,7 @@ export function render() {
   if (openingFinish) slots.overlay.querySelector<HTMLElement>('.summary [data-autofocus]')?.focus()
   keepTyping()
   backOn()
+  reselect?.()
   pushStatus(r)
   cursor?.refresh()
 }

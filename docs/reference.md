@@ -437,7 +437,7 @@ The cursor uses the same browsing signals in GitHub, local and self-reviews. A f
 
 ### Selections, clicks and copies
 
-A selection in either diff side, or text selected in a card or walkthrough step, is an event once it has held still for 250 ms with the pointer up (a drag still being adjusted triggers nothing; the same selection twice triggers once). Clicks, double-clicks and ⌘C count too. The rules in `src/cursor/interact.ts` answer in under 20 ms, no model:
+A selection in either diff side, or text selected in a card or walkthrough step, is an event once it has held still for 250 ms with the pointer up (a drag still being adjusted triggers nothing; the same selection twice triggers once). A redraw that comes while the pointer is down, or Space on a button, waits for the release, so it cuts no drag short and takes no button from under a press (`waitsForText` in `editor/main.ts`). Text selected in a card is selected again after a redraw. Clicks, double-clicks and ⌘C count too. The rules in `src/cursor/interact.ts` answer in under 20 ms, no model:
 
 | What was selected | Instant answer |
 |---|---|
