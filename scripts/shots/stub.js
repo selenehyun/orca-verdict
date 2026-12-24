@@ -84,6 +84,8 @@ if (q.has('order')) {
       ] }]
     }))
   })
+  // Scene review-md return: the file as it is on disk when the tab comes back.
+  text = sessionStorage.getItem('away') ?? text
 }
 let diffReads = 0
 let selectionTimedOut = false
@@ -399,6 +401,8 @@ globalThis.orca = {
         window.__releaseDraftRead = () => { sessionStorage.removeItem('hold-draft-read'); resolve() }
       })
     }
+    // Scene review-md return: a review that is left while it still loads.
+    if (k.startsWith('cost:') && sessionStorage.getItem('hold-cost')) await new Promise(() => {})
     return mem[k] ?? null
   }, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
