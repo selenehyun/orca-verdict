@@ -64,6 +64,8 @@ export type HubHost = {
   shows(of: Review): boolean
   /** An outdated thread's own hunk as a small read-only diff editor, kept by thread across renders. */
   snippet(id: string, view: NonNullable<ReturnType<typeof hunkView>>): HTMLElement
+  /** Colours a code block as its fence's language (`tag`), in place, and gives that language's name. */
+  paint(code: HTMLElement, tag: string): string
   /** Each session lookup ended (with or without one; `pressed`: 에이전트 열기): 리뷰 스킬 asks the session, or the background call, for its skills. */
   sessionLooked?(pressed: boolean): void
   /** The text of the box `key` went out: the box closes, or stays for another one. */
@@ -118,6 +120,15 @@ export function failNote(p: Pending, key: string, retry: () => void): HTMLElemen
   return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ' ', btn(t('action.retry'), { class: 'link' }, retry)) : null
 }
 
+/** The frame may not use navigator.clipboard; a copy the person pressed for goes through. */
+function copyText(text: string) {
+  // On the window first: the cursor's listener takes a copy for reading the selected words.
+  const put = (e: ClipboardEvent) => (e.clipboardData!.setData('text/plain', text), e.preventDefault(), e.stopPropagation())
+  addEventListener('copy', put, true)
+  if (document.execCommand('copy')) host.flash(t('gh.copied'))
+  removeEventListener('copy', put, true)
+}
+
 // ---- Markdown, built from text nodes only (src/gh-model.ts): no raw HTML; links open outside, https only ----
 type Jump = (path: string, line: number, pathHint?: string) => void
 function refNodes(text: string, jump: Jump | undefined, refs: ReturnType<typeof diagramRefs>): (Node | string)[] {
@@ -161,11 +172,16 @@ async function placeOfLink(href: string) {
   return file && anchorLine(file, link.side, link.line) ? { path: file.path, side: link.side, line: link.line } : undefined
 }
 export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
-  let detailIndex = 0
+  let [detailIndex, codeIndex] = [0, 0]
   const scope = desk.scope
   function render(b: Block): HTMLElement {
     if (b.kind === 'code' && b.lang.toLowerCase() === 'mermaid' && diagrams) return renderDiagram(b.text, jump, paths)
-    if (b.kind === 'code') return h('pre', { class: b.lang === 'suggestion' ? 'suggestion' : undefined }, b.lang === 'suggestion' ? h('span', { class: 'lang' }, t('gh.suggestion')) : null, h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text])))
+    if (b.kind === 'code') {
+      const code = h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))
+      return h('div', { class: 'md-code' },
+        h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': cardId && `copy.${cardId}.${codeIndex++}` }, () => copyText(b.text))),
+        h('pre', {}, code))
+    }
     if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
     if (b.kind === 'hr') return h('hr')
     if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => {
@@ -1613,12 +1629,14 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
     if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]
+  const firstWords = folded ? markdown(firstLine) : undefined
+  firstWords?.querySelector('.md-code-head button')?.remove() // a fence alone: its language's name stays, "Copy" is no word of the comment
   const heading = [
     ...(tab ? [] : [ghMark(), h('span', { class: 'gh-where' }, lineLabel(x))]),
     x.isOutdated ? h('span', { class: 'gh-badge' }, t('gh.state.outdated')) : null,
     x.isResolved ? h('span', { class: 'gh-badge ok' }, t('gh.state.resolved')) : null,
     tab && tab.reason !== 'outdated' ? h('span', { class: 'gh-badge' }, t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)) : null,
-    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(markdown(firstLine).textContent || firstLine).slice(0, 80)}`) : null
+    folded ? h('span', { class: 'gh-sum' }, `${x.comments[0]?.author ?? t('gh.ghost')}: ${(firstWords?.textContent || firstLine).slice(0, 80)}`) : null
   ]
   const disclosure = x.isResolved ? btn([...heading, h('span', { class: 'spacer' }), h('span', { class: 'link' }, folded ? t('gh.expand') : t('gh.fold'))], { class: 'gh-disclosure', 'data-anchor': `ghfold.${x.id}`, 'aria-expanded': String(!folded) }, () => {
     const focused = document.activeElement === disclosure
@@ -2113,7 +2131,7 @@ function awayEl(list: Away[]): HTMLElement {
       { class: 'gh gh-thread gh-lost', 'aria-label': what },
       h('header', { class: 'gh-th-head' }, h('b', {}, whose(on)), h('span', { class: 'gh-where' }, what)),
       text.trim() ? ta : null,
-      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm' }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm', disabled: !!busy && on.inflight?.key === key }, discard))
+      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': `copy.away:${on.scope}:${key}` }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm', 'data-anchor': `discard.away:${on.scope}:${key}`, disabled: !!busy && on.inflight?.key === key }, discard))
     )
   }
   const title = t('gh.away', { n: list.length })
@@ -2824,20 +2842,20 @@ export function announceDrawn() {
   })
   announce([...new Set(fresh)].join(' · '), 'drawn')
 }
-/** The proposal the keyboard is in, by its question, and the button's text there: a redraw takes both off the page. */
-let changeFocus: { id: string; label: string } | undefined
+/** The proposal the keyboard is in, by its question, and the button there, by its anchor or else its text: a redraw takes both off the page. */
+let changeFocus: { id: string; label: string; anchor?: string } | undefined
 addEventListener('pointerdown', () => { changeFocus = undefined }, true)
 addEventListener('focusin', ({ target }) => {
   const el = target as HTMLElement, box = el.closest<HTMLElement>('[data-change]')
-  changeFocus = box ? { id: box.dataset.change!, label: el === box ? '' : el.textContent! } : undefined
+  changeFocus = box ? { id: box.dataset.change!, label: el === box ? '' : el.textContent!, anchor: el.dataset.anchor } : undefined
 })
 function changeGroup(turn: Turn, cls: string, label: string, ...content: Parameters<typeof h>[2][]) {
   const box = h('div', { class: cls, role: 'group', 'aria-label': label, 'data-change': turn.id, tabindex: '-1' }, ...content)
   // Monaco lays a card out some frames later.
   const give = (tries: number) => requestAnimationFrame(() => {
     if (changeFocus?.id !== turn.id || !document.hasFocus() || box.contains(document.activeElement)) return
-    const { label } = changeFocus
-    if (box.isConnected) ([...box.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].find((x) => x.textContent === label) ?? box).focus({ preventScroll: true })
+    const { label, anchor } = changeFocus
+    if (box.isConnected) ([...box.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].find((x) => anchor ? x.dataset.anchor === anchor : x.textContent === label) ?? box).focus({ preventScroll: true })
     if (tries) give(tries - 1)
   })
   if (changeFocus?.id === turn.id) give(30)
@@ -2887,7 +2905,7 @@ function changeBox(card: Asked, turn: Turn) {
   if (delivery) return changeGroup(turn, 'gh-change', delivery.workspace,
     h('div', {}, delivery.workspace),
     turn.workAnswer === undefined ? h('ul', {}, ...changes, going(delivery)) : null,
-    turn.workAnswer !== undefined ? h('div', {}, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review))
+    turn.workAnswer !== undefined ? h('div', {}, answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review, undefined, `thread-work:${turn.id}`))
       : delivery.state === 'sending' ? h('div', { 'data-say': true }, t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) }))
         // The clock is outside: inside, a screen reader would read it out every second.
         : h('div', {}, h('span', { 'data-say': true }, t('ask.changeDone.send'), ' · ', displayAgent(delivery.agent), ' ', t(turn.late ? 'ask.late' : 'ask.changeWorking')), ' ',
@@ -2991,20 +3009,16 @@ function askedEl(a: Asked): HTMLElement {
     const { review: source, origin } = turnSources.get(x)!
     const steps = !source || x.answer === undefined ? [] : answerPlaces(x.answer, source.files, x.steps, origin)
     const reply = x.answer === undefined ? undefined : answerMarkdown(x.answer, x.steps, source, origin, `thread-answer:${x.id}`)
-    const first = reply?.firstElementChild
-    if (reply) (first?.tagName === 'P' ? first : reply).prepend(agentWho(x.agentId))
     return h(
       'div',
       { class: 'gh-turn' },
-      h('p', { class: 'gh-q' }, x.q),
-      reply
-        ? h('div', {}, reply,
-            source && (x.steps?.length || steps.length >= 2)
-              ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source))
-              : null)
-        : x.late
+      h('div', { class: 'msg human' }, h('span', { class: 'who' }, t('who.me')), h('span', { class: 'gh-q' }, x.q)),
+      h('div', { class: 'msg agent' },
+        reply ? agentWho(x.agentId) : null,
+        reply ?? (x.late
           ? h('div', { class: 'gh-late' }, agentWho(x.recipientId), h('span', { 'data-say': true }, t(a.stale ? 'ask.lateRestart' : 'ask.late')), terminalId && !work ? btn(t('ask.toSession'), { class: 'btn sm' }, focus) : null)
-          : h('div', { class: 'gh-waiting', 'data-say': `${answerAgentName(x.recipientId)} · ${t('ask.waitingReply')}` }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since))),
+          : h('div', { class: 'gh-waiting', 'data-say': `${answerAgentName(x.recipientId)} · ${t('ask.waitingReply')}` }, agentWho(x.recipientId), h('span', { class: 'spin', 'aria-hidden': 'true' }), t('ask.waitingReply'), h('span', { class: 'gh-elapsed', 'data-since': String(x.since) }, elapsed(x.since)))),
+        reply && source && (x.steps?.length || steps.length >= 2) ? btn(t('answer.follow'), { class: 'btn sm' }, () => host.follow(x.id, x.q, steps, source)) : null),
       changeBox(a, x)
     )
   }
