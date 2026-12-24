@@ -13772,14 +13772,18 @@ if (process.argv[5] === 'tabswitch-first') {
     const seen = (el) => { const b = el.getBoundingClientRect(); return b.height && b.bottom > screen.top && b.top < screen.bottom }
     return { editors: window.__verdict.editors, open: files.length, seen: files.filter((f) => seen(f.querySelector('.track'))).length,
       lines: files.flatMap((f) => [...f.querySelectorAll('.view-line')].filter((l) => seen(l) && l.textContent.trim()).map((l) => Math.round(l.getBoundingClientRect().top) + ' ' + l.textContent.trim())).sort() } })()`
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__shown = []; const frame = () => {
-    const v = ${look}
-    if (v && document.querySelector('main.diff').style.opacity !== '0') {
-      window.__shown.push(v)
-      if (window.__shown.length === 1 && sessionStorage.getItem('press')) (dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' })), (window.__pressed = ${look}))
-    }
-    requestAnimationFrame(frame)
-  }; requestAnimationFrame(frame)` })
+  // The first look is at the moment the diff stops being transparent, before anything else runs; then one a frame.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__shown = []
+    const frame = () => { const v = ${look}; if (v) window.__shown.push(v); requestAnimationFrame(frame) }
+    new MutationObserver((_, watch) => {
+      const d = document.querySelector('main.diff')
+      if (d?.style.opacity === '0') window.__hidden = true
+      if (!window.__hidden || d.style.opacity === '0') return
+      watch.disconnect()
+      window.__shown.push(${look})
+      if (sessionStorage.getItem('press')) (dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' })), (window.__pressed = ${look}))
+      requestAnimationFrame(frame)
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })` })
   await ev("document.querySelector('main.diff').scrollTop = 420")
   await sleep(1200) // saved 300 ms after the scroll
   const was = await ev(look)

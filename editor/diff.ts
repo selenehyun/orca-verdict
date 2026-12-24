@@ -261,12 +261,13 @@ export function drawSeen(place = () => {}) {
   if (undrawn.size !== from) refreshBehaviorWidgets()
 }
 let restTimer = 0
-/** The files not on screen, one a task so that the screen stays free; `now`: all of them, for a press that may go to any. */
+/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free; `now`: all of
+ *  them, for a press that may go to any. Under a walkthrough none is drawn: leaving it draws them all. */
 export function drawRest(now = false) {
   clearTimeout(restTimer)
   if (!undrawn.size) return
-  if (now) while (drawNext(() => true));
-  else if (drawNext(() => true)) restTimer = window.setTimeout(drawRest) // none under a walkthrough: leaving it draws them all
+  if (!now) return void (restTimer = window.setTimeout(() => drawNext(() => true) && (refreshBehaviorWidgets(), drawRest())))
+  while (drawNext(() => true));
   refreshBehaviorWidgets()
 }
 
