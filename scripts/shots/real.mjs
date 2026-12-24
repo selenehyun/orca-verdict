@@ -4716,7 +4716,7 @@ if (process.argv[5] === 'last-decision') {
   const view = () => ev(`(() => {
     const d = document.querySelector('.diff').getBoundingClientRect()
     const heads = [...document.querySelectorAll('.diff .file')].map((s) => ({ file: s.getAttribute('aria-label'), top: Math.round(s.getBoundingClientRect().top - d.top), bottom: s.getBoundingClientRect().bottom - d.top }))
-    const { file, top } = heads.find((s) => s.bottom > 40)
+    const { file, top } = heads.find((s) => s.bottom > 64) // the diff's scroll-padding: ⇧J puts a file there, the one above ends 24 px higher
     return { file, top, card: ${card}?.getBoundingClientRect().height ? Math.round(${card}.getBoundingClientRect().top - d.top) : null, folded: ${retry}.ariaExpanded === 'false' }
   })()`)
   const comeBack = async () => {
