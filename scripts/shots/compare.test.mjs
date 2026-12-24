@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { deflateSync } from 'node:zlib'
-import { choose, differences, later, pictureDiff, summary } from './compare.mjs'
+import { choose, differences, exitCode, later, pictureDiff, summary } from './compare.mjs'
 import { outline, traced } from './trace.mjs'
 
 // An RGB picture, 2 pixels wide: each row is its filter and 6 values.
@@ -28,7 +28,7 @@ test('a difference in every play is found, one that a commit has with itself is 
     ['sent review.status', { sent: ['review.status {}', 'review.status {}'] }], ['said', { said: ['Saved'] }]
   ]) assert.deepEqual(names(differences([play(step())], [play(step(over)), play(step(over))])), { found: [name] })
   const blink = play(step({ picture: light }))
-  assert.deepEqual(names(differences([play(step()), blink], [blink])), { unsteady: ['picture after key j'] })
+  assert.deepEqual(names(differences([play(step()), blink, blink], [blink])), { unsteady: ['picture after key j'] })
 })
 
 test('what only the new side does now and then is no noise', () => {
@@ -43,6 +43,17 @@ test('what only the new side does now and then is no noise', () => {
   assert.deepEqual(pictureDiff([dark, dark], [light, light]), { found: '2 pixels, x 0-1, y 0-0' })
   // No new picture is like the old one, though the new ones differ from each other.
   assert.deepEqual(pictureDiff([dark, dark], [grey(50), light]), { found: '2 pixels, x 0-1, y 0-0' })
+})
+
+test('one odd play of the old side excuses nothing that every new play shows', () => {
+  const good = play(step()), many = (n, one) => Array(n).fill(one)
+  for (const [name, over] of [['focus after key j', { focus: 'nothing' }], ['picture after key j', { picture: light }]]) {
+    const bad = play(step(over))
+    assert.deepEqual(names(differences([...many(7, good), bad], many(4, bad))), { found: [name] })
+    assert.deepEqual(names(differences([...many(6, good), bad, bad], many(4, bad))), { unsteady: [name] })
+  }
+  // The odd play is like no new one.
+  assert.deepEqual(pictureDiff([...many(7, dark), grey(50)], many(4, light)), { found: '2 pixels, x 0-1, y 0-0' })
 })
 
 test('a mark that never looks the same twice hides no difference beside it', () => {
@@ -74,6 +85,7 @@ test('a slower first diff counts only when every play is slower', () => {
 test('all scenes are those with a page, and the last line says what was left out', () => {
   assert.deepEqual(choose('1 node real.mjs refresh-pinned worker\n7 node real.mjs refresh-pinned small\n2 node other.mjs', ['all']), ['node real.mjs refresh-pinned small'])
   assert.equal(summary({ bad: 0, short: 2, of: 5, skipped: 9 }), 'No difference in what was compared; 2 of 5 scenes cut short, 9 facts not compared')
+  assert.deepEqual([{ bad: 1, short: 2, skipped: 9 }, { bad: 0, short: 1, skipped: 0 }, { bad: 0, short: 0, skipped: 1 }, { bad: 0, short: 0, skipped: 0 }].map(exitCode), [1, 2, 2, 0])
 })
 
 test('says where two pictures differ, through each row filter', () => {
@@ -90,6 +102,8 @@ test('the outline says a closed fold, a tab stop and a key', () => {
   const line = (...properties) => outline([{ nodeId: '1', role: { value: 'button' }, name: { value: 'Files' }, properties: properties.map(([name, value]) => ({ name, value: { value } })) }])
   assert.deepEqual(line(['expanded', false], ['focusable', true], ['keyshortcuts', 'B'], ['busy', false]), ['button "Files" expanded=false focusable=true keyshortcuts=B'])
   assert.deepEqual(line(), ['button "Files"'])
+  const link = (url) => outline([{ nodeId: '1', role: { value: 'link' }, name: { value: 'docs' }, properties: [{ name: 'url', value: { value: url } }] }])
+  assert.deepEqual([link('https://a.test/x'), link('http://127.0.0.1:5123/x')], [['link "docs" url=https://a.test/x'], ['link "docs" url=http://127.0.0.1/x']])
 })
 
 test('records before and after a step, and fails when the page gives nothing', async () => {
@@ -108,7 +122,7 @@ test('records before and after a step, and fails when the page gives nothing', a
   } finally { rmSync(folder, { recursive: true }) }
 })
 
-test('the page notes a deleted draft and a saved setting', async () => {
+test('the page notes a deleted draft, a saved setting and an opened page', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
   try {
     let source
@@ -122,8 +136,17 @@ test('the page notes a deleted draft and a saved setting', async () => {
     page.orca.storage.set('draft:s:1:one', 'text')
     page.orca.storage.delete('draft:s:1:one')
     page.orca.settings.set('cursorLevel', 'calm')
+    page.orca.shell.openExternal('https://a.test/1')
+    const opened = [], own = { openExternal: (url) => opened.push(url) }
+    page.orca.shell = own
+    // As a scene does: replace it, then put back what it read.
+    const { openExternal } = page.orca.shell
+    page.orca.shell.openExternal = openExternal
+    page.orca.shell.openExternal('https://a.test/2')
+    assert.deepEqual(opened, ['https://a.test/2'])
     assert.deepEqual(JSON.parse(kept['trace.sent']), [
-      { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: '"text"' }, { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: 'deleted' }, 'settings "cursorLevel" "calm"'
+      { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: '"text"' }, { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: 'deleted' }, 'settings "cursorLevel" "calm"',
+      'open "https://a.test/1"', 'open "https://a.test/2"', 'open "https://a.test/2"'
     ])
   } finally { rmSync(folder, { recursive: true }) }
 })

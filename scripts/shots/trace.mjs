@@ -76,6 +76,12 @@ function page() {
       live.change = (next) => (send('document ' + body(codec.encode(next))), change.call(live, next))
       return live
     }
+    // Noted at the call: some scenes put in a shell of their own later. The harness has none by itself.
+    let shell = value.shell ?? { openExternal: async () => ({ opened: true }) }
+    Object.defineProperty(value, 'shell', { configurable: true, set(own) { shell = own }, get: () => new Proxy(shell, { get(of, key) {
+      const open = of[key]
+      return key === 'openExternal' ? (url) => (send('open ' + body(url)), open.call(of, url)) : open
+    } }) })
     orca = value
   } })
   const moving = () => document.getAnimations().filter((a) => a.playState === 'running')
@@ -127,7 +133,7 @@ export function outline(nodes) {
     // One text in one or in three text nodes reads the same.
     const before = lines.at(-1)
     if (role === 'StaticText' && before?.text && before.depth === depth && before.parent === node.parentId) return void (before.text += name)
-    const states = (node.properties ?? []).filter((p) => STATES.includes(p.name) && (TWO_WAY.includes(p.name) || ![false, 'false', ''].includes(p.value.value))).map((p) => `${p.name}=${p.value.value}`)
+    const states = (node.properties ?? []).filter((p) => (STATES.includes(p.name) || (p.name === 'url' && role === 'link')) && (TWO_WAY.includes(p.name) || ![false, 'false', ''].includes(p.value.value))).map((p) => `${p.name}=${p.value.value}`.replace(/^(url=http:\/\/127\.0\.0\.1):\d+/, '$1'))
     lines.push({ depth, parent: node.parentId, ...(role === 'StaticText' ? { text: name } : { line: [role, JSON.stringify(name), node.value && 'value ' + JSON.stringify(node.value.value), node.description?.value && 'description ' + JSON.stringify(node.description.value), ...states].filter(Boolean).join(' ') }) })
     node.childIds?.forEach((id) => walk(byId.get(id), depth + 1))
   }

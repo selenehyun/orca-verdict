@@ -17,7 +17,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | Behind a modal dialog nothing takes the focus or the pointer. | `coverPage` | `finish-dialog`, `gh merge` |
 | Exactly one box has the current outline (`data-now`); its row has `aria-current`. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
 | New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for up to 10 s. A newer line of the same kind takes its place at once; an answer that arrived never gives way. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
-| Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; **no scene** for `N`, `O`, `⇧K` |
+| Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; **no scene** for `N`, `⇧K` |
 | The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys`, `keys-window` |
 | A tab return, a reload or a restart brings back layout, folds, current finding and scroll (scroll within an hour). They are saved 300 ms after a change and on page hide, as `view:<review>`. | `savePrefs`, `loadPrefs`, `restoreScroll` | `reopened`, `tabswitch-cache`, `focus-view` |
 | The file or line that was being read comes back to its place on screen, also when a file above it opened, the file order changed, or the tab closed while lines were loading. | `takePlace`, `placeRead`, `lineLate` | `order review-md return` |
@@ -101,7 +101,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Said:** a failed read of the lines once, in the bottom bar and not in every head, which has **Retry** (`linesNote`); a search for a name (`symbols.ts`). Each head is a heading, and cards inside Monaco are open to screen readers (`exposeZones`).
 - **State:** reads `review`, `prefs`, `currentId`, `currentLine`, `focusMode`, `explanationMarks`, `walk`, `live`; its own `codeSel` is read by `cards.ts`. `symbols.ts` has 12 `let`, none read elsewhere.
 - **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`.
-- **No scene:** `⇧S`, `O`, **Retry** after a failed read of the lines.
+- **No scene:** `⇧S`, `O` on a file of the diff, **Retry** after a failed read of the lines.
 
 ## Cards
 

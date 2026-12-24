@@ -30,18 +30,23 @@ function pixels(png) {
 }
 
 /** What the plays of two sides say of one thing: nothing when all are alike, `found` when no old play is like any new one,
- * `varies` when the old side is steady and only some new plays are like it, `unsteady` when the old side varies by itself. */
+ * `varies` when the old side is steady and only some new plays are like it, `unsteady` when the old side varies by itself.
+ * One odd old play does not excuse what every new play shows. */
 function judge(olds, news, same) {
   const steady = (side) => side.every((v) => same(v, side[0]))
-  if (!olds.some((v) => news.some((w) => same(v, w)))) return 'found'
-  return !steady(olds) ? 'unsteady' : steady(news) ? undefined : 'varies'
+  const alike = olds.filter((v) => news.some((w) => same(v, w))).length
+  if (!alike) return 'found'
+  if (steady(olds)) return steady(news) ? undefined : 'varies'
+  return alike === 1 && steady(news) ? 'found' : 'unsteady'
 }
 
 /** Where the pictures of two sides differ, by judge's words. Chrome rounds a colour now one step of 255 up, now down: that is no difference. */
 export function pictureDiff(olds, news) {
   if (new Set([...olds, ...news]).size === 1) return {}
-  const sides = [olds, news].map((side) => [...new Set(side)].map((x) => pixels(Buffer.from(x, 'base64'))))
-  const [{ width, height }] = sides[0], all = sides.flat(), size = (x) => `${x.width}x${x.height}`
+  const decoded = new Map([...olds, ...news].map((x) => [x])), all = []
+  for (const x of decoded.keys()) decoded.set(x, all[all.length] = pixels(Buffer.from(x, 'base64')))
+  const sides = [olds, news].map((side) => side.map((x) => decoded.get(x)))
+  const [{ width, height }] = all, size = (x) => `${x.width}x${x.height}`
   const sized = judge(...sides, (a, b) => size(a) === size(b))
   if (sized) return { [sized]: `size ${[...new Set(all.map(size))].join(' or ')}` }
   const areas = {}
@@ -49,8 +54,8 @@ export function pictureDiff(olds, news) {
     const near = (a, b) => [0, 1, 2].every((c) => Math.abs(a.data[at * a.size + c] - b.data[at * b.size + c]) <= 1)
     if (all.every((x) => near(all[0], x))) continue
     let is = judge(...sides, near)
-    // A mark that moves by itself is seldom twice the same.
-    if (is === 'found' && !sides[0].every((x) => near(sides[0][0], x))) is = 'unsteady'
+    // A mark that moves by itself is seldom twice the same, on both sides.
+    if (is === 'found' && sides.every((side) => !side.every((x) => near(side[0], x)))) is = 'unsteady'
     if (!is) continue
     const area = (areas[is] ??= { n: 0, left: Infinity, top: Infinity, right: 0, bottom: 0 }), x = at % width, y = (at - x) / width
     area.n++; area.left = Math.min(area.left, x); area.right = Math.max(area.right, x); area.top = Math.min(area.top, y); area.bottom = Math.max(area.bottom, y)
@@ -157,6 +162,9 @@ export const choose = (text, words) => parse(text).map(({ command }) => command)
 
 export const summary = ({ bad, short, of, skipped }) => `${bad ? `${bad} differences` : 'No difference in what was compared'}; ${short} of ${of} scenes cut short, ${skipped} facts not compared`
 
+/** 2: nothing differs, but not all was compared. */
+export const exitCode = ({ bad, short, skipped }) => (bad ? 1 : short || skipped ? 2 : 0)
+
 const median = (list) => list.toSorted((a, b) => a - b)[list.length >> 1]
 
 if (import.meta.main) {
@@ -222,5 +230,5 @@ if (import.meta.main) {
   const time = (list) => (list.length ? Math.round(median(list)) + ' ms' : 'not measured')
   console.log(`First drawn diff, median of ${drawn[0].length} and ${drawn[1].length} plays: ${time(drawn[0])}, now ${time(drawn[1])}`)
   console.log(summary({ bad, short, of: plan.length, skipped }))
-  if (bad) process.exitCode = 1
+  process.exitCode = exitCode({ bad, short, skipped })
 }
