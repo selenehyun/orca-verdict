@@ -48,7 +48,7 @@ type GhLoaded = GhLoad & { view?: GhView }
 
 export type AgentChoice = { id: string; model?: string; effort?: string }
 export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
-export type AgentPicker = { choice: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
+export type AgentPicker = { /** None: the person chose none, and Orca's default is not known. */ choice?: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
 export type AgentModel = { id: string; label: string; efforts: { value: string; label: string }[] }
 
 export type SelectionTrace = {

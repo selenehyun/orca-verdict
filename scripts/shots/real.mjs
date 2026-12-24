@@ -1349,6 +1349,8 @@ if (process.argv[5] === 'agent-picker-pr') {
     window.__pickerOrigin = window.__pickerElement.getBoundingClientRect()`)
   assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading .spin')"), true)
   assert.equal(await ev("!!window.__pickerElement.querySelector('[role=alert]')"), false)
+  // Orca's default is not known yet: no other agent is named for it.
+  assert.equal(await ev("document.querySelector('.agent-chip').innerText.trim()"), '에이전트 열기')
   assert.ok(await ev("window.__pickerElement.scrollWidth === window.__pickerElement.clientWidth"))
   assert.match(await ev("window.__pickerElement.querySelector('[role=status]').textContent"), /불러오는 중/)
   assert.ok(await ev(`(() => {
@@ -1366,7 +1368,16 @@ if (process.argv[5] === 'agent-picker-pr') {
   if (mode === 'fail') {
     await wait("window.__pickerElement.querySelector('[role=alert]')?.innerText.includes('unavailable')")
     await capture('failure')
-    await ev("window.__pickerElement.querySelector('[data-pick=retry]').click()")
+    // A press waits, shown as working; unread, it says why beside the picker and opens nothing.
+    await ev(`window.__attachWas = window.__handlers['agent.attach']
+      window.__handlers['agent.attach'] = () => new Promise((_, no) => { window.__unread = () => no(new Error('\u2063i18n:agent.defaultUnknown{"reason":"timeout"}')) })
+      document.querySelector('.agent-chip').click()`)
+    await wait("document.querySelector('.agent-chip').getAttribute('aria-busy') === 'true'")
+    await ev('window.__unread()')
+    await wait("document.querySelector('.agent-picker-error')?.innerText.includes('기본 에이전트를 확인하지 못해(timeout)')")
+    assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), document.querySelector('.agent-chip').disabled, !!document.querySelector('.agent-picker-toggle')]"), ['에이전트 열기', false, true])
+    await capture('unread')
+    await ev("window.__handlers['agent.attach'] = window.__attachWas; window.__pickerElement.querySelector('[data-pick=retry]').click()")
     await wait("!!window.__pickerElement.querySelector('.agent-picker-loading')")
   }
   await wait("window.__pickerElement.querySelectorAll('.agent-picker-rail button').length === 5")

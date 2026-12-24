@@ -823,6 +823,7 @@ export const fr: Catalog = {
   'agent.toolsTerminal': "Les réponses restent dans le terminal.",
   'agent.noChoiceMatches': "Aucun agent ni modèle ne correspond.",
   'agent.choiceUnavailable': "Impossible d’ouvrir {agent}. Choisissez un agent installé.{detail}",
+  'agent.defaultUnknown': "Impossible de lire quel agent Orca ouvre par défaut ({reason}), rien n’a donc été ouvert. Réessayez, ou choisissez un agent dans l’en-tête de la revue ou dans les réglages de Verdict.",
   'agent.modelUnavailable': "{agent} n’a pas pu utiliser {model}. Choisissez un autre modèle.",
   'agent.launchUnconfirmed': "Impossible de confirmer le lancement de {agent}. Vérifiez son terminal avant de réessayer.",
   'agent.open': "Ouvrir l'agent",

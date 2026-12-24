@@ -198,7 +198,7 @@ The agent uses the decision ledger and writes a review in `.orca/reviews/`. It c
 
 When you are elsewhere in Orca, a desktop notification tells you when the agent answers, attaches a fix or completes a review round.
 
-Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace.
+Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace. With no agent chosen, a new session opens Orca’s default: Verdict waits for Orca to name it, and opens nothing if that fails.
 
 **Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed.
 

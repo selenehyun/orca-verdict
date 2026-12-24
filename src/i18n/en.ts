@@ -835,6 +835,7 @@ export const en = {
   'agent.toolsTerminal': "Answers stay in the terminal.",
   'agent.noChoiceMatches': "No matching agents or models.",
   'agent.choiceUnavailable': "Could not open {agent}. Choose an installed agent.{detail}",
+  'agent.defaultUnknown': "Could not read which agent Orca opens by default ({reason}), so nothing was opened. Try again, or choose an agent in the review header or in Verdict's settings.",
   'agent.modelUnavailable': "{agent} could not use {model}. Choose another model.",
   'agent.launchUnconfirmed': "Could not confirm the launch of {agent}. Check its terminal before trying again.",
   'agent.open': "Open agent",
