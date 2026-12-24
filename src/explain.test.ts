@@ -234,6 +234,7 @@ test('the likeliest file of a shortened path: one the PR changes, then the longe
 test('a relative link goes by its address, which may be shortened, not by its label', () => {
   const ids = (text: string) => answerPlaces(text, []).map((s) => s.kind === 'code' && [s.path, s.line, !!s.resolveSuffix])
   assert.deepEqual(ids('[model.md:160](users/domain/model.md#L12)'), [['users/domain/model.md', 12, true]])
+  assert.deepEqual(ids('[model.md:42-51](docs/model.md#L42-51)'), [['docs/model.md', 42, true]])
   assert.deepEqual(ids('[`model.md:160`](./my%20docs/model.md)'), [['my docs/model.md', 160, true]])
   assert.deepEqual(ids('[model.md:160](../model.md#L12)'), [['model.md', 160, true]], 'outside the repository: the label is all there is')
   assert.deepEqual(ids('[the notes](docs/notes.md)'), [])

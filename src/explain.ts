@@ -176,7 +176,7 @@ export function answerPlaces(blocks: Block[], files: ReviewFile[], steps: Step[]
   const places = new Map<string, Step & CitationRead>()
   const paths = new Set(files.map((file) => file.path))
   const inlineRefs = (parts: Inline[]): ReturnType<typeof diagramRefs> => parts.flatMap(p =>
-    p.t === 'link' ? [] : 'children' in p ? inlineRefs(p.children) : p.file ? [{ ...p.file, text: p.text, at: 0 }] : answerRefs(p.text, p.t === 'code', paths))
+    p.t === 'link' ? [] : 'children' in p ? inlineRefs(p.children) : p.file && isRepoPath(p.file.path) ? [{ ...p.file, text: p.text, at: 0 }] : answerRefs(p.text, p.t === 'code', paths))
   const blockRefs = (block: Block): ReturnType<typeof diagramRefs> => {
     if (block.kind === 'code') return block.lang.toLowerCase() === 'mermaid'
       ? mermaidSourceRefs(block.text, paths)

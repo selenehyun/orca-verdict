@@ -121,7 +121,7 @@ async function bestMatch({ path, ref, line, near, pick }: CitationPlace, found: 
   if (!matches.length) return { error: coded('cited.truncated', { path }) }
   let first: FileText | undefined
   // shortcut: a file without the cited line gives way to the next, five reads at most; more if the right one is often further down.
-  for (const at of pick ? [pick] : matches.slice(0, 5)) {
+  for (const at of pick && matches.includes(pick) ? [pick] : matches.slice(0, 5)) {
     const file: FileText = { ...await fileText(ref, at, false, source), path: at, matches, ...(found.partial ? { partial: true } : {}) }
     if (file.text === undefined || verifyPlace({ path: at, ref, line }, file.text).ok) return file
     first ??= file

@@ -1,8 +1,7 @@
-import { isRepoPath } from './format'
 import { Lexer, Marked, type Token } from '../vendor/marked/marked.js'
 
 export type Inline =
-  /** `file`: the text is a link to a line of the repository, by a relative address. */
+  /** `file`: the text is a link to a line of a file, by a relative address, which may leave the repository (isRepoPath). */
   | { t: 'text' | 'code' | 'br'; text: string; file?: { path: string; line: number; label: string } }
   | { t: 'b' | 'i' | 'del'; children: Inline[] }
   | { t: 'link'; href: string; title?: string; children: Inline[]; picture?: Picture }
@@ -30,12 +29,11 @@ export function safeHref(raw: string): string | undefined {
 
 /** The file and line a relative link names; its path may be shortened too. The line may be only in its label. */
 function fileLink(href: string, label: string) {
-  const [, path, hash, colon] = /^(?:\.\/)?([^?#:]+)(?:#L(\d+)(?:C\d+)?(?:-L\d+(?:C\d+)?)?|:(\d+)(?:-\d+)?)?$/.exec(href) ?? []
+  const [, path, hash, colon] = /^(?:\.\/)?([^?#:]+)(?:#L(\d+)(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:(\d+)(?:-\d+)?)?$/.exec(href) ?? []
   const line = Number(hash ?? colon ?? /:(\d+)(?:-\d+)?`?$/.exec(label)?.[1])
   if (!path || !Number.isSafeInteger(line) || line < 1) return
   try {
-    const at = decodeURIComponent(path)
-    return isRepoPath(at) ? { path: at, line, label: label.replace(/^`(.*)`$/, '$1') } : undefined
+    return { path: decodeURIComponent(path), line, label: label.replace(/^`(.*)`$/, '$1') }
   } catch {} // quiet: a broken % in the path, so it stays text
 }
 
