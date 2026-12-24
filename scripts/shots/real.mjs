@@ -5658,13 +5658,18 @@ if (process.argv[5] === 'gh') {
       await sleep(400)
       p = await rectOf(sel, text)
       if (p && i < 9 && !await ev(`!!document.elementFromPoint(${p})?.closest(${JSON.stringify(sel)})`)) p = undefined
+      if (!p || held) continue
+      // A redraw can still move it before the press lands, as the line of unsent texts does (38 px): pressed again, as a person would.
+      await ev(`window.__missed = undefined; addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
+      await click(...p)
+      if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); p = undefined }
     }
     if (!p) { await shot('not-found'); throw new Error('no ' + sel + ' ' + (text ?? '')) }
     if (held) {
       await mouse('mousePressed', ...p)
       await held()
       await mouse('mouseReleased', ...p, 1, 0)
-    } else await click(...p)
+    }
     await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
