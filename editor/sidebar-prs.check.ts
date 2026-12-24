@@ -92,6 +92,7 @@ export default defineCheck({
   needsReview: saved('requested', 'unapproved', 'wip'),
   withInProgress: saved('requested'),
   movedLabels: { requests: listRequests, settings: { inProgressLabels: 'WIP, DMG, On hold, Blocked, Later' } },
+  ownWords: { requests: listRequests, storage: { 'prs.filters': filtersOn('requested', 'wip').map(filter => filter.id === 'wip' ? { ...filter, name: 'Ready only', description: 'Leaves out what is not ready' } : filter) } }, // i18n-exempt: seeded filter
   hidden: { requests: listRequests, storage: { 'prs.hidden': [{ key: 'example/billing', name: 'billing' }] } },
   loadingReview: loading('requested'),
   loadingMine: loading('mine'),
