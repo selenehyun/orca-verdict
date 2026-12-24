@@ -2,9 +2,8 @@
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
-import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed } from '../src/decisions'
+import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed, isStructured, looseHunks } from '../src/decisions'
 import { unread } from '../src/gh-model'
-import { isStructured, looseHunks } from '../src/decisions'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { coded, codeOf, type Key, locale, t, text as textOf } from '../src/i18n'
@@ -1229,7 +1228,7 @@ export function bindKeys() {
     if (e.key === ' ' && t.closest('button, a, summary, .walk [data-question][tabindex]')) return
     const kind = keyMode()
     if (walk?.answer && kind === 'none' && !typing && /^[cux?]$/i.test(e.key)) return
-    if (walk && kind === 'none' && !typing && !mod && !e.altKey && [' ', 'ArrowRight', 'ArrowLeft', 'Escape'].includes(e.key)) {
+    if (walk && kind === 'none' && !typing && !mod && !e.altKey && (walk.answer?.trail ? ['Escape'] : [' ', 'ArrowRight', 'ArrowLeft', 'Escape']).includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
     } else if (e.key === 'Escape') {

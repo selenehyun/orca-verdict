@@ -53,17 +53,20 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/cursor/engine.ts` | The cue queue and scheduler: priority, rate limits per quietness level, no repeats, yield to typing, stale cancel, rules first then the director's plan |
 | `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs, line-rect math, guides to off-screen targets and the colour palettes. Also holds the instant fallback rules per event and the tutorial scripts |
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
-| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer), `anchors.ts` (targets → screen rects), `signals.ts` (discrete events), `index.ts` (wiring, the header's View settings menu) |
+| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects), `signals.ts` (discrete events), `index.ts` (wiring, the header's View settings menu) |
 | `editor/sync.ts` | The only code that talks to the document: `session({ decode, encode, merge })`, merge by id |
 | `editor/frame.ts` | The editor's entry, only `import './main'`: Orca answers a request for an entry with the frame's HTML page, so no module may import it (`scripts/frame-entries.mjs` checks) |
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
-| `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme |
+| `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
 | `editor/cards.ts` | The finding cards, comment and dismiss boxes, the bottom bar, 마치기 and the hand-off, and the editor's keys |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기) and the indicators: 예상 비용, 검사, 마지막으로 본 이후 |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.ts` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`) |
+| `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
+| `src/symbols.ts`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts the thread. The thread runs the TypeScript service over those texts, held in memory |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
+| `vendor/typescript/`, `scripts/vendor-typescript.sh` | TypeScript 5.9.3 as one minified file (3.5 MB) and the declarations of the language and the DOM. Loaded only by the search thread. Do not edit the generated files |
 | `scripts/vendor-monaco.sh`, `scripts/monaco-entry.js` | Rebuild `vendor/monaco/` in a scratch npm folder: editor core, diff editor, and Monarch grammars for TS/JS/CSS/HTML/Markdown/shell/YAML/Python/Go/Rust plus a JSON tokenizer |
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
@@ -160,6 +163,10 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note stay shown (off by default; also in View settings) |
 | `O` | Open the current file in Orca's editor (also each file's `↗ 파일 열기`) |
 | `E` | Follow the explanation: the diff becomes the whole file of each step, its lines lit and its note under them. `Space` / `→` next, `←` back, `Esc` back to the diff; "이해됐어요" at the last step |
+| `⌘`+click or `F12` on a name (`Ctrl`+click on Windows and Linux) | Go to its [definition](#definitions-and-usages); on the definition itself, peek at its usages |
+| `⇧F12` / `⌥F12` on a name | Peek at its usages / at its definition, without leaving |
+| `F4` / `⇧F4` in the peek | Go to the next / previous place, the peek with it |
+| `⌃-` / `⌃⇧-` (`Alt+←` / `Alt+→` on Windows and Linux) | After a jump: back / forward one step. In the file a jump opened, `Esc` returns to the line where the first jump started |
 | `?` | 묻기: a text box that grows to a few lines (⌘↵ sends, ↵ is a new line, ↵ in an empty box = more detail, as the hint under it says), "이 지적에 대해 묻거나 확인을 맡기세요" in the card, "이 단계에 대해 …" in the walkthrough (the answer attaches to the step on screen), with chips 1 왜 문제인지 · 2 어떤 경로로 터지는지 · 3 어떻게 고치는지. Explained or checked on the spot (below) |
 | `M` | Cycle Explains through dots (default), highlight and off (also in View settings) |
 | `H` | Replay the agent cursor tutorial (also in View settings) |
@@ -194,6 +201,28 @@ Use the arrow beside **Open agent** to pick the agent for questions, fixes and r
 
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
 Unsent questions, comments and dismiss notes stay on this computer. When you reopen the same agent review file, matching boxes return and other drafts are available to copy or discard. If you leave a tab before a submission finishes saving, Verdict can restore its edits when you reopen the same review file and offers anything it cannot safely restore as text to copy or discard.
+
+### Definitions and usages
+
+This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. The link also shows the definition when an earlier search has already loaded the code for it. Pointing at a name starts no search and reads no files. `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
+
+- One definition: Verdict goes to it, in the diff when its line is shown there, else in the whole file at the reviewed commit. Several (overloads, merged declarations) open in the peek. None: a message at the name says why, until the next key.
+- The peek opens under the line: code on the left, places by file on the right. `↑` / `↓` choose, `Enter` or a double click goes there, `Esc` closes it and cancels the search. Drag its lower edge to resize it. In a narrow window only the list shows.
+- Usages come in the order they are confirmed: this review's files first, then the nearest folders.
+- A name on a deleted line is looked up in the base commit, under the file's old path. In a review of uncommitted changes, the review's own snapshot is searched.
+
+Names are resolved by the TypeScript service, never matched by spelling: text search only picks which files to read. So two methods with the same name stay apart, and a name whose type is `any` is reported as undetermined. An answer is given only when every file of the repository that TypeScript asked for on the way was read: Verdict first reads the nearest 200 files the code imports, directly or not, then whatever is still missing, up to 600. When that isn't enough, there is no answer rather than a guess. The same goes for a package that is not installed: when its types could change the answer, there is none. Global names come from the declaration files that the file's own `tsconfig.json` includes, so two apps in one repository keep theirs apart. Nothing from the checkout is run: `tsconfig.json`, `jsconfig.json` and `package.json` are read as data. There is no network access beyond GitHub for a PR, and no model call.
+
+The peek says **confirmed usages** and never claims to be complete:
+
+- One search loads a limited number of files, runs for at most 20 seconds and shows 200 rows at a time. When a limit cut it, the peek says so and offers **Keep searching**.
+- The thread's heap is capped at 768 MB. It ends after 5 minutes without a search. A search that gives no sign for 30 seconds is ended, as is one that is cancelled and does not stop within 3 seconds; the next search starts a new thread.
+- A file over 1.5 million characters isn't read. When it holds the name, it counts as a place that couldn't be checked.
+- When the PR's commit isn't in a local clone, only the PR's own files are searched for usages, and the peek says so. Every file is then a request to GitHub, so a search reads at most 80, project settings included; at least 20 of them are left for the types the PR's files use. When that isn't enough, the message or the peek says that 80 is the limit without a clone.
+- Clicking or pressing a key before the first result ends the search, so a late answer doesn't take you away from where you went.
+- An import of a package from the same repository leads to its source when the root's `workspaces` or `pnpm-workspace.yaml` lists it.
+- A library's declarations are read from the workspace's `node_modules` when they are there. Verdict names the package and does not open it.
+- Only TypeScript and JavaScript are supported. SSH workspaces are not.
 
 ### 마지막으로 본 이후
 
