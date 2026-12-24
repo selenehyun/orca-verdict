@@ -60,6 +60,14 @@ test('springs: position settles fast without overshoot, shape overshoots a littl
   assert.ok(shape.ms < 1500)
 })
 
+test('springs: with slow frames the cursor arrives in the same time', () => {
+  for (const ms of [50, 100]) {
+    const s: SpringState = { v: 0, vel: 0, t: 400 }
+    for (let at = 0; at < 300; at += ms) stepSpring(s, SPRING.position, ms / 1000)
+    assert.ok(Math.abs(s.v - 400) < 10, `${ms} ms frames: at ${s.v} after 300 ms`)
+  }
+})
+
 test('distance to a box edge, zero inside', () => {
   const r = { x: 100, y: 100, w: 20, h: 20 }
   assert.equal(distanceTo(110, 110, r), 0)
