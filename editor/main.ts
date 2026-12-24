@@ -2144,6 +2144,8 @@ function drawOpen(another: boolean) {
   const first = !shownOnce
   shownOnce = true
   const returning = !!prefs.lastFocused
+  // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
+  const kept = !!prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS
   if (first || another) {
     returned = returning || !!prefs.scroll
     const fixes = orderFindings(review).filter(fixPending) // these still wait for the person
@@ -2155,6 +2157,9 @@ function drawOpen(another: boolean) {
       prefs.fixShown = { [fixKey(fix)]: fix.file }
       delete prefs.scroll
       savePrefs()
+    } else if (!current() && prefs.closed && undecided() && prefs.scroll && !kept) {
+      prefs.closed = false // the place is not put back: the last finding is shown instead
+      savePrefs()
     } else if (!current() && prefs.closed) {
       onFile = true
       const last = review.findings.find((f) => f.id === prefs.lastFocused)
@@ -2165,8 +2170,7 @@ function drawOpen(another: boolean) {
     settleUntil = performance.now() + 1500
   }
   draw()
-  // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
-  if ((first || another) && prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS) restoreScroll(prefs.scroll)
+  if ((first || another) && prefs.scroll && kept) restoreScroll(prefs.scroll)
   // A PR opened by URL names its PR; a checkout review needs its workspace first (loads).
   if (review.github) hub.sync(review)
   cursor?.signal({ kind: 'review-opened', returning })

@@ -4411,6 +4411,22 @@ if (process.argv[5] === 'last-decision') {
   await key('Escape', 'Escape')
   await until(SAYS)
 
+  // Left for hours at a file without a finding to decide: the place is not put back, so the last finding is shown.
+  await leave([id])
+  await key('J', 'KeyJ')
+  await until("!document.querySelector('.card')")
+  await sleep(1200)
+  await ev(`(() => {
+    window.__ackBuffer()
+    const mem = JSON.parse(sessionStorage.getItem('mem'))
+    Object.entries(mem).find(([k]) => k.startsWith('view:'))[1].scroll.at -= 2 * 60 * 60_000
+    sessionStorage.setItem('mem', JSON.stringify(mem))
+  })()`)
+  await cdp('Page.reload')
+  await until("!!document.querySelector('.bar .msg-line')")
+  await sleep(1500)
+  assert.equal(await ev(`(() => { const c = document.querySelector('.card#card-${id}')?.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return !!c?.height && c.top < d.bottom && c.bottom > d.top })()`), true, 'the last finding is on screen after hours away')
+
   // The tab left and come back to: no card opens by itself, and the sentence is there.
   await leave([id])
   await key('a', 'KeyA')
