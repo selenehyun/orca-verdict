@@ -64,6 +64,48 @@ test('file.read uses GitHub for a pinned PR without a bound checkout', async () 
   })
 })
 
+test('attached pictures are read four at a time, a failed read frees its place, and the last used 16 MiB are kept', async () => {
+  const handlers: Record<string, (i: { id: string; asset: string }) => Promise<object>> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {} as never)
+  const read = (n: number) => handlers['gh.picture']!({ id: `c${n}`, asset: `${n}`.repeat(8) + '-1111-4111-8111-111111111111' })
+  const png = new Uint8Array(5 * 1024 * 1024)
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  const answers: (() => void)[] = []
+  let [now, most, reads, held] = [0, 0, 0, true]
+  const real = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const n = Number(String(url).at(-1))
+    most = Math.max(most, ++now)
+    reads++
+    if (held) await new Promise<void>((go) => answers.push(go))
+    now--
+    if (n < 5) throw new Error('offline')
+    return new Response(n === 8 ? '<html>' : png)
+  }
+  try {
+    await withGh(`const { id } = JSON.parse(fs.readFileSync(0, 'utf8')).variables, n = id.slice(1)
+return api({ data: { node: { bodyHTML: '<img src="https://private-user-images.githubusercontent.com/' + n.repeat(8) + '-1111-4111-8111-111111111111?n=' + n + '">' } } })`, async () => {
+      const all = [1, 2, 3, 4].map(read)
+      await until(() => answers.length === 4, 'four are being read')
+      all.push(...[5, 6, 7, 8].map(read))
+      for (const go of answers.splice(0)) go()
+      assert.deepEqual(await Promise.all(all.slice(0, 4)), [{}, {}, {}, {}])
+      await until(() => answers.length === 4, 'the four that waited are being read')
+      for (const go of answers.splice(0)) go()
+      assert.deepEqual([(await Promise.all(all))[7], most, reads], [{ never: true }, 4, 8])
+      held = false
+      for (const n of [5, 6, 7]) await read(n) // 7 MB of text each: room for two
+      reads = 0
+      for (const n of [6, 7]) await read(n)
+      assert.equal(reads, 0)
+      await read(5)
+      assert.equal(reads, 1)
+    })
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
 test('names in a PR without a clone resolve through its imports, and usages say they cover its files only', async () => {
   const head = 'a'.repeat(40)
   const files = {
