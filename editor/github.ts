@@ -3454,20 +3454,25 @@ const openKey = () => `agent.open ${r() ? prOf(r()!) : ''}`
 const pending = pendingActions(() => host.render())
 /** 에이전트 열기 (the chip, the skills popover): agent.launch can take seconds, so the chip shows it at once and one press launches one. */
 const openSession = () => pending.run(openKey(), () => lookSession(true)).then(() => undefined)
+/** Raised by each lookup, and once an agent was opened or got a question: the answer of a lookup from before that is old. */
+let looks = 0
 async function lookSession(start: boolean) {
+  const look = start ? 0 : ++looks
+  const old = () => !start && look !== looks
   const of = r() && prOf(r()!)
   const here = () => !!r() && prOf(r()!) === of
   const ask = { ...sessionWhere(), start, ...(loadHere() ? { pr: loadHere()!.pr.url } : {}) }
   try {
     const out = await tab('agent.attach', ask, start ? LONG : undefined).finally(() => { if (of && here()) lookedFor = of })
     if (!here()) return
-    session = { workspace: out.workspace, next: out.next, ...(out.agent ? { agent: out.agent } : {}) }
+    if (start) looks++
+    if (!old()) session = { workspace: out.workspace, next: out.next, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
     if (!here()) {
       if (start) throw e // kept for when that review is back
       return
     }
-    session = { error: why(e) }
+    if (!old()) session = { error: why(e) }
     if (start) {
       host.flash(textOf(session.error!))
       host.sessionLooked?.(start)
@@ -3617,6 +3622,7 @@ async function askAgent(question: string, context: string, finding?: { id: strin
     }
     const out = await (finding ? ofTab(ask) : ask([]))
     if (!here()) return out
+    looks++
     session = { ...session, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
     if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()
