@@ -7,6 +7,11 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  # Each push to main has a group of its own, so none is cancelled. On a pull request a new push cancels the older run.
+  # Other events wait for a run that has begun: they are on the same commit, where its cancelled check would count as failed.
+  group: docs-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 jobs:
   ponytail-review:
     name: ponytail-review
