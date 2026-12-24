@@ -2,8 +2,8 @@ import 'orca'
 
 declare module 'orca' {
   export type PrTab = 'review' | 'mine' | 'all'
-  /** The review tab has four lists: limited to requested reviews or not, each without or with only the PRs in progress. */
-  export type PrListKey = PrTab | 'needsReview' | 'reviewInProgress' | 'needsReviewInProgress'
+  /** The review tab has four lists: limited to requested reviews or not, each without the PRs being worked on or, as `…All`, with them. */
+  export type PrListKey = PrTab | 'needsReview' | 'reviewAll' | 'needsReviewAll'
   export type SidebarPr = {
     number: number
     title: string
