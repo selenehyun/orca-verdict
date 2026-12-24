@@ -836,7 +836,7 @@ export function renderWalk() {
   // The code and an open ask box stay where they are: taken out of the page, even to be put back, they lose the focus and
   // what is being composed.
   let head = walkEl.querySelector<HTMLElement>('.narration')
-  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration', role: 'group', tabindex: '-1' })), walkMatches, walkWait, walkPatch, walkHost)
+  if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration', role: 'group', tabindex: '-1' })), walkWait, walkMatches, walkPatch, walkHost)
   head.setAttribute('style', sevVar(f))
   head.setAttribute('aria-label', f.title)
   const previousThread = head.querySelector<HTMLElement>('[data-walk-thread]')
