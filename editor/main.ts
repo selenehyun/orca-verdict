@@ -1006,7 +1006,8 @@ function topSpot() {
 }
 /** Keeps the top of the diff where it is on screen while a new width wraps the lines and cards again. */
 function holdDiff() {
-  const spot = diffEl.hidden || performance.now() - jumpedAt < 1600 ? undefined : topSpot() // a jump goes on to its place: a far one takes 1.5 s
+  // A jump goes on to its place (a far one takes 1.5 s), and an opening to its finding.
+  const spot = diffEl.hidden || performance.now() - jumpedAt < 1600 || (performance.now() < settleUntil && current()) ? undefined : topSpot()
   if (!spot) return
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top

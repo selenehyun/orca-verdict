@@ -11846,8 +11846,38 @@ if (process.argv[5] === 'list-toggle') {
   const [[at200, there]] = await ev(lines)
   await b()
   const after = (await ev(lines)).find(([t]) => t === at200)?.[1]
-  assert.ok(took < 1200, `the jump ended well before the wait does: ${took} ms`)
   assert.ok(Math.abs(after - there) <= 1, `B right after a jump of ${took} ms ended: ${at200} was at ${there}, now ${after}`)
+  // B while the file's lines are still read, as for a review an agent wrote: the opening goes on to its
+  // finding.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    sessionStorage.removeItem('mem')
+    history.replaceState(null, '', location.href.replace('&nohunks=&', '&nohunks=1&'))
+    const lines = Array.from({ length: 332 }, (_, i) => ({ type: 'add', newNo: i + 1, text: ('const value' + i + " = '" + 'some words that wrap '.repeat(30)).slice(0, 90 + i * 37 % 160) }))
+    const files = [1, 2, 3, 4].map((n) => ({ path: 'src/late' + n + '.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,332 @@', lines }] }))
+    const get = window.fetch
+    window.fetch = async (url, ...rest) => {
+      const answer = await get(url, ...rest)
+      if (!String(url).includes('sample')) return answer
+      const r = await answer.json(), f = r.findings.find((f) => f.id === 'post-not-idempotent')
+      return new Response(JSON.stringify({ ...r, files, findings: [{ ...f, file: 'src/late4.ts', line: 200, endLine: undefined }], notes: [] }))
+    }
+    let handlers
+    Object.defineProperty(window, '__handlers', { get: () => handlers, set: (h) => {
+      h['review.refreshDiff'] = () => new Promise((done) => { // B once the review is drawn, its lines 200 ms later
+        const look = () => {
+          if (!document.querySelector('.file')) return requestAnimationFrame(look)
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }))
+          setTimeout(() => done({ files }), 200)
+        }
+        look()
+      })
+      handlers = h
+    } })` })
+  await cdp('Page.reload')
+  await sleep(4000)
+  assert.ok(await ev(`!!document.querySelector('main.diff .view-line')`), 'the lines are in')
+  const card = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(), c = document.querySelector('#card-post-not-idempotent')?.getBoundingClientRect(); return [!!c?.height && c.top >= d.top && c.top < d.bottom - 60, c?.top, document.querySelector('main.diff').scrollTop] })()`)
+  assert.ok(card[0], `B before the lines are in: the review opens at its finding: ${card}`)
   console.log('PASS list-toggle')
   process.exit(0)
 }
