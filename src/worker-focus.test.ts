@@ -728,7 +728,7 @@ test('a question whose workspace Orca does not show is not sent, says so in the 
   assert.deepEqual([sent, focus.ctx, host.callsOf('workspace.open').at(-1)], [[], inBot, { workspaceId: 'ws-bot' }])
 })
 
-type Seat = { terminalId: string; state: string; sessionId?: string }
+type Seat = { terminalId: string; /** `starting`: its terminal is open, and Orca lists no agent there yet. */ state: string; sessionId?: string; stateStartedAt?: number }
 type Past = { sessionId: string; branch: string; running?: boolean }
 type PrCase = {
   live?: Record<string, Seat[]>; past?: Record<string, Past[]>; review?: object; noCheckout?: true
@@ -738,6 +738,7 @@ type PrCase = {
   /** The review's head commit is the main folder's, or that of the worktree `pr`. */ atHead?: true | 'pr'
   /** The main folder's remote. */ remote?: string
   /** What GitHub said of the PR's branch before; null when it never answered. */ headRef?: string | null
+  /** The terminal of the agent started for the PR before, from its chip or a question. */ chat?: string
 }
 /** A PR's review open in the repo's main folder (`main`); the PR's branch is checked out in another worktree (`pr`), unless `noCheckout`. */
 async function prReview(o: PrCase) {
@@ -772,7 +773,7 @@ async function prReview(o: PrCase) {
   const sent: { terminalId: string; text: string }[] = []
   const seats = (id?: string) => (live[id ?? ''] ?? []).map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a }))
   const host = mockHost({
-    storage: { 'welcome.seen': true },
+    storage: { 'welcome.seen': true, ...(o.chat ? { 'pr-agent:o/r#7': { terminalId: o.chat } } : {}) },
     results: {
       'workspace.list': { workspaces: listed, truncated: false },
       'workspace.readContext': () => ({ workspaceId: focus.on, branch: '', displayName: focus.on, terminals: [] }),
@@ -780,7 +781,7 @@ async function prReview(o: PrCase) {
       'statusBar.update': { ok: true },
       'editor.open': { opened: true },
       'notifications.show': { delivered: true },
-      'agents.list': (p: { workspaceId?: string }) => ({ agents: seats(p.workspaceId) }),
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: seats(p.workspaceId).filter((a) => a.state !== 'starting') }),
       'terminal.list': (p: { workspaceId?: string }) => ({ terminals: seats(p.workspaceId).map((a) => ({ id: a.terminalId })), truncated: false }),
       'agent.listSessions': (p: { workspaceId: string }) => ({ sessions: (o.past?.[p.workspaceId] ?? []).map((s) => ({ agent: 'claude', running: false, title: 't', workspaceId: p.workspaceId, hostId: 'local', createdAt: 1, updatedAt: 1, messageCount: 1, totalTokens: 1, ...s })), truncated: false }),
       'agent.resume': (p: { workspaceId: string; sessionId: string }) => ((live[p.workspaceId] ??= []).push({ terminalId: 't-resumed', state: 'done', sessionId: p.sessionId }), { terminalId: 't-resumed', started: true }),
@@ -862,6 +863,8 @@ const CASES: [string, PrCase, [string, string, string], told?: 'not' | 'check'][
   ['a repository renamed since the clone', { noCheckout: true, remote: 'https://github.com/o/old-name.git', live: { main: [live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'main folder']],
   ['a fork’s PR from its main: our main is not its checkout', { noCheckout: true, on: 'main', headRef: 'main', live: { main: [live('t-other-pr')] } }, ['launch', 't-new', 'main folder'], 'not'],
   ['two live agents in the checkout: the one that wrote the review', { live: { pr: [live('t-new-one'), live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'cart']],
+  ['the one that wrote the review works, and the agent started from the chip is free', { noCheckout: true, chat: 't-chat', live: { main: [live('t-chat'), { ...live('t-mine', 's-mine'), state: 'working' }] }, review: by('s-mine') }, ['live', 't-mine', 'main folder']],
+  ['the one that wrote the review is free, and so is a newer agent started from the chip', { chat: 't-chat', live: { pr: [{ ...live('t-chat'), stateStartedAt: 2 }, live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'cart']],
   ['a live agent in the checkout whose session is of another branch', { live: { pr: [live('t-old', 's-other-pr')] }, past: { pr: [{ sessionId: 's-other-pr', branch: 'fix/other', running: true }] } }, ['launch', 't-new', 'cart']],
   ['a closed session of another branch in the checkout', { past: { pr: [{ sessionId: 's-other-pr', branch: 'fix/other' }] } }, ['launch', 't-new', 'cart']]
 ]
@@ -880,6 +883,17 @@ test('a question about a PR never resumes a session known to be of another branc
   const github = { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }
   assert.equal((await worker!.request('agent.ask', { github, prompt: 'why?' })).path, 'launch')
   assert.deepEqual(host.callsOf('agent.resume'), [])
+})
+
+test('a session just resumed beside the review is waited for there, not looked for in the PR’s checkout', async () => {
+  const seat = { ...live('t-resumed', 's-mine'), state: 'starting' }
+  const { host, sent } = await prReview({ live: { main: [seat] } })
+  const asked = worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, prompt: 'why?', terminalId: 't-resumed' })
+  asked.catch(() => {})
+  await until(() => host.callsOf('terminal.list').length > 0, 'it looks for the session')
+  seat.state = 'done'
+  assert.equal((await asked).terminalId, 't-resumed')
+  assert.deepEqual(sent.map((x) => x.terminalId), ['t-resumed'])
 })
 
 test('the second question goes to the agent the first one started, not to one more', async () => {

@@ -143,7 +143,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   }
   /** Where a prompt about a PR goes, and to whom: the one rule for the chip, a question, a skill, a hand-off and the next round.
    *  The folder: a checkout known to be the PR's, else the review's own (`home`). The agent: a session this review names, live
-   *  anywhere or closed; else, only in a checkout known to be the PR's, a live one not known to be on another branch; else a new
+   *  anywhere (its author first) or closed; else, only in a checkout known to be the PR's, a live one not known to be on another branch; else a new
    *  one, told so when the folder is not known to be the PR's. `chosen`: only the agent in this terminal. */
   const agentFor = async (about: PrWhere, home: Ws, r?: Review, chosen?: string): Promise<Target> => {
     const name = `${about.owner}/${about.repo}`
@@ -170,9 +170,15 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     }
     const agents = await liveAgents(orca, local)
     const live = (a: (typeof agents)[number]) => to(a.ws, { terminalId: a.terminalId!, agent: a.agent ?? 'agent', state: a.state })
-    const named = readiest(agents.filter((a) => (a.terminalId && terminals.has(a.terminalId)) || (a.sessionId && sessions.has(a.sessionId))))
+    // The author gets its own review's decisions, also while it works and another agent of the PR is free.
+    const author = !chosen && r?.createdBy?.sessionId
+    const named = readiest(agents.filter((a) => author && a.sessionId === author)) ?? readiest(agents.filter((a) => (a.terminalId && terminals.has(a.terminalId)) || (a.sessionId && sessions.has(a.sessionId))))
     if (named) return live(named)
-    if (chosen) return to(ws, { terminalId: chosen })
+    if (chosen) {
+      // Just opened or resumed: Orca lists its terminal before its agent.
+      const open = await Promise.all(local.map((w) => orca.host.call('terminal.list', { workspaceId: w.id }).then((l) => l.terminals.some((x) => x.id === chosen), () => false)))
+      return to(local.find((_, i) => open[i]) ?? ws, { terminalId: chosen })
+    }
     const places = [...new Set([ws.id, home.id, local.find((w) => w.name === handed?.workspace)?.id])].flatMap((id) => local.find((w) => w.id === id) ?? [])
     const past = (await Promise.all(places.map(async (w) => (await orca.host.call('agent.listSessions', { workspaceId: w.id, limit: 50 })).sessions.map((s) => ({ ...s, ws: w }))))).flat()
     const closed = past.find((s) => sessions.has(s.sessionId) && !s.running && RESUMABLE.has(s.agent))
