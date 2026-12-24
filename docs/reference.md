@@ -634,6 +634,8 @@ The diff view is Monaco's `DiffEditor`, one per file. Each file keeps a track as
 
 One grey outline marks the box to look at now, and its list row has `aria-current` (in the Conversation tab the entry of the last thread gone to keeps it). `editor/main.ts` (`nowBox`) alone decides which box: a comment open over the code, else a walkthrough's step, else the box the person last went to that is still open, else the current finding, and none behind a dialog. New answers, approvals and failures never move it. A new box joins by giving its element a unique `data-now` name (and its list row the same name in `data-now-row`), and calls `chooseBox` with that name only where the person's own action opens it.
 
+The page starts everything at once that does not need another answer: `editor/frame.html` names every module of the frame (`node scripts/frame-entries.mjs --write` after a module is added or removed; the full check fails on an old list), and the settings, the document, the typography and the diff worker are asked for together.
+
 ### React in the review frame
 
 The review screen moves from `h()` to React one zone at a time. No screen uses React yet, and nothing loads `vendor/react/` until one does. A React file in `editor/` starts like this:

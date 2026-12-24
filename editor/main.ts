@@ -37,9 +37,16 @@ monacoCss.rel = 'stylesheet'
 monacoCss.href = new URL('../vendor/monaco/monaco.css', import.meta.url).href
 const cssLoaded = new Promise((done) => ((monacoCss.onload = done), (monacoCss.onerror = done)))
 document.head.append(monacoCss)
-// Diff computation runs in Monaco's editor worker, loaded from the plugin folder.
+// Diff computation runs in Monaco's editor worker, loaded from the plugin folder. The first one starts now, not at the
+// first editor, so it is up when that editor asks for its diff.
+const newWorker = (name = 'editorWorkerService') => new Worker(new URL('../vendor/monaco/editor.worker.js', import.meta.url), { type: 'module', name })
+let firstWorker: Worker | undefined = newWorker()
 ;(self as unknown as { MonacoEnvironment: object }).MonacoEnvironment = {
-  getWorker: (_id: string, label: string) => new Worker(new URL('../vendor/monaco/editor.worker.js', import.meta.url), { type: 'module', name: label })
+  getWorker: (_id: string, label: string) => {
+    const worker = firstWorker ?? newWorker(label)
+    firstWorker = undefined
+    return worker
+  }
 }
 // Monaco focuses its input element (Chromium: the EditContext div) on mousedown; that element sits at the
 // last caret, often outside the sticky editor's visible part, so the focus scrolled the page under the
@@ -260,7 +267,9 @@ async function readKeys() {
 }
 /** The agent cursor; mounted once the page skeleton exists (bottom of this file). */
 export let cursor: CursorApi | undefined
-await readKeys()
+// Settings, the document and the typography do not need each other: asked together, one answer's time instead of three.
+const keysRead = readKeys()
+const firstTypography = orca.host.has('editor.readTypography') ? orca.host.call('editor.readTypography').catch((e: unknown) => console.warn('editor typography unavailable', e)) : undefined
 orca.settings.onDidChange(({ key }) => {
   if (isKeySetting(key)) void readKeys()
 })
@@ -270,6 +279,7 @@ const markDiskChanged = () => {
   queueMicrotask(() => review && render())
 }
 export const docApi = await start(markDiskChanged)
+await keysRead
 
 export function setReview(next: Review) {
   const was = review
@@ -2350,7 +2360,8 @@ orca.on('theme', () => {
 })
 addEventListener('focus', checkLocale)
 setInterval(checkLocale, 2000)
-if (orca.host.has('editor.readTypography')) await orca.host.call('editor.readTypography').then(applyTypography).catch((e: unknown) => console.warn('editor typography unavailable', e))
+const typographyRead = await firstTypography
+if (typographyRead) applyTypography(typographyRead)
 orca.on('editor.typography.changed', applyTypography)
 onFrame('review.finish', () => { if (!beforePress()) endComposing(), review && openFinish() })
 onFrame('review.rebind', () => {
