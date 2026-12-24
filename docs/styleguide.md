@@ -32,6 +32,7 @@ Verdict adds these on top. Cards and controls sit one step off the page, in both
 | Variable | Use it for |
 | --- | --- |
 | `--surface` | A card or box in the page |
+| `--well` | What lies between the boxes of a list, as in the Conversation tab |
 | `--line` | Hairlines inside a card, edges of a box |
 | `--ctl`, `--ctl-hover`, `--ctl-line`, `--ctl-line-hover` | A control's fill and edge, at rest and hovered; `--ctl-hover` is also a list row's hover |
 | `--focus` | Keyboard focus, links, what is selected or current. Orca's `--orca-ring` is a neutral grey |
@@ -122,7 +123,7 @@ Two levels, no third:
 | A chip | `.gh-badge` with `.ok`, `.warn` or `.pending`; a PR's state `.gh-state` | A new pill |
 | A question and its answer | `.msg.human` and `.msg.agent`, the name first in `.who` or from `agentWho` | A card inside a card |
 | A finding | `renderCard`; folded to one row, `.chip` | Severity shown as a fill |
-| A GitHub thread | `threadEl` | A severity colour: people's comments have none |
+| A GitHub thread | `threadEl`: comments joined by a line, the reply box and buttons in `.gh-foot`; in the list a box, `.conv-item` | A severity colour: people's comments have none; a full-width line between comments |
 | A text field | `textBox`: `.gh-input` with drafts, keys and sending; one line `.gh-url`; a choice `.gh-pick` | A class without the shared rule at the top of `editor/style.ts` |
 | Text from a person or an agent | `markdown`, or `answerMarkdown` for an answer that names code | `innerHTML` |
 | A code block, a table | The same two functions: `.md-code` with its language and Copy, `.md-table` | A bare `pre` or `table` |

@@ -1245,6 +1245,19 @@ export function addZone(
   return { id, zone }
 }
 
+/** Scrolls the page alone so that `el`, in a card on the diff, is below its file's head: by the least, or to its start when it is too long.
+ *  scrollIntoView scrolls Monaco's own boxes too, which it then undoes. False: `el` is not on the diff. */
+export function showInZone(el: Element) {
+  const s = el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
+  if (!s) return false
+  for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
+  const box = el.getBoundingClientRect()
+  const { top, height } = roomIn(s, true)
+  const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
+  if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
+  return true
+}
+
 // ---- Monaco theme from Orca's --orca-* variables ----
 const probe = h('span', { style: 'display:none' })
 /** The diff's listeners and the theme probe, once the page skeleton is in place. */
@@ -1257,13 +1270,7 @@ export function wireDiff() {
   addEventListener('keydown', (e) => {
     if (e.key === 'Tab') requestAnimationFrame(() => {
       const el = document.activeElement!
-      const s = !e.defaultPrevented && !el.matches('[tabindex="-1"]') && el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
-      if (!s) return
-      for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
-      const box = el.getBoundingClientRect()
-      const { top, height } = roomIn(s, true)
-      const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
-      if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
+      if (!e.defaultPrevented && !el.matches('[tabindex="-1"]')) showInZone(el)
     })
   })
   document.body.append(probe, overflow.overflowWidgetsDomNode)
