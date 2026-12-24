@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import { makeRepo, until, tagsOf } from './test-repo'
+import { makeRepo, until, tagsOf, usedVerdictHost } from './test-repo'
 import { submissionKey } from './decisions'
 import * as main from './worker'
 import { setLocale } from './i18n'
@@ -773,8 +773,8 @@ async function prReview(o: PrCase) {
   const live: Record<string, Seat[]> = { ...o.live }
   const sent: { terminalId: string; text: string }[] = []
   const seats = (id?: string) => (live[id ?? ''] ?? []).map((a) => ({ title: 'claude', agent: 'claude', stateStartedAt: 1, ...a }))
-  const host = mockHost({
-    storage: { 'welcome.seen': true, ...(o.chat ? { 'pr-agent:o/r#7': { terminalId: o.chat } } : {}) },
+  const host = usedVerdictHost({
+    storage: o.chat ? { 'pr-agent:o/r#7': { terminalId: o.chat } } : {},
     results: {
       'workspace.list': { workspaces: listed, truncated: false },
       'workspace.readContext': () => ({ workspaceId: focus.on, branch: '', displayName: focus.on, terminals: [] }),
