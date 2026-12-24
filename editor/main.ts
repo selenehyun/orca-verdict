@@ -1728,10 +1728,16 @@ const typing = (e: Event) => void (typed = (e.target as Element).matches(BOX) ? 
 addEventListener('focusin', typing)
 addEventListener('input', (e) => (typing(e), delete typed?.dataset.sent)) // written in since: not what went out
 addEventListener('pointerdown', (e) => void (e.target !== typed && (typed = undefined)), true)
-// Before the text (IME, paste and undo too) or the caret changes: the browser would scroll to where the hidden box is kept.
-const comeBack = (e: Event) => void ((e.target as Element).matches(BOX) && backToBox(e.target as Element))
-addEventListener('beforeinput', comeBack, true)
-addEventListener('keydown', (e) => void (/^(Arrow.*|Home|End|Page.*|Enter)$/.test(e.key) && comeBack(e)), true)
+// Before the text (IME, paste and undo too), the caret or the focus (Tab) changes: the browser would scroll to where the hidden box is kept.
+addEventListener('beforeinput', (e) => void ((e.target as Element).matches(BOX) && backToBox(e.target as Element)), true)
+addEventListener('keydown', (e) => {
+  const box = e.target as HTMLTextAreaElement
+  if (!box.matches(BOX) || !outOfView(box)) return
+  // A key that sends only shows the text it would send: the next press sends it.
+  const sends = e.key === 'Enter' ? modKey(e) || (!e.shiftKey && !box.value.trim() && box.closest('.ask-more')) : /^[123]$/.test(e.key) && !box.value && box.closest('.ask-more')
+  if (sends) e.preventDefault(), e.stopImmediatePropagation()
+  if (sends || /^(Arrow.*|Home|End|Page.*)$/.test(e.key) || (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey)) backToBox(box)
+}, true)
 // A press that keeps the focus (the cursor's buttons) leaves a box out of view all the same; the page's scrollbar does not.
 addEventListener('pointerdown', (e) => {
   const box = document.activeElement

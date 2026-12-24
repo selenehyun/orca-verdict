@@ -1281,18 +1281,25 @@ export function showInZone(el: Element) {
   return true
 }
 
-/** All of the box is out of view: Monaco hid its zone, or only another part of its card is on screen. */
+/** All of the box is out of view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */
 export function outOfView(box: Element) {
   const s = box.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(box))
   if (!s) return
   const { top, bottom } = box.getBoundingClientRect()
   const room = roomIn(s, true)
-  return bottom <= room.top || top >= room.top + room.height ? s : undefined
+  const body = box.closest('.card-body')?.getBoundingClientRect()
+  return bottom <= Math.max(room.top, body?.top ?? room.top) || top >= Math.min(room.top + room.height, body?.bottom ?? Infinity) ? s : undefined
 }
-/** Scrolls to the box typed in when it is out of view, as a browser does outside Monaco. */
+/** Scrolls to the box typed in when it is out of view, as a browser does outside Monaco: a long card first, and the page only if that is not enough. */
 export function backToBox(box: Element) {
   const s = outOfView(box)
   if (!s) return
+  const body = box.closest('.card-body')
+  if (body) {
+    const [at, view] = [box.getBoundingClientRect(), body.getBoundingClientRect()]
+    if (at.top < view.top || at.bottom > view.bottom) body.scrollTop += at.top - view.top - (view.height - at.height) / 2
+    if (!outOfView(box)) return
+  }
   const card = box.closest<HTMLElement>('.zone-inner > *')!
   scrollToZone(s, card, () => card.offsetHeight)
   showInZone(box)

@@ -4804,7 +4804,91 @@ if (process.argv[5] === 'hidden-box') {
     await sleep(300)
   }
 
-  // 8. A thread on the whole file is in no editor, as those in the Conversation tab: the browser does it alone.
+  // 8. A long card has its own scroll: the page stays when only that hides the box.
+  const question = '.card .ask-more textarea'
+  const pressRow = async () => {
+    await click(...await ev(`(() => { const r = document.querySelector('.row[data-anchor^="row."]').getBoundingClientRect(); return [r.x + 30, r.y + r.height / 2] })()`))
+    await sleep(600)
+  }
+  const openQuestion = async () => {
+    await pressRow()
+    await key('?', 'Slash', 8)
+    await until(`document.activeElement.matches('${question}')`)
+    await sleep(300)
+  }
+  const seen = (sel) => ev(`(() => { const t = document.querySelector('${sel}').getBoundingClientRect(), b = document.querySelector('${sel}').closest('.card-body')?.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return t.height > 0 && t.bottom > Math.max(d.top, b?.top ?? 0) && t.top < Math.min(d.bottom, b?.bottom ?? 1e6) })()`)
+  const cover = async () => {
+    await ev(`(() => { const b = document.querySelector('.card .card-body'), t = document.querySelector('${question}').getBoundingClientRect(), v = b.getBoundingClientRect(); b.scrollTop = b.scrollTop + t.top - v.top > (b.scrollHeight - v.height) / 2 ? 0 : 1e6 })()`)
+    await sleep(300)
+    assert.equal(await seen(question), false, 'the card covers its question box')
+  }
+  await openQuestion()
+  await ev(`document.querySelector('${question}').select(); document.execCommand('delete')`)
+  await cover()
+  const still = await scroll()
+  await type('w')
+  await sleep(300)
+  assert.deepEqual([...await box(question), await seen(question), await scroll()], ['w', 1, true, true, still], 'only the card scrolls')
+
+  // 9. Tab and Shift+Tab go on from the box.
+  for (const [sel, mods] of [[reply, 0], [reply, 8]]) {
+    for (let i = 0; i < 20 && !await inView(sel); i++) { await wheel(300); await sleep(150) }
+    await press(sel)
+    await away(sel, 'Tab')
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: mods })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: mods })
+    await sleep(400)
+    assert.deepEqual(await ev(`(() => { const a = document.activeElement; return [a.matches('button, a, summary, [tabindex]'), a.closest('.gh-thread')?.id, a.matches('textarea')] })()`), [true, thread.slice(1), false], `Tab ${mods}`)
+    assert.equal(await inView(`${thread} :focus`), true, `Tab ${mods}: in view`)
+  }
+
+  // 10. A key that sends only shows a box out of view. The next press sends, once.
+  await ev(`(() => {
+    window.__sends = []
+    window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
+    window.__handlers['agent.ask'] = async () => { window.__sends.push('agent.ask'); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
+    const mutate = window.__handlers['gh.mutate']
+    window.__handlers['gh.mutate'] = async (x) => { window.__sends.push(x.mutation.op); return mutate(x) }
+  })()`)
+  await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
+  await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`)
+  const sends = async (sel, press, op, why, hide) => {
+    await ev('window.__sends.length = 0')
+    await (hide ?? (() => away(sel, why)))()
+    const value = await ev(`document.querySelector('${sel}').value`)
+    await press()
+    await sleep(500)
+    assert.deepEqual([await ev('window.__sends'), await ev(`document.querySelector('${sel}').value`), await seen(sel)], [[], value, true], why + ': the first press shows it')
+    await press()
+    await until('window.__sends.length')
+    await sleep(500)
+    assert.deepEqual(await ev('window.__sends'), [op], why + ': the second sends it once')
+  }
+  const modEnter = () => key('Enter', 'Enter', MOD)
+  for (const syllable of [false, true]) {
+    const to = async (sel) => {
+      await type('ok')
+      if (syllable) await compose('한')
+    }
+    for (let i = 0; i < 20 && !await inView(reply); i++) { await wheel(300); await sleep(150) }
+    await press(reply)
+    await to()
+    await sends(reply, modEnter, 'reply', `reply, syllable ${syllable}`)
+    await pressRow()
+    await key('c', 'KeyC')
+    await until(`document.activeElement.matches('.gh-compose textarea')`)
+    await to()
+    await sends('.gh-compose textarea', modEnter, 'thread', `comment, syllable ${syllable}`)
+    await sleep(500)
+  }
+  for (const [text, k, code, mods] of [['', '1', 'Digit1', 0], ['', 'Enter', 'Enter', 0], ['why', 'Enter', 'Enter', MOD]]) {
+    await openQuestion()
+    await ev(`document.querySelector('${question}').select(); document.execCommand('delete')`)
+    await type(text)
+    await sends(question, () => key(k, code, mods), 'agent.ask', `question, ${mods ? 'Mod+' : ''}${k}`, cover)
+  }
+
+  // 11. A thread on the whole file is in no editor, as those in the Conversation tab: the browser does it alone.
   const plain = '#ght-PRRT_kwDOWX9GK87F8EWF .gh-reply textarea'
   await ev(`document.querySelector('${plain}').scrollIntoView({ block: 'center' })`)
   await sleep(300)
