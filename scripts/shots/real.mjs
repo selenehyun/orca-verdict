@@ -9404,6 +9404,7 @@ if (process.argv[5] === 'gh') {
     // Esc closes and gives the focus back; the draft stays, also while a comment on the file is written.
     await key('Escape', 'Escape')
     await until(`!document.querySelector('.gh-compose') && document.activeElement === document.querySelector('${button(path)}')`)
+    assert.ok(await ev(`(() => { const b = document.querySelector('${button(path)}'); return b.getBoundingClientRect().top + b.clientTop + parseFloat(getComputedStyle(b, '::after').top) >= document.querySelector('${file(path)} .file-head').getBoundingClientRect().bottom })()`), 'the top line of the code box does not cross the name of the button')
     await shot('file-ask-focus')
     if (gh) {
       await press(`${file(path)} [data-anchor="comment-file:${path}"]`)
