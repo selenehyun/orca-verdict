@@ -39,9 +39,20 @@ const texts = new Map()
 const read = (file) => texts.get(file) ?? texts.set(file, readFileSync(join(root, file), 'utf8')).get(file)
 const find = (from, name) => SUFFIXES.map((suffix) => posix.join(name.startsWith('/') ? '.' : posix.dirname(from), name.split(/[?#]/)[0] + suffix))
   .find((file) => !file.startsWith('../') && existsSync(join(root, file)) && statSync(join(root, file)).isFile())
-const namesIn = (code) => ts.preProcessFile(code, true, true).importedFiles.map((x) => x.fileName).filter((name) => /^\.\.?\//.test(name))
+/** The relative names a file imports, by a full parse: a quicker reader takes a backtick in a regex for the start of a string. */
+function namesIn(file, code) {
+  const names = []
+  const visit = (node) => {
+    const name = ts.isCallExpression(node) ? (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.text === 'require') && node.arguments[0]
+      : ts.isImportTypeNode(node) ? node.argument.literal : ts.isExternalModuleReference(node) ? node.expression : node.moduleSpecifier
+    if (name && ts.isStringLiteralLike(name) && /^\.\.?\//.test(name.text)) names.push(name.text)
+    ts.forEachChild(node, visit)
+  }
+  visit(ts.createSourceFile(file, code, ts.ScriptTarget.Latest))
+  return names
+}
 const problems = []
-const importsOf = (file) => (isHtml(file) ? [...read(file).matchAll(SCRIPT)].flatMap(([, tag, code]) => [SRC.exec(tag)?.[1] ?? [], namesIn(code)].flat()) : namesIn(read(file))).flatMap((name) => {
+const importsOf = (file) => (isHtml(file) ? [...read(file).matchAll(SCRIPT)].flatMap(([, tag, code]) => [SRC.exec(tag)?.[1] ?? [], namesIn('page.js', code)].flat()) : namesIn(file, read(file))).flatMap((name) => {
   const found = find(file, name)
   if (!found) problems.push(`${file}: imports ${name}, which validate cannot follow (for a folder, name its index file)`)
   return found ?? []

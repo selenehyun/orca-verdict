@@ -29,7 +29,7 @@ test('past the files one validate reads, a wrong host call and an import it cann
   const folder = mkdtempSync(join(tmpdir(), 'verdict-many-files-'))
   const put = (file: string, text: string) => writeFileSync(join(folder, file), text)
   try {
-    const files = Array.from({ length: 80 }, (_, i) => `f${i}.ts`)
+    const files = Array.from({ length: 80 }, (_, i) => `f${i}.tsx`)
     put('orca-plugin.json', JSON.stringify({
       manifestVersion: 2, id: 'many-files', name: 'Many files', version: '1.0.0', engines: { orca: '>=1.4.276' }, pluginApi: 1, execution: 'sandboxed-ui', capabilities: [],
       contributes: { customEditors: [{ id: 'many', title: 'Many', extensions: ['.manyfiles'], entry: 'main.ts', frame: 'isolated' }] }
@@ -38,8 +38,11 @@ test('past the files one validate reads, a wrong host call and an import it cann
     ;['main.ts', ...files].forEach((f, i) => put(f, files[i] ? `import './${files[i]}'` : ''))
     assert.equal(await validate(folder), '')
     put('wrong.tsx', "void orca.host.call('terminal.sendText')")
-    for (const line of ["import /* late */ './wrong'", "void import(/* late */ './wrong')"]) {
-      put('f79.ts', line)
+    for (const line of [
+      "import /* late */ './wrong'", "void import(/* late */ './wrong')",
+      "const r = /`/g; void import('./wrong')", "const r = /[/*]/g; void import('./wrong')", "const a = <p>a ` b</p>; void import('./wrong')"
+    ]) {
+      put('f79.tsx', line)
       assert.match(await validate(folder), /wrong\.tsx: calls host method "terminal\.sendText" from custom editors, which cannot call it/)
     }
     put('wrong.tsx', "import { a } from './folder'")
