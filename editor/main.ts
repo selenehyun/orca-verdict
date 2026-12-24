@@ -81,14 +81,16 @@ const writePrefs = () => {
 }
 const savePrefs = () => {
   clearTimeout(prefsTimer)
-  prefsTimer = window.setTimeout(writePrefs, 300)
+  prefsTimer = window.setTimeout(flushPrefs, 300)
+}
+/** What is read may have moved without a scroll, as when a file opens above it: its place is taken again. Not before the draw: nothing is there yet. */
+const flushPrefs = () => {
+  if (drawn && prefs.scroll && !diffEl.hidden) takePlace(prefs.scroll.at)
+  writePrefs()
 }
 // Best effort: a frame being torn down may not get the write out, hence the short wait above too.
-addEventListener('pagehide', () => {
-  if (prefs.scroll && !diffEl.hidden) keepScroll(prefs.scroll.at) // a fold or a card may have moved what is read without a scroll
-  if (prefsTimer) writePrefs()
-})
-document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && prefsTimer && writePrefs())
+addEventListener('pagehide', () => prefsTimer && flushPrefs())
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && prefsTimer && flushPrefs())
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
@@ -1118,13 +1120,15 @@ export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
 const plist = () => slots.list.querySelector<HTMLElement>('.plist')
-function keepScroll(at = Date.now()) {
+function takePlace(at: number) {
   // Not while restoring (those are our own scrolls), and not while Orca hides the tab (0 wide: all reflowed).
   if (restore || !prefsKey || !innerWidth) return
   const read = placeRead()
   prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list: Math.round(plist()?.scrollTop ?? 0), at, ...(read ? { read } : {}) }
-  savePrefs()
 }
+const keepScroll = () => (takePlace(Date.now()), savePrefs())
+/** A file's height changed: late lines, a card, a fold. */
+export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
 /** Where a file starts on screen, or a line of it once its editor is in. */
 function yOf(file: string, line?: number) {
   const s = sections.get(file)
@@ -1142,8 +1146,8 @@ function placeRead(): Place | undefined {
   const line = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
   return { file, y: yOf(file, line)!, line }
 }
-diffEl.addEventListener('scroll', () => keepScroll(), { passive: true })
-slots.list.addEventListener('scroll', () => keepScroll(), { capture: true, passive: true })
+diffEl.addEventListener('scroll', keepScroll, { passive: true })
+slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
   const anchor = at.anchor?.()
@@ -1158,6 +1162,7 @@ export function putBack(at: ScrollRestore | undefined = restore) {
   if (l) l.scrollTop = at.list
 }
 export function endRestore() {
+  if (restore) savePrefs() // our own scrolls were not kept: the pixels are still those of the order it was left in
   restore = undefined
   settleUntil = 0 // the opening's settling is over too: it must not scroll to the current finding after all
   diffEl.style.opacity = ''

@@ -1609,6 +1609,8 @@ if (process.argv[5] === 'order') {
         await settled("document.querySelectorAll('.diff .file').length === 8 && document.querySelector('.diff').style.opacity !== '0'")
         await sleep(700)
       }
+      // `__cut`: Orca removes the webview, so the page gets no word that it goes. A listener from before the page's own.
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "for (const type of ['pagehide', 'visibilitychange']) addEventListener(type, (e) => window.__cut && e.stopImmediatePropagation(), { capture: true })" })
       const finding = (id, file, line) => `review.findings.push({ id: '${id}', file: '${file}', line: ${line}, title: '${id}', severity: 'major', message: 'Seeded.' })`
       const start = async (lines = 0) => {
         await cdp('Page.navigate', { url: `${site}/wire.mjs` }) // the page saves as it leaves: cleared after it
@@ -1657,6 +1659,46 @@ if (process.argv[5] === 'order') {
       await back(finding('away', 'yarn.lock', 2))
       assert.notEqual((await diffOrder()).at(-1), 'yarn.lock')
       await check('finding while away', fileTop, was)
+
+      // A file above the chosen one folds, opens or gets a card: the code moves without a scroll, and stays there on the return.
+      await size(900)
+      await start()
+      const below = 'apps/shop-admin/src/views/OrderDetail.tsx'
+      const [first, chosen] = [domain, below].map((path) => `Math.round(document.querySelector('.file[aria-label="${path}"]').getBoundingClientRect().top - ${edge})`)
+      const head = `document.querySelector('.file[aria-label="${service}"] .file-head .name').click()`
+      await open(2)
+      for (const [what, change] of [
+        ['file above folds', head],
+        ['file above opens', head],
+        ['card in a file above', `(() => { const review = JSON.parse(window.__text); ${finding('card', service, 2)}; window.__replace(JSON.stringify(review)) })()`]
+      ]) {
+        await ev(`document.querySelector('.frow[data-anchor="file.${below}"]').scrollIntoView({ block: 'center' })`)
+        await press(`.frow[data-anchor="file.${below}"] .fname`)
+        await sleep(900)
+        await scrollTo(first, 10)
+        const [from, scrolled] = [await ev(chosen), await ev(px)]
+        await ev(change)
+        await sleep(900)
+        was = await ev(chosen)
+        assert.ok(Math.abs(was - from) > 20, `${what}: the code moved from ${from} to ${was}`)
+        assert.equal(await ev(px), scrolled, `${what}: without a scroll`)
+        await ev('window.__cut = true')
+        await back()
+        await check(what, chosen, was, false)
+      }
+
+      // Left again while it still loads: the place from before stays.
+      await size(300)
+      await start()
+      await scrollTo(fileTop, 55)
+      was = await ev(fileTop)
+      await ev("sessionStorage.setItem('hold-cost', '1')")
+      await cdp('Page.reload')
+      await sleep(600)
+      assert.equal(await ev("document.querySelectorAll('.diff .file').length"), 0, 'The review is still loading')
+      await ev("sessionStorage.removeItem('hold-cost')")
+      await back()
+      await check('left while loading', fileTop, was)
 
       // The diff's lines come after the page is shown, for the files above too.
       await start()
