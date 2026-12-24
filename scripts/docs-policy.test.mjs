@@ -56,7 +56,7 @@ test('Published pictures need generator entries, and README pictures require eve
   const root = join(import.meta.dirname, '..')
   const cwd = mkdtempSync(join(tmpdir(), 'verdict-docs-images-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  for (const path of ['.github', 'README.md', 'AGENTS.md', 'LICENSE', 'orca-plugin.json', 'assets', 'design/marketing', '.agents/skills/regenerate-pictures', 'docs', 'examples', 'mcp', 'scripts', 'skills', 'src', 'vendor']) cpSync(join(root, path), join(cwd, path), { recursive: true })
+  for (const path of ['.github', 'README.md', 'AGENTS.md', 'LICENSE', 'orca-plugin.json', 'assets', 'design/marketing', '.agents/skills/regenerate-pictures', 'docs', 'examples', 'mcp', 'scripts', 'skills', 'src', 'vendor', 'editor']) cpSync(join(root, path), join(cwd, path), { recursive: true })
   const readme = readFileSync(join(cwd, 'README.md'), 'utf8')
   const picture = (path) => {
     mkdirSync(join(cwd, dirname(path)), { recursive: true })

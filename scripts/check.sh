@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the shared CI checks, then the Orca and browser checks. Run in full before a release; a PR runs the steps that cover its diff (AGENTS.md).
+# Run the shared CI checks, then the Orca and browser checks. GitHub runs all of it: .github/workflows/full-check.yml.
 set -e
 export VERDICT_SKIP_MCP_POINTER=1
 cd "$(dirname "$0")/.."
@@ -34,11 +34,11 @@ orca plugin check . --json
 # A frame entry that is missing, or that a module imports (Orca answers that import with HTML: a blank editor); check does not say so.
 node scripts/frame-entries.mjs
 node scripts/dev.mjs
-orca plugin validate .dev-plugin --json
-orca plugin validate . --json
+node scripts/validate.mjs .dev-plugin
+node scripts/validate.mjs
 # Reads HEAD's files as an install does, so commit first: file names, name collisions, the 2,000-file and 50 MiB limits.
 orca plugin release-entry . --json
-# CI runs the scenes in shards beside this script (.github/workflows/full-check.yml).
+# The workflow runs the scenes in shards beside this script.
 if [ "${1:-}" != --skip-scenes ]; then
   node scripts/shots/scenes.mjs
 fi

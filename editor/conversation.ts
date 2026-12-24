@@ -19,7 +19,10 @@ let draw = () => {}
 
 /** Long comments are cut (style.ts .conv-cut); the button is there only while something is cut, at the width it has now. */
 const cuts = new ResizeObserver((seen) => {
-  for (const { target } of seen) if (target.isConnected) target.classList.toggle('over', target.scrollHeight > target.clientHeight + 4)
+  for (const { target } of seen) {
+    const box = target.isConnected && target.closest('.conv-cut')
+    if (box) box.classList.toggle('over', box.scrollHeight > box.clientHeight + 4)
+  }
 })
 function cut(el: HTMLElement, c: GhComment, more = true) {
   const text = el.querySelector(':scope > .md')
@@ -29,6 +32,7 @@ function cut(el: HTMLElement, c: GhComment, more = true) {
   text.replaceWith(box)
   box.append(text)
   cuts.observe(box)
+  cuts.observe(text) // a picture that arrives makes only the text taller
   if (!more) return
   const show = (on: boolean) => {
     on ? shownWhole.add(c.id) : shownWhole.delete(c.id)
@@ -60,7 +64,7 @@ function codeRow(id: string, at: string, lines: number, whose: string): HTMLElem
 function foldCode(said: HTMLElement, id: string, c: GhComment) {
   said.querySelectorAll('.md pre').forEach((pre, i) => {
     const lines = pre.querySelector('code')!.textContent!.replace(/\n$/, '').split('\n').length
-    pre.replaceWith(codeRow(id, `${c.id}.${i}`, lines, c.author ?? t('gh.ghost')))
+    pre.parentElement!.replaceWith(codeRow(id, `${c.id}.${i}`, lines, c.author ?? t('gh.ghost')))
   })
 }
 
@@ -125,7 +129,8 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
   const old = entries.get(x.id)
   const apart = isThread && placementOf(x).kind === 'apart'
   // On the diff its replies and buttons are there: here only what is shown here counts.
-  const sig = apart ? `${shownWhole.has(codeKey(x.id))}${threadSig(x)}` : JSON.stringify([isThread ? [x.comments[0], x.comments.length, x.path, x.line, x.startLine, x.diffSide, x.isResolved, x.isOutdated] : x, o.by, locale()])
+  // The colours of its code are the theme's.
+  const sig = document.documentElement.classList.contains('dark') + (apart ? `${shownWhole.has(codeKey(x.id))}${threadSig(x)}` : JSON.stringify([isThread ? [x.comments[0], x.comments.length, x.path, x.line, x.startLine, x.diffSide, x.isResolved, x.isOutdated] : x, o.by, locale()]))
   if (old?.sig === sig) {
     for (const b of old.el.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = o.busy
     return old.el

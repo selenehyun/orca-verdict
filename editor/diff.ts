@@ -10,9 +10,9 @@ import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, late
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
-import { codeOf, locale, t } from '../src/i18n'
+import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { changedPlaces, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -32,6 +32,8 @@ export function button(label: Child | Child[], attrs: Record<string, string | bo
   b.addEventListener('click', onClick)
   return b
 }
+/** The key an action has now, for a button's end; nothing when it has none. */
+export const keyTag = (a: Action) => (keyOf(a) ? h('kbd', {}, keyOf(a)) : null)
 export const now = () => new Date().toISOString()
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
@@ -151,6 +153,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string) {
       s.track.append(s.host)
       s.section.append(s.head, s.top, s.track, s.loose)
       sections.set(file.path, s)
+      fileSizes.observe(s.section)
     }
     if (diffEl.children[i] !== s.section) diffEl.insertBefore(s.section, diffEl.children[i] ?? null)
     const findings = r.findings.filter((f) => f.file === file.path)
@@ -247,6 +250,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     focusMode,
     typography,
     locale(),
+    keyStamp,
     mine && [cur.id, mode, openTexts.has(cur.id), openSuggestions.has(cur.id), checksOf(cur)],
     // Live answer state and the "이전 답" fold are not in the document: without them here the card keeps its last frame.
     r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error, live.progress?.at(-1)]])
@@ -271,7 +275,7 @@ function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
     file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
     // Outside the change: no line counts, and nothing on GitHub to mark viewed.
     ...(away ? [] : [h('span', { class: 'plus' }, `+${plus}`), h('span', { class: 'minus' }, `−${minus}`), ...hub.fileHeadExtras(file.path)]),
-    button([t('file.open'), h('kbd', {}, 'O')], { class: 'btn', 'aria-label': t('file.openAria', { path: file.path }), 'aria-keyshortcuts': 'O' }, () => openInOrca(file.path))
+    button([t('file.open'), keyTag('openFile')], { class: 'btn', 'aria-label': t('file.openAria', { path: file.path }), 'aria-keyshortcuts': ariaKey('openFile') }, () => openInOrca(file.path))
   )
 }
 
@@ -379,6 +383,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     mod.onDidContentSizeChange(fit)
     const positionBehavior = () => {
       for (const { editor, widget } of s.behaviorWidgets?.widgets ?? []) editor.layoutContentWidget(widget)
+      placeColumns(s)
       fitBehaviorBox(s)
     }
     mod.onDidLayoutChange(positionBehavior)
@@ -974,8 +979,16 @@ function revealAnchors(s: Section, path: string) {
 
 /** Last measured zone heights, so a re-render starts at the right height and nothing jumps. */
 const zoneHeights = new Map<string, number>()
+/** Split: where each side's code starts and how wide it is, for the layer over both columns. `--new-x` counts from `--code-left`. */
+function placeColumns(s: Section) {
+  const old = s.editor!.getOriginalEditor().getLayoutInfo()
+  const now = s.editor!.getModifiedEditor().getLayoutInfo()
+  const px = { 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
+  for (const [name, value] of Object.entries(px)) s.layer.style.setProperty(`--${name}`, `${value}px`)
+}
 function fitBehaviorBox(s: Section) {
-  for (const box of s.host.querySelectorAll<HTMLElement>('.changed-behavior-box, .about-behavior')) {
+  // Split: the note's own column limits it (style.ts).
+  for (const box of s.host.querySelectorAll<HTMLElement>(s.split ? '.about-behavior' : '.changed-behavior-box, .about-behavior')) {
     const right = Math.min(s.track.getBoundingClientRect().right, diffEl.getBoundingClientRect().right)
     box.style.maxWidth = `${Math.max(0, right - box.getBoundingClientRect().left - (box.matches('.asking, .about-behavior') ? 0 : 8))}px`
   }
@@ -1021,7 +1034,7 @@ function placeZones(s: Section, path: string, r: Review) {
     style: `${sevVar(cur)}; --x: ${lay.decorationsLeft + 2}px; --w: ${lay.contentLeft - lay.decorationsLeft - 2}px; --y: ${y}px`
   })
   s.layer.replaceChildren()
-  s.layer.style.setProperty('--code-left', `${s.editor!.getOriginalEditor().getLayoutInfo().contentLeft}px`)
+  placeColumns(s)
   const orig = s.editor!.getOriginalEditor()
   // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals).
   s.mates = []
@@ -1139,7 +1152,18 @@ export function addZone(
     ed.changeViewZones((a) => a.layoutZone(id))
     measured?.(px)
   }
-  inner.addEventListener('finding-card-resize', resize)
+  inner.addEventListener('finding-card-resize', (e) => {
+    const [was, top] = [zone.heightInPx!, diffEl.scrollTop]
+    resize()
+    // It grew above the reading place (github.ts showPicture): the browser keeps that place only outside Monaco. All in this
+    // frame, or the text would jump and come back.
+    const s = (e as CustomEvent).detail === 'above' && [...sections.values()].find((x) => x.host.contains(inner))
+    if (!s) return
+    fitHeight(s, true)
+    if (restore || diffEl.scrollTop !== top) return // held in place there
+    diffEl.scrollTop = top + zone.heightInPx! - was
+    zoneIsDrawn(els[0]!)
+  })
   const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => {
     // Hidden since that report: observe afresh, or a zone shown again at the same size is never measured. The fresh
     // report of a zone still hidden says 0, which ends it.
@@ -1253,6 +1277,42 @@ export function applyTheme() {
     }
   })
   monaco.editor.setTheme('orca')
+  for (const code of document.querySelectorAll<HTMLElement>('code[data-lang]')) void colour(code) // the same class is another colour now
+}
+
+export function paint(code: HTMLElement, tag: string): string {
+  const name = tag.toLowerCase()
+  const lang = name && monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`))
+  if (!lang) return tag
+  code.dataset.lang = lang.id
+  void colour(code)
+  return lang.aliases?.[0] ?? lang.id
+}
+/** Of Monaco's HTML only each stretch's length and class are read: the text on screen stays the very same, with its links. */
+async function colour(code: HTMLElement) {
+  await null
+  if (!code.closest('.md')) return // the list put a row in its place (conversation.ts foldCode)
+  const text = code.textContent!
+  const html = await monaco.editor.colorize(text, code.dataset.lang!, { tabSize: 1 }).catch(() => '')
+  const runs = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[class^="mtk"], br')].map((e) => ({ of: e.className, n: e.tagName === 'BR' ? 1 : e.textContent!.length }))
+  if (runs.reduce((sum, x) => sum + x.n, 0) !== text.length + 1) return // plain; the last line has a break too
+  for (const old of code.querySelectorAll('[class^="mtk"]')) old.replaceWith(...old.childNodes)
+  code.normalize()
+  const nodes: Text[] = []
+  for (const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT); walker.nextNode(); ) nodes.push(walker.currentNode as Text)
+  let run = 0
+  for (const node of nodes) {
+    const parts: (Node | string)[] = []
+    for (let at = 0; at < node.length; ) {
+      while (!runs[run]!.n) run++
+      const { of, n } = runs[run]!
+      const part = node.data.slice(at, at + n)
+      parts.push(of ? h('span', { class: of }, part) : part)
+      at += part.length
+      runs[run]!.n -= part.length
+    }
+    node.replaceWith(...parts)
+  }
 }
 
 const GUIDE_KEY = 'verdict.reviewOrder.guide'
@@ -1360,6 +1420,13 @@ export function mountReviewOrder(host: {
     })
     return shown.slice(0, shown.findIndex((section) => section.getBoundingClientRect().top >= view.top) + 1 || undefined)
   }
+  /** What is read: the chosen file while all of it shows, else the file at the top. */
+  const reading = (chosen = host.current()) => {
+    const view = diffEl.getBoundingClientRect()
+    const own = inView(chosen)
+    const box = own?.getBoundingClientRect()
+    return box && box.top >= view.top && box.bottom <= view.bottom ? own : readFiles()[0]
+  }
   /** The rows that keep their place when a late answer arrives: seen, chosen, or being read. */
   const pinnedRows = (chosen = currentPath()) =>
     new Set([...host.historicallySeen(), ...host.seen(), chosen ?? '', ...readFiles().map((section) => section.getAttribute('aria-label') ?? '')])
@@ -1412,20 +1479,17 @@ export function mountReviewOrder(host: {
     // Not before the wait: a review written meanwhile would be ordered by the rules with nothing held.
     guidance = { hash: read.rules ? read.hash : '', text: read.text, rules: read.rules ?? [] }
     if (!read.rules || same()) return
-    // The chosen file and the files under the eye keep their step. What is read stays where it is on screen: the chosen file while all of it shows, else the file at the top.
+    // The chosen file and the files under the eye keep their step. What is read stays where it is on screen.
     const chosen = host.current() ?? ''
     const pinned = pinnedRows(chosen)
     order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinned }), review: read.hash, unrefined: true }
     requested = ''
     host.store(at, order)
     // By hand: the browser does not hold the place at the very top.
-    const view = diffEl.getBoundingClientRect()
-    const own = inView(chosen)
-    const box = own?.getBoundingClientRect()
-    const reading = early ? undefined : box && box.top >= view.top && box.bottom <= view.bottom ? own : readFiles()[0]
-    const y = reading?.getBoundingClientRect().top ?? 0
+    const section = early ? undefined : reading(chosen)
+    const y = section?.getBoundingClientRect().top ?? 0
     host.draw()
-    const moved = reading ? reading.getBoundingClientRect().top - y : 0
+    const moved = section ? section.getBoundingClientRect().top - y : 0
     if (Math.abs(moved) > 1) diffEl.scrollTop += moved
   }
   /** The per-change refinement, on top of the rules. */
@@ -1702,6 +1766,7 @@ export function mountReviewOrder(host: {
   return {
     bar,
     redraw: draw,
+    reading,
     lift,
     followScroll() {
       if (!open || diffEl.hidden) return

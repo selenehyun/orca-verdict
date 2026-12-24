@@ -609,6 +609,9 @@ test('director: other code is another session, with findings too, and a late ans
   await late // answered or not: the editor drops it
   await writeFile(go, '')
   assert.equal(await plan('a'), 'director', 'the new one answers, with nothing of the old')
+  // A reloaded tab whose person changed a key meanwhile: the old plans name the old one.
+  await w.request('director.open', { brief: { ...brief, code: 'head-b', keys: 'A is now G' } })
+  assert.equal(await plan('a'), 'director', 'other keys are another session')
   // With the cursor off the editor only closes it: an open still on its way ends with it.
   const opening = at('head-c')
   await worker.request('director.close', {})

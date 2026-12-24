@@ -73,10 +73,10 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `skills/init-review-md/SKILL.md` | The skill that drafts a `REVIEW.md`: installed with `npx skills add`, and returned by `review_guide` |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
-| `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally before every push. Set `PR_BODY` to check a proposed PR body. |
-| `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks. Runs once before a release ([Releasing](#releasing)); a PR runs the steps that cover its diff. |
+| `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally. Set `PR_BODY` to check a proposed PR body. |
+| `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks. GitHub runs it as the full check (next rows). |
 | `scripts/shots/scenes.txt`, `scripts/shots/scenes.mjs` | The browser scenes of the full check, one command per line, and their runner. `check.sh` runs them all; the GitHub `full-check` runs one shard per job, balanced by the seconds in the list. Add a new scene to the list only |
-| `.github/workflows/full-check.yml` | Runs all of `check.sh` on each push to `main`, and by hand on the head of a branch, such as a risky PR's: `gh workflow run full-check.yml --ref <branch>`. It does not run on PRs by itself. A failed scene's log and pictures are in the run's artifacts. The file pins the Orca version and its checksum, and says how to update them |
+| `.github/workflows/full-check.yml` | The full check: every step of `check.sh`, on Linux, so it does not cover the Mac's Cmd keys and Apple fonts. Runs on each push to `main`, and on a branch's head when [started by hand](#develop). It does not run on PRs by itself; [Checks](../AGENTS.md#checks) says when to start it. A failed scene's log and pictures are in the run's artifacts. The file pins the Orca version and its checksum, and says how to update them |
 | `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
 | `assets/` | The plugin icon, the images of the plugin's Orca page (drawn by `scripts/docs.mjs`), and the README's composed pictures in `assets/readme/` (committed by hand) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
@@ -122,8 +122,8 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `defaultDiffMode` | `unified` | `unified`, `split` | **Default diff layout.** How files open before you press S to switch one. |
-| `cursorLevel` | `active` | `off`, `quiet`, `normal`, `active` | **Agent cursor: how often it steps in.** Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header), or press L to cycle levels. |
+| `defaultDiffMode` | `unified` | `unified`, `split` | **Default diff layout.** How files open before you switch one. |
+| `cursorLevel` | `active` | `off`, `quiet`, `normal`, `active` | **Agent cursor: how often it steps in.** Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header). |
 | `changedBehavior` | `true` | boolean | **Changed behavior.** AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. On by default; turn it off here to stop it. |
 | `cursorColor` | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` | **Agent cursor: colour.** The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in View settings (the gear in the header). |
 | `agentRunner` | `auto` | `auto`, `claude`, `codex` | **Agent for the plugin's own calls.** Which agent CLI runs explain and check on the spot. Auto = the agent that wrote the review when it is claude or codex, else claude. The cursor's director always runs on claude. |
@@ -139,6 +139,28 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | `autoOpenPr` | `true` | boolean | **Open the PR's review in a new workspace.** When Orca creates a workspace whose branch heads an open GitHub PR (for example its worktree palette's create from a PR), Verdict opens that PR's review in it, without switching to it. |
 | `inProgressLabels` | `WIP, DMG` | string | **Sidebar: labels that Hide work in progress leaves out.** While Hide work in progress is checked, the sidebar's To review tab leaves out pull requests with any of these labels. Separate up to 10 labels with commas; case does not matter. To leave none out, enter only a comma: the checkbox is then not shown. An empty box goes back to the default. |
 | `directorTrace` | `false` | boolean | **Agent cursor: record director traces.** Writes each director call (event in, plan out, latency) to ~/.verdict/traces/director-&lt;workspace>-&lt;time>.json, outside your checkouts, for tuning. Kept for 30 days. |
+| `keyNextFinding` | `J` | string | **Key: Next finding.** In the Files tab, the next file. A letter or symbol, alone or with Shift, Cmd, Ctrl or Alt: J, ?, Shift+J, Cmd+Shift+K. Type none for no key; an empty box goes back to the default. This holds for every key below. Keys Orca uses itself, such as Cmd+B, never reach the review. |
+| `keyPreviousFinding` | `K` | string | **Key: Previous finding.** In the Files tab, the previous file. |
+| `keyNextFile` | `Shift+J` | string | **Key: Next file.** |
+| `keyPreviousFile` | `Shift+K` | string | **Key: Previous file.** |
+| `keyAccept` | `A` | string | **Key: Accept.** On a new fix: the fix is right. |
+| `keyDismiss` | `D` | string | **Key: Dismiss.** |
+| `keyComment` | `C` | string | **Key: Comment.** |
+| `keyUndo` | `U` | string | **Key: Undo.** Undoes the last decision. |
+| `keyNextNew` | `N` | string | **Key: Next new.** The next thing new since you last looked. |
+| `keyFixAgain` | `R` | string | **Key: Fix again.** On a new fix: sends the finding back to the agent. |
+| `keySelect` | `X` | string | **Key: Select.** Adds the finding to a selection. |
+| `keyLayout` | `S` | string | **Key: Unified / split.** For the whole review. |
+| `keyFileLayout` | `Shift+S` | string | **Key: Unified / split, this file.** |
+| `keyList` | `B` | string | **Key: Fold or open the list.** |
+| `keyFocusView` | `F` | string | **Key: Focus view.** |
+| `keyOpenFile` | `O` | string | **Key: Open file.** Opens the file in Orca's editor. |
+| `keyExplain` | `E` | string | **Key: Step-by-step.** |
+| `keyAsk` | `?` | string | **Key: Ask.** |
+| `keyMarks` | `M` | string | **Key: Explains.** Dots, highlight or off. |
+| `keyGuide` | `H` | string | **Key: Show the guide again.** |
+| `keyGuideLevel` | `L` | string | **Key: Cursor guide.** How often the cursor steps in. |
+| `keyViewed` | `V` | string | **Key: Viewed.** Marks the file viewed on a GitHub pull request. |
 
 <!-- /generated:settings -->
 
@@ -172,11 +194,26 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `M` | Cycle Explains through dots (default), highlight and off (also in View settings) |
 | `H` | Replay the agent cursor tutorial (also in View settings) |
 | `L` | Cycle how often the agent cursor steps in: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also in View settings, with the cursor's colour) |
-| `⌘↵` | Finish: summary, then **에이전트에게 고치게 하기** (marks every decision `submitted`, status `submitted`) or **저장만** (keeps drafts) |
+| `⌘↵` | Finish: summary, then **에이전트에게 전달** (marks every decision `submitted`, status `submitted`). It is the main button also with files left unopened; while a finding is undecided, the main button jumps to that finding. `⌘↵` or `Enter` presses the main button, and a held key does not |
 
-**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
+### Changing keys
+
+The letters and `?` in the table are defaults. Each one has a `Key: …` setting under Settings → Plugins → Verdict. A change applies at once in open reviews, to the keys, the buttons, the tooltips and the guide.
+
+- **What to type:** one letter or symbol (`A`, `?`), or a key with Shift, Cmd, Ctrl or Alt (`Shift+J`, `Cmd+Shift+K`, `Alt+Slash`). `F1` to `F24` work too. Case and spaces do not matter. `Cmd` is Ctrl on Windows and Linux. Type the letter in Latin script: `ㅁ` is not read as `A`. Symbols with Shift, Cmd, Ctrl or Alt follow the US keyboard. A symbol your keyboard types with AltGr or Option, such as `[` on a German one, does not work as a key.
+- **When Orca does not answer** (it limits how often a plugin may ask), Verdict keeps the last keys it read and asks again. A review that has read none yet has no letter keys until Orca answers; its buttons work.
+- **No key:** type `none`. An empty box, or one with only spaces, means the default.
+- **A text Verdict cannot use** leaves the default key working: one it cannot read, or a key that is not changeable. Orca's settings show no error for it; View settings in the review says which one.
+- **Two actions on one key:** a key you chose wins over a default. Of two you chose, the first in the settings list keeps it. The other action has no key, and View settings says why.
+- **Shift and a letter** does what the letter does, unless an action has that Shift key. With `Shift+J` moved elsewhere, `⇧J` is `J`.
+- **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵`, `⇧⌘↵`, and the keys for [definitions and usages](#definitions-and-usages): `F12`, `⇧F12`, `⌥F12`, `F4`, `⇧F4`, and on macOS `⌃-` and `⌃⇧-`.
+- Keys that Orca uses itself, such as `Cmd+B` and `Cmd+P`, never reach the review.
+
+**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. The menu ends with where to change the keys. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**.
+
+While a review opens or its tab comes back, `준비 중: 리뷰 파일, GitHub, 에이전트` at the bottom bar's right names what the start still waits for: the tab's bind to its file, the PR's first read and the first look for the agent session. It shows after 400 ms, each name goes with its answer or failure, and later reads never bring it back. At 720 px or less only the spinner shows.
 
 The open card reads top to bottom: title, a muted meta line (severity dot, `file:line`, status as `✓ 수락함` / `◐ 수정됨 · a1b2c3d`), the claim (3 lines, `더 보기`), the step chain, `▸ 제안된 변경 (N줄)`, then a footer with one sentence of what to do and the buttons (`설명 따라가기 E`, `수락 A`, `기각 D`, `댓글 C`, all the same weight; `C` opens the comment box inside the card). The bottom bar keeps the key legend and `지금까지 보내기 ⌘↵`, filled only when nothing is left.
 
@@ -198,7 +235,7 @@ When you are elsewhere in Orca, a desktop notification tells you when the agent 
 
 Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace.
 
-**Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed.
+**Review skills** in the header runs the review skills your agent session has, such as `code-review`, and puts their findings into the open review. The review shows when findings are being imported and why an import failed. A skill that ended without a finding says **No findings** on its chip, and the agent's verdict and what it could not check stand in the review's header. With several skills, the header shows the pressed chip's lines, else those of the last skill that left any. The chip keeps its plain check mark when Verdict cannot be sure: findings came without the skill's name, were dropped or refused, or an import failed.
 
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
 Unsent questions, comments and dismiss notes stay on this computer. When you reopen the same agent review file, matching boxes return and other drafts are available to copy or discard. If you leave a tab before a submission finishes saving, Verdict can restore its edits when you reopen the same review file and offers anything it cannot safely restore as text to copy or discard.
@@ -260,13 +297,15 @@ The first time, the review opens once it is read from GitHub. After that, the re
 In Orca’s tab bar, choose **+ → Open GitHub pull request…** to open the PR picker.
 
 Review comments display Markdown tables, nested lists, read-only checkboxes, strikethrough, and simple collapsible details. Oversized content is shown as source text.
+Pictures attached to a comment on GitHub (PNG, JPEG, GIF and WebP, up to 5 MiB) show in place once they come near the screen; pressing one opens it in the browser. Videos, SVG files and pictures from other sites stay links, and so does a picture that cannot be read or, with reduced motion on, one that is animated. Pressing Refresh tries one that could not be read again, unless it can never show. Verdict asks `gh` for the comment's own picture address and reads the picture from GitHub without a token.
 The PR picker accepts a URL, an `owner/repo#123` reference or a PR number for the current repository. Comments stay pending until you submit the review unless you choose to post them immediately.
 
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. On a finding, `C` includes a short description of the problem and offers a suggested fix when available. Insert the suggestion with `Tab` and edit it before posting.
 - A reply, a new comment and a resolved or reopened thread show as soon as GitHub has saved them. Verdict then reads the whole PR again behind them and corrects what differs. **Submit review** and **Discard pending review** in the submit dialog wait for that read.
 - Ask an agent about a thread, and its answer can also suggest a reply, written from your side as the PR's author or as a reviewer. The suggestion appears in grey in the empty reply box: `Tab` puts it in as text, `Esc` hides it, and nothing is posted until you press reply. Each new answer replaces it. Text already in the box stays.
+- A thread shows one box at a time. **Ask a follow-up** at the end of the last answer opens the question box there and folds the reply box to one line. That line, **Cancel** or `Esc` in the empty box goes back, and so does sending. Text in either box is kept. The thread's own **Ask** is there while no answer offers a follow-up.
 - Checking **Viewed** (the box in the file header or the **Files** tab, or `V`) folds the file at once, and unchecking opens it. A file already Viewed opens folded, one GitHub marks as changed since opens unfolded in a PR of up to 60 files, and a write GitHub refuses puts the file back. Click the file name to open a Viewed file or fold another one. That choice stays over a reload, a restart and a refresh until the file's diff or its Viewed state changes. Going to a finding, thread or line in a folded file opens it and leaves Viewed as it is, and a key that would decide a finding in a folded file opens it first. A file marked Viewed on GitHub while you write in it stays open, and what you open, fold or go to before GitHub answers stays that way. A local review without a PR remembers folds too.
-- The **대화** (Conversation) tab beside **지적** and **파일** lists the PR's general comments, review summaries and threads, oldest first, with resolved threads folded at the end. Its number counts the comments, summaries and threads, resolved ones too, but not replies or comments hidden on GitHub. Long comments are cut, a bot's sooner; **더 보기** shows the rest. Code in a comment, and the code a thread without a line was written on, is one row (**코드 N줄 · 넓게 보기**): it opens that comment, or the thread with all its comments, over the diff at full width, with long lines unwrapped. `Esc` goes back to the code where it was. Going to a finding, a file or a line closes it, and so does the first press of a key that acts on the finding behind it, which then does nothing else. Replies are written in the list. Verdict does not write general comments.
+- The **대화** (Conversation) tab beside **지적** and **파일** lists the PR's general comments, review summaries and threads, oldest first, with resolved threads folded at the end. Its number counts the comments, summaries and threads, resolved ones too, but not replies or comments hidden on GitHub. Long comments are cut, a bot's sooner; **더 보기** shows the rest. Code in a comment, and the code a thread without a line was written on, is one row (**코드 N줄 · 넓게 보기**): it opens that comment, or the thread with all its comments, over the diff at full width, with long lines unwrapped. A code block there, on the diff and in an agent's answer has the editor's colours for its language, whose name it shows, and a copy button. `Esc` goes back to the code where it was. Going to a finding, a file or a line closes it, and so does the first press of a key that acts on the finding behind it, which then does nothing else. Replies are written in the list. Verdict does not write general comments.
 - Press a thread's `path:line` to see it in the code. This opens the file and exits any walkthrough, while the list stays where you were reading. Selecting a thread in the code marks its entry in the open tab. To reply to or reopen a resolved thread, open the PR in a worktree.
 - A thread without a line in this diff is read, answered and resolved in the tab, with the last lines of the code it was written on. Its `path:line` goes to the file as it is now, at the original line only when that line and the three above it are still there, in one place. Otherwise the entry says that only the file opens. When the file is not in the diff there is nothing to press.
 - In comments and answers, a GitHub link to a line goes to that line in Verdict when this diff shows it at the same commit. Other links open in the browser.
@@ -303,7 +342,7 @@ Unsent text, open boxes, question cards and the chosen verdict belong to one rev
 
 ## 에이전트에게 고치게 하기
 
-**리뷰 완료** shows the decision counts. Enter starts with the first undecided finding, then opens the next unchecked file, then sends when both counts are clear. Expand **파일 N개 보기** to see files by folder with counts for available diffs. Click a row or move with ↑/↓ and press Enter to open the file. **다음 미확인 파일** continues through the remaining files from the bottom bar. You can also choose **에이전트에게 전달** while items remain. Esc closes the dialog.
+**리뷰 완료** shows the decision counts. Enter jumps to the first undecided finding. With none left it hands the review over, also with files unchecked. Expand **파일 N개 보기** to see files by folder with counts for available diffs. Click a row or move with ↑/↓ and press Enter to open the file. **다음 미확인 파일** continues through the remaining files from the bottom bar. You can also choose **에이전트에게 전달** while findings are undecided. Esc closes the dialog.
 
 **에이전트에게 전달** saves the submitted review before handing the fix to an agent in its workspace, once per submission (and once more on **수정 n건 다시 요청**, below). A save failure appears in the dialog and stops delivery. If Verdict hands off the review but cannot keep the decisions in the branch ledger, the dialog stays open and warns that dismissed findings can come back.
 
@@ -404,7 +443,7 @@ The real input path (measured with trusted CDP input in headless Chrome on the r
 
 `?` opens one ask box: in the card about the finding, in the walkthrough about the step on screen (the answer is saved with that step's `stepId` and shows under it, headed `② 단계 · …`). The request picks its own mode (`routeMode` in `src/explain.ts`): a line that asks to check something ("확인해 봐", "찾아봐", "실제로", "배포된", check/verify/search/run/fetch) is **investigated**; the quick choices and other questions are **explained** as below.
 
-With an attached agent, a finding question shows the elapsed time and **Cancel** in its card, while the cursor shows three dots beside the code. If the line scrolls away, the cursor pins to that edge of the editor. The full reply opens in the cursor and replaces the waiting row. Closing the bubble returns it to that row and briefly highlights it. Reduced motion skips the travel and leaves the highlight. The cursor shows one question at a time in send order. A code step or trace has a summary and a **Follow walkthrough** button that starts at that step. Missing answer content can be requested again. Retries replace the failed attempt on the card. A reply that arrives while you are on a different finding marks the gutter and list until you open it. If delivery fails or its session closes, the card shows the reason and offers **Try again**. An unanswered question gets the same option after 60 seconds. Cancel clears the wait and can stop a send that is still being prepared. An agent that already received the question can still write its reply.
+With an attached agent, a finding question shows the elapsed time and **Cancel** in its card, while the cursor shows three dots beside the code. If the line scrolls away, the cursor pins to that edge of the editor. The full reply replaces the waiting row. If the reply's first lines are on screen there, the cursor travels to that row and briefly highlights it. Otherwise (scrolled away, folded or in another file) the cursor opens the full reply in a bubble, which stays until you close it or bring the row on screen. A bubble with the keyboard or a text selection in it waits until you leave it. While you are in another window, a reply on screen waits for you: the highlight comes when you return. Closing returns to the row with the same highlight and the bubble does not open again. Reduced motion skips the travel and leaves the highlight. The cursor shows one question at a time in send order. A code step or trace has a summary and a **Follow walkthrough** button that starts at that step. Missing answer content can be requested again. Retries replace the failed attempt on the card. A reply that arrives while you are on a different finding marks the gutter and list until you open it. If delivery fails or its session closes, the card shows the reason and offers **Try again**. An unanswered question gets the same option after 60 seconds. Cancel clears the wait and can stop a send that is still being prepared. An agent that already received the question can still write its reply.
 
 **Investigate** (`src/investigator.ts`, `explain.investigate`): one `claude -p` in the review's workspace directory (`investigateModel`, default `claude-sonnet-5-5`, `investigateEffort` default `medium`) with read-only tools only: `--permission-mode dontAsk --permission-prompts none`, `--tools Read,Grep,Glob,WebFetch,WebSearch,Bash`, allowed `Read/Grep/Glob(./**)` (the workspace, no `.env*`), WebSearch, WebFetch only on the hosts the person's request links to (`fetchRules`; GitHub is read with `gh`), and Bash only for `gh run list/view`, `gh pr view/checks/diff`, `gh release view`, `gh repo view`, each on github.com or the workspace's own repository (`BASH_HOOK`, a `PreToolUse` hook, matches the whole command against each subcommand's own argument and flags and alone allows it: a repository is `OWNER/REPO` or its github.com URL, and another host, an unlisted flag such as `--web`, `env` in `--jq`, or other shell syntax than one `| grep` with a pattern and a closing `| head`/`| tail` is refused); `Edit`, `Write`, `gh api` and `gh auth` denied. Anything else is refused without a prompt (measured: `touch`, redirects, `&&` chains, reads outside the workspace). git, find, rg and curl are left out on purpose: their options can write files or run commands. The row streams what it checks (the model's own line before each tool call, else the tool: `웹 열기 …`, `실행: gh run list …`) with 취소, and ends in a verdict (`확인됨` / `아님` / `확인 못 함`), one or two sentences why, and up to 4 pieces of evidence (URLs open in the browser, file:line, command output excerpts). It stops after 3 minutes; when it needs a login or access it lacks it says so (`확인 못 함`). The answer is saved like any other (`mode: 'investigate', verdict, evidence`); the review agent sees it as `liveAnswer` on `review_get_explain_requests`.
 
@@ -429,7 +468,7 @@ The bottom bar's right side shows what this review's model calls cost so far (`�
 
 A v4 review (any finding with `kind` or `basis`) lists findings by what the person has to do instead of by severity: **수정할 지적** (`defect`), **판정할 지적** (`decide`, and any finding the ledger asks to decide again), **참고** (`improvement`), and **발생 가능성이 있는 지적** (`reach: 'hypothetical'`, one accept-all / dismiss-all line). `confirmed` findings come before `plausible` ones, which carry `미검증`; `agreedBy` shows as `+N`. `pre-existing` findings fold into **변경 범위 밖 지적** and are not decided or counted.
 
-The header shows 변경 내용 요약, 판정 and 확인하지 못한 항목 when the agent gave them. The card reads: the consequence as title, one basis line (`규칙` with a link to the guide, `요구사항` or `시나리오`, and the quote), then 배경 / 발생 상황 / 결과 / 수정 방법 and any suggested edit as a small diff (never applied). A decide card has the options as buttons (`1`–`9`) instead of accept and dismiss. A fix shows each hunk with the finding it serves or its reason; a hunk with neither is marked 설명 없는 변경 and the cursor points at it.
+The header shows 변경 내용 요약, 판정 and 확인하지 못한 항목 when the agent gave them. A review skill's own 판정 and 확인하지 못한 항목 (`review_skill_done`) are kept with that skill in `skillRun.items` and come after the review's own, with the skill's name when either could be another's. The card reads: the consequence as title, one basis line (`규칙` with a link to the guide, `요구사항` or `시나리오`, and the quote), then 배경 / 발생 상황 / 결과 / 수정 방법 and any suggested edit as a small diff (never applied). A decide card has the options as buttons (`1`–`9`) instead of accept and dismiss. A fix shows each hunk with the finding it serves or its reason; a hunk with neither is marked 설명 없는 변경 and the cursor points at it.
 
 ## Document format (v4)
 
@@ -544,7 +583,7 @@ The plugin's MCP server is `verdict`. Its `instructions`, which every agent sess
 | `review_get_explain_requests` | `workspace?` `id?` `path?` `review?` `findingId?` `requestId?` | Open requests from the human, with each finding’s current steps and any answer already shown on the spot. |
 | `review_add_explain_steps` | `workspace?` `id?` `path?` `review?` `findingId` `steps` `answers?` | Append explanation steps to a finding (code steps and traces with snippets copied from the real files; a wrong path, line or snippet shows as failed verification; notes in the user's language) and mark the requests they answer. |
 | `review_skills_report` | `workspace?` `id?` `path?` `review?` `session` `skills` | Only when Verdict asks: report the review skills you can invoke in this session (built-in, user, project and plugin skills that review code), each { name as you invoke it, description: one line in the user's language }. |
-| `review_skill_done` | `workspace?` `id?` `path?` `review?` `name` `run?` `status?` `reason?` | A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). |
+| `review_skill_done` | `workspace?` `id?` `path?` `review?` `name` `run?` `status?` `reason?` `verdict?` `notChecked?` | A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). |
 
 <!-- /generated:tools -->
 
@@ -565,13 +604,14 @@ Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` fi
 
 ```sh
 orca plugin types .                # generate the types tsc needs in a fresh clone
-sh scripts/check-ci.sh             # run after committing and before every push
-sh scripts/check.sh                # the full check, before a release; a PR runs the related steps from it
-node scripts/shots/scenes.mjs 3/12 # one shard of its browser scenes, as GitHub's full-check runs them
+sh scripts/check-ci.sh             # the shared CI checks, on the committed files
+gh workflow run full-check.yml --ref <branch>   # the full check, on GitHub, on the pushed head of the branch
 npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
+# Only some test files, through the loader inside the Orca app (macOS path), since `orca plugin test` takes only the whole plugin:
+ORCA_PLUGIN_TEST_ROOT="$PWD" node --import /Applications/Orca.app/Contents/Resources/app.asar.unpacked/resources/plugins/declarative/orca-test-register.mjs --test src/cursor/geometry.test.ts
 orca plugin check . --json
-orca plugin validate . --json       # must show no warnings: src/validate.test.ts fails the tests otherwise
+node scripts/validate.mjs           # orca plugin validate on every loaded file, in groups: no warning but its own file limit
 orca plugin release-entry . --json  # what an install of HEAD would refuse: symlinks, file names, size limits
 scripts/build-mcp.sh               # mcp/server.mjs (stable entry) + mcp/tools.mjs (reloaded by a running server on change)
 node scripts/smoke.mjs             # the bundled server over stdio, against a temp git repo
@@ -582,7 +622,7 @@ orca plugin dev reload .dev-plugin --json   # owner only, for live checks
 
 There is no build step for the editor and the worker. The MCP server, Monaco and Mermaid bundles are committed. Their build scripts are in `scripts/`. The plugin ships no `node_modules`.
 
-Orca mounts only the shown file tab's custom editor: switching to another file tab drops the frame, and coming back loads it again (a tab hidden behind a terminal is kept as `display:none` for up to a minute first). The frame is new when you return. The worker can restore a recent GitHub snapshot and the agent picker before the first review draw. PR data, account-specific view state and unsent GitHub drafts are kept in worker memory. Agent review drafts and the per-review prefs survive in `orca.storage`. The prefs also hold the list tab and where the diff and list were scrolled; on a return within the hour that scroll is put back while the editors settle (until every file's lines and computed diff are in), and the diff stays transparent until its layout holds still for 150 ms (1.5 s at most), so it shows once, in place. Later opens scroll to the focused finding as before. Prefs are written 300 ms after the last change and on `pagehide`, since the frame can go at any moment. An outside document with the text already on screen is not drawn again.
+Orca mounts only the shown file tab's custom editor: switching to another file tab drops the frame, and coming back loads it again (a tab hidden behind a terminal is kept as `display:none` for up to a minute first). The frame is new when you return. The worker can restore a recent GitHub snapshot and the agent picker before the first review draw. PR data, account-specific view state and unsent GitHub drafts are kept in worker memory. Agent review drafts and the per-review prefs survive in `orca.storage`. The prefs also hold the list tab and where the diff and list were scrolled, with the file or line being read and its place on screen; on a return within the hour that file or line is put back there, also when the files changed order (the scroll offset is used at the top of the page and when the file is gone), while the editors settle (until every file's lines and computed diff are in), and the diff stays transparent until its layout holds still for 150 ms (1.5 s at most), so it shows once, in place. Later opens scroll to the focused finding as before. Prefs are written 300 ms after the last change, a file's new height included, since the frame can go at any moment. `pagehide` only writes what still waits, and does not come when Orca removes the frame. An outside document with the text already on screen is not drawn again.
 
 The worker keeps up to 64 recent snapshots and 8 MiB of their payloads. PR details and threads are fresh for eight seconds, enough for quick tab switches while comments can change at any time. Checks are fresh for 15 seconds and agent and skill catalogs for 30 seconds. File reads and local diffs at immutable commits are shared for five minutes. Background failures leave the last successful PR details on screen with Retry. Refresh starts a fresh read and GitHub writes still verify the current account, head and pending review on GitHub. When Refresh brings new commits, the new diff uses the threads that Refresh just read, unless a write came in between.
 
@@ -636,13 +676,13 @@ Use the [regenerate-pictures skill](../.agents/skills/regenerate-pictures/SKILL.
 
 ## Parallel development
 
-The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree generates Orca types and the dev copy from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so `sh scripts/check.sh` works at once; use `scripts/shots/` for anything visual.
+The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree generates Orca types and the dev copy from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so the checks work at once; use `scripts/shots/` for anything visual.
 
-Before merging a PR, pass the [related checks](../AGENTS.md#checks) and follow the `ponytail-review` [merge gate](../AGENTS.md#repo-rules).
+Before merging a PR, pass the [checks](../AGENTS.md#checks) and follow the `ponytail-review` [merge gate](../AGENTS.md#repo-rules).
 
 Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Verdict. All development copies share that key, but each generated manifest names its own server file. Load only the owner’s copy. Live checks in Orca happen on `main` after the PR is merged.
 
-`orca plugin validate` checks host calls only in the first 64 files the entries load (it does not follow a folder import such as `./cursor`), and the repo is at that limit: `src/validate.test.ts` fails on the warning. A change that adds a loaded file folds a small helper into its neighbour instead.
+`orca plugin validate` checks host calls only in the first 64 files and 512 imports the entries load (it does not follow a folder import such as `./cursor`), and warns when it left some out. `scripts/validate.mjs` accepts that one warning and validates all loaded files again in groups, as temporary plugins outside the repo; `src/validate.test.ts` fails on any other finding.
 
 ## Releasing
 
@@ -650,7 +690,7 @@ Before bumping the version or creating the tag, run `node scripts/flow.mjs` once
 
 If it fails, read the failing step and log lines. For a product or tool connection problem, stop the release and fix the cause. If the logs show that the model simply skipped an expected tool call (such as `review_add_explain_steps`), retry once. If the retry fails or the cause is unclear, stop the release and notify the owner.
 
-The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and run the full check on its head, so it covers that commit plus the release PR's own changes. The full check is two runs, and both must pass: on GitHub, `gh workflow run full-check.yml --ref <release branch>`, and once `sh scripts/check.sh` on a Mac, because Cmd keys and Apple's fonts run only there. If `main` moves or the release PR changes before the merge, rebase if needed and run both again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
+The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and pass the [full check](#develop) on that exact head, so it covers that commit plus the release PR's own changes. If `main` moves or the release PR changes before the merge, rebase if needed and run it again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
 
 After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Confirm it selects the new version and prints an approval prompt.
 
@@ -676,6 +716,6 @@ After you tag a new version, run `orca plugin install selenehyun/orca-verdict --
 - The ledger leaves out only a finding with an equal title at the same place. A reworded one there is raised again with the earlier decision on its card; one reworded entirely on another line, or more than 10 lines away, is raised as new. The live agent loop with the new required fields has been tried only through tests and the smoke script.
 - New, untracked and deleted files have one side, so they always show as one full-width editor (the Unified/Split choice and `S` do not apply to them); a deleted file's lines are its old lines. A file that is still there with every line gone looks the same without the deleted file label (`note: 'emptied'`).
 - The review carries hunks, not whole files, so each editor shows the hunks joined, with each `@@` header as a line on both sides; numbers in the gutter are the real file lines. Unchanged code between hunks cannot be expanded.
-- In split view each card is one layer across both columns: an empty view zone under its line holds its height and the card follows that zone's `onDomNodeTop`. A twin zone of the same height goes on the other side's line in the same row. Where that side has only filler there is no twin: Monaco makes the filler taller itself, and would count a twin on another row a second time. The old side's lines are not lit for the current finding.
+- In split view each card is one layer across both columns: an empty view zone under its line holds its height and the card follows that zone's `onDomNodeTop`. A twin zone of the same height goes on the other side's line in the same row. Where that side has only filler there is no twin: Monaco makes the filler taller itself, and would count a twin on another row a second time. The old side's lines are not lit for the current finding. A **Changed behavior** note is small, so it sits in its own side's column instead (`placeColumns`) and is never wider than that column's code.
 - 이전 세션에 보내기와 다시 열기 work only while the review's workspace is the focused one in Orca (Orca types into terminals only there); otherwise the summary says `리뷰 워크스페이스를 연 상태에서 다시 누르세요.` and nothing starts.
 - A resumed or live session has the `verdict` MCP tools only if Orca started it after the plugin was enabled.
