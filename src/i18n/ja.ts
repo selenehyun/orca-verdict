@@ -555,7 +555,6 @@ export const ja: Catalog = {
   'gh.err.stale': "PR に新しいコミットがあります (head {detail})。書き込む前に更新してください。入力した文は残っています。",
   'gh.err.localAhead': "このレビューの diff は PR の head と違います ({detail})。更新すると PR の head で続けられます (自分のコミットがあれば先にプッシュ)。入力した文は残っています。",
   'gh.err.unknownOutcome': "GitHub に届いたか不明です ({detail})。再送する前に更新して確認してください。入力した文は残っています。",
-  'gh.err.notApplied': "GitHub に反映されませんでした。入力した文は残っています。準備ができたら再送してください。",
   'gh.err.changed': "ここに表示された後に GitHub 側で変更されたため、送信しませんでした。最新の状態を表示しています。確認してからもう一度お試しください。入力した文章は残っています。",
   'gh.err.busy': "前のリクエストをまだ送信中です。",
   'gh.err.noPr': "このブランチには GitHub の PR がありません。",

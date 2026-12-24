@@ -185,7 +185,7 @@ export type GhLoad = {
   /** The first page of each list, in the same answer (fewer frame messages); the rest via gh.page. */
   first?: { threads: { items: GhThread[]; next?: number }; viewed: { items: [string, ViewedState][]; next?: number }; posts: { items: GhComment[]; next?: number } }
 }
-export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'notApplied' | 'changed' | 'busy' | 'noPr' | 'whichPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge' | 'mergeChanged' | 'mergePolicy' | 'mergeBypass'
+export type GhErrorCode = 'noGh' | 'auth' | 'sso' | 'forbidden' | 'notFound' | 'rateLimited' | 'network' | 'invalid' | 'graphql' | 'stale' | 'localAhead' | 'unknownOutcome' | 'changed' | 'busy' | 'noPr' | 'whichPr' | 'account' | 'oldDraft' | 'draftCommit' | 'draftLarge' | 'mergeChanged' | 'mergePolicy' | 'mergeBypass'
 
 /** `https://github.com/o/r/pull/12` (any tail), `github.com/o/r/pull/12` or `o/r#12`. */
 export function parsePrUrl(input: string): { owner: string; repo: string; number: number } | undefined {

@@ -1,5 +1,5 @@
 # All of scripts/check.sh without Orca's app or a login: the scenes in shards, everything else in one job.
-# It does not replace the local run before a release: docs/reference.md, Releasing.
+# When to start it: AGENTS.md, Checks. Before a release: docs/reference.md, Releasing.
 name: full-check
 on:
   push:
@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0 # style-policy.mjs looks for the commit in common with origin/main
       - uses: actions/setup-node@v4
         with:
           node-version: 24
