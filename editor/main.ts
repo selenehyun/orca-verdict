@@ -941,14 +941,14 @@ function listState() {
 function topSpot() {
   const top = (x: Element) => x.getBoundingClientRect().top
   const { top: edge, bottom } = diffEl.getBoundingClientRect()
-  let spot: { s: Section; y: () => number } | undefined
+  let spot: { s: Section; line: number; y: () => number } | undefined
   for (const s of [...sections.values()].sort((a, b) => top(a.section) - top(b.section))) {
     const ed = s.host.hidden ? undefined : s.editor?.getModifiedEditor()
     const lines = ed?.getModel()?.getLineCount() ?? 0
     for (let line = 0; line <= lines; line++) {
       const y = () => (ed && line ? top(s.track) + ed.getTopForLineNumber(line) : top(s.section))
       if (y() >= bottom) return spot
-      spot = { s, y }
+      spot = { s, line, y }
       if (y() >= edge + (line ? s.head.offsetHeight : 0) - 1) return spot
     }
   }
@@ -956,11 +956,18 @@ function topSpot() {
 }
 /** Keeps the top of the diff where it is on screen while a new width wraps the lines and cards again. */
 function holdDiff() {
-  const spot = diffEl.hidden || scrolling ? undefined : topSpot() // a jump under way goes on to its finding
+  const spot = diffEl.hidden || performance.now() - scrolledAt < 100 ? undefined : topSpot() // a jump under way goes on to its finding
   if (!spot) return
-  const was = spot.y()
-  restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
-    anchor: () => (spot.s.section.isConnected && !diffEl.hidden ? { scroller: diffEl, top: diffEl.scrollTop + spot.y() - was } : undefined) })
+  const { s, line, y } = spot
+  const head = () => s.head.getBoundingClientRect().top
+  const [was, headWas] = [y(), head()]
+  restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(), anchor: () => {
+    if (!s.section.isConnected || diffEl.hidden) return
+    const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
+    const top = diffEl.scrollTop + (folded ? head() - headWas : y() - was)
+    if (folded) roomBelow(top)
+    return { scroller: diffEl, top }
+  } })
 }
 /** The header's ≡ and B. */
 export function toggleList() {
@@ -1165,8 +1172,9 @@ function keepScroll() {
   savePrefs()
 }
 diffEl.addEventListener('scroll', keepScroll, { passive: true })
-let scrolling = false
-diffEl.addEventListener('scroll', () => (scrolling = true), { passive: true })
+/** The last scroll that was not a held line's own. By time: a jump that is cut never fires scrollend. */
+let scrolledAt = 0
+diffEl.addEventListener('scroll', () => { if (!restore?.anchor) scrolledAt = performance.now() }, { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
@@ -1182,7 +1190,7 @@ export function endRestore() {
   diffEl.style.opacity = ''
 }
 let mapArrival: (() => void) | undefined
-diffEl.addEventListener('scrollend', () => ((scrolling = false), mapArrival?.()))
+diffEl.addEventListener('scrollend', () => mapArrival?.())
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined

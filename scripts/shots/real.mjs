@@ -9601,6 +9601,34 @@ if (process.argv[5] === 'gh') {
       await load({ viewed: { [w(1)]: 'DISMISSED', [w(4)]: 'VIEWED' }, pushed: [w(1), w(3), w(4)] })
       assert.deepEqual(await Promise.all([1, 3, 4, 5].map(n => folded(w(n)))), [false, false, true, true])
     })
+    await test('B holds the place while an answer folds the file being read', async () => {
+      for (const [n, after] of [[5, 10], [5, 60], [5, 120], [27, 60]]) { // 27: near the end, where little is left below
+        await load({ viewed: { [w(n)]: 'VIEWED' }, hold: true }, true)
+        await press('[data-anchor="tab.files"]')
+        await sleep(1200) // the opening settles on the finding for 1.5 s
+        await ev(`(() => { const d = document.querySelector('.diff'), f = document.querySelector('${file(w(n))}'); d.scrollTop += f.getBoundingClientRect().top - d.getBoundingClientRect().top + 900 })()`)
+        await sleep(500)
+        // The answer comes this long after B.
+        const [folds, tops] = await ev(`new Promise((done) => {
+          const d = document.querySelector('.diff'), f = document.querySelector('${file(w(n))}'), tops = []
+          let pressed, folded
+          setTimeout(() => {
+            pressed = performance.now()
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }))
+          }, ${150 - after}) // gh-stub.js answers 150 ms after this
+          window.__loadPr()
+          const frame = () => requestAnimationFrame(() => setTimeout(look)) // once the frame is painted
+          function look() {
+            tops.push(Math.round(f.querySelector('.file-head').getBoundingClientRect().top - d.getBoundingClientRect().top))
+            const now = performance.now()
+            if (!folded && f.classList.contains('collapsed')) folded = now
+            folded && now - folded > 800 ? done([Math.round(folded - pressed), [...new Set(tops)]]) : frame()
+          }
+          frame()
+        })`)
+        assert.deepEqual(tops, [0], `its head stays at the top in every frame: file ${n}, the answer ${after} ms after B, the fold ${folds}`)
+      }
+    })
     await test('the folded header stays in place', async () => {
       await load({}, true)
       await press('[data-anchor="tab.files"]')
@@ -10137,6 +10165,10 @@ if (process.argv[5] === 'list-toggle') {
   await b()
   assert.equal((await is(true, 'B opens the list')).saved, false)
   await held('B opens')
+  await key('b', 'KeyB')
+  await sleep(50)
+  await b()
+  await held('B twice at once')
   const at = await ev(`(() => { const r = ${button}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
   await click(...at)
   await sleep(600)
@@ -10189,6 +10221,24 @@ if (process.argv[5] === 'list-toggle') {
     const [top, from, to] = await ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(); return [document.querySelector('#card-post-not-idempotent').getBoundingClientRect().top, d.top, d.bottom] })()`)
     assert.ok(top >= from && top < to - 60, `the finding clicked ${wait} ms before B is on screen: ${top} in ${from} to ${to}`)
     await b()
+  }
+  // A jump that Orca cuts by hiding the tab never says that it ended: a later B still holds the top line.
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop = d.scrollHeight })()`)
+  await sleep(400)
+  await click(...await ev(`(() => { const r = document.querySelector('[data-anchor="row.post-not-idempotent"]'); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`))
+  await sleep(80)
+  await ev(`document.documentElement.style.display = 'none'; true`)
+  await sleep(400)
+  await ev(`document.documentElement.style.display = ''; true`)
+  await sleep(1000)
+  const lines = `(() => { const d = document.querySelector('main.diff').getBoundingClientRect()
+    return [...document.querySelectorAll('main.diff .editor.modified .line-numbers')].filter((e) => e.textContent.trim()).map((e) => [e.closest('.file').ariaLabel + ':' + e.textContent.trim(), e.getBoundingClientRect().top])
+      .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
+  const [line, y] = (await ev(lines))[0]
+  for (const to of ['folds', 'opens']) {
+    await b()
+    const now = (await ev(lines)).find(([t]) => t === line)?.[1]
+    assert.ok(Math.abs(now - y) <= 1, `B ${to} the list after a jump was cut: ${JSON.stringify(line)} was at ${y}, now ${now}`)
   }
   await size(Number(process.env.W ?? 1400))
   await sleep(600)
