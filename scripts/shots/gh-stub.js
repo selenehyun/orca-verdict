@@ -59,7 +59,7 @@ Object.assign(window.__handlers, {
   // sessionStorage.ghView: the view a scene kept before it reloads the page, for the account it was kept for, as the worker does.
   // sessionStorage 'gh-cold': no quick copy, and the PR is read only once the scene calls window.__readPr.
   'gh.load': async () => {
-    await firstLoad, await cold, await slow(q.get('pickerPr') ? 3000 : sessionStorage.getItem('gh-late') ? 1500 : 150)
+    await firstLoad, await cold, await slow(sessionStorage.getItem('gh-late') ? 1500 : 150)
     const got = answer(), kept = JSON.parse(sessionStorage.ghView ?? '{}')
     return { ...got, ...(rec.view ? { view: rec.view } : {}), ...(kept.key === got.key ? { view: kept.view } : {}) }
   },
@@ -122,6 +122,7 @@ if (q.get('pickerPr')) {
   let reads = 0
   window.__handlers['agent.picker'] = async ({ choice }) => {
     if (!choice) {
+      while (!document.querySelector('.agent-picker')) await slow(20) // its own waits are looked at once it is open
       await slow(q.get('pickerPr') === 'slow' ? 2200 : 1400)
       if (++reads === 1 && q.get('pickerPr') === 'fail') throw Object.assign(new Error('unavailable'), { code: 'unavailable' })
     }

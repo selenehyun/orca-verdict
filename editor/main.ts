@@ -1575,7 +1575,8 @@ const panel = mountPanel({
   },
   files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
-  viewedToggle: (path) => hub.viewedToggle(path)
+  viewedToggle: (path) => hub.viewedToggle(path),
+  needsPr: (el) => hub.needs('pr', el)
 })
 /** 지적 / 파일. Files (like GitHub's "Files changed") while there is nothing to decide, until the person picks. */
 let tabPicked: 'findings' | 'files' | undefined
@@ -1604,7 +1605,6 @@ export const hub = mountGithub({
   where: () => (refusal ? {} : inWorkspace(review)),
   render: () => render(),
   opened: () => loaded,
-  drawBar: () => { if (drawn) drawBar() },
   foldViewed,
   viewedRefused,
   afterText: (draw) => { if (!waitsForText(() => { draw(); render() })) draw() },
@@ -1702,6 +1702,7 @@ const skills = mountSkills({
   rebind,
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
+  needsAgent: (el) => hub.needs('agent', el),
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
   draftable: () => readingOrder.draftable(),

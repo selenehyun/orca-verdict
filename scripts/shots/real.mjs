@@ -1379,7 +1379,8 @@ if (process.argv[5] === 'agent-picker-pr') {
     const { data } = await cdp('Page.captureScreenshot', { clip: { x: 0, y: 0, width: Number(process.env.W ?? 1400), height: 490, scale: 1 } })
     writeFileSync(join(OUT, `agent-picker-pr-${stage}.png`), Buffer.from(data, 'base64'))
   }
-  await wait("!!document.querySelector('.agent-picker-toggle') && document.querySelector('header').innerText.includes('GitHub')")
+  // Off until the first look for the agent ends, which names the workspace.
+  await wait("document.querySelector('[data-anchor=\"header.agent\"]')?.title.includes('verdict-sandbox')")
   await ev(`document.querySelector('.agent-picker-toggle').click()
     window.__pickerElement = document.querySelector('.agent-picker')
     window.__pickerOrigin = window.__pickerElement.getBoundingClientRect()`)
@@ -1441,7 +1442,7 @@ if (process.argv[5] === 'agent-picker-pr') {
   if (mode === 'fail') assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), !!document.querySelector('.agent-picker-error')]"), ['Claude 열기', false])
   await wait("window.__pickerElement.querySelector('[role=status]').textContent.includes('모델') && !!window.__pickerElement.querySelector('.agent-picker-loading .spin')")
   await wait("!!window.__pickerElement.querySelector('[data-pick=\"model:claude:opus\"]')")
-  await wait("!document.querySelector('header').innerText.includes('불러오는 중')")
+  await ev("window.__on.theme.forEach((fn) => fn())") // the header drawn again
   assert.equal(await ev("window.__pickerElement === document.querySelector('.agent-picker:popover-open')"), true)
   assert.ok(await ev(`(() => {
     const { x, y, width, height } = window.__pickerElement.getBoundingClientRect()
@@ -6001,6 +6002,12 @@ if (process.argv[5] === 'gh') {
     } else await click(...p)
     await sleep(700)
   }
+  /** For a button that a send moves (the line of unsent texts, 38 px, comes or goes): pressed once more, as a person would, only when the pointer did not go down on it: a press lost after that is the product's. */
+  const pressMoving = async (sel) => {
+    await ev(`window.__missed = false; addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
+    await press(sel)
+    if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
+  }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
   // The line that counts unsent texts comes only for one whose box is not drawn, so typing moves nothing.
   if (scene === 'unsent-line') {
@@ -6997,12 +7004,6 @@ if (process.argv[5] === 'gh') {
         api['ask.replies'] = (input) => (window.__looked = input, { replies: Object.fromEntries(input.ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
         api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input))
       })()`)
-      // The line of unsent texts can move the button 38 px between the look and the press: pressed once more, as a person would.
-      const send = async (sel) => {
-        await ev(`addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
-        await press(sel)
-        if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
-      }
       let asked = 0
       const answer = async (text, githubReply) => {
         await wait(`window.__asked?.length === ${++asked}`)
@@ -7013,11 +7014,11 @@ if (process.argv[5] === 'gh') {
       await press(`${at} .gh-foot button`, '질문')
       await wait("document.activeElement.dataset.key === 'ask:apart-3'")
       await type('Is it used?')
-      await send(`${at} button[data-send^="ask:"]`)
+      await pressMoving(`${at} button[data-send^="ask:"]`)
       await answer('It is.', 'Yes, the header uses it.')
       await press(`${at} [data-anchor^="more:"]`)
       await type('Only there?')
-      await send(`${at} .gh-asked .gh-ask button.primary`)
+      await pressMoving(`${at} .gh-asked .gh-ask button.primary`)
       // Answered by a session whose review_reply has no githubReply yet: the reply ends its text, and the worker's own code takes it out.
       // The person is in the empty box meanwhile.
       await wait(`window.__asked?.length === ${++asked}`)
@@ -9603,7 +9604,7 @@ if (process.argv[5] === 'gh') {
       await ev("window.__send = window.__handlers['agent.ask']; window.__handlers['agent.ask'] = () => new Promise((_, no) => { window.__fail = () => no(new Error('sample failure')) })")
       await key('Enter', 'Enter', MOD)
       await wait('!!window.__fail')
-      await press('[data-anchor="btn.more"]')
+      await pressMoving('[data-anchor="btn.more"]')
       await wait(inFinding)
       await type('쓰는 중')
       await ev("window.__fail?.(); window.__handlers['agent.ask'] = window.__send")
@@ -11223,24 +11224,49 @@ if (process.argv[5] === 'gh') {
       await is('.gh-compose .gh-th-head', want, `${why}: the session a question resumes, not the chosen agent`)
       await shot(`ask-mark-lines-${why}-${state}`)
     }
-    // An agent opened while the lookup on open still waits: the lookup's late answer does not take its place.
+    // While the lookup on open waits, the header's button is off. A question goes out all the same and names its session:
+    // the button is on again, and the lookup's late answer does not take that session's place.
     await ev(`sessionStorage.setItem('agent-next', '{"next":"codex"}'); sessionStorage.setItem('agent-hold', '1')`)
     await cdp('Page.reload')
     await until("!!document.querySelector('.gh-thread') && !!window.__answerLookup")
     await agents()
     await choose('claude')
     await until("document.querySelector('.agent-chip').textContent.includes('Claude')")
-    await select()
-    await key('?', 'Slash', 8)
-    await until("document.activeElement.matches('.gh-compose textarea')")
+    const chip = () => ev("(() => { const el = document.querySelector('.agent-chip'); return [el.querySelector('.agent-chip-label').textContent.split(' ')[0], !!el.querySelector('.agent-dot'), el.getAttribute('aria-disabled')] })()")
+    const question = async () => {
+      await select()
+      await key('?', 'Slash', 8)
+      await until("document.activeElement.matches('.gh-compose textarea')")
+    }
+    await question()
     await is('.gh-compose .gh-th-head', nobody, 'the lookup has not answered yet')
+    await until("document.querySelector('.bar .starting')?.textContent === '준비 중: 에이전트'")
     await ev("document.querySelector('.agent-chip').click()")
+    await sleep(300)
+    assert.deepEqual(await chip(), ['Claude', false, 'true'], 'a press opens nothing meanwhile')
+    await type(TEXT)
+    await key('Enter', 'Enter', MOD)
     await until("!!document.querySelector('.agent-dot')")
-    await is('.gh-compose .gh-th-head', agent('grok.svg', 'Grok'), 'the opened agent takes it')
+    assert.deepEqual([await chip(), await ev("document.querySelector('.bar .starting')")], [['Claude', true, null], null], 'its agent is known: the button is on')
     await ev('window.__answerLookup()')
     await sleep(500)
-    assert.deepEqual(await mark('.gh-compose .gh-th-head'), agent('grok.svg', 'Grok'), 'the opened agent still takes it after the late answer')
-    assert.equal(await ev("!!document.querySelector('.agent-dot')"), true, 'the header still shows the opened agent')
+    assert.deepEqual(await chip(), ['Claude', true, null], 'the late answer does not take its place')
+    // The session is gone by the next question, which looks again: an agent opened before that lookup's answer stays too.
+    await ev(`(() => {
+      const attach = window.__handlers['agent.attach']
+      window.__answerLookup = undefined
+      window.__handlers['agent.attach'] = async (input) => (input.start || await new Promise((go) => { window.__answerLookup = go }), attach(input))
+      window.__handlers['agent.ask'] = async () => { throw new Error('\u2063i18n:agent.questionNoSession') }
+    })()`)
+    await question()
+    await type(TEXT)
+    await key('Enter', 'Enter', MOD)
+    await until('!!window.__answerLookup')
+    await ev("document.querySelector('.agent-chip').click()")
+    await until("document.querySelector('.agent-chip').textContent.includes('Grok')")
+    await ev('window.__answerLookup()')
+    await sleep(500)
+    assert.deepEqual(await chip(), ['Grok', true, null], 'the opened agent stays after the late answer')
     console.log('PASS ask-mark')
     process.exit(0)
   }
@@ -15585,16 +15611,26 @@ if (process.argv[5] === 'starting') {
     }
     window.__signs = []
     window.__said = []
+    // What is off, each time it changes, and any moment the sign names a wait beside a control that is on, or the other way round.
+    // Edit only opens its box: saving is what waits.
+    window.__off = []
+    window.__apart = []
+    const isOff = (el) => el.getAttribute('aria-disabled') === 'true'
     new MutationObserver((changes) => {
       const sign = document.querySelector('.bar .starting')?.textContent
       if (sign && window.__signs.at(-1) !== sign) window.__signs.push(sign)
+      for (const el of document.querySelectorAll('[aria-disabled="true"]')) window.__off.push(el.dataset.anchor ?? el.className)
+      if (!sign || sign.startsWith('준비 중')) for (const [name, controls] of [['에이전트', '.top .agent-picker-control > button'], ['GitHub', '.gh-viewed input:not(:disabled), .frow .cb input, .gh-thread [data-write]:not(:disabled, .link:not(.danger))']])
+        for (const el of document.querySelectorAll(controls)) if (isOff(el) !== !!sign?.includes(name)) window.__apart.push([sign, el.className, el.textContent])
       for (const { target, addedNodes } of changes) if (target.matches?.('.question-status')) for (const x of addedNodes) if (x.textContent.includes('준비 중')) window.__said.push(x.textContent)
     }).observe(document, { childList: true, subtree: true })
     Object.defineProperty(window, 'orca', { configurable: true, set(v) {
       Object.defineProperty(window, 'orca', { value: v, writable: true })
       const H = window.__handlers, coded = (code) => new Error('\\u2063i18n:' + code)
+      const fails = (code) => { if (code) throw coded(code) }
       const load = H['gh.load'], attach = H['agent.attach']
       window.__open = {}
+      for (const x of window.__gh?.threads() ?? []) if (x.id.startsWith('PRRT_many')) x.viewerCanResolve = true
       window.__asked = {}
       const held = async (name) => {
         window.__asked[name] = (window.__asked[name] ?? 0) + 1
@@ -15612,9 +15648,15 @@ if (process.argv[5] === 'starting') {
         return seed.other ? { ...next, pr: { ...next.pr, number: 99 } } : next
       }
       if (seed.kept) H['gh.peek'] = async () => load({})
-      H['agent.attach'] = async (input) => (await held('agent'), attach ? attach(input) : { workspace: { id: 'ws1', name: 'sample' } })
+      window.__sent = []
+      for (const name of ['gh.mutate', 'agent.launch']) if (H[name]) {
+        const send = H[name]
+        H[name] = (input) => (window.__sent.push(name), send(input))
+      }
+      H['agent.attach'] = async (input) => (input.start && window.__sent.push('agent'), await held('agent'), fails(seed.agent), attach ? attach(input) : { workspace: { id: 'ws1', name: 'sample' } })
     } })
   })()` })
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   const wait = async (expr) => {
     for (let i = 0; i < 200; i++) {
       if (await ev(expr).catch(() => false)) return
@@ -15623,11 +15665,12 @@ if (process.argv[5] === 'starting') {
     throw new Error(`Timed out: ${expr}\n${logs.slice(-5).join('\n')}`)
   }
   const sign = () => ev("document.querySelector('.bar .starting')?.textContent ?? null")
-  const open = async (seed, { file = 'sandbox-pr1', gh = 'remote' } = {}) => {
+  const open = async (seed, { file = 'sandbox-pr1', gh = 'remote', many = '' } = {}) => {
     await ev(`sessionStorage.setItem('starting', ${JSON.stringify(JSON.stringify(seed))})`)
     const url = new URL(await ev('location.href'))
     url.searchParams.set('file', file + REVIEW_EXT)
     url.searchParams.set('gh', gh)
+    url.searchParams.set('many', many)
     await cdp('Page.navigate', { url: 'about:blank' })
     await cdp('Page.navigate', { url: url.href })
     await wait("!!document.querySelector('.bar .send') && !!window.__asked?.bind")
@@ -15636,6 +15679,16 @@ if (process.argv[5] === 'starting') {
   const due = () => ev("(window.__due(), new Promise((ok) => setTimeout(ok, 50)))")
   // Where everything else is: the page above the bar, the counts and the button.
   const places = () => ev(`['.diff', '.bar', '.bar .st', '.bar .send'].map((x) => { const { x: left, y, width, height } = document.querySelector(x).getBoundingClientRect(); return [left, y, width, height].map(Math.round).join() })`)
+  const AGENT = '[data-anchor="header.agent"]', PICK = '.top .agent-picker-toggle', VIEWED = '.gh-viewed input', LIST = '.frow .cb input', RESOLVE = '.gh-thread .gh-foot > .gh-row [data-write]', REPLY = '.gh-reply [data-write]'
+  /** Each control as [off, how it looks]. */
+  const looks = (...at) => ev(`${JSON.stringify(at)}.map((x) => { const el = document.querySelector(x); return [el.getAttribute('aria-disabled'), getComputedStyle(el.closest('label') ?? el).opacity] })`)
+  const OFF = ['true', '0.45'], ON = [null, '1']
+  const press = (at) => ev(`(document.querySelector('${at}').click(), new Promise((ok) => setTimeout(ok, 100)))`)
+  const sentNow = () => ev('window.__sent')
+  const flashed = () => ev("document.querySelector('.bar .msg-line')?.textContent ?? ''")
+  const focus = (at) => ev(`document.querySelector('${at}').focus()`)
+  const focused = (at) => ev(`document.activeElement === document.querySelector('${at}')`)
+  const together = async () => assert.deepEqual(await ev('window.__apart'), [], 'a control is off exactly while the sign names what it needs')
   const none = async (why) => {
     await sleep(300)
     await due()
@@ -15648,11 +15701,19 @@ if (process.argv[5] === 'starting') {
   // Slow: named while awaited, each name gone with its answer.
   await open({ hold: ['bind', 'gh', 'agent'] })
   assert.equal(await sign(), null, 'not before the delay')
+  assert.deepEqual(await looks(AGENT, PICK), [ON, ON], 'nor is anything dimmed')
+  await focus(AGENT)
   const before = await places()
   await shot('before')
   await due()
   assert.equal(await sign(), '준비 중: 리뷰 파일, GitHub, 에이전트')
   assert.deepEqual(await places(), before, 'nothing moves for it')
+  assert.deepEqual(await looks(AGENT, PICK), [OFF, OFF])
+  assert.equal(await ev(`document.querySelector('${AGENT}').title`), '에이전트를 불러오는 중…')
+  assert.ok(await focused(AGENT), 'the focus stays as it goes off')
+  await press(AGENT)
+  await press(PICK)
+  assert.deepEqual([await sentNow(), await ev("!!document.querySelector('.agent-picker')")], [[], false], 'a press does nothing')
   await shot('all')
   const speak = (locale) => ev(`(orca.locale = '${locale}', window.__on.theme.forEach((fn) => fn()), document.documentElement.scrollWidth - innerWidth)`)
   assert.equal(await speak('es'), 0, 'its longest words do not widen the page')
@@ -15679,12 +15740,19 @@ if (process.argv[5] === 'starting') {
   await shot('github')
   await answer('gh')
   assert.equal(await sign(), '준비 중: 에이전트')
+  assert.deepEqual(await looks(AGENT, PICK, VIEWED, RESOLVE), [OFF, OFF, ON, ON], 'each goes on with its own answer')
   await shot('agent')
   await answer('agent')
   assert.equal(await sign(), null)
+  assert.deepEqual(await looks(AGENT, PICK), [ON, ON])
+  assert.ok(await focused(AGENT), 'and as it goes on')
   assert.deepEqual((await places()).slice(1), before.slice(1), 'the bar stays as it goes') // the PR's own header can be a line taller
   await shot('ready')
   assert.deepEqual(await ev('window.__said'), ['준비 중: 리뷰 파일, GitHub, 에이전트'], 'said once')
+  await together()
+  await press(AGENT)
+  assert.deepEqual(await sentNow(), ['agent'], 'now a press opens it')
+  await answer('agent')
   console.log('PASS slow start')
   if (process.env.OPEN_ONLY) process.exit(0)
 
@@ -15696,27 +15764,89 @@ if (process.argv[5] === 'starting') {
   await ev(`document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
   await wait('window.__asked.gh === 3')
   await none('neither is a press of refresh')
+  assert.deepEqual(await looks(AGENT, PICK, VIEWED), [ON, ON, ON])
   console.log('PASS later reads')
 
   await open({})
   await wait(`!!document.querySelector('.gh-viewed input:not(:disabled)')`)
   await none('ready before the delay')
-  assert.deepEqual(await ev('window.__signs'), [])
+  assert.deepEqual(await ev('[window.__signs, window.__off]'), [[], []], 'no frame with a sign or a dimmed button')
   console.log('PASS fast start')
 
   // Back on the tab: the kept copy is on screen, and a press is refused until the read lands.
   await open({ kept: true, hold: ['gh'] })
   await wait(`!!document.querySelector('.gh-viewed input:not(:disabled)')`)
   await sleep(500)
+  await press('.gh-reply .one-line') // the reply box, one line until it is pressed
+  assert.deepEqual(await looks(VIEWED, RESOLVE, REPLY), [ON, ON, ON])
+  await press(VIEWED)
+  assert.match(await flashed(), /GitHub를 아직 불러오지 않았어요/, 'refused at once, with the reason')
+  await focus(VIEWED)
   await due()
   assert.equal(await sign(), '준비 중: GitHub')
-  await ev("document.querySelector('.gh-viewed input').click()")
-  await wait("document.querySelector('.bar .msg-line').textContent.includes('GitHub를 아직 불러오지 않았어요')")
-  assert.equal(await sign(), '준비 중: GitHub')
+  assert.deepEqual(await looks(VIEWED, LIST, RESOLVE, REPLY), [OFF, OFF, OFF, OFF])
+  const checked = await ev(`document.querySelector('${VIEWED}').checked`)
+  for (const at of [VIEWED, LIST, RESOLVE, REPLY]) await press(at)
+  assert.deepEqual([await sentNow(), await ev(`document.querySelector('${VIEWED}').checked`)], [[], checked], 'a press does nothing')
+  assert.ok(await focused(VIEWED))
   await shot('kept')
+  // The dialog opens, to write in; sending waits.
+  await press('[data-anchor="btn.ghSubmit"]')
+  assert.deepEqual(await looks('.gh-submit .btn.primary'), [OFF])
+  await press('.gh-submit .btn.primary')
+  await press('[data-anchor="submit.cancel"]')
+  assert.deepEqual(await sentNow(), [])
+  await focus(VIEWED)
   await answer('gh')
   assert.equal(await sign(), null)
+  assert.deepEqual(await looks(VIEWED, LIST, RESOLVE, REPLY), [ON, ON, ON, ON])
+  assert.ok(await focused(VIEWED))
+  await press(VIEWED)
+  assert.deepEqual(await sentNow(), ['gh.mutate'])
+  await together()
   console.log('PASS tab return')
+
+  // A thread without a line in the diff is drawn whole in the Conversation tab and kept between draws: drawn before the sign,
+  // it still goes off with it, and drawn beside the sign, it goes on again.
+  const WHOLE = '.conv-item[data-id="PRRT_many0"]', ITS = [`${WHOLE} .gh-foot > .gh-row [data-write]`, `${WHOLE} .danger[data-write]`]
+  for (const early of [true, false]) for (const gh of [undefined, 'gh.err.network']) {
+    const name = `the Conversation tab opened ${early ? 'before' : 'beside'} the sign, ${gh ? 'a failed read' : 'an answer'}`
+    await open({ kept: true, hold: ['gh'], gh }, { many: '1' })
+    await wait(`!!document.querySelector('.gh-viewed input:not(:disabled)') && !!window.__open.gh`)
+    assert.equal(await ev(`!!document.querySelector('${WHOLE}')`), false, name)
+    if (early) {
+      await conversation()
+      assert.deepEqual(await looks(...ITS), [ON, ON], name)
+    }
+    await due()
+    if (!early) await conversation()
+    assert.equal(await sign(), '준비 중: GitHub', name)
+    assert.deepEqual(await looks(...ITS), [OFF, OFF], name)
+    for (const at of ITS) await press(at)
+    assert.deepEqual(await sentNow(), [], name)
+    await answer('gh')
+    assert.equal(await sign(), null, name)
+    assert.deepEqual(await looks(...ITS), [ON, ON], `${name}: on again`)
+    await together()
+    await press('[data-anchor="tab.files"]')
+    console.log('PASS', name)
+  }
+
+  // The skills menu's button opens the agent too.
+  await open({ hold: ['agent'] })
+  await wait('!!window.__open.agent')
+  await press(AGENT)
+  assert.match(await flashed(), /에이전트를 불러오는 중/, 'refused at once, with the reason')
+  await due()
+  await press('.skills-btn')
+  await wait("!!document.querySelector('.skills-list input')")
+  await press('.skills-list input')
+  assert.deepEqual(await looks('.skills-foot .btn.primary'), [OFF])
+  await press('.skills-foot .btn.primary')
+  assert.deepEqual(await sentNow(), [])
+  await answer('agent')
+  assert.deepEqual(await looks('.skills-foot .btn.primary'), [ON])
+  console.log('PASS skills menu')
 
   // Each way a wait ends without what it waited for. The sign is on screen first, so it is seen to go.
   for (const [name, seed, at, last] of [
@@ -15726,14 +15856,21 @@ if (process.argv[5] === 'starting') {
     ['no PR for the branch', { hold: ['gh'], gh: 'gh.err.noPr' }, { file: 'sample', gh: 'checkout' }, 'gh'],
     ['a refused bind', { hold: ['bind'], refused: true }, {}, 'bind'],
     ['a refused bind of a checkout with a kept copy', { hold: ['bind'], refused: true, kept: true }, { file: 'sample', gh: 'checkout' }, 'bind'],
-    ['a review without a repository', { hold: ['bind'], bare: true }, { file: 'sample', gh: '' }, 'bind']
+    ['a review without a repository', { hold: ['bind'], bare: true }, { file: 'sample', gh: '' }, 'bind'],
+    ['a failed look', { hold: ['agent'], agent: 'agent.noWorkspace' }, {}, 'agent']
   ]) {
     await open(seed, at)
     await wait(`!!window.__open.${last}`)
     await due()
-    assert.match(await sign() ?? '', seed.bare ? /^준비 중: 리뷰 파일, 에이전트$/ : /^준비 중: .*GitHub/, `${name}: shown while it waits`)
+    assert.match(await sign() ?? '', last === 'agent' ? /^준비 중: 에이전트$/ : seed.bare ? /^준비 중: 리뷰 파일, 에이전트$/ : /^준비 중: .*GitHub/, `${name}: shown while it waits`)
+    // Over a kept copy the agent may be found before the read ends.
+    const agent = (await sign()).includes('에이전트') ? OFF : ON
+    assert.deepEqual(await looks(AGENT, PICK), [agent, agent], name)
     await answer(last)
     await none(name)
+    assert.deepEqual(await looks(AGENT, PICK), [ON, ON], `${name}: on again`)
+    if (seed.kept) assert.equal(await ev(`document.querySelector('${VIEWED}').getAttribute('aria-disabled')`), null)
+    await together()
     console.log('PASS', name)
   }
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [])
