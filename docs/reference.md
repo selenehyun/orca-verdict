@@ -620,7 +620,7 @@ Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` fi
 ```sh
 orca plugin types .                # generate the types tsc needs in a fresh clone
 sh scripts/check-ci.sh             # the shared CI checks, on the committed files
-SCENES='last-decision,viewed' node scripts/shots/scenes.mjs plan   # list the scenes that match one of these regular expressions
+SCENES='last-decision,viewed' node scripts/shots/scenes.mjs plan   # list the scenes that match one of these regular expressions; separate them with commas, since a typo after | goes unnoticed
 gh workflow run full-check.yml --ref <branch> -f scenes='last-decision,viewed'   # on GitHub, on the pushed head: these scenes and every other step
 gh workflow run full-check.yml --ref <branch>   # the full check: the same with every scene
 npx -p typescript@7.1.2 tsc -p .

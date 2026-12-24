@@ -5,7 +5,8 @@
 - **Full check:** the same run with every scene. It runs on `main` for its newest commit; if it fails there, fixing it goes before other merges. Keep every check in it at full strength. A PR needs it before merging, instead of the related scenes, when it:
   - changes how the frame starts: first load, restore or the storage format;
   - changes shared style tokens or parts used everywhere;
-  - changes `scenes.txt`, `scenes.mjs`, shared helpers in `real.mjs`, or the workflow itself;
+  - changes what every scene runs on: the workflow, or code in `scripts/shots/` that is not for particular scenes, such as `scenes.mjs`, `build.sh`, `index.html`, `stub.js` or the shared helpers in `real.mjs`;
+  - changes or removes a line that is already in `scenes.txt`. Only adding lines does not: the added scenes are related scenes;
   - moves a zone to React;
   - is the release PR.
 - **Scenes on a Mac:** run one only to write a new one or to find why one failed.
