@@ -765,8 +765,6 @@ export function syncScroll(s: Section) {
   // Twice after a card grew near the file's end: the old side is still short until Monaco's next task, stops at its old end,
   // and Monaco takes this side back there with it. The second time it is there already.
   for (let i = 0; i < 2 && ed.getScrollTop() !== want; i++) ed.setScrollTop(want)
-  // The old side follows only a scroll that changes this one: once it is long enough again, it is brought along here.
-  if (s.split) s.editor.getOriginalEditor().setScrollTop(want)
 }
 
 /** The part of the diff that code can show in: under the file's sticky head when `head`. */
