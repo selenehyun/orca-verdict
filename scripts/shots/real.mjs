@@ -4873,9 +4873,10 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
         document.querySelector(${JSON.stringify(selector)}).addEventListener('click', () => window.__walkClicks++)
         window.__finishWalkCheck()
         window.__verdict.renders`)
-      await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
+      await sleep(100)
       await mouse('mouseReleased', x, y, 1, 0)
       if (await ev('window.__walkClicks') !== 1) throw new Error(`${selector} lost its click during verification`)
+      await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
     }
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
@@ -8539,6 +8540,116 @@ if (process.argv[5] === 'gh') {
     if (process.env.SEND) { await press('.gh-compose button', '질문'); await sleep(1200); console.log('ASK sent', JSON.stringify(await box()), await ev(`[...document.querySelectorAll('.ask-q, .q, .card .quote, blockquote')].map(e => e.textContent.trim().slice(0, 80)).join(' | ')`)); await shot('ask-sent') }
   }
   // The buttons at the end of a selection: comment (GitHub only) and ask, and one ask button on screen wherever the selection is.
+  // The page redraws by itself while the pointer or Space is down: a drag keeps its range, a press acts once.
+  if (scene === 'redraw-press') {
+    const wrong = []
+    const check = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`) }
+    const card = '#card-negative-total', doc = 'JSON.parse(window.__ackBuffer())'
+    const title = () => ev("document.querySelector('h1').textContent")
+    let n = 0
+    // An agent reports: its message changes the finding's card, and with it everything drawn in that file's editor.
+    const report = () => ev(`(() => {
+      const doc = ${doc}
+      doc.title = 'Report ${++n}'
+      doc.findings[0].thread.push({ id: 'report-${n}', from: 'agent', at: new Date().toISOString(), text: 'Report ${n} from the agent.' })
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    const landed = async (what) => {
+      for (let i = 0; i < 30 && await title() !== `Report ${n}`; i++) await sleep(50)
+      check(`the redraw after ${what}`, [await title(), await ev(`document.querySelector('${card}').textContent.includes('Report ${n} from the agent.')`)], [`Report ${n}`, true])
+    }
+    const dragWith = async ([x1, y1], [x2, y2], during) => {
+      await click(x1, y1); await sleep(400)
+      await mouse('mousePressed', x1, y1)
+      for (let i = 1; i <= 10; i++) {
+        await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10); await sleep(16)
+        if (i === 5) await during?.()
+      }
+      await sleep(100)
+      await mouse('mouseReleased', x2, y2, 1, 0)
+      await sleep(900)
+    }
+
+    // Code: the range, its buttons, and the lines the ask button takes.
+    await scrollTo('.editor.modified .view-line', 'item.price'); await sleep(500)
+    const line = 'item.price * Math.max'
+    const code = async (during) => {
+      await dragWith(await at(line, 'item'), await at(line, 'max', true), during)
+      return ev(`[document.querySelectorAll('.gh-sel button').length, [...document.querySelectorAll('.editor.modified .selected-text')].reduce((w, e) => w + Math.round(e.getBoundingClientRect().width), 0)]`)
+    }
+    const plain = await code()
+    await shot('redraw-code-plain')
+    check('code dragged through a redraw', await code(report), plain)
+    await shot('redraw-code')
+    await landed('a drag over code')
+    await press('.gh-sel button[aria-keyshortcuts="?"]')
+    check('the ask box after the drag', await ev(`document.querySelector('.gh-compose')?.textContent.includes('item.price')`), true)
+    await key('Escape', 'Escape'); await sleep(400)
+
+    // Text of a card.
+    const words = 'clamps TEN, but VIP and HALF'
+    const ends = () => ev(`(() => {
+      const walk = document.createTreeWalker(document.querySelector('${card}'), NodeFilter.SHOW_TEXT)
+      for (let t; (t = walk.nextNode());) {
+        const i = t.data.indexOf(${JSON.stringify(words)})
+        if (i < 0) continue
+        const r = document.createRange(), box = (k) => (r.setStart(t, k), r.setEnd(t, k + 1), r.getBoundingClientRect())
+        const a = box(i), b = box(i + ${words.length - 1})
+        return [[a.left + 1, a.top + a.height / 2], [b.right, b.top + b.height / 2]]
+      }
+    })()`)
+    await ev(`document.querySelector('${card}').scrollIntoView({ block: 'center' })`); await sleep(600)
+    const text = async (during) => { const [a, b] = await ends(); await dragWith(a, b, during); return ev("[getSelection().toString(), [...document.querySelectorAll('.ac-ask')].some(e => e.checkVisibility())]") }
+    const said = await text()
+    await shot('redraw-text-plain')
+    check('card text dragged through a redraw', await text(report), said)
+    check('the card text and its ask button', said, [words, true])
+    await shot('redraw-text')
+    await landed('a drag over a card')
+    await click(...await ev("(() => { const r = [...document.querySelectorAll('.ac-ask')].find(e => e.checkVisibility()).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")); await sleep(500)
+    check('the ask box after the drag over a card', await ev(`document.querySelector('${card} .ask-more')?.textContent.includes(${JSON.stringify(words)})`), true)
+    await key('Escape', 'Escape'); await sleep(400)
+
+    // Buttons.
+    const writes = () => ev('window.__gh.writes.length')
+    const decision = () => ev(`${doc}.findings[0].decision?.action ?? null`)
+    const thread = await ev(`[...document.querySelectorAll('.gh-thread button[data-write]')].find(b => b.textContent.startsWith('해결') && b.checkVisibility())?.closest('.gh-thread').id`)
+    await press(`#${thread} button[data-write]`, '해결', report)
+    check('Resolve pressed through a redraw', await writes(), 1)
+    await landed('a press on Resolve')
+    await press(`${card} button`, '수락', report)
+    check('Accept pressed through a redraw', await decision(), 'accept')
+    await landed('a press on Accept')
+    const undo = async () => { await key('u', 'KeyU'); await sleep(700); check('undone', await decision(), null) }
+    await undo()
+    await ev(`document.querySelector('${card} [data-anchor="btn.accept"]').focus()`)
+    const space = (type) => cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'keyDown' ? { text: ' ' } : {}) })
+    await space('keyDown')
+    await report(); await sleep(200)
+    await space('keyUp'); await sleep(700)
+    check('Accept pressed with Space through a redraw', await decision(), 'accept')
+    await landed('Space on Accept')
+    await undo()
+    // The press never ends on the button: what waited is drawn all the same, and nothing is accepted.
+    for (const [how, end] of [
+      ['cancelled', () => ev("dispatchEvent(new PointerEvent('pointercancel'))")],
+      ['left with the window', () => ev("dispatchEvent(new Event('blur'))")],
+      ['released outside the window', () => mouse('mouseMoved', 700, 300, 0, 0)]
+    ]) {
+      await ev(`document.querySelector('${card} [data-anchor="btn.accept"]').scrollIntoView({ block: 'center' })`); await sleep(500)
+      const [x, y] = await rectOf(`${card} [data-anchor="btn.accept"]`)
+      await mouse('mousePressed', x, y)
+      await report(); await sleep(200)
+      check(`the page during a press that is ${how}`, await title(), `Report ${n - 1}`)
+      await end()
+      await landed(`a press ${how}`)
+      await mouse('mouseReleased', 700, 300, 1, 0)
+      check(`the decision after a press ${how}`, await decision(), null)
+    }
+    if (wrong.length) throw new Error(wrong.join('\n'))
+    console.log('PASS a redraw in the middle of a drag or a press')
+    process.exit(0)
+  }
   if (scene === 'select-buttons') {
     const assert = (await import('node:assert/strict')).default
     const gh = !!process.env.GH
