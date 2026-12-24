@@ -2,9 +2,15 @@ import 'orca'
 
 declare module 'orca' {
   /** One qualifier of a GitHub search, checked in src/pr-filters.ts. Several values: any of them. `@me` is the person. */
-  export type PrTerm = { field: 'review-requested' | 'author' | 'draft' | 'review' | 'label'; not?: true; values: string[] }
+  export type PrTerm = {
+    field: 'review-requested' | 'author' | 'reviewed-by' | 'commenter' | 'mentions' | 'assignee' | 'draft' | 'review' | 'status' | 'label' | 'title' | 'base' | 'comments' | 'created' | 'updated'
+    not?: true
+    values: string[]
+  }
   /** `kept`: at hand, as a button above the list. All `terms` must hold. `name` and `description`: the person's own words, else those of the built-in filter. */
   export type PrFilter = { id: string; group: 'show' | 'narrow'; on: boolean; kept: boolean; terms: PrTerm[]; name?: string; description?: string }
+  /** One step of a change asked for in words, made in order by `applied`. `filter`: a new one, or a built-in one as it was at first. `before`: the filter it comes before, `end` for the last place. */
+  export type PrFilterChange = { id: string; gone?: true; filter?: PrFilter; change?: Partial<Omit<PrFilter, 'id'>>; before?: string }
   /** The filters of a list: PRs of any in `show` (every open PR without one) that pass all in `narrow`. */
   export type PrFilterSet = { show: PrTerm[][]; narrow: PrTerm[][] }
   /** A list's name: the search of its filters (`searchOf`). */
@@ -54,6 +60,8 @@ declare module 'orca' {
     'prs.read': { input: { filters: PrFilterSet; account?: string; offset?: number; read?: number; hidden?: HiddenRepo[]; missing?: boolean }; output: PrResult<PrRead> }
     /** How many PRs each of these lists has, in every repository that is not hidden. */
     'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
+    /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
+    'prs.ask': { input: { text: string; filters: PrFilter[] }; output: PrResult<{ changes: PrFilterChange[] } | { refusal: string }> }
     'prs.more': { input: { account: string; filters: PrFilterSet; key: string; after: string }; output: PrResult<PrProject> }
     'prs.open': { input: { account: string; key: string; number: number }; output: PrResult<string> }
     'prs.order': { input: {}; output: PrOrder }

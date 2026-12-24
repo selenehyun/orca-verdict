@@ -1,4 +1,4 @@
-import { settings, storage, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
+import { settings, storage, type PrFilterChange, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { answer, asked, filtersOn, keys, listRequests, samples, seeded, type Seeded } from './sidebar-prs.check.ts'
@@ -733,6 +733,25 @@ test('the open list has every filter with its count, turns them on and off, and 
   }
 })
 
+test('a long name is cut on its button only, and its star and pencil keep their place', async () => {
+  const long = '아주 긴 이름의 필터가 좁은 사이드바에서 어떻게 보이는지 확인하는 예시다' // i18n-exempt: seeded filter
+  const own = { group: 'show', on: false, kept: true, description: 'PRs', terms: [{ field: 'author', values: ['mina'] }] }
+  const filters = [{ ...own, id: 'own-1', name: long }, { ...own, id: 'own-2', name: 'Exactly twenty-four long' }]
+  const { host } = countedHost({ storage: { 'prs.filters': filters } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    const shown = nodes(now(), 'Button').slice(0, 2).map(({ props }) => [String(props.children).replace(/ \d+$/, ''), props.tooltip])
+    assert.deepEqual(shown, [['아주 긴 이름의 필터가…', `${long} · Off · PRs`], ['Exactly twenty-four long', 'Off · PRs']]) // i18n-exempt: seeded filter
+    await view.press(funnel)
+    const row = nodes(now(), 'Row').find(row => nodes(row, 'Checkbox').length)!
+    const [name, buttons] = nodes(row, 'Box')
+    assert.deepEqual([nodes(name, 'Checkbox')[0]!.props.label, name!.props.grow], [long, true])
+    assert.deepEqual([nodes(buttons, 'IconButton').length, buttons!.props.shrink], [2, false])
+  } finally {
+    await view.unmount()
+  }
+})
+
 const pencil = (name: string) => ({ type: 'IconButton', label: `Edit ${name}` })
 const field = (label: RegExp) => ({ type: 'Input', label })
 const savedWords = (host: MockHost) => (host.data().storage['prs.filters'] as { id: string; name?: string; description?: string }[]).map(({ id, name, description }) => [id, name, description])
@@ -888,6 +907,154 @@ test('a filter deleted in another window while it is edited here closes the form
     await outside(filtersOn('requested').filter(({ id }) => id !== 'mine'))
     assert.equal(view.find(field(/^Name$/)), null)
     assert.equal(view.findAll({ type: 'Checkbox' }).length, 3)
+  } finally {
+    await view.unmount()
+  }
+})
+
+const box = field(/^Write what to add/)
+const waitingFilter = { id: 'own-1', group: 'narrow' as const, on: true, kept: true, name: 'Over two days', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created' as const, values: ['older 2 days'] }] }
+const says = (text: string | RegExp) => ({ type: 'Text', text })
+
+test('words change several filters in one go while everything else works, and one Undo takes all of it back', async () => {
+  const held = gate()
+  const asks: { text: string; filters: { id: string; name?: string; description?: string }[] }[] = []
+  const changes: PrFilterChange[] = [{ id: 'own-1', filter: waitingFilter }, { id: 'mine', gone: true }, { id: 'unapproved', change: { kept: false }, before: 'requested' }]
+  const { host } = countedHost({ requests: { 'prs.ask': async input => { asks.push(input); await held.wait; return { ok: true, value: { changes } } } } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const ids = () => (host.data().storage['prs.filters'] as { id: string; on: boolean }[]).map(({ id, on }) => `${id}${on ? ' on' : ''}`)
+  try {
+    await view.press(funnel)
+    assert.equal(nodes(now(), 'Button').find(({ props }) => props.children === 'Send')!.props.disabled, true)
+    await view.type(box, 'Over two days, and drop mine')
+    pressNow(/^Send$/)
+    for (let i = 0; i < 5; i++) await turn()
+    // A second press asks nothing more, the list and the words stay, and a filter can still be turned off.
+    pressNow(/^Send$/)
+    pressNow(/^Hide work/)
+    for (let i = 0; i < 20; i++) await turn()
+    assert.equal(asks.length, 1)
+    assert.deepEqual([asks[0]!.text, asks[0]!.filters[3]], ['Over two days, and drop mine', { ...filtersOn('wip')[3], name: 'Hide work in progress', description: 'Hides PRs labelled WIP, DMG', kept: true }])
+    assert.equal(nodes(now(), 'Spinner').at(-1)!.props.label, 'Working on the filters…')
+    assert.equal(nodes(now(), 'Input')[1]!.props.value, 'Over two days, and drop mine')
+    assert.ok(nodes(now(), 'ListItem').length > 2)
+
+    held.open()
+    await view.settled()
+    assert.deepEqual(ids(), ['unapproved', 'requested on', 'wip', 'own-1 on'])
+    assert.equal(view.valueOf(box), '')
+    for (const line of ['Added “Over two days”, on and above the list. Only PRs opened more than two days ago', '“Mine” deleted', 'Changed the order', 'PRs left: 4'])
+      assert.ok(view.find(says(line)), line)
+    await view.press(pencil('Over two days'))
+    assert.ok(view.find(says('Opened longer ago than 2 days')))
+    await view.press(button(/^Cancel$/))
+
+    await view.press(button(/^Undo$/))
+    assert.deepEqual(ids(), ['requested on', 'mine', 'unapproved', 'wip'])
+    assert.equal(view.find(button(/^Undo$/)), null)
+    assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    held.open()
+    await view.unmount()
+  }
+})
+
+test('a request that needs no change says so, and the Undo of the change before stays', async () => {
+  const { host } = countedHost({ requests: { 'prs.ask': { ok: true, value: { changes: [{ id: 'requested', change: { on: true } }] } } } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.press(pencil('Mine'))
+    await view.press(button(/^Delete filter$/))
+    await view.type(box, 'Turn on Review requested')
+    await view.press(button(/^Send$/))
+    assert.ok(view.find(says('Nothing had to change: the filters already do this.')))
+    assert.equal(view.valueOf(box), 'Turn on Review requested')
+    await view.press(button(/^Undo$/))
+    assert.deepEqual(savedWords(host).map(([id]) => id), ['requested', 'mine', 'unapproved', 'wip'])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test("new conditions: the built-in words do not become the person's own, and 0 PRs left names a label to check", async () => {
+  const label = [{ field: 'label' as const, values: ['hotfixx'] }]
+  const { host } = countedHost({ requests: {
+    'prs.ask': { ok: true, value: { changes: [{ id: 'wip', change: { description: 'Hides PRs labelled WIP, DMG', terms: label } }] } },
+    'prs.read': ({ filters }) => asked(filters) === 'review' ? answer({ review: samples.review }) : answer({ [asked(filters)]: { ...samples.review, projects: [] } })
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.type(box, 'Only hotfixx')
+    await view.press(button(/^Send$/))
+    assert.deepEqual((host.data().storage['prs.filters'] as unknown[])[3], { id: 'wip', group: 'narrow', on: true, kept: true, terms: label })
+    assert.ok(view.find(says('PRs left: 0')))
+    assert.ok(view.find(says(/^Check the spelling.*: hotfixx$/)))
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a filter that asks for something else does not show the count of before, also when that arrives late', async () => {
+  const counts: (() => void)[] = []
+  let slow = false
+  const { host } = countedHost({ requests: {
+    'prs.ask': { ok: true, value: { changes: [{ id: 'mine', change: { terms: [{ field: 'mentions', values: ['@me'] }] } }] } },
+    'prs.counts': async ({ lists }) => {
+      if (slow) await new Promise<void>(resolve => { counts.push(resolve) })
+      return { ok: true, value: lists.map(({ show }) => show[0]![0]!.field === 'mentions' ? 5 : 12) }
+    }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const mine = () => buttonsIn(now())[1]![0]
+  try {
+    assert.equal(mine(), 'Mine 12')
+    await view.press(funnel)
+    await view.type(box, 'Mine should be PRs that mention me')
+    slow = true
+    // A count for the old conditions is under way when the new ones come.
+    pressNow(/^Hide work/)
+    await reading(counts, 1)
+    pressNow(/^Send$/)
+    for (let i = 0; i < 20; i++) await turn()
+    assert.equal(mine(), 'Mine')
+    counts[0]!()
+    for (let i = 0; i < 20; i++) await turn()
+    assert.equal(mine(), 'Mine')
+    await reading(counts, 2)
+    counts[1]!()
+    await view.settled()
+    assert.equal(mine(), 'Mine 5')
+  } finally {
+    slow = false
+    counts.forEach(answer => answer())
+    await view.unmount()
+  }
+})
+
+test('a refusal, a failure and an answer for a filter that is gone change nothing, say why and keep the words', async () => {
+  let reply: () => PrResult<{ changes: PrFilterChange[] } | { refusal: string }> = () => ({ ok: true, value: { refusal: 'GitHub cannot search by size.' } })
+  const { host, reads } = countedHost({ requests: { 'prs.ask': () => reply() } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    const before = JSON.stringify(host.data().storage['prs.filters'])
+    await view.type(box, 'Only small ones')
+    for (const [next, problem] of [
+      [reply, 'GitHub cannot search by size.'],
+      [() => ({ ok: false, error: '\u2063i18n:prs.askUnusable' }), /^The agent's answer could not be used/],
+      [() => ({ ok: true, value: { changes: [{ id: 'own-1', filter: waitingFilter }, { id: 'gone', change: { on: true } }] } }), /^The filters changed meanwhile/],
+      [() => { throw new Error('worker gone') }, /worker gone/]
+    ] as [typeof reply, string | RegExp][]) {
+      reply = next
+      await view.press(button(/^Send$/))
+      assert.ok(view.find(says(problem)), String(problem))
+      assert.equal(view.valueOf(box), 'Only small ones')
+      assert.equal(JSON.stringify(host.data().storage['prs.filters']), before)
+      assert.equal(view.find(button(/^Undo$/)), null)
+    }
+    assert.deepEqual(reads, ['review'])
   } finally {
     await view.unmount()
   }

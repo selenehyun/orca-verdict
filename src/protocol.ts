@@ -81,6 +81,10 @@ export type SymbolAnswer =
 
 declare module 'orca' {
   interface PluginRequests {
+    /** The tab is still open: its review's records are in use. */
+    'review.used': { input: Record<string, never>; output: { ok: true } }
+    /** Orca refused a write because storage is full: makes room (src/storage.ts). */
+    'storage.free': { input: Record<string, never>; output: { ok: true } }
     /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
     /** `shown`: the tag of the text on screen. When the file on disk holds something else, it is not opened and the answer says so. */
     'review.openFile': { input: { path: string; shown?: string }; output: { opened: true } | { opened: false; disk: 'missing' | 'differs' } }
@@ -247,6 +251,8 @@ declare module 'orca' {
     /** The tab lost its binding (the status item found it so): bind again, to the same file only. */
     'review.rebind': Record<string, never>
     'review.diskChanged': { tag?: string }
+    /** A record was not saved: storage is full and no more may go. */
+    'storage.full': Record<string, never>
     'review.reloadDisk': Record<string, never>
     /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
      *  passed the format and no-repeat checks. */

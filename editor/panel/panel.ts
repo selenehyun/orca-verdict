@@ -7,6 +7,7 @@ import { DISMISS_REASONS, type Finding, type Review, levelOf, type Level } from 
 import { reasonLabel } from '../../src/decisions'
 import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
+import { store } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, rowAt, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
@@ -530,7 +531,7 @@ handle.addEventListener('pointerdown', (e) => {
     handle.removeEventListener('pointermove', move)
     handle.removeEventListener('pointerup', up)
     handle.removeEventListener('pointercancel', up)
-    void orca.storage.set(WIDTH_KEY, root.getBoundingClientRect().width).catch((err: unknown) => console.warn('panel width not saved', err))
+    void store(WIDTH_KEY, root.getBoundingClientRect().width).catch((err: unknown) => console.warn('panel width not saved', err))
     host?.render()
   }
   handle.addEventListener('pointermove', move)
@@ -540,7 +541,7 @@ handle.addEventListener('pointerdown', (e) => {
 function resetWidth() {
   document.body.classList.remove('list-sized')
   setWidth(WIDTH.initial)
-  void orca.storage.set(WIDTH_KEY, WIDTH.initial).catch(() => {})
+  void store(WIDTH_KEY, WIDTH.initial).catch(() => {})
   host?.render()
 }
 handle.addEventListener('dblclick', resetWidth)
@@ -550,7 +551,7 @@ function sizeByKey(key: string) {
   const w = root.getBoundingClientRect().width
   document.body.classList.add('list-sized')
   const set = setWidth(key === 'Home' ? WIDTH.min : key === 'End' ? WIDTH.max : w + (key === 'ArrowLeft' ? -20 : 20))
-  void orca.storage.set(WIDTH_KEY, set).catch((err: unknown) => console.warn('panel width not saved', err))
+  void store(WIDTH_KEY, set).catch((err: unknown) => console.warn('panel width not saved', err))
   host?.render()
 }
 
