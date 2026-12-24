@@ -555,7 +555,6 @@ export const en = {
   'gh.err.stale': "The PR has new commits (head {detail}). Refresh before you write; your text is kept.",
   'gh.err.localAhead': "This review's diff isn't the PR head ({detail}). Refresh to continue on the PR head (push your own commits first); your text is kept.",
   'gh.err.unknownOutcome': "Not sure it reached GitHub ({detail}). Refresh to check before you send it again; your text is kept.",
-  'gh.err.notApplied': "It didn't reach GitHub. Your text is kept; send it again when ready.",
   'gh.err.changed': "This changed on GitHub since it was shown here, so nothing was sent. The latest is shown now: check it, then try again. Your text is kept.",
   'gh.err.busy': "Still sending the previous request.",
   'gh.err.noPr': "This branch has no pull request on GitHub.",

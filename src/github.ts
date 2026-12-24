@@ -199,6 +199,8 @@ export class GitHub {
       if (o.write && json.errors.some((x) => (x.path?.length ?? 0) > 1)) throw new GhError('unknownOutcome', msg)
       if (e.type === 'RATE_LIMITED') throw new GhError('rateLimited', msg, { retryAt: this.now() + 60_000 })
       if (/SAML|single sign-on/i.test(msg)) throw new GhError('sso', msg)
+      // Names neither a field nor a kind: GitHub's own failure, which says nothing of whether the write was saved.
+      if (o.write && json.errors.some((x) => !x.path?.length && !x.type)) throw new GhError('unknownOutcome', msg)
       if (e.type === 'NOT_FOUND') throw new GhError('notFound', msg, json.errors.every((x) => x.type === 'NOT_FOUND' && x.path?.length === 1 && x.path[0] === 'node') ? { data: json.data } : {})
       if (e.type === 'FORBIDDEN') throw new GhError('forbidden', msg)
       throw new GhError('graphql', msg, e.type ? {} : { untyped: true })

@@ -543,7 +543,6 @@ export const ko: Catalog = {
   'gh.err.stale': "PR에 새 커밋({detail})이 있어요. 작성한 글은 남아 있으니 새로고침한 뒤 다시 시도하세요.",
   'gh.err.localAhead': "이 리뷰의 변경 내용이 PR 최신 커밋과 달라요({detail}). 로컬 커밋이 있으면 먼저 푸시한 뒤 새로고침하세요. 작성한 글은 남아 있어요.",
   'gh.err.unknownOutcome': "GitHub에 반영됐는지 확실하지 않아요({detail}). 다시 보내기 전에 새로고침해서 확인하세요. 작성한 글은 남아 있어요.",
-  'gh.err.notApplied': "GitHub에 반영되지 않았어요. 작성한 글은 남아 있으니 준비되면 다시 보내세요.",
   'gh.err.changed': "화면에 보인 뒤 GitHub에서 바뀌어 보내지 않았어요. 지금 최신 상태를 보여 드리니 확인한 뒤 다시 시도하세요. 작성한 글은 남아 있어요.",
   'gh.err.busy': "이전 요청을 아직 보내는 중이에요.",
   'gh.err.noPr': "이 브랜치에는 GitHub PR이 없어요.",
