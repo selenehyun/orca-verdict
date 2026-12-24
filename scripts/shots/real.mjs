@@ -6002,9 +6002,9 @@ if (process.argv[5] === 'gh') {
     } else await click(...p)
     await sleep(700)
   }
-  /** For a button that a send moves (the line of unsent texts, 38 px, comes or goes): pressed once more, as a person would, only when the click did not reach it. */
+  /** For a button that a send moves (the line of unsent texts, 38 px, comes or goes): pressed once more, as a person would, only when the pointer did not go down on it: a press lost after that is the product's. */
   const pressMoving = async (sel) => {
-    await ev(`window.__missed = true; addEventListener('click', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
+    await ev(`window.__missed = false; addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
     await press(sel)
     if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
   }
