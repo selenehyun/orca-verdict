@@ -1073,6 +1073,10 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
     assert.equal(await handlers['gh.peek']!({ ...early, tag: 'different' }, unbound), null)
     assert.deepEqual((await handlers['gh.load']!(early, bound))?.view, view)
     assert.equal((await handlers['gh.load']!(early, { panel: { id: 'copy' } }))?.view, undefined)
+    // A tab that went to another workspace, still with the first one's load: its view is not saved over anything there.
+    const moved = { panel: { id: 'other-workspace' } }, stray = { ...view, drafts: [['q:a.ts:RIGHT-1', 'Not of this workspace']] }
+    assert.deepEqual(await handlers['gh.view']!({ key: saved!.key, review: early.review, view: stray, at: 2 }, moved), { ok: false })
+    assert.deepEqual((await handlers['gh.asks']!({ review: early.review }, moved) as unknown as { view: typeof view }).view.drafts, [])
     const next = await handlers['gh.load']!({ github, mode: 'force' }, { panel: { id: 'next-frame' } })
     assert.equal(reads.length, 2)
     await handlers['gh.mutate']!({ key: next!.key, id: 'resolve-cached', viewer: 'alice', expectedHead: 'a', diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, { panel: { id: 'next-frame' } })

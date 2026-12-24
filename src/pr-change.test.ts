@@ -282,6 +282,26 @@ test('a page whose load a restarted worker does not know keeps its question, and
   await x.load()
   assert.deepEqual([x.loaded.view.questions[0].turns[0].id, x.loaded.view.drafts], ['q-1', [['q:src/a.ts:RIGHT-1', 'why?']]])
 }))
+test('a proposal stays after a restart, though the page saved its questions before the PR was read', () => rig({ existing: true }, async (x) => {
+  const ids = () => x.loaded.view.questions.map((q: Any) => q.turns[0].id)
+  await x.view(1, [card('q-1', PLAN)])
+  await x.restart(false)
+  await x.request('gh.view', { review: 'approval-round', at: Date.now() + 2, view: { resolved: [], picker: false, drafts: [], questions: [card('q-2')] } })
+  x.key = await x.load()
+  assert.deepEqual(ids(), ['q-1', 'q-2'])
+  await x.view(3, x.loaded.view.questions)
+  await x.restart()
+  assert.deepEqual(ids(), ['q-1'])
+}))
+test('a page that read the PR before its file was known keeps its questions, beside the cards it never had', () => rig({ existing: true }, async (x) => {
+  await x.view(1, [card('q-1', PLAN)])
+  const early = { verdictFrame: 'frame-two' }
+  const { key } = await x.request('gh.load', { ...early, github: x.review.github, review: 'approval-round' })
+  await x.bind('frame-two')
+  assert.deepEqual(await x.request('gh.view', { ...early, key, review: 'approval-round', at: Date.now() + 2, view: { resolved: [], picker: false, drafts: [], questions: [card('q-2')] } }), { ok: true })
+  await x.load()
+  assert.deepEqual(x.loaded.view.questions.map((q: Any) => q.turns[0].id), ['q-1', 'q-2'])
+}))
 test('records go after 30 days, a sent one only once its proposal is refused', () => {
   const at = Date.now()
   const sent = (days: number) => ({ state: 'sent', workId: 'work-1', workspaceId: 'gone', workspace: 'w', agent: 'codex', since: at - days * DAY })

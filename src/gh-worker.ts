@@ -35,8 +35,9 @@ type Deps = {
 type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string; viewer?: string; unpushed?: number }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][]; posts: GhComment[]; postsFailed?: PostsFailed }
 
-/** What a page shows, by its PR scope; with none, its questions alone (`unread`: kept without a load of the PR). */
-type KeptView = { at: number; view: GhView; unread?: true }
+/** What a page shows, by its PR scope; with none, its questions alone (`unread`: kept without a load of the PR; `blind`: under
+ *  one read before the tab had its file, so the page never had what was kept before). */
+type KeptView = { at: number; view: GhView; unread?: true; blind?: boolean }
 const VIEW_MAX = 400_000
 const NO_VIEW: GhView = { resolved: [], picker: false, drafts: [] }
 const viewSlot = (scope: string, path: string, review: string) => `gh-view:${JSON.stringify([scope, path, review])}`
@@ -701,7 +702,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const kept = path ? viewAt(scope, path, review!) : undefined
       // Kept since by a page without a load: its questions are the newer ones.
       const asks = path ? viewAt('', path, review!) : undefined
-      const view = asks?.unread && asks.at > (kept?.at ?? 0) ? withAsks(kept?.view, asks.view)
+      // That page may never have had the others: the stored ones when this worker kept no view of the PR, or a blind one.
+      const others = (kept ? asks?.blind && kept.view.questions : saved?.questions) || []
+      const view = asks?.unread && asks.at > (kept?.at ?? 0)
+        ? withAsks(kept?.view, { ...asks.view, questions: [...others.filter((q) => !asks.view.questions?.some((x) => x.turns[0]!.id === q.turns[0]!.id)), ...(asks.view.questions ?? [])] })
         : kept?.view ?? (saved ? { ...NO_VIEW, questions: saved.questions } : undefined)
       cache.set(key, { ...binding, unpushed, ...(ws ? { scope, workspace: ws.id, viewer: pr.viewer } : {}), ...(account ? { account } : {}) })
       return { key, ...(view ? { view } : {}), ...pagesOf(lists), pr, threads: count, files: lists.viewed.length, ...(unpushed ? { unpushed } : {}), ...(result.stale ? { stale: true as const } : {}) }
@@ -721,11 +725,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   })
   orca.panels.handle('gh.view', async (input, { panel }) => {
     const { key, review, view, at } = unpack(input, panel.id, 'gh.view')
-    // A key this worker does not know (it was restarted): as a page without a load.
-    const e = key === undefined ? undefined : cache.get(key)
+    // A key this worker does not know (it was restarted), or of a load without a workspace (before the tab had its file): as a page without a load.
+    const known = key === undefined ? undefined : cache.get(key)
+    const e = known?.scope ? known : undefined
     const ws = await deps.tabWs(panel.id, false)
     const path = await deps.tabPath?.(panel.id)
-    if (path && view && typeof view === 'object' && (!e || e.scope && ws.id === e.workspace) && Number.isFinite(at) && typeof review === 'string' && review.length <= 512 &&
+    if (path && view && typeof view === 'object' && (!e || ws.id === e.workspace) && Number.isFinite(at) && typeof review === 'string' && review.length <= 512 &&
       JSON.stringify(view).length <= VIEW_MAX && Array.isArray(view.resolved) && view.resolved.every((id) => typeof id === 'string') &&
       Array.isArray(view.drafts) && view.drafts.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === 'string')) &&
       typeof view.picker === 'boolean' &&
@@ -739,7 +744,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       (view.submit === undefined || ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(view.submit))) {
       if ((viewAt('', path, review)?.at ?? 0) <= at) {
         // The questions apart too, for a page whose load does not come (offline, signed out).
-        rememberSnapshot(viewSlot('', path, review), { at, view: asksOf(view), ...(e ? {} : { unread: true }) }, 300_000)
+        rememberSnapshot(viewSlot('', path, review), { at, view: asksOf(view), ...(e ? {} : { unread: true, blind: !!known }) }, 300_000)
         if (e) rememberSnapshot(viewSlot(e.scope!, path, review), { at, view }, 300_000)
         if (e?.viewer) {
           const slot = changeDeskKey(path, review, e.ref, e.viewer)

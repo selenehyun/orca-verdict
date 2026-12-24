@@ -369,6 +369,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       const hostCode = (e as { code?: string }).code
       const failure = request && codeOf((e as Error).message) === 'skills.noSession' ? new Error(coded('agent.questionNoSession'))
         : hostCode === 'invalid_params' || hostCode === 'too_large' || OUTSIDE.test((e as Error).message) ? new Error(coded('handoff.notTyped'))
+        : hostCode === 'consent_required' ? new Error(coded('error.host.consent'))
         // Orca's answer to the typing was lost: the agent may have it.
         : codeOf((e as Error).message) ? e
         : typing && !(e as { untyped?: true }).untyped ? new Error(coded('agent.askUnknown'))
