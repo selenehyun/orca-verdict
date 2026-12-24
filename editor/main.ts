@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
+import { announce, announceDrawn, behaviorId, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -1194,7 +1194,7 @@ diffEl.addEventListener('scrollend', () => mapArrival?.())
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, () => {
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
-  if (restore) endRestore()
+  endRestore() // and an opening's settling, which goes on without a restore too
 }, { capture: true, passive: true })
 
 /** Makes room to scroll to `top` near the end of the diff as well. */
@@ -1830,6 +1830,7 @@ export function render() {
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   coverPage(modal)
+  drawAway()
   showNow()
   rescroll()
   hub.keepView()

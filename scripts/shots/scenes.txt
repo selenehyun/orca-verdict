@@ -43,6 +43,7 @@
 22 PERSIST=marks node scripts/shots/real.mjs off sample unified last-decision after
 147 node scripts/shots/real.mjs off sample unified popup
 7 node scripts/shots/real.mjs off sample unified decision-autosave
+8 node scripts/shots/real.mjs off sample unified settling
 7 node scripts/shots/real.mjs off sample unified answer-recovery
 5 node scripts/shots/real.mjs off sample unified disk-recovery
 6 node scripts/shots/real.mjs off sample unified review-frames
@@ -180,6 +181,7 @@
 45 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
 11 GH=remote LOC=en node scripts/shots/real.mjs quiet sandbox-pr1 unified gh optimistic
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-reopen
+24 GH=remote LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh unsent-line
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh saved-at-once
 25 GH=remote LOCAL=merge node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge
 25 GH=remote LOCAL=merge THEME=light W=1000 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge

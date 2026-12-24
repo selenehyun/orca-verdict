@@ -1385,6 +1385,45 @@ if (process.argv[5] === 'agent-picker-pr') {
   console.log(`PASS agent-picker-pr (${process.env.GH}, ${mode})`)
   process.exit(0)
 }
+// The first 1.5 s of an opening keep the current finding in view while heights settle, until the person acts. The page's clock runs at a
+// tenth, so that time never ends in here, and a card that grows is a height that settles late.
+if (process.argv[5] === 'settling') {
+  const assert = (await import('node:assert/strict')).default
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'const now = performance.now.bind(performance); performance.now = () => now() / 10' })
+  const top = () => ev("document.querySelector('.diff').scrollTop")
+  /** Opens the review afresh, does `act` once the finding is in view, then lets its card grow: the scroll before and after that. */
+  const run = async (act) => {
+    await ev('window.__left = true')
+    await cdp('Page.reload')
+    let opened
+    for (let i = 0, still = 0; i < 300 && still < 5; i++) {
+      await sleep(100)
+      const at = await ev("!window.__left && document.querySelector('article.card')?.getBoundingClientRect().height > 0 && document.querySelector('.diff').scrollTop")
+      still = at && at === opened ? still + 1 : 0
+      opened = at
+    }
+    assert.ok(opened, 'the review opened at its finding')
+    await act(await ev(`(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`))
+    await sleep(300)
+    const left = await top()
+    await ev("document.querySelector('article.card').style.minHeight = document.querySelector('article.card').offsetHeight + 60 + 'px'")
+    await sleep(400)
+    return { opened, left, after: await top() }
+  }
+  const byCode = () => ev("document.querySelector('.diff').scrollBy({ top: -300, behavior: 'instant' })")
+  const seen = {
+    code: await run(byCode),
+    wheel: await run(([x, y]) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -300 })),
+    press: await run(async ([x, y]) => { await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'middle', buttons: 4, clickCount: 1 }); await byCode() }),
+    key: await run(async () => { await key('Shift', 'ShiftLeft', 8); await byCode() })
+  }
+  console.log('SETTLING', JSON.stringify(seen))
+  for (const [how, { opened, left }] of Object.entries(seen)) assert.ok(left < opened - 100, `${how}: the page was scrolled`)
+  assert.ok(Math.abs(seen.code.after - seen.code.opened) < 100, "a scroll of the page's own does not end the settling")
+  for (const how of ['wheel', 'press', 'key']) assert.equal(seen[how].after, seen[how].left, `${how}: the page stays where the person left it`)
+  console.log('PASS settling')
+  process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+}
 await sleep(4000)
 if (process.argv[5] === 'order') {
   const assert = (await import('node:assert/strict')).default
@@ -5444,6 +5483,99 @@ if (process.argv[5] === 'gh') {
     await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  // The line that counts unsent texts comes only for one whose box is not drawn, so typing moves nothing.
+  if (scene === 'unsent-line') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const line = () => ev("document.querySelector('#gh-away .fold-toggle')?.textContent ?? ''")
+    const redraw = async () => { await ev("document.querySelector('.gh-pr button:last-child').click()"); await sleep(700) }
+    const thread = '.diff #ght-seed-thread', reply = `${thread} .gh-reply textarea`, file = '.file:has(#ght-seed-thread) .file-head .name'
+    const places = () => ev(`[document.querySelector('.diff').getBoundingClientRect().top, document.querySelector('.diff').scrollTop, document.querySelector('${reply}').getBoundingClientRect().top]`)
+    const scrollTo = async (top) => { await ev(`document.querySelector('.diff').scrollTo({ top: ${top}, behavior: 'instant' })`); await sleep(400) }
+    const failed = {}
+    const check = async (what, want) => { const got = await line(); if (got !== want) failed[what] = got }
+
+    await conversation()
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+    await wait(`document.querySelector('${reply}')?.getBoundingClientRect().height > 0`)
+    await sleep(1500)
+    await press(reply)
+    await type('Half a thought')
+    const before = await places()
+    await redraw()
+    const after = await places()
+    console.log('UNSENT LINE diff top, scroll, box top:', JSON.stringify({ before, after }))
+    await shot('typed')
+    if (String(before) !== String(after)) failed.moved = { before, after }
+    await check('the box is on screen', '')
+    await scrollTo(0)
+    await redraw()
+    await check('scrolled out of view', '')
+
+    // Its file folded, then open again.
+    await ev(`document.querySelector('${file}').click()`)
+    await sleep(500)
+    await check('its file is folded', '보내지 않은 글 1개')
+    await shot('folded')
+    await scrollTo(1e6)
+    const end = await ev("document.querySelector('.diff').scrollTop")
+    await redraw()
+    assert.equal(await ev("document.querySelector('.diff').scrollTop"), end, 'a redraw with the line on screen keeps the end of the diff')
+    await ev(`document.querySelector('${file}').click()`)
+    await sleep(500)
+    await check('its file is open again', '')
+
+    // A question box closed with its text left in it. Open, it makes the reply box one line, which says that a text is kept there.
+    const ask = `[...document.querySelectorAll('${thread} .gh-th-head button')].find((b) => b.textContent === '질문').click()`
+    await ev(ask)
+    await wait(`!!document.querySelector('${thread} .gh-ask textarea')`)
+    await ev(`document.querySelector('${thread} .gh-ask textarea').focus()`)
+    await type('Why this name?')
+    await redraw()
+    await check('the question box is on screen, the reply is one line', '')
+    await ev(ask)
+    await sleep(500)
+    await check('the question box is closed', '보내지 않은 글 1개')
+    await ev(ask)
+    await sleep(500)
+    await check('the question box is open again', '')
+
+    // A box in the conversation tab: under the full-width view it stays in the list, and it goes with the tab or a folded list.
+    await conversation()
+    await press('.conv [data-id="apart-3"] .gh-reply textarea')
+    await type('For apart-3')
+    await redraw()
+    await check('in the conversation tab', '')
+    await ev(`document.querySelector('.conv [data-anchor^="convcode."]').click()`)
+    await wait("!document.querySelector('.wide').hidden")
+    await redraw()
+    await check('with the full-width view open', '')
+    await ev(`document.querySelector('[data-anchor="wide.close"]').click()`)
+    await sleep(300)
+    const list = `document.querySelector('[data-anchor="header.list"]').click()`
+    await ev(list)
+    await sleep(400)
+    await check('the list is folded', '보내지 않은 글 1개')
+    await ev(list)
+    await sleep(400)
+    await check('the list is open again', '')
+    await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+    await sleep(400)
+    await check('another tab', '보내지 않은 글 1개')
+
+    // Another PR, which cannot be loaded: all three texts are there to copy.
+    await ev(`window.__handlers['gh.load'] = async () => { throw new Error('Offline') }; { const review = JSON.parse(window.__text); Object.assign(review, { id: 'other-pr', title: 'Another PR' }); Object.assign(review.github, { number: 43, url: 'https://github.com/fixture/widgets/pull/43' }); window.__replace(JSON.stringify(review)) }; 0`)
+    await sleep(1200)
+    assert.deepEqual(await ev("[!!document.querySelector('.gh-banner.err'), document.querySelectorAll('textarea[data-key]').length]"), [true, 0], 'the PR did not load')
+    await check('the PR did not load', '보내지 않은 글 3개')
+    assert.deepEqual(failed, {})
+    await ev("document.querySelector('#gh-away .fold-toggle[aria-expanded=\"false\"]')?.click()")
+    await sleep(300)
+    await shot('not-loaded')
+    assert.deepEqual(await ev("[...document.querySelectorAll('#gh-away textarea')].map((e) => e.value).sort()"), ['For apart-3', 'Half a thought', 'Why this name?'])
+    console.log('PASS unsent-line')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
   if (scene === 'thread-reopen') {
     const assert = (await import('node:assert/strict')).default
     for (let i = 0; i < 40 && !(await ev('window.__forced && !!__sizes()')); i++) await sleep(50)
@@ -6644,7 +6776,7 @@ if (process.argv[5] === 'gh') {
       await press(`.conv [data-id="${id}"] .gh-reply textarea`)
       await type(`For ${id}`)
     }
-    await ev(`document.querySelector('.gh-pr button:last-child').click()`)
+    await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
     await wait(`!!document.querySelector('#gh-away .fold-toggle')`)
     await press('#gh-away .fold-toggle')
     const onText = () => ev(`[[...document.querySelectorAll('#gh-away section')].findIndex((e) => e.contains(document.activeElement)), document.activeElement.textContent]`)

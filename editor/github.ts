@@ -1684,7 +1684,7 @@ export function threadEl(x: GhThread, tab?: { reason: string; code?: HTMLElement
             ? h(
                 'div',
                 { class: 'gh-reply' },
-                ...(oneLine ? [btn(draftOf(replyKey) ? t('gh.replyKept') : t(load?.pr.pending ? 'gh.replyPending' : 'gh.replyNow'), { class: 'gh-input one-line' }, () => showBox(x.id, undefined, replyKey))] : [
+                ...(oneLine ? [btn(draftOf(replyKey) ? t('gh.replyKept') : t(load?.pr.pending ? 'gh.replyPending' : 'gh.replyNow'), { class: 'gh-input one-line', 'data-kept': replyKey, 'data-box-scope': on.scope }, () => showBox(x.id, undefined, replyKey))] : [
                 replyBox(textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply)),
                 h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-write': true, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))])
               )
@@ -2111,8 +2111,12 @@ function lostTexts(): HTMLElement[] {
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
 type Away = { on: Desk; key: string; text: string; what: string }
-/** Drafts stay available even when their input boxes are folded or their PR is unavailable. */
+/** Drafts whose box is not on screen stay available: it is folded or closed, or its PR is unavailable. */
 function awayTexts(): Away[] {
+  // Scrolled out of view a box is still drawn, and so is a reply box that is one line: it says its text is kept.
+  // A folded file keeps its boxes, hidden; a folded list has no width.
+  const drawn = new Set([...document.querySelectorAll<HTMLElement>('textarea[data-key], [data-kept]')]
+    .filter((x) => !x.closest('[hidden], .list-collapsed .list-slot')).map((x) => `${x.dataset.boxScope}:${x.dataset.key ?? x.dataset.kept}`))
   const what = (d: Desk, key: string) => {
     const box = boxOf(key)
     if (box) return box.gh ? t('gh.newComment', { where: placeOf(box) }) : `${t('agent.ask')} · ${placeOf(box)}`
@@ -2123,10 +2127,16 @@ function awayTexts(): Away[] {
   return [...new Set([desk, ...desks])].flatMap((d) => {
     // A verdict picked with nothing written is the person's too.
     const all = new Map([...(d.submitEvent === 'COMMENT' ? [] : [['submit', ''] as const]), ...d.drafts])
-    return [...all].filter(([key, text]) => !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
+    return [...all].filter(([key, text]) => !drawn.has(`${d.scope}:${key}`) && !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
 }
 let awayOpen: boolean | undefined
+/** Its place above the diff. It keeps the last draw's line until this draw's boxes are there to ask (drawAway), so the diff keeps its height. */
+const awayHost = h('div')
+export function drawAway() {
+  const list = awayTexts()
+  awayHost.replaceChildren(...(list.length ? [awayEl(list)] : []))
+}
 /** Those texts, by PR and account, to read and copy whatever is on screen. Folded until asked for, open when the PR failed to load. */
 function awayEl(list: Away[]): HTMLElement {
   const open = awayOpen ?? status === 'error'
@@ -2509,8 +2519,7 @@ function banners(): HTMLElement[] {
     out.push(h('div', { class: 'gh-banner', role: 'region', 'aria-label': t('gh.changePr') }, h('span', {}, allRead(choosing.which) ? t('gh.pickPr') : textOf(choosing.which)), ...choiceBtns(choosing.which, (pr) => void takePr(pr)), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((choosing = undefined), host.render()))))
   const unasked = failNote(pending, chooseKey(), () => void changePr())
   if (unasked) out.push(h('div', { class: 'gh-banner err' }, unasked))
-  const away = awayTexts()
-  if (away.length) out.push(awayEl(away))
+  out.push(awayHost)
   if (review?.github?.filesCapped) out.push(h('div', { class: 'gh-banner warn' }, t('gh.capped', { shown: review.files.length, total: review.github.filesCapped })))
   if (active() && !headMatches())
     out.push(
