@@ -4016,6 +4016,17 @@ if (process.argv[5] === 'decision-autosave') {
     await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
     await ev('document.activeElement.blur()')
   }
+  // Waits for the state, and says what was on screen when it does not come.
+  const until = async (condition, message) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(condition)) return
+      await sleep(100)
+    }
+    throw new Error(`${message}: ${await ev(`JSON.stringify({
+      walk: document.querySelector('.walk:not([hidden])')?.innerText.slice(0, 300) ?? null, focus: document.activeElement.outerHTML.slice(0, 120), sent: window.__questionSent
+    })`)} ${logs.join(' ')}`)
+  }
+  const note = `!!document.querySelector('.walk:not([hidden]) .walk-note')`
   await ev(`window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't-1', agent: 'claude', state: 'done' } })`)
   await press('[data-anchor="header.agent"]')
   await sleep(200)
@@ -4042,8 +4053,7 @@ if (process.argv[5] === 'decision-autosave') {
   const autoSavedTag = textTag(await ev('window.__ackBuffer()'))
   await press('[data-anchor="row.magic-retries"]')
   await key('e', 'KeyE')
-  await sleep(500)
-  if (!await ev(`!!document.querySelector('.walk-note')`)) throw new Error('No walkthrough to dismiss from')
+  await until(note, 'No walkthrough to dismiss from')
   await key('d', 'KeyD')
   await key('1', 'Digit1')
   await ev('window.__ackBuffer()')
@@ -4064,12 +4074,12 @@ if (process.argv[5] === 'decision-autosave') {
   })()`)
   await press('[data-anchor="row.sleep-already-aborted"]')
   await key('e', 'KeyE')
-  await sleep(250)
+  await until(note, 'No walkthrough to ask from')
   await key('?', 'Slash', 8)
-  await sleep(200)
+  await until(`document.activeElement.matches('.walk .ask-more textarea')`, 'The question box did not open')
   await cdp('Input.insertText', { text: '이 줄을 설명해 주세요' })
   await key('Enter', 'Enter', MOD)
-  await sleep(450)
+  await until(`window.__questionSent && ${note}`, 'The question did not go out from the walkthrough')
   const proof = await ev(`{
     const decisions = window.__doc.review.findings.filter((f) => ['post-not-idempotent', 'abort-listener-leak', 'magic-retries'].includes(f.id)).map((f) => f.decision?.state)
     JSON.stringify({ decisions, sent: window.__questionSent, walk: !!document.querySelector('.walk-note'), banner: document.body.textContent.includes('디스크에서 다시 불러오기') })
@@ -9219,6 +9229,8 @@ if (process.argv[5] === 'gh') {
     await type('Verdict for the first review')
     await ev(`window.__loadPr = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('Offline') }`)
     await open('second-round')
+    // The PR read before stays on screen, so the unsent texts wait folded under their count.
+    await press('#gh-away .fold-toggle[aria-expanded="false"]')
     const parked = await ev(`[...document.querySelectorAll('#gh-away textarea')].map(box => [box.value, box.getAttribute('aria-label')])`)
     assert.equal(parked.find(([value]) => value === 'Verdict for the first review')?.[1].includes('selenehyun/verdict-sandbox#1'), true)
     assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value ?? null"), null)
@@ -9244,8 +9256,7 @@ if (process.argv[5] === 'gh') {
     await press('.gh-asked [data-anchor^="more:"]')
     await type('Discard this follow-up')
     if (await ev('!!document.querySelector(\'#gh-away .fold-toggle[aria-expanded="false"]\')')) await press('#gh-away .fold-toggle')
-    await ev(`[...document.querySelectorAll('#gh-away textarea')].find(box => box.value === 'Discard this follow-up').closest('section').setAttribute('data-discard-this', '')`)
-    await press('#gh-away [data-discard-this] button', '글 버리기')
+    await press('#gh-away [data-anchor^="discard.away:"][data-anchor*=":ask-more:"]')
     assert.equal(await ev("document.querySelector('.gh-asked textarea')?.value"), '')
   }
   if (scene === 'draft-send') {

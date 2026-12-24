@@ -928,16 +928,24 @@ test('another review that takes the file while the hand-off waits for the agent 
 test('a file unreadable right before the agent gets the prompt, and whole again soon after, does not stay marked as maybe delivered', async () => {
   const { root, file } = await reviewFile()
   let marked = ''
+  // Whole again in the second wait of pollMs, the one after the first failed try to take the mark out: a timer of its own could come before the reads.
+  let waits = 0
+  const timer = globalThis.setTimeout
+  globalThis.setTimeout = ((fn: () => void, ms?: number, ...args: []) =>
+    timer(ms === 40 && ++waits === 2 ? () => void writeFile(file, marked).then(fn) : fn, ms, ...args)) as typeof setTimeout
   const call = async (name: string) => {
     if (name === 'agent.listSessions') { // while it looks for an agent
       marked = await readFile(file, 'utf8')
       await writeFile(file, marked.slice(0, 200))
-      setTimeout(() => void writeFile(file, marked), 90)
     }
     return { agents: [], sessions: [], truncated: false }
   }
   const orca = { log: () => undefined, host: { call } } as unknown as Parameters<typeof handOff>[0]
-  await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { pollMs: 40, focused: async () => true, fixAgent: 'claude' } as Parameters<typeof handOff>[3]), /handoff\.unreadable/)
+  try {
+    await assert.rejects(handOff(orca, { id: 'w', path: root, name: 'w' } as Parameters<typeof handOff>[1], file, { pollMs: 40, focused: async () => true, fixAgent: 'claude' } as Parameters<typeof handOff>[3]), /handoff\.unreadable/)
+  } finally {
+    globalThis.setTimeout = timer
+  }
   assert.match(marked, /"delivering"/)
   assert.equal((await read(file)).delivering, undefined)
 })

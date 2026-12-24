@@ -2,7 +2,7 @@
 import { REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, mountWorker, test } from 'orca/testing'
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1150,7 +1150,11 @@ async function keptSidebar(body: (at: {
     'workspace.readContext': { workspaceId: 'w', displayName: 'App', branch: 'main', terminals: [] }
   } })
   const now = { login: 'dev', title: 'First', head: '1'.repeat(40), fail: false }
-  const set = (over: object) => writeFile(state, JSON.stringify(Object.assign(now, over)))
+  // In one step: a gh of the last press may be reading it.
+  const set = async (over: object) => {
+    await writeFile(`${state}.new`, JSON.stringify(Object.assign(now, over)))
+    await rename(`${state}.new`, state)
+  }
   await set({})
   await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
   try {
