@@ -126,6 +126,7 @@ test('openFile of a text on screen opens the file only when the disk holds that 
   await writeFile(join(root, 'src/a.ts'), 'another branch\n')
   assert.deepEqual(await worker.request('review.openFile', { path: 'src/a.ts', shown }), { opened: false, disk: 'differs' })
   assert.deepEqual(await worker.request('review.openFile', { path: 'src/gone.ts', shown }), { opened: false, disk: 'missing' })
+  await assert.rejects(worker.request('review.openFile', { path: 'src', shown }), /EISDIR/) // there, but not readable: not "missing"
   assert.equal(host.callsOf('editor.open').length, 1)
 })
 

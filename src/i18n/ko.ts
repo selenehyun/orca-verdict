@@ -110,6 +110,7 @@ export const ko: Catalog = {
   'file.openAria': '파일 열기: {path}',
   'file.differs': '디스크에 있는 {path} 파일은 여기 보이는 버전과 달라요. 그래도 열려면 한 번 더 누르세요.',
   'file.missing': '이 체크아웃의 디스크에 {path} 파일이 없어서 열 수 없어요.',
+  'file.unread': '한 번 더 누르면 디스크의 {path} 파일을 열어요. 여기서 읽지 못해 같은 버전인지 비교하지 못했어요.',
 
   'step.claim': '주장',
   'step.code': '코드',

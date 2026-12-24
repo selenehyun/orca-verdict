@@ -110,6 +110,7 @@ export const zh: Catalog = {
   'file.openAria': '打开文件：{path}',
   'file.differs': '磁盘上的 {path} 与此处显示的版本不同。再按一次仍可打开。',
   'file.missing': '此检出的磁盘上没有 {path}，无法打开。',
+  'file.unread': '再按一次将打开磁盘上的 {path}。此处未能读取该文件，因此没有比较两个版本。',
 
   'step.claim': '论点',
   'step.code': '代码',

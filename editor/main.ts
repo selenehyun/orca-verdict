@@ -1111,7 +1111,7 @@ function noteViewed(r: Review) {
   }
   if (answered()) early.clear()
 }
-/** The file of a jump whose text on disk is another one, once the person was told. */
+/** The jump whose file on disk is another version, or could not be compared, once the person was told. */
 let toldApart = ''
 /** `path`: without one, the file in view. After a jump that is the jump's file, as it is at the reviewed commit: when the disk
  *  has another version, that opens only when asked again, knowing it. */
@@ -1120,9 +1120,16 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
   const jump = trail ? trailFile() : undefined
   const at = trail ? jump?.path : path
   if (!at || !review) return
-  const apart = JSON.stringify(jump)
-  const shown = jump && toldApart !== apart ? jump.shown : undefined
+  const apart = JSON.stringify([walk?.id, jump])
+  const told = toldApart === apart
   toldApart = ''
+  if (jump && !jump.shown && !told) {
+    // No text on screen to compare: still read, or it could not be.
+    if (!jump.failed) return flash(t('diff.loading'), 2000)
+    toldApart = apart
+    return flash(t('file.unread', { path: at }))
+  }
+  const shown = told ? undefined : jump?.shown
   tab('review.openFile', { path: at, ...(shown ? { shown } : {}) }).then((done) => {
     if (done.opened) return
     if (done.disk === 'differs') toldApart = apart
@@ -1191,7 +1198,12 @@ function takePlace(at: number) {
   // Not while restoring (those are our own scrolls), and not while Orca hides the tab (0 wide: all reflowed).
   if (restore || !prefsKey || !innerWidth) return
   const list = Math.round(plist()?.scrollTop ?? 0)
-  if (lineLate && prefs.scroll) return void (prefs.scroll = { ...prefs.scroll, list, at })
+  // The diff's place stays as saved while its line is late, and while a walkthrough or a definition covers it (hidden, it reads 0).
+  if ((lineLate || diffEl.hidden) && prefs.scroll) {
+    prefs.scroll = { ...prefs.scroll, list, at }
+    shownAt &&= { ...shownAt, list }
+    return
+  }
   const read = placeRead()
   prefs.scroll = shownAt = { diff: Math.round(diffEl.scrollTop), list, at, ...(read ? { read } : {}) }
 }

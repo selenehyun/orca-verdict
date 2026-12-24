@@ -209,10 +209,12 @@ let shownAt = 0
 let walkZone: { id: string; zone: monaco.editor.IViewZone } | undefined
 /** Each step file's text as it was read: Monaco's own has one kind of line end. */
 const walkTexts = new WeakMap<monaco.editor.ITextModel, string>()
-/** The file a jump shows, and the tag of its text; none while it is read. */
-export function trailFile() {
+/** The file a jump shows, and the tag of its text: none while it is read, nor when that `failed`. */
+export function trailFile(): { path: string; shown?: string; failed?: boolean } | undefined {
   const model = walkStop && walkEditor?.getModel()
-  return model ? { path: walkStop!.path, shown: textTag(walkTexts.get(model)!.replace(/\r\n/g, '\n')) } : undefined
+  if (model) return { path: walkStop!.path, shown: textTag(walkTexts.get(model)!.replace(/\r\n/g, '\n')) }
+  const stop = stopNow()
+  return stop && { path: stop.path, failed: !!walkFailed }
 }
 /** What the ask box in the walkthrough was drawn for. */
 let askDrawn: { mode: unknown; locale: string } | undefined

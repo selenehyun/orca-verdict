@@ -243,7 +243,7 @@ export default function activate(host: OrcaWorkerApi): void {
     if (!inside) throw new Error(coded('error.outsideWorkspace', { path, workspace: ws.name }))
     if (shown !== undefined) {
       // The checkout may be on another commit, or this may be a workspace without the reviewed code at all.
-      const text = await readFile(join(ws.path, inside), 'utf8').catch(() => undefined)
+      const text = await readFile(join(ws.path, inside), 'utf8').catch((e: { code?: string }) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? undefined : Promise.reject(e)))
       if (text === undefined || textTag(text.replace(/\r\n/g, '\n')) !== shown) return { opened: false as const, disk: text === undefined ? 'missing' as const : 'differs' as const }
     }
     await openInEditor(orca, ws, inside)
