@@ -12596,7 +12596,7 @@ if (process.argv[5] === 'keys') {
   const old = await ev(`[...document.querySelectorAll('kbd')].filter((e) => e.checkVisibility()).map((e) => e.textContent).filter((k) => /^[ABCMU]$/.test(k))`)
   assert.deepEqual(old, [], 'no old key on screen')
   const notes = await ev(`[...document.querySelectorAll('.ac-menu .ac-keys')].map((e) => e.textContent)`)
-  assert.deepEqual(notes, ['키는 Orca 설정의 플러그인 › Verdict에서 바꿔요.', '기각: 키 없음. D 키를 단계별 설명에서 써요.', '선택: 설정에 적은 “ㅁ<b>ㅠㅊㅇㄷㄹㅎㅗ…” 키는 쓸 수 없어요. 지금은 X 키가 동작해요.'])
+  assert.deepEqual(notes, ['기각: 키 없음. D 키를 단계별 설명에서 써요.', '선택: 설정에 적은 “ㅁ<b>ㅠㅊㅇㄷㄹㅎㅗ…” 키는 쓸 수 없어요. 지금은 X 키가 동작해요.'])
   await shot('menu')
   await press('Escape', 'Escape')
 
@@ -12659,6 +12659,182 @@ if (process.argv[5] === 'keys') {
   await set({ keySelect: 'W' })
   assert.equal(await opens(), first + 1, 'another key does')
   console.log('PASS keys')
+  process.exit(0)
+}
+// The shortcuts window (node real.mjs off sample unified keys-window): from the gear, with real key presses. A recorded key is saved to its
+// setting and never acts on the review; a taken or fixed one says why. Shots: W and THEME.
+if (process.argv[5] === 'keys-window') {
+  const assert = (await import('node:assert/strict')).default
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  const shot = async (name) => writeFileSync(join(OUT, `keys-window-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const press = async (...a) => { await key(...a); await sleep(250) }
+  const enter = async (repeat = 0) => { // with its text, or a button does not take it
+    for (let i = 0; i <= repeat; i++) await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', autoRepeat: i > 0 })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await sleep(250)
+  }
+  const tap = async (sel) => {
+    const at = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e?.scrollIntoView({ block: 'nearest' }); const b = e?.getBoundingClientRect(); return b?.height ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
+    assert.ok(at, `${sel} is on screen`)
+    await click(...at)
+    await sleep(250)
+  }
+  const chip = (a) => `[data-key="keys.${a}"]`
+  const open = () => ev(`!!document.querySelector('.keys-win')`)
+  const saved = (k) => ev(`orca.settings.get('${k}')`)
+  /** A row: its keys, whether it says it was changed, and its note. */
+  const row = (a) => ev(`(() => { const b = document.querySelector('${chip(a)}'), r = b.closest('.keys-row'); return [b.innerText.replace(/\\s+/g, ''), r.querySelector('.gh-badge').checkVisibility(), r.querySelector('small').textContent] })()`)
+  const focused = () => ev(`document.activeElement.dataset.key ?? document.activeElement.className`)
+  // What the review's keys change: decisions and folds in the document, the list, the layout, the diff's place, a walkthrough or a box.
+  const page = () => ev(`(() => { const r = JSON.parse(__text); return JSON.stringify([r.findings.map((f) => [f.decision, f.thread]), document.querySelector('header.top button').ariaExpanded, [...document.querySelectorAll('.ac-menu [aria-checked]')].map((e) => e.ariaChecked), document.querySelector('.ac-menu .btn').textContent, document.querySelector('main.diff').scrollTop, document.querySelector('main.walk').hidden, document.querySelectorAll('.compose, .ask-more, .summary').length, document.querySelector('[id^="card-"]')?.id, window.__opened ?? 0]) })()`)
+  for (let i = 0; i < 200 && !(await ev(`!!document.querySelector('[data-anchor="btn.accept"]')`)); i++) await sleep(50)
+  await sleep(1000)
+  await press('Escape', 'Escape')
+  const was = await page()
+
+  await tap('.ac-gear')
+  assert.equal(await ev(`document.querySelectorAll('.ac-menu .ac-keys').length`), 0, 'no note while there is nothing to say')
+  await shot('menu')
+  await tap('[data-anchor="keys.open"]')
+  assert.deepEqual([await open(), await focused(), await ev(`document.querySelectorAll('.keys-rec').length`), await ev(`document.querySelector('main.diff').closest('[inert]') !== null`)], [true, 'gh-url', 22, true])
+  await shot('open')
+
+  // Every key of the review, with the window open and nothing recorded: none acts.
+  const all = [...'jkadcunrxsbfoemhlv'].map((c) => [c, `Key${c.toUpperCase()}`]).concat([['J', 'KeyJ', 8], ['K', 'KeyK', 8], ['S', 'KeyS', 8], ['?', 'Slash', 8], ['1', 'Digit1'], ['F12', 'F12'], ['Enter', 'Enter', MOD]])
+  await ev(`document.querySelector('[data-key="keys.close"]').focus()`)
+  for (const k of all) await key(...k)
+  await sleep(500)
+  assert.deepEqual([await page(), await open()], [was, true], 'no review key acts behind the window')
+  await ev(`document.activeElement.blur()`) // the focus on nothing
+  for (const k of all) await key(...k)
+  await sleep(500)
+  assert.deepEqual([await page(), await open()], [was, true], 'nor without a focus')
+
+  // Record, with Enter held on the chip and the Hangul input on.
+  await ev(`document.querySelector('${chip('accept')}').focus()`)
+  await enter(3)
+  assert.deepEqual(await row('accept'), ['키를누르세요…', false, '바꿀 키를 누르세요. Esc를 누르면 취소해요.'])
+  await shot('recording')
+  await press('Shift', 'ShiftLeft', 8)
+  assert.equal((await row('accept'))[0], '키를누르세요…', 'a modifier alone does nothing')
+  await press('a', 'KeyA')
+  assert.deepEqual([await row('accept'), await saved('keyAccept'), await page()], [['A', false, ''], 'A', was], 'recording A accepts nothing')
+  await enter()
+  await press('ㅎ', 'KeyG')
+  assert.deepEqual([await row('accept'), await saved('keyAccept'), await focused(), await page()], [['G', true, ''], 'G', 'keys.accept', was])
+  assert.equal(await ev(`document.querySelector('[data-anchor="btn.accept"]').getAttribute('aria-keyshortcuts')`), 'G', 'the buttons follow at once')
+
+  // Taken, fixed, then Esc: nothing is saved and the window stays.
+  await tap(chip('undo'))
+  await press('j', 'KeyJ')
+  assert.deepEqual([(await row('undo'))[0], (await row('undo'))[2]], ['키를누르세요…', 'J 키는 “다음 지적”에서 쓰고 있어요. 다른 키를 눌러 주세요. Esc를 누르면 취소해요.'])
+  await shot('conflict')
+  for (const [k, code, name] of [['Tab', 'Tab', 'Tab'], ['ArrowDown', 'ArrowDown', '↓'], ['1', 'Digit1', '1']]) {
+    await press(k, code)
+    assert.equal((await row('undo'))[2], `${name} 키는 리뷰에서 하는 일이 정해져 있어요. 다른 키를 눌러 주세요. Esc를 누르면 취소해요.`)
+  }
+  await press('Escape', 'Escape')
+  assert.deepEqual([await row('undo'), await open(), await saved('keyUndo') ?? '', await focused()], [['U', false, ''], true, '', 'keys.undo'])
+  // A click elsewhere cancels, and does what it says.
+  await tap(chip('undo'))
+  await tap(chip('dismiss'))
+  assert.deepEqual([(await row('undo'))[0], (await row('dismiss'))[0]], ['U', '키를누르세요…'])
+  await press('Escape', 'Escape')
+
+  // Remove and reset, by keyboard.
+  const by = (a, cls) => ev(`document.querySelector('${chip(a)}').closest('.keys-row').querySelector('.keys-${cls}').focus()`)
+  await by('comment', 'remove')
+  await enter()
+  assert.deepEqual([await row('comment'), await saved('keyComment'), await focused()], [['키없음', true, ''], 'none', 'keys.comment'])
+  await by('accept', 'reset')
+  await enter()
+  assert.deepEqual([await row('accept'), await saved('keyAccept'), await focused()], [['A', false, ''], '', 'keys.accept'])
+
+  // Two changes before Orca answers the first: both stay, also when a read from in between comes last. A refused one goes back and says so.
+  await ev(`(() => { const { set, get } = orca.settings; window.__settings = { set, get }; window.__hold = []; orca.settings.set = async (...a) => { await new Promise((go) => __hold.push(go)); return set(...a) } })()`)
+  await tap(chip('select'))
+  await press('q', 'KeyQ')
+  await tap(chip('nextNew'))
+  await press('q', 'KeyQ')
+  assert.match((await row('nextNew'))[2], /^Q 키는 “선택”/, 'a key on its way is taken')
+  await press('w', 'KeyW')
+  assert.deepEqual([(await row('select'))[0], (await row('nextNew'))[0]], ['Q', 'W'])
+  await ev(`orca.settings.get = async (k) => { const r = await __settings.get(k); if (k === undefined && !window.__late) await new Promise((go) => { window.__late = go }); return r }`)
+  await ev(`__hold.shift()()`)
+  await sleep(200)
+  assert.deepEqual([(await row('select'))[0], (await row('nextNew'))[0]], ['Q', 'W'])
+  await ev(`__hold.shift()()`)
+  await sleep(200)
+  await ev(`window.__late?.()`)
+  await sleep(200)
+  assert.deepEqual([(await row('select'))[0], (await row('nextNew'))[0], await saved('keySelect'), await saved('keyNextNew')], ['Q', 'W', 'Q', 'W'])
+  await ev(`orca.settings.set = async () => { throw new Error('refused') }`)
+  await tap(chip('layout'))
+  await press('z', 'KeyZ')
+  assert.deepEqual(await row('layout'), ['S', false, '키를 저장하지 못했어요. 다시 시도해 주세요.'])
+  assert.equal(await ev(`document.querySelector('.ac-menu [aria-keyshortcuts]').getAttribute('aria-keyshortcuts')`), 'S', 'the key in force')
+  await shot('failed')
+  // T is refused after Y took its place: Y is saved, and the row does not say otherwise.
+  await ev(`orca.settings.set = (...a) => a[1] === 'T' ? new Promise((_, no) => { window.__refuse = no }) : __settings.set(...a)`)
+  for (const [k, code] of [['t', 'KeyT'], ['y', 'KeyY']]) {
+    await tap(chip('openFile'))
+    await press(k, code)
+  }
+  await ev(`__refuse(new Error('refused'))`)
+  await sleep(200)
+  assert.deepEqual([await row('openFile'), await saved('keyOpenFile')], [['Y', true, ''], 'Y'])
+  await ev(`Object.assign(orca.settings, __settings)`)
+
+  // Changed in Orca's settings meanwhile; and a default another action has now.
+  await ev(`orca.settings.set('keyViewed', 'S')`)
+  await sleep(300)
+  assert.deepEqual([(await row('viewed'))[0], (await row('layout'))[0]], ['S', '키없음'])
+  // Search, by name and by key; a row stays when its key changes.
+  const shown = () => ev(`[...document.querySelectorAll('.keys-row')].filter((e) => e.checkVisibility()).map((e) => e.ariaLabel)`)
+  await tap('.keys-win input')
+  await cdp('Input.insertText', { text: '지적' })
+  await sleep(200)
+  assert.deepEqual(await shown(), ['다음 지적', '이전 지적'])
+  await ev(`(() => { const i = document.querySelector('.keys-win input'); i.value = 'q'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  assert.deepEqual(await shown(), ['선택'])
+  await ev(`(() => { const i = document.querySelector('.keys-win input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  // Reset all asks for a second press; a press on anything else in between takes the first back.
+  const resetAll = '[data-key="keys.resetAll"]'
+  const left = () => ev(`[[...document.querySelectorAll('.keys-row .gh-badge')].filter((e) => e.checkVisibility()).length, document.querySelector('${resetAll}').textContent]`)
+  const asks = [5, '키 5개를 기본값으로 되돌리려면 한 번 더 누르세요']
+  await tap(resetAll)
+  assert.deepEqual(await left(), asks)
+  await shot('reset')
+  await tap('.keys-win input')
+  assert.deepEqual(await left(), [5, '모두 기본값으로'], 'a click elsewhere')
+  await ev(`document.querySelector('${resetAll}').focus()`)
+  await enter(3)
+  assert.deepEqual(await left(), asks, 'a held Enter is one press')
+  await press('Tab', 'Tab')
+  assert.deepEqual(await left(), [5, '모두 기본값으로'], 'another key')
+  await ev(`document.querySelector('${resetAll}').focus()`)
+  await enter()
+  await enter()
+  assert.deepEqual(await left(), [0, '모두 기본값으로'])
+  assert.deepEqual([(await row('select'))[0], (await row('comment'))[0], (await row('viewed'))[0], await page()], ['X', 'C', 'V', was], 'nothing of the review moved')
+
+  assert.ok(await ev(`(() => { const b = document.querySelector('.keys-win').getBoundingClientRect(), l = document.querySelector('.keys-list'); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && l.scrollWidth <= l.clientWidth })()`), 'it fits')
+  await press('Escape', 'Escape')
+  assert.deepEqual([await open(), await ev(`document.activeElement.matches('.ac-gear')`), await ev(`!!document.querySelector('body > [inert]')`)], [false, true, false], 'Esc closes it, and the focus is on the gear')
+  await press('b', 'KeyB')
+  assert.notEqual(await page(), was, 'and the review keys work again')
+
+  // Orca's finish command while a key is recorded: its dialog takes the window's place, and the window does not come back with it.
+  await tap('.ac-gear')
+  await tap('[data-anchor="keys.open"]')
+  await tap(chip('accept'))
+  await ev(`__pon['review.finish'].forEach((f) => f({}))`)
+  await sleep(400)
+  assert.deepEqual([await open(), await ev(`!!document.querySelector('.summary')`)], [false, true])
+  await tap('[data-anchor="finish.finding"]')
+  await press('z', 'KeyZ')
+  assert.deepEqual([await open(), await ev(`!!document.querySelector('body > [inert]')`), await saved('keyAccept')], [false, false, ''], 'the finding is in reach, and Z is no new key')
+  console.log('PASS keys-window')
   process.exit(0)
 }
 // View settings (node real.mjs normal sample unified view-settings): the header's one gear and its menu. Every choice in it applies
@@ -13046,7 +13222,7 @@ if (process.argv[5] === 'popup') {
         const { left, right } = menu.getBoundingClientRect()
         return { labels, edges, swatchRows, inFrame: left >= 0 && right <= innerWidth }
       })()`)
-      check(layout.labels.length === 10 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
+      check(layout.labels.length === 11 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
       check(new Set(layout.edges).size === 1 && layout.inFrame, `cursor descriptions share a left edge inside the frame: ${layout.edges}`)
       check(layout.swatchRows === 1, 'cursor colour swatches stay on one row')
       if (process.argv[6] === 'cursor-menu') {

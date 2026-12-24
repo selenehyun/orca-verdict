@@ -45,6 +45,8 @@ export type CursorHost = AnchorHost & {
   toggleLayout(): void
   toggleFocus(): void
   setMarks(next: (typeof MARKS)[number]): void
+  /** The window that changes the review's keys (editor/keys.ts). */
+  openKeys(): void
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
   current(): Finding | undefined
@@ -1795,7 +1797,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       }, () => color, (c) => setColor(c))),
       h('hr'),
       button([h('span', {}, t('help.again')), kbd('guide')], { class: 'ac-row', 'aria-keyshortcuts': ariaKey('guide') }, () => startTutorial(true)),
-      h('small', { class: 'ac-keys' }, t('keys.where')),
+      button(h('span', {}, t('keys.open')), { class: 'ac-row', 'data-anchor': 'keys.open' }, () => (openMenu(false), host.openKeys())),
       ...lostKeys().map(({ action, key, to }) => h('small', { class: 'ac-keys' }, t('keys.taken', { action: t(ACTIONS[action][1]), key, other: t(ACTIONS[to][1]) }))),
       ...unreadKeys().map((u) => h('small', { class: 'ac-keys' }, t('keys.unread', u)))
     )
