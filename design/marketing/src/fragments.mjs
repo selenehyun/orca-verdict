@@ -1,4 +1,4 @@
-// 제품 화면 조각. 실제 에디터(editor/frame.ts)를 예제 리뷰로 띄우고 data-anchor 이름으로 잘라 냅니다.
+// 제품 화면 조각. 실제 에디터(editor/main.ts)를 예제 리뷰로 띄우고 data-anchor 이름으로 잘라 냅니다.
 // 요소가 없거나, 가려졌거나, 있어야 할 글자가 없으면 실패합니다. 빈 그림을 만들지 않습니다.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

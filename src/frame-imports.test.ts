@@ -8,15 +8,8 @@ const root = resolve(new URL('../', import.meta.url).pathname)
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((n) => {
     const p = join(dir, n)
-    return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') && !p.endsWith('.test.ts') ? [p] : []
+    return statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p) ? [p] : []
   })
-const isDir = (p: string) => {
-  try {
-    return statSync(p).isDirectory()
-  } catch {
-    return false
-  }
-}
 const isFile = (p: string) => {
   try {
     return statSync(p).isFile()
@@ -37,7 +30,7 @@ test('nothing the editor loads imports node:*', () => {
       if (spec.startsWith('node:')) bad.push([...via, file].map((f) => f.slice(root.length + 1)).join(' → ') + ` → ${spec}`)
       else if (spec.startsWith('.') && !/\.\w+$/.test(spec)) {
         const p = resolve(dirname(file), spec)
-        walk(isDir(p) && !isFile(p + '.ts') ? join(p, 'index.ts') : p + '.ts', [...via, file])
+        walk([p + '.tsx', p + '.ts'].find(isFile) ?? join(p, 'index.ts'), [...via, file])
       }
     }
   }
