@@ -195,6 +195,24 @@ test('groups distinct local repositories, keeps readable rows and pages All by r
   }
 })
 
+test('a list by age keeps one name while its search moves with the clock', async () => {
+  const { worker, searches } = await seed()
+  const filters: PrFilterSet = { show: [], narrow: [[{ field: 'created', values: ['older 2 days'] }]] }
+  const realNow = Date.now
+  try {
+    for (const now of [1798093800000, 1798097400000]) {
+      Date.now = () => now
+      const answer = await worker.request('prs.read', { filters })
+      assert.ok(answer.ok)
+      assert.deepEqual(Object.keys(answer.value.list), ['created:older 2 days'])
+    }
+    assert.deepEqual(searches.map(search => /created:\S+/.exec(search)![0]), ['created:<2026-12-22T06:30:00Z', 'created:<2026-12-22T07:30:00Z'])
+  } finally {
+    Date.now = realNow
+    worker.deactivate()
+  }
+})
+
 test('refuses a read if the active account changes without another panel request', async () => {
   let started!: () => void
   let release!: () => void

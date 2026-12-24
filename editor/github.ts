@@ -13,7 +13,7 @@ import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } fr
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
 import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
-import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
+import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
@@ -1401,7 +1401,7 @@ let sending: Promise<void> | undefined
 const cuts = new Map<string, number>()
 function redrawDraft(on: Desk, key: string) {
   if (on !== desk) return
-  const path = pathOf(key) ?? on.asked.find((a) => key === `ask-more:${a.turns[0]?.id}`)?.path
+  const path = pathOf(key)
   if (path) cuts.set(path, (cuts.get(path) ?? 0) + 1)
 }
 /** Its text may change in the wide view: the card on the diff is drawn again after, also one that is out of sight now. */
@@ -1753,7 +1753,8 @@ const behaviorOf = (key: string): { path: string; text: string; anchor?: LineAnc
   const [, path, side, line, text] = /^ask:behavior:(.*?)\n(?:(old|new)(\d+))?\n(.*)$/s.exec(key) ?? []
   return path === undefined ? undefined : { path, text: text!, ...(side ? { anchor: { side: side === 'old' ? 'LEFT' : 'RIGHT', line: Number(line) } } : {}) }
 }
-const pathOf = (key: string) => (boxOf(key) ?? behaviorOf(key) ?? threadOf(key))?.path
+/** The file of a text's box, whichever kind it is; none for the submit dialog's. */
+const pathOf = (key: string) => (boxOf(key) ?? behaviorOf(key) ?? threadOf(key) ?? desk.asked.find((a) => key === `ask-more:${a.turns[0]?.id}`))?.path
 /** Focus the first of these controls that shows, after a draw replaced the focused one. */
 export const focusAnchor = (...ids: string[]) => focusSoon(() => {
   ids.map((id) => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)).find((el) => el?.checkVisibility({ visibilityProperty: true }))?.focus({ preventScroll: true })
@@ -1919,7 +1920,7 @@ export function threadEl(x: GhThread, tab?: { reason?: string; code?: HTMLElemen
             ? h(
                 'div',
                 { class: 'gh-reply' },
-                ...(oneLine ? [btn(draftOf(replyKey) ? t('gh.replyKept') : t(load?.pr.pending ? 'gh.replyPending' : 'gh.replyNow'), { class: 'gh-input one-line' }, () => showBox(x.id, undefined, replyKey))] : [
+                ...(oneLine ? [btn(draftOf(replyKey) ? t('gh.replyKept') : t(load?.pr.pending ? 'gh.replyPending' : 'gh.replyNow'), { class: 'gh-input one-line', 'data-kept': replyKey, 'data-box-scope': on.scope }, () => showBox(x.id, undefined, replyKey))] : [
                 replyBox(textBox(replyKey, load?.pr.pending ? t('gh.replyPending') : t('gh.replyNow'), reply)),
                 h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, load?.pr.pending ? t('gh.replyPendingHint') : t('gh.replyNowHint')), h('span', { class: 'spacer' }), busyBtn(t('gh.reply'), { class: 'btn sm', disabled: !!busy, 'data-write': true, 'data-send': replyKey }, desk.inflight?.key === replyKey, reply))])
               )
@@ -2364,8 +2365,17 @@ function lostTexts(): HTMLElement[] {
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
 type Away = { on: Desk; key: string; text: string; what: string }
-/** Drafts stay available even when their input boxes are folded or their PR is unavailable. */
-function awayTexts(): Away[] {
+/** Drafts whose box is not on screen stay available: it is folded or closed, or its PR is unavailable. A question on
+ *  its way is on its card. `later`: files drawn after the ones on screen, whose texts are not asked about yet. */
+function awayTexts(later?: Set<string>): Away[] {
+  const waits = (d: Desk, key: string) => {
+    const x = threadOf(key)
+    return d === desk && !!later?.has(pathOf(key) ?? '') && !(x && placementOf(x).kind === 'apart')
+  }
+  // Scrolled out of view a box is still drawn, and so is a reply box that is one line: it says its text is kept.
+  // A folded file keeps its boxes, hidden; a folded list has no width.
+  const drawn = new Set([...document.querySelectorAll<HTMLElement>('textarea[data-key], [data-kept]')]
+    .filter((x) => !x.closest('[hidden], .list-collapsed .list-slot')).map((x) => `${x.dataset.boxScope}:${x.dataset.key ?? x.dataset.kept}`))
   const what = (d: Desk, key: string) => {
     const box = boxOf(key)
     if (box) return box.gh ? t('gh.newComment', { where: placeOf(box) }) : `${t('agent.ask')} · ${placeOf(box)}`
@@ -2376,7 +2386,7 @@ function awayTexts(): Away[] {
   return [...new Set([desk, ...desks])].flatMap((d) => {
     // A verdict picked with nothing written is the person's too.
     const all = new Map([...(d.submitEvent === 'COMMENT' ? [] : [['submit', ''] as const]), ...d.drafts])
-    return [...all].filter(([key, text]) => !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
+    return [...all].filter(([key, text]) => !drawn.has(`${d.scope}:${key}`) && !waits(d, key) && !isAsking(key, d.drafts) && !untouched(d, key) && (text.trim() || (key === 'submit' && d.submitEvent !== 'COMMENT'))).map(([key, text]) => ({ on: d, key, text, what: what(d, key) }))
   })
 }
 /** This PR's and account's comments that are not on GitHub, also those whose box is on screen. Another round's come last. */
@@ -2420,6 +2430,18 @@ function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
     (card, top) => (input() ?? card).getBoundingClientRect().bottom - top, arrive)
 }
 let awayOpen: boolean | undefined
+/** Its place above the diff. It keeps the last draw's line until this draw's boxes are there to ask (drawAway), so the diff keeps its height. */
+const awayHost = h('div', { class: 'gh-away-room' })
+/** How far it moves the diff down, in the whole pixels the scroll makes up for. */
+export const awayRoom = (top: number) => Math.round(top) - Math.round(top - awayHost.getBoundingClientRect().height)
+let listed = 0
+export function drawAway(later?: Set<string>) {
+  const list = awayTexts(later)
+  listed = list.length
+  awayHost.replaceChildren(...(list.length ? [awayEl(list)] : []))
+}
+/** The files drawn later are in, and one of their texts has no box after all. */
+export const awayDue = () => awayTexts().length !== listed
 /** Those texts, by PR and account, to read and copy whatever is on screen. Folded until asked for, open when the PR failed to load. */
 function awayEl(list: Away[]): HTMLElement {
   const open = awayOpen ?? status === 'error'
@@ -2811,8 +2833,7 @@ function banners(): HTMLElement[] {
     out.push(h('div', { class: 'gh-banner', role: 'region', 'aria-label': t('gh.changePr') }, h('span', {}, allRead(choosing.which) ? t('gh.pickPr') : textOf(choosing.which)), ...choiceBtns(choosing.which, (pr) => void takePr(pr)), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((choosing = undefined), host.render()))))
   const unasked = failNote(pending, chooseKey(), () => void changePr())
   if (unasked) out.push(h('div', { class: 'gh-banner err' }, unasked))
-  const away = awayTexts()
-  if (away.length) out.push(awayEl(away))
+  out.push(awayHost)
   if (review?.github?.filesCapped) out.push(h('div', { class: 'gh-banner warn' }, t('gh.capped', { shown: review.files.length, total: review.github.filesCapped })))
   if (active() && !headMatches())
     out.push(
@@ -3332,8 +3353,11 @@ function askedEl(a: Asked): HTMLElement {
     const release = startAsk(key, on.drafts)
     const open = on.askOpen.delete(box) // its reply box is back at once
     const sent = await askTurn(a, text).finally(release)
-    if (!sent && open && !(a.thread && askBoxes(a.thread).length)) (on.askOpen.add(box), host.render()) // not beside another one opened meanwhile
-    if (sent && on.drafts.get(key)?.trim() === text) {
+    if (!sent) {
+      if (open && !(a.thread && askBoxes(a.thread).length)) on.askOpen.add(box) // not beside another one opened meanwhile
+      return host.render() // its text is unsent again, also with its box closed
+    }
+    if (on.drafts.get(key)?.trim() === text) {
       dropSent(key, on)
       host.render()
     }
@@ -4032,7 +4056,7 @@ function openForm(text: string): HTMLElement {
   const go = async (which: 'local' | 'remote', picked?: string) => {
     const v = picked ?? input.value.trim()
     if (!ghReady || formBusy || !parsePrInput(v) || (which === 'local' && !localOk())) return
-    if (!picked && !welcome) (mode = which), void orca.storage.set('openPrMode', which).catch(() => null)
+    if (!picked && !welcome) (mode = which), void store('openPrMode', which).catch(() => null)
     formBusy = true
     paint()
     status.setAttribute('role', 'status')

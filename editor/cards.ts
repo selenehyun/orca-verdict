@@ -7,8 +7,9 @@ import { unread } from '../src/gh-model'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { type Action, actionOf, ariaKey, coded, codeOf, type Key, keyOf, locale, t, text as textOf } from '../src/i18n'
+import { heightScope } from '../src/storage'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
-import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
+import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { announce, answerPlaces, agentWho, askMark, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, backToFinding, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
 import { button, codeSel, fileFolded, filesShown, h, keyTag, lineComment, now, selHere } from './diff'
@@ -486,9 +487,6 @@ function findingCard(f: Finding, where: string, status: string[], contents: (HTM
   return card
 }
 
-const heightScope = (r: Review) => JSON.stringify([
-  r.id ?? null, r.id ? null : r.title, r.branch, r.github?.owner.toLowerCase(), r.github?.repo.toLowerCase(), r.github?.number
-])
 const heightKey = (r: Review, f: Finding, scope = heightScope(r)) => `card-height:${scope}:${JSON.stringify(r.id ? f.id : spotOf(f))}`
 type CardHeight = { value?: number; ready?: Promise<void>; read?: boolean }
 const heights = new Map<string, CardHeight>()
@@ -497,7 +495,7 @@ let heightTimer = 0
 function flushHeights() {
   clearTimeout(heightTimer)
   for (const [key, height] of heightWrites) {
-    void orca.storage.set(key, height).catch((e: unknown) => console.warn('finding card height not saved', e))
+    void store(key, height).catch((e: unknown) => console.warn('finding card height not saved', e))
   }
   heightWrites.clear()
 }
@@ -1057,7 +1055,7 @@ export function renderBar() {
       h('span', { class: 'keys', 'data-anchor': 'bar.keys' }, ...(
         [[keys('nextFinding', 'previousFinding'), 'keys.finding'], [keys('nextFile', 'previousFile'), 'keys.file'], [keys('select'), 'keys.select'], ['Enter', 'keys.expand'], [keys('explain'), 'keys.explain'], [keys('comment'), 'keys.comment'], [keys('undo'), 'keys.undo']] as const
       ).filter(([key]) => key).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
-      h('span', { class: `msg-line${message && briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message', 'data-say': next }, (typeof message === 'string' ? message : message()) || (mode.kind !== 'finish' && next)),
+      h('span', { class: `msg-line${!message ? ' next' : briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message', 'data-say': next }, (typeof message === 'string' ? message : message()) || (mode.kind === 'none' && next)),
       h('span', { class: 'spacer' }),
       hub.startSign(),
       costButton(),

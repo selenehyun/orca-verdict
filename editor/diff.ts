@@ -1,5 +1,5 @@
 import type { PluginRequestInput } from 'orca'
-import { frameRequest, sent, tab } from './pending'
+import { frameRequest, sent, tab, store } from './pending'
 import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
@@ -12,7 +12,7 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
 
@@ -253,6 +253,7 @@ function drawNext(among: (box: DOMRect, screen: DOMRect) => boolean): boolean {
   const file = filesShown(review).find((f) => f.path === next.path)
   const changes = delta()
   if (file && !s.host.hidden) drawFile(s, file, review, new Set(changes.fixed), new Set(changes.answered))
+  if (!undrawn.size) window.setTimeout(allDrawn) // after the press or the redraw this may be part of
   return true
 }
 /** The undrawn files on screen; `place` puts the screen back where it was, as each one drawn can move the others. */
@@ -369,7 +370,7 @@ const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
   minimap: { enabled: false },
   scrollBeyondLastLine: false,
   // The page scrolls, not each editor: the wheel passes through (sideways scrolling: see the host's wheel handler).
-  scrollbar: { vertical: 'hidden', horizontal: 'auto', alwaysConsumeMouseWheel: false, handleMouseWheel: false },
+  scrollbar: { vertical: 'hidden', horizontal: 'auto', useShadows: false, alwaysConsumeMouseWheel: false, handleMouseWheel: false },
   overviewRulerLanes: 0,
   renderOverviewRuler: false,
   renderLineHighlight: 'none',
@@ -816,7 +817,7 @@ export function fitHeight(s: Section, aligned = false) {
   const height = Math.min(content, Math.max(200, diffEl.clientHeight - stick))
   if (s.track.style.height !== `${content}px`) s.track.style.height = `${content}px`
   if (s.host.style.height !== `${height}px`) s.host.style.height = `${height}px`
-  s.host.style.top = `${stick}px`
+  s.track.style.setProperty('--stick', `${stick}px`)
   ed.layout({ width, height })
   syncScroll(s)
   // Right after opening, card heights settle over a few frames: keep the current card (or, on a return, the
@@ -850,7 +851,8 @@ export function syncScroll(s: Section) {
   const ed = s.editor.getModifiedEditor()
   const max = ed.getContentHeight() - s.host.offsetHeight
   const want = max <= 0 ? 0 : Math.min(max, Math.max(0, s.host.getBoundingClientRect().top - s.track.getBoundingClientRect().top))
-  if (ed.getScrollTop() !== want) ed.setScrollTop(want)
+  // The old side too: Monaco can put it back at an earlier place when it grows, and a new side with no room to scroll does not follow.
+  for (const side of [s.editor.getOriginalEditor(), ed]) if (side.getScrollTop() !== want) side.setScrollTop(want)
 }
 
 /** The part of the diff that code can show in: under the file's sticky head when `head`. */
@@ -1503,6 +1505,8 @@ export function mountReviewOrder(host: {
   let asked = ''
   let guidanceReady: Promise<void> = Promise.resolve()
   let touched = false
+  /** When the first frame with this diff was drawn: a slow start is not time to read. */
+  let drawnAt: number | undefined
   /** The order shown was not kept from an earlier visit. */
   let fresh = true
   for (const event of ['pointerdown', 'keydown', 'wheel']) addEventListener(event, () => { touched = true }, { capture: true, passive: true })
@@ -1564,7 +1568,7 @@ export function mountReviewOrder(host: {
     if (!read || at !== key || !files) return
     if (read.draftable) (draftable = true), host.draw()
     const same = () => (order.review ?? '') === read.hash
-    const early = fresh && !touched && performance.now() - orderStarted < SETTLE_MS
+    const early = fresh && !touched && (drawnAt === undefined || performance.now() - drawnAt < SETTLE_MS)
     // A jump under way, or the old place being put back, would end off its file when others land above it: late rules wait until the diff is at rest.
     for (let from; read.rules && !same() && !early && (restore || from !== diffEl.scrollTop);) {
       from = diffEl.scrollTop
@@ -1630,7 +1634,7 @@ export function mountReviewOrder(host: {
   function endGuide() {
     done = true
     guide = undefined
-    void orca.storage.set(GUIDE_KEY, true).catch(() => {})
+    void store(GUIDE_KEY, true).catch(() => {})
   }
 
   function changeMap(next: boolean) {
@@ -1890,6 +1894,8 @@ export function mountReviewOrder(host: {
         guidanceOf = base
         orderReason = undefined
         orderStarted = performance.now()
+        drawnAt = undefined
+        requestAnimationFrame(() => { if (key === head) drawnAt ??= performance.now() })
         turn++
         files = undefined
         open = host.map()?.open === true

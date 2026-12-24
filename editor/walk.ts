@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
 import { ariaKey, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { backKey } from '../src/cursor/geometry'
-import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why } from './pending'
+import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, exposeZones, fitHeight, h, keyTag, measureAgain, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
@@ -1364,7 +1364,7 @@ let seenKey = ''
 let seenAt: string | undefined
 const wsNow = (r: Review) => boundIn(r) ?? (bound ? '' : undefined) // undefined: not bound yet
 /** Saved only for a bound tab: until then nobody knows whose working tree it is, and it stays in this frame. */
-const saveSeen = () => void (seen && seenAt !== undefined && orca.storage.set(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e)))
+const saveSeen = () => void (seen && seenAt !== undefined && store(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e)))
 /** Whether the seen state is of the workspace the tab is bound to now. Not (bound to another since): nothing reads, marks or
  *  clears it, and the one of that workspace is loaded. */
 const seenHere = () => !!review && wsNow(review) === seenAt

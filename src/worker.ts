@@ -25,7 +25,10 @@ import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, open
 import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
+import { askRequests } from './pr-ask'
 import { sidebarRequests } from './pr-local'
+import { reviewRecords } from './storage'
+import { startKey } from './cursor/pr-signals'
 import { symbolRequests } from './symbols'
 
 const STATUS_ITEM = 'review'
@@ -182,7 +185,14 @@ function editorPanels(panels: PanelsApi): PanelsApi {
 }
 
 export default function activate(host: OrcaWorkerApi): void {
-  const orca = { ...host, panels: editorPanels(host.panels) }
+  const panels = editorPanels(host.panels)
+  const records = reviewRecords(host.storage, {
+    log: host.log,
+    say: () => (host.log('storage is full: new records are not saved'), panels.post('storage.full', {})),
+    tabs: () => tabFiles(),
+    read: (file) => readFile(file, 'utf8')
+  })
+  const orca = { ...host, panels, storage: { ...host.storage, set: records.set } }
   orca.panels.handle('gh.isPrLauncher', (_, { panel }) => panel.contributionId === 'pr-launcher')
   const welcomeKey = 'welcome.seen'
   const eligible = orca.storage.keys().then(async (keys) => {
@@ -228,12 +238,13 @@ export default function activate(host: OrcaWorkerApi): void {
     sessionWrites.set(file, { current, previous: previous.slice(-32) })
     while (sessionWrites.size > 500) sessionWrites.delete(sessionWrites.keys().next().value!)
   })
-  const sessionDeps = { ...ghDeps, peekWorkspace, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite }
+  const sessionDeps = { ...ghDeps, peekWorkspace, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite, shares: records.shares }
   directorRequests(orca, sessionDeps)
   const noteSidebarReview = sidebarRequests(orca, (ref, path, as) => openPullRequest(orca, ghDeps, ref, path, as))
+  askRequests(orca)
   const { drafts } = githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
   void drafts.resume()
-  void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`))
+  void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`)).then(() => records.free())
   const { adopt } = sessionRequests(orca, sessionDeps, life.signal)
 
   orca.panels.handle('review.openFile', async ({ path, shown }, { panel }) => {
@@ -476,6 +487,16 @@ export default function activate(host: OrcaWorkerApi): void {
     while (boundFiles.size > 500) boundFiles.delete(boundFiles.keys().next().value!)
     boundSaves = boundSaves.then(() => orca.storage.set(BOUND_KEY, Object.fromEntries([...boundFiles].map(([k, b]) => [k, { file: b.file, real: b.real }])))).catch((e: unknown) => orca.log(`tab bindings not saved: ${String(e)}`))
   }
+  /** The files of the 20 tabs used last. Orca tells neither which tabs are open nor when one closes. */
+  async function tabFiles() {
+    await boundLoaded
+    return [...new Set([...boundFiles.values()].reverse().map((b) => b.file))].slice(0, 20)
+  }
+  /** Notes that the review in `text` is open in a tab, with the records it shares. */
+  function noteOpen(file: string, ws: Workspace, text: string) {
+    const r = parseReview(text)
+    if (r.ok) void records.opened(r.review, file, [`skills:${ws.path}`, ...(r.review.github ? [startKey(r.review.github)] : [])])
+  }
   /** The tab's binding, unless it is only `kept`: not proven to be this tab's. */
   const provenOf = (panel: string) => {
     const b = boundFiles.get(panel)
@@ -553,7 +574,9 @@ export default function activate(host: OrcaWorkerApi): void {
     }
     const bindText = (file: string, at: Awaited<ReturnType<typeof reachText>>) => {
       const tag = textTag(at.text)
-      return bind(file, at.real, at.ws, tag)
+      const done = bind(file, at.real, at.ws, tag)
+      void done.then(() => noteOpen(file, at.ws, at.text), () => {})
+      return done
     }
     const bound = await boundOf(panel.id)
     if (chosen !== undefined) {
@@ -603,6 +626,13 @@ export default function activate(host: OrcaWorkerApi): void {
     if (!tags?.includes(textTag(at.text)) && !(canCatchUp && matchesId(at.text))) throw new Error(coded('handoff.notThisFile', { files: found }))
     return bindText(found, at)
   })
+  // A tab still open says so now and then, on screen or not.
+  orca.panels.handle('review.used', async (_, { panel }) => {
+    const { file, ws, text } = await tabAt(panel.id, false, reachText)
+    noteOpen(file, ws, text)
+    return { ok: true as const }
+  })
+  orca.panels.handle('storage.free', async () => (await records.room(), { ok: true as const }))
   // The file's text as checked against the tab's: the editor puts its tab back to it before the hand-off writes, and the
   // write merges anything that landed since (writeSubmitted), never overwrites it.
   orca.panels.handle('review.diskText', async ({ tags }, { panel }) => partsOf({ text: (await tabFile(panel.id, tags)).text }))
