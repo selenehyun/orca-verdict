@@ -991,12 +991,16 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       for (const id of view.resolved) openResolved.add(id)
       for (const id of view.more ?? []) shownWhole.add(id)
       for (const [asset, w, h] of view.sizes ?? []) pictureSizes.set(asset, [w, h])
-      showPicker = view.picker
-      returnFocus = view.focus ?? ''
-      focusKey = view.draftFocus ?? ''
-      if (view.composer) desk.composer = boxOf(view.composer)
-      desk.editing = view.editing
-      if (view.submit) (desk.submitOpen = true), (desk.submitEvent = view.submit)
+      // The first read can come long after the frame: what the person opened or types in by then wins over the visit before.
+      const typing = !!focusKey || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"], input[type="search"]')
+      if (!typing) {
+        showPicker = view.picker
+        returnFocus = view.focus ?? ''
+        focusKey = view.draftFocus ?? ''
+      }
+      if (view.composer) desk.composer ??= boxOf(view.composer)
+      desk.editing ??= view.editing
+      if (view.submit && !desk.submitOpen) (desk.submitOpen = !typing), (desk.submitEvent = view.submit)
       for (const id of view.askOpen ?? []) desk.askOpen.add(id)
       for (const question of view.questions ?? []) {
         if (!sameReview(question.review, now) || desk.asked.some((a) => a.turns[0]?.id === question.turns[0]?.id)) continue
@@ -1009,7 +1013,15 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
         desk.asked.push(question)
       }
       if (waiting().length) poll()
-      for (const [key, text] of view.drafts) keep(desk, key, text)
+      for (const [key, text] of view.drafts) {
+        keep(desk, key, text)
+        // The box typed in gets the saved text now: its next letter would write over it, and a redraw gives the caret back by the text.
+        const box = document.activeElement
+        if (!(box instanceof HTMLTextAreaElement) || box.dataset.key !== key) continue
+        const { selectionStart, selectionEnd } = box
+        box.value = desk.drafts.get(key) ?? ''
+        box.setSelectionRange(selectionStart, selectionEnd)
+      }
       redrawEntries()
     }
   }

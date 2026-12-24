@@ -15040,6 +15040,9 @@ if (process.argv[5] === 'return-read') {
       const load = window.__handlers['gh.load'], skills = window.__handlers['skills.list']
       window.__handlers['skills.list'] = (input) => Promise.resolve(skills(input)).finally(() => (window.__skills = true))
       window.__loads = window.__done = 0
+      const first = JSON.parse(sessionStorage.getItem('first') ?? '{}')
+      window.__fail = first.fail
+      if (first.copy) window.__handlers['gh.peek'] = async (input) => { const { view, ...copy } = await load(input); return copy }
       window.__handlers['gh.load'] = async (input) => {
         window.__loads++
         try {
@@ -15331,7 +15334,89 @@ if (process.argv[5] === 'return-read') {
     await wait(`(window.__loads + (window.__reloads ?? 0)) > ${n}`, 'the read a refused write dropped is made again')
   })
   await ev(`window.__handlers['gh.mutate'] = window.__mutate ?? window.__handlers['gh.mutate']; true`)
-  assert.deepEqual(broken, [], 'checks 8 to 12')
+
+  // 13. A new frame whose first read fails quietly: what the person opened or types in meanwhile wins over what the visit before
+  // had open. `copy`: the PR is on screen from the saved copy.
+  const [reply, own] = await ev(`(() => { const x = window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate); return [x.id, x.comments[0].id] })()`)
+  const other = await ev(`window.__gh.threads().flatMap((x) => x.isResolved ? [] : x.comments).find((c) => c.viewerCanUpdate && c.id !== ${JSON.stringify(own)})?.id`)
+  const savedBox = 'q:src/cart.ts:RIGHT-1'
+  const frame = async (view, copy = false) => {
+    await ev(`sessionStorage.setItem('first', ${JSON.stringify(JSON.stringify({ fail: offline, copy }))})
+      sessionStorage.ghView = JSON.stringify({ key: window.__gh.pr.viewer + '@selenehyun/verdict-sandbox#1', view: { resolved: [], picker: false, ...${JSON.stringify(view)} } }); true`)
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await cdp('Page.navigate', { url })
+    await wait(`window.__done > 0 && window.__done === window.__loads && !!document.querySelector('.view-line span span')`, 'the first read failed')
+    await sleep(500)
+    assert.equal(await ev(banner), '', 'quietly')
+  }
+  const succeed = async () => {
+    await wait('window.__done === window.__loads') // a click in a frame without the focus reads too
+    const before = await loads()
+    await fail()
+    await skip(10_000)
+    await look('visible')
+    await wait(`window.__done > ${before} && window.__done === window.__loads && !!document.querySelector('.gh-thread .gh-reply')`, 'a read that succeeds')
+    await sleep(700) // a box that takes the focus does so some frames later
+  }
+  const typing = `(() => { const x = document.activeElement; return [x.dataset?.key ?? x.tagName, x.value, x.selectionStart] })()`
+  const question = async () => {
+    const [x, y] = await ev(`(() => { const b = [...document.querySelectorAll('.editor.modified .view-line span span')].find((x) => x.textContent.includes('Quantities')).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`)
+    for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount })
+    await wait(`!!document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')`)
+    await ev(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]').click()`)
+    await wait(`!!document.activeElement.closest('.gh-compose')`)
+    await cdp('Input.insertText', { text: 'typed now' })
+    await ev('document.activeElement.setSelectionRange(5, 5)')
+    return ev(typing)
+  }
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true }) // a page without the focus gives none back
+  const drafts = [[savedBox, 'from the visit before']]
+  await check('untouched', async () => {
+    await frame({ composer: savedBox, draftFocus: savedBox, drafts })
+    await succeed()
+    assert.deepEqual(await ev(typing), [savedBox, 'from the visit before', 21], 'the saved box comes back')
+  })
+  await check('question', async () => {
+    await frame({ composer: savedBox, draftFocus: `reply:${reply}`, picker: true, submit: 'COMMENT', drafts })
+    const was = await question()
+    await succeed()
+    await shot('opened-meanwhile')
+    assert.deepEqual(await ev(typing), was, 'box, text and caret stay')
+    assert.deepEqual(await ev(`[!!document.querySelector('.agent-picker'), !!document.querySelector('[data-key=submit]')]`), [false, false], 'nothing opens over it')
+    await cdp('Input.insertText', { text: ' right' })
+    assert.equal((await ev(typing))[1], 'typed right now')
+    await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent.includes('보내지 않은 글')).click()`)
+    await wait(`[...document.querySelectorAll('.gh-lost textarea')].some((x) => x.value === 'from the visit before')`, 'the text of the saved box is listed')
+  })
+  await check('same box', async () => {
+    await frame({ drafts: [] })
+    const [key] = await question()
+    await frame({ composer: key, drafts: [[key, 'from the visit before']] })
+    await question()
+    await succeed()
+    assert.deepEqual(await ev(typing), [key, 'typed now\n\nfrom the visit before', 5], 'both texts, the caret where it was')
+  })
+  await check('edit', async () => {
+    await frame({ editing: other, draftFocus: `reply:${reply}`, drafts: [] }, true)
+    await ev(`document.querySelector('[data-anchor="edit.${own}"]').click()`)
+    await wait(`document.activeElement.dataset.key === 'edit:${own}'`)
+    await cdp('Input.insertText', { text: 'edited now' })
+    await ev('document.activeElement.setSelectionRange(6, 6)')
+    const was = await ev(typing)
+    await succeed()
+    assert.deepEqual(await ev(typing), was)
+  })
+  await check('submit', async () => {
+    await frame({ submit: 'COMMENT', drafts: [] }, true)
+    await ev(`document.querySelector('[data-anchor="btn.ghSubmit"]').click()`)
+    await wait(`document.activeElement.dataset.key === 'submit'`)
+    const verdict = `document.querySelector('.gh-submit input:checked')?.value`
+    await ev(`document.querySelector('[data-anchor="submit.REQUEST_CHANGES"]').click()`)
+    const was = await ev(verdict)
+    await succeed()
+    assert.equal(await ev(verdict), was, 'the verdict picked now stays')
+  })
+  assert.deepEqual(broken, [], 'checks 8 to 13')
   assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
   console.log('PASS return-read')
   ws.close(); chrome.kill(); process.exit(0)
