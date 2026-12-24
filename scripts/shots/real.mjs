@@ -9707,6 +9707,7 @@ if (process.argv[5] === 'gh') {
       await drag(a, b); await sleep(600)
       await key('?', 'Slash', 8); await sleep(600)
       for (let i = 0; i < 100 && !(await ev("!!document.querySelector('.gh-compose textarea')")); i++) await sleep(100) // a busy machine
+      if (scene === 'ask-kept') { await ev("document.querySelector('.gh-compose').scrollIntoView({ block: 'center' })"); await sleep(500) } // below the cards already there
       await press('.gh-compose textarea')
       if (scene === 'ask-redraw') {
         // An outside write between two letters: the next one is typed before Monaco's next frame.
@@ -9751,11 +9752,38 @@ if (process.argv[5] === 'gh') {
       await type('And this one?')
       await press(`${thread} button[data-send^="ask:"]`)
       await until('window.__asked.length === 2')
+      const [first] = await ev(`window.__asked.map((x) => /review_reply \\{ id: "([^"]+)"/.exec(x)[1])`)
       await sleep(600)
       assert.deepEqual(await saved(), [], 'a question about a thread that was sent')
       await back()
       assert.equal(await ev(unsent), '', 'nothing is left behind')
       assert.equal(await ev("document.querySelectorAll('.gh-asked').length"), 2)
+      // The tab shows another review while one is on its way, then this one again: one view is saved per review, as in the worker.
+      const review = await ev('JSON.parse(window.__text)')
+      const open = async (more) => { await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...review, ...more }))})`); await sleep(1200) }
+      await ev(`(() => { const H = window.__handlers, load = H['gh.load'], send = H['agent.ask'], views = {}
+        H['gh.view'] = async ({ review, view }) => ((views[review] = structuredClone(view)), { ok: true })
+        H['gh.load'] = async (input) => { const { view: _, ...got } = await load(input), view = views[input.review]; return { ...got, ...(view ? { view: structuredClone(view) } : {}) } }
+        H['agent.ask'] = (input) => new Promise((yes, no) => { window.__end = (ok) => (window.__end = undefined, ok ? send(input).then(yes, no) : no(new Error('sample failure'))) })
+        window.__replies = { '${first}': 'Because of the discount.' } })()`)
+      const other = '.diff #ght-PRRT_kwDOWX9GK87F8EWF', more = '.gh-asked textarea[data-key^="ask-more:"]'
+      const write = async (box, text) => { await until(`document.querySelector('${box}')?.getBoundingClientRect().height > 0`); await ev(`document.querySelector('${box}').scrollIntoView({ block: 'center' })`); await sleep(800); await press(box); await type(text); await key('Enter', 'Enter', MOD) }
+      await until(`!!document.querySelector('${more}')`) // the answer is drawn: no redraw while lines are picked
+      for (const [kind, text, send, works] of [
+        ['lines, refused', 'And these lines?', () => ask('export function discount', "'VIP'", 'And these lines?'), false],
+        ['lines', 'And these lines?', () => write('.gh-compose textarea', ''), true],
+        ['a follow-up', 'And then?', () => write(more, 'And then?'), true],
+        ['a thread', 'About the other one?', async () => { await ev(`document.querySelector('${other} .gh-foot [data-anchor^="ask:"]').click()`); await write(`${other} .gh-ask textarea`, 'About the other one?') }, true]
+      ]) {
+        await send()
+        await until('!!window.__end')
+        await sleep(400) // saved while on its way
+        await open({ id: 'other-review', title: 'Another review' })
+        await ev(`window.__end(${works}); true`)
+        await sleep(500)
+        await open({})
+        assert.deepEqual(await ev(`[${unsent}, [...document.querySelectorAll('.gh-asked .gh-q')].filter((e) => e.textContent === '${text}').length, [...document.querySelectorAll('.gh-compose textarea, .gh-ask textarea')].map((e) => e.value).filter(Boolean)]`), works ? ['', 1, []] : ['', 0, [text]], `${kind}, after another review was shown meanwhile`)
+      }
       console.log('PASS ask-kept')
       process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
     }

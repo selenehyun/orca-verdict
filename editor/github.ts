@@ -501,6 +501,8 @@ type Desk = {
   held: Map<string, Review>
   /** The last diff its boxes were moved onto. */
   on?: Review
+  /** Its saved texts are put back once in a frame: from then on it knows more than they do. */
+  restored?: true
   /** Opened before the load said whose it was, and put together with the one that PR had (seat). */
   into?: Desk
 }
@@ -989,6 +991,8 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   if (!provisional && restoredView !== viewKey) {
     if (restoredView) (openResolved.clear(), shownWhole.clear())
     restoredView = viewKey
+    if (view && desk.restored) view.drafts = [] // a question sent since the save would be unsent again
+    desk.restored = true
     if (view) {
       for (const id of view.resolved) openResolved.add(id)
       for (const id of view.more ?? []) shownWhole.add(id)
