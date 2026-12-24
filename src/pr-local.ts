@@ -950,7 +950,8 @@ export function sidebarRequests(
       })
     }
     const account = viewer.toLowerCase()
-    if (account !== cachedAccount) return
+    // Empty after a restart, until a panel asks: each panel compares the account with its own list's.
+    if (cachedAccount && account !== cachedAccount) return
     reviewRevision++
     const key = idOf(ref).split('#')[0]!
     for (const tab of tabs) {

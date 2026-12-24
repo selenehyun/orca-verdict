@@ -1334,3 +1334,27 @@ test('a merge before this worker has read the stored lists takes the PR out of t
     await worker.deactivate()
   }
 })
+
+test('after a worker restart a merge still reaches the open panel, and only the list of its account', async () => {
+  const rows = [1, 2].map(number => ({ number, title: `Seed PR ${number}`, author: 'dev' }))
+  const list = { review: { at: Date.now(), warning: null, projects: [{ key: 'org/app', name: 'App', count: 2, next: null, error: null, rows }] } }
+  const view = await mount(sidebar, { locale: 'en', host: mockHost({ requests: {
+    'prs.account': { ok: true, value: 'dev' }, 'prs.read': { ok: true, value: { account: 'dev', current: null, list } }
+  } }) })
+  // Nothing has asked this worker for the account or a list yet.
+  const { worker, finish } = await seed()
+  const count = async (viewer: string) => {
+    const before = worker.posts.length
+    finish('app', true, viewer)
+    for (const post of worker.posts.slice(before)) if (post.event === 'prs.reviewed') await view.post('prs.reviewed', post.payload as never)
+    return view.find({ type: 'Tab', label: /^To review/ })?.props.label
+  }
+  try {
+    await view.setVisible(false) // no read follows
+    assert.equal(await count('someone-else'), 'To review 2')
+    assert.equal(await count('dev'), 'To review 1')
+  } finally {
+    await view.unmount()
+    await worker.deactivate()
+  }
+})
