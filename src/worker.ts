@@ -657,7 +657,7 @@ export default function activate(host: OrcaWorkerApi): void {
           if (entriesOf(r, '').length) unrecorded = { unrecorded: true } // nothing to keep: nothing to tell
         })
       }
-      const job = handOff(orca, ws, file, { focused: inFocus, say, record, target: (r) => target(ws, r), ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
+      const job = handOff(orca, ws, file, { focused: inFocus, say, record, target: (r) => target(ws, r, true), ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
       const handed = written || (disk.ok ? disk.review : undefined)
       const which = handed ? { of: nameOf(handed) } : {}
       going = true // from here its end frees the file

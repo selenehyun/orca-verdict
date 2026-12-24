@@ -144,8 +144,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   /** Where a prompt about a PR goes, and to whom: the one rule for the chip, a question, a skill, a hand-off and the next round.
    *  The folder: a checkout known to be the PR's, else the review's own (`home`). The agent: a session this review names, live
    *  anywhere (its author first) or closed; else, only in a checkout known to be the PR's, a live one not known to be on another branch; else a new
-   *  one, told so when the folder is not known to be the PR's. `chosen`: only the agent in this terminal. */
-  const agentFor = async (about: PrWhere, home: Ws, r?: Review, chosen?: string): Promise<Target> => {
+   *  one, told so when the folder is not known to be the PR's. `chosen`: only the agent in this terminal. `handsOver`: the closed
+   *  author comes before the agent started for the PR, which was told not to change code. */
+  const agentFor = async (about: PrWhere, home: Ws, r?: Review, chosen?: string, handsOver?: boolean): Promise<Target> => {
     const name = `${about.owner}/${about.repo}`
     const kept = await prAgent(orca, about, about.headRef ? { headRef: about.headRef } : {})
     const github = { ...about, headRef: about.headRef ?? kept.headRef }
@@ -158,7 +159,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     // An older build recorded a resumed session here that could be another PR's.
     const handed = r?.handoff?.path === 'resume' ? undefined : r?.handoff
     const sessions = new Set(chosen ? [] : [r?.createdBy?.sessionId, handed?.sessionId])
-    const terminals = new Set(chosen ? [chosen] : [r?.skillRun?.session, handed?.terminalId, kept.terminalId])
+    const author = chosen ? undefined : r?.createdBy?.sessionId
+    const chat = handsOver && author ? kept.terminalId : undefined
+    const terminals = new Set(chosen ? [chosen] : [r?.skillRun?.session, handed?.terminalId, chat ? undefined : kept.terminalId])
     const to = (at: Ws, who: Omit<Target, 'ws' | 'focused' | 'show'>): Target => at.id === home.id ? { ws: at, focused: () => isFocused(home), ...who } : {
       ws: at, ...who,
       // The review's workspace comes back once the text is typed. Not pulled away from where the person went meanwhile.
@@ -171,7 +174,6 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const agents = await liveAgents(orca, local)
     const live = (a: (typeof agents)[number]) => to(a.ws, { terminalId: a.terminalId!, agent: a.agent ?? 'agent', state: a.state })
     // The author gets its own review's decisions, also while it works and another agent of the PR is free.
-    const author = !chosen && r?.createdBy?.sessionId
     const named = readiest(agents.filter((a) => author && a.sessionId === author)) ?? readiest(agents.filter((a) => (a.terminalId && terminals.has(a.terminalId)) || (a.sessionId && sessions.has(a.sessionId))))
     if (named) return live(named)
     if (chosen) {
@@ -181,8 +183,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     }
     const places = [...new Set([ws.id, home.id, local.find((w) => w.name === handed?.workspace)?.id])].flatMap((id) => local.find((w) => w.id === id) ?? [])
     const past = (await Promise.all(places.map(async (w) => (await orca.host.call('agent.listSessions', { workspaceId: w.id, limit: 50 })).sessions.map((s) => ({ ...s, ws: w }))))).flat()
-    const closed = past.find((s) => sessions.has(s.sessionId) && !s.running && RESUMABLE.has(s.agent))
-    if (closed) return to(closed.ws, { sessionId: closed.sessionId, agent: closed.agent })
+    const closed = past.filter((s) => sessions.has(s.sessionId) && !s.running && RESUMABLE.has(s.agent))
+    const started = chat && !closed.some((s) => s.sessionId === author) && agents.find((a) => a.terminalId === chat)
+    if (started) return live(started)
+    if (closed[0]) return to(closed[0].ws, { sessionId: closed[0].sessionId, agent: closed[0].agent })
     const others = new Set([...work.map((w) => w.terminalId), ...past.filter((s) => s.branch && s.branch !== 'HEAD' && s.branch !== ws.branch?.replace(/^refs\/heads\//, '') && !onPr(github, s.branch)).map((s) => s.sessionId)])
     const free = pr && readiest(agents.filter((a) => a.ws.id === pr.id && !others.has(a.terminalId ?? '') && !others.has(a.sessionId ?? '')))
     if (free) return live(free)
@@ -725,7 +729,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { ok: true as const }
   })
   /** Whose a PR's review is. Undefined: no PR's review. */
-  const target = async (home: Ws, r: Review) => (r.github ? agentFor({ owner: r.github.owner, repo: r.github.repo, number: r.github.number }, home, r) : undefined)
+  const target = async (home: Ws, r: Review, handsOver?: boolean) => (r.github ? agentFor({ owner: r.github.owner, repo: r.github.repo, number: r.github.number }, home, r, undefined, handsOver) : undefined)
   return { adopt, target }
 }
 

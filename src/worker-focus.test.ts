@@ -865,6 +865,7 @@ const CASES: [string, PrCase, [string, string, string], told?: 'not' | 'check'][
   ['two live agents in the checkout: the one that wrote the review', { live: { pr: [live('t-new-one'), live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'cart']],
   ['the one that wrote the review works, and the agent started from the chip is free', { noCheckout: true, chat: 't-chat', live: { main: [live('t-chat'), { ...live('t-mine', 's-mine'), state: 'working' }] }, review: by('s-mine') }, ['live', 't-mine', 'main folder']],
   ['the one that wrote the review is free, and so is a newer agent started from the chip', { chat: 't-chat', live: { pr: [{ ...live('t-chat'), stateStartedAt: 2 }, live('t-mine', 's-mine')] }, review: by('s-mine') }, ['live', 't-mine', 'cart']],
+  ['the one that wrote the review is closed, and the agent started from the chip is live', { noCheckout: true, chat: 't-chat', live: { main: [live('t-chat')] }, past: { main: [{ sessionId: 's-mine', branch: 'feature' }] }, review: by('s-mine') }, ['resume', 't-resumed', 'main folder']],
   ['a live agent in the checkout whose session is of another branch', { live: { pr: [live('t-old', 's-other-pr')] }, past: { pr: [{ sessionId: 's-other-pr', branch: 'fix/other', running: true }] } }, ['launch', 't-new', 'cart']],
   ['a closed session of another branch in the checkout', { past: { pr: [{ sessionId: 's-other-pr', branch: 'fix/other' }] } }, ['launch', 't-new', 'cart']]
 ]
