@@ -940,8 +940,15 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await ev('window.__behavior.review'), true, 'the review is on screen before the request')
   if (level === 'off' || scenario === 'decided') assert.equal(await ev('window.__behavior.card'), false)
   await wait("!!document.querySelector('.editor.modified .view-line')")
-  await sleep(300)
-  const beforeAnswer = await shape()
+  // The opening still settles on the current finding (settleUntil in editor/main.ts): start from a screen that held for 600 ms.
+  let beforeAnswer = await shape()
+  for (let held = 0, i = 0; held < 4; i++) {
+    assert.ok(i < 60, 'the screen settles before the answer')
+    await sleep(150)
+    const now = await shape()
+    held = now === beforeAnswer ? held + 1 : 0
+    beforeAnswer = now
+  }
   await sleep(300)
   assert.equal(await shape(), beforeAnswer)
   assert.equal(await ev(present), false)
@@ -981,7 +988,7 @@ if (process.argv[5] === 'changed-behavior') {
   await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
-  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), scenario === 'ask-twins' ? 2 : 1)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column'].includes(scenario) ? 2 : 1)
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') {
     await wait(shown)
     await ev('document.activeElement.blur()')
@@ -990,6 +997,78 @@ if (process.argv[5] === 'changed-behavior') {
     await key('Tab', 'Tab')
     await sleep(200)
     assert.ok(await ev("document.activeElement.classList.contains('card')"), 'and the finding is the next one')
+  }
+  // Split: a note opens in its own side's column, its question open or not, at every width. Unified: at the code's edge.
+  if (scenario === 'column') {
+    const note = '.changed-behavior-box'
+    const finding = process.argv[3] === 'sandbox-pr1-finding'
+    const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}behavior-column-${finding ? 'finding-' : ''}${mode}-${process.env.THEME ?? 'dark'}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const size = async (width) => {
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+      await sleep(350)
+    }
+    await key('Escape', 'Escape') // the start card
+    const failed = []
+    const check = async (side, name, asking) => {
+      const at = await ev(`(() => {
+        const note = document.querySelector('${note}'), host = note.closest('.host'), box = note.getBoundingClientRect()
+        const code = (side) => host.querySelector('.editor.' + side + ' .monaco-scrollable-element').getBoundingClientRect()
+        const own = code('${mode === 'split' && side === 'old' ? 'original' : 'modified'}')
+        const others = [...host.querySelectorAll('.layer-zone > .zone-inner > :not(${note})')].map((el) => el.getBoundingClientRect()).filter((r) => r.height)
+        const buttons = [...note.querySelectorAll('button, textarea')].filter((b) => b.checkVisibility())
+        return {
+          side: note.dataset.side, asking: !!note.querySelector('textarea'), left: Math.round(box.left - own.left), width: Math.round(box.width), room: Math.round(own.width),
+          reachable: buttons.every((b) => {
+            const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+            return r.left >= box.left && r.right <= box.right && (b === hit || b.contains(hit))
+          }),
+          card: !!host.querySelector('.layer-zone [id^="card-"]'), others: others.length,
+          full: others.every((r) => Math.abs(r.left - code('original').left) <= 1 && Math.abs(r.right - host.getBoundingClientRect().right) <= 1),
+          apart: others.every((r) => r.bottom <= box.top || box.bottom <= r.top),
+          // Code lines of either side between the note and the finding's row: none when they share a line.
+          between: (() => {
+            const row = host.querySelector('.layer-zone [id^="card-"]')?.getBoundingClientRect()
+            if (!row) return null
+            const [from, to] = row.top < box.top ? [row.bottom, box.top] : [box.bottom, row.top]
+            return [...host.querySelectorAll('.view-line')].filter((l) => { const r = l.getBoundingClientRect(), y = r.top + r.height / 2; return r.height && y > from && y < to }).length
+          })()
+        }
+      })()`)
+      console.log(name, JSON.stringify(at))
+      const width = asking ? at.room : Math.min(380, at.room)
+      const ok = at.side === side && at.asking === asking && at.left === 0 && at.reachable && at.apart && at.full &&
+        (mode === 'split' ? at.width === width && at.others > 0 && at.card === finding && (!finding || (at.between === 0) === (side === 'old')) : at.width <= width)
+      if (!ok) failed.push(`${name} ${JSON.stringify(at)}`)
+      await shot(name)
+    }
+    const widths = mode === 'split' ? [1400, 860, 1400] : [1400]
+    for (const [row, side] of [[0, 'old'], [1, 'new']]) {
+      await size(1400)
+      // Every painted frame of the opening: one place and one width.
+      const frames = await ev(`(async () => {
+        const seen = new Set()
+        document.querySelectorAll('.changed-behavior-row')[${row}].click()
+        for (let i = 0; i < 20; i++) {
+          await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+          const note = document.querySelector('${note}[data-side="${side}"]')?.getBoundingClientRect()
+          if (note) seen.add([Math.round(note.left), Math.round(note.width)].join())
+        }
+        return [...seen]
+      })()`)
+      if (frames.length !== 1) failed.push(`${side} opening ${frames}`)
+      for (const asking of [false, true]) {
+        if (asking) await ev(`document.querySelector('${note} header button').click()`), await sleep(300)
+        for (const [i, width] of widths.entries()) {
+          if (i) await size(width)
+          await check(side, `${side}-${asking ? 'open' : 'closed'}-${width}${i === 2 ? '-again' : ''}`, asking)
+        }
+      }
+      await ev(`document.querySelector('${note} header button').click()`)
+      await sleep(300)
+      await check(side, `${side}-closed-after`, false)
+    }
+    assert.deepEqual(failed, [])
+    finish()
   }
   await key('Escape', 'Escape')
   await key('j', 'KeyJ')
@@ -1116,7 +1195,7 @@ if (process.argv[5] === 'changed-behavior') {
     await focused(input)
     await cdp('Input.insertText', { text: '환불 쪽도 영향이 있어?' })
     const open = await fits(note)
-    assert.ok(open.inside && (open.width > 500 || closed.width < 380 || Number(process.env.W) < 900), JSON.stringify(open))
+    assert.ok(open.inside && (open.width > (mode === 'split' ? closed.width : 500) || closed.width < 380 || Number(process.env.W) < 900), JSON.stringify(open))
     await shot('open')
     await press(button)
     assert.equal(await ev(`!!document.querySelector('${input}')`), false)
@@ -1155,7 +1234,8 @@ if (process.argv[5] === 'changed-behavior') {
     assert.ok(lines.indexOf(said) > 0 && lines.indexOf(said) < lines.indexOf('환불 쪽도') && lines.indexOf('환불 쪽도') < lines.indexOf('refund()'), lines)
     assert.equal(await unread(card), '')
     const answered = await fits(card)
-    assert.ok(answered.inside && Math.abs(answered.width - open.width) <= 1, JSON.stringify({ open, answered }))
+    // Split: the note keeps to its column, its card has both.
+    assert.ok(answered.inside && (mode === 'split' ? answered.width > open.width : Math.abs(answered.width - open.width) <= 1), JSON.stringify({ open, answered }))
     await clear(card)
     await shot('answered')
 
