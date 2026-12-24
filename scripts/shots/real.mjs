@@ -12993,7 +12993,16 @@ if (process.argv[5] === 'return-read') {
   // 8. What the person pressed says at once that it failed, also when they looked away while it read.
   const hold = () => ev('window.__held = new Promise((ok) => (window.__release = ok)); true')
   const land = async () => { await ev('window.__release()'); await wait(`window.__done === ${n}`); await sleep(100) }
-  const recover = async () => { await fail(); await skip(61_000); await look('visible'); await wait(`!${banner} && !!document.querySelector('.gh-thread')`); await sleep(100); n = await loads() }
+  const recover = async () => {
+    await fail()
+    await skip(61_000)
+    const before = await loads()
+    await look('visible')
+    // A quiet failure has no banner to wait for: a return while this read is on its way would share it.
+    await wait(`window.__loads > ${before} && window.__done === window.__loads && !${banner} && !!document.querySelector('.gh-thread')`)
+    await sleep(100)
+    n = await loads()
+  }
   await check('refresh', async () => {
     await fail(offline)
     await hold()
