@@ -3906,14 +3906,14 @@ if (process.argv[5] === 'walk-glide') {
       const cursor = document.querySelector('.ac')
       const frames = []
       const start = performance.now()
-      const sample = () => {
+      const sample = (at) => {
         const p = ed.getScrolledVisiblePosition({lineNumber: line, column: 1})
         const y = host.getBoundingClientRect().top + p.top + p.height - 6
         const box = new DOMMatrixReadOnly(getComputedStyle(cursor).transform)
-        frames.push({x: box.m41, y: box.m42, anchor: y, scroll: ed.getScrollTop(), visible: !cursor.hidden && +getComputedStyle(cursor).opacity > .1})
+        frames.push({at, x: box.m41, y: box.m42, anchor: y, scroll: ed.getScrollTop(), visible: !cursor.hidden && +getComputedStyle(cursor).opacity > .1})
         if (performance.now() - start < 520) requestAnimationFrame(sample)
       }
-      sample()
+      sample(start)
       document.querySelector(button).click()
       return frames
     }
@@ -3921,7 +3921,10 @@ if (process.argv[5] === 'walk-glide') {
   await key('e', 'KeyE')
   await sleep(2200)
   const results = []
-  for (const [name, line, button] of [['next', 94, '[data-anchor="walk.next"]'], ['previous', 8, '.narration [aria-keyshortcuts="ArrowLeft"]']]) {
+  const next = [94, '[data-anchor="walk.next"]'], previous = [8, '.narration [aria-keyshortcuts="ArrowLeft"]']
+  for (const [name, line, button] of [['next', ...next], ['previous', ...previous], ['next-slow', ...next], ['previous-slow', ...previous]]) {
+    // Every frame takes longer from here: the cursor still arrives in the same time.
+    if (name === 'next-slow') await ev(`(function busy() { for (const end = performance.now() + 30; performance.now() < end;); requestAnimationFrame(busy) })()`)
     await shot(name + '-start')
     await ev(`window.glideFrames = sampleGlide(${line}, ${JSON.stringify(button)})`)
     await sleep(100)
@@ -3933,16 +3936,19 @@ if (process.argv[5] === 'walk-glide') {
     const end = frames.at(-1)
     const low = Math.min(start.y, end.y)
     const high = Math.max(start.y, end.y)
-    const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y)))
+    // In the time of one frame at 60 Hz: a slower frame may go as much further. A sample can show the cursor as the frame before left it.
+    const took = frames.map((f, i) => i ? f.at - frames[i - 1].at : 0)
+    const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y) / Math.max(1, Math.max(took[i], took[i + 1]) * 60 / 1000)))
     const intermediate = frames.filter(f => f.y > low + 8 && f.y < high - 8).length
     const hidden = frames.filter(f => !f.visible).length
     const anchorError = Math.abs(end.y - end.anchor)
     const scrolled = Math.abs(start.scroll - end.scroll) > 50
-    results.push({name, maxStep, intermediate, hidden, anchorError, scrolled})
+    results.push({name, frames: frames.length, maxStep, intermediate, hidden, anchorError, scrolled})
     await sleep(850)
   }
   console.log(JSON.stringify(results))
-  process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < 3 || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
+  // Seen on its way in 3 frames, in fewer only when fewer than 21 were drawn in all.
+  process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < Math.min(3, Math.ceil(r.frames / 10)) || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
 }
 // Use the external-Monaco build above: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
 // node scripts/shots/real.mjs active sample split walk-return
