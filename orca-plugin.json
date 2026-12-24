@@ -116,7 +116,7 @@
       {
         "key": "agentRunner",
         "title": "Agent for the plugin's own calls",
-        "description": "Which agent CLI runs explain and check on the spot, and changes the sidebar's filters in words. Auto = the agent that wrote the review when it is claude or codex, else claude. The cursor's director always runs on claude.",
+        "description": "Which agent CLI runs explain and check on the spot, and changes the sidebar's filters in words. Auto = the agent that wrote the review when it is claude or codex, else claude; for the filters claude, or codex when claude is not found. The cursor's director always runs on claude.",
         "type": "string",
         "default": "auto",
         "enum": ["auto", "claude", "codex"],

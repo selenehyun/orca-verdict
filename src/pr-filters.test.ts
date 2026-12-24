@@ -129,4 +129,11 @@ test('Undo takes back everything one request did and nothing the person did sinc
   const since = [...after.map(filter => filter.id === 'c' ? { ...filter, on: false } : filter), own('later')]
   assert.deepEqual(undone(since, before, after), [own('a'), own('b'), own('c', { on: false }), own('later')])
   assert.deepEqual(undone(after.filter(({ id }) => id !== 'c'), before, after).map(({ id }) => id), ['a', 'b'])
+  // Of a filter it changed, only what it changed goes back, and not what the person changed after it.
+  const edited = after.map(filter => filter.id === 'b' ? { ...filter, on: true, kept: false, description: 'Typed later' } : filter)
+  assert.deepEqual(undone(edited, before, after)[1], own('b', { kept: false, description: 'Typed later' }))
+  assert.deepEqual(undone(after.map(filter => filter.id === 'b' ? { ...filter, name: 'Mine now' } : filter), before, after)[1], own('b', { name: 'Mine now' }))
+  assert.deepEqual(undone(after.filter(({ id }) => id !== 'b'), before, after).map(({ id }) => id), ['a', 'c'])
+  // So does an order of theirs.
+  assert.deepEqual(undone([own('later'), ...[...after].reverse()], before, after).map(({ id }) => id), ['later', 'b', 'c', 'a'])
 })

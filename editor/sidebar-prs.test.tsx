@@ -940,6 +940,69 @@ test('words change several filters in one go while everything else works, and on
   }
 })
 
+test('a request that needs no change says so, and the Undo of the change before stays', async () => {
+  const { host } = countedHost({ requests: { 'prs.ask': { ok: true, value: { changes: [{ id: 'requested', change: { on: true } }] } } } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.press(pencil('Mine'))
+    await view.press(button(/^Delete filter$/))
+    await view.type(box, 'Turn on Review requested')
+    await view.press(button(/^Send$/))
+    assert.ok(view.find(says('Nothing had to change: the filters already do this.')))
+    assert.equal(view.valueOf(box), 'Turn on Review requested')
+    await view.press(button(/^Undo$/))
+    assert.deepEqual(savedWords(host).map(([id]) => id), ['requested', 'mine', 'unapproved', 'wip'])
+  } finally {
+    await view.unmount()
+  }
+})
+
+test("new conditions: the built-in words do not become the person's own, and 0 PRs left names a label to check", async () => {
+  const label = [{ field: 'label' as const, values: ['hotfixx'] }]
+  const { host } = countedHost({ requests: {
+    'prs.ask': { ok: true, value: { changes: [{ id: 'wip', change: { description: 'Hides PRs labelled WIP, DMG', terms: label } }] } },
+    'prs.read': ({ filters }) => asked(filters) === 'review' ? answer({ review: samples.review }) : answer({ [asked(filters)]: { ...samples.review, projects: [] } })
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.type(box, 'Only hotfixx')
+    await view.press(button(/^Send$/))
+    assert.deepEqual((host.data().storage['prs.filters'] as unknown[])[3], { id: 'wip', group: 'narrow', on: true, kept: true, terms: label })
+    assert.ok(view.find(says('PRs left: 0')))
+    assert.ok(view.find(says(/^Check the spelling.*: hotfixx$/)))
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a filter that asks for something else does not keep the count of before', async () => {
+  const held = gate()
+  let slow = false
+  const { host } = countedHost({ requests: {
+    'prs.ask': { ok: true, value: { changes: [{ id: 'mine', change: { terms: [{ field: 'mentions', values: ['@me'] }] } }] } },
+    'prs.counts': async input => { if (slow) await held.wait; return { ok: true, value: input.lists.map(() => 12) } }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const mine = () => buttonsIn(now())[1]![0]
+  try {
+    assert.equal(mine(), 'Mine 12')
+    await view.press(funnel)
+    await view.type(box, 'Mine should be PRs that mention me')
+    slow = true
+    pressNow(/^Send$/)
+    for (let i = 0; i < 20; i++) await turn()
+    assert.equal(mine(), 'Mine …')
+    held.open()
+    await view.settled()
+    assert.equal(mine(), 'Mine 12')
+  } finally {
+    held.open()
+    await view.unmount()
+  }
+})
+
 test('a refusal, a failure and an answer for a filter that is gone change nothing, say why and keep the words', async () => {
   let reply: () => PrResult<{ changes: PrFilterChange[] } | { refusal: string }> = () => ({ ok: true, value: { refusal: 'GitHub cannot search by size.' } })
   const { host, reads } = countedHost({ requests: { 'prs.ask': () => reply() } })

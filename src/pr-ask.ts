@@ -118,7 +118,8 @@ export function changesOf(answer: unknown, filters: PrFilter[], newId = () => `o
     const words = wordsOf({ name: line(step.name, MOST.name), description: line(step.description, MOST.description) })
     // What is on screen already is not the person's own: the built-in words follow the language.
     if (now && words.name === now.name) delete words.name
-    if (now && words.description === now.description) delete words.description
+    // Repeated beside new conditions, it is said of those too.
+    if (now && !terms && words.description === now.description) delete words.description
     const change = {
       ...words, ...(terms && { terms }), ...(step.group !== undefined && { group: step.group as PrFilter['group'] }),
       ...(step.on !== undefined && { on: step.on as boolean }), ...(step.kept !== undefined && { kept: step.kept as boolean })
@@ -136,10 +137,13 @@ export function changesOf(answer: unknown, filters: PrFilter[], newId = () => `o
   return applied(filters, out) && out
 }
 
-/** One question to the person's agent, in a process of its own with no tools. */
+/** One question to the person's agent, in a process of its own. Claude gets no tools. Codex cannot be started without its
+ *  shell: its sandbox lets it read this computer's files and change nothing, and the rest is off (src/agents.ts). */
 async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal): Promise<unknown> {
-  const { agent, model, effort, cli, missing } = await runnerOf(orca, 'explain')
-  if (!cli) throw new Error(missing)
+  const chosen = await runnerOf(orca, 'explain')
+  // No review names an agent here, so `auto` is Claude, or Codex on a computer without it. A runner the person set stays.
+  const { agent, model, effort, cli } = chosen.cli ? chosen : await runnerOf(orca, 'explain', 'codex')
+  if (!cli) throw new Error(chosen.missing)
   signal.throwIfAborted()
   const process = agent === 'codex' ? new CodexProcess([cli], { system: SYSTEM, schema: ANSWER, model: model || undefined, effort })
     : new CliProcess([cli], cliArgs(model || EXPLAIN_MODEL, effort, { title: '', findings: [] }, { system: SYSTEM, schema: ANSWER }), () => {})

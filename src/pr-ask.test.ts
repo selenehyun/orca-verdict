@@ -1,10 +1,12 @@
 import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { mock } from 'node:test'
 import type { PrFilter } from 'orca'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { githubCom } from './github'
 import { askRequests, changesOf } from './pr-ask'
+import { applied } from './pr-filters'
 
 const filters: PrFilter[] = [
   { id: 'requested', group: 'show', on: true, kept: true, name: 'Review requested', description: 'Waiting for you', terms: [{ field: 'review-requested', values: ['@me'] }] },
@@ -23,6 +25,9 @@ test('an answer of several steps becomes checked changes: add, change, delete, r
   ])
   // Empty fields are left out, and words already on screen are not saved as the person's own.
   assert.deepEqual(changes({ do: 'change', id: 'requested', name: 'Review requested', description: '', terms: [], before: '', kept: false }), [{ id: 'requested', change: { kept: false } }])
+  // The same sentence beside new conditions is said of those: the filter must not end without one.
+  const bots = [{ field: 'author' as const, not: true as const, values: ['app/dependabot', 'app/renovate'] }]
+  assert.deepEqual(applied(filters, changes({ do: 'change', id: 'own-1', description: 'Few comments', terms: bots })!)![1], { ...filters[1], terms: bots })
   // Words that do not fit are cut, not refused, and hidden signs go.
   const [long] = changes({ ...add, name: `a\u202e\n${'n'.repeat(60)}`, description: 'd'.repeat(300) })!
   assert.deepEqual([long!.filter!.name, long!.filter!.description!.length], [`a ${'n'.repeat(37)}…`, 100])
@@ -113,6 +118,82 @@ process.stdin.once('data', (d) => {
     assert.ok(!failed.ok && failed.error.startsWith('\u2063i18n:cli.signedOut'), JSON.stringify(failed))
   } finally {
     worker.deactivate()
+    await rm(dir, { recursive: true })
+  }
+})
+
+/** A stand-in `codex` that answers with one change, and says that it was started. */
+const CODEX = `const args = process.argv.slice(2)
+if (args[0] === '--version') console.log('codex-cli 0.145.0')
+else if (args[0] === 'mcp') console.log('[]')
+else for (const event of [{ type: 'thread.started' }, { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ changes: [{ do: 'delete', id: 'own-1' }], refusal: '' }) } }, { type: 'turn.completed' }]) console.log(JSON.stringify(event))`
+
+test('without a Claude CLI `auto` asks Codex, and an agent the person chose is never replaced', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'verdict-ask-')))
+  const codexCliPath = join(dir, 'codex')
+  await writeFile(codexCliPath, `#!${process.execPath}\n${CODEX}`)
+  await chmod(codexCliPath, 0o755)
+  const missing = join(dir, 'none')
+  try {
+    for (const [settings, result] of [
+      [{ directorCliPath: missing, codexCliPath }, 'done'],
+      [{ agentRunner: 'auto', directorCliPath: missing, codexCliPath }, 'done'],
+      [{ agentRunner: 'claude', directorCliPath: missing, codexCliPath }, /cli\.notFound.*claude/],
+      [{ agentRunner: 'codex', directorCliPath: codexCliPath, codexCliPath: missing }, /cli\.notFound.*codex/],
+      [{ directorCliPath: missing, codexCliPath: missing }, /cli\.notFound.*claude/]
+    ] as [Record<string, string>, string | RegExp][]) {
+      const worker = await mountWorker({ default: orca => askRequests(orca) }, { host: mockHost({ capabilities: ['settings:own'], settings }) })
+      try {
+        const answer = await worker.request('prs.ask', { text: 'Drop small talk', filters })
+        if (result instanceof RegExp) assert.match(answer.ok ? 'done' : answer.error, result, JSON.stringify(settings))
+        else assert.deepEqual(answer, { ok: true, value: { changes: [{ id: 'own-1', gone: true }] } })
+      } finally {
+        worker.deactivate()
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true })
+  }
+})
+
+test('the agent is stopped after a minute, and when the sidebar that asked is closed', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'verdict-ask-')))
+  const cli = join(dir, 'claude')
+  await writeFile(cli, `#!${process.execPath}
+process.stdin.once('data', () => require('node:fs').writeFileSync(process.argv[1] + '.pid', String(process.pid)))
+setInterval(() => {}, 1000)`)
+  await chmod(cli, 0o755)
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+  const until = async (ok: () => Promise<boolean> | boolean) => {
+    const end = Date.now() + 10_000
+    while (!await ok()) {
+      assert.ok(Date.now() < end, 'still waiting after 10 s')
+      await new Promise(resolve => setImmediate(resolve))
+    }
+  }
+  try {
+    for (const how of ['closed', 'late']) {
+      const closing = new AbortController()
+      const worker = await mountWorker({ default: orca => askRequests({ ...orca, panels: { ...orca.panels, handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
+        return orca.panels.handle(name, (input, ctx) => handler(input, { ...ctx, signal: closing.signal }))
+      } } as typeof orca.panels }) }, { host: mockHost({ capabilities: ['settings:own'], settings: { directorCliPath: cli } }) })
+      if (how === 'late') mock.timers.enable({ apis: ['setTimeout'] })
+      try {
+        const asked = worker.request('prs.ask', { text: 'Drop small talk', filters })
+        let pid = 0
+        await until(async () => !!(pid = Number(await readFile(`${cli}.pid`, 'utf8').catch(() => 0))))
+        await rm(`${cli}.pid`)
+        if (how === 'late') mock.timers.tick(60_000)
+        else closing.abort()
+        const answer = await asked
+        assert.match(answer.ok ? 'done' : answer.error, how === 'late' ? /live\.timeout\{"s":60\}/ : /cli\.error/)
+        await until(() => !alive(pid))
+      } finally {
+        mock.timers.reset()
+        worker.deactivate()
+      }
+    }
+  } finally {
     await rm(dir, { recursive: true })
   }
 })

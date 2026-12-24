@@ -965,6 +965,8 @@ export const ko: Catalog = {
   'prs.askUnusable': "에이전트의 답을 쓸 수 없어서 아무것도 바꾸지 않았어요. 다른 말로 적어 보세요.",
   'prs.askUnknown': "GitHub에 없는 계정이라 아무것도 바꾸지 않았어요: {people}",
   'prs.askStale': "그사이 필터가 바뀌어서 아무것도 바꾸지 않았어요. 다시 보내 주세요.",
+  'prs.askNothing': "바꿀 것이 없어요. 필터가 이미 그렇게 되어 있어요.",
+  'prs.checkNames': "GitHub는 없는 라벨이나 브랜치를 알려주지 않으니 철자를 확인해 주세요: {names}",
   'prs.added': "“{name}” 필터를 만들어 켜고 목록 위에 꺼내 뒀어요. {description}",
   'prs.addedOnly': "“{name}” 필터를 만들었어요. {description}",
   'prs.renamed': "“{old}” 필터의 이름을 “{name}”(으)로 바꿨어요",

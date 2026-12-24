@@ -965,6 +965,8 @@ export const pt: Catalog = {
   'prs.askUnusable': "Não foi possível usar a resposta do agente, então nada mudou. Tente com outras palavras.",
   'prs.askUnknown': "O GitHub não conhece esta conta, então nada mudou: {people}",
   'prs.askStale': "Os filtros mudaram nesse meio-tempo, então nada foi feito. Envie de novo.",
+  'prs.askNothing': "Não era preciso mudar nada: os filtros já fazem isso.",
+  'prs.checkNames': "Confira a grafia, pois o GitHub não avisa se uma etiqueta ou branch não existe: {names}",
   'prs.added': "“{name}” adicionado, ativado e acima da lista. {description}",
   'prs.addedOnly': "“{name}” adicionado. {description}",
   'prs.renamed': "“{old}” agora se chama “{name}”",

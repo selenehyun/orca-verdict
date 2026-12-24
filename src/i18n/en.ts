@@ -977,6 +977,8 @@ export const en = {
   'prs.askUnusable': "The agent's answer could not be used, so nothing changed. Try other words.",
   'prs.askUnknown': "GitHub does not know this account, so nothing changed: {people}",
   'prs.askStale': "The filters changed meanwhile, so nothing was done. Send it again.",
+  'prs.askNothing': "Nothing had to change: the filters already do this.",
+  'prs.checkNames': "Check the spelling, as GitHub does not report an unknown label or branch: {names}",
   'prs.added': "Added “{name}”, on and above the list. {description}",
   'prs.addedOnly': "Added “{name}”. {description}",
   'prs.renamed': "Renamed “{old}” to “{name}”",

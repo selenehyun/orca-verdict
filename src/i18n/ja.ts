@@ -965,6 +965,8 @@ export const ja: Catalog = {
   'prs.askUnusable': "エージェントの回答を使えなかったため、何も変更していません。別の言い方で試してください。",
   'prs.askUnknown': "GitHub にないアカウントのため、何も変更していません：{people}",
   'prs.askStale': "その間にフィルターが変わったため、何も変更していません。もう一度送信してください。",
+  'prs.askNothing': "変更する必要はありませんでした。フィルターはすでにそうなっています。",
+  'prs.checkNames': "GitHub は存在しないラベルやブランチを知らせないため、つづりを確認してください：{names}",
   'prs.added': "「{name}」を作成してオンにし、一覧の上に出しました。{description}",
   'prs.addedOnly': "「{name}」を作成しました。{description}",
   'prs.renamed': "「{old}」の名前を「{name}」に変更しました",

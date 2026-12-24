@@ -141,10 +141,21 @@ export function applied(all: PrFilter[], changes: PrFilterChange[]): PrFilter[] 
   return next.length > MOST_FILTERS ? null : next
 }
 
-/** Takes back in one step what turned `before` into `after`. Filters it did not touch stay as they are in `all`. */
+/** Takes back in one step what turned `before` into `after`: a field, a filter's place among the others or its delete, and
+ *  only where `all` still has it the way `after` left it. A filter that `after` added goes. */
 export function undone(all: PrFilter[], before: PrFilter[], after: PrFilter[]): PrFilter[] {
-  const same = (a: PrFilter, b?: PrFilter) => JSON.stringify(a) === JSON.stringify(b)
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   const byId = (filters: PrFilter[], id: string) => filters.find(filter => filter.id === id)
-  return [...before.flatMap(filter => same(filter, byId(after, filter.id)) ? byId(all, filter.id) ?? [] : filter),
-    ...all.filter(({ id }) => !byId(before, id) && !byId(after, id))]
+  const back = (id: string): PrFilter | undefined => {
+    const [old, left, now] = [byId(before, id), byId(after, id), byId(all, id)]
+    if (!old) return left ? undefined : now
+    if (!left) return now ?? old
+    if (!now) return
+    const { name, description, ...rest } = Object.fromEntries((['id', 'group', 'on', 'kept', 'terms', 'name', 'description'] as const)
+      .map(key => [key, same(now[key], left[key]) ? old[key] : now[key]])) as PrFilter
+    return { ...rest, ...wordsOf({ name, description }) }
+  }
+  const order = (filters: PrFilter[], other: PrFilter[]) => filters.filter(({ id }) => byId(other, id)).map(({ id }) => id)
+  const [first, then] = same(order(all, after), order(after, all)) ? [before, all] : [all, before]
+  return [...new Set([...first, ...then].map(({ id }) => id))].flatMap(id => back(id) ?? [])
 }

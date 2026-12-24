@@ -965,6 +965,8 @@ export const zh: Catalog = {
   'prs.askUnusable': "智能体的回答无法使用，因此没有任何更改。请换个说法再试。",
   'prs.askUnknown': "GitHub 上没有此账号，因此没有任何更改：{people}",
   'prs.askStale': "筛选器在此期间已更改，因此没有执行。请重新发送。",
+  'prs.askNothing': "无需更改：筛选器已经是这样。",
+  'prs.checkNames': "GitHub 不会提示标签或分支不存在，请检查拼写：{names}",
   'prs.added': "已添加“{name}”，已打开并放在列表上方。{description}",
   'prs.addedOnly': "已添加“{name}”。{description}",
   'prs.renamed': "已将“{old}”重命名为“{name}”",

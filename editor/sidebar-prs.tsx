@@ -408,10 +408,17 @@ async function loadFilters() {
 
 function filtersChanged(now: PrFilter[], before: PrFilter[]) {
   const [key, old] = [searchOf(setOf(now)), searchOf(setOf(before))]
+  const asks = (all: PrFilter[], id: string) => all.flatMap(filter => filter.id === id && filter.group === 'show' ? searchOf({ show: [filter.terms], narrow: [] }) : [])[0]
+  const others = now.filter(({ id }) => asks(now, id) !== asks(before, id))
+  // The count of what a filter asked for before is not its count now.
+  if (others.some(({ id }) => asks(before, id))) {
+    counted = ''
+    set(counting, true)
+    update(counts, ({ at, of }) => ({ at, of: Object.fromEntries(Object.entries(of).filter(([id]) => !asks(before, id) || !others.some(filter => filter.id === id))) }))
+  }
   if (key === old) {
     // One that came back or asks for something else has no count. A running refresh counts when it ends.
-    const asks = (all: PrFilter[], id: string) => all.flatMap(filter => filter.id === id && filter.group === 'show' ? searchOf({ show: [filter.terms], narrow: [] }) : [])[0]
-    if (visible && !read(busy) && now.some(({ id }) => asks(now, id) !== asks(before, id))) void loadCounts()
+    if (visible && !read(busy) && others.length) void loadCounts()
     return
   }
   const { list } = read(state)
@@ -470,15 +477,20 @@ async function ask() {
   if (!all || !words || (read(asking) && !read(asking)!.problem)) return
   const signal = panelSignal
   set(asking, { text: words })
-  const answer = await plugin.request('prs.ask', { text: words, filters: all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) })) }, { signal, timeoutMs: 120000 })
+  const sent = all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) }))
+  const answer = await plugin.request('prs.ask', { text: words, filters: sent }, { signal, timeoutMs: 120000 })
     .catch((e: unknown) => ({ ok: false as const, error: String(e) }))
   if (signal.aborted) return
   const before = filters.value() ?? []
-  const changes = answer.ok && 'changes' in answer.value ? answer.value.changes : null
+  const changes = answer.ok && 'changes' in answer.value ? answer.value.changes.map(step => {
+    // Verdict's own words, repeated by the agent, are not the person's: they follow the language and the conditions.
+    const { description, ...change } = step.change ?? {}
+    return description && all.some((filter, i) => filter.id === step.id && !filter.description && sent[i]!.description === description) ? { ...step, change } : step
+  }) : null
   const after = changes && applied(before, changes)
-  if (!after) {
-    // The words stay in the box.
-    set(asking, { text: words, problem: !answer.ok ? answer.error : 'refusal' in answer.value ? answer.value.refusal : t('prs.askStale') })
+  if (!after || !changesIn(before, after).length) {
+    // The words stay in the box, and so does the Undo of the change before.
+    set(asking, { text: words, problem: !answer.ok ? answer.error : 'refusal' in answer.value ? answer.value.refusal : t(after ? 'prs.askNothing' : 'prs.askStale') })
     return
   }
   set(asking, null)
@@ -967,6 +979,9 @@ function askBox(value: PrRead) {
   const page = value.list[key]
   // Said only while these filters are the ones that work.
   const left = last?.text && key === searchOf(setOf(last.after)) && (page?.at && !loading(page) ? `${total(page).toLocaleString(env.locale)}${page.more ? '+' : ''}` : read(busy) && '…')
+  // GitHub finds nothing for a label or branch that does not exist, and does not say so.
+  const names = left !== '0' ? [] : last!.after.filter(filter => filter.on && !last!.before.some(({ id, terms }) => id === filter.id && JSON.stringify(terms) === JSON.stringify(filter.terms)))
+    .flatMap(({ terms }) => terms).flatMap(({ field, not, values }) => !not && (field === 'label' || field === 'base') ? values : [])
   return <>
     <Row gap="xs">
       <Box grow><Input label={t('prs.ask')} labelHidden placeholder={t('prs.ask')} value={read(wish)} maxLength={MOST_ASKED} onChange={text => set(wish, text)} onSubmit={ask} /></Box>
@@ -979,6 +994,7 @@ function askBox(value: PrRead) {
     {last && <Stack gap="xs">
       {last.text && <Text size="xs" muted>{last.text}</Text>}
       {changesIn(last.before, last.after).map((line, i) => <Text key={i} size="sm">{line}</Text>)}
+      {!!names.length && <Text size="sm">{t('prs.checkNames', { names: names.join(', ') })}</Text>}
       <Row gap="xs" wrap>
         {left && <Text size="sm">{t('prs.left', { count: left })}</Text>}
         <Button size="xs" variant="ghost" onPress={undo}>{t('keys.undo')}</Button>

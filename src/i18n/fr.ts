@@ -965,6 +965,8 @@ export const fr: Catalog = {
   'prs.askUnusable': "La réponse de l’agent est inutilisable, rien n’a donc changé. Essayez avec d’autres mots.",
   'prs.askUnknown': "GitHub ne connaît pas ce compte, rien n’a donc changé : {people}",
   'prs.askStale': "Les filtres ont changé entre-temps, rien n’a donc été fait. Renvoyez la demande.",
+  'prs.askNothing': "Rien à changer : les filtres font déjà cela.",
+  'prs.checkNames': "Vérifiez l’orthographe, car GitHub ne signale pas un label ou une branche inconnus : {names}",
   'prs.added': "« {name} » ajouté, activé et placé au-dessus de la liste. {description}",
   'prs.addedOnly': "« {name} » ajouté. {description}",
   'prs.renamed': "« {old} » s’appelle maintenant « {name} »",
