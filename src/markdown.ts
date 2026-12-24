@@ -28,14 +28,14 @@ export function safeHref(raw: string): string | undefined {
   }
 }
 
-/** The file and line a relative link names, `./` first: that very path. The line may be only in its label. */
+/** The file and line a relative link names; its path may be shortened too. The line may be only in its label. */
 function fileLink(href: string, label: string) {
   const [, path, hash, colon] = /^(?:\.\/)?([^?#:]+)(?:#L(\d+)(?:C\d+)?(?:-L\d+(?:C\d+)?)?|:(\d+)(?:-\d+)?)?$/.exec(href) ?? []
   const line = Number(hash ?? colon ?? /:(\d+)(?:-\d+)?`?$/.exec(label)?.[1])
   if (!path || !Number.isSafeInteger(line) || line < 1) return
   try {
     const at = decodeURIComponent(path)
-    return isRepoPath(at) ? { path: './' + at, line, label: label.replace(/^`(.*)`$/, '$1') } : undefined
+    return isRepoPath(at) ? { path: at, line, label: label.replace(/^`(.*)`$/, '$1') } : undefined
   } catch {} // quiet: a broken % in the path, so it stays text
 }
 

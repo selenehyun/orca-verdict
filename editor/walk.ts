@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, type CheckStatus, checkSummary, type ProjectCheck } from '../src/format'
-import { answerOf, answersOf, type Check, type CitationPlace, citationRef, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
+import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
 import { diffSource } from '../src/gh-model'
@@ -18,7 +18,7 @@ import { addZone, button, exposeZones, fitHeight, h, keyTag, newId, now, overflo
 import { hunksDiff, keyBtn, renderBar, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
-import { LONG, answerMarkdown } from './github'
+import { LONG, announce, answerMarkdown } from './github'
 
 // ---- explanations: whole files, checks, the walkthrough ----
 /** `matches`: every file the citation can mean, the likeliest first; `path` is the one read. */
@@ -274,6 +274,13 @@ export function openWalk(id: string, at = 0, track?: string) {
   endBatch()
   render()
 }
+/** The file the person chose for a link's shortened path at one commit, kept for the next press of the same link. */
+const picks = new Map<string, string>()
+const pickKey = (id: string, { path, ref, near }: Pick<Stop, 'path' | 'ref' | 'near'>, source: Review) => JSON.stringify([id, citationRef(source, ref), path, near])
+const withPicks = (id: string, steps: (Step & CitationRead)[], source: Review): Step[] => steps.map((s) => {
+  const pick = s.kind === 'code' ? picks.get(pickKey(id, s, source)) : undefined
+  return pick ? { ...s, pick } : s
+})
 /** The line-question track lives in this frame and never becomes a review finding. */
 export function openAnswerWalk(id: string, title: string, steps: Step[], source = review, error?: string, trail?: Trail) {
   if (!source || !shows(source) || !steps.length) return
@@ -281,7 +288,7 @@ export function openAnswerWalk(id: string, title: string, steps: Step[], source 
   hub.closeWide()
   const first = steps[0]
   const path = first.kind === 'trace' ? first.hops[0].path : first.kind === 'code' ? first.path : ''
-  const finding: Finding = { id, file: path, line: 1, severity: 'info', title, message: '', thread: [], explain: { steps, requests: [] } }
+  const finding: Finding = { id, file: path, line: 1, severity: 'info', title, message: '', thread: [], explain: { steps: withPicks(id, steps, source), requests: [] } }
   walk = { id, at: 0, answer: { finding, review: source, scrollTop: walk?.answer?.scrollTop ?? diffEl.scrollTop, ...(trail ? { trail: { ...trail, listed: listFile() } } : {}) } }
   if (error !== undefined) {
     const key = checkKey(finding, walkStops(finding)[0])
@@ -330,6 +337,7 @@ function endWalk() {
   walkShown = undefined
   walkResolved = {}
   walkFailed = undefined
+  walkMatches.hidden = true
   walkToken++ // a step whose file is still being read is not shown any more
 }
 /** The person goes elsewhere: the walkthrough ends, the cursor's word on it too. */
@@ -908,7 +916,8 @@ function pickMatch(stop: Stop, pick: string) {
   const answer = walk?.answer
   if (!answer) return
   const { finding } = answer
-  const steps = finding.explain!.steps.map((s) => s.kind === 'code' && s.path === stop.path && s.ref === stop.ref ? { ...s, pick } : s)
+  picks.set(pickKey(finding.id, stop, answer.review), pick)
+  const steps = withPicks(finding.id, finding.explain!.steps, answer.review)
   walk = { ...walk!, answer: { ...answer, finding: { ...finding, explain: { ...finding.explain!, steps } } } }
   render()
 }
@@ -917,6 +926,7 @@ let onPick = (_: string) => {}
 /** Which of several files is on screen, and the others to take instead. The list stays the same element, so it keeps the focus. */
 function showMatches({ path, matches, partial }: FileText, f: Finding, stop: Stop) {
   walkMatches.dataset.step = stepOf(f, stop)
+  const wasHidden = walkMatches.hidden
   walkMatches.hidden = !matches
   if (!matches) return
   onPick = (pick) => pickMatch(stop, pick)
@@ -926,9 +936,13 @@ function showMatches({ path, matches, partial }: FileText, f: Finding, stop: Sto
     const list = h('select', { class: 'gh-pick', 'aria-label': says }, ...matches.map((at) => h('option', { value: at }, at))) as HTMLSelectElement
     list.addEventListener('change', () => onPick(list.value))
     walkMatches.dataset.drawn = drawn
-    walkMatches.replaceChildren(h('span', { 'data-say': true }, says), list)
+    walkMatches.replaceChildren(h('span', {}, says), list)
   }
   walkMatches.querySelector('select')!.value = path!
+  // Spoken here, not as `data-say`: the file is read after the redraw.
+  const line = `${says} ${path}`
+  if (wasHidden || walkMatches.dataset.said !== line) announce(line, 'cited')
+  walkMatches.dataset.said = line
 }
 /** The repository's files on GitHub at the commit the step cites. */
 function browseButton(ref: CodeRef, source: Review | undefined) {

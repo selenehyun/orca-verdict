@@ -92,7 +92,7 @@ export function questionOrigin(q?: Pick<ExplainRequest, 'origin' | 'text'>, file
   const path = files.some((file) => file.path === location.path) ? location.path : realPath(location.path)
   return isRepoPath(path) ? { ...location, path, ref: 'base' } : undefined
 }
-type CitationRead = { resolveSuffix?: true; /** The file of the thread the citation is in (rankMatches). */ near?: string; /** The file the person chose among several matches. */ pick?: string; deletedFallback?: string; preferred?: Pick<CodePlace, 'path' | 'ref'>[] }
+export type CitationRead = { resolveSuffix?: true; /** The file of the thread the citation is in (rankMatches). */ near?: string; /** The file the person chose among several matches. */ pick?: string; deletedFallback?: string; preferred?: Pick<CodePlace, 'path' | 'ref'>[] }
 export type CitationPlace = CodePlace & CitationRead & { verification?: Pick<CodePlace, 'line' | 'endLine' | 'snippet'> }
 
 /** The pinned source of line numbers in an answer. A ref pair fixes its merge base too. */
