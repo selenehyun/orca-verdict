@@ -7549,6 +7549,8 @@ if (process.argv[5] === 'gh') {
         for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
       }
       const follow = async (q, count) => {
+        await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('.gh-asked .gh-ask').getBoundingClientRect().top - 400)`) // `press` alone gets only 30 px closer a try
+        await sleep(500)
         await press('.gh-asked .gh-ask textarea')
         await type(q)
         await press('.gh-asked .gh-ask button', '질문')
