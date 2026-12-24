@@ -117,7 +117,7 @@ readline.createInterface({ input: process.stdin }).once('line', () => {
   }, { tabWs: async () => {
     if (!sandbox && !(orderModel && process.env.GH === 'checkout')) throw new Error('No checkout')
     return { path: sandbox ?? root, name: 'verdict-sandbox' }
-  } })
+  }, shares: () => {} })
 }
 let selectionEvents
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
@@ -11484,6 +11484,33 @@ if (process.argv[5] === 'keys') {
 // View settings (node real.mjs normal sample unified view-settings): the header's one gear and its menu. Every choice in it applies
 // and is saved with the menu open, a redraw keeps the menu, its focus and its scroll, the keys work with it open and closed, Esc and a
 // press outside give the focus back to the gear, and it fits 320 px and a short (zoomed) screen. Shots: W and THEME, closed and open.
+// Storage is full: a refused write asks the worker for room and goes again; with no room the bar says so, once.
+if (process.argv[5] === 'storage-full') {
+  const assert = (await import('node:assert')).strict
+  const { writeFileSync } = await import('node:fs')
+  await sleep(1500)
+  await key('Escape', 'Escape') // the guide of a first open
+  await ev(`(() => {
+    const set = orca.storage.set
+    window.__room = true
+    window.__asked = 0
+    orca.storage.set = async (k, v) => { if (window.__full) throw Object.assign(new Error('storage exceeds the 1024-key limit'), { code: 'action_failed' }); return set(k, v) }
+    window.__handlers['storage.free'] = async () => { window.__asked++; if (window.__room) window.__full = false; return { ok: true } }
+    window.__said = []
+    new MutationObserver(() => { const m = document.querySelector('[data-anchor="bar.message"]')?.textContent; if (m && m !== window.__said.at(-1)) window.__said.push(m) }).observe(document.body, { subtree: true, childList: true, characterData: true })
+    window.__full = true
+  })()`)
+  const focusView = async () => { const was = await ev(`orca.storage.get('focusMode')`); await key('f', 'KeyF'); await sleep(600); return [was ?? null, await ev(`orca.storage.get('focusMode')`) ?? null] }
+  const said = () => ev(`window.__said.filter((m) => m.includes('저장 공간이 가득')).length`)
+  assert.deepEqual([(await focusView())[1], await ev('window.__asked'), await said()], [true, 1, 0], 'room is made and the choice is saved')
+  await ev(`window.__room = false, window.__full = true`)
+  assert.deepEqual([await focusView(), await said()], [[true, true], 1], 'no room: not saved, and said')
+  writeFileSync(join(OUT, `storage-full-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await focusView()
+  assert.equal(await said(), 1, 'said once')
+  console.log('PASS: a full store makes room, or says so once')
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'view-settings') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })

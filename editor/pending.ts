@@ -5,6 +5,7 @@ import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } fr
 import { jsonSize, type Parts } from '../src/gh-model'
 import { codeOf, coded, t, text as textOf } from '../src/i18n'
 import { FRAME_KEY, type Grows, type Uploaded } from '../src/protocol'
+import { setWithRoom } from '../src/storage'
 import { caughtUp, diskTags } from './sync'
 
 const frame = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -18,6 +19,12 @@ export const onFrame = ((event: string, receive: (payload: unknown) => void) =>
     if (target === undefined || target === frame) receive(payload)
   })) as typeof orca.plugin.on
 
+/** How the editor says that storage is full (editor/main.ts). */
+let sayFull = () => {}
+export const onFull = (say: () => void) => void (sayFull = say)
+/** Every write of the editor to `orca.storage`: makes room once when it is full. */
+export const store = setWithRoom((key, value) => orca.storage.set(key, value), () => frameRequest('storage.free', {}), () => sayFull())
+
 let bindGate: Promise<string | undefined> = Promise.resolve(undefined)
 /** The tab's bind (editor/main.ts bindHome), settling to why it was refused, or nothing once bound: every request about the
  *  tab waits for it. */
@@ -26,7 +33,7 @@ export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate
  *  what names its PR itself (a read; or how a write already sent ended). */
 function needsFile(name: string, input: unknown): boolean {
   const x = input as { github?: unknown; checkout?: unknown; again?: unknown; where?: { github?: unknown } }
-  if (['review.bind', 'review.reload', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace'].includes(name)) return false
+  if (['review.bind', 'review.reload', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace', 'storage.free'].includes(name)) return false
   if (name === 'symbols.find' || name === 'symbols.text') return !x.where?.github
   return name === 'gh.load' || name === 'file.read' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
 }

@@ -684,6 +684,7 @@ export const ko: Catalog = {
   'gh.lostText': "보내지 않은 글",
   'gh.lostThread': "삭제된 댓글 또는 스레드",
   'gh.lostTextHint': "이 글이 있던 자리가 PR에서 사라졌어요. 필요한 내용을 복사한 뒤 버리세요.",
+  'storage.full': "이 기기의 Verdict 저장 공간이 가득 찼고, 저장된 리뷰가 모두 사용 중이에요. 하루가 지난 리뷰가 생길 때까지 읽던 위치, 본 파일, 비용이 저장되지 않아요.",
   'draft.failed': '이 기기에 초안을 저장하지 못했어요. {detail}',
   'draft.tooLong': '초안이 너무 길어 저장할 수 없어요. 탭을 떠나기 전에 글을 복사하세요.',
   'box.unknownHint': "질문이 전달됐는지 아직 확인할 수 없어요. 저장된 질문이 표시될 때까지 이 글을 여기에 보관해요.",

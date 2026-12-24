@@ -1,5 +1,5 @@
 import type { PluginRequestInput } from 'orca'
-import { frameRequest, sent, tab } from './pending'
+import { frameRequest, sent, tab, store } from './pending'
 import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
@@ -1519,7 +1519,7 @@ export function mountReviewOrder(host: {
   function endGuide() {
     done = true
     guide = undefined
-    void orca.storage.set(GUIDE_KEY, true).catch(() => {})
+    void store(GUIDE_KEY, true).catch(() => {})
   }
 
   function changeMap(next: boolean) {

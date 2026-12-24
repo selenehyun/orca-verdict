@@ -13,13 +13,14 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
 import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
-import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
+import { onFrame, onFull, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
 import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
+import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, wireDiff, zoneIsDrawn } from './diff'
 import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -59,7 +60,7 @@ const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
 function setMarks(next: typeof MARKS[number]) {
   explanationMarks = next
-  void orca.storage.set(MARKS_KEY, explanationMarks).catch((e: unknown) => console.warn('explanation marks mode not saved', e))
+  void store(MARKS_KEY, explanationMarks).catch((e: unknown) => console.warn('explanation marks mode not saved', e))
   render()
 }
 const FOCUS_KEY = 'focusMode'
@@ -76,7 +77,7 @@ const writePrefs = () => {
   clearTimeout(prefsTimer)
   prefsTimer = 0
   if (!prefsKey) return // this review's own is still being read
-  void orca.storage.set(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e))
+  void store(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e))
 }
 const savePrefs = () => {
   clearTimeout(prefsTimer)
@@ -106,7 +107,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
 }
 export const viewState = (): ViewState => ({ mode: diffMode, overrides: prefs.overrides })
 export function setView(next: ViewState) {
-  if (next.mode !== diffMode) void orca.storage.set(DIFF_MODE_KEY, next.mode).catch((e: unknown) => console.warn('diff layout not saved', e))
+  if (next.mode !== diffMode) void store(DIFF_MODE_KEY, next.mode).catch((e: unknown) => console.warn('diff layout not saved', e))
   diffMode = next.mode
   prefs.overrides = next.overrides
   savePrefs()
@@ -226,7 +227,7 @@ export const scrollBehavior = (): ScrollBehavior => (reduceMotion.matches ? 'aut
 export function toggleFocus(say = false) {
   focusMode = !focusMode
   if (say) flash(t(focusMode ? 'focus.on' : 'focus.off'), 3000, false)
-  void orca.storage.set(FOCUS_KEY, focusMode).catch((e: unknown) => console.warn('focus mode not saved', e))
+  void store(FOCUS_KEY, focusMode).catch((e: unknown) => console.warn('focus mode not saved', e))
   render()
   scrollToCurrent()
 }
@@ -1112,6 +1113,10 @@ export function openInOrca(path = currentLine?.file ?? current()?.file) {
 }
 listenHandoff()
 // A restarted worker has no binding for this tab: bound again at once, where it was bound before.
+let saidFull = false
+const storageFull = () => void (saidFull || ((saidFull = true), flash(t('storage.full'))))
+onFull(storageFull)
+onFrame('storage.full', storageFull)
 onFrame('worker.started', ({ gen }) => (waits.started(gen), (refusal || (boundGen !== undefined && gen !== boundGen)) && void rebind()))
 
 // ---- rendering ----
@@ -1881,6 +1886,8 @@ function pushStatus(r: Review) {
   }, 300)
 }
 
+// The worker keeps the records of the reviews used last. A tab left open counts as used, shown or not.
+setInterval(() => { if (review && bound) void tab('review.used', {}).catch(() => {}) }, NOTED_MS)
 // Heartbeat: the worker drops a report after 75 s, so a closed tab or one in a hidden workspace stops
 // counting. Only a tab that is drawn (not display:none in a background workspace) keeps it alive.
 setInterval(() => {

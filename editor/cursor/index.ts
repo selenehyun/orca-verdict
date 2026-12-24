@@ -19,7 +19,7 @@ import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { button, h, keyTag, newId } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
-import { onFrame, paced, sent, tab } from '../pending'
+import { onFrame, paced, sent, tab, store } from '../pending'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
 import * as monaco from '../../vendor/monaco/monaco.js'
@@ -1119,7 +1119,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const tag = (form === 'pointer' || form === 'idle') && tagSeen < TAG_TIMES
     if (appearing && tag) {
       tagSeen++
-      void orca.storage.set(TAG_KEY, tagSeen).catch(() => {})
+      void store(TAG_KEY, tagSeen).catch(() => {})
     }
     const lines = cue?.target.kind === 'lines' ? cue.target : null
     // These lines are painted already (the same highlight again, or another cue on the same range): hold
@@ -1650,7 +1650,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   function saveTutorial(v: string) {
     tutorial = v
-    void orca.storage.set(TUTORIAL_KEY, v).catch((e: unknown) => console.warn('tutorial state not saved', e))
+    void store(TUTORIAL_KEY, v).catch((e: unknown) => console.warn('tutorial state not saved', e))
   }
 
   // ---- colour (the cursorColor setting; `accent` follows the theme's primary colour) ----
@@ -2176,7 +2176,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
       : startRows(order, now.files.filter((f) => fileStart(now, f.path)).map((f) => f.path)).map((f) => ({ ...f, name: f.path.split('/').pop()!, target: fileStart(now, f.path)! }))
     if (!rows.length) return suppress('no-jumpable-files')
     if (was && !back) return suppress(r.github && !withFindings ? 'already-shown-for-head' : 'already-shown-for-review')
-    void orca.storage.set(key, 'shown').catch(() => {})
+    void store(key, 'shown').catch(() => {})
     targets = rows.map((f) => f.target)
     const title = finding ? t('start.finding') : t('start.title')
     el.replaceChildren()

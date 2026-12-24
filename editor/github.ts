@@ -13,7 +13,7 @@ import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } fr
 import { nameOf, sameReview } from '../src/merge'
 import { diskTags, held } from './sync'
 import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl } from './conversation'
-import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why } from './pending'
+import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
@@ -3706,7 +3706,7 @@ function openForm(text: string): HTMLElement {
   const go = async (which: 'local' | 'remote', picked?: string) => {
     const v = picked ?? input.value.trim()
     if (!ghReady || formBusy || !parsePrInput(v) || (which === 'local' && !localOk())) return
-    if (!picked && !welcome) (mode = which), void orca.storage.set('openPrMode', which).catch(() => null)
+    if (!picked && !welcome) (mode = which), void store('openPrMode', which).catch(() => null)
     formBusy = true
     paint()
     status.setAttribute('role', 'status')
