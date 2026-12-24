@@ -4700,6 +4700,12 @@ if (process.argv[5] === 'last-decision') {
     await key('Escape', 'Escape')
     await ev('document.activeElement.blur()')
     await until(visible)
+    // The box that opened above still moves this thread, and Monaco hides it while it is past the edge: then its reply box takes no focus.
+    await until(`new Promise((resolve) => {
+      const place = () => { const el = document.querySelector('${thread} .gh-reply textarea'); return el?.checkVisibility() && el.getBoundingClientRect().top }
+      const was = place()
+      setTimeout(() => resolve(typeof was === 'number' && place() === was), 200)
+    })`)
     await ev(`document.querySelector('${thread} .gh-reply textarea').focus()`)
     assert.equal(await ev('document.activeElement.matches(".gh-reply textarea")'), true)
     assert.deepEqual(await ev(`[${SAYS}, ${visible}]`), [true, false], 'hidden in a reply box')
