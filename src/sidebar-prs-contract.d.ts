@@ -53,7 +53,7 @@ declare module 'orca' {
     /** `hidden` projects are not read. `missing`: the kept list is fresh, so read only the projects it lacks. */
     'prs.read': { input: { filters: PrFilterSet; account?: string; offset?: number; read?: number; hidden?: HiddenRepo[]; missing?: boolean }; output: PrResult<PrRead> }
     /** How many PRs each of these lists has, in every repository that is not hidden. */
-    'prs.counts': { input: { account: string; lists: PrFilterSet[] }; output: PrResult<number[]> }
+    'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
     'prs.more': { input: { account: string; filters: PrFilterSet; key: string; after: string }; output: PrResult<PrProject> }
     'prs.open': { input: { account: string; key: string; number: number }; output: PrResult<string> }
     'prs.order': { input: {}; output: PrOrder }

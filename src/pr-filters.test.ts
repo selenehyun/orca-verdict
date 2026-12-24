@@ -52,7 +52,10 @@ test('the choices of 0.10.0 become the filters that show the same list, and unkn
     assert.equal(searchOf(setOf(filters)), search)
     assert.deepEqual(states(filters), expected)
   }
-  assert.deepEqual(states(builtIns({ labels: [] })), ['requested on kept', 'mine kept', 'unapproved'])
+  // No labels: nothing was left out, but the filter is there to turn on.
+  const none = builtIns({ labels: [] })
+  assert.deepEqual(states(none), ['requested on kept', 'mine kept', 'unapproved', 'wip'])
+  assert.deepEqual(none[3]!.terms, wip)
 })
 
 test('damaged saved filters are left out as a whole, and nothing usable means the built-in ones', () => {

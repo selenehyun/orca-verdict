@@ -892,8 +892,12 @@ export function sidebarRequests(
     if (cachedAccount === account) keepList(key, page, offset)
     return read
   }))
-  orca.panels.handle('prs.counts', ({ account, lists }) => result(async () => {
+  orca.panels.handle('prs.counts', ({ account, lists, hidden: hide }) => result(async () => {
     if (!Array.isArray(lists) || !lists.every(validSet)) throw new Error(coded('prs.unreadable'))
+    if (hide) {
+      await listsLoaded()
+      setHidden(hide)
+    }
     // After a restart nothing was read yet.
     if (!knownRemotes.size) knownRemotes = (await projectsOf(orca, io.remotes)).known
     const repos = [...new Set([...knownRemotes.values()].map(({ key }) => key))].filter(key => !isHidden(key))

@@ -815,6 +815,16 @@ test('counts each list in one search over every repository that is not hidden, a
   }
 })
 
+test('counts leave out hidden repositories also when the worker was restarted since they were hidden', async () => {
+  const { worker, counted } = await seed()
+  try {
+    assert.ok((await worker.request('prs.counts', { account: 'dev', lists: [sets.mine], hidden: hide('org/app') })).ok)
+    assert.deepEqual(counted, ['(repo:org/denied) is:pr is:open author:dev'])
+  } finally {
+    await worker.deactivate()
+  }
+})
+
 test('counts of more than 50 repositories are added up', async () => {
   const { worker, counted } = await seed({ many: 60 })
   try {
