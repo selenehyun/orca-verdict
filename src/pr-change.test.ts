@@ -257,6 +257,19 @@ test('a view with a large selection is kept, and one too large says it was not',
   assert.equal(x.loaded.view.questions[0].selection.code.length, 90_000)
   assert.deepEqual(await keep(2, 1_000_000), { ok: false })
 }))
+test('a long reply being written crosses to the worker in pieces and comes back whole', () => rig({ existing: true }, async (x) => {
+  const names: string[] = []
+  ;(globalThis as Any).orca = { plugin: { request: (name: string, input: Any) => (names.push(name), x.request(name, { ...input, verdictFrame: 'frame-one' })) } }
+  const { sent, whole } = await import('../editor/pending')
+  for (const [size, letter] of [[47_900, 'x'], [48_001, 'x'], [60_000, 'x'], [60_000, '한']] as const) {
+    const body = letter.repeat(size)
+    names.length = 0
+    assert.deepEqual(await sent('gh.view', { key: x.key, review: 'approval-round', at: Date.now(), view: { resolved: [], picker: false, drafts: [['reply:1', body]] } }), { ok: true })
+    assert.ok(names.filter((name) => name === 'upload.part').length > 1, `${size}: ${names}`)
+    const { view } = await whole('gh.load', { github: x.review.github, review: 'approval-round' })
+    assert.equal(view!.drafts[0]![1] === body, true, `${size} ${letter}: ${view!.drafts[0]![1].length}`)
+  }
+}))
 test('a kept view never makes an answer too big for Orca, and one Orca does not store for later is kept all the same', () => rig({ existing: true, results: { 'storage.set': ({ value }: Any) => { if (JSON.stringify(value).length > 262_144) throw new Error('value too large'); return { ok: true } } } }, async (x) => {
   const LIMIT = 1_048_576 // Orca refuses a worker's answer over it
   const wire = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length

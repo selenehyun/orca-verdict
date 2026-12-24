@@ -4,7 +4,7 @@ import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as fullPath, sep } from 'node:path'
-import { bothSides, isRepoPath, isTreePath, type DiffLine, type Hunk, type ReviewFile } from './format'
+import { bothSides, type CitedFile, isRepoPath, isTreePath, type DiffLine, type Hunk, type ReviewFile } from './format'
 import { coded } from './i18n'
 
 const WIN = process.platform === 'win32'
@@ -302,10 +302,11 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
 
 /** One file's text at a ref (`git show ref:path`), or at the merge base for `base...head` (the old side
  *  gitDiff shows); rejects when the file is not there. */
-export const gitShow = (cwd: string, ref: string, path: string, resolveSuffix = false) =>
-  gitFileAt(cwd, ref, path, resolveSuffix).then((file) => file.text)
+export const gitShow = (cwd: string, ref: string, path: string) =>
+  gitFileAt(cwd, ref, path).then((file) => file.text)
 
-export async function gitFileAt(cwd: string, ref: string, path: string, resolveSuffix = false): Promise<{ path: string; text: string }> {
+/** `resolveSuffix`: where nothing has that exact path, the one file whose path ends with it, or all of them as `matches`. */
+export async function gitFileAt(cwd: string, ref: string, path: string, resolveSuffix = false): Promise<CitedFile> {
   const refs = ref.split('...')
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
   if (!isTreePath(path)) throw new Error('path must be inside the repository')
@@ -322,10 +323,11 @@ export async function gitFileAt(cwd: string, ref: string, path: string, resolveS
       return /^\d+ blob /.test(item) && item.endsWith('/' + path) ? [item.slice(tab + 1)] : []
     })
     if (matches.length === 1) return gitFileAt(cwd, at, matches[0])
-    if (matches.length > 1) throw new Error(`More than one file matches ${path}`)
+    if (!matches.length) throw new Error(coded('cited.none', { path }))
+    return { path, text: '', matches }
   }
-  if (isDir && !resolveSuffix) throw new Error(coded('git.notFile', { path }))
-  throw new Error(listed === '' || isDir ? coded('git.noPath', { path, ref }) : `git cat-file failed: ${error.message}`)
+  if (isDir) throw new Error(coded('git.notFile', { path }))
+  throw new Error(listed === '' ? coded('git.noPath', { path, ref }) : `git cat-file failed: ${error.message}`)
 }
 
 /** A file at the repository's top on the newest of `refs` that exist here (nothing is fetched). Null when none does, undefined

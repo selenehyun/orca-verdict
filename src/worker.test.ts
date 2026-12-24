@@ -431,8 +431,12 @@ test('changed behavior retries a failed head on demand and caches a successful e
   assert.deepEqual(behaviorCache(host), [])
   assert.deepEqual(await w.request('explain.changedBehavior', behaviorInput), { checks: [] })
   assert.deepEqual(behaviorCache(host), [[]])
-  assert.deepEqual(await w.request('explain.changedBehavior', behaviorInput), { checks: [] })
+  assert.deepEqual(await w.request('explain.changedBehavior', { ...behaviorInput, cost: 'cost:pr' }), { checks: [] })
   assert.equal((await behaviorTurns()).length, 2)
+  // The answer goes with the review that used it (storage.ts).
+  const cached = Object.keys(host.data().storage).filter((key) => key.startsWith('changed-behavior:'))
+  await until(() => !!host.data().storage['used:pr'], 'the review names its cached answer')
+  assert.deepEqual((host.data().storage['used:pr'] as { also: string[] }).also, cached)
 })
 
 test('changed behavior runs for a person who never set it, not once turned off or when its setting cannot be read', async () => {
