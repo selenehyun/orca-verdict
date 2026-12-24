@@ -588,6 +588,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .conv-item:first-child { border-top-color: transparent; }
 .conv-item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); border-radius: 6px; }
 .conv-item .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
+.conv-item .gh-reply { padding: 0 12px 8px; } /* as the question box above it: the outline runs along the thread's edge */
 .conv-item > .gh-c, .conv-item > .gh-th-head + .gh-c { padding: 0; border-top: 0; }
 .conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
 .conv-item .gh-where { white-space: normal; }

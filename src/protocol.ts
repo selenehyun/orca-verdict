@@ -28,7 +28,7 @@ export type PrWhere = { owner: string; repo: string; headRef?: string; number?: 
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
 export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
 
-export type GhTurn = { id: string; q: string; since: number; /** Its place among the questions, asked or approved: a clock can go back. */ order?: number; /** Its place before an approval that is still being sent. */ askedOrder?: number; sent?: boolean; answer?: string; /** The GitHub reply its last answer suggests. */ githubReply?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
+export type GhTurn = { id: string; q: string; since: number; /** Its place among the questions, asked or approved: a clock can go back. */ order?: number; /** Its place before an approval that is still being sent. */ askedOrder?: number; sent?: boolean; answer?: string; /** It asked for a GitHub reply. */ suggest?: boolean; /** The GitHub reply its last answer suggests. */ githubReply?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
 export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; /** The changed-behavior sentence it was asked from. */ behavior?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
 export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
 /** What approving a proposal would do now. The card shows it, and the worker sends only while it still holds. */
@@ -139,7 +139,7 @@ declare module 'orca' {
      *  (`github`); else `repo` (a checkout review's): the PR of its head branch in the review's workspace
      *  (`gh pr view`), its pinned head resolved there and its pinned merge base compared with GitHub's, to tell
      *  whether the review's diff is the PR's. */
-    'gh.changePrepare': { input: { key: string; id: string; head: string; proposal: ChangeProposal }; output: ChangeTarget | { delivery: ChangeDelivery } | { step: ChangeStep } | { replacement: { proposal?: ChangeProposal; text: string; githubReply?: string } } }
+    'gh.changePrepare': { input: { key: string; id: string; head: string; proposal: ChangeProposal; suggest?: boolean }; output: ChangeTarget | { delivery: ChangeDelivery } | { step: ChangeStep } | { replacement: { proposal?: ChangeProposal; text: string; githubReply?: string } } }
     'gh.changeCancel': { input: { token: string }; output: ChangeDelivery }
     'gh.changeApply': { input: { token: string; projectId?: string; choice: AgentChoice; context: string } | Uploaded; output: ChangeDelivery }
     'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
@@ -185,7 +185,7 @@ declare module 'orca' {
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
-    'ask.replies': { input: { ids: string[] }; output: { replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
+    'ask.replies': { input: { ids: string[]; /** Those whose question asked for a GitHub reply. */ suggest?: string[] }; output: { replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
     'skills.ask': { input: SkillsWhere & { session: string; force?: boolean; /** The person just opened this session. Without it or `force`, Orca's focus stays put and a session in an unfocused workspace is not asked. */ pressed?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }
