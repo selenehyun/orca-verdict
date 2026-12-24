@@ -3595,7 +3595,8 @@ if (process.argv[5] === 'pr-intent') {
         window.__handlers['gh.load'] = async (input) => {
           if (input.ask) throw new Error('\\u2063i18n:gh.err.whichPr' + JSON.stringify({ prs: JSON.stringify([{ url, owner, repo, number, title, state }, other]) }))
           ;(window.__picked ??= []).push(input.pick?.number)
-          if (window.__picked.length === 1) throw new Error('\\u2063i18n:gh.err.network{"detail":"offline"}')
+          const refused = ['network{"detail":"offline"}', 'rateLimited' + JSON.stringify({ at: '10:20', until: Date.now() + 600_000 }), 'auth'][window.__picked.length - 1]
+          if (refused) throw new Error('\\u2063i18n:gh.err.' + refused)
           if (input.pick) Object.assign(window.__gh.pr, other, { body: 'Another reason' })
           return load(input)
         }
@@ -3603,12 +3604,14 @@ if (process.argv[5] === 'pr-intent') {
       assert.ok(await press(`b.title === "이 브랜치의 다른 PR 선택"`), 'no button to change the PR')
       await until(`document.querySelectorAll('.gh-choice').length === 2`, 'the PRs are not listed')
       await press(`b.matches('.gh-choice') && b.textContent.includes('Another PR')`)
-      // Its first read fails: said at once, the PR before is not there to write on, and the next read is of the one picked.
-      await until(`document.querySelector('.gh-banner.err')?.textContent.includes('offline')`, 'the failed read of the picked PR is not said')
-      assert.equal(await ev(`!!document.querySelector('[data-anchor="btn.ghSubmit"]')`), false, 'the PR before can still be written on')
-      assert.ok(await press(`b.matches('.gh-banner.err .btn')`), 'no retry button')
-      await until('window.__picked.length === 2', 'the PR was not read again')
-      assert.deepEqual(await ev('window.__picked'), [2, 2], 'the picked PR was dropped')
+      // Its first reads fail: said at once, the PR before is not there to write on, and the next read is of the one picked.
+      for (const said of ['offline', '10:20', 'gh auth login']) {
+        await until(`document.querySelector('.gh-banner.err')?.textContent.includes('${said}')`, `the failed read of the picked PR is not said: ${said}`)
+        assert.equal(await ev(`!!document.querySelector('[data-anchor="btn.ghSubmit"]')`), false, `the PR before can still be written on: ${said}`)
+        assert.ok(await press(`b.matches('.gh-banner.err .btn')`), 'no retry button')
+      }
+      await until('window.__picked.length === 4', 'the PR was not read again')
+      assert.deepEqual(await ev('window.__picked'), [2, 2, 2, 2], 'the picked PR was dropped')
       await until('window.__opens === 2', 'another PR kept the director')
       assert.deepEqual(await planned(), { opens: 2, pr: { url: 'https://github.com/selenehyun/verdict-sandbox/pull/2', title: 'Another PR', body: 'Another reason' } })
     }
@@ -13045,7 +13048,44 @@ if (process.argv[5] === 'return-read') {
   })
   await recover()
 
-  // 10. A write refused for the branch's PR: the reason and a button for each PR, also while a failed read is still quiet.
+  // 10. The network comes back while the last try reads, and that one still fails: read once more.
+  await check('online', async () => {
+    await fail(offline)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    for (const ms of [3000, 7000]) await ev(`window.__tick(${ms})`), await tried(++n)
+    await hold()
+    await ev('window.__tick(15000)')
+    await tried(++n, true)
+    await ev(`dispatchEvent(new Event('online'))`)
+    await land()
+    assert.match(await ev(banner), /GitHub에 연결하지 못했어요/)
+    await fail()
+    await sleep(2000) // the wait after a read that just ended
+    await wait(`!${banner}`, 'the warning is gone without a click')
+  })
+  await recover()
+
+  // 11. Hidden for the account: a read that fails for another reason does not bring the PR back.
+  for (const code of ['gh.err.auth', 'gh.err.account']) {
+    await check(code, async () => {
+      await fail(coded(code, { detail: 'other' }))
+      await skip(61_000)
+      await look('visible')
+      await tried(++n)
+      assert.equal(await ev(`!!document.querySelector('.gh-thread')`), false, 'hidden')
+      await fail(offline)
+      await skip(10_000)
+      await look('visible')
+      await tried(++n)
+      assert.match(await ev(banner), /GitHub에 연결하지 못했어요/)
+      assert.equal(await ev(`!!document.querySelector('.gh-thread')`), false, 'still hidden')
+    })
+    await recover()
+  }
+
+  // 12. A write refused for the branch's PR: the reason and a button for each PR, also while a failed read is still quiet.
   await check('which', async () => {
     const pr = { owner: 'selenehyun', repo: 'verdict-sandbox', state: 'OPEN' }
     const which = coded('gh.err.whichPr', { detail: 'two', gone: 'none', full: 'none', shown: 0, prs: JSON.stringify([{ ...pr, number: 1, title: 'one' }, { ...pr, number: 2, title: 'two' }]) })
@@ -13081,7 +13121,7 @@ if (process.argv[5] === 'return-read') {
     await wait(`(window.__loads + (window.__reloads ?? 0)) > ${n}`, 'the read a refused write dropped is made again')
   })
   await ev(`window.__handlers['gh.mutate'] = window.__mutate ?? window.__handlers['gh.mutate']; true`)
-  assert.deepEqual(broken, [], 'checks 8 to 10')
+  assert.deepEqual(broken, [], 'checks 8 to 12')
   assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
   console.log('PASS return-read')
   ws.close(); chrome.kill(); process.exit(0)

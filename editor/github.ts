@@ -740,6 +740,8 @@ let since = 0
 let quiet = ''
 const warned = () => !!error && error !== quiet
 let reading = 0
+/** The person or the network came back during a read: it may have begun too early. */
+let back = false
 let readAt = 0
 let againTimer = 0
 const looking = () => document.visibilityState === 'visible' && innerWidth > 0
@@ -752,7 +754,7 @@ function readIn(ms: number) {
   }, ms)
 }
 const limitedUntil = (msg: string) => (codeOf(msg) === 'gh.err.rateLimited' && Number(paramsOf(msg).until)) || 0
-/** Plans the next try after a failed read. Whether the failure may pass. */
+/** Plans the next try after a failed read. Whether a later read of the same PR may work: the failure passes, or is not about that PR. */
 function readFailed(msg: string) {
   const code = codeOf(msg) ?? ''
   const { detail, code: hostCode } = paramsOf(msg)
@@ -765,12 +767,13 @@ function readFailed(msg: string) {
   const next = passing ? TRIES.find((ms) => ms > gone) : undefined
   quiet = next && !warned() ? msg : ''
   if (looking() && (until || next)) readIn(until ? Math.max(until - Date.now(), 60_000) : next! - gone)
-  return passing
+  return passing || ['gh.err.rateLimited', 'gh.err.auth', 'gh.err.noGh', 'gh.err.account'].includes(code)
 }
 /** The person is back, or the network is: one read when the last one failed or is over a minute old. */
 function comeBack() {
-  if (!looking() || !(error || (active() && !provisional))) return
-  if (reading) return
+  if (!looking()) return
+  if (reading) return void (back = true)
+  if (!error && !(active() && !provisional)) return
   // Back after a while, or with the warning up already: the quiet tries start over.
   if (warned() || Date.now() - readAt > 60_000) since = 0
   const wait = (error ? limitedUntil(error) || readAt + 2_000 : readAt + 60_000) - Date.now()
@@ -792,6 +795,10 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   } finally {
     reading--
     readAt = Date.now()
+    if (back && !reading) {
+      back = false
+      if (error) comeBack()
+    }
   }
 }
 async function readPr(full: boolean, mode: 'restore' | 'force') {
@@ -841,12 +848,12 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const msg = why(e)
     // No PR for the branch is not a failure: the review is simply not linked.
     const code = codeOf(msg)
-    const passing = code !== 'gh.err.noPr' && readFailed(msg)
-    if (picked === pick && !passing) pick = undefined
+    const again = code !== 'gh.err.noPr' && readFailed(msg)
+    if (picked === pick && !again) pick = undefined
     if (quiet === msg && active() && !settling()) return (error = msg), void (ended && host.render()) // nothing else on screen changes
     error = code === 'gh.err.noPr' ? '' : msg
-    // A PR picked and not read yet: the one before is not there to write on.
-    status = !error ? 'off' : loadHere() && !(picked && pick) && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : warned() ? 'error' : 'loading'
+    // Only a read that succeeds brings back a PR that is hidden: for its account, or for another one picked.
+    status = !error ? 'off' : active() && code !== 'gh.err.account' && code !== 'gh.err.auth' ? 'ready' : warned() ? 'error' : 'loading'
     host.render()
   }
 }
