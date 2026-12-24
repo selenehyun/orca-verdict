@@ -4140,6 +4140,184 @@ if (process.argv[5] === 'finish-command') {
   console.log('PASS finish-command')
   process.exit(0)
 }
+// The last undecided finding (node real.mjs normal|off sample unified last-decision [after], PERSIST=marks): its card closes, the code stays,
+// the finish button has the focus, and the bar says what is next until it is done.
+if (process.argv[5] === 'last-decision') {
+  const assert = (await import('node:assert/strict')).default
+  const shot = async (name) => writeFileSync(join(OUT, `last-decision-${name}-${level}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const until = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(`${expr}: ${await ev('document.body.innerText.slice(-300)')} ${logs.join(' ')}`)
+  }
+  const press = async (sel) => {
+    const at = await ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r?.height ? [r.x + r.width / 2, r.y + r.height / 2] : null })()`)
+    assert.ok(at, sel)
+    await click(...at)
+  }
+  const TEXT = '모두 판정했어요. ⌘↵로 리뷰를 완료하세요'.replace('⌘', process.platform === 'darwin' ? '⌘' : 'Ctrl+')
+  const SAYS = `document.querySelector('.bar .msg-line').textContent === ${JSON.stringify(TEXT)}`
+  await until("!!window.__text && !!document.querySelector('.card')")
+  const seeded = await ev('window.__text')
+  /** All decided but `ids`; the last of them is open. */
+  const leave = async (ids, change = {}) => {
+    const review = JSON.parse(seeded)
+    for (const f of review.findings) {
+      delete f.decision
+      if (!ids.includes(f.id)) f.decision = { state: 'accepted', at: '2026-12-18T10:00:00Z' }
+      else Object.assign(f, change)
+    }
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify(review))})`)
+    await until(`!(${SAYS})`)
+    await ev(`document.querySelector('.row[data-anchor="row.${ids.at(-1)}"]').click()`)
+    await until(`!!document.querySelector('.card#card-${ids.at(-1)}')?.getBoundingClientRect().height`)
+    await sleep(900)
+  }
+  const place = (line) => ev(`(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replace(/\\u00a0/g, ' ').includes(${JSON.stringify(line)})); return l && Math.round(l.getBoundingClientRect().top) })()`)
+  const state = () => ev(`({ card: !!document.querySelector('.card'), says: ${SAYS}, focus: document.activeElement.dataset.anchor, dialog: !!document.querySelector('.summary') })`)
+  const closed = { card: false, says: true, focus: 'bar.send', dialog: false }
+  const undone = async (id, why) => {
+    await key('u', 'KeyU')
+    await until(`!!document.querySelector('.card#card-${id}')`)
+    await sleep(300)
+    assert.equal(await ev(`JSON.parse(window.__ackBuffer()).findings.some((f) => f.id === '${id}' && f.decision)`), false, why)
+    assert.equal(await ev(`document.querySelector('.bar .msg-line').dataset.say ?? null`), null, why + ': the sentence is gone')
+  }
+  const id = 'post-not-idempotent', code = "method: 'POST'"
+
+  if (process.argv[6] === 'shots') {
+    await leave([id])
+    await shot('open')
+    await key('a', 'KeyA')
+    await sleep(2600)
+    await shot('decided')
+    await sleep(4500)
+    await shot('later')
+    process.exit(0)
+  }
+  const done = async (why) => {
+    await until("!document.querySelector('.card')")
+    await until(SAYS)
+    await sleep(200)
+    assert.deepEqual(await state(), closed, why)
+  }
+  if (process.argv[6] !== 'after') {
+    // A screen reader's lines, as they come.
+    await ev(`window.__said = []; new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((n) => window.__said.push(n.textContent)))).observe(document.querySelector('.question-status'), { childList: true }); true`)
+    for (const how of ['key', 'button']) {
+      await leave([id])
+      const before = [await place(code), await ev("document.querySelector('.diff').scrollTop")]
+      assert.ok(before[0])
+      await ev('window.__said.length = 0')
+      how === 'key' ? await key('a', 'KeyA') : await press('.card [data-anchor="btn.accept"]')
+      await until("!document.querySelector('.card')")
+      await sleep(300)
+      assert.deepEqual([await place(code), await ev("document.querySelector('.diff').scrollTop")], before, how + ': the code stays')
+      await sleep(how === 'key' ? 5500 : 2200) // longer than the 5 s the cursor's words had
+      assert.deepEqual(await state(), closed, how)
+      await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), title: 'Redrawn' })); true`)
+      await until("document.querySelector('h1').textContent === 'Redrawn'")
+      assert.deepEqual(await state(), closed, how + ': redrawn')
+      assert.equal(await ev(`window.__said.filter((x) => x.includes('모두 판정했어요')).length`), 1, how + ': said once')
+      assert.equal(await ev(`[...document.querySelectorAll('.ac-label, .ac-layer *')].some((x) => x.checkVisibility() && x.textContent.includes('모두 판정했어요'))`), false, 'the cursor does not repeat it')
+      await undone(id, how)
+    }
+    // Dismissed with a reason.
+    await leave([id])
+    await key('d', 'KeyD')
+    await sleep(200)
+    await key('1', 'Digit1')
+    await done('dismissed')
+    await undone(id, 'dismissed')
+
+    // A picked option.
+    await leave([id], { options: ['Send a key', 'Never retry'] })
+    await key('2', 'Digit2')
+    await done('a picked option')
+
+    // Several at once: U brings back the one that was open, the next U the other.
+    await leave(['magic-retries', id])
+    for (const x of ['magic-retries', id]) {
+      await ev(`document.querySelector('.row[data-anchor="row.${x}"]').click()`)
+      await sleep(200)
+      await key('x', 'KeyX')
+    }
+    await key('a', 'KeyA')
+    await done('several')
+    await undone(id, 'several')
+
+    // From its walkthrough: the code is back at the finding.
+    await leave([id])
+    await key('e', 'KeyE')
+    await until("!document.querySelector('.walk').hidden")
+    await sleep(300)
+    await key('a', 'KeyA')
+    await done('a walkthrough')
+    assert.ok(await ev("document.querySelector('.walk').hidden"))
+    const at = await place(code)
+    assert.ok(at > 60 && at < await ev('innerHeight - 60'), 'the finding is on screen: ' + at)
+    console.log('PASS last-decision')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
+
+  // Text in the card's box is back with the card. Esc in the finish dialog leaves U and the sentence as they were.
+  await leave([id])
+  await key('c', 'KeyC')
+  await until("document.activeElement.matches('.compose.in-card textarea')")
+  await cdp('Input.insertText', { text: 'Half a thought' })
+  await sleep(500) // the card has its new height
+  await press('.card [data-anchor="btn.accept"]')
+  await done('with a text begun')
+  // With its character, or Chrome does not press the button.
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await until("!!document.querySelector('.summary')")
+  assert.equal(await ev("document.querySelector('.bar .msg-line').textContent"), '', 'gone behind the dialog')
+  await key('Escape', 'Escape')
+  await done('back from the dialog')
+  await undone(id, 'after the dialog')
+  assert.equal(await ev("document.querySelector('.compose.in-card textarea')?.value"), 'Half a thought')
+
+  // Decided again from the list: the card stays, as before.
+  await key('Escape', 'Escape')
+  await key('a', 'KeyA')
+  await done('accepted again')
+  await ev(`document.querySelector('.row[data-anchor="row.${id}"]')?.click() ?? document.querySelector('#card-${id}').click()`)
+  await until("!!document.querySelector('.card')")
+  await key('a', 'KeyA')
+  await sleep(2600)
+  assert.ok(await ev(`!!document.querySelector('.card') && ${SAYS}`), 'a finding decided before stays open')
+
+  // The tab left and come back to: no card opens by itself, and the sentence is there.
+  await leave([id])
+  await key('a', 'KeyA')
+  await done('before leaving the tab')
+  await ev('window.__ackBuffer(); true') // saved
+  await sleep(600)
+  await cdp('Page.reload')
+  await until(`document.querySelector('.bar .msg-line') && ${SAYS}`)
+  await sleep(800)
+  assert.equal(await ev("!!document.querySelector('.card')"), false, 'still closed after a tab return')
+  // A new finding takes the sentence away; so does the hand-off.
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.findings.push({ ...r.findings[0], id: 'new', decision: undefined, title: 'New' }); window.__replace(JSON.stringify(r)) })()`)
+  await until(`!(${SAYS})`)
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.findings.pop(); window.__replace(JSON.stringify(r)) })()`)
+  await until(SAYS)
+  await ev(`(() => { window.__handlers['review.diskText'] = async () => ({ text: window.__text }); window.__handlers['review.handoff'] = async () => ({}) })()`)
+  await press('[data-anchor="bar.send"]')
+  await until("!!document.querySelector('.summary .send-review')")
+  await press('.summary .send-review')
+  bundle('src/decisions.ts')
+  const { submissionKey } = await import(join(OUT, 'rd', 'decisions.mjs'))
+  const sent = submissionKey(JSON.parse(await ev('window.__ackBuffer()')))
+  await ev(`window.__pon['handoff.done'].forEach((f) => f({ result: { agent: 'claude', at: new Date().toISOString(), path: 'live', workspace: 'sample', terminalId: 't-1', file: 'x', key: ${JSON.stringify(sent)} } }))`)
+  await until("document.querySelector('.bar .send').disabled && document.querySelector('.bar .send').textContent.includes('전달')")
+  assert.equal(await ev("document.querySelector('.bar .msg-line').dataset.say ?? null"), null, 'handed over')
+  console.log('PASS last-decision after')
+  process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+}
 if (process.argv[5] === 'review-frames') {
   await ev(`(() => {
     const disk = JSON.stringify({ ...JSON.parse(window.__text), title: 'Latest client review' })
