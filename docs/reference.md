@@ -73,10 +73,10 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `skills/init-review-md/SKILL.md` | The skill that drafts a `REVIEW.md`: installed with `npx skills add`, and returned by `review_guide` |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
-| `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally before every push. Set `PR_BODY` to check a proposed PR body. |
-| `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks. Runs once before a release ([Releasing](#releasing)); a PR runs the steps that cover its diff. |
+| `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally. Set `PR_BODY` to check a proposed PR body. |
+| `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks. GitHub runs it as the full check (next rows). |
 | `scripts/shots/scenes.txt`, `scripts/shots/scenes.mjs` | The browser scenes of the full check, one command per line, and their runner. `check.sh` runs them all; the GitHub `full-check` runs one shard per job, balanced by the seconds in the list. Add a new scene to the list only |
-| `.github/workflows/full-check.yml` | Runs all of `check.sh` on each push to `main`, and by hand on the head of a branch, such as a risky PR's: `gh workflow run full-check.yml --ref <branch>`. It does not run on PRs by itself. A failed scene's log and pictures are in the run's artifacts. The file pins the Orca version and its checksum, and says how to update them |
+| `.github/workflows/full-check.yml` | The full check: every step of `check.sh`, on Linux, so it does not cover the Mac's Cmd keys and Apple fonts. Runs on each push to `main`, and on a branch's head when [started by hand](#develop). It does not run on PRs by itself; [Checks](../AGENTS.md#checks) says when to start it. A failed scene's log and pictures are in the run's artifacts. The file pins the Orca version and its checksum, and says how to update them |
 | `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
 | `assets/` | The plugin icon, the images of the plugin's Orca page (drawn by `scripts/docs.mjs`), and the README's composed pictures in `assets/readme/` (committed by hand) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
@@ -603,11 +603,12 @@ Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` fi
 
 ```sh
 orca plugin types .                # generate the types tsc needs in a fresh clone
-sh scripts/check-ci.sh             # run after committing and before every push
-sh scripts/check.sh                # the full check, before a release; a PR runs the related steps from it
-node scripts/shots/scenes.mjs 3/12 # one shard of its browser scenes, as GitHub's full-check runs them
+sh scripts/check-ci.sh             # the shared CI checks, on the committed files
+gh workflow run full-check.yml --ref <branch>   # the full check, on GitHub, on the pushed head of the branch
 npx -p typescript@7.1.2 tsc -p .
 orca plugin test . --json          # format, reducer, git parser, merge (mockEditorHost), worker (mountWorker), MCP tools
+# Only some test files, through the loader inside the Orca app (macOS path), since `orca plugin test` takes only the whole plugin:
+ORCA_PLUGIN_TEST_ROOT="$PWD" node --import /Applications/Orca.app/Contents/Resources/app.asar.unpacked/resources/plugins/declarative/orca-test-register.mjs --test src/cursor/geometry.test.ts
 orca plugin check . --json
 node scripts/validate.mjs           # orca plugin validate on every loaded file, in groups: no warning but its own file limit
 orca plugin release-entry . --json  # what an install of HEAD would refuse: symlinks, file names, size limits
@@ -674,9 +675,9 @@ Use the [regenerate-pictures skill](../.agents/skills/regenerate-pictures/SKILL.
 
 ## Parallel development
 
-The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree generates Orca types and the dev copy from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so `sh scripts/check.sh` works at once; use `scripts/shots/` for anything visual.
+The agent rules (checks, rebasing, PRs, shots) are in [AGENTS.md](../AGENTS.md). One worktree per task, each on its own branch with a PR into `main`. A new worktree generates Orca types and the dev copy from `orca.yaml` and agents wait for it (`setupAgentStartupPolicy: wait-for-setup`), so the checks work at once; use `scripts/shots/` for anything visual.
 
-Before merging a PR, pass the [related checks](../AGENTS.md#checks) and follow the `ponytail-review` [merge gate](../AGENTS.md#repo-rules).
+Before merging a PR, pass the [checks](../AGENTS.md#checks) and follow the `ponytail-review` [merge gate](../AGENTS.md#repo-rules).
 
 Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Verdict. All development copies share that key, but each generated manifest names its own server file. Load only the owner’s copy. Live checks in Orca happen on `main` after the PR is merged.
 
@@ -688,7 +689,7 @@ Before bumping the version or creating the tag, run `node scripts/flow.mjs` once
 
 If it fails, read the failing step and log lines. For a product or tool connection problem, stop the release and fix the cause. If the logs show that the model simply skipped an expected tool call (such as `review_add_explain_steps`), retry once. If the retry fails or the cause is unclear, stop the release and notify the owner.
 
-The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and run the full check on its head, so it covers that commit plus the release PR's own changes. The full check is two runs, and both must pass: on GitHub, `gh workflow run full-check.yml --ref <release branch>`, and once `sh scripts/check.sh` on a Mac, because Cmd keys and Apple's fonts run only there. If `main` moves or the release PR changes before the merge, rebase if needed and run both again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
+The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and pass the [full check](#develop) on that exact head, so it covers that commit plus the release PR's own changes. If `main` moves or the release PR changes before the merge, rebase if needed and run it again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
 
 After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Confirm it selects the new version and prints an approval prompt.
 
