@@ -500,32 +500,44 @@ export function modelCatalog(orca: OrcaWorkerApi, id: string, agent: string, res
   }, modelsKey(id, agent), restore)
 }
 
-export async function agentPicker(orca: OrcaWorkerApi, id: string, launchBudget?: number, restore?: true | 'peek'): Promise<AgentPicker> {
-  const cached = restore === 'peek' ? cachedSnapshot<InstalledAgent[]>(`installed:${id}`, true) : undefined
-  const list: Promise<Omit<AgentPicker, 'choice'>> = restore === 'peek'
-    ? Promise.resolve(cached ? { agents: cached.value, stale: true } : {})
-    : installedAgents(orca, id, restore).then(({ value: agents, stale }) => ({ agents, ...(stale ? { stale } : {}) }), (e: Error) => ({ error: e.message }))
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // Keep the previous launch budget while the picker can wait for a busier Orca instance.
-  const catalog = launchBudget === undefined ? list : Promise.race([list, new Promise<Omit<AgentPicker, 'choice'>>((resolve) => {
-    timer = setTimeout(() => resolve({}), launchBudget)
-  })]).finally(() => clearTimeout(timer))
-  const [value, info] = await Promise.all([orca.settings.get('fixAgent'), catalog])
+/** The agent the person chose for new sessions; none: Orca's default. */
+async function chosenAgent(orca: OrcaWorkerApi): Promise<AgentChoice | undefined> {
+  const value = await orca.settings.get('fixAgent')
   const saved = typeof value === 'string' ? value.trim() : ''
   if (saved.startsWith('{')) {
     try {
       const { id, model, effort } = JSON.parse(saved)
-      if (typeof id === 'string' && id && typeof model === 'string' && model) return { choice: { id, model, ...(typeof effort === 'string' && effort ? { effort } : {}) }, ...info }
+      if (typeof id === 'string' && id && typeof model === 'string' && model) return { id, model, ...(typeof effort === 'string' && effort ? { effort } : {}) }
     } catch {
       // A free-form setting is still the agent ID the person entered.
     }
   }
-  return { choice: { id: saved || info.agents?.find((a) => a.default)?.id || 'claude' }, ...info }
+  return saved ? { id: saved } : undefined
+}
+
+export async function agentPicker(orca: OrcaWorkerApi, id: string, restore?: true | 'peek'): Promise<AgentPicker> {
+  const cached = restore === 'peek' ? cachedSnapshot<InstalledAgent[]>(`installed:${id}`, true) : undefined
+  const list: Promise<Omit<AgentPicker, 'choice'>> = restore === 'peek'
+    ? Promise.resolve(cached ? { agents: cached.value, stale: true } : {})
+    : installedAgents(orca, id, restore).then(({ value: agents, stale }) => ({ agents, ...(stale ? { stale } : {}) }), (e: Error) => ({ error: e.message }))
+  const [chosen, info] = await Promise.all([chosenAgent(orca), list])
+  const preferred = info.agents?.find((a) => a.default)
+  const choice = chosen ?? (preferred && { id: preferred.id })
+  return { ...(choice ? { choice } : {}), ...info }
+}
+
+/** What a new session opens. The person's own choice waits for nothing (Orca checks the launch too); Orca's default is
+ *  waited for, and never guessed: another agent than theirs would get the work. */
+async function agentToOpen(orca: OrcaWorkerApi, id: string): Promise<{ choice: AgentChoice; agents?: InstalledAgent[] }> {
+  const chosen = await chosenAgent(orca)
+  if (chosen) return { choice: chosen, agents: cachedSnapshot<InstalledAgent[]>(`installed:${id}`)?.value }
+  const { choice, agents, error } = await agentPicker(orca, id)
+  return choice ? { choice, agents } : nothingTyped(new Error(coded('agent.defaultUnknown', { reason: error ?? 'no default' })))
 }
 
 /** Only called once a new session is needed. An uncertain CLI result is never retried as another launch. */
 export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string | AgentChoice, before?: () => Promise<unknown>) {
-  const { choice, agents } = agent === undefined ? await agentPicker(orca, workspaceId, 1500) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
+  const { choice, agents } = agent === undefined ? await agentToOpen(orca, workspaceId) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
   const name = agentName(choice, agents)
   const refused = (key: 'agent.choiceUnavailable' | 'agent.modelUnavailable', detail = '') =>
     nothingTyped(new Error(coded(key, { agent: name, model: choice.model ?? '', detail: detail ? ` ${detail}` : '' })))

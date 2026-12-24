@@ -60,6 +60,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
 | `editor/cards.ts` | The finding cards, comment and dismiss boxes, the bottom bar, 마치기 and the hand-off, and the editor's keys |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기) and the indicators: 예상 비용, 검사, 마지막으로 본 이후 |
+| `editor/keys.ts` | The window that [changes the keys](#changing-keys) |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.ts` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`) |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
@@ -111,7 +112,7 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
 - **Approved PR edits**: `change-send:` records keep each approval, so an edit is never sent twice, and `change-desk:` records keep the question cards that hold a proposal, so they are back after a restart. Both are removed after 30 days.
 - **Replies** to your questions, edit proposals and their results stay on this computer, in `~/.verdict/replies/`, for 30 days.
 - **Settings** (`settings:own`): the [settings table](#settings) below.
-- The cursor also keeps in `orca.storage`: `cursor.tutorial` (`done`, `skipped`, `told`), `cursor.tagSeen` and `director.prWarm` (the start order and hunk summaries of the newest 30 review diffs). The reviews folder is fixed at `<workspace>/.orca/reviews/` because the MCP server cannot read plugin settings and its path checks depend on it.
+- The cursor also keeps in `orca.storage`: `cursor.tutorial` (`done`; `skipped`, saved when the guide first starts by itself and kept if it is left before its last step; `told`, after the one later pointer to View settings), `cursor.tagSeen` and `director.prWarm` (the start order and hunk summaries of the newest 30 review diffs). The reviews folder is fixed at `<workspace>/.orca/reviews/` because the MCP server cannot read plugin settings and its path checks depend on it.
 - When Verdict writes a review or the ledger, or opens a review under `.orca/reviews/`, in a git workspace where that folder is not ignored yet, it appends `.orca/reviews/` (prefixed with the workspace's path below the repo's top) to the repo's local exclude (`git rev-parse --git-path info/exclude`, shared by its worktrees; never `.gitignore`). It does this once per workspace per run. Review files then do not count as uncommitted; Orca's delete-workspace dialog lists them as local-only instead. A failure is logged and retried on the next write or open.
 
 ### Settings
@@ -184,7 +185,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `⇧S` | Override just the current file (key only) |
 | `B` | Fold / open the list on the left (also `≡` in the header) |
 | `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note stay shown (off by default; also in View settings) |
-| `O` | Open the current file in Orca's editor (also each file's `↗ 파일 열기`) |
+| `O` | Open the current file in Orca's editor (also each file's `↗ 파일 열기`, and the one in the window a definition opens) |
 | `E` | Follow the explanation: the diff becomes the whole file of each step, its lines lit and its note under them. `Space` / `→` next, `←` back, `Esc` back to the diff; "이해됐어요" at the last step |
 | `⌘`+click or `F12` on a name (`Ctrl`+click on Windows and Linux) | Go to its [definition](#definitions-and-usages); on the definition itself, peek at its usages |
 | `⇧F12` / `⌥F12` on a name | Peek at its usages / at its definition, without leaving |
@@ -198,18 +199,28 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 
 ### Changing keys
 
-The letters and `?` in the table are defaults. Each one has a `Key: …` setting under Settings → Plugins → Verdict. A change applies at once in open reviews, to the keys, the buttons, the tooltips and the guide.
+The letters and `?` in the table are defaults. A change applies at once in open reviews, to the keys, the buttons, the tooltips and the guide.
+
+Choose **Change shortcuts…** (`단축키 바꾸기…`) in View settings. The window lists every action in groups, with a search by name or key. Press an action's key, then the new one: it is saved at once.
+
+- **While it waits for a key,** `Esc` or a click elsewhere cancels, and a modifier alone does nothing. No review key acts while the window is open.
+- **A key that another action uses,** or one that is not changeable, is not saved. The row says why and waits for another key.
+- **With Hangul or another non-Latin script on,** the key's place counts: the `ㅁ` key gives `A`. The single letters still work in a review only with Latin input on.
+- **`↺`** goes back to the default key and **`×`** leaves the action without one. **Reset all** resets every changed key after a second press.
+- **If Orca can't save a key,** the row says so and shows the key that works.
+
+Each action also has a `Key: …` setting under Settings → Plugins → Verdict, which holds the same key as text:
 
 - **What to type:** one letter or symbol (`A`, `?`), or a key with Shift, Cmd, Ctrl or Alt (`Shift+J`, `Cmd+Shift+K`, `Alt+Slash`). `F1` to `F24` work too. Case and spaces do not matter. `Cmd` is Ctrl on Windows and Linux. Type the letter in Latin script: `ㅁ` is not read as `A`. Symbols with Shift, Cmd, Ctrl or Alt follow the US keyboard. A symbol your keyboard types with AltGr or Option, such as `[` on a German one, does not work as a key.
 - **When Orca does not answer** (it limits how often a plugin may ask), Verdict keeps the last keys it read and asks again. A review that has read none yet has no letter keys until Orca answers; its buttons work.
 - **No key:** type `none`. An empty box, or one with only spaces, means the default.
-- **A text Verdict cannot use** leaves the default key working: one it cannot read, or a key that is not changeable. Orca's settings show no error for it; View settings in the review says which one.
+- **A text Verdict cannot use** leaves the default key working: one it cannot read, or a key that is not changeable. Orca's settings show no error for it; View settings and the shortcuts window say which one.
 - **Two actions on one key:** a key you chose wins over a default. Of two you chose, the first in the settings list keeps it. The other action has no key, and View settings says why.
 - **Shift and a letter** does what the letter does, unless an action has that Shift key. With `Shift+J` moved elsewhere, `⇧J` is `J`.
 - **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵`, `⇧⌘↵`, and the keys for [definitions and usages](#definitions-and-usages): `F12`, `⇧F12`, `⌥F12`, `F4`, `⇧F4`, and on macOS `⌃-` and `⌃⇧-`.
 - Keys that Orca uses itself, such as `Cmd+B` and `Cmd+P`, never reach the review.
 
-**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. The menu ends with where to change the keys. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
+**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**.
 
@@ -233,7 +244,7 @@ The agent uses the decision ledger and writes a review in `.orca/reviews/`. It c
 
 When you are elsewhere in Orca, a desktop notification tells you when the agent answers, attaches a fix or completes a review round.
 
-Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace.
+Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace. With no agent chosen, a new session opens Orca’s default: Verdict waits for Orca to name it, and opens nothing if that fails.
 
 A question box starts with the icon of the agent that gets the question, where a comment box has the GitHub mark: the running session's, else that of the closed session the question reopens, else the chosen agent's. The place stays empty until that is known, and for a question about a finding that a background call answers: one without a session, or one that asks for a check.
 
@@ -247,6 +258,7 @@ Unsent questions, comments and dismiss notes stay on this computer. When you reo
 This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. The link also shows the definition when an earlier search has already loaded the code for it. Pointing at a name starts no search and reads no files. `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
 
 - One definition: Verdict goes to it, in the diff when its line is shown there, else in the whole file at the reviewed commit. Several (overloads, merged declarations) open in the peek. None: a message at the name says why, until the next key.
+- `↗ 파일 열기` or `O` in that window opens the file in Orca's editor, at its top. The window shows the reviewed commit and the editor the file on disk, so Verdict compares the two first. When they differ it says so and opens the file only when you press again. When the file isn't on disk it says that. When the window could not read the file there is nothing to compare: it says so, and opens the file when you press again.
 - The peek opens under the line: code on the left, places by file on the right. `↑` / `↓` choose, `Enter` or a double click goes there, `Esc` closes it and cancels the search. Drag its lower edge to resize it. In a narrow window only the list shows.
 - Usages come in the order they are confirmed: this review's files first, then the nearest folders.
 - A name on a deleted line is looked up in the base commit, under the file's old path. In a review of uncommitted changes, the review's own snapshot is searched.
@@ -351,7 +363,7 @@ Unsent text, open boxes, question cards and the chosen verdict belong to one rev
 
 1. **기존 세션에 보냈습니다**: the session that wrote the review (`createdBy.sessionId`) is open in an Orca terminal. It gets the prompt with `terminal.sendText` at once, also while it works: the summary then says `작업 중인 에이전트에게 전달했어요. 진행 중인 작업을 마치면 읽어요.` (`handoff.queued`). Measured on scratch agents: Claude Code shows the typed prompt as `Queued` and runs it as its next turn when the current one ends; Codex takes it into the running turn and answers it there. Only a `blocked` agent (a permission or question prompt on screen, where typing would answer it) is waited for (15 min at most), and the summary says so.
 2. **이전 세션을 다시 열었습니다**: that session is closed, so it is resumed with `agent.resume`, then given the prompt. A review without `createdBy` resumes the workspace's newest session that no terminal runs; the summary names it.
-3. **에이전트를 시작했습니다**: otherwise a new agent (`fixAgent` setting, default `claude`) with `agent.launch`.
+3. **에이전트를 시작했습니다**: otherwise a new agent (`fixAgent` setting, else Orca’s default) with `agent.launch`.
 
 A plugin cannot save a custom editor tab, so on 에이전트에게 고치게 하기 the worker writes the submitted review to the file itself (merged by id with what an agent wrote meanwhile), the tab goes back to the file so there is no unsaved dot, and nothing waits for ⌘S. ⌘S only saves; pressing it before or after the hand-off changes nothing about it. The editor's frame is not told its file's path, so the worker finds the file by title and finding ids anywhere in the review's workspace (then the focused one, then the others): `.orca/reviews/` is only where new reviews go, and a review opened from `examples/` hands off the same way. The MCP tools take that `path` for any `.orcareview` inside the workspace (no links out of it); `id` still means `.orca/reviews/<id>.orcareview`. A failed hand-off says what went wrong and how to tell an agent yourself; it never asks for ⌘S, which the hand-off does not need. The prompt is `FIX_PROMPT` in `src/handoff.ts`: read `review_get_decisions`, fix only accepted findings, answer questions with `review_answer`, apply instructions, `review_attach_fix`, run the project's checks, no commit, push or GitHub posting. The handoff (path, agent, session, terminal, time) is written to the review as `handoff`, so a second press or a reopen shows it with a **터미널 보기** button (`terminal.focus`) instead of starting another agent. On failure the summary shows the reason and the manual path.
 
