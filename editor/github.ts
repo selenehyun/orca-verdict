@@ -992,7 +992,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       for (const id of view.more ?? []) shownWhole.add(id)
       for (const [asset, w, h] of view.sizes ?? []) pictureSizes.set(asset, [w, h])
       // The first read can come long after the frame: what the person opened or types in by then wins over the visit before.
-      const typing = !!focusKey || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"], input[type="search"]')
+      const typing = !!focusKey || desk.submitOpen || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"], input[type="search"]')
       if (!typing) {
         showPicker = view.picker
         returnFocus = view.focus ?? ''
@@ -1000,7 +1000,8 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       }
       if (view.composer) desk.composer ??= boxOf(view.composer)
       desk.editing ??= view.editing
-      if (view.submit && !desk.submitOpen) (desk.submitOpen = !typing), (desk.submitEvent = view.submit)
+      if (view.submit && !desk.submitOpen && !desk.submitRevision) (desk.submitOpen = !typing), (desk.submitEvent = view.submit)
+      const opened = new Set(desk.askOpen)
       for (const id of view.askOpen ?? []) desk.askOpen.add(id)
       for (const question of view.questions ?? []) {
         if (!sameReview(question.review, now) || desk.asked.some((a) => a.turns[0]?.id === question.turns[0]?.id)) continue
@@ -1012,15 +1013,30 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
         if (question.selection) question.inlineSelection = true
         desk.asked.push(question)
       }
+      // One box at a time, as showBox: the saved one gives way to the question or reply the person is at.
+      const box = document.activeElement
+      const at = focusKey || (box instanceof HTMLTextAreaElement && box.dataset.key)
+      for (const { id: thread } of threads) {
+        const open = askBoxes(thread)
+        if (at === `reply:${thread}` || open.some((id) => opened.has(id))) for (const id of open) if (!opened.has(id)) desk.askOpen.delete(id)
+      }
       if (waiting().length) poll()
+      const on = desk
       for (const [key, text] of view.drafts) {
-        keep(desk, key, text)
-        // The box typed in gets the saved text now: its next letter would write over it, and a redraw gives the caret back by the text.
-        const box = document.activeElement
-        if (!(box instanceof HTMLTextAreaElement) || box.dataset.key !== key) continue
-        const { selectionStart, selectionEnd } = box
-        box.value = desk.drafts.get(key) ?? ''
-        box.setSelectionRange(selectionStart, selectionEnd)
+        // An edit box holds the whole comment: one left as it was, then or now, adds nothing to the other.
+        if (threadOf(key)?.comments.some((c) => key === `edit:${c.id}` && c.body === text)) continue
+        if (untouched(on, key)) on.drafts.delete(key)
+        if (!(box instanceof HTMLTextAreaElement) || box.dataset.key !== key) {
+          keep(on, key, text)
+          continue
+        }
+        // The box typed in gets the saved text too: its next letter would write over it, and a redraw gives the caret back by the text.
+        host.afterText(() => {
+          keep(on, key, text)
+          const { selectionStart, selectionEnd } = box
+          box.value = on.drafts.get(key) ?? ''
+          box.setSelectionRange(selectionStart, selectionEnd)
+        })
       }
       redrawEntries()
     }
