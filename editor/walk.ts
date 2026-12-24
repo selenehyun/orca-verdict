@@ -757,7 +757,7 @@ export function renderWalk() {
     walkEl.hidden = true
     if (!diffEl.hidden) return
     diffEl.hidden = false
-    for (const s of sections.values()) (fitHeight(s), measureAgain(s)) // drawn while it was hidden (an outside write): laid out at no size
+    for (const s of sections.values()) (fitHeight(s), measureAgain.observe(s.section)) // drawn while it was hidden (an outside write): laid out at no size
     return
   }
   diffEl.hidden = true
