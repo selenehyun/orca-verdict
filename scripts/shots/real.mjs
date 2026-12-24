@@ -940,8 +940,15 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await ev('window.__behavior.review'), true, 'the review is on screen before the request')
   if (level === 'off' || scenario === 'decided') assert.equal(await ev('window.__behavior.card'), false)
   await wait("!!document.querySelector('.editor.modified .view-line')")
-  await sleep(300)
-  const beforeAnswer = await shape()
+  // The opening still settles on the current finding (settleUntil in editor/main.ts): start from a screen that held for 600 ms.
+  let beforeAnswer = await shape()
+  for (let held = 0, i = 0; held < 4; i++) {
+    assert.ok(i < 60, 'the screen settles before the answer')
+    await sleep(150)
+    const now = await shape()
+    held = now === beforeAnswer ? held + 1 : 0
+    beforeAnswer = now
+  }
   await sleep(300)
   assert.equal(await shape(), beforeAnswer)
   assert.equal(await ev(present), false)
@@ -981,7 +988,7 @@ if (process.argv[5] === 'changed-behavior') {
   await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
-  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), scenario === 'ask-twins' ? 2 : 1)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column'].includes(scenario) ? 2 : 1)
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') {
     await wait(shown)
     await ev('document.activeElement.blur()')
@@ -990,6 +997,78 @@ if (process.argv[5] === 'changed-behavior') {
     await key('Tab', 'Tab')
     await sleep(200)
     assert.ok(await ev("document.activeElement.classList.contains('card')"), 'and the finding is the next one')
+  }
+  // Split: a note opens in its own side's column, its question open or not, at every width. Unified: at the code's edge.
+  if (scenario === 'column') {
+    const note = '.changed-behavior-box'
+    const finding = process.argv[3] === 'sandbox-pr1-finding'
+    const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}behavior-column-${finding ? 'finding-' : ''}${mode}-${process.env.THEME ?? 'dark'}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const size = async (width) => {
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+      await sleep(350)
+    }
+    await key('Escape', 'Escape') // the start card
+    const failed = []
+    const check = async (side, name, asking) => {
+      const at = await ev(`(() => {
+        const note = document.querySelector('${note}'), host = note.closest('.host'), box = note.getBoundingClientRect()
+        const code = (side) => host.querySelector('.editor.' + side + ' .monaco-scrollable-element').getBoundingClientRect()
+        const own = code('${mode === 'split' && side === 'old' ? 'original' : 'modified'}')
+        const others = [...host.querySelectorAll('.layer-zone > .zone-inner > :not(${note})')].map((el) => el.getBoundingClientRect()).filter((r) => r.height)
+        const buttons = [...note.querySelectorAll('button, textarea')].filter((b) => b.checkVisibility())
+        return {
+          side: note.dataset.side, asking: !!note.querySelector('textarea'), left: Math.round(box.left - own.left), width: Math.round(box.width), room: Math.round(own.width),
+          reachable: buttons.every((b) => {
+            const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+            return r.left >= box.left && r.right <= box.right && (b === hit || b.contains(hit))
+          }),
+          card: !!host.querySelector('.layer-zone [id^="card-"]'), others: others.length,
+          full: others.every((r) => Math.abs(r.left - code('original').left) <= 1 && Math.abs(r.right - host.getBoundingClientRect().right) <= 1),
+          apart: others.every((r) => r.bottom <= box.top || box.bottom <= r.top),
+          // Code lines of either side between the note and the finding's row: none when they share a line.
+          between: (() => {
+            const row = host.querySelector('.layer-zone [id^="card-"]')?.getBoundingClientRect()
+            if (!row) return null
+            const [from, to] = row.top < box.top ? [row.bottom, box.top] : [box.bottom, row.top]
+            return [...host.querySelectorAll('.view-line')].filter((l) => { const r = l.getBoundingClientRect(), y = r.top + r.height / 2; return r.height && y > from && y < to }).length
+          })()
+        }
+      })()`)
+      console.log(name, JSON.stringify(at))
+      const width = asking ? at.room : Math.min(380, at.room)
+      const ok = at.side === side && at.asking === asking && at.left === 0 && at.reachable && at.apart && at.full &&
+        (mode === 'split' ? at.width === width && at.others > 0 && at.card === finding && (!finding || (at.between === 0) === (side === 'old')) : at.width <= width)
+      if (!ok) failed.push(`${name} ${JSON.stringify(at)}`)
+      await shot(name)
+    }
+    const widths = mode === 'split' ? [1400, 860, 1400] : [1400]
+    for (const [row, side] of [[0, 'old'], [1, 'new']]) {
+      await size(1400)
+      // Every painted frame of the opening: one place and one width.
+      const frames = await ev(`(async () => {
+        const seen = new Set()
+        document.querySelectorAll('.changed-behavior-row')[${row}].click()
+        for (let i = 0; i < 20; i++) {
+          await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+          const note = document.querySelector('${note}[data-side="${side}"]')?.getBoundingClientRect()
+          if (note) seen.add([Math.round(note.left), Math.round(note.width)].join())
+        }
+        return [...seen]
+      })()`)
+      if (frames.length !== 1) failed.push(`${side} opening ${frames}`)
+      for (const asking of [false, true]) {
+        if (asking) await ev(`document.querySelector('${note} header button').click()`), await sleep(300)
+        for (const [i, width] of widths.entries()) {
+          if (i) await size(width)
+          await check(side, `${side}-${asking ? 'open' : 'closed'}-${width}${i === 2 ? '-again' : ''}`, asking)
+        }
+      }
+      await ev(`document.querySelector('${note} header button').click()`)
+      await sleep(300)
+      await check(side, `${side}-closed-after`, false)
+    }
+    assert.deepEqual(failed, [])
+    finish()
   }
   await key('Escape', 'Escape')
   await key('j', 'KeyJ')
@@ -1116,7 +1195,7 @@ if (process.argv[5] === 'changed-behavior') {
     await focused(input)
     await cdp('Input.insertText', { text: '환불 쪽도 영향이 있어?' })
     const open = await fits(note)
-    assert.ok(open.inside && (open.width > 500 || closed.width < 380 || Number(process.env.W) < 900), JSON.stringify(open))
+    assert.ok(open.inside && (open.width > (mode === 'split' ? closed.width : 500) || closed.width < 380 || Number(process.env.W) < 900), JSON.stringify(open))
     await shot('open')
     await press(button)
     assert.equal(await ev(`!!document.querySelector('${input}')`), false)
@@ -1155,7 +1234,8 @@ if (process.argv[5] === 'changed-behavior') {
     assert.ok(lines.indexOf(said) > 0 && lines.indexOf(said) < lines.indexOf('환불 쪽도') && lines.indexOf('환불 쪽도') < lines.indexOf('refund()'), lines)
     assert.equal(await unread(card), '')
     const answered = await fits(card)
-    assert.ok(answered.inside && Math.abs(answered.width - open.width) <= 1, JSON.stringify({ open, answered }))
+    // Split: the note keeps to its column, its card has both.
+    assert.ok(answered.inside && (mode === 'split' ? answered.width > open.width : Math.abs(answered.width - open.width) <= 1), JSON.stringify({ open, answered }))
     await clear(card)
     await shot('answered')
 
@@ -12068,6 +12148,178 @@ if (process.argv[5] === 'popup') {
   await noteSubmission(check, 'watch')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? (console.error(logs.filter((l) => l.startsWith('EXC')).join('\n')), 1) : 0)
 }
+// What a start still waits for, at the bottom bar's right. The bind, the PR's read and the look for the agent are held one by one, and
+// the 400 ms before it shows run out only when the scene says so.
+if (process.argv[5] === 'starting') {
+  const assert = (await import('node:assert/strict')).default
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.protocol === 'http:') (() => {
+    const later = new Map(), after = window.setTimeout, stop = window.clearTimeout
+    window.setTimeout = (fn, ms, ...args) => ms === 400 ? (later.set(-1 - later.size, fn), -later.size) : after(fn, ms, ...args)
+    window.clearTimeout = (id) => (later.has(id) ? later.set(id, () => {}) : stop(id))
+    window.__due = () => { for (const [id, fn] of later) later.set(id, () => {}), fn() }
+    const seed = JSON.parse(sessionStorage.getItem('starting') ?? '{}')
+    const read = window.fetch
+    if (seed.bare) window.fetch = async (...args) => {
+      const got = await read(...args)
+      return String(args[0]).endsWith('${REVIEW_EXT}') ? new Response(JSON.stringify({ ...await got.json(), repo: undefined })) : got
+    }
+    window.__signs = []
+    window.__said = []
+    new MutationObserver((changes) => {
+      const sign = document.querySelector('.bar .starting')?.textContent
+      if (sign && window.__signs.at(-1) !== sign) window.__signs.push(sign)
+      for (const { target, addedNodes } of changes) if (target.matches?.('.question-status')) for (const x of addedNodes) if (x.textContent.includes('준비 중')) window.__said.push(x.textContent)
+    }).observe(document, { childList: true, subtree: true })
+    Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+      Object.defineProperty(window, 'orca', { value: v, writable: true })
+      const H = window.__handlers, coded = (code) => new Error('\\u2063i18n:' + code)
+      const load = H['gh.load'], attach = H['agent.attach']
+      window.__open = {}
+      window.__asked = {}
+      const held = async (name) => {
+        window.__asked[name] = (window.__asked[name] ?? 0) + 1
+        if (seed.hold?.includes(name) || window.__holdAll) await new Promise((ok) => (window.__open[name] = ok))
+      }
+      H['review.bind'] = async () => {
+        await held('bind')
+        if (seed.refused) throw coded('handoff.reopen{"files":"sample"}')
+        return { workspacePath: '/ws/sample', file: '/ws/sample/.orca/reviews/sample${REVIEW_EXT}' }
+      }
+      if (load) H['gh.load'] = async (input) => {
+        await held('gh')
+        if (seed.gh) throw coded(seed.gh)
+        const next = await load(input)
+        return seed.other ? { ...next, pr: { ...next.pr, number: 99 } } : next
+      }
+      if (seed.kept) H['gh.peek'] = async () => load({})
+      H['agent.attach'] = async (input) => (await held('agent'), attach ? attach(input) : { workspace: { id: 'ws1', name: 'sample' } })
+    } })
+  })()` })
+  const wait = async (expr) => {
+    for (let i = 0; i < 200; i++) {
+      if (await ev(expr).catch(() => false)) return
+      await sleep(40)
+    }
+    throw new Error(`Timed out: ${expr}\n${logs.slice(-5).join('\n')}`)
+  }
+  const sign = () => ev("document.querySelector('.bar .starting')?.textContent ?? null")
+  const open = async (seed, { file = 'sandbox-pr1', gh = 'remote' } = {}) => {
+    await ev(`sessionStorage.setItem('starting', ${JSON.stringify(JSON.stringify(seed))})`)
+    const url = new URL(await ev('location.href'))
+    url.searchParams.set('file', file + REVIEW_EXT)
+    url.searchParams.set('gh', gh)
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await cdp('Page.navigate', { url: url.href })
+    await wait("!!document.querySelector('.bar .send') && !!window.__asked?.bind")
+  }
+  const answer = (name) => ev(`(window.__open.${name}(), new Promise((ok) => setTimeout(ok, 350)))`)
+  const due = () => ev("(window.__due(), new Promise((ok) => setTimeout(ok, 50)))")
+  // Where everything else is: the page above the bar, the counts and the button.
+  const places = () => ev(`['.diff', '.bar', '.bar .st', '.bar .send'].map((x) => { const { x: left, y, width, height } = document.querySelector(x).getBoundingClientRect(); return [left, y, width, height].map(Math.round).join() })`)
+  const none = async (why) => {
+    await sleep(300)
+    await due()
+    assert.equal(await sign(), null, why)
+    await sleep(300)
+    assert.equal(await sign(), null, why)
+  }
+  const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}starting-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+
+  // Slow: named while awaited, each name gone with its answer.
+  await open({ hold: ['bind', 'gh', 'agent'] })
+  assert.equal(await sign(), null, 'not before the delay')
+  const before = await places()
+  await shot('before')
+  await due()
+  assert.equal(await sign(), '준비 중: 리뷰 파일, GitHub, 에이전트')
+  assert.deepEqual(await places(), before, 'nothing moves for it')
+  await shot('all')
+  const speak = (locale) => ev(`(orca.locale = '${locale}', window.__on.theme.forEach((fn) => fn()), document.documentElement.scrollWidth - innerWidth)`)
+  assert.equal(await speak('es'), 0, 'its longest words do not widen the page')
+  await speak('ko')
+  // Redrawn, the spinner is as far round as if it had never been replaced.
+  for (let i = 0; i < 2; i++) {
+    await sleep(230)
+    assert.ok(await ev(`(async () => {
+      const old = document.querySelector('.starting .spin')
+      window.__on.theme.forEach((fn) => fn())
+      const spin = document.querySelector('.starting .spin')
+      await new Promise(requestAnimationFrame)
+      const off = Math.abs(spin.getAnimations()[0].effect.getComputedTiming().progress - document.timeline.currentTime % 1000 / 1000)
+      return spin !== old && Math.min(off, 1 - off) < 0.1
+    })()`), 'a redraw does not restart the spinner')
+  }
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  assert.deepEqual(await ev("[document.querySelector('.starting .spin').getAnimations().length, document.querySelector('.starting').textContent]"), [0, '준비 중: 리뷰 파일, GitHub, 에이전트'])
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
+  assert.ok((await spoken()).some((x) => x.includes('준비 중: 리뷰 파일, GitHub, 에이전트')), 'a screen reader finds the words at any width')
+  assert.equal(await ev("document.querySelectorAll('.starting :is(button, a, [tabindex]), .starting[tabindex]').length"), 0)
+  await answer('bind')
+  assert.equal(await sign(), '준비 중: GitHub, 에이전트')
+  await shot('github')
+  await answer('gh')
+  assert.equal(await sign(), '준비 중: 에이전트')
+  await shot('agent')
+  await answer('agent')
+  assert.equal(await sign(), null)
+  assert.deepEqual((await places()).slice(1), before.slice(1), 'the bar stays as it goes') // the PR's own header can be a line taller
+  await shot('ready')
+  assert.deepEqual(await ev('window.__said'), ['준비 중: 리뷰 파일, GitHub, 에이전트'], 'said once')
+  console.log('PASS slow start')
+  if (process.env.OPEN_ONLY) process.exit(0)
+
+  // Later reads: the same PR again, and the refresh button.
+  await ev(`window.__holdAll = true; window.__pon['gh.reopened'].forEach((fn) => fn({ owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }))`)
+  await wait('window.__asked.gh === 2')
+  await none('a later read is not the start')
+  await answer('gh')
+  await ev(`document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+  await wait('window.__asked.gh === 3')
+  await none('neither is a press of refresh')
+  console.log('PASS later reads')
+
+  await open({})
+  await wait(`!!document.querySelector('.gh-viewed input:not(:disabled)')`)
+  await none('ready before the delay')
+  assert.deepEqual(await ev('window.__signs'), [])
+  console.log('PASS fast start')
+
+  // Back on the tab: the kept copy is on screen, and a press is refused until the read lands.
+  await open({ kept: true, hold: ['gh'] })
+  await wait(`!!document.querySelector('.gh-viewed input:not(:disabled)')`)
+  await sleep(500)
+  await due()
+  assert.equal(await sign(), '준비 중: GitHub')
+  await ev("document.querySelector('.gh-viewed input').click()")
+  await wait("document.querySelector('.bar .msg-line').textContent.includes('GitHub를 아직 불러오지 않았어요')")
+  assert.equal(await sign(), '준비 중: GitHub')
+  await shot('kept')
+  await answer('gh')
+  assert.equal(await sign(), null)
+  console.log('PASS tab return')
+
+  // Each way a wait ends without what it waited for. The sign is on screen first, so it is seen to go.
+  for (const [name, seed, at, last] of [
+    ['a failed read', { hold: ['gh'], gh: 'gh.err.auth' }, {}, 'gh'],
+    ['a failed read over the kept copy', { hold: ['gh'], kept: true, gh: 'gh.err.network' }, {}, 'gh'],
+    ['an answer for another PR', { hold: ['gh'], other: true }, {}, 'gh'],
+    ['no PR for the branch', { hold: ['gh'], gh: 'gh.err.noPr' }, { file: 'sample', gh: 'checkout' }, 'gh'],
+    ['a refused bind', { hold: ['bind'], refused: true }, {}, 'bind'],
+    ['a refused bind of a checkout with a kept copy', { hold: ['bind'], refused: true, kept: true }, { file: 'sample', gh: 'checkout' }, 'bind'],
+    ['a review without a repository', { hold: ['bind'], bare: true }, { file: 'sample', gh: '' }, 'bind']
+  ]) {
+    await open(seed, at)
+    await wait(`!!window.__open.${last}`)
+    await due()
+    assert.match(await sign() ?? '', seed.bare ? /^준비 중: 리뷰 파일, 에이전트$/ : /^준비 중: .*GitHub/, `${name}: shown while it waits`)
+    await answer(last)
+    await none(name)
+    console.log('PASS', name)
+  }
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [])
+  console.log('PASS starting')
+  ws.close(); chrome.kill(); process.exit(0)
+}
 // The PR metadata and threads replay the recording. Refresh, line mapping and answer parts run in the worker.
 if (process.argv[5] === 'refresh-pinned') {
   const assert = (await import('node:assert/strict')).default
@@ -12128,7 +12380,23 @@ if (process.argv[5] === 'refresh-pinned') {
   const reply = `document.querySelector('#${thread} .gh-reply textarea')`
   const button = `document.querySelector('[data-anchor="header.github"] > button:last-child')`
   await wait(`!!${reply} && !!${button}`, 'The seeded review and thread loaded')
+  await sleep(700) // the start is over, and its sign's delay
   await ev(`(() => {
+    // Slow enough for the start sign, which is not for this press.
+    window.__signs = []
+    for (const name of ['gh.load', 'agent.attach']) {
+      const ask = window.__handlers[name]
+      window.__handlers[name] = async (input) => {
+        await new Promise((ok) => setTimeout(ok, 700))
+        const answer = await ask(input)
+        window.__slow = [...(window.__slow ?? []), name]
+        return answer
+      }
+    }
+    new MutationObserver(() => {
+      const sign = document.querySelector('.bar .starting')?.textContent
+      if (sign && window.__signs.at(-1) !== sign) window.__signs.push(sign)
+    }).observe(document.body, { childList: true, subtree: true })
     const reply = ${reply}
     reply.focus()
     reply.value = 'Unsent reply across the refresh'
@@ -12140,6 +12408,10 @@ if (process.argv[5] === 'refresh-pinned') {
   await wait("Array.from(document.querySelectorAll('.view-line')).some((line) => line.textContent.replace(/\u00a0/g, ' ').includes('refreshed head'))", 'The refreshed line is visible in Monaco')
   const draft = "Array.from(document.querySelectorAll('.gh-thread .gh-reply textarea')).some((box) => box.value === 'Unsent reply across the refresh')"
   await wait(draft, 'The draft follows the refreshed diff')
+  // A checkout review is its PR's from here on: read and looked for again, by another name.
+  if (checkout) await wait("window.__slow.includes('agent.attach') && window.__slow.lastIndexOf('gh.load') > 0", 'The PR and the agent were asked for again')
+  await sleep(300)
+  assert.deepEqual(await ev('window.__signs'), [], 'a refresh is not the start')
   assert.deepEqual(await ev("window.__doc.review.findings[0].decision"), decision)
   assert.equal(await ev("window.__doc.review.notes[0].line"), 18)
   const fresh = calls.find(({ name }) => name === 'gh.fresh')

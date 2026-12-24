@@ -52,14 +52,14 @@
         "id": "review-tour",
         "title": "Verdict",
         "extensions": [".orcareview"],
-        "entry": "editor/frame.ts",
+        "entry": "editor/frame.html",
         "frame": "isolated"
       },
       {
         "id": "pr-launcher",
         "title": "Verdict",
         "extensions": [".orcapr"],
-        "entry": "editor/frame.ts",
+        "entry": "editor/frame.html",
         "frame": "isolated"
       }
     ],

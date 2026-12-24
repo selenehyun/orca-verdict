@@ -20,9 +20,8 @@ import type { DiffMode } from '../../src/diff-model'
 import { button, h, newId } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab } from '../pending'
-import { Anchors, toRect, type AnchorHost } from './anchors'
+import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
-import { DWELL_S, Signals } from './signals'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
 type LineTarget = Extract<AnchorRef, { kind: 'lines' }>
