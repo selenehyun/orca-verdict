@@ -183,5 +183,5 @@ export declare namespace languages {
   type Provided<T> = T | undefined | Promise<T | undefined>
   function registerDefinitionProvider(languages: string, provider: { provideDefinition(model: editor.ITextModel, position: { lineNumber: number; column: number }, token: CancellationToken): Provided<Location | Location[]> }): IDisposable
   function registerReferenceProvider(languages: string, provider: { provideReferences(model: editor.ITextModel): Provided<Location[]> }): IDisposable
-  function getLanguages(): { id: string; extensions?: string[] }[]
+  function getLanguages(): { id: string; aliases?: string[]; extensions?: string[] }[]
 }

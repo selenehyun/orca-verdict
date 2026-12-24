@@ -1,6 +1,6 @@
 // The cursor's geometry and motion, as plain math: where each form sits for a target rect, the two
 // springs, and code-line rects from Monaco's numbers. Pure, so it is tested without a screen.
-import { t } from '../i18n'
+import { mac, t } from '../i18n'
 import type { Form } from './cue'
 import type { Planned } from './engine'
 
@@ -256,7 +256,6 @@ export function guideFrame(
   return { frame: { form: cue.arrive ?? 'pointer', rect: real }, arrived, px: null }
 }
 
-const mac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '')
 /** The platform's shortcut modifier is down: Cmd on macOS, Ctrl elsewhere. */
 export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (mac() ? e.metaKey : e.ctrlKey)
 /** A shortcut as this platform names it: ⌘ reads Ctrl+ and ⌥ Alt+ off macOS. */

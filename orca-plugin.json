@@ -52,14 +52,14 @@
         "id": "review-tour",
         "title": "Verdict",
         "extensions": [".orcareview"],
-        "entry": "editor/frame.ts",
+        "entry": "editor/frame.html",
         "frame": "isolated"
       },
       {
         "id": "pr-launcher",
         "title": "Verdict",
         "extensions": [".orcapr"],
-        "entry": "editor/frame.ts",
+        "entry": "editor/frame.html",
         "frame": "isolated"
       }
     ],
@@ -82,7 +82,7 @@
       {
         "key": "defaultDiffMode",
         "title": "Default diff layout",
-        "description": "How files open before you press S to switch one.",
+        "description": "How files open before you switch one.",
         "type": "string",
         "default": "unified",
         "enum": ["unified", "split"],
@@ -91,7 +91,7 @@
       {
         "key": "cursorLevel",
         "title": "Agent cursor: how often it steps in",
-        "description": "Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header), or press L to cycle levels.",
+        "description": "Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header).",
         "type": "string",
         "default": "active",
         "enum": ["off", "quiet", "normal", "active"],
@@ -212,6 +212,172 @@
         "description": "Writes each director call (event in, plan out, latency) to ~/.verdict/traces/director-<workspace>-<time>.json, outside your checkouts, for tuning. Kept for 30 days.",
         "type": "boolean",
         "default": false
+      },
+      {
+        "key": "keyNextFinding",
+        "title": "Key: Next finding",
+        "description": "In the Files tab, the next file. A letter or symbol, alone or with Shift, Cmd, Ctrl or Alt: J, ?, Shift+J, Cmd+Shift+K. Type none for no key; an empty box goes back to the default. This holds for every key below. Keys Orca uses itself, such as Cmd+B, never reach the review.",
+        "type": "string",
+        "default": "J",
+        "maxLength": 40
+      },
+      {
+        "key": "keyPreviousFinding",
+        "title": "Key: Previous finding",
+        "description": "In the Files tab, the previous file.",
+        "type": "string",
+        "default": "K",
+        "maxLength": 40
+      },
+      {
+        "key": "keyNextFile",
+        "title": "Key: Next file",
+        "type": "string",
+        "default": "Shift+J",
+        "maxLength": 40
+      },
+      {
+        "key": "keyPreviousFile",
+        "title": "Key: Previous file",
+        "type": "string",
+        "default": "Shift+K",
+        "maxLength": 40
+      },
+      {
+        "key": "keyAccept",
+        "title": "Key: Accept",
+        "description": "On a new fix: the fix is right.",
+        "type": "string",
+        "default": "A",
+        "maxLength": 40
+      },
+      {
+        "key": "keyDismiss",
+        "title": "Key: Dismiss",
+        "type": "string",
+        "default": "D",
+        "maxLength": 40
+      },
+      {
+        "key": "keyComment",
+        "title": "Key: Comment",
+        "type": "string",
+        "default": "C",
+        "maxLength": 40
+      },
+      {
+        "key": "keyUndo",
+        "title": "Key: Undo",
+        "description": "Undoes the last decision.",
+        "type": "string",
+        "default": "U",
+        "maxLength": 40
+      },
+      {
+        "key": "keyNextNew",
+        "title": "Key: Next new",
+        "description": "The next thing new since you last looked.",
+        "type": "string",
+        "default": "N",
+        "maxLength": 40
+      },
+      {
+        "key": "keyFixAgain",
+        "title": "Key: Fix again",
+        "description": "On a new fix: sends the finding back to the agent.",
+        "type": "string",
+        "default": "R",
+        "maxLength": 40
+      },
+      {
+        "key": "keySelect",
+        "title": "Key: Select",
+        "description": "Adds the finding to a selection.",
+        "type": "string",
+        "default": "X",
+        "maxLength": 40
+      },
+      {
+        "key": "keyLayout",
+        "title": "Key: Unified / split",
+        "description": "For the whole review.",
+        "type": "string",
+        "default": "S",
+        "maxLength": 40
+      },
+      {
+        "key": "keyFileLayout",
+        "title": "Key: Unified / split, this file",
+        "type": "string",
+        "default": "Shift+S",
+        "maxLength": 40
+      },
+      {
+        "key": "keyList",
+        "title": "Key: Fold or open the list",
+        "type": "string",
+        "default": "B",
+        "maxLength": 40
+      },
+      {
+        "key": "keyFocusView",
+        "title": "Key: Focus view",
+        "type": "string",
+        "default": "F",
+        "maxLength": 40
+      },
+      {
+        "key": "keyOpenFile",
+        "title": "Key: Open file",
+        "description": "Opens the file in Orca's editor.",
+        "type": "string",
+        "default": "O",
+        "maxLength": 40
+      },
+      {
+        "key": "keyExplain",
+        "title": "Key: Step-by-step",
+        "type": "string",
+        "default": "E",
+        "maxLength": 40
+      },
+      {
+        "key": "keyAsk",
+        "title": "Key: Ask",
+        "type": "string",
+        "default": "?",
+        "maxLength": 40
+      },
+      {
+        "key": "keyMarks",
+        "title": "Key: Explains",
+        "description": "Dots, highlight or off.",
+        "type": "string",
+        "default": "M",
+        "maxLength": 40
+      },
+      {
+        "key": "keyGuide",
+        "title": "Key: Show the guide again",
+        "type": "string",
+        "default": "H",
+        "maxLength": 40
+      },
+      {
+        "key": "keyGuideLevel",
+        "title": "Key: Cursor guide",
+        "description": "How often the cursor steps in.",
+        "type": "string",
+        "default": "L",
+        "maxLength": 40
+      },
+      {
+        "key": "keyViewed",
+        "title": "Key: Viewed",
+        "description": "Marks the file viewed on a GitHub pull request.",
+        "type": "string",
+        "default": "V",
+        "maxLength": 40
       }
     ],
     "mcpServers": [

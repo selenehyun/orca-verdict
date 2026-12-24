@@ -1,0 +1,186 @@
+# Review screen style guide
+
+How everything in the review screen (`editor/`) looks and behaves. The variables and classes are in [`editor/style.ts`](../editor/style.ts), which holds their values; this file says which one to use. To review a finished screen, use the [UX review](ux-review.md).
+
+Copied and adapted from Orca's [style guide](https://github.com/stablyai/orca/blob/046d18499b434214e5cce758290d8e470704c44f/docs/STYLEGUIDE.md) and its [`color`, `components`, `native-chat` and `ux-rules`](https://github.com/stablyai/orca/tree/046d18499b434214e5cce758290d8e470704c44f/docs/styleguide) pages at commit `046d1849`. MIT, Copyright (c) 2026 Lovecast Inc.; the full notice is in [`vendor/orca-agent-icons/LICENSE`](../vendor/orca-agent-icons/LICENSE).
+
+The look is **monochrome and quiet**: neutral greys carry the screen, and colour means state. The code is what people came for, so everything around it recedes. When in doubt:
+
+- Take the existing class or function from [Parts](#parts) before writing CSS.
+- Take a grey (muted, accent, border) before a colour.
+- Take a variable before a value.
+
+Older code does not follow all of this yet. New and changed lines do; leave the rest alone.
+
+## Colour
+
+Orca gives a frame its theme as `--orca-*` variables. They come in pairs, a **surface** and the text that is readable on it. Use both halves together.
+
+| Role | Use it for | Not for |
+| --- | --- | --- |
+| `--orca-background` / `--orca-foreground` | The page, the code, default text | Menus and dialogs |
+| `--orca-card` / `--orca-card-foreground` | The list and panels beside the code | The page itself |
+| `--orca-popover` / `--orca-popover-foreground` | Menus, popovers, dialogs | Anything in the page's flow |
+| `--orca-primary` / `--orca-primary-foreground` | The one affirmative action of a flow | Decoration, hover, a second action |
+| `--orca-muted` / `--orca-muted-foreground` | Quiet fills / labels, times, hints, placeholders | Text people came to read |
+| `--orca-accent` / `--orca-accent-foreground` | Hover in menus and on icon buttons | Filled buttons |
+| `--orca-destructive` | Delete and other actions that cannot be undone, errors | Cancel, Close |
+| `--orca-border` | Edges of panels, cards and popovers | Emphasis |
+
+Verdict adds these on top. Cards and controls sit one step off the page, in both themes:
+
+| Variable | Use it for |
+| --- | --- |
+| `--surface` | A card or box in the page |
+| `--line` | Hairlines inside a card, edges of a box |
+| `--ctl`, `--ctl-hover`, `--ctl-line`, `--ctl-line-hover` | A control's fill and edge, at rest and hovered; `--ctl-hover` is also a list row's hover |
+| `--focus` | Keyboard focus, links, what is selected or current. Orca's `--orca-ring` is a neutral grey |
+| `--now` | The outline of the box to look at now; only `showNow` in `editor/main.ts` draws it |
+| `rgb(var(--agent))` and its `-ink`, `-line`, `-deep` | The agent's cursor and what it draws, nothing else |
+
+**Orca does not give frames its diff, warning, info or link colours.** Verdict has its own, each with a light and a dark value:
+
+| Variable | Means |
+| --- | --- |
+| `--add`, `--del` | Added and removed lines. `--add` is also "passed" and "done" |
+| `--tone-critical`, `--tone-caution`, `--tone-minor`, `--tone-info`, `--tone-neutral` | Severity of a finding. `--tone-caution` is also the warning colour, `--tone-info` the tint of an agent's message |
+
+- **A tint** mixes an existing variable, so both themes follow: `color-mix(in srgb, var(--add) 14%, transparent)`. Coloured text on its own tint is mixed toward the foreground to stay readable: `color-mix(in srgb, var(--add) 80%, var(--orca-foreground))`.
+- **A new colour** is a new variable in `:root` and in `html.dark`, both in `editor/style.ts`.
+- Colour is never the only sign of a state: add a word, a mark or an `aria-` state. High contrast mode drops backgrounds and shadows.
+
+### List rows
+
+| State | Look |
+| --- | --- |
+| Idle | Transparent |
+| Hover | `--ctl-hover`; in a menu `--orca-accent` |
+| Keyboard | The `--focus` outline, inside the row (`outline-offset: -2px`) so that nothing clips it |
+| Current | `aria-current="true"`: a 14% tint of `--focus` and a 1px inset line of it, as `.panel .row` |
+
+## Steps
+
+Use these and nothing between them. A variable, where there is one, comes before the number.
+
+| | Steps | Use them for |
+| --- | --- | --- |
+| Text | 10px | Key chips inside a button or row |
+| | 11px, `--chip-font` | Captions, hints, chips |
+| | 12px, `--ctl-font` | Buttons, labels, times, secondary lines, inline code |
+| | 13px | Everything people read: comments, answers, cards, text fields |
+| | 15px | The title of a finding or a dialog |
+| Radius | 4px | Small things inside a box: key chips, inline code |
+| | 6px | Boxes and rows |
+| | 10px | Menus, popovers, dialogs |
+| | `--ctl-radius`, `--orca-radius` | Buttons and text fields; code blocks and tables |
+| | `--chip-radius`, 50% | Chips; dots and avatars |
+| Spacing | 2px, 4px, 6px | Inside a control or a dense row |
+| | 8px, 12px | Inside a box, between its parts |
+| | 16px, 24px | Between boxes, around the page and dialogs |
+| Control | `--ctl-h` (28px) | Buttons, text fields, icon buttons |
+| | `--ctl-h-sm` (24px) | Controls inside a box or a dense bar. 24px is the smallest press area |
+| | `--chip-h` (18px) | Chips |
+
+These stay outside the steps for a reason:
+
+- **Code** in the diff and in a finding's rows is `var(--code-size)` in `var(--code-font)`, from the person's editor settings.
+- **The welcome page's** headings (17px, and 23px to 35px) and **the list's count** (26px) are the only big text.
+- **A finding's claim** (14px) is the one sentence the person decides on.
+- **Marks drawn as text** (`●`, `▸`, `+`, `•`) take the size at which they look right.
+- **A joined pair**, such as a button and its menu arrow, is round on its outer side only.
+
+Orca's radius is 10px by default and can change with a theme, so `--ctl-radius` is not the same as 6px. The seeded shots use 6px.
+
+### Elevation
+
+Two levels, no third:
+
+1. A hairline (`--line` or `--orca-border`): almost everything.
+2. A hairline and `var(--shadow)`: only what floats over the page, such as a menu, popover or dialog.
+
+## Parts
+
+`h`, `button` and `btn` build elements: `btn` (in `editor/github.ts`) also stops the click there, for controls inside a pressable card.
+
+| You want | Use | Not |
+| --- | --- | --- |
+| A button | `.btn`, small `.btn.sm`; the one main action `.btn.primary`. [Buttons](#buttons) | A styled `div`, a second filled button |
+| A button that waits | `busyBtn`, and `failNote` beside it for why it failed | A button that stays pressable |
+| A chip | `.gh-badge` with `.ok`, `.warn` or `.pending`; a PR's state `.gh-state` | A new pill |
+| A question and its answer | `.msg.human` and `.msg.agent`, the name first in `.who` or from `agentWho` | A card inside a card |
+| A finding | `renderCard`; folded to one row, `.chip` | Severity shown as a fill |
+| A GitHub thread | `threadEl` | A severity colour: people's comments have none |
+| A text field | `textBox`: `.gh-input` with drafts, keys and sending; one line `.gh-url`; a choice `.gh-pick` | A class without the shared rule at the top of `editor/style.ts` |
+| Text from a person or an agent | `markdown`, or `answerMarkdown` for an answer that names code | `innerHTML` |
+| A code block, a table | The same two functions: `.md-code` with its language and Copy, `.md-table` | A bare `pre` or `table` |
+| A menu | `popover="auto"`, `role="menu"` and `.agent-picker-row` rows, as `.gh-merge-menu` | A dialog |
+| A dialog | `.overlay` around `.gh-submit`, with `role="dialog"` and `aria-modal` | A dialog for what a menu or an inline box can do |
+| A result that passes | `flash(text, 2000)`: the message line in the bottom bar, spoken too | A dialog |
+| A message to act on | `.gh-banner`, with `.warn` or `.err`; inside a dialog `.warn` | `flash`: it goes away |
+| Work going on | `.spin` with words that name the work | A spinner alone |
+
+Do not style one of these to act like another: focus and `Esc` work differently in each.
+
+### Buttons
+
+- `.btn.primary`: the single affirmative action. A screen or dialog has one.
+- `.btn`: every other action. All have the same weight.
+- `.link`: actions inside text and in the head of a comment (Ask, Edit, Fold).
+- `.icon-btn`: an icon alone, always with a [tooltip](#tooltips).
+- `.danger` on `.btn` or `.link`: delete and discard of written text.
+- **The way back stays quiet.** Cancel, Close and Dismiss lose nothing, so they are a `.link`, or a plain `.btn` beside another one: no colour, no fill. `Esc` does the same.
+
+### Tooltips
+
+A tooltip (`title`, with the same words in `aria-label`) names a control that has no visible words, or gives the full text of a cut one. Put the key after the name: `Files (B)`. What people need while they act is on the screen, not in a tooltip.
+
+### Icons
+
+- Octicons (MIT) or the marks already used nearby (`↻`, `×`, `▾`), as inline SVG with `fill: currentColor`. No icon library.
+- 16px, or 14px beside 12px text. The colour comes from the text around it.
+- `aria-hidden="true"` when words stand beside it.
+
+### Shortcut chips
+
+- `h('kbd', {}, keyLabel('⌘↵'))` inside the button, or `kbtn`; add `aria-keyshortcuts`. `keyLabel` writes the keys of the person's platform.
+- Show only a key that works at that place. The handler and the chip name the same one.
+- Keep keys out of translated labels.
+
+### Forms
+
+- A label above the field, a hint below it in `.gh-hint`.
+- Keep the send button pressable when something is missing; on the press, say what under the field with `role="alert"`.
+- `Enter` in one line, `Mod+Enter` in a text box, sends. Focus starts in the field people came for.
+
+## Behaviour
+
+### Feedback by duration
+
+| Duration | Feedback |
+| --- | --- |
+| 0–100 ms | None. Anything visible reads as a glitch. |
+| 100 ms–1 s | Disabled only. |
+| 1–3 s | Disabled, with a spinner or other words. |
+| 3 s and more, or several steps | Words that name the step, or progress. |
+
+- Disable at once, so that nothing is sent twice. Show the spinner after about 200 ms, so that a fast answer shows nothing.
+- Reserve the space a control will grow into (`width`, not `min-width`): it must not change size while it works.
+
+### Siblings
+
+Two parts that people see one after the other are one design: the same icons, keys and way to send. If yours must differ, either its role is different or the other one is wrong; then fix both. Without a sibling, match what is around it.
+
+### Words
+
+- Say only what is known. While something runs, say what runs; "sent", "found" and "deleted" need a result.
+- Short and specific, in sentence case. No "please", "simply" or "just".
+- An error names what failed and one thing to do.
+- Every text goes through `t()` and all languages in `src/i18n/`; use the terms of its [glossary](../src/i18n/GLOSSARY.md).
+
+### Motion
+
+Only to show where something came from or went. Turn movement off under `prefers-reduced-motion`, keep the words that say it is working, and scroll with `scrollBehavior()`.
+
+## When this guide is silent
+
+Follow the nearest part in the same flow. If there is none, look at how Orca does it, then ask the owner before inventing a look.

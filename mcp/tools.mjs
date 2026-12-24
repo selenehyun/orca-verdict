@@ -10,8 +10,8 @@ import { MCP_NAME as MCP_NAME6 } from "../src/build.mjs";
 import { REVIEW_EXT, MCP_NAME } from "../src/build.mjs";
 var en = {
   // Toasts and plain errors
-  "toast.accepted": "{n, plural, one {Accepted} other {Accepted #}} \xB7 U to undo",
-  "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) \xB7 U to undo",
+  "toast.accepted": "{n, plural, one {Accepted} other {Accepted #}} \xB7 {key.undo} to undo",
+  "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) \xB7 {key.undo} to undo",
   "toast.pressAgain": "The review changed. Press again.",
   "toast.backToFinding": "Back to the finding.{again, select, true { Press again.} other {}}",
   "toast.otherReview": "Another review took this file. Your unsaved changes to the review before it were not carried over.",
@@ -107,8 +107,8 @@ var en = {
   "diff.unified": "Unified",
   "diff.split": "Split",
   "meter.aria": "Decision progress",
-  "narrow.folded": "The window is narrow, so the list is folded \xB7 \u2261 or B to open",
-  "narrow.split": "Split view needs a wider window \xB7 \u2261 or B to fold the list \xB7 S for unified",
+  "narrow.folded": "The window is narrow, so the list is folded \xB7 \u2261 or {key.list} to open",
+  "narrow.split": "Split view needs a wider window \xB7 \u2261 or {key.list} to fold the list \xB7 {key.layout} for unified",
   "diff.loading": "Loading the changes\u2026",
   "file.added": "New file",
   "file.untracked": "New file \xB7 not tracked by Git",
@@ -262,7 +262,7 @@ var en = {
   "card.fixCommit": "Fix commit {hash}",
   "card.fixUncommitted": "Uncommitted change \xB7 on {base}",
   "card.say": "Accept if the claim holds, dismiss if not. Deciding moves to the next finding.",
-  "card.sayDecided": "To change it, pick again or press U to undo.",
+  "card.sayDecided": "To change it, pick again or press {key.undo} to undo.",
   "card.dismissSay": "{n, plural, one {Pick the reason by number.} other {Pick the reason for these # by number.}}",
   "aria.comments": "Comments",
   "aria.dismissReason": "Dismiss reason",
@@ -294,7 +294,21 @@ var en = {
   "keys.explain": "Step-by-step",
   "keys.comment": "Comment",
   "keys.undo": "Undo",
+  "key.nextFinding": "Next finding",
+  "key.previousFinding": "Previous finding",
+  "key.nextFile": "Next file",
+  "key.previousFile": "Previous file",
+  "key.nextNew": "Next new",
+  "key.layout": "Unified / split",
+  "key.fileLayout": "Unified / split, this file",
+  "key.list": "Fold or open the list",
+  "key.openFile": "Open file",
+  "keys.where": "To change these keys, open Verdict in Orca's plugin settings.",
+  "keys.taken": "{action} has no key: {key} is used for {other}.",
+  "keys.unread": "{action}: \u201C{text}\u201D in settings can't be used.{key, select, none {} other { {key} works for now.}}",
   "bar.status": "{selected, plural, =0 {} other {# selected \xB7 }}Decided {decided} \xB7 {left} left",
+  "bar.starting": "Getting ready: {names}",
+  "bar.starting.file": "review file",
   "cost.label": "Est. cost",
   "cost.estimate": "An estimate at API list prices, as the claude CLI reports them. On a subscription it isn't what you're billed.",
   "cost.aria": "Estimated cost breakdown",
@@ -363,17 +377,17 @@ var en = {
   "start.keys": "Click = open \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc: don't show again",
   "selectionMarks.title": "Explains",
   "selectionMarks.label": "Explains: {mode}",
-  "selectionMarks.tooltip": "Choose how to show explains on code you dragged (M)",
+  "selectionMarks.tooltip": "Choose how to show explains on code you dragged ({key.marks})",
   "selectionMarks.count": "{n, plural, one {# explain} other {# explains}}",
   "selectionMarks.off": "Off",
   "selectionMarks.dot": "Dots",
   "selectionMarks.highlight": "Highlight",
-  "selectionMarks.guide": "How explains look on code you dragged is here too (M).",
+  "selectionMarks.guide": "How explains look on code you dragged is here too ({key.marks}).",
   "selectionMarks.changed": "Code changed",
   "help.again": "Show the guide again",
   "level.label": "Cursor guide",
   "level.button": "Cursor guide: {level}",
-  "level.title": "Cursor guide level: {level} (L)",
+  "level.title": "Cursor guide level: {level} ({key.guideLevel})",
   "level.off": "Off",
   "level.quiet": "Minimal",
   "level.normal": "Normal",
@@ -382,16 +396,16 @@ var en = {
   "level.help.quiet": "Only when the evidence is off screen, after a long pause, and at the end",
   "level.help.normal": "Also when a finding opens and after each decision",
   "level.help.active": "Also progress recaps and evidence highlights",
-  "hint.btn.accept": "A \xB7 Accept and go to the next finding",
-  "hint.btn.dismiss": "D \xB7 Dismiss (reason 1/2/3)",
-  "hint.btn.ask": "C \xB7 Comment (a question or a note)",
-  "hint.btn.explain": "E \xB7 Step-by-step",
-  "hint.btn.more": "? \xB7 Ask, or ask for a check",
+  "hint.btn.accept": "{key.accept} \xB7 Accept and go to the next finding",
+  "hint.btn.dismiss": "{key.dismiss} \xB7 Dismiss (reason 1/2/3)",
+  "hint.btn.ask": "{key.comment} \xB7 Comment (a question or a note)",
+  "hint.btn.explain": "{key.explain} \xB7 Step-by-step",
+  "hint.btn.more": "{key.ask} \xB7 Ask, or ask for a check",
   "hint.bar.send": "\u2318\u21B5 \xB7 Finish review",
-  "cue.levelGuide": "The cursor guides often. Too busy? Pick Minimal or Off here in View settings (L).",
+  "cue.levelGuide": "The cursor guides often. Too busy? Pick Minimal or Off here in View settings ({key.guideLevel}).",
   "cue.evidence": "evidence",
-  "cue.unsure": "Not sure? Press C to leave a comment and ask",
-  "cue.lines": "The evidence lines are here. A if right, D if not",
+  "cue.unsure": "Not sure? Press {key.comment} to leave a comment and ask",
+  "cue.lines": "The evidence lines are here. {key.accept} if right, {key.dismiss} if not",
   "cue.allDone": "All decided. Press \u2318\u21B5 to finish the review",
   "cue.left": "{n} left",
   "cue.filesAway": "{arrow} {n, plural, one {# file} other {# files}} {edge, select, top {above} other {below}}",
@@ -399,7 +413,7 @@ var en = {
   "cue.jump": "Enter to go there",
   "cue.retryFixed": "The retry count is fixed here",
   "cue.twoLines": "These two lines are the evidence",
-  "cue.askC": "Not sure? Press C to ask",
+  "cue.askC": "Not sure? Press {key.comment} to ask",
   "cue.uses": "{n, plural, one {# use} other {# uses}} in this diff",
   "cue.useOne": "One of {n} uses in this diff",
   "cue.flagged": "Finding is about this range",
@@ -428,20 +442,20 @@ var en = {
   "select.accepted": "Accepted",
   "select.dismissed": "Dismissed",
   "select.ask": "Ask about the selection",
-  "select.askTitle": "Opens Ask with the selected text quoted (?)",
+  "select.askTitle": "Opens Ask with the selected text quoted ({key.ask})",
   "tut.1": "{n, plural, one {# finding} other {# findings}} to decide. I'll show them in order, most important first {step} \xB7 Esc to skip",
   "tut.2": "A finding is a claim about this line. Look at the code and decide if it holds {step}",
-  "tut.3": "A to accept if it holds, D to dismiss if not. Try one now {step}",
-  "tut.4": "Moved to the next finding. Pressed the wrong one? U undoes it {step}",
-  "tut.comment": "Not sure? C opens a comment. 'Post and hand over' sends it to the agent, and the finding shows 'Waiting for the agent' until it answers {step}",
-  "tut.focus": "To light up only where to look now, press F or turn it on here in View settings. F again turns it off {step}",
-  "tut.5": "When everything is decided, finish the review here. H shows the guide again {step}",
-  "tut.pr.files": "Changed files. \u21E7J/\u21E7K moves between them; V or the Viewed box marks one viewed on GitHub {step} \xB7 Esc to skip",
+  "tut.3": "{key.accept} to accept if it holds, {key.dismiss} to dismiss if not. Try one now {step}",
+  "tut.4": "Moved to the next finding. Pressed the wrong one? {key.undo} undoes it {step}",
+  "tut.comment": "Not sure? {key.comment} opens a comment. 'Post and hand over' sends it to the agent, and the finding shows 'Waiting for the agent' until it answers {step}",
+  "tut.focus": "To light up only where to look now, press {key.focusView} or turn it on here in View settings. {key.focusView} again turns it off {step}",
+  "tut.5": "When everything is decided, finish the review here. {key.guide} shows the guide again {step}",
+  "tut.pr.files": "Changed files. {key.nextFile}/{key.previousFile} moves between them; {key.viewed} or the Viewed box marks one viewed on GitHub {step} \xB7 Esc to skip",
   "tut.pr.plus": "Hover a line number for +, or drag down the gutter over several lines, to write a comment {step}",
   "tut.pr.threads": "The PR's comments, reviews and threads. Press a thread's place to see it in the code, and reply or resolve there {step}",
   "tut.pr.submit": "New comments wait here as pending. Submit them as one review: comment, approve or request changes {step}",
   "tut.pr.agent": "Open an agent session for this PR to ask about it or have it fixed {step}",
-  "tut.pr.open": "\u2318\u2325G opens another pull request. H shows the guide again {step}",
+  "tut.pr.open": "\u2318\u2325G opens another pull request. {key.guide} shows the guide again {step}",
   "fix.fixed": "New fix",
   "fix.ok": "Fix OK",
   "fix.reopen": "Fix again",
@@ -505,7 +519,7 @@ var en = {
   "revisit.chose": "chose \u201C{choice}\u201D",
   "decide.say": "Pick one",
   "status.chosen": "\u2713 Chose: {choice}",
-  "toast.chosen": "Chose: {choice} \xB7 U to undo",
+  "toast.chosen": "Chose: {choice} \xB7 {key.undo} to undo",
   "fix.serves": "For: {title}",
   "fix.reason": "Serves no finding: {reason}",
   "fix.unexplained": "Not explained",
@@ -649,6 +663,7 @@ var en = {
   "gh.reply": "Reply",
   "gh.replyNow": "Reply (posts now)",
   "gh.replyPending": "Reply (added to your pending review)",
+  "gh.replyKept": "Reply: your text is kept here",
   "gh.replyNowHint": "Posts right away; everyone on the PR sees it.",
   "gh.replyPendingHint": "Goes into your pending review; others see it when you submit.",
   "gh.replySuggested": "Suggested reply: {text} In the empty reply box, press Tab to use it or Esc to hide it.",
@@ -813,7 +828,7 @@ var en = {
   "order.testsReason": "Check which cases the change covers.",
   "order.skim": "Safe to skim",
   "order.skimReason": "Skim generated files, lockfiles, images, renames and import changes.",
-  "files.viewedAria": "Viewed on GitHub: {path} (V)",
+  "files.viewedAria": "Viewed on GitHub: {path} ({key.viewed})",
   "files.threads": "{n, plural, one {# open thread} other {# open threads}}",
   "agent.choose": "Choose an agent and model",
   "agent.openChoice": "Open {agent}",
@@ -895,6 +910,7 @@ var en = {
   "skills.status.queued": "Queued",
   "skills.status.running": "Running",
   "skills.status.done": "Done",
+  "skills.status.none": "No findings",
   "skills.status.failed": "Failed",
   "skills.status.cancelled": "Cancelled",
   "git.noPath": "{path} is not in {ref}",
@@ -914,6 +930,7 @@ var en = {
   "ask.aboutThread": "Question about this thread",
   "ask.toSession": "View in session",
   "ask.more": "Ask a follow-up (this thread goes with it)",
+  "ask.followUp": "Ask a follow-up",
   "ask.cardAria": "Question about the selected lines",
   "agent.explainFinding": "Explain this finding.",
   "prs.title": "Pull requests",
@@ -945,7 +962,7 @@ var en = {
   "prs.noMatch": "No matching pull requests",
   "prs.assignedOnly": "Only PRs assigned to me",
   "prs.hideInProgress": "Hide work in progress",
-  "prs.hideInProgressHint": "When checked, hides PRs labelled {labels}",
+  "prs.hideInProgressHint": "Hides PRs labelled {labels}",
   "prs.noneLeft": "No PRs left after hiding those labelled {labels}",
   "prs.noReview": "No reviews waiting for you",
   "prs.noNeedsReview": "No pull requests need a review",
@@ -970,8 +987,8 @@ var en = {
 // src/i18n/es.ts
 import { REVIEW_EXT as REVIEW_EXT2 } from "../src/build.mjs";
 var es = {
-  "toast.accepted": "{n, plural, one {Aceptado} other {# aceptados}} \xB7 U para deshacer",
-  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para deshacer",
+  "toast.accepted": "{n, plural, one {Aceptado} other {# aceptados}} \xB7 {key.undo} para deshacer",
+  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para deshacer",
   "toast.pressAgain": "La revisi\xF3n cambi\xF3. Pulsa de nuevo.",
   "toast.backToFinding": "De vuelta al hallazgo.{again, select, true { Pulsa de nuevo.} other {}}",
   "toast.otherReview": "Otra revisi\xF3n ocup\xF3 este archivo. Los cambios sin guardar de la revisi\xF3n anterior no se trasladaron.",
@@ -1064,8 +1081,8 @@ var es = {
   "diff.unified": "Unificada",
   "diff.split": "Dividida",
   "meter.aria": "Progreso de las decisiones",
-  "narrow.folded": "La ventana es estrecha, as\xED que la lista est\xE1 plegada \xB7 \u2261 o B para abrirla",
-  "narrow.split": "La vista dividida necesita una ventana m\xE1s ancha \xB7 \u2261 o B para plegar la lista \xB7 S para la vista unificada",
+  "narrow.folded": "La ventana es estrecha, as\xED que la lista est\xE1 plegada \xB7 \u2261 o {key.list} para abrirla",
+  "narrow.split": "La vista dividida necesita una ventana m\xE1s ancha \xB7 \u2261 o {key.list} para plegar la lista \xB7 {key.layout} para la vista unificada",
   "diff.loading": "Cargando los cambios\u2026",
   "file.added": "Archivo nuevo",
   "file.untracked": "Archivo nuevo \xB7 sin seguimiento en Git",
@@ -1216,7 +1233,7 @@ var es = {
   "card.fixCommit": "Commit de correcci\xF3n {hash}",
   "card.fixUncommitted": "Cambio sin commit \xB7 sobre {base}",
   "card.say": "Acepta si la afirmaci\xF3n es cierta y descarta si no. Al decidir pasas a la siguiente observaci\xF3n.",
-  "card.sayDecided": "Para cambiarla, elige otra vez o pulsa U para deshacer.",
+  "card.sayDecided": "Para cambiarla, elige otra vez o pulsa {key.undo} para deshacer.",
   "card.dismissSay": "{n, plural, one {Elige el motivo con un n\xFAmero.} other {Elige con un n\xFAmero el motivo para estas #.}}",
   "aria.comments": "Comentarios",
   "aria.dismissReason": "Motivo del descarte",
@@ -1247,7 +1264,21 @@ var es = {
   "keys.explain": "Paso a paso",
   "keys.comment": "Comentar",
   "keys.undo": "Deshacer",
+  "key.nextFinding": "Observaci\xF3n siguiente",
+  "key.previousFinding": "Observaci\xF3n anterior",
+  "key.nextFile": "Archivo siguiente",
+  "key.previousFile": "Archivo anterior",
+  "key.nextNew": "Siguiente novedad",
+  "key.layout": "Unificada / dividida",
+  "key.fileLayout": "Unificada / dividida, este archivo",
+  "key.list": "Plegar o abrir la lista",
+  "key.openFile": "Abrir archivo",
+  "keys.where": "Para cambiar estas teclas, abre Verdict en los ajustes de plugins de Orca.",
+  "keys.taken": "{action} no tiene tecla: {key} se usa para {other}.",
+  "keys.unread": "{action}: \xAB{text}\xBB, en los ajustes, no se puede usar.{key, select, none {} other { Por ahora funciona {key}.}}",
   "bar.status": "{selected, plural, =0 {} one {# seleccionada \xB7 } other {# seleccionadas \xB7 }}Decididas {decided} \xB7 quedan {left}",
+  "bar.starting": "Preparando: {names}",
+  "bar.starting.file": "archivo de revisi\xF3n",
   "cost.label": "Costo est.",
   "cost.estimate": "Estimaci\xF3n a precio de lista de la API, seg\xFAn lo informa claude CLI. Con una suscripci\xF3n no es lo que se te factura.",
   "cost.aria": "Desglose del costo estimado",
@@ -1313,17 +1344,17 @@ var es = {
   "start.keys": "Clic = abrir \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc: no volver a mostrar",
   "selectionMarks.title": "Explicaciones",
   "selectionMarks.label": "Explicaciones: {mode}",
-  "selectionMarks.tooltip": "Elige c\xF3mo mostrar las explicaciones en el c\xF3digo seleccionado (M)",
+  "selectionMarks.tooltip": "Elige c\xF3mo mostrar las explicaciones en el c\xF3digo seleccionado ({key.marks})",
   "selectionMarks.count": "{n, plural, one {# explicaci\xF3n} other {# explicaciones}}",
   "selectionMarks.off": "Desactivadas",
   "selectionMarks.dot": "Puntos",
   "selectionMarks.highlight": "Resaltado",
-  "selectionMarks.guide": "Aqu\xED tambi\xE9n cambias c\xF3mo se marcan las explicaciones (M).",
+  "selectionMarks.guide": "Aqu\xED tambi\xE9n cambias c\xF3mo se marcan las explicaciones ({key.marks}).",
   "selectionMarks.changed": "El c\xF3digo cambi\xF3",
   "help.again": "Ver la gu\xEDa otra vez",
   "level.label": "Gu\xEDa del cursor",
   "level.button": "Gu\xEDa del cursor: {level}",
-  "level.title": "Nivel de gu\xEDa del cursor: {level} (L)",
+  "level.title": "Nivel de gu\xEDa del cursor: {level} ({key.guideLevel})",
   "level.off": "Apagada",
   "level.quiet": "M\xEDnima",
   "level.normal": "Normal",
@@ -1332,16 +1363,16 @@ var es = {
   "level.help.quiet": "Solo cuando la evidencia est\xE1 fuera de pantalla, tras una pausa larga y al final",
   "level.help.normal": "Tambi\xE9n al abrir una observaci\xF3n y despu\xE9s de cada decisi\xF3n",
   "level.help.active": "Tambi\xE9n res\xFAmenes de progreso y resaltado de la evidencia",
-  "hint.btn.accept": "A \xB7 Aceptar e ir a la siguiente",
-  "hint.btn.dismiss": "D \xB7 Descartar (motivo 1/2/3)",
-  "hint.btn.ask": "C \xB7 Comentar (pregunta o nota)",
-  "hint.btn.explain": "E \xB7 Paso a paso",
-  "hint.btn.more": "? \xB7 Preguntar o pedir una comprobaci\xF3n",
+  "hint.btn.accept": "{key.accept} \xB7 Aceptar e ir a la siguiente",
+  "hint.btn.dismiss": "{key.dismiss} \xB7 Descartar (motivo 1/2/3)",
+  "hint.btn.ask": "{key.comment} \xB7 Comentar (pregunta o nota)",
+  "hint.btn.explain": "{key.explain} \xB7 Paso a paso",
+  "hint.btn.more": "{key.ask} \xB7 Preguntar o pedir una comprobaci\xF3n",
   "hint.bar.send": "\u2318\u21B5 \xB7 Terminar revisi\xF3n",
-  "cue.levelGuide": "El cursor gu\xEDa a menudo. \xBFDemasiado? Elige M\xEDnima o Apagada aqu\xED, en Ajustes de vista (L).",
+  "cue.levelGuide": "El cursor gu\xEDa a menudo. \xBFDemasiado? Elige M\xEDnima o Apagada aqu\xED, en Ajustes de vista ({key.guideLevel}).",
   "cue.evidence": "evidencia",
-  "cue.unsure": "\xBFNo est\xE1s seguro? Pulsa C para comentar y preguntar",
-  "cue.lines": "Aqu\xED est\xE1n las l\xEDneas de evidencia. A si es correcto, D si no",
+  "cue.unsure": "\xBFNo est\xE1s seguro? Pulsa {key.comment} para comentar y preguntar",
+  "cue.lines": "Aqu\xED est\xE1n las l\xEDneas de evidencia. {key.accept} si es correcto, {key.dismiss} si no",
   "cue.allDone": "Todo decidido. Pulsa \u2318\u21B5 para terminar la revisi\xF3n",
   "cue.left": "Quedan {n}",
   "cue.filesAway": "{arrow} {n, plural, one {# archivo} other {# archivos}} {edge, select, top {arriba} other {abajo}}",
@@ -1349,7 +1380,7 @@ var es = {
   "cue.jump": "Enter para ir",
   "cue.retryFixed": "Aqu\xED se fija el n\xFAmero de reintentos",
   "cue.twoLines": "Estas dos l\xEDneas son la evidencia",
-  "cue.askC": "\xBFNo est\xE1s seguro? Pulsa C para preguntar",
+  "cue.askC": "\xBFNo est\xE1s seguro? Pulsa {key.comment} para preguntar",
   "cue.uses": "{n, plural, one {# uso} other {# usos}} en este diff",
   "cue.useOne": "Uno de {n} usos en este diff",
   "cue.flagged": "El hallazgo trata de este rango",
@@ -1378,20 +1409,20 @@ var es = {
   "select.accepted": "Aceptado",
   "select.dismissed": "Descartado",
   "select.ask": "Preguntar sobre la selecci\xF3n",
-  "select.askTitle": "Abre Preguntar con el texto seleccionado citado (?)",
+  "select.askTitle": "Abre Preguntar con el texto seleccionado citado ({key.ask})",
   "tut.1": "{n, plural, one {# observaci\xF3n} other {# observaciones}} por decidir. Te las muestro en orden, de la m\xE1s importante a la menos {step} \xB7 Esc para saltar",
   "tut.2": "Una observaci\xF3n es una afirmaci\xF3n sobre esta l\xEDnea. Mira el c\xF3digo y decide si se sostiene {step}",
-  "tut.3": "A para aceptar si se sostiene, D para descartar si no. Prueba una ahora {step}",
-  "tut.4": "Pasaste a la siguiente observaci\xF3n. \xBFTe equivocaste? U lo deshace {step}",
-  "tut.comment": "\xBFNo est\xE1s seguro? C abre un comentario. 'Publicar y entregar' lo env\xEDa al agente y la observaci\xF3n muestra 'Esperando al agente' hasta que responda {step}",
-  "tut.focus": "Para iluminar solo d\xF3nde mirar ahora, pulsa F o act\xEDvalo aqu\xED, en Ajustes de vista. Con F otra vez se desactiva {step}",
-  "tut.5": "Cuando todo est\xE9 decidido, termina la revisi\xF3n aqu\xED. H muestra la gu\xEDa otra vez {step}",
-  "tut.pr.files": "Archivos cambiados. \u21E7J/\u21E7K para moverte; V o la casilla Visto lo marca como visto en GitHub {step} \xB7 Esc para omitir",
+  "tut.3": "{key.accept} para aceptar si se sostiene, {key.dismiss} para descartar si no. Prueba una ahora {step}",
+  "tut.4": "Pasaste a la siguiente observaci\xF3n. \xBFTe equivocaste? {key.undo} lo deshace {step}",
+  "tut.comment": "\xBFNo est\xE1s seguro? {key.comment} abre un comentario. 'Publicar y entregar' lo env\xEDa al agente y la observaci\xF3n muestra 'Esperando al agente' hasta que responda {step}",
+  "tut.focus": "Para iluminar solo d\xF3nde mirar ahora, pulsa {key.focusView} o act\xEDvalo aqu\xED, en Ajustes de vista. Con {key.focusView} otra vez se desactiva {step}",
+  "tut.5": "Cuando todo est\xE9 decidido, termina la revisi\xF3n aqu\xED. {key.guide} muestra la gu\xEDa otra vez {step}",
+  "tut.pr.files": "Archivos cambiados. {key.nextFile}/{key.previousFile} para moverte; {key.viewed} o la casilla Visto lo marca como visto en GitHub {step} \xB7 Esc para omitir",
   "tut.pr.plus": "Pasa sobre un n\xFAmero de l\xEDnea para ver +, o arrastra por varias l\xEDneas, para escribir un comentario {step}",
   "tut.pr.threads": "Los comentarios, revisiones e hilos del PR. Pulsa la ubicaci\xF3n de un hilo para verlo en el c\xF3digo, y responde o resuelve all\xED {step}",
   "tut.pr.submit": "Los comentarios nuevos quedan pendientes y se env\xEDan aqu\xED como una revisi\xF3n: comentar, aprobar o pedir cambios {step}",
   "tut.pr.agent": "Abre una sesi\xF3n del agente para este PR y preg\xFAntale o p\xEDdele que lo corrija {step}",
-  "tut.pr.open": "\u2318\u2325G abre otro pull request. H muestra la gu\xEDa otra vez {step}",
+  "tut.pr.open": "\u2318\u2325G abre otro pull request. {key.guide} muestra la gu\xEDa otra vez {step}",
   "fix.fixed": "Correcci\xF3n nueva",
   "fix.ok": "Correcci\xF3n correcta",
   "fix.reopen": "Pedir otra correcci\xF3n",
@@ -1455,7 +1486,7 @@ var es = {
   "revisit.chose": "elegiste \u201C{choice}\u201D",
   "decide.say": "Elige una",
   "status.chosen": "\u2713 Elegido: {choice}",
-  "toast.chosen": "Elegido: {choice} \xB7 U para deshacer",
+  "toast.chosen": "Elegido: {choice} \xB7 {key.undo} para deshacer",
   "fix.serves": "Para: {title}",
   "fix.reason": "No responde a ninguna observaci\xF3n: {reason}",
   "fix.unexplained": "Sin explicar",
@@ -1598,6 +1629,7 @@ var es = {
   "gh.reply": "Responder",
   "gh.replyNow": "Responder (se publica ya)",
   "gh.replyPending": "Responder (se a\xF1ade a tu revisi\xF3n pendiente)",
+  "gh.replyKept": "Respuesta: tu texto sigue aqu\xED",
   "gh.replyNowHint": "Se publica al instante; todos en el PR lo ven.",
   "gh.replyPendingHint": "Entra en tu revisi\xF3n pendiente; los dem\xE1s lo ven al enviarla.",
   "gh.replySuggested": "Respuesta sugerida: {text} En el cuadro de respuesta vac\xEDo, pulsa Tab para usarla o Esc para ocultarla.",
@@ -1762,7 +1794,7 @@ var es = {
   "order.testsReason": "Comprueba qu\xE9 casos cubre el cambio.",
   "order.skim": "Revisi\xF3n r\xE1pida",
   "order.skimReason": "Repasa los archivos generados, de bloqueo, las im\xE1genes, los renombrados y los cambios de importaci\xF3n.",
-  "files.viewedAria": "Visto en GitHub: {path} (V)",
+  "files.viewedAria": "Visto en GitHub: {path} ({key.viewed})",
   "files.threads": "{n, plural, one {# hilo abierto} other {# hilos abiertos}}",
   "agent.choose": "Elegir agente y modelo",
   "agent.openChoice": "Abrir {agent}",
@@ -1844,6 +1876,7 @@ var es = {
   "skills.status.queued": "En cola",
   "skills.status.running": "En ejecuci\xF3n",
   "skills.status.done": "Hecho",
+  "skills.status.none": "Sin hallazgos",
   "skills.status.failed": "Fall\xF3",
   "skills.status.cancelled": "Cancelado",
   "git.noPath": "{path} no est\xE1 en {ref}",
@@ -1863,6 +1896,7 @@ var es = {
   "ask.aboutThread": "Pregunta sobre este hilo",
   "ask.toSession": "Ver en la sesi\xF3n",
   "ask.more": "Haz otra pregunta (este hilo va con ella)",
+  "ask.followUp": "Seguir preguntando",
   "ask.cardAria": "Pregunta sobre las l\xEDneas seleccionadas",
   "agent.explainFinding": "Explica esta observaci\xF3n.",
   "prs.title": "Pull requests",
@@ -1893,8 +1927,8 @@ var es = {
   "prs.partial": "No se pudieron leer algunos proyectos",
   "prs.noMatch": "No hay pull requests coincidentes",
   "prs.assignedOnly": "Solo las PR asignadas a m\xED",
-  "prs.hideInProgress": "Ocultar las PR en curso",
-  "prs.hideInProgressHint": "Al marcarla, oculta PR con etiquetas {labels}",
+  "prs.hideInProgress": "Ocultar PR en curso",
+  "prs.hideInProgressHint": "Oculta las PR con etiquetas {labels}",
   "prs.noneLeft": "No queda ninguna PR al ocultar las que tienen las etiquetas {labels}",
   "prs.noReview": "No tienes revisiones pendientes",
   "prs.noNeedsReview": "Ninguna pull request necesita revisi\xF3n",
@@ -1919,8 +1953,8 @@ var es = {
 // src/i18n/fr.ts
 import { REVIEW_EXT as REVIEW_EXT3 } from "../src/build.mjs";
 var fr = {
-  "toast.accepted": "{n, plural, one {Accept\xE9e} other {# accept\xE9es}} \xB7 U pour annuler",
-  "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 U pour annuler",
+  "toast.accepted": "{n, plural, one {Accept\xE9e} other {# accept\xE9es}} \xB7 {key.undo} pour annuler",
+  "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 {key.undo} pour annuler",
   "toast.pressAgain": "La revue a chang\xE9. Appuyez \xE0 nouveau.",
   "toast.backToFinding": "Retour au constat.{again, select, true { Appuyez \xE0 nouveau.} other {}}",
   "toast.otherReview": "Une autre revue a pris ce fichier. Vos modifications non enregistr\xE9es de la revue pr\xE9c\xE9dente n'ont pas \xE9t\xE9 reprises.",
@@ -2013,8 +2047,8 @@ var fr = {
   "diff.unified": "Unifi\xE9e",
   "diff.split": "C\xF4te \xE0 c\xF4te",
   "meter.aria": "Progression des d\xE9cisions",
-  "narrow.folded": "La fen\xEAtre est \xE9troite : la liste est repli\xE9e \xB7 \u2261 ou B pour l\u2019ouvrir",
-  "narrow.split": "La vue c\xF4te \xE0 c\xF4te demande une fen\xEAtre plus large \xB7 \u2261 ou B pour replier la liste \xB7 S pour la vue unifi\xE9e",
+  "narrow.folded": "La fen\xEAtre est \xE9troite : la liste est repli\xE9e \xB7 \u2261 ou {key.list} pour l\u2019ouvrir",
+  "narrow.split": "La vue c\xF4te \xE0 c\xF4te demande une fen\xEAtre plus large \xB7 \u2261 ou {key.list} pour replier la liste \xB7 {key.layout} pour la vue unifi\xE9e",
   "diff.loading": "Chargement des modifications\u2026",
   "file.added": "Nouveau fichier",
   "file.untracked": "Nouveau fichier \xB7 non suivi par Git",
@@ -2165,7 +2199,7 @@ var fr = {
   "card.fixCommit": "Commit de correction {hash}",
   "card.fixUncommitted": "Modification non commit\xE9e \xB7 sur {base}",
   "card.say": "Acceptez si l'affirmation tient, rejetez sinon. D\xE9cider passe \xE0 la remarque suivante.",
-  "card.sayDecided": "Pour changer, choisissez de nouveau ou appuyez sur U pour annuler.",
+  "card.sayDecided": "Pour changer, choisissez de nouveau ou appuyez sur {key.undo} pour annuler.",
   "card.dismissSay": "{n, plural, one {Choisissez le motif par son num\xE9ro.} other {Choisissez par son num\xE9ro le motif pour ces #.}}",
   "aria.comments": "Commentaires",
   "aria.dismissReason": "Motif du rejet",
@@ -2196,7 +2230,21 @@ var fr = {
   "keys.explain": "Pas \xE0 pas",
   "keys.comment": "Commenter",
   "keys.undo": "Annuler",
+  "key.nextFinding": "Remarque suivante",
+  "key.previousFinding": "Remarque pr\xE9c\xE9dente",
+  "key.nextFile": "Fichier suivant",
+  "key.previousFile": "Fichier pr\xE9c\xE9dent",
+  "key.nextNew": "Nouveaut\xE9 suivante",
+  "key.layout": "Unifi\xE9e / c\xF4te \xE0 c\xF4te",
+  "key.fileLayout": "Unifi\xE9e / c\xF4te \xE0 c\xF4te, ce fichier",
+  "key.list": "Replier ou ouvrir la liste",
+  "key.openFile": "Ouvrir le fichier",
+  "keys.where": "Pour changer ces touches, ouvrez Verdict dans les r\xE9glages des plugins d\u2019Orca.",
+  "keys.taken": "{action} n\u2019a pas de touche : {key} sert \xE0 {other}.",
+  "keys.unread": "{action} : \xAB {text} \xBB, dans les r\xE9glages, n\u2019est pas utilisable.{key, select, none {} other { Pour l\u2019instant, {key} fonctionne.}}",
   "bar.status": "{selected, plural, =0 {} one {# s\xE9lectionn\xE9e \xB7 } other {# s\xE9lectionn\xE9es \xB7 }}D\xE9cid\xE9es {decided} \xB7 {left} restantes",
+  "bar.starting": "Pr\xE9paration : {names}",
+  "bar.starting.file": "fichier de revue",
   "cost.label": "Co\xFBt est.",
   "cost.estimate": "Estimation au prix catalogue de l'API, tel que claude CLI l'indique. Avec un abonnement, ce n'est pas ce qui vous est factur\xE9.",
   "cost.aria": "D\xE9tail du co\xFBt estim\xE9",
@@ -2262,17 +2310,17 @@ var fr = {
   "start.keys": "Clic = ouvrir \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 \xC9chap : ne plus afficher",
   "selectionMarks.title": "Explications",
   "selectionMarks.label": "Explications : {mode}",
-  "selectionMarks.tooltip": "Choisissez comment afficher les explications sur le code s\xE9lectionn\xE9 (M)",
+  "selectionMarks.tooltip": "Choisissez comment afficher les explications sur le code s\xE9lectionn\xE9 ({key.marks})",
   "selectionMarks.count": "{n, plural, one {# explication} other {# explications}}",
   "selectionMarks.off": "D\xE9sactiv\xE9es",
   "selectionMarks.dot": "Points",
   "selectionMarks.highlight": "Surlignage",
-  "selectionMarks.guide": "Le marquage des explications se change ici aussi (M).",
+  "selectionMarks.guide": "Le marquage des explications se change ici aussi ({key.marks}).",
   "selectionMarks.changed": "Code modifi\xE9",
   "help.again": "Revoir le guide",
   "level.label": "Guide du curseur",
   "level.button": "Guide du curseur : {level}",
-  "level.title": "Niveau du guide du curseur : {level} (L)",
+  "level.title": "Niveau du guide du curseur : {level} ({key.guideLevel})",
   "level.off": "D\xE9sactiv\xE9",
   "level.quiet": "Minimal",
   "level.normal": "Normal",
@@ -2281,16 +2329,16 @@ var fr = {
   "level.help.quiet": "Seulement quand les \xE9l\xE9ments sont hors \xE9cran, apr\xE8s une longue pause et \xE0 la fin",
   "level.help.normal": "Aussi \xE0 l'ouverture d'une remarque et apr\xE8s chaque d\xE9cision",
   "level.help.active": "Aussi les bilans de progression et le surlignage des \xE9l\xE9ments",
-  "hint.btn.accept": "A \xB7 Accepter et passer \xE0 la suivante",
-  "hint.btn.dismiss": "D \xB7 Rejeter (motif 1/2/3)",
-  "hint.btn.ask": "C \xB7 Commenter (question ou note)",
-  "hint.btn.explain": "E \xB7 Pas \xE0 pas",
-  "hint.btn.more": "? \xB7 Demander ou faire v\xE9rifier",
+  "hint.btn.accept": "{key.accept} \xB7 Accepter et passer \xE0 la suivante",
+  "hint.btn.dismiss": "{key.dismiss} \xB7 Rejeter (motif 1/2/3)",
+  "hint.btn.ask": "{key.comment} \xB7 Commenter (question ou note)",
+  "hint.btn.explain": "{key.explain} \xB7 Pas \xE0 pas",
+  "hint.btn.more": "{key.ask} \xB7 Demander ou faire v\xE9rifier",
   "hint.bar.send": "\u2318\u21B5 \xB7 Terminer la revue",
-  "cue.levelGuide": "Le curseur guide souvent. Trop pr\xE9sent ? Choisissez Minimal ou D\xE9sactiv\xE9 ici, dans Param\xE8tres d'affichage (L).",
+  "cue.levelGuide": "Le curseur guide souvent. Trop pr\xE9sent ? Choisissez Minimal ou D\xE9sactiv\xE9 ici, dans Param\xE8tres d'affichage ({key.guideLevel}).",
   "cue.evidence": "lignes concern\xE9es",
-  "cue.unsure": "Pas s\xFBr ? Appuyez sur C pour commenter et demander",
-  "cue.lines": "Les lignes concern\xE9es sont ici. A si c\u2019est juste, D sinon",
+  "cue.unsure": "Pas s\xFBr ? Appuyez sur {key.comment} pour commenter et demander",
+  "cue.lines": "Les lignes concern\xE9es sont ici. {key.accept} si c\u2019est juste, {key.dismiss} sinon",
   "cue.allDone": "Tout est d\xE9cid\xE9. Appuyez sur \u2318\u21B5 pour terminer la revue",
   "cue.left": "Encore {n}",
   "cue.filesAway": "{arrow} {n, plural, one {# fichier} other {# fichiers}} {edge, select, top {plus haut} other {plus bas}}",
@@ -2298,7 +2346,7 @@ var fr = {
   "cue.jump": "Entr\xE9e pour y aller",
   "cue.retryFixed": "Le nombre de tentatives est fix\xE9 ici",
   "cue.twoLines": "Ces deux lignes sont les \xE9l\xE9ments",
-  "cue.askC": "Pas s\xFBr ? Appuyez sur C pour demander",
+  "cue.askC": "Pas s\xFBr ? Appuyez sur {key.comment} pour demander",
   "cue.uses": "{n, plural, one {# utilisation} other {# utilisations}} dans ce diff",
   "cue.useOne": "Une des {n} utilisations dans ce diff",
   "cue.flagged": "La remarque porte sur ces lignes",
@@ -2327,20 +2375,20 @@ var fr = {
   "select.accepted": "Accept\xE9",
   "select.dismissed": "Rejet\xE9",
   "select.ask": "Demander sur la s\xE9lection",
-  "select.askTitle": "Ouvre Demander avec le texte s\xE9lectionn\xE9 cit\xE9 (?)",
+  "select.askTitle": "Ouvre Demander avec le texte s\xE9lectionn\xE9 cit\xE9 ({key.ask})",
   "tut.1": "{n, plural, one {# remarque} other {# remarques}} \xE0 d\xE9cider. Je vous les montre dans l\u2019ordre, de la plus importante \xE0 la moins importante {step} \xB7 \xC9chap pour passer",
   "tut.2": "Une remarque est une affirmation sur cette ligne. Lisez le code et d\xE9cidez si elle tient {step}",
-  "tut.3": "A pour accepter si elle tient, D pour rejeter sinon. Essayez maintenant {step}",
-  "tut.4": "Vous \xEAtes pass\xE9 \xE0 la remarque suivante. Une erreur ? U l\u2019annule {step}",
-  "tut.comment": "Pas s\xFBr ? C ouvre un commentaire. \xAB Publier et transmettre \xBB l'envoie \xE0 l'agent, et la remarque affiche \xAB En attente de l'agent \xBB jusqu'\xE0 sa r\xE9ponse {step}",
-  "tut.focus": "Pour \xE9clairer seulement l\xE0 o\xF9 regarder, appuyez sur F ou activez Vue concentr\xE9e ici, dans Param\xE8tres d'affichage. F de nouveau la d\xE9sactive {step}",
-  "tut.5": "Quand tout est d\xE9cid\xE9, terminez la revue ici. H affiche de nouveau le guide {step}",
-  "tut.pr.files": "Les fichiers modifi\xE9s. \u21E7J/\u21E7K pour passer de l'un \xE0 l'autre ; V ou la case Vu le marque vu sur GitHub {step} \xB7 \xC9chap pour passer",
+  "tut.3": "{key.accept} pour accepter si elle tient, {key.dismiss} pour rejeter sinon. Essayez maintenant {step}",
+  "tut.4": "Vous \xEAtes pass\xE9 \xE0 la remarque suivante. Une erreur ? {key.undo} l\u2019annule {step}",
+  "tut.comment": "Pas s\xFBr ? {key.comment} ouvre un commentaire. \xAB Publier et transmettre \xBB l'envoie \xE0 l'agent, et la remarque affiche \xAB En attente de l'agent \xBB jusqu'\xE0 sa r\xE9ponse {step}",
+  "tut.focus": "Pour \xE9clairer seulement l\xE0 o\xF9 regarder, appuyez sur {key.focusView} ou activez Vue concentr\xE9e ici, dans Param\xE8tres d'affichage. {key.focusView} de nouveau la d\xE9sactive {step}",
+  "tut.5": "Quand tout est d\xE9cid\xE9, terminez la revue ici. {key.guide} affiche de nouveau le guide {step}",
+  "tut.pr.files": "Les fichiers modifi\xE9s. {key.nextFile}/{key.previousFile} pour passer de l'un \xE0 l'autre ; {key.viewed} ou la case Vu le marque vu sur GitHub {step} \xB7 \xC9chap pour passer",
   "tut.pr.plus": "Survolez un num\xE9ro de ligne pour voir +, ou faites glisser sur plusieurs lignes, pour \xE9crire un commentaire {step}",
   "tut.pr.threads": "Les commentaires, revues et fils de la PR. Appuyez sur l\u2019emplacement d\u2019un fil pour le voir dans le code, puis r\xE9pondez ou r\xE9solvez-le l\xE0 {step}",
   "tut.pr.submit": "Les nouveaux commentaires restent en attente et partent ici en une seule revue : commenter, approuver ou demander des changements {step}",
   "tut.pr.agent": "Ouvrez une session d'agent pour cette PR pour l'interroger ou lui faire corriger {step}",
-  "tut.pr.open": "\u2318\u2325G ouvre une autre pull request. H affiche de nouveau le guide {step}",
+  "tut.pr.open": "\u2318\u2325G ouvre une autre pull request. {key.guide} affiche de nouveau le guide {step}",
   "fix.fixed": "Nouvelle correction",
   "fix.ok": "Correction valid\xE9e",
   "fix.reopen": "Redemander une correction",
@@ -2404,7 +2452,7 @@ var fr = {
   "revisit.chose": "choix \xAB {choice} \xBB",
   "decide.say": "Choisissez-en une",
   "status.chosen": "\u2713 Choix : {choice}",
-  "toast.chosen": "Choix : {choice} \xB7 U pour annuler",
+  "toast.chosen": "Choix : {choice} \xB7 {key.undo} pour annuler",
   "fix.serves": "Pour : {title}",
   "fix.reason": "Ne sert aucune remarque : {reason}",
   "fix.unexplained": "Non expliqu\xE9e",
@@ -2547,6 +2595,7 @@ var fr = {
   "gh.reply": "R\xE9pondre",
   "gh.replyNow": "R\xE9pondre (publi\xE9 tout de suite)",
   "gh.replyPending": "R\xE9pondre (ajout\xE9 \xE0 votre revue en attente)",
+  "gh.replyKept": "R\xE9ponse : votre texte est conserv\xE9 ici",
   "gh.replyNowHint": "Publi\xE9 tout de suite ; tout le monde sur la PR le voit.",
   "gh.replyPendingHint": "Ajout\xE9 \xE0 votre revue en attente ; les autres le voient \xE0 l'envoi.",
   "gh.replySuggested": "R\xE9ponse sugg\xE9r\xE9e : {text} Dans le champ de r\xE9ponse vide, appuyez sur Tab pour l'utiliser ou sur \xC9chap pour la masquer.",
@@ -2711,7 +2760,7 @@ var fr = {
   "order.testsReason": "V\xE9rifiez les cas couverts par le changement.",
   "order.skim": "\xC0 parcourir",
   "order.skimReason": "Parcourez les fichiers g\xE9n\xE9r\xE9s, les verrous, les images, les renommages et les imports modifi\xE9s.",
-  "files.viewedAria": "Vu sur GitHub : {path} (V)",
+  "files.viewedAria": "Vu sur GitHub : {path} ({key.viewed})",
   "files.threads": "{n, plural, one {# fil ouvert} other {# fils ouverts}}",
   "agent.choose": "Choisir un agent et un mod\xE8le",
   "agent.openChoice": "Ouvrir {agent}",
@@ -2793,6 +2842,7 @@ var fr = {
   "skills.status.queued": "En attente",
   "skills.status.running": "En cours",
   "skills.status.done": "Termin\xE9",
+  "skills.status.none": "Aucun constat",
   "skills.status.failed": "\xC9chec",
   "skills.status.cancelled": "Annul\xE9",
   "git.noPath": "{path} n'est pas dans {ref}",
@@ -2812,6 +2862,7 @@ var fr = {
   "ask.aboutThread": "Question sur ce fil",
   "ask.toSession": "Voir dans la session",
   "ask.more": "Poser une autre question (ce fil est joint)",
+  "ask.followUp": "Poser une autre question",
   "ask.cardAria": "Question sur les lignes s\xE9lectionn\xE9es",
   "agent.explainFinding": "Explique cette remarque.",
   "prs.title": "Pull requests",
@@ -2842,8 +2893,8 @@ var fr = {
   "prs.partial": "Certains projets n\u2019ont pas pu \xEAtre lus",
   "prs.noMatch": "Aucune pull request correspondante",
   "prs.assignedOnly": "Seulement les PR qui me sont assign\xE9es",
-  "prs.hideInProgress": "Masquer les PR en cours",
-  "prs.hideInProgressHint": "Si coch\xE9e, masque les PR aux labels {labels}",
+  "prs.hideInProgress": "Masquer PR en cours",
+  "prs.hideInProgressHint": "Masque les PR aux labels {labels}",
   "prs.noneLeft": "Aucune PR restante une fois masqu\xE9es celles portant les labels {labels}",
   "prs.noReview": "Aucune r\xE9vision ne vous attend",
   "prs.noNeedsReview": "Aucune pull request \xE0 r\xE9viser",
@@ -2868,8 +2919,8 @@ var fr = {
 // src/i18n/ja.ts
 import { REVIEW_EXT as REVIEW_EXT4, MCP_NAME as MCP_NAME2 } from "../src/build.mjs";
 var ja = {
-  "toast.accepted": "{n, plural, =1 {\u627F\u8A8D\u3057\u307E\u3057\u305F} other {#\u4EF6\u627F\u8A8D\u3057\u307E\u3057\u305F}} \xB7 U \u3067\u5143\u306B\u623B\u3059",
-  "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 U \u3067\u5143\u306B\u623B\u3059",
+  "toast.accepted": "{n, plural, =1 {\u627F\u8A8D\u3057\u307E\u3057\u305F} other {#\u4EF6\u627F\u8A8D\u3057\u307E\u3057\u305F}} \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
+  "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
   "toast.pressAgain": "\u30EC\u30D3\u30E5\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "toast.backToFinding": "\u6307\u6458\u306B\u623B\u308A\u307E\u3057\u305F\u3002{again, select, true {\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002} other {}}",
   "toast.otherReview": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u5225\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u5165\u308A\u307E\u3057\u305F\u3002\u524D\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u672A\u4FDD\u5B58\u306E\u5909\u66F4\u306F\u5F15\u304D\u7D99\u3044\u3067\u3044\u307E\u305B\u3093\u3002",
@@ -2962,8 +3013,8 @@ var ja = {
   "diff.unified": "\u7D71\u5408",
   "diff.split": "\u4E26\u5217",
   "meter.aria": "\u5224\u65AD\u306E\u9032\u307F\u5177\u5408",
-  "narrow.folded": "\u30A6\u30A3\u30F3\u30C9\u30A6\u304C\u72ED\u3044\u305F\u3081\u4E00\u89A7\u3092\u6298\u308A\u305F\u305F\u307F\u307E\u3057\u305F \xB7 \u2261 \u304B B \u3067\u958B\u304F",
-  "narrow.split": "\u4E26\u5217\u8868\u793A\u306B\u306F\u30A6\u30A3\u30F3\u30C9\u30A6\u304C\u72ED\u3059\u304E\u307E\u3059 \xB7 \u2261 \u304B B \u3067\u4E00\u89A7\u3092\u6298\u308A\u305F\u305F\u3080 \xB7 S \u3067\u7D71\u5408\u8868\u793A",
+  "narrow.folded": "\u30A6\u30A3\u30F3\u30C9\u30A6\u304C\u72ED\u3044\u305F\u3081\u4E00\u89A7\u3092\u6298\u308A\u305F\u305F\u307F\u307E\u3057\u305F \xB7 \u2261 \u304B {key.list} \u3067\u958B\u304F",
+  "narrow.split": "\u4E26\u5217\u8868\u793A\u306B\u306F\u30A6\u30A3\u30F3\u30C9\u30A6\u304C\u72ED\u3059\u304E\u307E\u3059 \xB7 \u2261 \u304B {key.list} \u3067\u4E00\u89A7\u3092\u6298\u308A\u305F\u305F\u3080 \xB7 {key.layout} \u3067\u7D71\u5408\u8868\u793A",
   "diff.loading": "\u5909\u66F4\u5185\u5BB9\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
   "file.added": "\u65B0\u898F\u30D5\u30A1\u30A4\u30EB",
   "file.untracked": "\u65B0\u898F\u30D5\u30A1\u30A4\u30EB \xB7 Git \u672A\u8FFD\u8DE1",
@@ -3114,7 +3165,7 @@ var ja = {
   "card.fixCommit": "\u4FEE\u6B63\u30B3\u30DF\u30C3\u30C8 {hash}",
   "card.fixUncommitted": "\u30B3\u30DF\u30C3\u30C8\u524D\u306E\u5909\u66F4 \xB7 {base} \u57FA\u6E96",
   "card.say": "\u4E3B\u5F35\u304C\u6B63\u3057\u3051\u308C\u3070\u627F\u8A8D\u3001\u305D\u3046\u3067\u306A\u3051\u308C\u3070\u5374\u4E0B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u5224\u65AD\u3059\u308B\u3068\u6B21\u306E\u6307\u6458\u306B\u9032\u307F\u307E\u3059\u3002",
-  "card.sayDecided": "\u5224\u65AD\u3092\u5909\u3048\u308B\u306B\u306F\u9078\u3073\u76F4\u3059\u304B\u3001U \u3067\u5143\u306B\u623B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "card.sayDecided": "\u5224\u65AD\u3092\u5909\u3048\u308B\u306B\u306F\u9078\u3073\u76F4\u3059\u304B\u3001{key.undo} \u3067\u5143\u306B\u623B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "card.dismissSay": "{n, plural, =1 {\u5374\u4E0B\u306E\u7406\u7531\u3092\u756A\u53F7\u3067\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002} other {#\u4EF6\u3092\u5374\u4E0B\u3059\u308B\u7406\u7531\u3092\u756A\u53F7\u3067\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002}}",
   "aria.comments": "\u30B3\u30E1\u30F3\u30C8",
   "aria.dismissReason": "\u5374\u4E0B\u306E\u7406\u7531",
@@ -3145,7 +3196,21 @@ var ja = {
   "keys.explain": "\u30B9\u30C6\u30C3\u30D7\u8AAC\u660E",
   "keys.comment": "\u30B3\u30E1\u30F3\u30C8",
   "keys.undo": "\u5143\u306B\u623B\u3059",
+  "key.nextFinding": "\u6B21\u306E\u6307\u6458",
+  "key.previousFinding": "\u524D\u306E\u6307\u6458",
+  "key.nextFile": "\u6B21\u306E\u30D5\u30A1\u30A4\u30EB",
+  "key.previousFile": "\u524D\u306E\u30D5\u30A1\u30A4\u30EB",
+  "key.nextNew": "\u6B21\u306E\u65B0\u7740",
+  "key.layout": "\u7D71\u5408 / \u4E26\u5217",
+  "key.fileLayout": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u3060\u3051\u7D71\u5408 / \u4E26\u5217",
+  "key.list": "\u4E00\u89A7\u3092\u6298\u308A\u305F\u305F\u3080 / \u958B\u304F",
+  "key.openFile": "\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304F",
+  "keys.where": "\u30AD\u30FC\u306F Orca \u306E\u8A2D\u5B9A\u306E\u30D7\u30E9\u30B0\u30A4\u30F3 \u203A Verdict \u3067\u5909\u66F4\u3067\u304D\u307E\u3059\u3002",
+  "keys.taken": "{action}: \u30AD\u30FC\u306A\u3057\u3002{key} \u306F\u300C{other}\u300D\u304C\u4F7F\u3063\u3066\u3044\u307E\u3059\u3002",
+  "keys.unread": "{action}: \u8A2D\u5B9A\u306E\u300C{text}\u300D\u306F\u4F7F\u3048\u307E\u305B\u3093\u3002{key, select, none {} other {\u4ECA\u306F {key} \u304C\u4F7F\u3048\u307E\u3059\u3002}}",
   "bar.status": "{selected, plural, =0 {} other {#\u4EF6\u9078\u629E \xB7 }}\u5224\u65AD {decided} \xB7 \u6B8B\u308A {left}",
+  "bar.starting": "\u6E96\u5099\u4E2D: {names}",
+  "bar.starting.file": "\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB",
   "cost.label": "\u63A8\u5B9A\u8CBB\u7528",
   "cost.estimate": "claude CLI \u304C\u5831\u544A\u3057\u305F API \u5B9A\u4FA1\u306B\u3082\u3068\u3065\u304F\u63A8\u5B9A\u3067\u3059\u3002\u30B5\u30D6\u30B9\u30AF\u30EA\u30D7\u30B7\u30E7\u30F3\u3067\u306F\u5B9F\u969B\u306E\u8ACB\u6C42\u984D\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
   "cost.aria": "\u63A8\u5B9A\u8CBB\u7528\u306E\u5185\u8A33",
@@ -3211,17 +3276,17 @@ var ja = {
   "start.keys": "\u30AF\u30EA\u30C3\u30AF = \u79FB\u52D5 \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc \u3082\u3046\u8868\u793A\u3057\u306A\u3044",
   "selectionMarks.title": "\u8AAC\u660E\u306E\u8868\u793A",
   "selectionMarks.label": "\u8AAC\u660E\uFF1A{mode}",
-  "selectionMarks.tooltip": "\u30C9\u30E9\u30C3\u30B0\u3057\u3066\u8AAC\u660E\u3092\u53D7\u3051\u305F\u30B3\u30FC\u30C9\u306E\u8868\u793A\u65B9\u6CD5\u3092\u5909\u66F4\u3057\u307E\u3059 (M)",
+  "selectionMarks.tooltip": "\u30C9\u30E9\u30C3\u30B0\u3057\u3066\u8AAC\u660E\u3092\u53D7\u3051\u305F\u30B3\u30FC\u30C9\u306E\u8868\u793A\u65B9\u6CD5\u3092\u5909\u66F4\u3057\u307E\u3059 ({key.marks})",
   "selectionMarks.count": "\u8AAC\u660E {n} \u4EF6",
   "selectionMarks.off": "\u30AA\u30D5",
   "selectionMarks.dot": "\u70B9",
   "selectionMarks.highlight": "\u30CF\u30A4\u30E9\u30A4\u30C8",
-  "selectionMarks.guide": "\u8AAC\u660E\u306E\u8868\u793A\u65B9\u6CD5\u3082\u3053\u3053\u3067\u5909\u3048\u3089\u308C\u307E\u3059\uFF08M\uFF09\u3002",
+  "selectionMarks.guide": "\u8AAC\u660E\u306E\u8868\u793A\u65B9\u6CD5\u3082\u3053\u3053\u3067\u5909\u3048\u3089\u308C\u307E\u3059\uFF08{key.marks}\uFF09\u3002",
   "selectionMarks.changed": "\u30B3\u30FC\u30C9\u5909\u66F4\u6E08\u307F",
   "help.again": "\u4F7F\u3044\u65B9\u3092\u3082\u3046\u4E00\u5EA6\u898B\u308B",
   "level.label": "\u30AB\u30FC\u30BD\u30EB\u6848\u5185",
   "level.button": "\u30AB\u30FC\u30BD\u30EB\u6848\u5185: {level}",
-  "level.title": "\u30AB\u30FC\u30BD\u30EB\u6848\u5185\u306E\u30EC\u30D9\u30EB: {level} (L)",
+  "level.title": "\u30AB\u30FC\u30BD\u30EB\u6848\u5185\u306E\u30EC\u30D9\u30EB: {level} ({key.guideLevel})",
   "level.off": "\u30AA\u30D5",
   "level.quiet": "\u6700\u5C0F",
   "level.normal": "\u6A19\u6E96",
@@ -3230,16 +3295,16 @@ var ja = {
   "level.help.quiet": "\u6839\u62E0\u304C\u753B\u9762\u5916\u306E\u3068\u304D\u3001\u9577\u304F\u6B62\u307E\u3063\u305F\u3068\u304D\u3001\u6700\u5F8C\u3060\u3051",
   "level.help.normal": "\u6307\u6458\u3092\u958B\u3044\u305F\u3068\u304D\u3068\u5224\u65AD\u306E\u5F8C\u306B\u3082",
   "level.help.active": "\u9032\u307F\u5177\u5408\u306E\u307E\u3068\u3081\u3068\u6839\u62E0\u306E\u30CF\u30A4\u30E9\u30A4\u30C8\u307E\u3067",
-  "hint.btn.accept": "A \xB7 \u627F\u8A8D\u3057\u3066\u6B21\u306E\u6307\u6458\u3078",
-  "hint.btn.dismiss": "D \xB7 \u5374\u4E0B\uFF08\u7406\u7531 1/2/3\uFF09",
-  "hint.btn.ask": "C \xB7 \u30B3\u30E1\u30F3\u30C8\uFF08\u8CEA\u554F\u304B\u30E1\u30E2\uFF09",
-  "hint.btn.explain": "E \xB7 \u30B9\u30C6\u30C3\u30D7\u8AAC\u660E",
-  "hint.btn.more": "? \xB7 \u8CEA\u554F\u3084\u78BA\u8A8D\u306E\u4F9D\u983C",
+  "hint.btn.accept": "{key.accept} \xB7 \u627F\u8A8D\u3057\u3066\u6B21\u306E\u6307\u6458\u3078",
+  "hint.btn.dismiss": "{key.dismiss} \xB7 \u5374\u4E0B\uFF08\u7406\u7531 1/2/3\uFF09",
+  "hint.btn.ask": "{key.comment} \xB7 \u30B3\u30E1\u30F3\u30C8\uFF08\u8CEA\u554F\u304B\u30E1\u30E2\uFF09",
+  "hint.btn.explain": "{key.explain} \xB7 \u30B9\u30C6\u30C3\u30D7\u8AAC\u660E",
+  "hint.btn.more": "{key.ask} \xB7 \u8CEA\u554F\u3084\u78BA\u8A8D\u306E\u4F9D\u983C",
   "hint.bar.send": "\u2318\u21B5 \xB7 \u30EC\u30D3\u30E5\u30FC\u5B8C\u4E86",
-  "cue.levelGuide": "\u30AB\u30FC\u30BD\u30EB\u306E\u6848\u5185\u304C\u591A\u3044\u3068\u304D\u306F\u3001\u3053\u306E\u8868\u793A\u8A2D\u5B9A\u3067\u300C\u6700\u5C0F\u300D\u304B\u300C\u30AA\u30D5\u300D\u306B\u3067\u304D\u307E\u3059\uFF08L\uFF09\u3002",
+  "cue.levelGuide": "\u30AB\u30FC\u30BD\u30EB\u306E\u6848\u5185\u304C\u591A\u3044\u3068\u304D\u306F\u3001\u3053\u306E\u8868\u793A\u8A2D\u5B9A\u3067\u300C\u6700\u5C0F\u300D\u304B\u300C\u30AA\u30D5\u300D\u306B\u3067\u304D\u307E\u3059\uFF08{key.guideLevel}\uFF09\u3002",
   "cue.evidence": "\u6839\u62E0",
-  "cue.unsure": "\u81EA\u4FE1\u304C\u306A\u3051\u308C\u3070 C \u3067\u30B3\u30E1\u30F3\u30C8\u3057\u3066\u805E\u3044\u3066\u304F\u3060\u3055\u3044",
-  "cue.lines": "\u6839\u62E0\u306E\u884C\u306F\u3053\u3053\u3067\u3059\u3002\u6B63\u3057\u3051\u308C\u3070 A\u3001\u9055\u3048\u3070 D",
+  "cue.unsure": "\u81EA\u4FE1\u304C\u306A\u3051\u308C\u3070 {key.comment} \u3067\u30B3\u30E1\u30F3\u30C8\u3057\u3066\u805E\u3044\u3066\u304F\u3060\u3055\u3044",
+  "cue.lines": "\u6839\u62E0\u306E\u884C\u306F\u3053\u3053\u3067\u3059\u3002\u6B63\u3057\u3051\u308C\u3070 {key.accept}\u3001\u9055\u3048\u3070 {key.dismiss}",
   "cue.allDone": "\u3059\u3079\u3066\u5224\u65AD\u3057\u307E\u3057\u305F\u3002\u2318\u21B5 \u3067\u30EC\u30D3\u30E5\u30FC\u3092\u5B8C\u4E86\u3057\u3066\u304F\u3060\u3055\u3044",
   "cue.left": "\u6B8B\u308A {n} \u4EF6\u3067\u3059",
   "cue.filesAway": "{arrow} {n} \u30D5\u30A1\u30A4\u30EB{edge, select, top {\u4E0A} other {\u4E0B}}",
@@ -3247,7 +3312,7 @@ var ja = {
   "cue.jump": "Enter \u3067\u79FB\u52D5",
   "cue.retryFixed": "\u3053\u3053\u3067\u518D\u8A66\u884C\u306E\u56DE\u6570\u304C\u56FA\u5B9A\u3055\u308C\u307E\u3059",
   "cue.twoLines": "\u3053\u306E 2 \u884C\u304C\u6839\u62E0\u3067\u3059",
-  "cue.askC": "\u308F\u304B\u3089\u306A\u3051\u308C\u3070 C \u3067\u805E\u3044\u3066\u304F\u3060\u3055\u3044",
+  "cue.askC": "\u308F\u304B\u3089\u306A\u3051\u308C\u3070 {key.comment} \u3067\u805E\u3044\u3066\u304F\u3060\u3055\u3044",
   "cue.uses": "\u4F7F\u7528\u7B87\u6240 {n} \u4EF6",
   "cue.useOne": "\u4F7F\u7528\u7B87\u6240 {n} \u4EF6\u306E\u3046\u3061\u306E1\u3064",
   "cue.flagged": "\u3053\u306E\u7BC4\u56F2\u304C\u6307\u6458\u306E\u5BFE\u8C61",
@@ -3276,20 +3341,20 @@ var ja = {
   "select.accepted": "\u627F\u8A8D",
   "select.dismissed": "\u5374\u4E0B",
   "select.ask": "\u9078\u629E\u3057\u305F\u30B3\u30FC\u30C9\u3067\u8CEA\u554F",
-  "select.askTitle": "\u9078\u629E\u3057\u305F\u30C6\u30AD\u30B9\u30C8\u3092\u5F15\u7528\u3057\u3066\u8CEA\u554F\u3092\u958B\u304D\u307E\u3059 (?)",
+  "select.askTitle": "\u9078\u629E\u3057\u305F\u30C6\u30AD\u30B9\u30C8\u3092\u5F15\u7528\u3057\u3066\u8CEA\u554F\u3092\u958B\u304D\u307E\u3059 ({key.ask})",
   "tut.1": "\u5224\u65AD\u3059\u308B\u6307\u6458\u306F {n} \u4EF6\u3067\u3059\u3002\u91CD\u8981\u306A\u3082\u306E\u304B\u3089\u9806\u306B\u898B\u305B\u307E\u3059 {step} \xB7 Esc \u3067\u30B9\u30AD\u30C3\u30D7",
   "tut.2": "\u6307\u6458\u306F\u3053\u306E\u884C\u306B\u3064\u3044\u3066\u306E\u4E3B\u5F35\u3067\u3059\u3002\u30B3\u30FC\u30C9\u3092\u898B\u3066\u6B63\u3057\u3044\u304B\u5224\u65AD\u3057\u3066\u304F\u3060\u3055\u3044 {step}",
-  "tut.3": "\u6B63\u3057\u3051\u308C\u3070 A \u3067\u627F\u8A8D\u3001\u9055\u3048\u3070 D \u3067\u5374\u4E0B\u3002\u3044\u307E\u4E00\u3064\u62BC\u3057\u3066\u307F\u3066\u304F\u3060\u3055\u3044 {step}",
-  "tut.4": "\u6B21\u306E\u6307\u6458\u306B\u9032\u307F\u307E\u3057\u305F\u3002\u62BC\u3057\u9593\u9055\u3048\u305F\u3089 U \u3067\u5143\u306B\u623B\u305B\u307E\u3059 {step}",
-  "tut.comment": "\u81EA\u4FE1\u304C\u306A\u3051\u308C\u3070 C \u3067\u30B3\u30E1\u30F3\u30C8\u3092\u3002\u300C\u6295\u7A3F\u3057\u3066\u5F15\u304D\u6E21\u3057\u300D\u3092\u62BC\u3059\u3068\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u7B54\u3048\u308B\u307E\u3067\u6307\u6458\u306B\u300C\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u56DE\u7B54\u5F85\u3061\u300D\u3068\u8868\u793A\u3055\u308C\u307E\u3059 {step}",
-  "tut.focus": "\u4ECA\u898B\u308B\u3068\u3053\u308D\u3060\u3051\u3092\u660E\u308B\u304F\u8868\u793A\u3057\u305F\u3044\u3068\u304D\u306F\u3001F \u3092\u62BC\u3059\u304B\u3001\u3053\u306E\u8868\u793A\u8A2D\u5B9A\u3067\u30AA\u30F3\u306B\u3057\u307E\u3059\u3002\u3082\u3046\u4E00\u5EA6 F \u3092\u62BC\u3059\u3068\u30AA\u30D5\u306B\u306A\u308A\u307E\u3059 {step}",
-  "tut.5": "\u3059\u3079\u3066\u5224\u65AD\u3057\u305F\u3089\u3001\u3053\u3053\u3067\u30EC\u30D3\u30E5\u30FC\u3092\u5B8C\u4E86\u3057\u307E\u3059\u3002\u4F7F\u3044\u65B9\u306F H \u3067\u3082\u3046\u4E00\u5EA6\u898B\u3089\u308C\u307E\u3059 {step}",
-  "tut.pr.files": "\u5909\u66F4\u3055\u308C\u305F\u30D5\u30A1\u30A4\u30EB\u3067\u3059\u3002\u21E7J/\u21E7K \u3067\u79FB\u52D5\u3057\u3001V \u304B\u300C\u78BA\u8A8D\u6E08\u307F\u300D\u3067 GitHub \u306B\u78BA\u8A8D\u6E08\u307F\u3092\u4ED8\u3051\u307E\u3059 {step} \xB7 Esc \u3067\u30B9\u30AD\u30C3\u30D7",
+  "tut.3": "\u6B63\u3057\u3051\u308C\u3070 {key.accept} \u3067\u627F\u8A8D\u3001\u9055\u3048\u3070 {key.dismiss} \u3067\u5374\u4E0B\u3002\u3044\u307E\u4E00\u3064\u62BC\u3057\u3066\u307F\u3066\u304F\u3060\u3055\u3044 {step}",
+  "tut.4": "\u6B21\u306E\u6307\u6458\u306B\u9032\u307F\u307E\u3057\u305F\u3002\u62BC\u3057\u9593\u9055\u3048\u305F\u3089 {key.undo} \u3067\u5143\u306B\u623B\u305B\u307E\u3059 {step}",
+  "tut.comment": "\u81EA\u4FE1\u304C\u306A\u3051\u308C\u3070 {key.comment} \u3067\u30B3\u30E1\u30F3\u30C8\u3092\u3002\u300C\u6295\u7A3F\u3057\u3066\u5F15\u304D\u6E21\u3057\u300D\u3092\u62BC\u3059\u3068\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u7B54\u3048\u308B\u307E\u3067\u6307\u6458\u306B\u300C\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u56DE\u7B54\u5F85\u3061\u300D\u3068\u8868\u793A\u3055\u308C\u307E\u3059 {step}",
+  "tut.focus": "\u4ECA\u898B\u308B\u3068\u3053\u308D\u3060\u3051\u3092\u660E\u308B\u304F\u8868\u793A\u3057\u305F\u3044\u3068\u304D\u306F\u3001{key.focusView} \u3092\u62BC\u3059\u304B\u3001\u3053\u306E\u8868\u793A\u8A2D\u5B9A\u3067\u30AA\u30F3\u306B\u3057\u307E\u3059\u3002\u3082\u3046\u4E00\u5EA6 {key.focusView} \u3092\u62BC\u3059\u3068\u30AA\u30D5\u306B\u306A\u308A\u307E\u3059 {step}",
+  "tut.5": "\u3059\u3079\u3066\u5224\u65AD\u3057\u305F\u3089\u3001\u3053\u3053\u3067\u30EC\u30D3\u30E5\u30FC\u3092\u5B8C\u4E86\u3057\u307E\u3059\u3002\u4F7F\u3044\u65B9\u306F {key.guide} \u3067\u3082\u3046\u4E00\u5EA6\u898B\u3089\u308C\u307E\u3059 {step}",
+  "tut.pr.files": "\u5909\u66F4\u3055\u308C\u305F\u30D5\u30A1\u30A4\u30EB\u3067\u3059\u3002{key.nextFile}/{key.previousFile} \u3067\u79FB\u52D5\u3057\u3001{key.viewed} \u304B\u300C\u78BA\u8A8D\u6E08\u307F\u300D\u3067 GitHub \u306B\u78BA\u8A8D\u6E08\u307F\u3092\u4ED8\u3051\u307E\u3059 {step} \xB7 Esc \u3067\u30B9\u30AD\u30C3\u30D7",
   "tut.pr.plus": "\u884C\u756A\u53F7\u306B\u30AB\u30FC\u30BD\u30EB\u3092\u7F6E\u304F\u3068 + \u304C\u51FA\u307E\u3059\u3002\u62BC\u3059\u304B\u8907\u6570\u884C\u3092\u30C9\u30E9\u30C3\u30B0\u3057\u3066\u30B3\u30E1\u30F3\u30C8\u3057\u307E\u3059 {step}",
   "tut.pr.threads": "PR \u306E\u30B3\u30E1\u30F3\u30C8\u3001\u30EC\u30D3\u30E5\u30FC\u3001\u30B9\u30EC\u30C3\u30C9\u304C\u307E\u3068\u307E\u3063\u3066\u3044\u307E\u3059\u3002\u30B9\u30EC\u30C3\u30C9\u306E\u4F4D\u7F6E\u3092\u62BC\u3059\u3068\u30B3\u30FC\u30C9\u3067\u78BA\u8A8D\u3067\u304D\u3001\u305D\u3053\u3067\u8FD4\u4FE1\u3084\u89E3\u6C7A\u304C\u3067\u304D\u307E\u3059 {step}",
   "tut.pr.submit": "\u65B0\u3057\u3044\u30B3\u30E1\u30F3\u30C8\u306F\u4FDD\u7559\u4E2D\u3068\u3057\u3066\u305F\u307E\u308A\u3001\u3053\u3053\u3067\u4E00\u3064\u306E\u30EC\u30D3\u30E5\u30FC\u3068\u3057\u3066\u63D0\u51FA\u3057\u307E\u3059\u3002\u30B3\u30E1\u30F3\u30C8\u30FB\u627F\u8A8D\u30FB\u5909\u66F4\u4F9D\u983C\u304B\u3089\u9078\u3073\u307E\u3059 {step}",
   "tut.pr.agent": "\u3053\u306E PR \u7528\u306E\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u3092\u958B\u304D\u3001\u8CEA\u554F\u3057\u305F\u308A\u76F4\u3055\u305B\u305F\u308A\u3057\u307E\u3059 {step}",
-  "tut.pr.open": "\u5225\u306E PR \u306F \u2318\u2325G \u3067\u958B\u304D\u307E\u3059\u3002\u4F7F\u3044\u65B9\u306F H \u3067\u3082\u3046\u4E00\u5EA6\u898B\u3089\u308C\u307E\u3059 {step}",
+  "tut.pr.open": "\u5225\u306E PR \u306F \u2318\u2325G \u3067\u958B\u304D\u307E\u3059\u3002\u4F7F\u3044\u65B9\u306F {key.guide} \u3067\u3082\u3046\u4E00\u5EA6\u898B\u3089\u308C\u307E\u3059 {step}",
   "fix.fixed": "\u65B0\u3057\u3044\u4FEE\u6B63",
   "fix.ok": "\u4FEE\u6B63\u3092\u78BA\u8A8D",
   "fix.reopen": "\u518D\u4FEE\u6B63\u3092\u4F9D\u983C",
@@ -3353,7 +3418,7 @@ var ja = {
   "revisit.chose": "\u300C{choice}\u300D\u3092\u9078\u629E",
   "decide.say": "\u4E00\u3064\u9078\u3093\u3067\u304F\u3060\u3055\u3044",
   "status.chosen": "\u2713 \u9078\u629E: {choice}",
-  "toast.chosen": "\u9078\u629E: {choice} \xB7 U \u3067\u5143\u306B\u623B\u3059",
+  "toast.chosen": "\u9078\u629E: {choice} \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
   "fix.serves": "\u2192 {title}",
   "fix.reason": "\u6307\u6458\u3068\u7121\u95A2\u4FC2\u306A\u5909\u66F4: {reason}",
   "fix.unexplained": "\u8AAC\u660E\u306E\u306A\u3044\u5909\u66F4",
@@ -3496,6 +3561,7 @@ var ja = {
   "gh.reply": "\u8FD4\u4FE1",
   "gh.replyNow": "\u8FD4\u4FE1 (\u3059\u3050\u6295\u7A3F)",
   "gh.replyPending": "\u8FD4\u4FE1 (\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u8FFD\u52A0)",
+  "gh.replyKept": "\u8FD4\u4FE1: \u66F8\u304D\u304B\u3051\u306E\u6587\u7AE0\u304C\u3042\u308A\u307E\u3059",
   "gh.replyNowHint": "\u3059\u3050\u306B\u6295\u7A3F\u3055\u308C\u3001PR \u306E\u5168\u54E1\u304C\u898B\u3089\u308C\u307E\u3059\u3002",
   "gh.replyPendingHint": "\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u5165\u308A\u307E\u3059\u3002\u9001\u4FE1\u3059\u308B\u3068\u4ED6\u306E\u4EBA\u306B\u898B\u3048\u307E\u3059\u3002",
   "gh.replySuggested": "\u8FD4\u4FE1\u306E\u63D0\u6848: {text} \u7A7A\u306E\u8FD4\u4FE1\u6B04\u3067 Tab \u3092\u62BC\u3059\u3068\u5165\u529B\u3055\u308C\u3001Esc \u3092\u62BC\u3059\u3068\u6D88\u3048\u307E\u3059\u3002",
@@ -3660,7 +3726,7 @@ var ja = {
   "order.testsReason": "\u691C\u8A3C\u3059\u308B\u30B1\u30FC\u30B9\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002",
   "order.skim": "\u6D41\u3057\u8AAD\u307F\u3067\u304D\u308B\u30D5\u30A1\u30A4\u30EB",
   "order.skimReason": "\u751F\u6210\u30D5\u30A1\u30A4\u30EB\u3001\u30ED\u30C3\u30AF\u30D5\u30A1\u30A4\u30EB\u3001\u753B\u50CF\u3001\u30EA\u30CD\u30FC\u30E0\u3001\u30A4\u30F3\u30DD\u30FC\u30C8\u5909\u66F4\u3092\u78BA\u8A8D\u3057\u307E\u3059\u3002",
-  "files.viewedAria": "GitHub \u3067\u78BA\u8A8D\u6E08\u307F: {path} (V)",
+  "files.viewedAria": "GitHub \u3067\u78BA\u8A8D\u6E08\u307F: {path} ({key.viewed})",
   "files.threads": "\u672A\u89E3\u6C7A\u30B9\u30EC\u30C3\u30C9 {n} \u4EF6",
   "agent.choose": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3068\u30E2\u30C7\u30EB\u3092\u9078\u629E",
   "agent.openChoice": "{agent} \u3092\u958B\u304F",
@@ -3742,6 +3808,7 @@ var ja = {
   "skills.status.queued": "\u5F85\u6A5F\u4E2D",
   "skills.status.running": "\u5B9F\u884C\u4E2D",
   "skills.status.done": "\u5B8C\u4E86",
+  "skills.status.none": "\u6307\u6458\u306A\u3057",
   "skills.status.failed": "\u5931\u6557",
   "skills.status.cancelled": "\u53D6\u308A\u6D88\u3057\u6E08\u307F",
   "git.noPath": "{path} \u306F {ref} \u306B\u3042\u308A\u307E\u305B\u3093",
@@ -3761,6 +3828,7 @@ var ja = {
   "ask.aboutThread": "\u3053\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
   "ask.toSession": "\u30BB\u30C3\u30B7\u30E7\u30F3\u3067\u898B\u308B",
   "ask.more": "\u7D9A\u3051\u3066\u8CEA\u554F (\u3053\u306E\u3084\u308A\u53D6\u308A\u3082\u4E00\u7DD2\u306B\u9001\u3089\u308C\u307E\u3059)",
+  "ask.followUp": "\u7D9A\u3051\u3066\u8CEA\u554F",
   "ask.cardAria": "\u9078\u629E\u3057\u305F\u884C\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
   "agent.explainFinding": "\u3053\u306E\u6307\u6458\u3092\u8AAC\u660E\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "prs.title": "\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8",
@@ -3792,7 +3860,7 @@ var ja = {
   "prs.noMatch": "\u4E00\u81F4\u3059\u308B\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8\u304C\u3042\u308A\u307E\u305B\u3093",
   "prs.assignedOnly": "\u81EA\u5206\u306B\u5272\u308A\u5F53\u3066\u3089\u308C\u305F PR \u306E\u307F",
   "prs.hideInProgress": "\u4F5C\u696D\u4E2D\u306E PR \u3092\u9664\u5916",
-  "prs.hideInProgressHint": "\u30AA\u30F3\u306B\u3059\u308B\u3068\u3001{labels} \u30E9\u30D9\u30EB\u306E PR \u3092\u96A0\u3057\u307E\u3059",
+  "prs.hideInProgressHint": "{labels} \u30E9\u30D9\u30EB\u306E PR \u3092\u96A0\u3057\u307E\u3059",
   "prs.noneLeft": "\u30E9\u30D9\u30EB {labels} \u306E\u4ED8\u3044\u305F PR \u3092\u9664\u304F\u3068\u3001\u6B8B\u308B PR \u306F\u3042\u308A\u307E\u305B\u3093",
   "prs.noReview": "\u3042\u306A\u305F\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u5F85\u3064 PR \u306F\u3042\u308A\u307E\u305B\u3093",
   "prs.noNeedsReview": "\u30EC\u30D3\u30E5\u30FC\u304C\u5FC5\u8981\u306A PR \u306F\u3042\u308A\u307E\u305B\u3093",
@@ -3817,8 +3885,8 @@ var ja = {
 // src/i18n/ko.ts
 import { REVIEW_EXT as REVIEW_EXT5, MCP_NAME as MCP_NAME3 } from "../src/build.mjs";
 var ko = {
-  "toast.accepted": "{n, plural, =1 {\uC218\uB77D\uD588\uC5B4\uC694} other {#\uAC1C \uC218\uB77D\uD588\uC5B4\uC694}} \xB7 U \uB418\uB3CC\uB9AC\uAE30",
-  "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 U \uB418\uB3CC\uB9AC\uAE30",
+  "toast.accepted": "{n, plural, =1 {\uC218\uB77D\uD588\uC5B4\uC694} other {#\uAC1C \uC218\uB77D\uD588\uC5B4\uC694}} \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
+  "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
   "toast.pressAgain": "\uB9AC\uBDF0\uAC00 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uB20C\uB7EC \uC8FC\uC138\uC694.",
   "toast.backToFinding": "\uC9C0\uC801\uC73C\uB85C \uB3CC\uC544\uC654\uC5B4\uC694.{again, select, true { \uD55C \uBC88 \uB354 \uB204\uB974\uC138\uC694.} other {}}",
   "toast.otherReview": "\uC774 \uD30C\uC77C\uC5D0 \uB2E4\uB978 \uB9AC\uBDF0\uAC00 \uB4E4\uC5B4\uC654\uC5B4\uC694. \uC774\uC804 \uB9AC\uBDF0\uC5D0\uC11C \uC800\uC7A5\uD558\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC740 \uC62E\uAE30\uC9C0 \uC54A\uC558\uC5B4\uC694.",
@@ -3911,8 +3979,8 @@ var ko = {
   "diff.unified": "\uD1B5\uD569",
   "diff.split": "\uBD84\uD560",
   "meter.aria": "\uD310\uC815 \uC9C4\uD589",
-  "narrow.folded": "\uCC3D\uC774 \uC881\uC544 \uBAA9\uB85D\uC744 \uC811\uC5C8\uC5B4\uC694. \u2261\uB098 B\uB97C \uB20C\uB7EC \uB2E4\uC2DC \uC5EC\uC138\uC694.",
-  "narrow.split": "\uCC3D\uC774 \uC881\uC544\uC694. \u2261\uB098 B\uB85C \uBAA9\uB85D\uC744 \uC811\uAC70\uB098 S\uB85C \uD1B5\uD569 \uBCF4\uAE30\uB85C \uBC14\uAFB8\uC138\uC694.",
+  "narrow.folded": "\uCC3D\uC774 \uC881\uC544 \uBAA9\uB85D\uC744 \uC811\uC5C8\uC5B4\uC694. \u2261\uB098 {key.list}\uB97C \uB20C\uB7EC \uB2E4\uC2DC \uC5EC\uC138\uC694.",
+  "narrow.split": "\uCC3D\uC774 \uC881\uC544\uC694. \u2261\uB098 {key.list}\uB85C \uBAA9\uB85D\uC744 \uC811\uAC70\uB098 {key.layout}\uB85C \uD1B5\uD569 \uBCF4\uAE30\uB85C \uBC14\uAFB8\uC138\uC694.",
   "diff.loading": "\uBCC0\uACBD \uB0B4\uC6A9\uC744 \uBD88\uB7EC\uC624\uB294 \uC911\u2026",
   "file.added": "\uC0C8 \uD30C\uC77C",
   "file.untracked": "\uC0C8 \uD30C\uC77C \xB7 Git \uCD94\uC801 \uC804",
@@ -4063,7 +4131,7 @@ var ko = {
   "card.fixCommit": "\uC218\uC815 \uCEE4\uBC0B {hash}",
   "card.fixUncommitted": "\uCEE4\uBC0B \uC804 \uBCC0\uACBD \xB7 {base} \uAE30\uC900",
   "card.say": "\uC9C0\uC801\uC774 \uD0C0\uB2F9\uD558\uBA74 \uC218\uB77D\uD558\uACE0, \uD0C0\uB2F9\uD558\uC9C0 \uC54A\uC73C\uBA74 \uAE30\uAC01\uD558\uC138\uC694. \uD310\uC815\uD558\uBA74 \uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C \uC774\uB3D9\uD574\uC694.",
-  "card.sayDecided": "\uD310\uC815\uC744 \uBC14\uAFB8\uB824\uBA74 \uB2E4\uC2DC \uACE0\uB974\uAC70\uB098 U\uB85C \uB418\uB3CC\uB9AC\uC138\uC694.",
+  "card.sayDecided": "\uD310\uC815\uC744 \uBC14\uAFB8\uB824\uBA74 \uB2E4\uC2DC \uACE0\uB974\uAC70\uB098 {key.undo}\uB85C \uB418\uB3CC\uB9AC\uC138\uC694.",
   "card.dismissSay": "{n, plural, =1 {\uAE30\uAC01 \uC774\uC720\uB97C \uC22B\uC790\uB85C \uACE0\uB974\uC138\uC694.} other {#\uAC1C\uB97C \uAE30\uAC01\uD558\uB294 \uC774\uC720\uB97C \uC22B\uC790\uB85C \uACE0\uB974\uC138\uC694.}}",
   "aria.comments": "\uB313\uAE00",
   "aria.dismissReason": "\uAE30\uAC01 \uC774\uC720",
@@ -4094,7 +4162,21 @@ var ko = {
   "keys.explain": "\uB2E8\uACC4\uBCC4 \uC124\uBA85",
   "keys.comment": "\uB313\uAE00",
   "keys.undo": "\uB418\uB3CC\uB9AC\uAE30",
+  "key.nextFinding": "\uB2E4\uC74C \uC9C0\uC801",
+  "key.previousFinding": "\uC774\uC804 \uC9C0\uC801",
+  "key.nextFile": "\uB2E4\uC74C \uD30C\uC77C",
+  "key.previousFile": "\uC774\uC804 \uD30C\uC77C",
+  "key.nextNew": "\uB2E4\uC74C \uC0C8 \uD56D\uBAA9",
+  "key.layout": "\uD1B5\uD569 / \uBD84\uD560",
+  "key.fileLayout": "\uC774 \uD30C\uC77C\uB9CC \uD1B5\uD569 / \uBD84\uD560",
+  "key.list": "\uBAA9\uB85D \uC811\uAE30 / \uD3BC\uCE58\uAE30",
+  "key.openFile": "\uD30C\uC77C \uC5F4\uAE30",
+  "keys.where": "\uD0A4\uB294 Orca \uC124\uC815\uC758 \uD50C\uB7EC\uADF8\uC778 \u203A Verdict\uC5D0\uC11C \uBC14\uAFD4\uC694.",
+  "keys.taken": "{action}: \uD0A4 \uC5C6\uC74C. {key} \uD0A4\uB97C {other}\uC5D0\uC11C \uC368\uC694.",
+  "keys.unread": "{action}: \uC124\uC815\uC5D0 \uC801\uC740 \u201C{text}\u201D \uD0A4\uB294 \uC4F8 \uC218 \uC5C6\uC5B4\uC694.{key, select, none {} other { \uC9C0\uAE08\uC740 {key} \uD0A4\uAC00 \uB3D9\uC791\uD574\uC694.}}",
   "bar.status": "{selected, plural, =0 {} other {#\uAC1C \uC120\uD0DD \xB7 }}\uD310\uC815 {decided} \xB7 \uB0A8\uC740 \uC9C0\uC801 {left}",
+  "bar.starting": "\uC900\uBE44 \uC911: {names}",
+  "bar.starting.file": "\uB9AC\uBDF0 \uD30C\uC77C",
   "cost.label": "\uC608\uC0C1 \uBE44\uC6A9",
   "cost.estimate": "claude CLI\uAC00 \uC54C\uB824 \uC900 API \uC815\uAC00 \uAE30\uC900 \uCD94\uC815\uCE58\uC608\uC694. \uAD6C\uB3C5 \uC694\uAE08\uC81C\uC5D0\uC11C\uB294 \uC2E4\uC81C \uCCAD\uAD6C\uC561\uC774 \uC544\uB2C8\uC5D0\uC694.",
   "cost.aria": "\uC608\uC0C1 \uBE44\uC6A9 \uB0B4\uC5ED",
@@ -4160,17 +4242,17 @@ var ko = {
   "start.keys": "\uD074\uB9AD \uB610\uB294 {n, plural, =1 {1} other {1\u2013#}}\uB85C \uC774\uB3D9 \xB7 Esc \uB2E4\uC2DC \uC548 \uBCF4\uAE30",
   "selectionMarks.title": "\uC124\uBA85 \uD45C\uC2DC",
   "selectionMarks.label": "\uC124\uBA85: {mode}",
-  "selectionMarks.tooltip": "\uB4DC\uB798\uADF8\uD574\uC11C \uBC1B\uC740 \uC124\uBA85\uC744 \uCF54\uB4DC\uC5D0 \uC5B4\uB5BB\uAC8C \uD45C\uC2DC\uD560\uC9C0 (M)",
+  "selectionMarks.tooltip": "\uB4DC\uB798\uADF8\uD574\uC11C \uBC1B\uC740 \uC124\uBA85\uC744 \uCF54\uB4DC\uC5D0 \uC5B4\uB5BB\uAC8C \uD45C\uC2DC\uD560\uC9C0 ({key.marks})",
   "selectionMarks.count": "\uC124\uBA85 {n}\uAC1C",
   "selectionMarks.off": "\uB054",
   "selectionMarks.dot": "\uC810",
   "selectionMarks.highlight": "\uD615\uAD11\uD39C",
-  "selectionMarks.guide": "\uB4DC\uB798\uADF8\uD574\uC11C \uBC1B\uC740 \uC124\uBA85\uC758 \uD45C\uC2DC \uBC29\uBC95\uB3C4 \uC5EC\uAE30\uC11C \uBC14\uAFD4\uC694 (M).",
+  "selectionMarks.guide": "\uB4DC\uB798\uADF8\uD574\uC11C \uBC1B\uC740 \uC124\uBA85\uC758 \uD45C\uC2DC \uBC29\uBC95\uB3C4 \uC5EC\uAE30\uC11C \uBC14\uAFD4\uC694 ({key.marks}).",
   "selectionMarks.changed": "\uCF54\uB4DC \uBCC0\uACBD",
   "help.again": "\uC0AC\uC6A9\uBC95 \uB2E4\uC2DC \uBCF4\uAE30",
   "level.label": "\uCEE4\uC11C \uC548\uB0B4",
   "level.button": "\uCEE4\uC11C \uC548\uB0B4: {level}",
-  "level.title": "\uCEE4\uC11C \uC548\uB0B4 \uC218\uC900: {level} (L)",
+  "level.title": "\uCEE4\uC11C \uC548\uB0B4 \uC218\uC900: {level} ({key.guideLevel})",
   "level.off": "\uB054",
   "level.quiet": "\uCD5C\uC18C",
   "level.normal": "\uBCF4\uD1B5",
@@ -4179,16 +4261,16 @@ var ko = {
   "level.help.quiet": "\uADFC\uAC70\uAC00 \uD654\uBA74 \uBC16\uC5D0 \uC788\uC744 \uB54C, \uC624\uB798 \uBA48\uCDB0 \uC788\uC744 \uB54C, \uB9AC\uBDF0\uAC00 \uB05D\uB0A0 \uB54C\uB9CC \uC548\uB0B4\uD574\uC694.",
   "level.help.normal": "\uC9C0\uC801\uC744 \uC5F4 \uB54C\uC640 \uD310\uC815\uD55C \uB4A4\uC5D0\uB3C4 \uC548\uB0B4\uD574\uC694.",
   "level.help.active": "\uC9C4\uD589 \uC0C1\uD669\uC744 \uC694\uC57D\uD558\uACE0 \uADFC\uAC70\uB97C \uAC15\uC870\uD574\uC694.",
-  "hint.btn.accept": "A \xB7 \uC218\uB77D\uD558\uACE0 \uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C",
-  "hint.btn.dismiss": "D \xB7 \uAE30\uAC01 (\uC774\uC720 1/2/3)",
-  "hint.btn.ask": "C \xB7 \uB313\uAE00 (\uC9C8\uBB38\uC774\uB098 \uBA54\uBAA8)",
-  "hint.btn.explain": "E \xB7 \uB2E8\uACC4\uBCC4 \uC124\uBA85",
-  "hint.btn.more": "? \xB7 \uC9C8\uBB38\uC774\uB098 \uD655\uC778 \uC694\uCCAD",
+  "hint.btn.accept": "{key.accept} \xB7 \uC218\uB77D\uD558\uACE0 \uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C",
+  "hint.btn.dismiss": "{key.dismiss} \xB7 \uAE30\uAC01 (\uC774\uC720 1/2/3)",
+  "hint.btn.ask": "{key.comment} \xB7 \uB313\uAE00 (\uC9C8\uBB38\uC774\uB098 \uBA54\uBAA8)",
+  "hint.btn.explain": "{key.explain} \xB7 \uB2E8\uACC4\uBCC4 \uC124\uBA85",
+  "hint.btn.more": "{key.ask} \xB7 \uC9C8\uBB38\uC774\uB098 \uD655\uC778 \uC694\uCCAD",
   "hint.bar.send": "\u2318\u21B5 \xB7 \uB9AC\uBDF0 \uC644\uB8CC",
-  "cue.levelGuide": "\uCEE4\uC11C \uC548\uB0B4\uAC00 \uC7A6\uB2E4\uBA74 \uC774 \uD1B1\uB2C8\uBC14\uD034(\uBCF4\uAE30 \uC124\uC815)\uC5D0\uC11C \uCD5C\uC18C\uB098 \uB054\uC744 \uACE0\uB974\uC138\uC694 (L).",
+  "cue.levelGuide": "\uCEE4\uC11C \uC548\uB0B4\uAC00 \uC7A6\uB2E4\uBA74 \uC774 \uD1B1\uB2C8\uBC14\uD034(\uBCF4\uAE30 \uC124\uC815)\uC5D0\uC11C \uCD5C\uC18C\uB098 \uB054\uC744 \uACE0\uB974\uC138\uC694 ({key.guideLevel}).",
   "cue.evidence": "\uADFC\uAC70",
-  "cue.unsure": "\uD655\uC2E4\uD558\uC9C0 \uC54A\uC73C\uBA74 C\uB85C \uB313\uAE00\uC744 \uB0A8\uACA8 \uBB3C\uC5B4\uBCF4\uC138\uC694",
-  "cue.lines": "\uC774 \uC904\uC774 \uADFC\uAC70\uC608\uC694. \uC218\uB77D\uC740 A, \uAE30\uAC01\uC740 D\uB97C \uB204\uB974\uC138\uC694.",
+  "cue.unsure": "\uD655\uC2E4\uD558\uC9C0 \uC54A\uC73C\uBA74 {key.comment}\uB85C \uB313\uAE00\uC744 \uB0A8\uACA8 \uBB3C\uC5B4\uBCF4\uC138\uC694",
+  "cue.lines": "\uC774 \uC904\uC774 \uADFC\uAC70\uC608\uC694. \uC218\uB77D\uC740 {key.accept}, \uAE30\uAC01\uC740 {key.dismiss}\uB97C \uB204\uB974\uC138\uC694.",
   "cue.allDone": "\uBAA8\uB450 \uD310\uC815\uD588\uC5B4\uC694. \u2318\u21B5\uB85C \uB9AC\uBDF0\uB97C \uC644\uB8CC\uD558\uC138\uC694",
   "cue.left": "{n}\uAC1C \uB0A8\uC558\uC5B4\uC694",
   "cue.filesAway": "{arrow} \uD30C\uC77C {n}\uAC1C {edge, select, top {\uC704} other {\uC544\uB798}}",
@@ -4196,7 +4278,7 @@ var ko = {
   "cue.jump": "Enter\uB85C \uC774\uB3D9",
   "cue.retryFixed": "\uC5EC\uAE30\uC11C \uC7AC\uC2DC\uB3C4 \uD69F\uC218\uAC00 \uACE0\uC815\uB3FC\uC694",
   "cue.twoLines": "\uC774 \uB450 \uC904\uC774 \uADFC\uAC70\uC608\uC694",
-  "cue.askC": "C\uB97C \uB20C\uB7EC \uC9C8\uBB38\uD574 \uBCF4\uC138\uC694.",
+  "cue.askC": "{key.comment}\uB97C \uB20C\uB7EC \uC9C8\uBB38\uD574 \uBCF4\uC138\uC694.",
   "cue.uses": "\uC0AC\uC6A9\uCC98 {n}\uACF3",
   "cue.useOne": "\uC0AC\uC6A9\uCC98 {n}\uACF3 \uC911 \uD558\uB098",
   "cue.flagged": "\uC774 \uBC94\uC704\uAC00 \uC9C0\uC801\uC758 \uB300\uC0C1\uC774\uC5D0\uC694.",
@@ -4225,20 +4307,20 @@ var ko = {
   "select.accepted": "\uC218\uB77D",
   "select.dismissed": "\uAE30\uAC01",
   "select.ask": "\uC120\uD0DD\uD55C \uCF54\uB4DC\uB85C \uC9C8\uBB38\uD558\uAE30",
-  "select.askTitle": "\uC120\uD0DD\uD55C \uCF54\uB4DC\uB97C \uC778\uC6A9\uD574 \uC9C8\uBB38\uC744 \uC791\uC131\uD574\uC694 (?)",
+  "select.askTitle": "\uC120\uD0DD\uD55C \uCF54\uB4DC\uB97C \uC778\uC6A9\uD574 \uC9C8\uBB38\uC744 \uC791\uC131\uD574\uC694 ({key.ask})",
   "tut.1": "\uD310\uC815\uD560 \uC9C0\uC801\uC774 {n}\uAC1C\uC608\uC694. \uC911\uC694\uD55C \uAC83\uBD80\uD130 \uCC28\uB840\uB85C \uBCF4\uC5EC \uB4DC\uB9B4\uAC8C\uC694 {step} \xB7 Esc \uAC74\uB108\uB6F0\uAE30",
   "tut.2": "\uC774 \uC9C0\uC801\uC740 \uC774 \uC904\uC5D0 \uAD00\uD55C \uB0B4\uC6A9\uC774\uC5D0\uC694. \uCF54\uB4DC\uB97C \uBCF4\uACE0 \uD310\uC815\uD558\uC138\uC694 {step}",
-  "tut.3": "A\uB294 \uC218\uB77D, D\uB294 \uAE30\uAC01\uC774\uC5D0\uC694. \uD558\uB098\uB97C \uB20C\uB7EC \uBCF4\uC138\uC694 {step}",
-  "tut.4": "\uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C \uB118\uC5B4\uAC14\uC5B4\uC694. \uC798\uBABB \uB20C\uB800\uC73C\uBA74 U\uB85C \uB418\uB3CC\uB9AC\uC138\uC694 {step}",
-  "tut.comment": "\uD655\uC2E4\uD558\uC9C0 \uC54A\uC73C\uBA74 C\uB85C \uB313\uAE00\uC744 \uB0A8\uAE30\uC138\uC694. '\uB4F1\uB85D \uD6C4 \uC804\uB2EC'\uC744 \uB204\uB974\uBA74 \uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD560 \uB54C\uAE4C\uC9C0 \uC9C0\uC801\uC5D0 '\uC5D0\uC774\uC804\uD2B8 \uB2F5\uBCC0 \uB300\uAE30'\uAC00 \uBD99\uC5B4\uC694 {step}",
-  "tut.focus": "\uC9C0\uAE08 \uBCFC \uACF3\uB9CC \uBC1D\uAC8C \uBCF4\uACE0 \uC2F6\uC73C\uBA74 F\uB97C \uB204\uB974\uAC70\uB098 \uC774 \uD1B1\uB2C8\uBC14\uD034(\uBCF4\uAE30 \uC124\uC815)\uC5D0\uC11C \uCF1C\uC138\uC694. F\uB97C \uB2E4\uC2DC \uB204\uB974\uBA74 \uAEBC\uC838\uC694 {step}",
-  "tut.5": "\uB2E4 \uD310\uC815\uD558\uBA74 \uC5EC\uAE30\uC11C \uB9AC\uBDF0\uB97C \uC644\uB8CC\uD574\uC694. \uC0AC\uC6A9\uBC95\uC740 H\uB85C \uB2E4\uC2DC \uBCFC \uC218 \uC788\uC5B4\uC694 {step}",
-  "tut.pr.files": "\uBCC0\uACBD\uB41C \uD30C\uC77C\uC774\uC5D0\uC694. \u21E7J/\u21E7K\uB85C \uC774\uB3D9\uD558\uACE0, V\uB97C \uB204\uB974\uAC70\uB098 \uD655\uC778\uB780\uC744 \uC120\uD0DD\uD574 GitHub\uC5D0 \uD655\uC778 \uD45C\uC2DC\uB97C \uB0A8\uACA8\uC694 {step} \xB7 Esc \uAC74\uB108\uB6F0\uAE30",
+  "tut.3": "{key.accept}\uB294 \uC218\uB77D, {key.dismiss}\uB294 \uAE30\uAC01\uC774\uC5D0\uC694. \uD558\uB098\uB97C \uB20C\uB7EC \uBCF4\uC138\uC694 {step}",
+  "tut.4": "\uB2E4\uC74C \uC9C0\uC801\uC73C\uB85C \uB118\uC5B4\uAC14\uC5B4\uC694. \uC798\uBABB \uB20C\uB800\uC73C\uBA74 {key.undo}\uB85C \uB418\uB3CC\uB9AC\uC138\uC694 {step}",
+  "tut.comment": "\uD655\uC2E4\uD558\uC9C0 \uC54A\uC73C\uBA74 {key.comment}\uB85C \uB313\uAE00\uC744 \uB0A8\uAE30\uC138\uC694. '\uB4F1\uB85D \uD6C4 \uC804\uB2EC'\uC744 \uB204\uB974\uBA74 \uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD560 \uB54C\uAE4C\uC9C0 \uC9C0\uC801\uC5D0 '\uC5D0\uC774\uC804\uD2B8 \uB2F5\uBCC0 \uB300\uAE30'\uAC00 \uBD99\uC5B4\uC694 {step}",
+  "tut.focus": "\uC9C0\uAE08 \uBCFC \uACF3\uB9CC \uBC1D\uAC8C \uBCF4\uACE0 \uC2F6\uC73C\uBA74 {key.focusView}\uB97C \uB204\uB974\uAC70\uB098 \uC774 \uD1B1\uB2C8\uBC14\uD034(\uBCF4\uAE30 \uC124\uC815)\uC5D0\uC11C \uCF1C\uC138\uC694. {key.focusView}\uB97C \uB2E4\uC2DC \uB204\uB974\uBA74 \uAEBC\uC838\uC694 {step}",
+  "tut.5": "\uB2E4 \uD310\uC815\uD558\uBA74 \uC5EC\uAE30\uC11C \uB9AC\uBDF0\uB97C \uC644\uB8CC\uD574\uC694. \uC0AC\uC6A9\uBC95\uC740 {key.guide}\uB85C \uB2E4\uC2DC \uBCFC \uC218 \uC788\uC5B4\uC694 {step}",
+  "tut.pr.files": "\uBCC0\uACBD\uB41C \uD30C\uC77C\uC774\uC5D0\uC694. {key.nextFile}/{key.previousFile}\uB85C \uC774\uB3D9\uD558\uACE0, {key.viewed}\uB97C \uB204\uB974\uAC70\uB098 \uD655\uC778\uB780\uC744 \uC120\uD0DD\uD574 GitHub\uC5D0 \uD655\uC778 \uD45C\uC2DC\uB97C \uB0A8\uACA8\uC694 {step} \xB7 Esc \uAC74\uB108\uB6F0\uAE30",
   "tut.pr.plus": "\uC904 \uBC88\uD638\uC5D0 \uB9C8\uC6B0\uC2A4\uB97C \uC62C\uB9AC\uBA74 +\uAC00 \uB098\uD0C0\uB098\uC694. +\uB97C \uB204\uB974\uAC70\uB098 \uC5EC\uB7EC \uC904\uC744 \uB4DC\uB798\uADF8\uD574\uC11C \uB313\uAE00\uC744 \uB2EC\uC544\uC694 {step}",
   "tut.pr.threads": "PR\uC758 \uB313\uAE00\uACFC \uB9AC\uBDF0, \uC2A4\uB808\uB4DC\uAC00 \uBAA8\uC5EC \uC788\uC5B4\uC694. \uC2A4\uB808\uB4DC\uC758 \uC704\uCE58\uB97C \uB204\uB974\uBA74 \uCF54\uB4DC\uC5D0\uC11C \uBCFC \uC218 \uC788\uACE0, \uAC70\uAE30\uC11C \uB2F5\uAE00\uC744 \uB2EC\uAC70\uB098 \uD574\uACB0\uD560 \uC218 \uC788\uC5B4\uC694 {step}",
   "tut.pr.submit": "\uC0C8 \uB313\uAE00\uC740 \uBCF4\uB958 \uC911\uC73C\uB85C \uBAA8\uC5EC \uB9AC\uBDF0 \uD558\uB098\uB85C \uC81C\uCD9C\uB3FC\uC694. \uC758\uACAC \uB0A8\uAE30\uAE30, \uC2B9\uC778, \uBCC0\uACBD \uC694\uCCAD \uC911 \uD558\uB098\uB97C \uACE0\uB974\uC138\uC694 {step}",
   "tut.pr.agent": "\uC774 PR\uC758 \uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC744 \uC5F4\uC5B4 \uC9C8\uBB38\uD558\uAC70\uB098 \uC218\uC815\uC744 \uC694\uCCAD\uD558\uC138\uC694 {step}",
-  "tut.pr.open": "\uB2E4\uB978 PR\uC740 \u2318\u2325G\uB85C \uC5F4\uC5B4\uC694. \uC0AC\uC6A9\uBC95\uC740 H\uB85C \uB2E4\uC2DC \uBCFC \uC218 \uC788\uC5B4\uC694 {step}",
+  "tut.pr.open": "\uB2E4\uB978 PR\uC740 \u2318\u2325G\uB85C \uC5F4\uC5B4\uC694. \uC0AC\uC6A9\uBC95\uC740 {key.guide}\uB85C \uB2E4\uC2DC \uBCFC \uC218 \uC788\uC5B4\uC694 {step}",
   "fix.fixed": "\uC0C8 \uC218\uC815",
   "fix.ok": "\uC218\uC815 \uD655\uC778",
   "fix.reopen": "\uB2E4\uC2DC \uC218\uC815 \uC694\uCCAD",
@@ -4302,7 +4384,7 @@ var ko = {
   "revisit.chose": "\u201C{choice}\u201D \uC120\uD0DD",
   "decide.say": "\uD558\uB098\uB97C \uACE0\uB974\uC138\uC694",
   "status.chosen": "\u2713 \uC120\uD0DD: {choice}",
-  "toast.chosen": "\uC120\uD0DD: {choice} \xB7 U \uB418\uB3CC\uB9AC\uAE30",
+  "toast.chosen": "\uC120\uD0DD: {choice} \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
   "fix.serves": "\u2192 {title}",
   "fix.reason": "\uC9C0\uC801\uACFC \uBB34\uAD00\uD55C \uBCC0\uACBD: {reason}",
   "fix.unexplained": "\uC124\uBA85 \uC5C6\uB294 \uBCC0\uACBD",
@@ -4445,6 +4527,7 @@ var ko = {
   "gh.reply": "\uB2F5\uAE00",
   "gh.replyNow": "\uB2F5\uAE00 (\uBC14\uB85C \uAC8C\uC2DC)",
   "gh.replyPending": "\uB2F5\uAE00 (\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC5D0 \uCD94\uAC00)",
+  "gh.replyKept": "\uB2F5\uAE00: \uC4F0\uB358 \uAE00\uC774 \uC788\uC5B4\uC694",
   "gh.replyNowHint": "\uBC14\uB85C \uAC8C\uC2DC\uB418\uC5B4 PR\uC758 \uBAA8\uB4E0 \uC0AC\uB78C\uC774 \uBD10\uC694.",
   "gh.replyPendingHint": "\uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC5D0 \uB4E4\uC5B4\uAC00\uC694. \uC81C\uCD9C\uD558\uBA74 \uB2E4\uB978 \uC0AC\uB78C\uC5D0\uAC8C \uBCF4\uC5EC\uC694.",
   "gh.replySuggested": "\uB2F5\uAE00 \uC81C\uC548: {text} \uBE48 \uB2F5\uAE00 \uCE78\uC5D0\uC11C Tab\uC744 \uB204\uB974\uBA74 \uB4E4\uC5B4\uAC00\uACE0 Esc\uB97C \uB204\uB974\uBA74 \uC0AC\uB77C\uC838\uC694.",
@@ -4609,7 +4692,7 @@ var ko = {
   "order.testsReason": "\uC5B4\uB5A4 \uACBD\uC6B0\uB97C \uAC80\uC99D\uD558\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694.",
   "order.skim": "\uD6D1\uC5B4\uBD10\uB3C4 \uB418\uB294 \uAC83",
   "order.skimReason": "\uC0DD\uC131 \uD30C\uC77C, \uC7A0\uAE08 \uD30C\uC77C, \uC774\uBBF8\uC9C0, \uC774\uB984 \uBCC0\uACBD\uACFC import \uBCC0\uACBD\uC744 \uD6D1\uC5B4\uBCF4\uC138\uC694.",
-  "files.viewedAria": "GitHub \uD655\uC778 \uD45C\uC2DC: {path} (V)",
+  "files.viewedAria": "GitHub \uD655\uC778 \uD45C\uC2DC: {path} ({key.viewed})",
   "files.threads": "\uC5F4\uB9B0 \uC2A4\uB808\uB4DC {n}\uAC1C",
   "agent.choose": "\uC5D0\uC774\uC804\uD2B8 \uBC0F \uBAA8\uB378 \uC120\uD0DD",
   "agent.openChoice": "{agent} \uC5F4\uAE30",
@@ -4691,6 +4774,7 @@ var ko = {
   "skills.status.queued": "\uB300\uAE30",
   "skills.status.running": "\uC2E4\uD589 \uC911",
   "skills.status.done": "\uC644\uB8CC",
+  "skills.status.none": "\uC9C0\uC801 \uC5C6\uC74C",
   "skills.status.failed": "\uC2E4\uD328",
   "skills.status.cancelled": "\uCDE8\uC18C",
   "git.noPath": "{path}\uC774(\uAC00) {ref}\uC5D0 \uC5C6\uC5B4\uC694",
@@ -4710,6 +4794,7 @@ var ko = {
   "ask.aboutThread": "\uC774 \uC2A4\uB808\uB4DC\uC5D0 \uB300\uD55C \uC9C8\uBB38",
   "ask.toSession": "\uC138\uC158\uC5D0\uC11C \uBCF4\uAE30",
   "ask.more": "\uC774\uC5B4\uC11C \uC9C8\uBB38\uD558\uAE30 (\uB300\uD654\uB3C4 \uD568\uAED8 \uBCF4\uB0B4\uC694)",
+  "ask.followUp": "\uC774\uC5B4\uC11C \uC9C8\uBB38",
   "ask.cardAria": "\uC120\uD0DD\uD55C \uC904\uC5D0 \uB300\uD55C \uC9C8\uBB38",
   "agent.explainFinding": "\uC774 \uC9C0\uC801\uC744 \uC124\uBA85\uD574 \uC8FC\uC138\uC694.",
   "prs.title": "Pull requests",
@@ -4741,7 +4826,7 @@ var ko = {
   "prs.noMatch": "\uAC80\uC0C9\uC5D0 \uB9DE\uB294 PR\uC774 \uC5C6\uC5B4\uC694",
   "prs.assignedOnly": "\uD560\uB2F9\uB41C PR\uB9CC",
   "prs.hideInProgress": "\uC791\uC5C5 \uC911\uC778 PR \uC81C\uC678",
-  "prs.hideInProgressHint": "\uCCB4\uD06C\uD558\uBA74 {labels} \uB77C\uBCA8\uC774 \uBD99\uC740 PR\uC744 \uC228\uACA8\uC694",
+  "prs.hideInProgressHint": "{labels} \uB77C\uBCA8\uC774 \uBD99\uC740 PR\uC744 \uC228\uACA8\uC694",
   "prs.noneLeft": "{labels} \uB77C\uBCA8\uC774 \uBD99\uC740 PR\uC744 \uBE7C\uBA74 \uB0A8\uC740 PR\uC774 \uC5C6\uC5B4\uC694",
   "prs.noReview": "\uB098\uC5D0\uAC8C \uD560\uB2F9\uB41C \uB9AC\uBDF0\uAC00 \uC5C6\uC5B4\uC694",
   "prs.noNeedsReview": "\uB9AC\uBDF0\uAC00 \uD544\uC694\uD55C PR\uC774 \uC5C6\uC5B4\uC694",
@@ -4766,8 +4851,8 @@ var ko = {
 // src/i18n/pt.ts
 import { REVIEW_EXT as REVIEW_EXT6 } from "../src/build.mjs";
 var pt = {
-  "toast.accepted": "{n, plural, one {Aceito} other {# aceitos}} \xB7 U para desfazer",
-  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 U para desfazer",
+  "toast.accepted": "{n, plural, one {Aceito} other {# aceitos}} \xB7 {key.undo} para desfazer",
+  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para desfazer",
   "toast.pressAgain": "A revis\xE3o mudou. Pressione novamente.",
   "toast.backToFinding": "De volta ao apontamento.{again, select, true { Pressione novamente.} other {}}",
   "toast.otherReview": "Outra revis\xE3o ocupou este arquivo. As altera\xE7\xF5es n\xE3o salvas da revis\xE3o anterior n\xE3o foram levadas.",
@@ -4860,8 +4945,8 @@ var pt = {
   "diff.unified": "Unificada",
   "diff.split": "Lado a lado",
   "meter.aria": "Progresso das decis\xF5es",
-  "narrow.folded": "A janela est\xE1 estreita, ent\xE3o a lista foi recolhida \xB7 \u2261 ou B para abrir",
-  "narrow.split": "A vis\xE3o lado a lado precisa de uma janela mais larga \xB7 \u2261 ou B para recolher a lista \xB7 S para a vis\xE3o unificada",
+  "narrow.folded": "A janela est\xE1 estreita, ent\xE3o a lista foi recolhida \xB7 \u2261 ou {key.list} para abrir",
+  "narrow.split": "A vis\xE3o lado a lado precisa de uma janela mais larga \xB7 \u2261 ou {key.list} para recolher a lista \xB7 {key.layout} para a vis\xE3o unificada",
   "diff.loading": "Carregando as altera\xE7\xF5es\u2026",
   "file.added": "Arquivo novo",
   "file.untracked": "Arquivo novo \xB7 n\xE3o rastreado pelo Git",
@@ -5012,7 +5097,7 @@ var pt = {
   "card.fixCommit": "Commit de corre\xE7\xE3o {hash}",
   "card.fixUncommitted": "Altera\xE7\xE3o sem commit \xB7 sobre {base}",
   "card.say": "Aceite se a afirma\xE7\xE3o se sustenta, descarte se n\xE3o. Ao decidir, voc\xEA vai para o pr\xF3ximo apontamento.",
-  "card.sayDecided": "Para mudar, escolha de novo ou pressione U para desfazer.",
+  "card.sayDecided": "Para mudar, escolha de novo ou pressione {key.undo} para desfazer.",
   "card.dismissSay": "{n, plural, one {Escolha o motivo pelo n\xFAmero.} other {Escolha pelo n\xFAmero o motivo para estes #.}}",
   "aria.comments": "Coment\xE1rios",
   "aria.dismissReason": "Motivo do descarte",
@@ -5043,7 +5128,21 @@ var pt = {
   "keys.explain": "Passo a passo",
   "keys.comment": "Comentar",
   "keys.undo": "Desfazer",
+  "key.nextFinding": "Pr\xF3ximo apontamento",
+  "key.previousFinding": "Apontamento anterior",
+  "key.nextFile": "Pr\xF3ximo arquivo",
+  "key.previousFile": "Arquivo anterior",
+  "key.nextNew": "Pr\xF3xima novidade",
+  "key.layout": "Unificada / lado a lado",
+  "key.fileLayout": "Unificada / lado a lado, este arquivo",
+  "key.list": "Recolher ou abrir a lista",
+  "key.openFile": "Abrir arquivo",
+  "keys.where": "Para mudar estas teclas, abra Verdict nas configura\xE7\xF5es de plugins do Orca.",
+  "keys.taken": "{action} est\xE1 sem tecla: {key} \xE9 usada para {other}.",
+  "keys.unread": "{action}: \u201C{text}\u201D, nas configura\xE7\xF5es, n\xE3o pode ser usada.{key, select, none {} other { Por enquanto, {key} funciona.}}",
   "bar.status": "{selected, plural, =0 {} one {# selecionado \xB7 } other {# selecionados \xB7 }}Decididos {decided} \xB7 faltam {left}",
+  "bar.starting": "Preparando: {names}",
+  "bar.starting.file": "arquivo de revis\xE3o",
   "cost.label": "Custo est.",
   "cost.estimate": "Estimativa pelo pre\xE7o de tabela da API, como o claude CLI informa. Numa assinatura, n\xE3o \xE9 o valor cobrado.",
   "cost.aria": "Detalhamento do custo estimado",
@@ -5109,17 +5208,17 @@ var pt = {
   "start.keys": "Clique = abrir \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc: n\xE3o mostrar de novo",
   "selectionMarks.title": "Explica\xE7\xF5es",
   "selectionMarks.label": "Explica\xE7\xF5es: {mode}",
-  "selectionMarks.tooltip": "Escolha como mostrar explica\xE7\xF5es no c\xF3digo selecionado (M)",
+  "selectionMarks.tooltip": "Escolha como mostrar explica\xE7\xF5es no c\xF3digo selecionado ({key.marks})",
   "selectionMarks.count": "{n, plural, one {# explica\xE7\xE3o} other {# explica\xE7\xF5es}}",
   "selectionMarks.off": "Desativadas",
   "selectionMarks.dot": "Pontos",
   "selectionMarks.highlight": "Realce",
-  "selectionMarks.guide": "A marca\xE7\xE3o das explica\xE7\xF5es tamb\xE9m muda aqui (M).",
+  "selectionMarks.guide": "A marca\xE7\xE3o das explica\xE7\xF5es tamb\xE9m muda aqui ({key.marks}).",
   "selectionMarks.changed": "O c\xF3digo mudou",
   "help.again": "Ver o guia de novo",
   "level.label": "Guia do cursor",
   "level.button": "Guia do cursor: {level}",
-  "level.title": "N\xEDvel do guia do cursor: {level} (L)",
+  "level.title": "N\xEDvel do guia do cursor: {level} ({key.guideLevel})",
   "level.off": "Desligado",
   "level.quiet": "M\xEDnimo",
   "level.normal": "Normal",
@@ -5128,16 +5227,16 @@ var pt = {
   "level.help.quiet": "S\xF3 quando a evid\xEAncia est\xE1 fora da tela, depois de uma pausa longa e no fim",
   "level.help.normal": "Tamb\xE9m ao abrir um apontamento e depois de cada decis\xE3o",
   "level.help.active": "Tamb\xE9m resumos do progresso e destaque das evid\xEAncias",
-  "hint.btn.accept": "A \xB7 Aceitar e ir para o pr\xF3ximo",
-  "hint.btn.dismiss": "D \xB7 Descartar (motivo 1/2/3)",
-  "hint.btn.ask": "C \xB7 Comentar (pergunta ou nota)",
-  "hint.btn.explain": "E \xB7 Passo a passo",
-  "hint.btn.more": "? \xB7 Perguntar ou pedir verifica\xE7\xE3o",
+  "hint.btn.accept": "{key.accept} \xB7 Aceitar e ir para o pr\xF3ximo",
+  "hint.btn.dismiss": "{key.dismiss} \xB7 Descartar (motivo 1/2/3)",
+  "hint.btn.ask": "{key.comment} \xB7 Comentar (pergunta ou nota)",
+  "hint.btn.explain": "{key.explain} \xB7 Passo a passo",
+  "hint.btn.more": "{key.ask} \xB7 Perguntar ou pedir verifica\xE7\xE3o",
   "hint.bar.send": "\u2318\u21B5 \xB7 Concluir revis\xE3o",
-  "cue.levelGuide": "Guia demais? Escolha M\xEDnimo ou Desligado aqui, em Configura\xE7\xF5es de visualiza\xE7\xE3o (L).",
+  "cue.levelGuide": "Guia demais? Escolha M\xEDnimo ou Desligado aqui, em Configura\xE7\xF5es de visualiza\xE7\xE3o ({key.guideLevel}).",
   "cue.evidence": "evid\xEAncia",
-  "cue.unsure": "Na d\xFAvida? Pressione C para comentar e perguntar",
-  "cue.lines": "As linhas de evid\xEAncia est\xE3o aqui. A se estiver certo, D se n\xE3o",
+  "cue.unsure": "Na d\xFAvida? Pressione {key.comment} para comentar e perguntar",
+  "cue.lines": "As linhas de evid\xEAncia est\xE3o aqui. {key.accept} se estiver certo, {key.dismiss} se n\xE3o",
   "cue.allDone": "Tudo decidido. Pressione \u2318\u21B5 para concluir a revis\xE3o",
   "cue.left": "Faltam {n}",
   "cue.filesAway": "{arrow} {n, plural, one {# arquivo} other {# arquivos}} {edge, select, top {acima} other {abaixo}}",
@@ -5145,7 +5244,7 @@ var pt = {
   "cue.jump": "Enter para ir at\xE9 l\xE1",
   "cue.retryFixed": "O n\xFAmero de tentativas \xE9 fixado aqui",
   "cue.twoLines": "Estas duas linhas s\xE3o a evid\xEAncia",
-  "cue.askC": "Na d\xFAvida? Pressione C para perguntar",
+  "cue.askC": "Na d\xFAvida? Pressione {key.comment} para perguntar",
   "cue.uses": "{n, plural, one {# uso} other {# usos}} neste diff",
   "cue.useOne": "Um de {n} usos neste diff",
   "cue.flagged": "O apontamento \xE9 sobre este trecho",
@@ -5174,20 +5273,20 @@ var pt = {
   "select.accepted": "Aceito",
   "select.dismissed": "Descartado",
   "select.ask": "Perguntar sobre a sele\xE7\xE3o",
-  "select.askTitle": "Abre Perguntar com o texto selecionado citado (?)",
+  "select.askTitle": "Abre Perguntar com o texto selecionado citado ({key.ask})",
   "tut.1": "{n, plural, one {# apontamento} other {# apontamentos}} para decidir. Vou mostrar em ordem, do mais importante para o menos {step} \xB7 Esc para pular",
   "tut.2": "Um apontamento \xE9 uma afirma\xE7\xE3o sobre esta linha. Leia o c\xF3digo e decida se ela se sustenta {step}",
-  "tut.3": "A para aceitar se se sustenta, D para descartar se n\xE3o. Experimente agora {step}",
-  "tut.4": "Voc\xEA foi para o pr\xF3ximo apontamento. Errou? U desfaz {step}",
-  "tut.comment": "Na d\xFAvida? C abre um coment\xE1rio. 'Publicar e entregar' envia ao agente, e o apontamento mostra 'Aguardando o agente' at\xE9 ele responder {step}",
-  "tut.focus": "Para destacar s\xF3 onde olhar agora, pressione F ou ative aqui, em Configura\xE7\xF5es de visualiza\xE7\xE3o. F de novo desativa {step}",
-  "tut.5": "Quando tudo estiver decidido, conclua a revis\xE3o aqui. H mostra o guia de novo {step}",
-  "tut.pr.files": "Arquivos alterados. \u21E7J/\u21E7K para navegar; V ou a caixa Visto marca como visto no GitHub {step} \xB7 Esc para pular",
+  "tut.3": "{key.accept} para aceitar se se sustenta, {key.dismiss} para descartar se n\xE3o. Experimente agora {step}",
+  "tut.4": "Voc\xEA foi para o pr\xF3ximo apontamento. Errou? {key.undo} desfaz {step}",
+  "tut.comment": "Na d\xFAvida? {key.comment} abre um coment\xE1rio. 'Publicar e entregar' envia ao agente, e o apontamento mostra 'Aguardando o agente' at\xE9 ele responder {step}",
+  "tut.focus": "Para destacar s\xF3 onde olhar agora, pressione {key.focusView} ou ative aqui, em Configura\xE7\xF5es de visualiza\xE7\xE3o. {key.focusView} de novo desativa {step}",
+  "tut.5": "Quando tudo estiver decidido, conclua a revis\xE3o aqui. {key.guide} mostra o guia de novo {step}",
+  "tut.pr.files": "Arquivos alterados. {key.nextFile}/{key.previousFile} para navegar; {key.viewed} ou a caixa Visto marca como visto no GitHub {step} \xB7 Esc para pular",
   "tut.pr.plus": "Passe sobre um n\xFAmero de linha para ver +, ou arraste por v\xE1rias linhas, para escrever um coment\xE1rio {step}",
   "tut.pr.threads": "Os coment\xE1rios, revis\xF5es e threads do PR. Pressione o local de uma thread para v\xEA-la no c\xF3digo, e responda ou resolva ali {step}",
   "tut.pr.submit": "Coment\xE1rios novos ficam pendentes e s\xE3o enviados aqui como uma revis\xE3o: comentar, aprovar ou pedir mudan\xE7as {step}",
   "tut.pr.agent": "Abra uma sess\xE3o do agente para este PR para perguntar ou pedir a corre\xE7\xE3o {step}",
-  "tut.pr.open": "\u2318\u2325G abre outro pull request. H mostra o guia de novo {step}",
+  "tut.pr.open": "\u2318\u2325G abre outro pull request. {key.guide} mostra o guia de novo {step}",
   "fix.fixed": "Corre\xE7\xE3o nova",
   "fix.ok": "Corre\xE7\xE3o ok",
   "fix.reopen": "Pedir nova corre\xE7\xE3o",
@@ -5251,7 +5350,7 @@ var pt = {
   "revisit.chose": "escolheu \u201C{choice}\u201D",
   "decide.say": "Escolha uma",
   "status.chosen": "\u2713 Escolhido: {choice}",
-  "toast.chosen": "Escolhido: {choice} \xB7 U para desfazer",
+  "toast.chosen": "Escolhido: {choice} \xB7 {key.undo} para desfazer",
   "fix.serves": "Para: {title}",
   "fix.reason": "N\xE3o atende a nenhum apontamento: {reason}",
   "fix.unexplained": "Sem explica\xE7\xE3o",
@@ -5394,6 +5493,7 @@ var pt = {
   "gh.reply": "Responder",
   "gh.replyNow": "Responder (publica agora)",
   "gh.replyPending": "Responder (entra na sua revis\xE3o pendente)",
+  "gh.replyKept": "Resposta: seu texto continua aqui",
   "gh.replyNowHint": "Publica na hora; todos no PR veem.",
   "gh.replyPendingHint": "Entra na sua revis\xE3o pendente; os outros veem quando voc\xEA enviar.",
   "gh.replySuggested": "Resposta sugerida: {text} Na caixa de resposta vazia, pressione Tab para us\xE1-la ou Esc para ocult\xE1-la.",
@@ -5558,7 +5658,7 @@ var pt = {
   "order.testsReason": "Confira quais casos a mudan\xE7a cobre.",
   "order.skim": "Revis\xE3o r\xE1pida",
   "order.skimReason": "Passe pelos arquivos gerados, arquivos de bloqueio, imagens, renomea\xE7\xF5es e mudan\xE7as de importa\xE7\xE3o.",
-  "files.viewedAria": "Visto no GitHub: {path} (V)",
+  "files.viewedAria": "Visto no GitHub: {path} ({key.viewed})",
   "files.threads": "{n, plural, one {# thread aberta} other {# threads abertas}}",
   "agent.choose": "Escolher agente e modelo",
   "agent.openChoice": "Abrir {agent}",
@@ -5640,6 +5740,7 @@ var pt = {
   "skills.status.queued": "Na fila",
   "skills.status.running": "Em execu\xE7\xE3o",
   "skills.status.done": "Conclu\xEDdo",
+  "skills.status.none": "Sem achados",
   "skills.status.failed": "Falhou",
   "skills.status.cancelled": "Cancelado",
   "git.noPath": "{path} n\xE3o est\xE1 em {ref}",
@@ -5659,6 +5760,7 @@ var pt = {
   "ask.aboutThread": "Pergunta sobre esta thread",
   "ask.toSession": "Ver na sess\xE3o",
   "ask.more": "Fa\xE7a outra pergunta (esta conversa vai junto)",
+  "ask.followUp": "Continuar perguntando",
   "ask.cardAria": "Pergunta sobre as linhas selecionadas",
   "agent.explainFinding": "Explique este apontamento.",
   "prs.title": "Pull requests",
@@ -5689,8 +5791,8 @@ var pt = {
   "prs.partial": "N\xE3o foi poss\xEDvel ler alguns projetos",
   "prs.noMatch": "Nenhum pull request correspondente",
   "prs.assignedOnly": "Somente PRs atribu\xEDdos a mim",
-  "prs.hideInProgress": "Ocultar PRs em andamento",
-  "prs.hideInProgressHint": "Se marcada, oculta PRs com etiquetas {labels}",
+  "prs.hideInProgress": "Ocultar PRs em curso",
+  "prs.hideInProgressHint": "Oculta PRs com etiquetas {labels}",
   "prs.noneLeft": "Nenhum PR restante ao ocultar os que t\xEAm as etiquetas {labels}",
   "prs.noReview": "Nenhuma revis\xE3o aguarda voc\xEA",
   "prs.noNeedsReview": "Nenhum pull request precisa de revis\xE3o",
@@ -5715,8 +5817,8 @@ var pt = {
 // src/i18n/zh.ts
 import { REVIEW_EXT as REVIEW_EXT7, MCP_NAME as MCP_NAME4 } from "../src/build.mjs";
 var zh = {
-  "toast.accepted": "{n, plural, =1 {\u5DF2\u63A5\u53D7} other {\u5DF2\u63A5\u53D7 # \u6761}} \xB7 \u6309 U \u64A4\u9500",
-  "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 U \u64A4\u9500",
+  "toast.accepted": "{n, plural, =1 {\u5DF2\u63A5\u53D7} other {\u5DF2\u63A5\u53D7 # \u6761}} \xB7 \u6309 {key.undo} \u64A4\u9500",
+  "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 {key.undo} \u64A4\u9500",
   "toast.pressAgain": "\u5BA1\u67E5\u5DF2\u66F4\u6539\u3002\u8BF7\u518D\u6309\u4E00\u6B21\u3002",
   "toast.backToFinding": "\u5DF2\u56DE\u5230\u8BE5\u95EE\u9898\u3002{again, select, true {\u8BF7\u518D\u6309\u4E00\u6B21\u3002} other {}}",
   "toast.otherReview": "\u6B64\u6587\u4EF6\u5DF2\u6362\u6210\u53E6\u4E00\u4EFD\u8BC4\u5BA1\u3002\u4E4B\u524D\u90A3\u4EFD\u8BC4\u5BA1\u4E2D\u672A\u4FDD\u5B58\u7684\u66F4\u6539\u6CA1\u6709\u5E26\u8FC7\u6765\u3002",
@@ -5809,8 +5911,8 @@ var zh = {
   "diff.unified": "\u5408\u5E76",
   "diff.split": "\u5E76\u6392",
   "meter.aria": "\u5224\u65AD\u8FDB\u5EA6",
-  "narrow.folded": "\u7A97\u53E3\u8F83\u7A84\uFF0C\u5DF2\u6536\u8D77\u5217\u8868 \xB7 \u6309 \u2261 \u6216 B \u6253\u5F00",
-  "narrow.split": "\u5E76\u6392\u89C6\u56FE\u9700\u8981\u66F4\u5BBD\u7684\u7A97\u53E3 \xB7 \u6309 \u2261 \u6216 B \u6536\u8D77\u5217\u8868 \xB7 \u6309 S \u5207\u6362\u4E3A\u5408\u5E76\u89C6\u56FE",
+  "narrow.folded": "\u7A97\u53E3\u8F83\u7A84\uFF0C\u5DF2\u6536\u8D77\u5217\u8868 \xB7 \u6309 \u2261 \u6216 {key.list} \u6253\u5F00",
+  "narrow.split": "\u5E76\u6392\u89C6\u56FE\u9700\u8981\u66F4\u5BBD\u7684\u7A97\u53E3 \xB7 \u6309 \u2261 \u6216 {key.list} \u6536\u8D77\u5217\u8868 \xB7 \u6309 {key.layout} \u5207\u6362\u4E3A\u5408\u5E76\u89C6\u56FE",
   "diff.loading": "\u6B63\u5728\u52A0\u8F7D\u53D8\u66F4\u2026",
   "file.added": "\u65B0\u6587\u4EF6",
   "file.untracked": "\u65B0\u6587\u4EF6 \xB7 \u672A\u88AB Git \u8DDF\u8E2A",
@@ -5961,7 +6063,7 @@ var zh = {
   "card.fixCommit": "\u4FEE\u590D\u63D0\u4EA4 {hash}",
   "card.fixUncommitted": "\u672A\u63D0\u4EA4\u7684\u53D8\u66F4 \xB7 \u57FA\u4E8E {base}",
   "card.say": "\u8BBA\u70B9\u6210\u7ACB\u5C31\u63A5\u53D7\uFF0C\u5426\u5219\u9A73\u56DE\u3002\u5224\u65AD\u540E\u4F1A\u8FDB\u5165\u4E0B\u4E00\u6761\u610F\u89C1\u3002",
-  "card.sayDecided": "\u8981\u66F4\u6539\u5224\u65AD\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u6309 U \u64A4\u9500\u3002",
+  "card.sayDecided": "\u8981\u66F4\u6539\u5224\u65AD\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u6309 {key.undo} \u64A4\u9500\u3002",
   "card.dismissSay": "{n, plural, =1 {\u8BF7\u7528\u6570\u5B57\u9009\u62E9\u9A73\u56DE\u7406\u7531\u3002} other {\u8BF7\u7528\u6570\u5B57\u9009\u62E9\u9A73\u56DE\u8FD9 # \u6761\u7684\u7406\u7531\u3002}}",
   "aria.comments": "\u8BC4\u8BBA",
   "aria.dismissReason": "\u9A73\u56DE\u7406\u7531",
@@ -5992,7 +6094,21 @@ var zh = {
   "keys.explain": "\u5206\u6B65\u8BB2\u89E3",
   "keys.comment": "\u8BC4\u8BBA",
   "keys.undo": "\u64A4\u9500",
+  "key.nextFinding": "\u4E0B\u4E00\u6761\u610F\u89C1",
+  "key.previousFinding": "\u4E0A\u4E00\u6761\u610F\u89C1",
+  "key.nextFile": "\u4E0B\u4E00\u4E2A\u6587\u4EF6",
+  "key.previousFile": "\u4E0A\u4E00\u4E2A\u6587\u4EF6",
+  "key.nextNew": "\u4E0B\u4E00\u4E2A\u65B0\u5185\u5BB9",
+  "key.layout": "\u5408\u5E76 / \u5E76\u6392",
+  "key.fileLayout": "\u4EC5\u6B64\u6587\u4EF6\u5408\u5E76 / \u5E76\u6392",
+  "key.list": "\u6536\u8D77 / \u5C55\u5F00\u5217\u8868",
+  "key.openFile": "\u6253\u5F00\u6587\u4EF6",
+  "keys.where": "\u53EF\u5728 Orca \u8BBE\u7F6E\u7684\u63D2\u4EF6 \u203A Verdict \u4E2D\u66F4\u6539\u8FD9\u4E9B\u6309\u952E\u3002",
+  "keys.taken": "{action}\uFF1A\u6CA1\u6709\u6309\u952E\u3002{key} \u5DF2\u7528\u4E8E\u201C{other}\u201D\u3002",
+  "keys.unread": "{action}\uFF1A\u8BBE\u7F6E\u4E2D\u7684\u201C{text}\u201D\u65E0\u6CD5\u4F7F\u7528\u3002{key, select, none {} other {\u76EE\u524D {key} \u53EF\u7528\u3002}}",
   "bar.status": "{selected, plural, =0 {} other {\u5DF2\u9009 # \u6761 \xB7 }}\u5DF2\u5224\u65AD {decided} \xB7 \u5269\u4F59 {left}",
+  "bar.starting": "\u51C6\u5907\u4E2D\uFF1A{names}",
+  "bar.starting.file": "\u8BC4\u5BA1\u6587\u4EF6",
   "cost.label": "\u9884\u4F30\u8D39\u7528",
   "cost.estimate": "\u57FA\u4E8E claude CLI \u62A5\u544A\u7684 API \u6807\u4EF7\u4F30\u7B97\u3002\u8BA2\u9605\u5957\u9910\u4E0B\u5E76\u975E\u5B9E\u9645\u8D26\u5355\u3002",
   "cost.aria": "\u9884\u4F30\u8D39\u7528\u660E\u7EC6",
@@ -6058,17 +6174,17 @@ var zh = {
   "start.keys": "\u70B9\u51FB = \u8DF3\u8F6C \xB7 {n, plural, =1 {1} other {1\u2013#}} \xB7 Esc \u4E0D\u518D\u663E\u793A",
   "selectionMarks.title": "\u89E3\u91CA\u663E\u793A",
   "selectionMarks.label": "\u89E3\u91CA\uFF1A{mode}",
-  "selectionMarks.tooltip": "\u9009\u62E9\u5982\u4F55\u5728\u62D6\u9009\u7684\u4EE3\u7801\u4E0A\u663E\u793A\u89E3\u91CA (M)",
+  "selectionMarks.tooltip": "\u9009\u62E9\u5982\u4F55\u5728\u62D6\u9009\u7684\u4EE3\u7801\u4E0A\u663E\u793A\u89E3\u91CA ({key.marks})",
   "selectionMarks.count": "{n} \u6761\u89E3\u91CA",
   "selectionMarks.off": "\u5173\u95ED",
   "selectionMarks.dot": "\u5706\u70B9",
   "selectionMarks.highlight": "\u9AD8\u4EAE",
-  "selectionMarks.guide": "\u89E3\u91CA\u7684\u663E\u793A\u65B9\u5F0F\u4E5F\u5728\u8FD9\u91CC\u66F4\u6539\uFF08M\uFF09\u3002",
+  "selectionMarks.guide": "\u89E3\u91CA\u7684\u663E\u793A\u65B9\u5F0F\u4E5F\u5728\u8FD9\u91CC\u66F4\u6539\uFF08{key.marks}\uFF09\u3002",
   "selectionMarks.changed": "\u4EE3\u7801\u5DF2\u66F4\u6539",
   "help.again": "\u518D\u770B\u4E00\u904D\u4F7F\u7528\u8BF4\u660E",
   "level.label": "\u5149\u6807\u5F15\u5BFC",
   "level.button": "\u5149\u6807\u5F15\u5BFC\uFF1A{level}",
-  "level.title": "\u5149\u6807\u5F15\u5BFC\u7A0B\u5EA6\uFF1A{level} (L)",
+  "level.title": "\u5149\u6807\u5F15\u5BFC\u7A0B\u5EA6\uFF1A{level} ({key.guideLevel})",
   "level.off": "\u5173\u95ED",
   "level.quiet": "\u6700\u5C11",
   "level.normal": "\u6807\u51C6",
@@ -6077,16 +6193,16 @@ var zh = {
   "level.help.quiet": "\u4EC5\u5728\u4F9D\u636E\u4E0D\u5728\u5C4F\u5E55\u5185\u3001\u957F\u65F6\u95F4\u505C\u987F\u548C\u7ED3\u675F\u65F6",
   "level.help.normal": "\u6253\u5F00\u610F\u89C1\u65F6\u548C\u6BCF\u6B21\u5224\u65AD\u540E\u4E5F\u4F1A\u63D0\u793A",
   "level.help.active": "\u8FD8\u5305\u62EC\u8FDB\u5EA6\u5C0F\u7ED3\u548C\u4F9D\u636E\u9AD8\u4EAE",
-  "hint.btn.accept": "A \xB7 \u63A5\u53D7\u5E76\u8FDB\u5165\u4E0B\u4E00\u6761",
-  "hint.btn.dismiss": "D \xB7 \u9A73\u56DE\uFF08\u7406\u7531 1/2/3\uFF09",
-  "hint.btn.ask": "C \xB7 \u8BC4\u8BBA\uFF08\u95EE\u9898\u6216\u5907\u6CE8\uFF09",
-  "hint.btn.explain": "E \xB7 \u5206\u6B65\u8BB2\u89E3",
-  "hint.btn.more": "? \xB7 \u63D0\u95EE\u6216\u8BF7\u6C42\u6838\u5B9E",
+  "hint.btn.accept": "{key.accept} \xB7 \u63A5\u53D7\u5E76\u8FDB\u5165\u4E0B\u4E00\u6761",
+  "hint.btn.dismiss": "{key.dismiss} \xB7 \u9A73\u56DE\uFF08\u7406\u7531 1/2/3\uFF09",
+  "hint.btn.ask": "{key.comment} \xB7 \u8BC4\u8BBA\uFF08\u95EE\u9898\u6216\u5907\u6CE8\uFF09",
+  "hint.btn.explain": "{key.explain} \xB7 \u5206\u6B65\u8BB2\u89E3",
+  "hint.btn.more": "{key.ask} \xB7 \u63D0\u95EE\u6216\u8BF7\u6C42\u6838\u5B9E",
   "hint.bar.send": "\u2318\u21B5 \xB7 \u5B8C\u6210\u8BC4\u5BA1",
-  "cue.levelGuide": "\u5149\u6807\u63D0\u793A\u592A\u591A\u65F6\uFF0C\u53EF\u4EE5\u5728\u8FD9\u91CC\u7684\u89C6\u56FE\u8BBE\u7F6E\u4E2D\u9009\u300C\u6700\u5C11\u300D\u6216\u300C\u5173\u95ED\u300D\uFF08L\uFF09\u3002",
+  "cue.levelGuide": "\u5149\u6807\u63D0\u793A\u592A\u591A\u65F6\uFF0C\u53EF\u4EE5\u5728\u8FD9\u91CC\u7684\u89C6\u56FE\u8BBE\u7F6E\u4E2D\u9009\u300C\u6700\u5C11\u300D\u6216\u300C\u5173\u95ED\u300D\uFF08{key.guideLevel}\uFF09\u3002",
   "cue.evidence": "\u4F9D\u636E",
-  "cue.unsure": "\u4E0D\u786E\u5B9A\u7684\u8BDD\uFF0C\u6309 C \u7559\u8A00\u63D0\u95EE",
-  "cue.lines": "\u4F9D\u636E\u884C\u5728\u8FD9\u91CC\u3002\u5BF9\u5C31\u6309 A\uFF0C\u4E0D\u5BF9\u5C31\u6309 D",
+  "cue.unsure": "\u4E0D\u786E\u5B9A\u7684\u8BDD\uFF0C\u6309 {key.comment} \u7559\u8A00\u63D0\u95EE",
+  "cue.lines": "\u4F9D\u636E\u884C\u5728\u8FD9\u91CC\u3002\u5BF9\u5C31\u6309 {key.accept}\uFF0C\u4E0D\u5BF9\u5C31\u6309 {key.dismiss}",
   "cue.allDone": "\u5DF2\u5168\u90E8\u5224\u65AD\u3002\u6309 \u2318\u21B5 \u5B8C\u6210\u8BC4\u5BA1",
   "cue.left": "\u8FD8\u5269 {n} \u6761",
   "cue.filesAway": "{arrow} {edge, select, top {\u4E0A\u65B9} other {\u4E0B\u65B9}} {n} \u4E2A\u6587\u4EF6",
@@ -6094,7 +6210,7 @@ var zh = {
   "cue.jump": "\u6309 Enter \u8DF3\u8F6C",
   "cue.retryFixed": "\u91CD\u8BD5\u6B21\u6570\u5728\u8FD9\u91CC\u88AB\u56FA\u5B9A",
   "cue.twoLines": "\u8FD9\u4E24\u884C\u5C31\u662F\u4F9D\u636E",
-  "cue.askC": "\u4E0D\u660E\u767D\u7684\u8BDD\uFF0C\u6309 C \u63D0\u95EE",
+  "cue.askC": "\u4E0D\u660E\u767D\u7684\u8BDD\uFF0C\u6309 {key.comment} \u63D0\u95EE",
   "cue.uses": "{n} \u5904\u4F7F\u7528",
   "cue.useOne": "{n} \u5904\u4F7F\u7528\u4E4B\u4E00",
   "cue.flagged": "\u8FD9\u6BB5\u662F\u6307\u51FA\u95EE\u9898\u7684\u8303\u56F4",
@@ -6123,20 +6239,20 @@ var zh = {
   "select.accepted": "\u5DF2\u63A5\u53D7",
   "select.dismissed": "\u5DF2\u9A73\u56DE",
   "select.ask": "\u5C31\u6240\u9009\u4EE3\u7801\u63D0\u95EE",
-  "select.askTitle": "\u5F15\u7528\u6240\u9009\u6587\u672C\u6253\u5F00\u63D0\u95EE (?)",
+  "select.askTitle": "\u5F15\u7528\u6240\u9009\u6587\u672C\u6253\u5F00\u63D0\u95EE ({key.ask})",
   "tut.1": "\u6709 {n} \u6761\u610F\u89C1\u9700\u8981\u5224\u65AD\u3002\u6211\u4F1A\u4ECE\u6700\u91CD\u8981\u7684\u5F00\u59CB\u4F9D\u6B21\u5C55\u793A {step} \xB7 Esc \u8DF3\u8FC7",
   "tut.2": "\u610F\u89C1\u662F\u9488\u5BF9\u8FD9\u4E00\u884C\u7684\u8BBA\u70B9\u3002\u770B\u4EE3\u7801\u5224\u65AD\u5B83\u662F\u5426\u6210\u7ACB {step}",
-  "tut.3": "\u6210\u7ACB\u6309 A \u63A5\u53D7\uFF0C\u5426\u5219\u6309 D \u9A73\u56DE\u3002\u73B0\u5728\u8BD5\u7740\u6309\u4E00\u4E2A {step}",
-  "tut.4": "\u5DF2\u8FDB\u5165\u4E0B\u4E00\u6761\u610F\u89C1\u3002\u6309\u9519\u4E86\u53EF\u4EE5\u6309 U \u64A4\u9500 {step}",
-  "tut.comment": "\u4E0D\u786E\u5B9A\u7684\u8BDD\u6309 C \u5199\u8BC4\u8BBA\u3002\u6309\u201C\u53D1\u5E03\u5E76\u4EA4\u4ED8\u201D\u540E\uFF0C\u5728\u667A\u80FD\u4F53\u56DE\u7B54\u524D\u610F\u89C1\u4E0A\u4F1A\u663E\u793A\u201C\u7B49\u5F85\u667A\u80FD\u4F53\u56DE\u7B54\u201D {step}",
-  "tut.focus": "\u60F3\u53EA\u9AD8\u4EAE\u5F53\u524D\u9700\u8981\u770B\u7684\u5730\u65B9\uFF0C\u8BF7\u6309 F\uFF0C\u6216\u5728\u8FD9\u91CC\u7684\u89C6\u56FE\u8BBE\u7F6E\u4E2D\u5F00\u542F\u3002\u518D\u6309\u4E00\u6B21 F \u5373\u53EF\u5173\u95ED {step}",
-  "tut.5": "\u5168\u90E8\u5224\u65AD\u540E\uFF0C\u5728\u8FD9\u91CC\u5B8C\u6210\u8BC4\u5BA1\u3002\u6309 H \u53EF\u518D\u770B\u4F7F\u7528\u8BF4\u660E {step}",
-  "tut.pr.files": "\u8FD9\u4E9B\u662F\u6539\u52A8\u7684\u6587\u4EF6\u3002\u21E7J/\u21E7K \u5207\u6362\uFF0C\u6309 V \u6216\u52FE\u9009\u201C\u5DF2\u67E5\u770B\u201D\u5728 GitHub \u4E0A\u6807\u8BB0\u4E3A\u5DF2\u67E5\u770B {step} \xB7 Esc \u8DF3\u8FC7",
+  "tut.3": "\u6210\u7ACB\u6309 {key.accept} \u63A5\u53D7\uFF0C\u5426\u5219\u6309 {key.dismiss} \u9A73\u56DE\u3002\u73B0\u5728\u8BD5\u7740\u6309\u4E00\u4E2A {step}",
+  "tut.4": "\u5DF2\u8FDB\u5165\u4E0B\u4E00\u6761\u610F\u89C1\u3002\u6309\u9519\u4E86\u53EF\u4EE5\u6309 {key.undo} \u64A4\u9500 {step}",
+  "tut.comment": "\u4E0D\u786E\u5B9A\u7684\u8BDD\u6309 {key.comment} \u5199\u8BC4\u8BBA\u3002\u6309\u201C\u53D1\u5E03\u5E76\u4EA4\u4ED8\u201D\u540E\uFF0C\u5728\u667A\u80FD\u4F53\u56DE\u7B54\u524D\u610F\u89C1\u4E0A\u4F1A\u663E\u793A\u201C\u7B49\u5F85\u667A\u80FD\u4F53\u56DE\u7B54\u201D {step}",
+  "tut.focus": "\u60F3\u53EA\u9AD8\u4EAE\u5F53\u524D\u9700\u8981\u770B\u7684\u5730\u65B9\uFF0C\u8BF7\u6309 {key.focusView}\uFF0C\u6216\u5728\u8FD9\u91CC\u7684\u89C6\u56FE\u8BBE\u7F6E\u4E2D\u5F00\u542F\u3002\u518D\u6309\u4E00\u6B21 {key.focusView} \u5373\u53EF\u5173\u95ED {step}",
+  "tut.5": "\u5168\u90E8\u5224\u65AD\u540E\uFF0C\u5728\u8FD9\u91CC\u5B8C\u6210\u8BC4\u5BA1\u3002\u6309 {key.guide} \u53EF\u518D\u770B\u4F7F\u7528\u8BF4\u660E {step}",
+  "tut.pr.files": "\u8FD9\u4E9B\u662F\u6539\u52A8\u7684\u6587\u4EF6\u3002{key.nextFile}/{key.previousFile} \u5207\u6362\uFF0C\u6309 {key.viewed} \u6216\u52FE\u9009\u201C\u5DF2\u67E5\u770B\u201D\u5728 GitHub \u4E0A\u6807\u8BB0\u4E3A\u5DF2\u67E5\u770B {step} \xB7 Esc \u8DF3\u8FC7",
   "tut.pr.plus": "\u628A\u9F20\u6807\u79FB\u5230\u884C\u53F7\u4E0A\u4F1A\u51FA\u73B0 +\uFF0C\u70B9\u51FB\u6216\u62D6\u8FC7\u591A\u884C\u5373\u53EF\u5199\u8BC4\u8BBA {step}",
   "tut.pr.threads": "\u8FD9\u91CC\u6C47\u96C6\u4E86 PR \u7684\u8BC4\u8BBA\u3001\u8BC4\u5BA1\u548C\u8BA8\u8BBA\u3002\u70B9\u51FB\u8BA8\u8BBA\u7684\u4F4D\u7F6E\u5373\u53EF\u5728\u4EE3\u7801\u4E2D\u67E5\u770B\uFF0C\u5E76\u5728\u90A3\u91CC\u56DE\u590D\u6216\u89E3\u51B3 {step}",
   "tut.pr.submit": "\u65B0\u8BC4\u8BBA\u5148\u4F5C\u4E3A\u5F85\u63D0\u4EA4\u4FDD\u5B58\uFF0C\u5728\u8FD9\u91CC\u4F5C\u4E3A\u4E00\u6B21\u8BC4\u5BA1\u63D0\u4EA4\uFF1A\u8BC4\u8BBA\u3001\u6279\u51C6\u6216\u8BF7\u6C42\u4FEE\u6539 {step}",
   "tut.pr.agent": "\u4E3A\u8FD9\u4E2A PR \u6253\u5F00\u667A\u80FD\u4F53\u4F1A\u8BDD\uFF0C\u5411\u5B83\u63D0\u95EE\u6216\u8BA9\u5B83\u4FEE\u590D {step}",
-  "tut.pr.open": "\u6309 \u2318\u2325G \u6253\u5F00\u5176\u4ED6\u62C9\u53D6\u8BF7\u6C42\u3002\u6309 H \u53EF\u518D\u770B\u4F7F\u7528\u8BF4\u660E {step}",
+  "tut.pr.open": "\u6309 \u2318\u2325G \u6253\u5F00\u5176\u4ED6\u62C9\u53D6\u8BF7\u6C42\u3002\u6309 {key.guide} \u53EF\u518D\u770B\u4F7F\u7528\u8BF4\u660E {step}",
   "fix.fixed": "\u65B0\u4FEE\u590D",
   "fix.ok": "\u786E\u8BA4\u4FEE\u590D",
   "fix.reopen": "\u8981\u6C42\u91CD\u65B0\u4FEE\u590D",
@@ -6200,7 +6316,7 @@ var zh = {
   "revisit.chose": "\u9009\u62E9\u4E86\u201C{choice}\u201D",
   "decide.say": "\u8BF7\u9009\u62E9\u4E00\u9879",
   "status.chosen": "\u2713 \u5DF2\u9009\u62E9\uFF1A{choice}",
-  "toast.chosen": "\u5DF2\u9009\u62E9\uFF1A{choice} \xB7 \u6309 U \u64A4\u9500",
+  "toast.chosen": "\u5DF2\u9009\u62E9\uFF1A{choice} \xB7 \u6309 {key.undo} \u64A4\u9500",
   "fix.serves": "\u2192 {title}",
   "fix.reason": "\u4E0E\u610F\u89C1\u65E0\u5173\u7684\u6539\u52A8\uFF1A{reason}",
   "fix.unexplained": "\u6CA1\u6709\u8BF4\u660E\u7684\u6539\u52A8",
@@ -6343,6 +6459,7 @@ var zh = {
   "gh.reply": "\u56DE\u590D",
   "gh.replyNow": "\u56DE\u590D\uFF08\u7ACB\u5373\u53D1\u5E03\uFF09",
   "gh.replyPending": "\u56DE\u590D\uFF08\u52A0\u5165\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1\uFF09",
+  "gh.replyKept": "\u56DE\u590D\uFF1A\u6709\u672A\u53D1\u9001\u7684\u5185\u5BB9",
   "gh.replyNowHint": "\u7ACB\u5373\u53D1\u5E03\uFF0CPR \u4E0A\u7684\u6240\u6709\u4EBA\u90FD\u80FD\u770B\u5230\u3002",
   "gh.replyPendingHint": "\u52A0\u5165\u4F60\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1\uFF1B\u63D0\u4EA4\u540E\u5176\u4ED6\u4EBA\u624D\u80FD\u770B\u5230\u3002",
   "gh.replySuggested": "\u5EFA\u8BAE\u7684\u56DE\u590D\uFF1A{text} \u5728\u7A7A\u7684\u56DE\u590D\u6846\u4E2D\u6309 Tab \u4F7F\u7528\uFF0C\u6309 Esc \u9690\u85CF\u3002",
@@ -6507,7 +6624,7 @@ var zh = {
   "order.testsReason": "\u68C0\u67E5\u53D8\u66F4\u8986\u76D6\u4E86\u54EA\u4E9B\u60C5\u51B5\u3002",
   "order.skim": "\u53EF\u7565\u8BFB",
   "order.skimReason": "\u7565\u8BFB\u751F\u6210\u6587\u4EF6\u3001\u9501\u6587\u4EF6\u3001\u56FE\u7247\u3001\u91CD\u547D\u540D\u548C\u5BFC\u5165\u53D8\u66F4\u3002",
-  "files.viewedAria": "\u5728 GitHub \u4E0A\u5DF2\u67E5\u770B\uFF1A{path} (V)",
+  "files.viewedAria": "\u5728 GitHub \u4E0A\u5DF2\u67E5\u770B\uFF1A{path} ({key.viewed})",
   "files.threads": "{n} \u4E2A\u672A\u89E3\u51B3\u8BA8\u8BBA",
   "agent.choose": "\u9009\u62E9\u667A\u80FD\u4F53\u548C\u6A21\u578B",
   "agent.openChoice": "\u6253\u5F00 {agent}",
@@ -6589,6 +6706,7 @@ var zh = {
   "skills.status.queued": "\u6392\u961F\u4E2D",
   "skills.status.running": "\u8FD0\u884C\u4E2D",
   "skills.status.done": "\u5B8C\u6210",
+  "skills.status.none": "\u65E0\u53D1\u73B0",
   "skills.status.failed": "\u5931\u8D25",
   "skills.status.cancelled": "\u5DF2\u53D6\u6D88",
   "git.noPath": "{ref} \u4E2D\u6CA1\u6709 {path}",
@@ -6608,6 +6726,7 @@ var zh = {
   "ask.aboutThread": "\u5173\u4E8E\u6B64\u8BA8\u8BBA\u7684\u63D0\u95EE",
   "ask.toSession": "\u5728\u4F1A\u8BDD\u4E2D\u67E5\u770B",
   "ask.more": "\u7EE7\u7EED\u63D0\u95EE\uFF08\u672C\u6B21\u5BF9\u8BDD\u4F1A\u4E00\u8D77\u53D1\u9001\uFF09",
+  "ask.followUp": "\u7EE7\u7EED\u63D0\u95EE",
   "ask.cardAria": "\u5173\u4E8E\u6240\u9009\u884C\u7684\u63D0\u95EE",
   "agent.explainFinding": "\u8BF7\u89E3\u91CA\u8FD9\u6761\u610F\u89C1\u3002",
   "prs.title": "\u62C9\u53D6\u8BF7\u6C42",
@@ -6639,7 +6758,7 @@ var zh = {
   "prs.noMatch": "\u6CA1\u6709\u5339\u914D\u7684\u62C9\u53D6\u8BF7\u6C42",
   "prs.assignedOnly": "\u4EC5\u663E\u793A\u5206\u914D\u7ED9\u6211\u7684 PR",
   "prs.hideInProgress": "\u6392\u9664\u8FDB\u884C\u4E2D\u7684 PR",
-  "prs.hideInProgressHint": "\u52FE\u9009\u540E\u9690\u85CF\u5E26\u6709 {labels} \u6807\u7B7E\u7684 PR",
+  "prs.hideInProgressHint": "\u9690\u85CF\u5E26\u6709 {labels} \u6807\u7B7E\u7684 PR",
   "prs.noneLeft": "\u6392\u9664\u5E26\u6709 {labels} \u6807\u7B7E\u7684 PR \u540E\uFF0C\u6CA1\u6709\u5269\u4F59\u7684 PR",
   "prs.noReview": "\u6CA1\u6709\u7B49\u5F85\u4F60\u5BA1\u67E5\u7684 PR",
   "prs.noNeedsReview": "\u6CA1\u6709\u9700\u8981\u5BA1\u67E5\u7684 PR",
@@ -6673,7 +6792,16 @@ function codeOf(s) {
   return key in en ? key : void 0;
 }
 function t(key, params = {}, loc = current) {
-  return format(CATALOGS[loc][key] ?? en[key], params, loc);
+  const msg = CATALOGS[loc][key] ?? en[key];
+  return msg.includes("{key.") ? withKeys(msg, params, loc) : format(msg, params, loc);
+}
+function withKeys(msg, params, loc) {
+  const named2 = (s) => [...s.matchAll(/\{key\.(\w+)\}/g)].map((m) => m[1]);
+  const whole = (s) => named2(s).every(keyOf);
+  let text2 = msg.replace(/\s?[（(]\{key\.\w+\}[）)]/g, (s) => whole(s) ? s : "");
+  if (!text2.includes("{step}")) text2 = text2.split(" \xB7 ").filter(whole).join(" \xB7 ") || text2;
+  const keys = Object.fromEntries(named2(text2).map((a) => [`key.${a}`, keyOf(a) ?? `\u201C${t(ACTIONS[a][1], {}, loc)}\u201D`]));
+  return format(text2, { ...keys, ...params }, loc);
 }
 function format(msg, params, loc = current, hash) {
   let out = "";
@@ -6743,6 +6871,105 @@ function parseCases(s) {
   }
   return cases;
 }
+var ACTIONS = {
+  nextFinding: ["J", "key.nextFinding"],
+  previousFinding: ["K", "key.previousFinding"],
+  nextFile: ["Shift+J", "key.nextFile"],
+  previousFile: ["Shift+K", "key.previousFile"],
+  accept: ["A", "action.accept"],
+  dismiss: ["D", "action.dismiss"],
+  comment: ["C", "action.comment"],
+  undo: ["U", "keys.undo"],
+  nextNew: ["N", "key.nextNew"],
+  fixAgain: ["R", "fix.reopen"],
+  select: ["X", "keys.select"],
+  layout: ["S", "key.layout"],
+  fileLayout: ["Shift+S", "key.fileLayout"],
+  list: ["B", "key.list"],
+  focusView: ["F", "focus.label"],
+  openFile: ["O", "key.openFile"],
+  explain: ["E", "action.explain"],
+  ask: ["?", "ask.button"],
+  marks: ["M", "selectionMarks.title"],
+  guide: ["H", "help.again"],
+  guideLevel: ["L", "level.label"],
+  viewed: ["V", "gh.viewed"]
+};
+var IDS = Object.keys(ACTIONS);
+var settingOf = (a) => `key${a[0].toUpperCase()}${a.slice(1)}`;
+var mac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
+var BASE = "`1234567890-=[]\\;',./";
+var SHIFTED = '~!@#$%^&*()_+{}|:"<>?';
+var CODES = ["Backquote", ...[..."1234567890"].map((d) => `Digit${d}`), "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote", "Comma", "Period", "Slash"];
+var NAMED = { plus: "+", minus: "-", equal: "=", underscore: "_", comma: ",", period: ".", slash: "/", backslash: "\\", semicolon: ";", quote: "'", backquote: "`", bracketleft: "[", bracketright: "]" };
+var MODIFIER = {
+  mod: "Mod",
+  cmd: "Mod",
+  command: "Mod",
+  meta: "Mod",
+  cmdorctrl: "Mod",
+  commandorcontrol: "Mod",
+  ctrl: "Control",
+  control: "Control",
+  alt: "Alt",
+  option: "Alt",
+  opt: "Alt",
+  shift: "Shift"
+};
+var GLYPH = { "\u2318": "Cmd+", "\u2303": "Ctrl+", "\u2325": "Alt+", "\u21E7": "Shift+" };
+var kept = () => ["F12", "Shift+F12", "Alt+F12", "F4", "Shift+F4", ...mac() ? ["Control+-", "Control+Shift+-"] : []];
+function parseKey(text2) {
+  const s = text2.trim().replace(/[⌘⌃⌥⇧]/g, (g) => GLYPH[g]);
+  if (s.toLowerCase() === "none") return "";
+  const parts = s.split("+").map((x) => x.trim()).filter(Boolean);
+  if (/(^|\+)\s*\+$/.test(s)) parts.push("+");
+  const mods = /* @__PURE__ */ new Set();
+  let key = "";
+  for (const part of parts) {
+    const mod = Object.hasOwn(MODIFIER, part.toLowerCase()) ? MODIFIER[part.toLowerCase()] : void 0;
+    if (mod) mods.add(mod !== "Mod" ? mod : mac() ? "Meta" : "Control");
+    else if (key) return void 0;
+    else key = Object.hasOwn(NAMED, part.toLowerCase()) ? NAMED[part.toLowerCase()] : part;
+  }
+  const f = /^f([1-9]|1\d|2[0-4])$/i.test(key);
+  if (!f && !/^[!-~]$/.test(key)) return void 0;
+  key = f ? key.toUpperCase() : key.toLowerCase();
+  if (f || mods.has("Meta") || mods.has("Control") || mods.has("Alt")) {
+    const at2 = SHIFTED.indexOf(key);
+    if (at2 >= 0) mods.add("Shift"), key = BASE[at2];
+    const chord = withMods((m) => mods.has(m), key);
+    return kept().includes(chord) ? void 0 : chord;
+  }
+  if (!mods.has("Shift")) return /[1-9]/.test(key) ? void 0 : key;
+  return /[a-z]/.test(key) ? key.toUpperCase() : SHIFTED[BASE.indexOf(key)] ?? key;
+}
+var withMods = (has, key) => [...["Meta", "Control", "Alt", "Shift"].filter(has), key].join("+");
+function resolveKeys(settings) {
+  const wants = IDS.map((a) => {
+    const own2 = parseKey(ACTIONS[a][0]);
+    const value = settings[settingOf(a)];
+    const read = typeof value === "string" && value.trim() ? parseKey(value) : own2;
+    const key = read ?? own2;
+    return { a, key, chosen: key !== own2, ...read === void 0 ? { unread: value } : {} };
+  });
+  const owner = /* @__PURE__ */ new Map();
+  const out = /* @__PURE__ */ new Map();
+  for (const { a, key, unread } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
+    const to = key ? owner.get(key) : void 0;
+    if (key && !to) owner.set(key, a);
+    out.set(a, { ...to ? { key: "", lost: { key, to } } : { key }, ...unread ? { unread } : {} });
+  }
+  return out;
+}
+var bound = resolveKeys({});
+var show = (key) => {
+  if (/^[a-z]$/.test(key)) return key.toUpperCase();
+  if (/^[A-Z]$/.test(key)) return `\u21E7${key}`;
+  if (key.length === 1) return key;
+  const glyph = mac() ? { Meta: "\u2318", Control: "\u2303", Alt: "\u2325" } : { Meta: "Meta+", Control: "Ctrl+", Alt: "Alt+" };
+  return key.replace(/(Meta|Control|Alt)\+/g, (_, m) => glyph[m]).replace("Shift+", "\u21E7").toUpperCase().replace(/(CTRL|ALT|META)\+/g, (m) => m[0] + m.slice(1).toLowerCase());
+};
+var keyOf = (a) => show(bound.get(a).key) || void 0;
 
 // src/cost.ts
 var AGENT_KEYS = ["costUsd", "inputTokens", "outputTokens", "cacheReadTokens", "cacheCreationTokens", "durationMs"];
@@ -6868,7 +7095,17 @@ var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var STATUSES = ["queued", "running", "done", "failed", "cancelled"];
 var NAME_MAX = 120;
 var DESC_MAX = 300;
+var SAID_MAX = 500;
 var typable = (text2) => text2.replace(/\r\n?/g, "\n").replace(/\t/g, "  ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "\uFFFD");
+function saidOf(raw) {
+  const out = {};
+  for (const k of ["verdict", "notChecked"]) {
+    const v = raw[k];
+    const chars = typeof v === "string" ? [...typable(v).replace(/\s+/g, " ").trim()] : [];
+    if (chars.length) out[k] = chars.length > SAID_MAX ? `${chars.slice(0, SAID_MAX - 1).join("")}\u2026` : chars.join("");
+  }
+  return out;
+}
 var oneLine = (v) => typable(v) === v && !v.includes("\n");
 var isName = (v) => typeof v === "string" && !!v.trim() && v.length <= NAME_MAX && oneLine(v) && !/[`"]/.test(v);
 var isSession = (v) => typeof v === "string" && !!v.trim() && v.length <= 200 && oneLine(v) && !v.includes('"');
@@ -6893,14 +7130,21 @@ function parseSkillRun(raw) {
   const items = [];
   for (const [i, x] of raw.items.entries()) {
     if (!isObj(x) || !isName(x.name) || !STATUSES.includes(x.status)) return `items[${i}]: expected { name, status: ${STATUSES.join("|")} }`;
-    items.push({ name: x.name, status: x.status, ...x.typed === true ? { typed: true } : {}, ...typeof x.note === "string" && x.note.trim() ? { note: x.note.slice(0, 300) } : {} });
+    items.push({ name: x.name, status: x.status, ...x.typed === true ? { typed: true } : {}, ...typeof x.note === "string" && x.note.trim() ? { note: x.note.slice(0, 300) } : {}, ...x.status === "done" ? saidOf(x) : {}, ...Number.isInteger(x.had) ? { had: x.had } : {}, ...x.status === "done" && x.none === true ? { none: true } : {} });
   }
   return { session: raw.session, ...typeof raw.id === "string" && /^[a-z0-9]{1,20}$/.test(raw.id) ? { id: raw.id } : {}, items };
 }
 var runningSkill = (r) => r.skillRun?.items.find((x) => x.status === "running");
+var had = (r) => r.findings ? { had: r.findings.length } : {};
 var noted = ({ note: _was, ...x }, note) => ({ ...x, ...note?.trim() ? { note: note.trim().slice(0, 300) } : {} });
 var holdSkill = (r, name, note, run2) => !r.skillRun || run2 && run2 !== r.skillRun.id ? r : { ...r, skillRun: { ...r.skillRun, items: r.skillRun.items.map((x) => x.name === name && x.status === "running" ? noted(x, note) : x) } };
-function finishSkill(r, name, status, note, run2) {
+function sentFindings(r, skill) {
+  const items = r.skillRun?.items ?? [];
+  const nobody = !items.some((x) => x.name === skill);
+  const doubted = (x) => (x.had !== void 0 || x.none) && (nobody || x.status === "running" || x.name === skill);
+  return items.some(doubted) ? { ...r, skillRun: { ...r.skillRun, items: items.map((x) => doubted(x) ? { ...x, had: void 0, none: void 0 } : x) } } : r;
+}
+function finishSkill(r, name, status, note, run2, said2 = {}) {
   if (run2 && run2 !== r.skillRun?.id) return { review: r };
   const items = r.skillRun?.items ?? [];
   const at2 = items.findIndex((x) => x.name === name && x.status === "running");
@@ -6908,15 +7152,18 @@ function finishSkill(r, name, status, note, run2) {
   if (at2 < 0) return `${name} is not running in this review (running: ${runningSkill(r)?.name ?? "none"})`;
   if (!run2 && r.skillRun?.id) return `run: required for ${name}; pass the run id from the prompt that asked for this skill. If that prompt named none, it was for an earlier run: stop here`;
   const nextAt = items.findIndex((x) => x.status === "queued");
-  const next = items.map((x, i) => i === at2 ? { ...noted(x, note), status } : i === nextAt ? { ...x, status: "running" } : x);
+  const { had: before, ...ended } = items[at2];
+  const none = status === "done" && before !== void 0 && before === r.findings?.length && !r.findings.some((f) => f.skill === name) && codeOf(ended.note) !== "skills.importing";
+  const next = items.map((x, i) => i === at2 ? { ...noted(ended, note), status, ...status === "done" ? saidOf(said2) : {}, ...none ? { none: true } : {} } : i === nextAt ? { ...x, status: "running", ...had(r) } : x);
   return { review: { ...r, skillRun: { ...r.skillRun, items: next } }, ...nextAt >= 0 ? { next: items[nextAt].name, ...items[nextAt].typed ? { nextTyped: true } : {} } : {} };
 }
 var at = (path, review, workspace, key = "path") => `${workspace ? `workspace: "${workspace}", ` : ""}${key}: "${path}"${review ? `, review: "${review}"` : ""}`;
-var doneCall = (path, name, review, workspace, run2) => `review_skill_done { ${at(path, review, workspace)}, name: "${name}"${run2 ? `, run: "${run2}"` : ""}, status: "done" }`;
+var doneCall = (path, name, review, workspace, run2) => `review_skill_done { ${at(path, review, workspace)}, name: "${name}"${run2 ? `, run: "${run2}"` : ""}, status: "done", verdict, notChecked }`;
+var SAID_HOW = "verdict is the skill's conclusion and notChecked what it could not check, each one or two sentences in the user's language (leave out one that has nothing to say); Verdict shows both on the review. Anything worth knowing that is not a finding belongs in verdict.";
 var runSkillPrompt = (path, name, review, workspace, run2) => [
   `[Verdict] Run the review skill "${name}" on the change of the review at ${path} (its repo base...head, or its files), reviewing only, without changing code.`,
   `Put its findings into that review: review_import { ${at(path, review, workspace, "into")}, skill: "${name}", data, repo } for a code-review findings array or report, or review_create { ${at(path, review, workspace, "into")}, skill: "${name}", title, findings } (into keeps the review's diff; repo and files are not needed).`,
-  `When it has finished, also with no findings, call ${doneCall(path, name, review, workspace, run2)}.`,
+  `When it has finished, also with no findings, call ${doneCall(path, name, review, workspace, run2)}. ${SAID_HOW}`,
   `If you cannot invoke "${name}" (not in your skill list, or it refuses to run), call review_skill_done with the same name and run, status "failed" and a reason saying why. Never put an earlier report or other results in its place.`,
   "Its result names the next skill to run, if any; run nothing else."
 ].join(" ");
@@ -8575,8 +8822,12 @@ var SECTION_KIND = { fix: "defect", decide: "decide", note: "improvement" };
 function fromSelfReview(r) {
   const skipped = [];
   const findings = [];
+  if (!Array.isArray(r.items)) skipped.push("items: not a list");
   for (const it of Array.isArray(r.items) ? r.items : []) {
-    if (!isObj3(it)) continue;
+    if (!isObj3(it)) {
+      skipped.push("an item that is not an object");
+      continue;
+    }
     const n = it.n;
     const locations = (Array.isArray(it.locations) ? it.locations.filter(isObj3) : []).filter((l) => typeof l.path === "string" && Number.isInteger(l.line));
     const loc = locations[0];
@@ -8875,11 +9126,11 @@ async function createReview(args, ctx, opts = { strict: true }) {
   if (!shaped.ok) return fail(`invalid review:
 ${shaped.errors.join("\n")}`);
   const reviewFiles = shaped.review.files;
-  let kept = repo;
+  let kept2 = repo;
   if (repo?.headSha && args.files !== void 0 && !into) {
     const real = await gitDiff(root, repo.mergeBase ?? repo.base, repo.headSha).catch(() => []);
     const { headSha, ...rest } = repo;
-    if (!await isOwn(reviewFiles, { ...repo, headSha }, real, (ref, path) => sideText(gitShow(top, ref, path)).catch(() => void 0))) kept = { ...rest, readAt: headSha };
+    if (!await isOwn(reviewFiles, { ...repo, headSha }, real, (ref, path) => sideText(gitShow(top, ref, path)).catch(() => void 0))) kept2 = { ...rest, readAt: headSha };
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
@@ -9000,7 +9251,7 @@ ${shaped.errors.join("\n")}`);
       }
     }
     if (Array.isArray(f.edits)) {
-      const kept2 = [];
+      const kept3 = [];
       for (const [j, raw2] of f.edits.entries()) {
         const e = isObj4(raw2) && typeof raw2.path === "string" ? { ...raw2, path: await pathOf(raw2.path, Number.isInteger(raw2.line) && typeof raw2.before === "string" ? [{ line: raw2.line, quote: raw2.before }] : []) } : raw2;
         if (!isObj4(e) || typeof e.path !== "string" || !Number.isInteger(e.line) || typeof e.before !== "string" || typeof e.after !== "string") {
@@ -9010,10 +9261,10 @@ ${shaped.errors.join("\n")}`);
         const lines3 = await linesAt(e.path, "head");
         const held = (before) => !!lines3 && before.split("\n").every((b, k) => (lines3.at(e.line + k) ?? "\0").trimEnd() === b.trimEnd());
         const trim2 = held(e.before) ? (s) => s : (s) => s.replace(/\r?\n$/, "");
-        if (held(trim2(e.before))) kept2.push({ path: e.path, line: e.line, before: trim2(e.before), after: trim2(e.after) });
+        if (held(trim2(e.before))) kept3.push({ path: e.path, line: e.line, before: trim2(e.before), after: trim2(e.after) });
         else warnings.push(`${at3}.edits[${j}]: before does not match ${e.path}:${String(e.line)}${lines3 ? ` (that line is ${showLine(lines3, e.line)})` : ""}; edit dropped`);
       }
-      f.edits = kept2.length ? kept2 : void 0;
+      f.edits = kept3.length ? kept3 : void 0;
     }
     if (typeof f.title === "string" && typeof f.message === "string" && typeof f.id === "string")
       warnings.push(...softWarnings({ id: f.id, title: f.title, message: f.message, ...typeof f.background === "string" ? { background: f.background } : {}, ...typeof f.consequence === "string" ? { consequence: f.consequence } : {}, ...typeof f.category === "string" ? { category: f.category } : {} }));
@@ -9082,7 +9333,7 @@ ${errors.join("\n")}`);
   const createdBy = isObj4(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
-  const doc = { version: 4, id, ...previous?.id ?? args.previous ? { previous: previous?.id ?? args.previous } : {}, ...branch !== void 0 ? { branch } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...kept ? { repo: kept } : {}, files, findings, notes: [] };
+  const doc = { version: 4, id, ...previous?.id ?? args.previous ? { previous: previous?.id ?? args.previous } : {}, ...branch !== void 0 ? { branch } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...kept2 ? { repo: kept2 } : {}, files, findings, notes: [] };
   const parsed2 = parseReview(JSON.stringify(doc));
   if (!parsed2.ok) return fail(`invalid review:
 ${parsed2.errors.join("\n")}`);
@@ -9193,7 +9444,7 @@ async function reviewSkillDone(args, ctx) {
   const saved = await update((r) => {
     const active = runningSkill(r);
     const note = status === "failed" && active?.name === name && codeOf(active.note) === "skills.importFailed" ? active.note : reason;
-    const out = finishSkill(r, name, status, note, run2);
+    const out = finishSkill(r, name, status, note, run2, args);
     if (typeof out === "string") return out;
     next = out.next;
     typed = !!out.nextTyped;
@@ -9637,7 +9888,7 @@ Once status is "submitted": fix the accepted findings (a decide finding: the opt
 - A finding question sent to your terminal names a review file, review selector, findingId and requestId. Use review_get_explain_requests with those arguments. For kind "trace", call review_add_explain_steps with the same path, review, findingId and workspace (if present), the walkthrough steps, and the exact requestId in answers. For other attached questions, use review_answer with the same arguments and your answer as text.
 - A question from Verdict's inline box names an id: answer it with review_reply. On a GitHub thread, also suggest the reply to post there in githubReply, as the question asks.
 - Asked for your review skills: report them with review_skills_report.
-- Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop.
+- Asked to run one: put its findings into that review (review_import or review_create with into and skill), then call review_skill_done, which names the next one or says to stop. ${SAID_HOW}
 `;
 var TOOLS = [
   {
@@ -9877,10 +10128,10 @@ var TOOLS = [
   },
   {
     name: "review_skill_done",
-    description: "A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). The result names the next skill to run with its instruction, or says to stop.",
+    description: "A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). With done, also give verdict and notChecked: the person reads them on the review, not your terminal. The result names the next skill to run with its instruction, or says to stop.",
     inputSchema: {
       type: "object",
-      properties: { ...LOCATE, name: { type: "string" }, run: { type: "string", description: "The run id given with name; required when one was." }, status: { enum: ["done", "failed"] }, reason: { type: "string", description: "With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person." } },
+      properties: { ...LOCATE, name: { type: "string" }, run: { type: "string", description: "The run id given with name; required when one was." }, status: { enum: ["done", "failed"] }, reason: { type: "string", description: "With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person." }, verdict: { type: "string", description: `With done: the skill's conclusion, one or two sentences in the user's language (at most ${SAID_MAX} characters). Anything worth knowing that is not a finding belongs here.` }, notChecked: { type: "string", description: `With done: what it could not check, one or two sentences in the user's language (at most ${SAID_MAX} characters).` } },
       required: ["name"]
     }
   }
@@ -9907,26 +10158,33 @@ async function callTool(name, args, ctx) {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`);
   if (args !== void 0 && !isObj4(args)) fail("arguments: expected an object");
   const input = args ?? {};
-  if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string" || typeof input.skill !== "string") return handler(input, ctx);
+  if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string") return handler(input, ctx);
   const skill = input.skill;
   const { review, update } = await locate({ ...pick(input, ["workspace", "review"]), path: input.into }, ctx);
-  if (runningSkill(review)?.name !== skill) return handler(input, ctx);
+  if (!review.skillRun) return handler(input, ctx);
   let pending;
   await update((r) => {
     pending = void 0;
-    if (runningSkill(r)?.name !== skill) return;
+    if (typeof skill !== "string" || runningSkill(r)?.name !== skill) return;
     pending = coded("skills.importing", { name: skill, call: randomUUID2() });
     return holdSkill(r, skill, pending);
   });
   let failure;
+  let empty = false;
   try {
-    return await handler(input, ctx);
+    const out = await handler(input, ctx);
+    empty = !out.added.length && !out.skipped && !out.dropped && !out.warnings;
+    return out;
   } catch (e) {
     const [first, detail] = String(e.message).split("\n");
     failure = coded("skills.importFailed", { reason: (detail || first).trim().slice(0, 120) });
     throw e;
   } finally {
-    if (pending) await update((r) => runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : void 0).catch(() => void 0);
+    await update((r) => {
+      const told = pending && runningSkill(r)?.note === pending ? holdSkill(r, skill, failure) : r;
+      const next = empty ? told : sentFindings(told, skill);
+      return next === r ? void 0 : next;
+    }).catch(() => void 0);
   }
 }
 export {

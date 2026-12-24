@@ -1,5 +1,5 @@
 // Review browsing: when the person studies a hunk, sits idle, or only skims.
-// Pure, with the clock passed in: editor/cursor/signals.ts runs the timers, the tests run this.
+// Pure, with the clock passed in: editor/cursor/anchors.ts runs the timers, the tests run this.
 import type { GithubSource, Hunk, Review } from '../format'
 import type { AnchorRef, Side } from './cue'
 import type { CursorEvent, Level } from './screen'

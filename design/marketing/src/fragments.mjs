@@ -1,4 +1,4 @@
-// 제품 화면 조각. 실제 에디터(editor/frame.ts)를 예제 리뷰로 띄우고 data-anchor 이름으로 잘라 냅니다.
+// 제품 화면 조각. 실제 에디터(editor/main.ts)를 예제 리뷰로 띄우고 data-anchor 이름으로 잘라 냅니다.
 // 요소가 없거나, 가려졌거나, 있어야 할 글자가 없으면 실패합니다. 빈 그림을 만들지 않습니다.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -127,9 +127,7 @@ const asking = {
     }, text: ['Claude', 'Waiting for a reply', '0:01', QUESTION] },
     landed: { ...frame, keep: true, act: async (p) => {
       await p.ev(`window.__edit((f) => { const q = f.explain.requests[0]; q.answeredAt = new Date().toISOString(); f.thread.push({ id: 'a1', requestId: q.id, from: 'agent', agentId: 'claude', at: q.answeredAt, text: ${JSON.stringify(ANSWER)} }) })`)
-      await p.until(`document.querySelector('.ac-question:not([hidden]):not(.waiting)')?.innerText.includes('The caller keeps')`, '그 자리에 열린 답')
-      await p.ev(`document.querySelector('.ac-question-close').click()`)
-      await p.until(`document.querySelector('.ac-question[hidden]') && document.querySelector('.question-response .answer-text')`, '카드로 돌아간 답')
+      await p.until(`document.querySelector('.ac-question[hidden]') && document.querySelector('.question-response .answer-text')?.innerText.includes('The caller keeps')`, '카드에 온 답')
       // 답이 돌아온 뒤 1초쯤 켜지는 강조와 커서의 안내는 시간에 따라 바뀌므로 뺍니다.
       await p.ev(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.ac, .ac-dim, .ac-cap { visibility: hidden !important } .monaco-editor .ac-hl { background: none !important }' }))`)
       await p.until(`!document.querySelector('.question-landed')`, '강조가 꺼짐')
