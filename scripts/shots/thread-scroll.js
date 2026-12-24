@@ -122,6 +122,7 @@ if (mode === 'interrupt-thread') {
 if (mode === 'stacked') {
   recording.threads[0].line = 185
 }
+if (mode === 'title-line') recording.threads.push({ ...recording.threads[0], id: 'file-thread', path: path(26), subjectType: 'FILE', line: null, startLine: null, isResolved: false })
 if (mode === 'left-zone') {
   const thread = recording.threads[0]
   recording.threads.push({

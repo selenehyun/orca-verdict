@@ -94,7 +94,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .track:not([hidden]) { position: relative; display: grid; grid-template: 100% / 100%; }
 .track > .host, .track::before { grid-area: 1 / 1; top: var(--stick); }
 /* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
-.track::before { content: ''; position: sticky; z-index: 3; height: var(--orca-radius); margin-bottom: calc(var(--box-end) - var(--orca-radius)); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 0); pointer-events: none; }
+.track::before { content: ''; position: sticky; z-index: 3; height: calc(var(--orca-radius) + 2px); margin-bottom: calc(var(--box-end) - var(--orca-radius) - 2px); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 2px); /* 2px, or its bottom line shows in a zoomed window */ pointer-events: none; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
 /* The halves meet in the box's own line, not in Monaco's shadows. */
 .host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
@@ -305,7 +305,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .diff { overflow: auto; padding: 16px 24px 48px; min-width: 0; scroll-padding: 64px; }
 /* --box-end: when this much of the code box is left, its top edge and the title row go up with it, so it stays a whole box. */
 .file { --box-end: calc(2 * var(--orca-radius) + 2px); display: flow-root; margin-bottom: 24px; }
-.file-head { margin-bottom: var(--box-end); } .file-head + .gh-top { margin-top: calc(-1 * var(--box-end)); }
+.file-head { margin-bottom: var(--box-end); } .file-head + .gh-top { display: flow-root; margin-top: calc(-1 * var(--box-end)); }
 .file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); box-shadow: -2px 0 var(--orca-background), 2px 0 var(--orca-background); /* over the box's side lines */ font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .file.current .file-head { color: var(--orca-foreground); }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }

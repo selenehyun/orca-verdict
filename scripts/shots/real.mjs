@@ -11391,10 +11391,17 @@ if (process.argv[5] === 'gh') {
   // the painted pixels.
   if (scene === 'title-line') {
     const assert = (await import('node:assert/strict')).default
+    const top = ev, page = await top('location.href')
+    await cdp('Page.navigate', { url: `${site}/thread-scroll.js` })
+    await top(`document.body.innerHTML = '<iframe style="position: fixed; inset: 0; border: 0; width: 1400px; height: 900px"></iframe>'; document.querySelector('iframe').src = ${JSON.stringify(page)}`)
+    { // From here on in the frame.
+    const ev = (code) => top(`frames[0].eval(${JSON.stringify(code)})`)
+    for (let i = 0; !await ev(`!!document.querySelector('.file[aria-label="src/widget-26.tsx"] .gh-top .gh-thread')`); i++) { assert.ok(i < 100, 'the page loads'); await sleep(100) }
     const split = process.argv[4] === 'split'
     const [long, short] = [24, 25].map((n) => `.file[aria-label="src/widget-${n}.tsx"]`)
     const failed = []
-    const look = async (file, name, picture) => {
+    assert.equal(await ev(`(() => { const file = document.querySelector('.file[aria-label="src/widget-26.tsx"]'); return file.querySelector('.gh-top .gh-thread').getBoundingClientRect().top - file.querySelector('.file-head').getBoundingClientRect().bottom })()`), 4, 'a gap between the title row and a comment on the whole file')
+    const look = async (file, d, name, picture) => {
       const at = await ev(`(() => {
         const of = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom } }
         const host = document.querySelector('${file} .host')
@@ -11409,13 +11416,16 @@ if (process.argv[5] === 'gh') {
         const css = (color) => { pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data] }
         const root = getComputedStyle(document.documentElement), page = css(root.getPropertyValue('--orca-background')), edge = css(root.getPropertyValue('--orca-border'))
         pen.drawImage(image, 0, 0)
-        const d = devicePixelRatio, { left, right } = ${JSON.stringify(at.box)}, top = ${at.head.bottom}, r = ${at.radius}
+        const d = ${d}, { left, right } = ${JSON.stringify(at.box)}, top = ${at.head.bottom}, r = ${at.radius}
         const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
         const pixel = (x, y) => [...pen.getImageData(x, y, 1, 1).data]
         // How much of the edge's colour the best pixel of an area has: 1 is all of it, 0 the page or anything else.
         const line = (x0, x1, y0, y1) => { let best = 0; for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) best = Math.max(best, 1 - far(pixel(x, y), edge) / far(page, edge)); return best }
         let whole = 1
         for (let x = Math.ceil((left + r) * d); x < (right - r) * d - 1; x++) whole = Math.min(whole, line(x, x + 1, (top - 1) * d - 0.5, top * d))
+        // A second line across the box, below the top one.
+        let second = 0
+        for (let y = Math.ceil((top + 2) * d); y < (top + r + 4) * d; y++) { let row = 1; for (let x = Math.ceil((left + r) * d); x < (right - r) * d - 1; x += 7) row = Math.min(row, line(x, x + 1, y, y + 1)); second = Math.max(second, row) }
         // On the round edge at 45 degrees, and the page outside it: a square corner has the whole line there, a round one at most its blur.
         const arc = (r + 0.5) * Math.SQRT1_2, corner = (x, way) => {
           const cx = (x + way * (r - arc)) * d, cy = (top + r - arc) * d
@@ -11426,11 +11436,11 @@ if (process.argv[5] === 'gh') {
         const shade = Math.max(far(at(6, 2), page), ${split && name.endsWith('long rest')} ? far(at(-3, 8), at(-14, 8)) : 0)
         // The box's side lines, gone up beside the title row.
         const beside = Math.max(...[left - 2, right - 1].map((x) => line(x * d, (x + 3) * d, (top - 20) * d, (top - 10) * d)))
-        return { whole, shade, beside, left: corner(left, 1), right: corner(right, -1) }
+        return { whole, second, shade, beside, left: corner(left, 1), right: corner(right, -1) }
       })()`)
       console.log(name, JSON.stringify(got))
-      // At 90% or 110% the line can lie half in one row of pixels and half in the next; a cut line has 0.
-      if (got.whole < 0.4) failed.push(`${name}: the top line is cut (${got.whole.toFixed(2)})`)
+      if (got.whole < 0.9) failed.push(`${name}: the top line is cut (${got.whole.toFixed(2)})`)
+      if (got.second > 0.4) failed.push(`${name}: a second line under the top one (${got.second.toFixed(2)})`)
       if (got.beside > 0.1) failed.push(`${name}: a line beside the title row (${got.beside.toFixed(2)})`)
       if (got.shade > 2) failed.push(`${name}: a shadow in the box (${got.shade.toFixed(1)})`)
       for (const side of ['left', 'right']) {
@@ -11449,9 +11459,11 @@ if (process.argv[5] === 'gh') {
       ['long end', long, 'bottom', 60], ['long last', long, 'bottom', 24.5], ['long leaving', long, 'bottom', 5],
       ['short stuck', short, 'top', -30], ['short last', short, 'bottom', 24.5], ['short leaving', short, 'bottom', 5]
     ]
-    // [zoom, pixels per point]: the browser's zoom steps on a plain and a retina screen.
+    // [zoom, pixels per point]: the browser's zoom steps on a plain and a retina screen. A zoomed frame is
+    // laid out as in a zoomed window, its lines in whole pixels; deviceScaleFactor shrinks the finished picture and blurs them.
     for (const [zoom, dpr] of [[1, 2], [1, 1], [0.9, 1], [1.1, 1], [1.25, 1], [1.5, 1], [0.9, 2], [1.1, 2], [1.25, 2]]) {
-      await cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(1400 / zoom), height: Math.round(900 / zoom), deviceScaleFactor: zoom * dpr, mobile: false })
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: dpr, mobile: false })
+      await cdp('Runtime.evaluate', { expression: `Object.assign(document.querySelector('iframe').style, { zoom: ${zoom}, width: '${1400 / zoom}px', height: '${900 / zoom}px' })` })
       for (const [place, file, edge, y] of places) {
         // Editors draw late: until the place holds.
         for (let i = 0, held = 0; held < 5; i++) {
@@ -11462,7 +11474,7 @@ if (process.argv[5] === 'gh') {
             setTimeout(() => done(Math.abs(off) < 1), 30)
           })`) ? held + 1 : 0
         }
-        await look(file, `zoom ${zoom} at ${dpr}x, ${place}`, zoom === 1 && dpr === 2 && place.replace(' ', '-'))
+        await look(file, zoom * dpr, `zoom ${zoom} at ${dpr}x, ${place}`, zoom === 1 && dpr === 2 && place.replace(' ', '-'))
       }
       // Pixel by pixel to the end: the row waits, then goes up with the box, without a jump.
       if (zoom === 1 && dpr === 1) for (const file of [long, short]) {
@@ -11483,6 +11495,7 @@ if (process.argv[5] === 'gh') {
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
     console.log(`PASS title-line ${process.argv[4]} ${process.env.THEME ?? 'dark'}`)
     process.exit(0)
+    }
   }
   if (scene === 'viewed-fold') {
     // GH=remote PERSIST=1 LOCAL=viewed ... thread-scroll: the PR cases. PERSIST=1 ... sample: a review without a PR.
