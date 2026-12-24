@@ -5893,7 +5893,7 @@ if (process.argv[5] === 'gh') {
       let left = await leave()
       same('no line for a reply whose box is drawn later', await back(), [`,${left}`])
       // The only text without a box, in a file drawn later: known once that file is in. The code stays, however often the person comes back.
-      const ask = `[...document.querySelectorAll('${thread} .gh-th-head button')].find((b) => b.textContent === '질문').click()`
+      const ask = `document.querySelector('${thread} .gh-foot [data-anchor="ask:seed-thread"]').click()`
       await toThread()
       await ev(ask)
       await wait(`!!document.querySelector('${thread} .gh-ask textarea')`)
@@ -5963,7 +5963,7 @@ if (process.argv[5] === 'gh') {
     await check('its file is open again', '')
 
     // A question box closed with its text left in it. Open, it makes the reply box one line, which says that a text is kept there.
-    const ask = `[...document.querySelectorAll('${thread} .gh-th-head button')].find((b) => b.textContent === '질문').click()`
+    const ask = `document.querySelector('${thread} .gh-foot [data-anchor="ask:seed-thread"]').click()`
     await ev(ask)
     await wait(`!!document.querySelector('${thread} .gh-ask textarea')`)
     await ev(`document.querySelector('${thread} .gh-ask textarea').focus()`)
@@ -6017,7 +6017,7 @@ if (process.argv[5] === 'gh') {
     await sleep(400)
 
     // Another PR, which cannot be loaded: all three texts are there to copy.
-    await ev(`window.__handlers['gh.load'] = async () => { throw new Error('Offline') }; { const review = JSON.parse(window.__text); Object.assign(review, { id: 'other-pr', title: 'Another PR' }); Object.assign(review.github, { number: 43, url: 'https://github.com/fixture/widgets/pull/43' }); window.__replace(JSON.stringify(review)) }; 0`)
+    await ev(`window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; { const review = JSON.parse(window.__text); Object.assign(review, { id: 'other-pr', title: 'Another PR' }); Object.assign(review.github, { number: 43, url: 'https://github.com/fixture/widgets/pull/43' }); window.__replace(JSON.stringify(review)) }; 0`)
     await sleep(1200)
     assert.deepEqual(await ev("[!!document.querySelector('.gh-banner.err'), document.querySelectorAll('textarea[data-key]').length]"), [true, 0], 'the PR did not load')
     await check('the PR did not load', '보내지 않은 글 3개')
