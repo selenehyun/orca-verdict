@@ -199,14 +199,6 @@
         "default": true
       },
       {
-        "key": "inProgressLabels",
-        "title": "Sidebar: labels that Hide work in progress leaves out",
-        "description": "While Hide work in progress is checked, the sidebar's To review tab leaves out pull requests with any of these labels. Separate up to 10 labels with commas; case does not matter. To leave none out, enter only a comma: the checkbox is then not shown. An empty box goes back to the default.",
-        "type": "string",
-        "default": "WIP, DMG",
-        "maxLength": 500
-      },
-      {
         "key": "directorTrace",
         "title": "Agent cursor: record director traces",
         "description": "Writes each director call (event in, plan out, latency) to ~/.verdict/traces/director-<workspace>-<time>.json, outside your checkouts, for tuning. Kept for 30 days.",

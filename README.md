@@ -19,7 +19,7 @@ Review the requested access in Orca’s output, then run the printed approval co
 
 ### 2. Choose a review
 
-**Open a GitHub pull request.** Open **Verdict** in Orca’s right sidebar to browse open PRs by project and open a review in the centre. The project of your current workspace comes first, then those whose PRs you opened recently. Each project appears as soon as GitHub answers. **To review** leaves out PRs labelled `WIP` or `DMG`: uncheck **Hide work in progress** to see them too, and change the labels in Settings → Plugins → Verdict. The **X** at the right of a project's row hides its repository from every tab and stops reading it from GitHub; bring it back from **Hidden repositories** below the list. The last lists, including titles and authors of private PRs, are stored unencrypted on this computer so they show at once after a restart; after you switch GitHub accounts or sign out, the sidebar's next account check deletes them. To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), paste a PR URL, and click **View without checkout** to see files and threads.<br>
+**Open a GitHub pull request.** Open **Verdict** in Orca’s right sidebar to browse open PRs by project and open a review in the centre. The project of your current workspace comes first, then those whose PRs you opened recently. Each project appears as soon as GitHub answers. The filter buttons under the search box choose what you see: **Review requested**, **Mine** and **Hide work in progress**, which leaves out PRs labelled `WIP` or `DMG`. With neither of the first two on, every open PR shows. The filter button at the end lists all filters, and a star there puts one among the buttons. The **X** at the right of a project's row hides its repository from every list and stops reading it from GitHub; bring it back from **Hidden repositories** below the list. The last lists, including titles and authors of private PRs, are stored unencrypted on this computer so they show at once after a restart; after you switch GitHub accounts or sign out, the sidebar's next account check deletes them. To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), paste a PR URL, and click **View without checkout** to see files and threads.<br>
 Sign in to the GitHub CLI (`gh`) with an account that can access the PR.
 
 **Review an agent's work.** After installing Verdict, open a **new agent terminal** in your local Git workspace. Paste the prompt below, then click **Review** in the status bar when the agent says the review is ready.
@@ -181,7 +181,6 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | codex CLI path | empty | text |
 | Agent to open | empty | text |
 | Open the PR's review in a new workspace | on | on, off |
-| Sidebar: labels that Hide work in progress leaves out | `WIP, DMG` | text |
 | Agent cursor: record director traces | off | on, off |
 | Key: Next finding | `J` | text |
 | Key: Previous finding | `K` | text |
