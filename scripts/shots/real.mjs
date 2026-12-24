@@ -6435,11 +6435,11 @@ if (process.argv[5] === 'gh') {
       // Two answers, and the follow-up on the first fails while the second's box is open: that one stays alone, the words are kept.
       const ids = []
       for (const q of ['One?', 'Two?']) {
-        const n = await ev('window.__asked.length')
+        const n = await ev('window.__asked?.length ?? 0') // none since the page was opened again
         await press(`${at} .gh-th-head button`, '질문')
         await type(q)
         await press(`${at} button[data-send^="ask:"]`)
-        await wait(`window.__asked.length === ${n + 1}`)
+        await wait(`window.__asked?.length === ${n + 1}`)
         ids.push(await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`))
       }
       await ev(`for (const id of ${JSON.stringify(ids)}) window.__suggest[id] = { text: 'Yes.', at: '', agentId: 'claude' }`)
