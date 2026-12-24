@@ -2090,6 +2090,7 @@ function drawOpen(another: boolean) {
       const fixes = orderFindings(review).filter(fixPending) // these still wait for the person
       currentId = (fixes.find((f) => f.id === prefs.lastFocused) ?? fixes[0])?.id
       onFile = !currentId
+      if (currentId) delete prefs.scroll // it opens on screen, not where the tab was left
     }
     // The same review under another id keeps the finding in view.
     if (!current() && !onFile) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id

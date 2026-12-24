@@ -4140,7 +4140,7 @@ if (process.argv[5] === 'finish-command') {
   console.log('PASS finish-command')
   process.exit(0)
 }
-// The last undecided finding (node real.mjs normal|off sample unified last-decision [after], PERSIST=marks): its card closes, the code stays,
+// The last undecided finding (node real.mjs normal|off sample unified last-decision [after|github], PERSIST=marks): its card closes, the code stays,
 // the finish button has the focus, and the bar says what is next until it is done.
 if (process.argv[5] === 'last-decision') {
   const assert = (await import('node:assert/strict')).default
@@ -4160,6 +4160,31 @@ if (process.argv[5] === 'last-decision') {
   const TEXT = '모두 판정했어요. ⌘↵로 리뷰를 완료하세요'.replace('⌘', process.platform === 'darwin' ? '⌘' : 'Ctrl+')
   const SAYS = `document.querySelector('.bar .msg-line').textContent === ${JSON.stringify(TEXT)}`
   await until("!!window.__text && !!document.querySelector('.card')")
+  // GH=remote with sandbox-pr1-finding: ⌘↵ in a GitHub box sends its text, so the bar does not say it finishes the review.
+  if (process.argv[6] === 'github') {
+    const thread = '#ght-PRRT_kwDOWX9GK87F8EU-'
+    const visible = `(${SAYS} && document.querySelector('.bar .msg-line').checkVisibility({ visibilityProperty: true }))`
+    await until(`!!document.querySelector('${thread}')`)
+    await sleep(1000)
+    await key('a', 'KeyA')
+    await until(visible)
+    await ev("document.querySelector('#card-negative-total').click()")
+    await until("!!document.querySelector('.card#card-negative-total')")
+    await sleep(500)
+    await key('c', 'KeyC')
+    await until("document.activeElement.matches('.gh-compose textarea')")
+    assert.deepEqual(await ev(`[${SAYS}, ${visible}]`), [true, false], 'hidden in the composer')
+    await key('Escape', 'Escape')
+    await ev('document.activeElement.blur()')
+    await until(visible)
+    await ev(`document.querySelector('${thread} .gh-reply textarea').focus()`)
+    assert.equal(await ev('document.activeElement.matches(".gh-reply textarea")'), true)
+    assert.deepEqual(await ev(`[${SAYS}, ${visible}]`), [true, false], 'hidden in a reply box')
+    await ev('document.activeElement.blur()')
+    await until(visible)
+    console.log('PASS last-decision github')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
   const seeded = await ev('window.__text')
   /** All decided but `ids`; the last of them is open. */
   const leave = async (ids, change = {}) => {
@@ -4309,10 +4334,10 @@ if (process.argv[5] === 'last-decision') {
   await until(`document.querySelector('.bar .msg-line') && ${SAYS}`)
   await sleep(800)
   assert.equal(await ev("!!document.querySelector('.card')"), false, 'still closed after a tab return')
-  // A fix that came meanwhile waits for the person: its card is open on the next return.
+  // A fix that came meanwhile, on another finding in another file: its card is open and on screen on the next return.
   const kept = await ev('window.__ackBuffer()')
   await ev(`(() => {
-    const r = JSON.parse(window.__ackBuffer()), f = r.findings.find((f) => f.id === '${id}')
+    const r = JSON.parse(window.__ackBuffer()), f = r.findings.find((f) => f.id === 'sleep-already-aborted')
     f.decision.submitted = true
     f.fix = { at: '2026-12-24T01:00:00Z', hunks: [], noChange: 'Seeded' }
     window.__replace(JSON.stringify(r))
@@ -4322,7 +4347,8 @@ if (process.argv[5] === 'last-decision') {
   await cdp('Page.reload')
   await until("!!document.querySelector('.bar .msg-line')")
   await sleep(1500)
-  assert.equal(await ev(`!!document.querySelector('.card#card-${id} [data-anchor="btn.fixOk"]')`), true, 'the fix that waits is open')
+  const shown = await ev(`(() => { const [c, d] = ['.card#card-sleep-already-aborted:has([data-anchor="btn.fixOk"])', '.diff'].map((s) => document.querySelector(s)?.getBoundingClientRect()); return c && [c.height > 0, c.top >= d.top, c.bottom <= d.bottom] })()`)
+  assert.deepEqual(shown, [true, true, true], 'the fix that waits is on screen')
   await ev(`window.__replace(${JSON.stringify(kept)})`)
   await until(SAYS)
   // A new finding takes the sentence away; so does the hand-off.
