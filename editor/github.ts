@@ -627,7 +627,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -2488,6 +2488,12 @@ function viewedPaths(): string[] {
   return Object.entries(viewed).filter(([, v]) => v === 'VIEWED').map(([p]) => p)
 }
 
+/** What a Viewed box drawn now does: nothing once a refresh brought another head while it was held. */
+function viewedToggle(path: string) {
+  const shown = snapshotHead
+  return (checked: boolean) => shown === snapshotHead ? toggleViewed(path, checked) : (host.flash(t('gh.err.changed')), host.render())
+}
+
 /** The file header's Viewed checkbox (set only by this explicit check). */
 function fileHeadExtras(path: string): HTMLElement[] {
   if (!active()) return []
@@ -2495,7 +2501,8 @@ function fileHeadExtras(path: string): HTMLElement[] {
   const box = h('input', { type: 'checkbox', 'data-anchor': `header.viewed.${path}`, disabled: !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement
   box.checked = state === 'VIEWED'
   box.addEventListener('click', (e) => e.stopPropagation())
-  box.addEventListener('change', () => toggleViewed(path, box.checked))
+  const toggle = viewedToggle(path)
+  box.addEventListener('change', () => toggle(box.checked))
   return [
     state === 'DISMISSED' ? h('span', { class: 'gh-badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
     h('label', { class: 'gh-viewed', title: state !== 'VIEWED' && !headMatches() ? canComment() : t('gh.viewedTitle') }, box, h('span', {}, t('gh.viewed')))
@@ -2641,8 +2648,10 @@ function mergeDialog(): HTMLElement | null {
     host.render()
     focusMerge()
   }
+  const shown = snapshotHead
   const go = () => {
     if (off) return
+    if (shown !== snapshotHead) return (on.notice = coded('gh.err.mergeChanged')), host.render()
     on.mergeOver = undefined
     void write(on, 'merge', { op: 'merge', method, base, methods }, undefined, () => {
       on.merging = undefined
@@ -2794,7 +2803,10 @@ function overlay(): HTMLElement | null {
   const on = desk
   const pending = load.pr.pending?.count ?? 0
   const unsent = unsentHere()
-  const submit = () => void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
+  const seen = () => armKey() + snapshotHead
+  const shown = seen()
+  const submit = () => shown !== seen() ? (on.notice = coded('gh.err.changed'), host.render()) // a read ended while the button was held
+    : void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
   const radio = (ev: Desk['submitEvent']) => {
     const input = h('input', { type: 'radio', name: 'gh-event', value: ev, 'data-anchor': `submit.${ev}` }) as HTMLInputElement
     input.checked = desk.submitEvent === ev

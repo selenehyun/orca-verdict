@@ -349,7 +349,7 @@ process.on('uncaughtException', async (error) => {
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5]?.match(/^tabswitch(-first)?$/) ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 if (process.argv[5] === 'answer-agents') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Date.now = () => Date.parse('2026-12-18T09:00:00Z')" })
 }
@@ -4877,9 +4877,10 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
         document.querySelector(${JSON.stringify(selector)}).addEventListener('click', () => window.__walkClicks++)
         window.__finishWalkCheck()
         window.__verdict.renders`)
-      await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
+      await sleep(100)
       await mouse('mouseReleased', x, y, 1, 0)
       if (await ev('window.__walkClicks') !== 1) throw new Error(`${selector} lost its click during verification`)
+      await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
     }
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
@@ -8580,6 +8581,197 @@ if (process.argv[5] === 'gh') {
     await sel(); await key('?', 'Slash', 8); await sleep(600)
     console.log('ASK ?', JSON.stringify(await box())); await shot('ask-key')
     if (process.env.SEND) { await press('.gh-compose button', '질문'); await sleep(1200); console.log('ASK sent', JSON.stringify(await box()), await ev(`[...document.querySelectorAll('.ask-q, .q, .card .quote, blockquote')].map(e => e.textContent.trim().slice(0, 80)).join(' | ')`)); await shot('ask-sent') }
+  }
+  // The page redraws by itself while the pointer or Space is down: a drag keeps its range, a press acts once.
+  if (scene === 'redraw-press') {
+    const wrong = []
+    const check = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`), console.log(wrong.at(-1)); else console.log('ok', what) }
+    const card = '#card-negative-total', doc = 'JSON.parse(window.__ackBuffer())'
+    const title = () => ev("document.querySelector('h1').textContent")
+    let n = 0
+    // An agent reports: its message changes the finding's card, and with it everything drawn in that file's editor.
+    const report = () => ev(`(() => {
+      const doc = ${doc}
+      doc.title = 'Report ${++n}'
+      doc.findings[0].thread.push({ id: 'report-${n}', from: 'agent', at: new Date().toISOString(), text: 'Report ${n} from the agent.' })
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    const landed = async (what) => {
+      for (let i = 0; i < 30 && await title() !== `Report ${n}`; i++) await sleep(50)
+      check(`the redraw after ${what}`, [await title(), await ev(`document.querySelector('${card}').textContent.includes('Report ${n} from the agent.')`)], [`Report ${n}`, true])
+    }
+    const dragWith = async ([x1, y1], [x2, y2], during) => {
+      await click(x1, y1); await sleep(400)
+      await mouse('mousePressed', x1, y1)
+      for (let i = 1; i <= 10; i++) {
+        await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10); await sleep(16)
+        if (i === 5) await during?.()
+      }
+      await sleep(100)
+      await mouse('mouseReleased', x2, y2, 1, 0)
+      await sleep(900)
+    }
+
+    // Code: the range, its buttons, and the lines the ask button takes.
+    await scrollTo('.editor.modified .view-line', 'item.price'); await sleep(500)
+    const line = 'item.price * Math.max'
+    const code = async (during) => {
+      await dragWith(await at(line, 'item'), await at(line, 'max', true), during)
+      return ev(`[document.querySelectorAll('.gh-sel button').length, [...document.querySelectorAll('.editor.modified .selected-text')].reduce((w, e) => w + Math.round(e.getBoundingClientRect().width), 0)]`)
+    }
+    const plain = await code()
+    await shot('redraw-code-plain')
+    check('code dragged through a redraw', await code(report), plain)
+    await shot('redraw-code')
+    await landed('a drag over code')
+    await press('.gh-sel button[aria-keyshortcuts="?"]')
+    check('the ask box after the drag', await ev("/\\b5\\b/.exec(document.querySelector('.gh-compose .gh-where')?.textContent)?.[0]"), '5')
+    await key('Escape', 'Escape'); await sleep(400)
+
+    // Text of a card.
+    const words = 'clamps TEN, but VIP and HALF'
+    const ends = () => ev(`(() => {
+      const walk = document.createTreeWalker(document.querySelector('${card}'), NodeFilter.SHOW_TEXT)
+      for (let t; (t = walk.nextNode());) {
+        const i = t.data.indexOf(${JSON.stringify(words)})
+        if (i < 0) continue
+        const r = document.createRange(), box = (k) => (r.setStart(t, k), r.setEnd(t, k + 1), r.getBoundingClientRect())
+        const a = box(i), b = box(i + ${words.length - 1})
+        return [[a.left + 1, a.top + a.height / 2], [b.right, b.top + b.height / 2]]
+      }
+    })()`)
+    await ev(`document.querySelector('${card}').scrollIntoView({ block: 'center' })`); await sleep(600)
+    const text = async (during) => { const [a, b] = await ends(); await dragWith(a, b, during); return ev("[getSelection().toString(), [...document.querySelectorAll('.ac-ask')].some(e => e.checkVisibility())]") }
+    const said = await text()
+    await shot('redraw-text-plain')
+    check('card text dragged through a redraw', await text(report), said)
+    check('the card text and its ask button', said, [words, true])
+    await shot('redraw-text')
+    await landed('a drag over a card')
+    await click(...await ev("(() => { const r = [...document.querySelectorAll('.ac-ask')].find(e => e.checkVisibility()).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")); await sleep(500)
+    check('the ask box after the drag over a card', await ev(`document.querySelector('${card} .ask-more')?.textContent.includes(${JSON.stringify(words)})`), true)
+    await key('Escape', 'Escape'); await sleep(400)
+
+    // Buttons.
+    const writes = () => ev('window.__gh.writes.length')
+    const decision = () => ev(`${doc}.findings[0].decision?.state ?? null`)
+    const thread = await ev(`[...document.querySelectorAll('.gh-thread button[data-write]')].find(b => b.textContent.startsWith('해결') && b.checkVisibility())?.closest('.gh-thread').id`)
+    await press(`#${thread} button[data-write]`, '해결', report)
+    check('Resolve pressed through a redraw', await writes(), 1)
+    await landed('a press on Resolve')
+    await press(`${card} button`, '수락', report)
+    check('Accept pressed through a redraw', await decision(), 'accepted')
+    const undo = async () => { await key('u', 'KeyU'); await sleep(700); check('undone', await decision(), null) }
+    await undo() // a decided card shows no messages
+    await landed('a press on Accept')
+    await ev(`document.querySelector('${card} [data-anchor="btn.accept"]').focus()`)
+    const space = (type) => cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'keyDown' ? { text: ' ' } : {}) })
+    await space('keyDown')
+    await report(); await sleep(200)
+    await space('keyUp'); await sleep(700)
+    check('Accept pressed with Space through a redraw', await decision(), 'accepted')
+    await undo()
+    await landed('Space on Accept')
+    // The press never ends on the button: what waited is drawn all the same, and nothing is accepted.
+    for (const [how, end] of [
+      ['cancelled', () => ev("dispatchEvent(new PointerEvent('pointercancel'))")],
+      ['left with the window', () => ev("dispatchEvent(new Event('blur'))")],
+      ['released outside the window', () => mouse('mouseMoved', 700, 300, 0, 0)]
+    ]) {
+      const accept = `${card} [data-anchor="btn.accept"]`
+      let p
+      for (let i = 0; i < 10 && !p; i++) {
+        await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${accept}').getBoundingClientRect().top - 500)`); await sleep(400)
+        p = await rectOf(accept)
+      }
+      if (!p) throw new Error('Accept is not on screen')
+      const [x, y] = p
+      await mouse('mousePressed', x, y)
+      await report(); await sleep(200)
+      check(`the page during a press that is ${how}`, await title(), `Report ${n - 1}`)
+      await end()
+      await landed(`a press ${how}`)
+      await mouse('mouseReleased', 700, 300, 1, 0)
+      check(`the decision after a press ${how}`, await decision(), null)
+    }
+
+    // The popover of the review skills closes on the press, which redraws: the button under it still gets its click.
+    await ev(`(() => {
+      const doc = ${doc}
+      doc.findings[0].explain = { steps: [{ id: 'walk', kind: 'trace', hops: [10, 11, 12].map((line) => ({ path: 'src/cart.ts', line, ref: 'head', note: 'Stop at ' + line })) }], requests: [] }
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await sleep(500)
+    await press(`${card} [data-anchor="btn.explain"]`)
+    const stop = () => ev("document.querySelector('.walk-note')?.textContent.match(/Stop at \\d+/)?.[0]")
+    check('the walkthrough', await stop(), 'Stop at 10')
+    await press('.skills-btn')
+    check('the skills popover', await ev("!!document.querySelector('.skills-pop')"), true)
+    await press('[data-anchor="walk.next"]')
+    check('Next pressed while the skills popover is open', [await stop(), await ev("!!document.querySelector('.skills-pop')")], ['Stop at 11', false])
+    await key('Escape', 'Escape'); await sleep(500)
+
+    // A read of the PR ends while Submit is held: the comment it brings was not in the dialog, so nothing goes out.
+    const submits = () => ev("window.__gh.writes.filter(w => w.op === 'submit').length")
+    const addDraft = () => ev(`window.__handlers['gh.mutate']({ expectedHead: window.__gh.pr.headSha, mutation: { op: 'reply', threadId: window.__gh.threads()[0].id, body: 'A draft from github.com' } })`)
+    const refresh = () => ev("document.querySelector('[data-anchor=\"btn.ghRefresh\"]').click()")
+    await addDraft(); await refresh(); await sleep(1200)
+    await press('[data-anchor="btn.ghSubmit"]')
+    const count = () => ev("document.querySelector('.gh-submit .gh-hint')?.textContent.match(/\\d+/)?.[0]")
+    check('the comments in the dialog', await count(), '1')
+    // Asked before the press, answered during it.
+    const holdRead = async () => {
+      await ev(`(() => {
+        const answered = new Promise((go) => { window.__answerRead = go })
+        for (const name of ['gh.load', 'gh.reload']) { const read = window.__handlers[name]; window.__handlers[name] = async (input) => (await answered, read(input)) }
+      })()`)
+      await refresh()
+    }
+    await holdRead()
+    await press('.gh-submit button.primary', '', async () => { await addDraft(); await ev('window.__answerRead()'); await sleep(1200) })
+    check('Submit held while a comment came', [await submits(), await count(), await ev("!!document.querySelector('.gh-submit [role=alert]')")], [0, '2', true])
+    await shot('redraw-submit')
+    await press('.gh-submit button.primary')
+    check('Submit pressed again', await submits(), 1)
+    await sleep(1200)
+
+    // The read brings a new commit instead, with nothing pending: what was pressed was drawn for the old one, so nothing goes to the new one.
+    await ev("Object.assign(window.__gh.pr, { isDraft: false, reviewDecision: 'APPROVED', baseRef: 'main' }); window.__merge = { methods: ['SQUASH'], method: 'SQUASH', approvals: 1, checks: { passed: 1, running: 0, failing: [] } }")
+    await refresh(); await sleep(1200)
+    const sent = (op) => ev(`window.__gh.writes.filter(w => w.op === '${op}').length`)
+    const shownHead = () => ev(`${doc}.github.headSha[0]`)
+    for (const [what, op, sel, digit, open] of [
+      ['Approve', 'submit', '.gh-submit button.primary', 'a', async () => { await press('[data-anchor="btn.ghSubmit"]'); await press('[data-anchor="submit.APPROVE"]') }],
+      ['Merge', 'merge', '[data-anchor="merge.go"]', 'e', () => press('[data-anchor="btn.ghMerge"]')],
+      ['Viewed over the file', 'viewed', '[data-anchor="header.viewed.src/cart.ts"]', 'c', () => {}],
+      ['Viewed in the list', 'viewed', '[data-anchor="file.viewed.src/cart.ts"]', 'd', () => press('[data-anchor="tab.files"]')]
+    ]) {
+      await open()
+      const before = await sent(op)
+      await holdRead()
+      await press(sel, '', async () => {
+        await ev(`(() => {
+          window.__gh.pr.headSha = '${digit}'.repeat(40)
+          window.__handlers['gh.fresh'] = async ({ key }) => {
+            const next = ${doc}
+            next.github.headSha = '${digit}'.repeat(40)
+            next.files.find(f => f.path === 'src/cart.ts').hunks[0].lines[0].text = '// Pushed ${digit}'
+            return { review: { ...next, findings: [] }, ...(key && { key }) }
+          }
+          window.__answerRead()
+        })()`)
+        for (let i = 0; i < 60 && await shownHead() !== digit; i++) await sleep(100)
+        await sleep(300)
+      })
+      await shot(`redraw-head-${digit}`)
+      check(`${what} held while a new commit came`, [await shownHead(), await sent(op) - before], [digit, 0])
+      await key('Escape', 'Escape'); await sleep(600)
+    }
+    await press('[data-anchor="file.viewed.src/cart.ts"]')
+    check('Viewed pressed again', await sent('viewed'), 1)
+    if (wrong.length) throw new Error(wrong.join('\n'))
+    console.log('PASS a redraw in the middle of a drag or a press')
+    process.exit(0)
   }
   // The buttons at the end of a selection: comment (GitHub only) and ask, and one ask button on screen wherever the selection is.
   if (scene === 'select-buttons') {
@@ -14786,6 +14978,56 @@ if (process.argv[5] === 'tabswitch-cache') {
     throw e
   })
   console.log('PASS tabswitch-cache', JSON.stringify({ first, bound }))
+  ws.close(); chrome.kill(); process.exit(0)
+}
+// A return draws the files on screen first (PERSIST=1 node real.mjs quiet sample unified tabswitch-first): when the diff
+// shows, only they have an editor, computed and in place. The others follow without moving anything, or at once on a key,
+// and a scroll in the meantime is not taken back.
+if (process.argv[5] === 'tabswitch-first') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 100; i++) if (await ev(expr)) return; else await sleep(50)
+    throw new Error(expr)
+  }
+  const look = `(() => { const d = document.querySelector('main.diff'); if (!d || !window.__verdict?.renders) return null
+    const screen = d.getBoundingClientRect(), files = [...d.querySelectorAll('.file:has(.track)')].filter((f) => f.querySelector('.track').offsetHeight)
+    const seen = (el) => { const b = el.getBoundingClientRect(); return b.height && b.bottom > screen.top && b.top < screen.bottom }
+    return { editors: window.__verdict.editors, open: files.length, seen: files.filter((f) => seen(f.querySelector('.track'))).length,
+      lines: files.flatMap((f) => [...f.querySelectorAll('.view-line')].filter((l) => seen(l) && l.textContent.trim()).map((l) => Math.round(l.getBoundingClientRect().top) + ' ' + l.textContent.trim())).sort() } })()`
+  // The first look is at the moment the diff stops being transparent, before anything else runs; then one a frame.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__shown = []
+    const frame = () => { const v = ${look}; if (v) window.__shown.push(v); requestAnimationFrame(frame) }
+    new MutationObserver((_, watch) => {
+      const d = document.querySelector('main.diff')
+      if (d?.style.opacity === '0') window.__hidden = true
+      if (!window.__hidden || d.style.opacity === '0') return
+      watch.disconnect()
+      window.__shown.push(${look})
+      if (sessionStorage.getItem('press')) (dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' })), (window.__pressed = ${look}))
+      if (sessionStorage.getItem('scroll')) (window.__to = d.scrollTop -= 100)
+      requestAnimationFrame(frame)
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })` })
+  // The next file well below the window, whatever the fonts: the first draw comes before the bar at the bottom, so it has more room.
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += d.querySelectorAll('.file .track')[1].getBoundingClientRect().top - innerHeight - 200 })()`)
+  await sleep(1200) // saved 300 ms after the scroll
+  const was = await ev(look)
+  assert.ok(was.open > was.seen && was.lines.length > 3 && await ev("document.querySelector('main.diff').scrollTop > 100"), `the sample has a file below the screen: ${JSON.stringify(was)}`)
+  const back = async () => {
+    await cdp('Page.reload')
+    await wait(`window.__shown?.length && window.__verdict.editors >= ${was.open}`)
+    await sleep(500)
+    return ev('({ shown: window.__shown, pressed: window.__pressed })')
+  }
+  const { shown } = await back()
+  assert.equal(shown[0].editors, was.seen, 'at first only the files on screen have an editor')
+  assert.equal(shown.at(-1).editors, was.open, 'then each other open file got one, once')
+  for (const { lines } of shown) assert.deepEqual(lines, was.lines, 'the lines on screen are there from the first shown frame on, and stay')
+  await ev("sessionStorage.setItem('press', '1')")
+  assert.equal((await back()).pressed.editors, was.open, 'a key finds every file drawn')
+  await ev("sessionStorage.removeItem('press'); sessionStorage.setItem('scroll', '1')")
+  await back()
+  assert.deepEqual(await ev("[window.__to > 0, document.querySelector('main.diff').scrollTop - window.__to]"), [true, 0], 'a scroll once the diff shows is not taken back')
+  console.log('PASS tabswitch-first', JSON.stringify({ open: was.open, seen: was.seen, lines: was.lines.length }))
   ws.close(); chrome.kill(); process.exit(0)
 }
 // The guide starts by itself at most once, and never on a doubt (PERSIST=1): a reload stands for leaving the tab and
