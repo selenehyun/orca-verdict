@@ -34,6 +34,10 @@
 6 W=900 node scripts/shots/real.mjs off sample unified finish-dialog
 6 W=900 node scripts/shots/real.mjs off sample unified finish-dialog ready
 6 THEME=light W=1440 node scripts/shots/real.mjs off sample unified finish-dialog files
+32 PERSIST=marks node scripts/shots/real.mjs normal sample unified last-decision
+22 PERSIST=marks node scripts/shots/real.mjs normal sample unified last-decision after
+32 PERSIST=marks node scripts/shots/real.mjs off sample unified last-decision
+22 PERSIST=marks node scripts/shots/real.mjs off sample unified last-decision after
 147 node scripts/shots/real.mjs off sample unified popup
 7 node scripts/shots/real.mjs off sample unified decision-autosave
 7 node scripts/shots/real.mjs off sample unified answer-recovery
@@ -49,6 +53,8 @@
 31 node scripts/shots/real.mjs normal sample unified focus-view
 41 node scripts/shots/real.mjs normal sample unified view-settings
 32 GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
+13 PERSIST=1 WRAP=on W=900 node scripts/shots/real.mjs off sample unified list-toggle
+6 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-toggle
 29 GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
@@ -132,6 +138,10 @@
 9 GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
 29 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
 9 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
+26 node scripts/shots/real.mjs active sample unified remark-keys
+16 node scripts/shots/real.mjs active sample unified remark-keys finish
+16 node scripts/shots/real.mjs active sample unified remark-keys bare
+26 node scripts/shots/real.mjs active sample unified remark-keys code
 12 node scripts/shots/real.mjs active sample unified walk-motion
 10 node scripts/shots/real.mjs active sample unified walk-glide
 28 node scripts/shots/real.mjs active sample unified walk-anchor
@@ -151,6 +161,8 @@
 19 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh threadask
 13 GH=remote AGENT=working node scripts/shots/real.mjs off sandbox-pr1 unified gh ask-redraw
 45 GH=remote AGENT=working WRAP=on PREFIX=suggest- node scripts/shots/real.mjs off sandbox-pr1 unified gh reply-suggestion
+12 GH=remote AGENT=working LOCAL=conversation THEME=dark W=320 node scripts/shots/real.mjs off thread-scroll unified gh conversation
+12 GH=remote AGENT=working LOCAL=conversation THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh conversation
 38 GH=remote AGENT=working THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh change-approval
 38 GH=remote AGENT=working THEME=light PREFIX=light- node scripts/shots/real.mjs off sandbox-pr1 unified gh change-approval
 17 GH=remote MOVED=1 VERIFY_REFRESH=1 DRAFT='A reply on its way' node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh refresh
@@ -231,3 +243,5 @@
 13 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount restored-edit
 12 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-remount digits
 25 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-followup 11
+11 THEME=dark node scripts/shots/real.mjs off symbols unified symbols
+11 THEME=light node scripts/shots/real.mjs off symbols split symbols

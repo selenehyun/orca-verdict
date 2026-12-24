@@ -1,0 +1,380 @@
+// Go to definition and usages: starts the TypeScript service's thread (src/symbols-thread.mjs) on the first search, answers its
+// reads from the reviewed commit through git or GitHub, and lets it go when nobody searches. Results come from what the code
+// means; `git grep` only says which files to look at.
+import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import type { OrcaWorkerApi } from 'orca/worker'
+import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
+import { partsOf } from './gh-model'
+import { execProgram, gitTop, isSafeRef, run } from './git'
+import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
+import { coded } from './i18n'
+import type { SymbolAnswer, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
+
+/** The thread's hard limit: past it the thread ends, not Verdict's worker. It starts over by itself well below (SOFT_HEAP). */
+const HEAP_MB = 768
+/** Typical 300 to 600 MB: given back once nobody has searched for this long. */
+const IDLE_MS = 5 * 60_000
+const CODE = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']
+/** How long the thread may be silent on one search, and after it was told to stop: it hears nothing while TypeScript computes,
+ *  and the reviewed code can make that endless (the patterns of its tsconfig). */
+const SILENT_MS = 30_000
+const STOP_MS = 3000
+/** Without a clone every file is a GitHub request: what one search may read there, and what of it the review's own files leave
+ *  for the types they use. */
+const MAX_REMOTE_FILES = 80
+const KEEP_REMOTE_FILES = 20
+/** How many files a search may still ask GitHub for; `out`: it wanted more. */
+type Room = { left: number; out?: true }
+
+/** What the thread reads for one side of one review. */
+type Source = {
+  key: string
+  disk?: string
+  scope?: 'pr'
+  tree(signal?: AbortSignal): Promise<string[]>
+  /** Null: there is no room to read it. */
+  read(paths: string[], signal?: AbortSignal, room?: Room): Promise<(string | null | undefined)[]>
+  grep(names: string[], within: string | string[] | undefined, signal?: AbortSignal, room?: Room): Promise<string[]>
+}
+type Deps = { tabWs(panel: string, tell?: boolean): Promise<{ path: string }>; tabText(panel: string): Promise<string> }
+
+/** What git printed, as bytes: `cat-file --batch` counts in them. */
+type Bytes = Uint8Array & { toString(encoding: 'utf8', from?: number, to?: number): string }
+const git = (cwd: string, args: string[], signal?: AbortSignal, stdin?: string, ok = [0]) =>
+  new Promise<Bytes>((resolve, reject) =>
+    execProgram('git', ['-C', cwd, ...args], { maxBuffer: 128 * 1024 * 1024, encoding: 'buffer', signal }, (error, out) => {
+      if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(`git ${args[0]} failed: ${error.message}`))
+      else resolve(out as unknown as Bytes)
+    }, stdin)
+  )
+
+/** `git cat-file --batch`: one process for a level of imports, however many files. */
+async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSignal): Promise<(string | undefined)[]> {
+  const asked = paths.filter((p) => !p.includes('\n'))
+  const out = await git(cwd, ['cat-file', '--batch'], signal, asked.map((p) => `${sha}:${p}\n`).join(''))
+  const found = new Map<string, string>()
+  let at = 0
+  for (const path of asked) {
+    const end = out.indexOf(10, at)
+    if (end < 0) break
+    const size = / (blob|tree|commit|tag) (\d+)$/.exec(out.toString('utf8', at, end))
+    at = end + 1
+    if (!size) continue
+    if (size[1] === 'blob') found.set(path, out.toString('utf8', at, at + Number(size[2])))
+    at += Number(size[2]) + 1
+  }
+  return paths.map((p) => found.get(p))
+}
+
+function fromGit(top: string, sha: string): Source {
+  return {
+    key: JSON.stringify([top, sha]),
+    disk: top,
+    tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', sha], signal)).toString('utf8').split('\0').filter(Boolean),
+    read: (paths, signal) => blobs(top, sha, paths, signal),
+    grep: async (names, within, signal) => {
+      const files = Array.isArray(within) ? within.map((p) => `:(top,literal)${p}`) : CODE.map((e) => `:(top,glob)${within === undefined ? '' : `${within.replace(/[\\*?[\]]/g, '\\$&')}/`}**/*.${e}`)
+      // The name is an argument of its own and a fixed string, never a pattern nor a flag. Exit 1: no file holds it.
+      const out = await git(top, ['grep', '-l', '-z', '-I', '-F', '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1])
+      return out.toString('utf8').split('\0').filter(Boolean).map((p) => p.slice(sha.length + 1))
+    }
+  }
+}
+
+/** A pull request whose commit no local clone has: its own files and their imports, a request each. */
+function fromGithub(gh: GitHub, ref: PrRef, sha: string, own: string[], same: () => Promise<void>): Source {
+  // Two PRs may start from one commit, each with files of its own to search.
+  const files = createHash('sha256').update(JSON.stringify(own)).digest('hex')
+  const texts = new Map<string, Promise<string | undefined>>()
+  const text = (path: string, room?: Room, keep = 0) => {
+    let t = texts.get(path)
+    if (!t && room) {
+      if (room.left <= keep) return (room.out = true), null
+      room.left--
+    }
+    if (!t) texts.set(path, (t = fileAt(gh, ref, path, sha).catch((e: unknown) => {
+      if (e instanceof GhError && e.code === 'notFound') return undefined
+      texts.delete(path)
+      throw e
+    })))
+    return t
+  }
+  const read = async (paths: string[], signal?: AbortSignal, room?: Room, keep?: number) => {
+    const out: (string | null | undefined)[] = []
+    for (let i = 0; i < paths.length; i += 8) {
+      signal?.throwIfAborted()
+      out.push(...(await Promise.all(paths.slice(i, i + 8).map((p) => text(p, room, keep)))))
+    }
+    await same()
+    return out
+  }
+  return {
+    key: JSON.stringify([ref.owner, ref.repo, ref.number, sha, files]),
+    scope: 'pr',
+    tree: async () => {
+      const repo = `repos/${ref.owner}/${ref.repo}/git`
+      const commit = await gh.rest<{ tree: { sha: string } }>(`${repo}/commits/${sha}`)
+      // shortcut: a tree GitHub cuts (over 100,000 files) leaves some imports unresolved; read it folder by folder then.
+      const { tree } = await gh.rest<{ tree: { path: string; type: string }[] }>(`${repo}/trees/${encodeURIComponent(commit.tree.sha)}?recursive=1`)
+      await same()
+      return tree.filter((x) => x.type === 'blob').map((x) => x.path)
+    },
+    read,
+    grep: async (names, _within, signal, room) => {
+      const files = own.filter((p) => CODE.includes(p.slice(p.lastIndexOf('.') + 1)))
+      const got = await read(files, signal, room, KEEP_REMOTE_FILES)
+      return files.filter((_, i) => names.some((n) => got[i]?.includes(n)))
+    }
+  }
+}
+
+/** The new side of a file the review shows with lines no commit has: its base with the review's hunks applied. Undefined when
+ *  they do not fit there (a hunk left out moves the lines below it). */
+function applyHunks(base: string, hunks: Hunk[]): string | undefined {
+  const from = base.split('\n')
+  const out: string[] = []
+  let at = 0
+  for (const hunk of hunks) {
+    const olds = hunk.lines.filter((l) => l.type !== 'add')
+    const start = olds.length ? olds[0].oldNo! - 1 : Number(/^@@ -(\d+)/.exec(hunk.header)?.[1] ?? at)
+    if (start < at || olds.some((l, i) => from[start + i]?.replace(/\r$/, '') !== l.text.replace(/\r$/, ''))) return
+    out.push(...from.slice(at, start))
+    for (const l of hunk.lines) {
+      if (l.type === 'del') continue
+      out.push(l.text)
+      if (l.newNo !== undefined && l.newNo !== out.length) return
+    }
+    at = start + olds.length
+  }
+  return [...out, ...from.slice(at)].join('\n')
+}
+
+/** Whether the commit has lines the hunks delete: at the end of a file that moves no line the review shows. */
+function stillThere(lines: string[], base: string | undefined, hunks: Hunk[]): boolean {
+  const grown = hunks.flatMap((h) => h.lines).reduce((n, l) => n + (l.type === 'add' ? 1 : l.type === 'del' ? -1 : 0), 0)
+  if (base === undefined || base.split('\n').length + grown === lines.length) return false
+  return hunks.some((h) => {
+    let next = h.lines.find((l) => l.newNo !== undefined)?.newNo ?? 1
+    return h.lines.some((l) => (l.type === 'del' ? lines[next - 1] === l.text.replace(/\r$/, '') : ((next = l.newNo! + 1), false)))
+  })
+}
+
+/** The review's files whose new side is not the commit's: uncommitted lines under review. Null: the review deletes it. */
+async function unsaved(top: string, review: Review, head: string, base: string | undefined): Promise<Map<string, string | null>> {
+  const files = review.files.filter((f) => isTreePath(f.path) && (f.hunks?.length || f.content?.head !== undefined || fileStatus(f) === 'deleted'))
+  const [heads, bases] = await Promise.all([
+    blobs(top, head, files.map((f) => f.path)),
+    base ? blobs(top, base, files.map((f) => (f.previousPath && isTreePath(f.previousPath) ? f.previousPath : f.path))) : []
+  ])
+  const out = new Map<string, string | null>()
+  files.forEach((f, i) => {
+    if (fileStatus(f) === 'deleted') return void (heads[i] !== undefined && out.set(f.path, null))
+    const lines = heads[i]?.split(/\r?\n/)
+    const shown = f.content?.head
+    if (shown === undefined && lines && !stillThere(lines, bases[i], f.hunks!) && f.hunks!.every((h) => h.lines.every((l) => l.type === 'del' || lines[l.newNo! - 1] === l.text.replace(/\r$/, '')))) return
+    const text = shown ?? applyHunks(bases[i] ?? '', f.hunks!)
+    if (text !== undefined && text !== heads[i]) out.set(f.path, text)
+    if (text !== undefined && f.previousPath && f.previousPath !== f.path && heads[i] === undefined) out.set(f.previousPath, null)
+  })
+  return out
+}
+function over(source: Source, texts: Map<string, string | null>): Source {
+  if (!texts.size) return source
+  const id = createHash('sha256').update(JSON.stringify([...texts])).digest('hex')
+  const under = (p: string, within: string | string[] | undefined) => within === undefined || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))
+  return {
+    ...source,
+    key: `${source.key} ${id}`,
+    tree: async (signal) => [...new Set([...(await source.tree(signal)), ...texts.keys()])].filter((p) => texts.get(p) !== null),
+    read: async (paths, signal) => {
+      const rest = paths.filter((p) => !texts.has(p))
+      const got = new Map((await source.read(rest, signal)).map((t, i) => [rest[i], t]))
+      return paths.map((p) => (texts.has(p) ? (texts.get(p) ?? undefined) : got.get(p)))
+    },
+    grep: async (names, within, signal) => [
+      ...(await source.grep(names, within, signal)).filter((p) => !texts.has(p)),
+      ...[...texts].flatMap(([p, t]) => (t !== null && under(p, within) && names.some((n) => t.includes(n)) ? [p] : []))
+    ]
+  }
+}
+
+/** Orca's worker context (an aborted request ends its search there). */
+export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
+  type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: SymbolAnswer): void; fail(e: Error): void }
+  const jobs = new Map<number, Job>()
+  const sources = new Map<string, Source>()
+  /** What each tab's searches loaded into the thread that runs now. */
+  const inThread = new Map<string, string>()
+  let thread: Worker | undefined
+  let count = 0
+  let idle: ReturnType<typeof setTimeout> | undefined
+  /** The search the thread is on, how many reads it waits for, and the timer that ends it. */
+  let turn: number | undefined
+  let owed = 0
+  let watch: ReturnType<typeof setTimeout> | undefined
+  const heard = () => {
+    clearTimeout(watch)
+    const job = turn === undefined || owed ? undefined : jobs.get(turn)
+    if (job) watch = setTimeout(stuck, job.signal.aborted ? STOP_MS : SILENT_MS)
+  }
+  const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true })
+  const end = () => {
+    const gone = thread
+    thread = turn = undefined
+    owed = 0
+    clearTimeout(watch)
+    inThread.clear()
+    void gone?.terminate()
+  }
+  /** Ends the thread for the one search it does not come back from; those waiting behind it get a new one. */
+  const stuck = () => {
+    const job = jobs.get(turn!)
+    jobs.delete(turn!)
+    end()
+    job?.done(cut(job))
+    if (jobs.size) thread = start()
+    for (const { message } of jobs.values()) thread!.postMessage(message)
+  }
+  /** A thread that ended by itself, out of memory: that is the search it was on, too. */
+  const fell = (w: Worker) => w === thread && (turn === undefined ? drop() : stuck())
+  /** Ends the thread; a search still in it ends as cut short. */
+  const drop = () => {
+    if (!thread) return
+    end()
+    for (const [id, job] of jobs) (jobs.delete(id), job.done(cut(job)))
+  }
+  const rest = () => {
+    clearTimeout(idle)
+    if (thread && !jobs.size && !life.aborted) idle = setTimeout(() => drop(), IDLE_MS)
+  }
+  life.addEventListener('abort', () => (clearTimeout(idle), drop()), { once: true })
+
+  function start() {
+    // Nothing of this process: no flags, no environment. The thread only computes; every read is asked for here.
+    const w = new Worker(fileURLToPath(new URL('./symbols-thread.mjs', import.meta.url)), { workerData: { verdictSymbols: true }, execArgv: [], env: {}, resourceLimits: { maxOldGenerationSizeMb: HEAP_MB } })
+    w.unref()
+    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: SymbolAnswer; error?: string }) => {
+      if (w !== thread) return
+      if (m.type === 'turn') return (turn = m.id), heard()
+      if (m.type === 'ask') {
+        owed++
+        heard()
+        const { signal, room } = jobs.get(m.id) ?? {}
+        const from = sources.get(m.source)
+        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room) : from.grep(m.args[0] as string[], m.args[1] as string | undefined, signal, room)
+        const tell = (told: object) => {
+          if (w !== thread) return
+          owed--
+          w.postMessage({ type: 'told', n: m.n, ...told })
+          heard()
+        }
+        void answer.then((value) => tell({ value }), (e: unknown) => tell({ error: e instanceof Error ? e.message : String(e) }))
+        return
+      }
+      const job = jobs.get(m.id)
+      if (!job) return
+      if (m.type === 'rows') {
+        const { rows, searched, files, unsure } = m
+        job.rows += rows.length
+        heard()
+        return job.send?.({ rows, searched, files, unsure })
+      }
+      jobs.delete(m.id)
+      turn = undefined
+      heard()
+      const { answer } = m
+      if (answer?.state === 'found') job.done({ ...answer, ...(job.rows ? { sent: job.rows } : {}), ...(job.source.scope ? { scope: job.source.scope } : {}), ...(job.room?.out && !answer.places ? { limit: true } : {}) })
+      else if (answer) job.done(answer.state === 'unknown' && job.source.scope ? { ...answer, scope: job.source.scope } : answer)
+      else job.fail(new Error(m.error))
+      rest()
+    })
+    // Out of memory ends the thread alone (ERR_WORKER_OUT_OF_MEMORY); the next search starts another.
+    w.on('error', (e) => (orca.log(`symbols thread: ${e.message}`), fell(w)))
+    w.on('exit', () => fell(w))
+    return w
+  }
+
+  /** The commit a side is read at, from where this machine or GitHub has it. */
+  async function sourceOf(panel: string, { ref, github, files }: SymbolWhere): Promise<Source> {
+    const refs = typeof ref === 'string' ? ref.split('...') : []
+    if (!refs.length || refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
+    if (github && (!isRepoSlug(github.owner, github.repo) || !refs.every((x) => /^[0-9a-f]{40}$/.test(x)))) throw new Error(coded('gh.err.invalid', { detail: 'expected a PR repository and commit' }))
+    const ws = await deps.tabWs(panel, !github).catch((e: unknown) => {
+      if (!github) throw e
+      return undefined
+    })
+    if (ws) {
+      const top = await gitTop(ws.path)
+      const at = refs.length === 2 ? run(top, ['merge-base', ...refs]) : run(top, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+      const sha = await at.then((x) => x.trim(), (e: unknown) => {
+        if (!github) throw e
+        return undefined
+      })
+      if (sha) {
+        const source = fromGit(top, sha)
+        if (github || refs.length === 2) return source
+        const parsed = parseReview(await deps.tabText(panel))
+        if (!parsed.ok) return source
+        const { review } = parsed
+        // A pinned head is the diff exactly; without one the review may show lines no commit has. Its base side is as written.
+        const { repo } = review
+        if (!repo || repo.headSha || ref === repo.mergeBase) return source
+        const base = repo.mergeBase && isSafeRef(repo.mergeBase) ? repo.mergeBase : isSafeRef(repo.base) ? await run(top, ['merge-base', repo.base, sha]).then((x) => x.trim(), () => undefined) : undefined
+        return over(source, await unsaved(top, review, sha, base))
+      }
+    }
+    const exec = ghExec()
+    // A bound tab reads as the account it was opened with, as file.read does.
+    const account = ws ? await githubAccount(exec) : undefined
+    const gh = account ? githubCom(exec) : new GitHub(exec)
+    const same = async () => {
+      if (account && (await viewerNow(gh)).toLowerCase() !== account) throw new GhError('account', '')
+    }
+    await same()
+    const pr = { owner: github!.owner, repo: github!.repo, number: github!.number }
+    return fromGithub(gh, pr, refs[1] ? await mergeBaseOf(gh, pr, refs[0], refs[1]) : ref, (files ?? []).filter(isTreePath), same)
+  }
+  async function kept(panel: string, where: SymbolWhere) {
+    const source = await sourceOf(panel, where)
+    const had = sources.get(source.key)
+    sources.delete(source.key)
+    sources.set(source.key, had ?? source)
+    // The thread keeps two sides loaded; a search still running holds its own.
+    for (const key of [...sources.keys()].slice(0, -4)) if (![...jobs.values()].some((j) => j.source.key === key)) sources.delete(key)
+    return had ?? source
+  }
+  const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u.test(s.word)
+
+  orca.panels.handle('symbols.find', async ({ id, want, where, spot, resume, loaded }, { panel, signal }) => {
+    if (!validSpot(spot)) throw new Error('expected a name at a line and column of a file')
+    const commit = JSON.stringify([panel.id, where?.ref, where?.github])
+    const ready = thread && sources.get(inThread.get(commit) ?? '')
+    // Pointing at a name starts nothing and asks GitHub nothing.
+    if (loaded && (!ready || ready.scope)) return { state: 'gone' as const }
+    const source = loaded ? ready! : await kept(panel.id, where)
+    const stop = AbortSignal.any([signal, life])
+    stop.throwIfAborted()
+    clearTimeout(idle)
+    thread ??= start()
+    inThread.set(commit, source.key)
+    const n = ++count
+    const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }
+    return new Promise<SymbolAnswer>((done, fail) => {
+      stop.addEventListener('abort', () => {
+        thread?.postMessage({ type: 'cancel', id: n })
+        if (turn === n) heard()
+      }, { once: true })
+      jobs.set(n, { source, ...(source.scope ? { room: { left: MAX_REMOTE_FILES } } : {}), signal: stop, rows: 0, message, done, fail, send: (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }) })
+      thread!.postMessage(message)
+    }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a))
+  })
+  /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */
+  orca.panels.handle('symbols.text', async ({ where, path }, { panel, signal }) => {
+    if (!isTreePath(path)) throw new Error('path must be inside the repository')
+    const [text] = await (await kept(panel.id, where)).read([path], signal)
+    if (text === undefined || text === null) throw new Error(coded('git.noPath', { path, ref: where.ref }))
+    return partsOf({ text })
+  })
+}

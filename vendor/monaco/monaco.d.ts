@@ -76,6 +76,8 @@ export declare namespace editor {
     guides?: { indentation?: boolean }
     lineDecorationsWidth?: number
     automaticLayout?: boolean
+    fixedOverflowWidgets?: boolean
+    overflowWidgetsDomNode?: HTMLElement
     padding?: { top?: number; bottom?: number }
   }
   type IDiffEditorOptions = IEditorOptions & {
@@ -115,7 +117,9 @@ export declare namespace editor {
     onDidChangeHiddenAreas(listener: () => void): IDisposable
     setHiddenAreas(ranges: Range[]): void
     getContentHeight(): number
-    getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number; contentWidth: number }
+    getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number; contentWidth: number; verticalScrollbarWidth: number }
+    getContribution<T>(id: string): T
+    trigger(source: string, handlerId: string, payload: unknown): void
     getTopForLineNumber(line: number): number
     getVisibleRanges(): { startLineNumber: number }[]
     getTopForPosition(line: number, column: number): number
@@ -138,6 +142,7 @@ export declare namespace editor {
     onDidFocusEditorText(listener: () => void): IDisposable
     onDidBlurEditorText(listener: () => void): IDisposable
     hasTextFocus(): boolean
+    focus(): void
     createDecorationsCollection(decorations?: IModelDeltaDecoration[]): IEditorDecorationsCollection
     changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void
     updateOptions(options: IEditorOptions): void
@@ -173,5 +178,10 @@ export declare namespace editor {
 }
 
 export declare namespace languages {
+  type Location = { uri: Uri; range: editor.IRange }
+  type CancellationToken = { onCancellationRequested(listener: () => void): unknown }
+  type Provided<T> = T | undefined | Promise<T | undefined>
+  function registerDefinitionProvider(languages: string, provider: { provideDefinition(model: editor.ITextModel, position: { lineNumber: number; column: number }, token: CancellationToken): Provided<Location | Location[]> }): IDisposable
+  function registerReferenceProvider(languages: string, provider: { provideReferences(model: editor.ITextModel): Provided<Location[]> }): IDisposable
   function getLanguages(): { id: string; extensions?: string[] }[]
 }

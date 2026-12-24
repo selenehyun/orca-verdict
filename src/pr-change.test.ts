@@ -296,6 +296,9 @@ test('a replaced proposal is shown again, never sent', () => rig({ existing: tru
   await writeReply(homedir(), id, { text: 'New', at: new Date().toISOString(), proposal, githubReply: 'I will do something else.' })
   await refused(x.apply(token), 'ask.changeAgain')
   assert.deepEqual(await x.prepare(id), { replacement: { text: 'New', proposal, githubReply: 'I will do something else.' } })
+  // From a session whose tool has no githubReply: the reply ends its text.
+  await writeReply(homedir(), id, { text: 'Newer\n\n````github-reply\nI will.\n````', at: new Date().toISOString(), proposal })
+  assert.deepEqual(await x.prepare(id, PLAN, { suggest: true }), { replacement: { text: 'Newer', proposal, githubReply: 'I will.' } })
   assert.equal(x.launches.length, 0)
 }))
 test('a moved PR head stops the approval', () => rig({ existing: true }, async (x) => {

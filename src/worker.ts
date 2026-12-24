@@ -26,6 +26,7 @@ import { partOf, partsOf } from './gh-model'
 import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 import { sidebarRequests } from './pr-local'
+import { symbolRequests } from './symbols'
 
 const STATUS_ITEM = 'review'
 /** A review editor's status report counts this long; its editor re-sends every 30 s while visible. */
@@ -422,6 +423,8 @@ export default function activate(host: OrcaWorkerApi): void {
     const key = `github-file:${JSON.stringify([ws?.id, ws?.path, github, ref, path, !!resolveSuffix, account])}`
     return result((await readSnapshot(key, 300_000, read)).value)
   })
+
+  symbolRequests(orca, { tabWs, tabText: async (panel) => (await tabAt(panel, false, reachText)).text }, life.signal)
 
   // The review files being handed over, one hand-off each at a time: a second press is refused. It ends as `handoff.done`,
   // since waiting for the save can outlast a request.

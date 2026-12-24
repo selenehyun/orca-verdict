@@ -1,6 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import { type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag } from '../src/format'
+import { type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -11,21 +11,20 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { mountPanel } from './panel/panel'
-import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, mountGithub, tickCommentTimes } from './github'
+import { announce, announceDrawn, behaviorId, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes } from './github'
 import { mountSkills } from './skills'
 import { onFrame, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why } from './pending'
 import { css, reviewOrderCss } from './style'
-import { inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { codeOf, coded, type Key, locale, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
-import type { ReviewOrder } from '../src/panel-model'
+import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
-import { latestAgentAnswer } from '../src/panel-model'
 import { addLive, askLive, cachedFileText, checksPill, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
+import { wireSymbols } from './symbols'
 import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
@@ -54,7 +53,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** The last undecided finding was decided and its card closed: none opens by itself. */ closed?: boolean; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
@@ -204,6 +203,8 @@ export function setDraft(next: string) {
   keepBox(mode, next)
   cameBack = false // the person typed in it
 }
+/** The file the list and the reading order stand on. A jump to a definition leaves them where they were. */
+export const listFile = () => (walk?.answer?.trail ? walk.answer.trail.listed : walk ? walkStop?.path : currentLine?.file)
 export function setCurrentLine(next: { file: string; line: number }) {
   const fileChanged = currentLine?.file !== next.file
   currentLine = next
@@ -373,6 +374,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
     announce(`${panel.place(id)}${lvl(f).label}, ${f.title}`, 'finding')
   }
   prefs.lastFocused = id
+  prefs.closed = false
   savePrefs()
   if (delta().fixed.includes(id) || delta().answered.includes(id)) lookAt({ kind: 'finding', id })
   render()
@@ -506,6 +508,7 @@ export function showFile(path: string, header = false, place?: Behavior) {
 /** Decides and says so (`said`), then moves on to the next undecided row of the list as it was drawn. False: not taken, nothing changed. */
 function decide(action: Action, said: string): boolean {
   const rows = panel.after(currentId)
+  const before = review ? undecided() : 0
   if (!act(action)) return false
   flash(said, 2000, false)
   if (action.type === 'dismiss') (discardBox(mode), mode = { kind: 'none' }) // its note went with it
@@ -513,6 +516,7 @@ function decide(action: Action, said: string): boolean {
   justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
   if (next) focusFinding(next.id)
+  else if (before && !undecided()) closeLast()
   else render()
   return true
 }
@@ -561,6 +565,7 @@ export function undo() {
   const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
   const visible = (f: Finding) => {
     if (walk) return walk.id === f.id
+    if (!currentId && f.id === justDecided) return true // just closed by its decision (closeLast)
     const section = sections.get(f.file)
     const card = (section?.host.hidden ? section.loose : section?.host)?.querySelector(`#card-${CSS.escape(f.id)}`)
     if (!card?.matches('.card')) return false
@@ -572,7 +577,7 @@ export function undo() {
       && Math.max(left, viewport.left, clip.left, 0) < Math.min(right, viewport.right, clip.right, innerWidth)
   }
   const shown = new Set(findings.filter(visible).map((f) => f.id))
-  if (findings.length && (!currentId || !shown.size)) {
+  if (findings.length && ((!currentId && !justDecided) || !shown.size)) {
     const f = findings[0]
     focusFinding(f.id, false)
     return scrollToCard(f.id)
@@ -586,8 +591,24 @@ export function undo() {
   if (next === review) return flash(t('toast.undoStale'), 4000)
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
   setReview(next)
-  if (walk && !undone.includes(walk.id)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+  if (walk ? !undone.includes(walk.id) : !currentId) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
   flash(t('toast.undone'), 2000)
+}
+const undecided = () => {
+  const p = progress(review!)
+  return p.total - p.decided
+}
+/** The last undecided finding was decided: its card closes, and the keyboard is on the finish button. */
+function closeLast() {
+  leaveWalk()
+  prefs.lastFocused = currentId
+  prefs.closed = onFile = true
+  savePrefs()
+  currentId = undefined
+  chosenBoxes = []
+  render()
+  byPointer = false // also after a click the focus is there to stay: redraws keep it (backOn)
+  document.querySelector<HTMLElement>('[data-anchor="bar.send"]')?.focus({ preventScroll: true })
 }
 function scrollToCard(id: string) {
   requestAnimationFrame(() => {
@@ -865,7 +886,7 @@ export function openMode(next: Mode) {
   const f = box && current()
   const at = next.kind !== 'finish' && !walk && current()
   if (at) unfold(at.file) // the box, or the reasons, are in the card: its file opens
-  justDecided = undefined
+  if (currentId) justDecided = undefined
   const quote = next.kind === 'more' && next.quote ? JSON.stringify(next.quote) : undefined
   if (quote && !draft.trim() && mode.kind === 'more') (discardBox(mode), mode = { kind: 'none' }) // only another quote was picked: nothing typed to keep
   putAside()
@@ -940,6 +961,22 @@ function listState() {
   const narrow = anySplit && innerWidth - 280 - 40 < SIDE_MIN * 2
   const auto = !listForced && (tiny() || (narrow && !prefs.listCollapsed))
   return { collapsed: auto || (prefs.listCollapsed && !tiny()), auto, cramped: narrow && listForced && !prefs.listCollapsed }
+}
+/** The header's ≡ and B. */
+export function toggleList() {
+  const was = document.activeElement
+  const box = was?.closest<HTMLElement>('.slot, .file')
+  const buttons = (x: HTMLElement) => [...x.querySelectorAll<HTMLElement>('button, a, summary')]
+  const at = box ? buttons(box).indexOf(was as HTMLElement) : -1
+  const open = listState().collapsed
+  if (!tiny()) prefs.listCollapsed = !open
+  listForced = false
+  listForced = open && listState().auto // only where the narrow window would fold it again at once
+  savePrefs()
+  render()
+  if (box === slots.list) buttons(slots.top)[0].focus({ preventScroll: true })
+  // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
+  else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
 }
 export function openFileSection(path: string) {
   expanded.add(path)
@@ -1076,7 +1113,7 @@ export const sevVar = (f: { severity: string }) => `--sev: var(--tone-${lvl(f).t
 export const slots = { top: h('div', { class: 'slot' }), hint: h('div', { class: 'slot' }), list: h('div', { class: 'slot list-slot' }), bar: h('div', { class: 'slot' }), overlay: h('div', { class: 'slot' }) }
 export const diffEl = h('main', { class: 'diff' })
 // The walkthrough takes the diff's place while it is open (E).
-export const walkEl = h('section', { class: 'walk', hidden: true })
+export const walkEl = h('main', { class: 'walk', hidden: true })
 let orderDiff: { files: ReviewFile[]; fingerprint: string } | undefined
 export const readingOrder = mountReviewOrder({
   show: showFile,
@@ -1095,7 +1132,7 @@ export const readingOrder = mountReviewOrder({
     prefs.readingOrder = { head, order }
     writePrefs()
   },
-  current: () => (walk ? walkStop?.path : currentLine?.file) ?? current()?.file,
+  current: () => listFile() ?? current()?.file,
   map: () => prefs.orderMap,
   storeMap: (open, scroll) => {
     prefs.orderMap = { open, scroll }
@@ -1302,7 +1339,7 @@ const panel = mountPanel({
     savePrefs()
     render()
   },
-  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: (walk ? walkStop?.path : currentLine?.file) === f.path })) : []),
+  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
   toggleViewed: (path) => hub.toggleViewed(path)
 })
@@ -1592,38 +1629,123 @@ function keepTyping() {
   layOut(now) // or the letters typed until the next frame are lost
   give(30)
 }
-/** Return focus to the same control after a redraw, or to its container if the control disappeared. */
-export function keepPopupFocus(): () => void {
-  const was = document.activeElement as HTMLElement | null
-  const pop = was?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
-  if (!was || !pop) return () => {}
-  const top = pop.scrollTop
-  const summary = pop.matches('.summary')
-  const name = (el: HTMLElement) => summary && el.dataset.anchor
-    ? `anchor:${el.dataset.anchor}`
-    : el.closest('li')?.querySelector('.skills-name')?.textContent ?? `button:${el.textContent || el.title}`
+/** A popup drawn again, or taken off the page and put back, is scrolled to where it was. */
+function keepPopupScroll() {
+  const pop = document.activeElement?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
+  const top = pop?.scrollTop
   return () => {
-    if (was.isConnected) {
-      was.focus({ preventScroll: true })
-      pop.scrollTop = top // taken off the page and put back, it lost this
-      return
-    }
-    const now = document.querySelector<HTMLElement>(`.${pop.classList[0]}`)
-    if (now) now.scrollTop = top
-    const controls = summary ? 'button:not(:disabled), summary' : 'button, input'
-    const next = summary && was.matches('.primary')
-      ? now?.querySelector<HTMLElement>('button.primary:not(:disabled)')
-      : [...(now?.querySelectorAll<HTMLElement>(controls) ?? [])].find((x) => name(x) === name(was))
-    ;(next ?? now)?.focus()
+    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${pop.classList[0]}`))
+    if (now) now.scrollTop = top!
   }
 }
+/** The control the person is on, by names a redraw keeps; `at` is the box that has the focus while the control is gone.
+ *  `from` is the one they were on before the dialog, note or text box (`layer`) it is in. `pointer`: they came to it with the mouse. */
+type Held = { el: HTMLElement; own?: string; boxes: string[]; layer?: string; from?: Held; pointer: boolean; at?: HTMLElement }
+let lastOn: Held | undefined
+let backing = false
+let byPointer = false
+addEventListener('pointerdown', () => void (byPointer = true), true)
+addEventListener('keydown', () => void (byPointer = false), true)
+const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]']
+const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
+const labelOf = (el: Element) => el.getAttribute('aria-label') ?? (el.textContent || el.closest('label')?.textContent)
+const keptName = (el: HTMLElement) =>
+  el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
+const usable = (x: Element) => seen(x) && !x.matches(':disabled')
+const isId = (name: string) => /^\[id="(card|ght)-/.test(name) // a card or a thread
+const firstSeen = (selector: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(selector)].find(seen)
+addEventListener('focusin', (e) => {
+  if (backing) return e.stopImmediatePropagation() // no one went there: a thread is not chosen by it
+  const el = e.target as HTMLElement
+  if (el.closest('.find-widget')) return void (lastOn = undefined)
+  const boxes: string[] = []
+  for (let x = el.parentElement; x; x = x.parentElement) if (keptName(x)) boxes.push(keptName(x)!)
+  const layer = LAYERS.find((x) => el.closest(x))
+  let from = layer ? lastOn : undefined
+  for (let x = lastOn; x && layer; x = x.from) if (x.layer === layer) from = x.from
+  lastOn = { el, own: keptName(el), boxes, layer, from, pointer: byPointer }
+}, true)
+/** Before a redraw. Nothing has the focus though its control is there: the person left it. */
+function leftFocus() {
+  if (lastOn && document.activeElement === document.body && (lastOn.at ?? lastOn.el).checkVisibility() && usable(lastOn.at ?? lastOn.el)) lastOn = undefined
+}
+function sameControl({ el, own, boxes }: Held) {
+  if (usable(el)) return el
+  // The next card has an Accept too: a control in a card or a thread is only looked for in that one.
+  const id = boxes.find(isId)
+  const root = id ? firstSeen(id) : document
+  if (!root) return
+  const at = boxes.findIndex((x) => x === id || firstSeen(x, root))
+  if (at < 0 && boxes.length && !own) return
+  const all = [...(at < 0 || boxes[at] === id ? root : firstSeen(boxes[at], root)!).querySelectorAll<HTMLElement>(el.localName)].filter(usable)
+  const step = '.summary .primary' // the finish dialog's main button, also when the next step is another one
+  if (own) return all.find((x) => x.matches(el.matches(step) ? step : own))
+  if (at > 0) return
+  const toggles = all.filter((x) => el.ariaExpanded && x.ariaExpanded && x.className === el.className)
+  return all.find((x) => labelOf(x) === labelOf(el)) ?? (toggles.length === 1 ? toggles[0] : undefined) // its label may say the other state
+}
+/** Where the person goes on when the control is gone, nearest first. */
+function boxesOf({ el, own, boxes, layer }: Held) {
+  const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
+  const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
+  // .summary, not the dialog around it: the finish dialog's keys work only in there.
+  return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId}`)]
+    .filter((x): x is HTMLElement => !!x && seen(x))
+}
+/** After a redraw: the focus is on the same control, else on what opened the box that closed, else on the nearest box. Never a
+ *  scroll, and nothing when the focus is somewhere already. */
+function backOn(tries = 30) {
+  const was = lastOn
+  const free = () => {
+    const now = document.activeElement
+    // One hidden or disabled just now has the focus until the next frame.
+    return lastOn === was && !typed && document.hasFocus() && (!now || now === document.body || now === was?.at || !usable(now))
+  }
+  if (!was || !free()) return
+  const opener = was.from && !firstSeen(was.layer!) ? was.from : undefined
+  const back = sameControl(was) ? was : opener && sameControl(opener) ? opener : undefined
+  // After a click the next key is the review's: Space there would press the button again. Only typing, a checkbox (Space takes the click back) and an open dialog go on.
+  if (opener?.pointer || (was.pointer && !(back === was && was.el.matches(`${BOX}, [type="checkbox"]`)) && !(DIALOGS.includes(was.layer!) && firstSeen(was.layer!)))) return
+  const give = (el: HTMLElement) => {
+    layOut(el)
+    if (!el.matches('[tabindex], button, a, input, textarea, summary')) el.tabIndex = -1
+    backing = true
+    keepOn(el)
+    backing = false
+    if (document.activeElement !== el) return false
+    if (el.matches(BOX)) {
+      const from = back?.el as HTMLTextAreaElement
+      typed = el as HTMLTextAreaElement
+      typed.setSelectionRange(from.selectionStart, from.selectionEnd)
+    }
+    return true
+  }
+  if (back) {
+    const el = sameControl(back)!
+    if (give(el)) return void (lastOn = { ...back, el, at: undefined })
+  }
+  if (document.activeElement === was.at) return
+  if (tries < 30 && (!back || !tries)) {
+    const at = boxesOf(opener ?? was).slice(0, tries ? 1 : undefined).find(give)
+    const layer = at && LAYERS.find((x) => at.closest(x))
+    if (at) return void (lastOn = layer && layer !== was.layer ? { el: at, own: keptName(at), boxes: [], layer, from: was, pointer: false } : { ...(opener ?? was), at })
+  }
+  if (tries) requestAnimationFrame(() => free() && backOn(tries - 1)) // Monaco lays a card out some frames later
+}
+addEventListener('focus', () => (leftFocus(), backOn()))
 /** The bottom bar alone, by render()'s rules: it holds the dismiss note. */
 export function drawBar() {
   if (waitsForText(render)) return
-  const refocus = keepPopupFocus()
+  leftFocus()
+  const rescroll = keepPopupScroll()
   slots.bar.replaceChildren(renderBar())
-  refocus()
+  rescroll()
   keepTyping()
+  backOn()
+}
+/** Makes the page behind the overlay inert, or gives it back; the status a screen reader hears stays. */
+function coverPage(on: boolean) {
+  for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = on
 }
 export function render() {
   if (!review || !drawn || waitsForText(render)) return
@@ -1633,32 +1755,26 @@ export function render() {
   noteViewed(review) // before the box: one in a file marked Viewed elsewhere stays
   settleBox()
   counts.renders++
-  const refocus = keepPopupFocus()
+  leftFocus()
+  const rescroll = keepPopupScroll()
   const r = review
   const resizeHandle = document.activeElement?.closest('.card-resize')
   const resizeCard = resizeHandle && shownReview && sameReview(shownReview, r)
     ? resizeHandle.closest('.card')?.id : undefined
   shownReview = r
+  document.title = r.title
   shownPressContext = pressContext()
   diffEl.setAttribute('aria-label', t('aria.changes'))
   walkEl.setAttribute('aria-label', t('aria.walk'))
   const list = listState()
   document.body.classList.toggle('list-collapsed', list.collapsed)
+  const listLabel = list.collapsed ? t('list.expand') : t('list.collapse')
   const p = progress(r)
   slots.top.replaceChildren(
     h(
       'header',
       { class: 'top', 'data-anchor': 'header' },
-      button('≡', { class: 'icon-btn', 'aria-label': list.collapsed ? t('list.expand') : t('list.collapse'), 'aria-expanded': String(!list.collapsed) }, () => {
-        const { auto } = listState() // now: a list already folded is not drawn again when the window gets narrow
-        if (auto || tiny()) listForced = auto
-        else {
-          prefs.listCollapsed = !prefs.listCollapsed
-          listForced = false
-          savePrefs()
-        }
-        render()
-      }),
+      button('≡', { class: 'icon-btn', 'data-anchor': 'header.list', 'aria-label': listLabel, title: `${listLabel} (B)`, 'aria-keyshortcuts': 'B', 'aria-expanded': String(!list.collapsed) }, toggleList),
       h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
       hub.header(),
       hub.sessionChip(),
@@ -1716,13 +1832,14 @@ export function render() {
   slots.overlay.replaceChildren(...(mode.kind === 'finish' ? [renderSummary(r)] : []), ...[hub.overlay()].filter((x): x is HTMLElement => !!x))
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
-  for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = modal
+  coverPage(modal)
   showNow()
-  refocus()
+  rescroll()
   hub.keepView()
   announceDrawn()
   if (openingFinish) slots.overlay.querySelector<HTMLElement>('.summary [data-autofocus]')?.focus()
   keepTyping()
+  backOn()
   pushStatus(r)
   cursor?.refresh()
 }
@@ -2000,6 +2117,7 @@ function drawOpen(another: boolean) {
   shownOnce = true
   const returning = !!prefs.lastFocused
   if (first || another) {
+    if (prefs.closed && !undecided()) onFile = true
     // The same review under another id keeps the finding in view.
     if (!current() && !onFile) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
     settleUntil = performance.now() + 1500
@@ -2051,6 +2169,7 @@ function show(result: ParseResult, same = false) {
     if (review) return markDiskChanged()
     cursor?.left()
     review = undefined
+    document.title = 'Verdict'
     drawn = loaded = false
     const no = ++opens // a first draw on its way shows nothing
     documentPending = true
@@ -2076,6 +2195,8 @@ function show(result: ParseResult, same = false) {
       if (!emptyLauncher && !welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
       slots.top.replaceChildren()
       slots.bar.replaceChildren()
+      // The form covers the page, whose own <main> is still there: render() gives it back.
+      coverPage(true)
       return slots.overlay.replaceChildren(hub.openForm(emptyLauncher ? '{}' : text))
     }
     return void (waitsForText(error) || error())
@@ -2156,6 +2277,7 @@ function show(result: ParseResult, same = false) {
   }
 }
 
+wireSymbols()
 bindKeys()
 
 // ---- Orca wiring ----
@@ -2267,7 +2389,7 @@ diffResize.observe(document.body)
 diffResize.observe(diffEl)
 
 /** What the cursor may point at in code: each file's diff sides, or the walkthrough's file. */
-function codeViews(): CodeView[] {
+export function codeViews(): CodeView[] {
   const views: CodeView[] = []
   if (walk) {
     if (!walkEditor || !walkStop || !walkAtShownStop()) return views
@@ -2348,10 +2470,14 @@ async function jumpToAnswerRef(place: CitationPlace, source: Review) {
     if (path) place = { ...place, path, ref: ref ?? place.ref, resolveSuffix: undefined, deletedFallback: undefined }
     file = review?.files.find((f) => f.path === path)
   }
-  const side = place.ref === 'base' ? 'LEFT' : 'RIGHT'
-  if (!file || anchorLine(file, side, place.line) === undefined) return read()
-  if (inDeletedZone(file, side, place.line)) return read()
-  showLine(file.path, side === 'LEFT' ? 'old' : 'new', place.line)
+  if (!file || !showInDiff(file, place.ref, place.line)) read()
+}
+/** Goes to a line in the diff; false when the diff does not show it, or not at a place of its own. */
+export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolean {
+  const side = ref === 'base' ? 'LEFT' : 'RIGHT'
+  if (anchorLine(file, side, line) === undefined || inDeletedZone(file, side, line)) return false
+  showLine(file.path, side === 'LEFT' ? 'old' : 'new', line)
+  return true
 }
 /** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment. */
 function showLine(path: string, side: 'old' | 'new', line: number, mark = false) {
@@ -2473,7 +2599,7 @@ cursor = mountCursor({
   walking: () => !!walk,
   walk: () => {
     const f = walkFinding()
-    return f && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
+    return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
   blocked: () => mode.kind === 'finish' || !hub.wideEl.hidden,
   // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.

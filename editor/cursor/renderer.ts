@@ -38,6 +38,8 @@ export class CursorRenderer {
   private detEl = document.createElement('div')
   private detAt: { x: number; y: number } | null = null
   private reveal: (() => void) | null = null
+  /** What had the keyboard before the detail's quote took it. */
+  private from: HTMLElement | null = null
   private s = Object.fromEntries(SHAPE_KEYS.map((k) => [k, { v: 0, vel: 0, t: 0 }])) as Record<(typeof SHAPE_KEYS)[number], SpringState>
   private frame = 0
   private last = 0
@@ -75,7 +77,19 @@ export class CursorRenderer {
       (e) => {
         if (!this.detAt || !this.detEl.contains(e.target as Node)) return
         e.stopPropagation()
+        if (!this.detEl.contains(document.activeElement)) this.from = document.activeElement as HTMLElement | null
         if ((e.target as HTMLElement).closest('.ac-basis')) this.reveal?.()
+      },
+      true
+    )
+    // Its keys, for the same reason: any key ends the remark, and its button is hidden before the click.
+    addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.detAt || (e.key !== 'Enter' && e.key !== ' ') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || !(e.target as HTMLElement).closest?.('.ac-basis')) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) this.reveal?.()
       },
       true
     )
@@ -220,6 +234,7 @@ export class CursorRenderer {
       this.detEl.classList.remove('in')
       return
     }
+    const focused = this.detEl.contains(document.activeElement)
     const basis = document.createElement('button')
     basis.className = 'ac-basis'
     basis.textContent = d.basis
@@ -231,6 +246,23 @@ export class CursorRenderer {
     this.placeDetail(Math.max(8, Math.min(at.x, innerWidth - w - 8)), below + h > innerHeight - 8 ? Math.max(8, at.y - h - 6) : below)
     this.detEl.classList.remove('in')
     this.fadeIn(this.detEl)
+    if (focused) basis.focus({ preventScroll: true })
+  }
+  /** From the detail's quote, gives the keyboard back to where it was; false when it is not there. */
+  leaveBasis() {
+    const at = document.activeElement as HTMLElement | null
+    if (!this.detEl.contains(at)) return false
+    at!.blur()
+    if (this.from?.isConnected) this.from.focus({ preventScroll: true })
+    return true
+  }
+  /** Tab: moves the keyboard to the open detail's quote. From the quote it goes back to where it was, and false: the key goes on from there.
+   *  A remark drawn without words has no detail: false too. */
+  focusBasis() {
+    if (this.leaveBasis() || !this.detAt) return false
+    this.from = document.activeElement as HTMLElement | null
+    this.detEl.querySelector('button')?.focus({ preventScroll: true })
+    return true
   }
   private placeDetail(x: number, y: number) {
     this.detAt = { x, y }
@@ -506,7 +538,7 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-swatches button::before { content: ''; position: absolute; inset: -4px; }
 .ac-swatches button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3.5px var(--orca-foreground); }
 .ac-swatches button:focus-visible { outline-offset: 4px; }
-/* PR mode's start card (editor/cursor/start-card.ts): the agent's outline on a popover, top-right of the code. */
+/* PR mode's start card (editor/cursor/index.ts): the agent's outline on a popover, top-right of the code. */
 .ac-start { position: fixed; z-index: 32; width: max-content; max-width: min(360px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px 14px 10px; border-radius: 10px; border: 1.5px solid rgb(var(--agent-line)); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.28); font: 13px/1.4 var(--orca-font-sans); opacity: 0; transform: translateY(-6px); transition: opacity 180ms ease, transform 220ms cubic-bezier(.2,.8,.2,1); }
 .ac-start.in { opacity: 1; transform: none; }
 .ac-start[hidden] { display: none; }
