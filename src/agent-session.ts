@@ -9,7 +9,7 @@ import type { PluginRequestInput } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
-import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, changeWork, deliver, inWorkspace, launch, modelCatalog, readSnapshot, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
+import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, changeWork, closedSession, deliver, inWorkspace, launch, modelCatalog, readSnapshot, nothingTyped, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun, typable } from './skills'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
@@ -177,9 +177,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     if (!path) return miss('workspace_unknown')
     try {
       const ws = await deps.resolveWorkspace(path)
-      const picker = await agentPicker(orca, ws.id, undefined, 'peek')
+      const picker = await agentPicker(orca, ws.id, 'peek')
       if (!picker.agents) return miss('cache_miss')
-      const models = cachedModels(ws.id, picker.choice.id)
+      const models = picker.choice && cachedModels(ws.id, picker.choice.id)
       orca.log(`agent.peek ${models ? 'cache_hit' : 'model_miss'} ${Math.round(performance.now() - started)} ms`)
       return { picker, ...(models ? { models } : {}) }
     } catch {
@@ -189,7 +189,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
 
   orca.panels.handle('agent.picker', async ({ choice, restore, workspacePath }, { panel }) => catalogRequest('picker', async () => {
     const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
-    const current = await agentPicker(orca, ws.id, undefined, choice ? undefined : restore)
+    const current = await agentPicker(orca, ws.id, choice ? undefined : restore)
     if (!choice) return current
     if (!current.agents?.some((a) => a.id === choice.id)) throw new Error(coded('agent.choiceUnavailable', { agent: choice.id }))
     if (choice.model) {
@@ -202,7 +202,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
 
   orca.panels.handle('agent.models', async ({ agent, restore, workspacePath }, { panel }) => catalogRequest('models', async () => {
     const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
-    const { agents } = await agentPicker(orca, ws.id, undefined, restore)
+    const { agents } = await agentPicker(orca, ws.id, restore)
     if (!agents?.some((a) => a.id === agent)) return {}
     const { value: models, stale } = await modelCatalog(orca, ws.id, agent, restore)
     return { models, ...(stale ? { stale } : {}) }
@@ -213,7 +213,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const live = await liveAgent(orca, ws)
     if (live || !start) {
       if (live && start) await orca.host.call('terminal.focus', { terminalId: live.terminalId })
-      return { workspace: { id: ws.id, name: ws.name }, ...(live ? { agent: live } : {}) }
+      if (live) return { workspace: { id: ws.id, name: ws.name }, agent: live }
+      const next = await closedSession(orca, ws.id).then((s) => ({ next: s?.agent ?? null }), (e: unknown) => (orca.log(`agent.attach: no closed sessions read: ${String(e)}`), {}))
+      return { workspace: { id: ws.id, name: ws.name }, ...next }
     }
     const { terminalId, agent } = await launch(orca, ws.id, SESSION_PROMPT(pr ?? ws.name))
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent, state: 'working' }, launched: true }

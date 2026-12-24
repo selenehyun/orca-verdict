@@ -48,7 +48,7 @@ type GhLoaded = GhLoad & { view?: GhView }
 
 export type AgentChoice = { id: string; model?: string; effort?: string }
 export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
-export type AgentPicker = { choice: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
+export type AgentPicker = { /** None: the person chose none, and Orca's default is not known. */ choice?: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
 export type AgentModel = { id: string; label: string; efforts: { value: string; label: string }[] }
 
 export type SelectionTrace = {
@@ -82,7 +82,8 @@ export type SymbolAnswer =
 declare module 'orca' {
   interface PluginRequests {
     /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
-    'review.openFile': { input: { path: string }; output: { opened: true } }
+    /** `shown`: the tag of the text on screen. When the file on disk holds something else, it is not opened and the answer says so. */
+    'review.openFile': { input: { path: string; shown?: string }; output: { opened: true } | { opened: false; disk: 'missing' | 'differs' } }
     /** Mirrors the review's progress on the status bar item. */
     'review.status': {
       input: { text: string; tone: 'neutral' | 'warning' | 'success'; tooltip?: string; /** The editor's language (the worker has none of its own) and which review it shows: the status item's click goes back to it. */ locale?: string; review?: { title: string; findingIds: string[]; id?: string; tags?: string[] } }
@@ -194,7 +195,8 @@ declare module 'orca' {
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
       input: { github?: PrWhere; start: boolean; pr?: string }
-      output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean }
+      output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean
+        /** No live agent: whose closed session a question resumes, null when it starts a new agent. Missing: could not be read. */ next?: string | null }
     }
     'welcome.github': { input: { workspacePath: string }; output: { error?: string } }
     'welcome.review': { input: { workspacePath: string; action?: 'start' | 'open' }; output: { branch?: string; count?: number; state?: 'working' | 'ready'; error?: string } }
