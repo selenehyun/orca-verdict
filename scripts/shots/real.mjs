@@ -117,7 +117,7 @@ readline.createInterface({ input: process.stdin }).once('line', () => {
   }, { tabWs: async () => {
     if (!sandbox && !(orderModel && process.env.GH === 'checkout')) throw new Error('No checkout')
     return { path: sandbox ?? root, name: 'verdict-sandbox' }
-  } })
+  }, shares: () => {} })
 }
 let selectionEvents
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
@@ -349,7 +349,7 @@ process.on('uncaughtException', async (error) => {
 await cdp('Runtime.enable')
 await cdp('Page.enable')
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5] === 'tabswitch' ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5]?.match(/^tabswitch(-first)?$/) ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
 if (process.argv[5] === 'answer-agents') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: "Date.now = () => Date.parse('2026-12-18T09:00:00Z')" })
 }
@@ -469,10 +469,40 @@ if (process.argv[6] === 'thread-reopen') {
 }
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
+// The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
+if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
+  let orca
+  const held = new Promise((go) => (window.__answerSettings = go))
+  Object.defineProperty(window, 'orca', { configurable: true, get: () => orca, set: (v) => {
+    const { get } = v.settings, { session } = v.document, { host } = v
+    v.settings.get = async (...a) => (window.__asked.push('settings'), await held, get(...a))
+    v.document.session = (...a) => (window.__asked.push('document'), session.call(v.document, ...a))
+    v.host = { has: (n) => n === 'editor.readTypography' || host.has(n), call: (n, ...a) => (window.__asked.push(n), host.call(n, ...a)) }
+    orca = v
+  } })
+  window.Worker = class extends Worker { constructor(url, o) { super(url, o); window.__asked.push('diff worker') } }` })
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 if (process.argv[5] === 'parts') {
   await (await import('./parts-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, theme: process.env.THEME ?? 'dark', only: process.argv[6] })
   process.exit(0)
+}
+// node real.mjs quiet sample unified start-together: nothing at the start waits for an answer that it does not need.
+if (process.argv[5] === 'start-together') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => { for (let i = 0; i < 100 && !(await ev(expr)); i++) await sleep(50) }
+  await until("window.__asked?.includes('settings')")
+  await sleep(300)
+  assert.deepEqual((await ev('window.__asked')).sort(), ['diff worker', 'document', 'editor.readTypography', 'settings'], 'all are asked for before the first answer')
+  assert.equal(await ev("document.querySelectorAll('.file').length"), 0, 'the review waits for the keys')
+  // Zoomed while the answers are on their way: newer than the size that was read.
+  await ev("window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Menlo, monospace', fontSize: 16, lineHeight: 24, fontLigatures: false, wordWrap: 'off' }))")
+  await ev('window.__answerSettings()')
+  await until("document.querySelector('.diff .view-line')")
+  assert.ok(await ev("!!document.querySelector('.diff .view-line')"), 'the review draws once they are in')
+  assert.equal(await ev("window.__asked.filter((x) => x === 'diff worker').length"), 1, 'the editors use the worker that was started')
+  assert.equal(await ev("document.documentElement.style.getPropertyValue('--code-size')"), '16px', 'a zoom during the start is kept')
+  console.log('PASS start-together')
+  ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'symbols') {
   await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
@@ -1426,7 +1456,7 @@ if (process.argv[5] === 'agent-picker-pr') {
     const unknown = '\u2063i18n:agent.defaultUnknown{"reason":"timeout"}'
     await ev(`window.__askWas = window.__handlers['agent.ask']
       window.__handlers['agent.ask'] = async () => { throw new Error(${JSON.stringify(unknown)}) }
-      ;[...document.querySelectorAll('.gh-th-head button')].find((b) => b.textContent.trim().startsWith('질문')).click()`)
+      ;[...document.querySelectorAll('.gh-foot button')].find((b) => b.textContent.trim().startsWith('질문')).click()`)
     await wait(`!!${send}`)
     await ev("document.querySelector('.gh-ask textarea').focus()")
     await cdp('Input.insertText', { text: 'Is it used?' })
@@ -1444,6 +1474,52 @@ if (process.argv[5] === 'agent-picker-pr') {
   }
   console.log(`PASS agent-picker-pr (${process.env.GH}, ${mode})`)
   process.exit(0)
+}
+// The first 1.5 s of an opening keep the current finding in view while heights settle, until the person acts. The page's clock runs at a
+// tenth, so that time never ends in here, and a card that grows is a height that settles late.
+if (process.argv[5] === 'settling') {
+  const assert = (await import('node:assert/strict')).default
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'const now = performance.now.bind(performance); performance.now = () => now() / 10' })
+  const top = () => ev("document.querySelector('.diff').scrollTop")
+  /** Opens the review afresh, does `act` once the finding is in view, then lets its card grow: the scroll before and after that. */
+  const run = async (act) => {
+    await ev('window.__left = true')
+    await cdp('Page.reload')
+    let opened
+    for (let i = 0, still = 0; i < 300 && still < 5; i++) {
+      await sleep(100)
+      const at = await ev("!window.__left && document.querySelector('article.card')?.getBoundingClientRect().height > 0 && document.querySelector('.diff').scrollTop")
+      still = at && at === opened ? still + 1 : 0
+      opened = at
+    }
+    assert.ok(opened, 'the review opened at its finding')
+    await act(await ev(`(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`))
+    await sleep(300)
+    const left = await top()
+    await ev("document.querySelector('article.card').style.minHeight = document.querySelector('article.card').offsetHeight + 60 + 'px'")
+    await sleep(400)
+    return { opened, left, after: await top() }
+  }
+  const byCode = () => ev("document.querySelector('.diff').scrollBy({ top: -300, behavior: 'instant' })")
+  const seen = {
+    code: await run(byCode),
+    wheel: await run(([x, y]) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -300 })),
+    press: await run(async ([x, y]) => { await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'middle', buttons: 4, clickCount: 1 }); await byCode() }),
+    key: await run(async () => { await key('PageUp', 'PageUp'); await byCode() }),
+    // These scroll nothing: a key that is no scroll key, and a press in the list.
+    other: await run(async () => {
+      const [x, y] = await ev(`(() => { const b = document.querySelector('.list-slot').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+      await key('Shift', 'ShiftLeft', 8)
+      await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'middle', buttons: 4, clickCount: 1 })
+      await byCode()
+    })
+  }
+  console.log('SETTLING', JSON.stringify(seen))
+  for (const [how, { opened, left }] of Object.entries(seen)) assert.ok(left < opened - 100, `${how}: the page was scrolled`)
+  for (const how of ['code', 'other']) assert.ok(Math.abs(seen[how].after - seen[how].opened) < 100, `${how}: only the person's scroll ends the settling`)
+  for (const how of ['wheel', 'press', 'key']) assert.equal(seen[how].after, seen[how].left, `${how}: the page stays where the person left it`)
+  console.log('PASS settling')
+  process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
 await sleep(4000)
 if (process.argv[5] === 'order') {
@@ -2141,6 +2217,22 @@ if (process.argv[5] === 'order') {
       assert.deepEqual(await steps(), all.slice(1), 'a review write during the scroll')
     }
     await size(900)
+    // A slow start: the page is busy past SETTLE_MS before it first shows the diff. The rules, there right after, still order it as if there first.
+    await cdp('Page.navigate', { url: `${site}/wire.mjs` })
+    await sleep(200)
+    await ev('sessionStorage.clear()')
+    const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, seen) => {
+      if (!document.querySelector('.review-order-step')) return
+      seen.disconnect()
+      window.__slowStart = !window.__rulesAsked
+      for (const end = performance.now() + 1700; performance.now() < end;);
+    }).observe(document, { subtree: true, childList: true })` })
+    await cdp('Page.navigate', { url })
+    await settled("window.__rulesAsked && document.querySelector('.review-order-step:last-child .review-order-count').textContent.endsWith('/3')")
+    assert.equal(await ev('window.__slowStart'), true, 'The page was busy before the rules were asked for')
+    assert.deepEqual(await steps(), all, 'a slow start')
+    assert.deepEqual((await diffOrder()).slice(0, 2), [domain, service], 'a slow start')
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
     // A long path as the reason wraps: the list never scrolls sideways.
     await cdp('Page.navigate', { url: `${site}/wire.mjs` })
     await sleep(200)
@@ -3866,6 +3958,9 @@ if (process.argv[5] === 'pr-intent') {
         const other = { url: 'https://github.com/selenehyun/verdict-sandbox/pull/2', owner, repo, number: 2, title: 'Another PR', state }
         window.__handlers['gh.load'] = async (input) => {
           if (input.ask) throw new Error('\\u2063i18n:gh.err.whichPr' + JSON.stringify({ prs: JSON.stringify([{ url, owner, repo, number, title, state }, other]) }))
+          ;(window.__picked ??= []).push(input.pick?.number)
+          const refused = ['network{"detail":"offline"}', 'rateLimited' + JSON.stringify({ at: '10:20', until: Date.now() + 600_000 }), 'auth'][window.__picked.length - 1]
+          if (refused) throw new Error('\\u2063i18n:gh.err.' + refused)
           if (input.pick) Object.assign(window.__gh.pr, other, { body: 'Another reason' })
           return load(input)
         }
@@ -3873,6 +3968,14 @@ if (process.argv[5] === 'pr-intent') {
       assert.ok(await press(`b.title === "이 브랜치의 다른 PR 선택"`), 'no button to change the PR')
       await until(`document.querySelectorAll('.gh-choice').length === 2`, 'the PRs are not listed')
       await press(`b.matches('.gh-choice') && b.textContent.includes('Another PR')`)
+      // Its first reads fail: said at once, the PR before is not there to write on, and the next read is of the one picked.
+      for (const said of ['offline', '10:20', 'gh auth login']) {
+        await until(`document.querySelector('.gh-banner.err')?.textContent.includes('${said}')`, `the failed read of the picked PR is not said: ${said}`)
+        assert.equal(await ev(`!!document.querySelector('[data-anchor="btn.ghSubmit"]')`), false, `the PR before can still be written on: ${said}`)
+        assert.ok(await press(`b.matches('.gh-banner.err .btn')`), 'no retry button')
+      }
+      await until('window.__picked.length === 4', 'the PR was not read again')
+      assert.deepEqual(await ev('window.__picked'), [2, 2, 2, 2], 'the picked PR was dropped')
       await until('window.__opens === 2', 'another PR kept the director')
       assert.deepEqual(await planned(), { opens: 2, pr: { url: 'https://github.com/selenehyun/verdict-sandbox/pull/2', title: 'Another PR', body: 'Another reason' } })
     }
@@ -4877,9 +4980,10 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
         document.querySelector(${JSON.stringify(selector)}).addEventListener('click', () => window.__walkClicks++)
         window.__finishWalkCheck()
         window.__verdict.renders`)
-      await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
+      await sleep(100)
       await mouse('mouseReleased', x, y, 1, 0)
       if (await ev('window.__walkClicks') !== 1) throw new Error(`${selector} lost its click during verification`)
+      await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
     }
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
@@ -5413,6 +5517,32 @@ if (process.argv[5] === 'answer-place') {
     await until(noneNew, `and is no longer new when the press is ${how}`)
     await mouse('mouseReleased', 1, 1, 1, 0)
   }
+
+  // Closed by hand with the answer cut off by the pane's lower edge, in a file taller than the pane: the page goes on to its first lines.
+  await show(eighth)
+  const edge = await ask('재시도는 몇 번 하나요?')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 760, deviceScaleFactor: 1, mobile: false })
+  await away(edge)
+  await reply(edge)
+  await until(`window.__bubble() === '${edge}'`, 'the bubble opens again')
+  // The card itself is read to its end: only the page can still move.
+  const below = () => ev(`(() => { const row = ${line(edge)}, view = document.querySelector('.diff').getBoundingClientRect(); if (row) row.closest('.card-body').scrollTop = 1e6; return row?.getClientRects().length ? Math.round(row.querySelector('.answer-text').getBoundingClientRect().top - view.bottom) : undefined })()`)
+  for (let i = 0, still = 0; still < 4; i++) {
+    const by = await below()
+    assert.ok(i < 60, `the answer starts at the lower edge: ${by}`)
+    still = by !== undefined && Math.abs(by + 10) < 3 ? still + 1 : 0
+    if (!still) await ev(`document.querySelector('.diff').scrollBy(0, ${by === undefined ? 300 : by + 10})`)
+    await sleep(100)
+  }
+  assert.ok(await ev(`${line(edge)}.closest('.file').offsetHeight > document.querySelector('.diff').clientHeight`), 'the file is taller than the pane')
+  await sleep(300)
+  assert.equal(await ev('window.__bubble()'), edge, 'an answer cut off keeps its bubble')
+  await ev(`document.querySelector('.ac-question-close').click()`)
+  await until(landed(edge), 'closed, the answer is highlighted')
+  await sleep(500)
+  const seen = await ev(`(() => { const text = ${line(edge)}?.querySelector('.answer-text'), r = text?.getBoundingClientRect(); return !!r && [4, 30].every((y) => text.contains(document.elementFromPoint(r.left + 8, r.top + y))) })()`)
+  await shot('edge')
+  assert.ok(seen, `closed by hand, its first lines are on screen: ${await below()} px from the pane's lower edge`)
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   console.log(`PASS answer-place${reduced ? ' reduced' : ''}`)
   process.exit(0)
@@ -5732,6 +5862,215 @@ if (process.argv[5] === 'gh') {
     await sleep(700)
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  // The line that counts unsent texts comes only for one whose box is not drawn, so typing moves nothing.
+  if (scene === 'unsent-line') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const line = () => ev("document.querySelector('#gh-away .fold-toggle')?.textContent ?? ''")
+    const redraw = async () => { await ev("document.querySelector('.gh-pr button:last-child').click()"); await sleep(700) }
+    const thread = '.diff #ght-seed-thread', reply = `${thread} .gh-reply textarea`, file = '.file:has(#ght-seed-thread) .file-head .name'
+    const places = () => ev(`[document.querySelector('.diff').getBoundingClientRect().top, document.querySelector('.diff').scrollTop, document.querySelector('${reply}').getBoundingClientRect().top]`)
+    const scrollTo = async (top) => { await ev(`document.querySelector('.diff').scrollTo({ top: ${top}, behavior: 'instant' })`); await sleep(400) }
+    const failed = {}
+    const check = async (what, want) => { const got = await line(); if (got !== want) failed[what] = got }
+
+    await conversation()
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+    await wait(`document.querySelector('${reply}')?.getBoundingClientRect().height > 0`)
+    await sleep(1500)
+    await press(reply)
+    await type('Half a thought')
+    // Coming back to the tab (PERSIST=1): the files off screen get their boxes after the first draw, and count as drawn until then.
+    if (process.argv[7] === 'return') {
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seen = []
+        const look = () => { const d = document.querySelector('.diff'), f = d?.querySelector('.file')
+          if (f && d.style.opacity !== '0') window.__seen.push([document.querySelector('#gh-away .fold-toggle')?.textContent ?? '', Math.round(f.getBoundingClientRect().top)].join())
+          requestAnimationFrame(look) }
+        requestAnimationFrame(look)` })
+      const back = async (box = reply, text = 'Half a thought') => {
+        await sleep(1200) // the place and the texts are saved
+        const was = await ev("Math.round(document.querySelector('.diff .file').getBoundingClientRect().top)")
+        await cdp('Page.reload')
+        await sleep(4000)
+        const seen = (await ev('window.__seen')).filter((x, i, all) => x !== all[i - 1])
+        console.log('UNSENT RETURN', was, JSON.stringify(seen))
+        assert.equal(await ev(`document.querySelector('${box}')?.value`), text, 'its box is back')
+        return seen
+      }
+      const toThread = async () => {
+        await conversation()
+        await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+        await wait(`document.querySelector('${thread}')?.getBoundingClientRect().height > 0`)
+        await sleep(1500)
+      }
+      const leave = async () => { await ev(`document.querySelector('[data-anchor="tab.files"]').click()`); await scrollTo(500); return ev("Math.round(document.querySelector('.diff .file').getBoundingClientRect().top)") }
+      const failures = []
+      const same = (what, got, want) => { try { assert.deepEqual(got, want) } catch { failures.push([what, got, want]) } }
+      let left = await leave()
+      same('no line for a reply whose box is drawn later', await back(), [`,${left}`])
+      // The only text without a box, in a file drawn later: known once that file is in. The code stays, however often the person comes back.
+      const ask = `document.querySelector('${thread} .gh-foot [data-anchor="ask:seed-thread"]').click()`
+      await toThread()
+      await ev(ask)
+      await wait(`!!document.querySelector('${thread} .gh-ask textarea')`)
+      await press(`${thread} .gh-ask textarea`)
+      await type('Why this name?')
+      await ev(ask)
+      left = await leave()
+      for (const time of [1, 2, 3]) same(`a closed box, return ${time}`, await back(), [`,${left}`, `보내지 않은 글 1개,${left}`])
+      // Its answer, and a follow-up left in its open box: no line for that one either.
+      await toThread()
+      await ev(ask)
+      await press(`${thread} button[data-send^="ask:"]`)
+      await wait('window.__asked?.length === 1')
+      await ev(`(window.__replies ??= {})[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked[0])[1]] = 'It is short.'`)
+      await wait(`!!document.querySelector('${thread} [data-anchor^="more:"]')`)
+      await press(`${thread} [data-anchor^="more:"]`)
+      await type('Half a question')
+      left = await leave()
+      same('no line for a follow-up whose box is drawn later', await back(`${thread} textarea[data-key^="ask-more:"]`, 'Half a question'), [`,${left}`])
+      // One in the conversation tab, left: listed once the PR is read.
+      await conversation()
+      await press('.conv [data-id="apart-3"] .gh-reply textarea')
+      await type('For apart-3')
+      left = await leave()
+      const seen = await back(`${thread} textarea[data-key^="ask-more:"]`, 'Half a question')
+      same('a text in the conversation tab', [seen.at(-1), seen.filter((x) => !x.endsWith(`,${left}`))], [`보내지 않은 글 1개,${left}`, []])
+      assert.deepEqual(failures, [])
+      console.log('PASS unsent-line return')
+      process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+    }
+    const before = await places()
+    await redraw()
+    const after = await places()
+    console.log('UNSENT LINE diff top, scroll, box top:', JSON.stringify({ before, after }))
+    await shot('typed')
+    if (String(before) !== String(after)) failed.moved = { before, after }
+    await check('the box is on screen', '')
+    await scrollTo(0)
+    await redraw()
+    await check('scrolled out of view', '')
+
+    // Its file folded, then open again, by two clicks at one place: the head stays under the pointer while the line comes and goes.
+    const top = (sel) => ev(`Math.round(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect().top)`)
+    const stays = async (what, sel, was, slack = 0) => { const now = await top(sel); if (Math.abs(now - was) > slack) failed[what + ', moved'] = [was, now] }
+    await ev(`document.querySelector('.diff').scrollBy({ top: document.querySelector('${file}').getBoundingClientRect().top - 400, behavior: 'instant' })`)
+    await sleep(400)
+    const [x, y] = await rectOf(file), headTop = await top(file)
+    await click(x, y)
+    await sleep(500)
+    await check('its file is folded by a click', '보내지 않은 글 1개')
+    await stays('its file is folded by a click', file, headTop)
+    await click(x, y)
+    await sleep(500)
+    await check('its file is opened by a click at the same place', '')
+    await stays('its file is opened by a click at the same place', file, headTop)
+    assert.deepEqual(failed, {})
+    await ev(`document.querySelector('${file}').click()`)
+    await sleep(500)
+    await check('its file is folded', '보내지 않은 글 1개')
+    await shot('folded')
+    await scrollTo(1e6)
+    const end = await ev("document.querySelector('.diff').scrollTop")
+    await redraw()
+    assert.equal(await ev("document.querySelector('.diff').scrollTop"), end, 'a redraw with the line on screen keeps the end of the diff')
+    await ev(`document.querySelector('${file}').click()`)
+    await sleep(500)
+    await check('its file is open again', '')
+
+    // A question box closed with its text left in it. Open, it makes the reply box one line, which says that a text is kept there.
+    const ask = `document.querySelector('${thread} .gh-foot [data-anchor="ask:seed-thread"]').click()`
+    await ev(ask)
+    await wait(`!!document.querySelector('${thread} .gh-ask textarea')`)
+    await ev(`document.querySelector('${thread} .gh-ask textarea').focus()`)
+    await type('Why this name?')
+    await redraw()
+    await check('the question box is on screen, the reply is one line', '')
+    const title = `${thread} .gh-th-head`, titleTop = await top(title)
+    await ev(ask)
+    await sleep(500)
+    await check('the question box is closed', '보내지 않은 글 1개')
+    await stays('the question box is closed', title, titleTop)
+    await ev(ask)
+    await sleep(500)
+    await check('the question box is open again', '')
+    await stays('the question box is open again', title, titleTop)
+
+    // A box in the conversation tab: the full-width view of its entry has it instead, and it goes with the tab or a folded list.
+    await conversation()
+    await press('.conv [data-id="apart-3"] .gh-reply textarea')
+    await type('For apart-3')
+    await redraw()
+    await check('in the conversation tab', '')
+    await ev(`document.querySelector('[data-anchor="convwide.apart-3"]').click()`)
+    await wait("!document.querySelector('.wide').hidden")
+    await redraw()
+    await check('with the full-width view open', '')
+    await ev(`document.querySelector('[data-anchor="wide.close"]').click()`)
+    await sleep(300)
+    const list = `document.querySelector('[data-anchor="header.list"]').click()`
+    await ev(list)
+    await sleep(400)
+    await check('the list is folded', '보내지 않은 글 1개')
+    await ev(list)
+    await sleep(400)
+    await check('the list is open again', '')
+    // Another tab brings the line, its list opens and folds, the first tab takes the line away: the code stays in place, wherever the diff is scrolled to.
+    const tab = (name) => `document.querySelector('[data-anchor="tab.${name}"]').click()`, fold = "document.querySelector('#gh-away .fold-toggle').click()"
+    for (const [where, from] of [['top', 0], ['middle', 500], ['end', 1e6]]) {
+      await scrollTo(from)
+      const was = await top(file)
+      for (const [what, act, want] of [['another tab', tab('files'), '보내지 않은 글 1개'], ['its list opens', fold, '보내지 않은 글 1개'], ['its list folds', fold, '보내지 않은 글 1개'], ['its tab again', tab('conversation'), '']]) {
+        await ev(act)
+        await sleep(400)
+        await check(`${what}, ${where}`, want)
+        await stays(`${what}, ${where}`, file, was, where === 'end' ? 1 : 0) // the end of the scroll is a whole pixel, the list's height is not
+      }
+      console.log('UNSENT LINE', where, await ev("[document.querySelector('.diff').scrollTop, document.querySelector('.diff').scrollHeight, document.querySelector('.diff').clientHeight].join()"))
+    }
+    assert.deepEqual(failed, {})
+    await ev(tab('files'))
+    await sleep(400)
+
+    // Another PR, which cannot be loaded: all three texts are there to copy.
+    await ev(`window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; { const review = JSON.parse(window.__text); Object.assign(review, { id: 'other-pr', title: 'Another PR' }); Object.assign(review.github, { number: 43, url: 'https://github.com/fixture/widgets/pull/43' }); window.__replace(JSON.stringify(review)) }; 0`)
+    await sleep(1200)
+    assert.deepEqual(await ev("[!!document.querySelector('.gh-banner.err'), document.querySelectorAll('textarea[data-key]').length]"), [true, 0], 'the PR did not load')
+    await check('the PR did not load', '보내지 않은 글 3개')
+    assert.deepEqual(failed, {})
+    await ev("document.querySelector('#gh-away .fold-toggle[aria-expanded=\"false\"]')?.click()")
+    await sleep(300)
+    await shot('not-loaded')
+    assert.deepEqual(await ev("[...document.querySelectorAll('#gh-away textarea')].map((e) => e.value).sort()"), ['For apart-3', 'Half a thought', 'Why this name?'])
+
+    // In a walkthrough the code gets the room that is left when the list folds and opens.
+    await ev(`{ const review = JSON.parse(window.__text), { path } = review.files[0]; review.findings.push({ id: 'seed', file: path, line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [], explain: { steps: [{ id: 'seed-line', kind: 'code', ref: 'head', path, line: 2, note: 'Read this widget.' }] } }); window.__replace(JSON.stringify(review)) }; 0`)
+    await sleep(700)
+    await press('[data-anchor="tab.findings"]')
+    await press('[data-anchor="row.seed"]')
+    await key('e', 'KeyE')
+    await wait("!document.querySelector('.walk').hidden && !!document.querySelector('.walk-host .walk-line')")
+    await sleep(500)
+    const heights = () => ev("['.walk-host', '.walk-host .monaco-editor'].map((sel) => Math.round(document.querySelector(sel).getBoundingClientRect().height))")
+    const rooms = []
+    for (let i = 0; i < 3; i++) {
+      const [room, code] = await heights()
+      assert.equal(code, room, 'the code of a walkthrough fits its room')
+      rooms.push(room)
+      await ev(fold)
+      await sleep(400)
+    }
+    assert.ok(rooms[1] - rooms[0] > 50 && rooms[2] === rooms[0], `the list takes room from the code: ${rooms}`)
+    console.log('PASS unsent-line')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
+  /** The session's skills come as an outside write some seconds after the start: that redraw can move a button or a box as it is pressed. */
+  const skillsCame = async () => {
+    for (let i = 0; !(await ev('!!JSON.parse(window.__text).skills')); i++) {
+      if (i === 150) throw new Error('the skills of the session did not come')
+      await sleep(100)
+    }
+  }
   if (scene === 'thread-reopen') {
     const assert = (await import('node:assert/strict')).default
     for (let i = 0; i < 40 && !(await ev('window.__forced && !!__sizes()')); i++) await sleep(50)
@@ -6084,8 +6423,8 @@ if (process.argv[5] === 'gh') {
       names.push(ax.nodes.find(node => node.role?.value === 'checkbox')?.name?.value)
     }
     await ev(`window.__detailsBeforeAsk = document.querySelector('${md} details')`)
-    await ev(`document.querySelector('${card} .gh-th-head').scrollIntoView({ block: 'center' })`) // out from under the file's sticky header
-    await press(`${card} .gh-th-head button`, 'Ask')
+    await ev(`document.querySelector('${card} .gh-foot').scrollIntoView({ block: 'center' })`) // out from under the file's sticky header
+    await press(`${card} .gh-foot button`, 'Ask')
     const stateAfterAsk = await ev(`({
       redrawn: window.__detailsBeforeAsk !== document.querySelector('${md} details'),
       open: [...document.querySelectorAll('${md} details')].map(item => item.open)
@@ -6445,7 +6784,7 @@ if (process.argv[5] === 'gh') {
     assert.ok(await ev(`(() => { const zone = document.querySelector('${card}').closest('.zone-inner').parentElement.getBoundingClientRect(), box = document.querySelector('${card}').getBoundingClientRect(); return box.bottom <= zone.bottom + 1 && [...document.querySelectorAll('${card} a.pic')].every((a) => { const r = a.getBoundingClientRect(); return r.height <= 361 && r.right <= box.right }) })()`), 'the card holds them')
     await shot(`pictures-thread-${tag}`)
 
-    // The worker drops a view over 48,000 characters whole: the pictures' sizes make room for a long draft.
+    // The pictures' sizes make room for a long draft, which crosses to the worker in pieces and is kept whole.
     const saved = () => ev(`(() => { const view = sessionStorage.getItem('gh-view'), v = JSON.parse(view); return [view.length, Math.max(0, ...v.drafts.map(([, text]) => text.length)), JSON.stringify({ ...v, sizes: undefined }).length] })()`)
     const write = async (n) => {
       await ev(`(() => { const box = document.querySelector('${card} textarea'); box.value = 'x'.repeat(${n}); box.dispatchEvent(new Event('input', { bubbles: true })) })()`)
@@ -6518,6 +6857,12 @@ if (process.argv[5] === 'gh') {
         api['ask.replies'] = (input) => (window.__looked = input, { replies: Object.fromEntries(input.ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
         api['gh.reload'] = async (input) => (await new Promise((go) => { window.__read = go }), read(input))
       })()`)
+      // The line of unsent texts can move the button 38 px between the look and the press: pressed once more, as a person would.
+      const send = async (sel) => {
+        await ev(`addEventListener('pointerdown', (e) => (window.__missed = !e.target.closest(${JSON.stringify(sel)})), { capture: true, once: true })`)
+        await press(sel)
+        if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
+      }
       let asked = 0
       const answer = async (text, githubReply) => {
         await wait(`window.__asked?.length === ${++asked}`)
@@ -6525,14 +6870,14 @@ if (process.argv[5] === 'gh') {
         await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = ${JSON.stringify({ text, at: '', agentId: 'claude', githubReply })}`)
         await shows(githubReply)
       }
-      await press(`${at} .gh-th-head button`, '질문')
+      await press(`${at} .gh-foot button`, '질문')
       await wait("document.activeElement.dataset.key === 'ask:apart-3'")
       await type('Is it used?')
-      await press(`${at} button[data-send^="ask:"]`)
+      await send(`${at} button[data-send^="ask:"]`)
       await answer('It is.', 'Yes, the header uses it.')
       await press(`${at} [data-anchor^="more:"]`)
       await type('Only there?')
-      await press(`${at} .gh-asked .gh-ask button.primary`)
+      await send(`${at} .gh-asked .gh-ask button.primary`)
       // Answered by a session whose review_reply has no githubReply yet: the reply ends its text, and the worker's own code takes it out.
       // The person is in the empty box meanwhile.
       await wait(`window.__asked?.length === ${++asked}`)
@@ -7031,7 +7376,7 @@ if (process.argv[5] === 'gh') {
     let asked = 0
     for (const [name, at] of Object.entries(places)) {
       if (name === 'diff') { await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`); await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`); await sleep(1500) }
-      await press(`${at} .gh-th-head button`, '질문')
+      await press(`${at} .gh-foot button`, '질문')
       await type('Which one is needed?')
       await press(`${at} button[data-send^="ask:"]`)
       await wait(`window.__asked?.length === ${++asked}`)
@@ -7106,7 +7451,7 @@ if (process.argv[5] === 'gh') {
       await press(`.conv [data-id="${id}"] .gh-reply textarea`)
       await type(`For ${id}`)
     }
-    await ev(`document.querySelector('.gh-pr button:last-child').click()`)
+    await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
     await wait(`!!document.querySelector('#gh-away .fold-toggle')`)
     await press('#gh-away .fold-toggle')
     const onText = () => ev(`[[...document.querySelectorAll('#gh-away section')].findIndex((e) => e.contains(document.activeElement)), document.activeElement.textContent]`)
@@ -7150,7 +7495,7 @@ if (process.argv[5] === 'gh') {
       if (name === 'diff') { await ev(`document.querySelector('[data-anchor="ghrow.${id}"]').click()`); await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`); await sleep(1200) }
 
       if (process.env.SHOT_ONLY) {
-        await press(`${at} .gh-th-head button`, '질문')
+        await press(`${at} .gh-foot button`, '질문')
         await type('Which one is needed?')
         await press(`${at} button[data-send^="ask:"]`)
         await answer('`loading` is enough.')
@@ -7159,15 +7504,15 @@ if (process.argv[5] === 'gh') {
         await shot(`one-box-${name}-${tag}`)
         process.exit(0)
       }
-      // No answer yet: the header's button, and Esc in the empty box goes back to it.
+      // No answer yet: the foot's button, and Esc in the empty box goes back to it.
       await is('at first', { boxes: ['reply'], line: null, ask: ['질문'] })
-      await press(`${at} .gh-th-head button`, '질문')
+      await press(`${at} .gh-foot button`, '질문')
       await is('asking', { boxes: ['ask'], line: '답글 (바로 게시)', on: 'ask' })
       const [ask, reply] = await ev(`['.gh-ask textarea', '.one-line'].map((s) => { const b = document.querySelector('${at} ' + s).getBoundingClientRect(); return [b.left, b.right] })`)
       assert.deepEqual(ask, reply, `${name}: the question box lines up with the reply line`)
       await key('Escape', 'Escape')
       await is('Esc in the empty box', { boxes: ['reply'], line: null, on: 'ask' })
-      await press(`${at} .gh-th-head button`, '질문')
+      await press(`${at} .gh-foot button`, '질문')
       await type('Which one is needed?')
       // The thread's first question fails to send: its box is back with the words.
       await ev(`window.__fail = undefined; window.__send = window.__handlers['agent.ask']; window.__handlers['agent.ask'] = () => new Promise((_, no) => { window.__fail = () => no(new Error('sample failure')) })`)
@@ -7240,7 +7585,7 @@ if (process.argv[5] === 'gh') {
         await press(`${at} .one-line`)
         assert.equal(await value('reply'), 'Half a reply more')
       }
-      // The card closed: the header's button again.
+      // The card closed: the foot's button again.
       await press(`${at} .gh-asked button[aria-label="닫기"]`)
       await is('closed', { boxes: ['reply'], ask: ['질문'], line: null })
 
@@ -7248,7 +7593,7 @@ if (process.argv[5] === 'gh') {
       const ids = []
       for (const q of ['One?', 'Two?']) {
         const n = await ev('window.__asked?.length ?? 0') // none since the page was opened again
-        await press(`${at} .gh-th-head button`, '질문')
+        await press(`${at} .gh-foot button`, '질문')
         await type(q)
         await press(`${at} button[data-send^="ask:"]`)
         await wait(`window.__asked?.length === ${n + 1}`)
@@ -7263,9 +7608,12 @@ if (process.argv[5] === 'gh') {
       await ev(`document.querySelector('${at} .gh-ask button.primary').click()`)
       await wait('!!window.__fail')
       await more(ids[1])
+      const unsent = () => ev("document.querySelector('#gh-away .fold-toggle')?.textContent ?? ''")
+      assert.equal(await unsent(), '보내지 않은 글 1개', 'the closed card\'s; a question on its way is not unsent')
       await ev(`window.__fail(); window.__handlers['agent.ask'] = window.__send`)
       await sleep(600)
       await is('one box after the failure', { boxes: ['ask-more'], ask: ['이어서 질문'] })
+      assert.equal(await unsent(), '보내지 않은 글 2개', 'it failed, and its box is closed')
       assert.equal(await value('ask-more'), '')
       await more(ids[0])
       assert.equal(await value('ask-more'), 'Kept')
@@ -7291,11 +7639,12 @@ if (process.argv[5] === 'gh') {
     /** How often a thread's answers and boxes are in the page: the one that is shown, and none behind it. */
     const times = (id) => ev(`['ask-more:', 'reply:'].map((k) => document.querySelectorAll('textarea[data-key^="' + k + '"]' + (k === 'reply:' ? '[data-key$="${id}"]' : '')).length).concat([...document.querySelectorAll('.gh-asked')].filter((e) => e.textContent.includes('is enough')).length, document.querySelectorAll('[id="ght-${id}"]').length)`)
     await conversation()
+    await skillsCame() // before the first text: drawn after it, the line of unsent texts moves the list 38 px
 
     // Every entry has it, on its first line at the right, in the narrow list.
     const all = await ev(`[...document.querySelectorAll('.conv-item')].map((e) => {
       const b = e.querySelector('.conv-wide'), box = b?.getBoundingClientRect(), item = e.getBoundingClientRect(), first = e.querySelector('.gh-where, .gh-meta')?.getBoundingClientRect()
-      return [e.dataset.id, !!b && b.textContent === '넓게 보기' && b.ariaLabel.length > 12 && item.right - box.right + parseFloat(getComputedStyle(b).paddingRight) < 12 && box.top < first.top + 24]
+      return [e.dataset.id, !!b && b.textContent === '넓게 보기' && b.ariaLabel.length > 12 && item.right - box.right + parseFloat(getComputedStyle(b).paddingRight) < 14 && box.top < first.top + 24]
     })`)
     await shot(`wide-entry-list-${tag}`)
     assert.ok(all.length > 9)
@@ -7323,12 +7672,12 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(await ev(`(() => { const e = document.querySelector('${listed}'); return [e.querySelectorAll('.gh-c').length, e.querySelectorAll('textarea, .gh-asked, .gh-reply').length, e.lastElementChild.textContent, e.querySelector('.conv-wide').ariaExpanded] })()`), [1, 0, '오른쪽에서 보는 중', 'true'], name)
 
       // Asked and answered there.
-      await press(`${wide} .gh-th-head button`, '질문')
+      await press(`${wide} .gh-foot button`, '질문')
       assert.match(await focused(), /^ask:/)
       await key('Escape', 'Escape')
       await sleep(300)
       assert.deepEqual([await open(), await focused()], [true, `ask:${id}`], `${name}: Esc in the empty box leaves the box alone`)
-      await press(`${wide} .gh-th-head button`, '질문')
+      await press(`${wide} .gh-foot button`, '질문')
       await type('Which one is needed?')
       await press(`${wide} button[data-send^="ask:"]`)
       await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = { text: '\\\`loading\\\` is enough. ' + 'It follows the request. '.repeat(30), at: '', agentId: 'claude' }`)
@@ -7391,8 +7740,8 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: true })`)
     await pressWide('apart-3')
     await key('Shift', 'ShiftLeft', 8)
-    await ev(`(() => { const b = [...document.querySelectorAll('.wide .gh-th-head button')].find((e) => e.textContent === '해결'); b.focus(); b.click() })()`)
-    await wait(`[...document.querySelectorAll('.wide .gh-th-head button')].some((e) => e.textContent === '해결 취소') && !!document.querySelector('.wide .gh-reply')`)
+    await ev(`(() => { const b = [...document.querySelectorAll('.wide .gh-foot button')].find((e) => e.textContent === '해결'); b.focus(); b.click() })()`)
+    await wait(`[...document.querySelectorAll('.wide .gh-foot button')].some((e) => e.textContent === '해결 취소') && !!document.querySelector('.wide .gh-reply')`)
     await sleep(600)
     assert.deepEqual([await open(), await ev(`document.querySelectorAll('.wide .gh-c').length > 0 && document.querySelector('.wide').contains(document.activeElement)`)], [true, true])
     // Its worktree goes, and comes back: the view says so each time the window has the focus again.
@@ -7411,7 +7760,7 @@ if (process.argv[5] === 'gh') {
     const fold = `[...document.querySelectorAll('.file-head .name')].find((e) => e.textContent.includes('widget-24.tsx'))`
     await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
     await wait(`${own}?.getBoundingClientRect().height > 0`)
-    await wait(`window.__text.includes('"skills"')`) // the stub's agent writes the file once, which draws every file again
+    await skillsCame()
     await sleep(800)
     await ev(`${fold}.click()`)
     await wait(`${fold}.ariaExpanded === 'false'`)
@@ -7440,8 +7789,8 @@ if (process.argv[5] === 'gh') {
       const ids = []
       for (const q of ['Edit ONE', 'Edit TWO']) {
         const n = await ev('window.__asked?.length ?? 0')
-        await ev(`document.querySelector('${at} .gh-th-head').scrollIntoView({ block: 'center' })`)
-        await press(`${at} .gh-th-head button`, '질문')
+        await ev(`document.querySelector('${at} .gh-foot').scrollIntoView({ block: 'center' })`)
+        await press(`${at} .gh-foot button`, '질문')
         await type(q)
         await press(`${at} button[data-send^="ask:"]`)
         await wait(`window.__asked?.length === ${n + 1}`)
@@ -7468,7 +7817,227 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(await ev(`window.__on2.filter((x) => x === '${ids[0]}')`), [], `${name}: not for a moment on the other`)
       await ev('window.__on2 = undefined')
     }
+    // A long comment of a thread on the diff can be read to its last line in the list too, beside the open entry and without it; so can what ends the list and the open entry.
+    const [end, last] = ['The very last line.', (sel) => `[...document.querySelectorAll('${sel}')].filter((e) => e.checkVisibility()).at(-1)`]
+    const long = Array.from({ length: 40 }, (_, i) => `Paragraph ${i}. The label is read by the list and by the form.`).join('\n\n') + '\n\n```ts\nconst one = 1\n```\n\n' + end
+    await ev(`window.__gh.threads().find((x) => x.id === 'seed-thread').comments[0].body = ${JSON.stringify(long)}`)
+    await refresh()
+    /** Turns the wheel over `box` until all of `target` is in its visible part. */
+    const reach = async (box, target, what) => {
+      const seen = () => ev(`(() => { const e = ${target}, b = document.querySelector('${box}').getBoundingClientRect(); if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= b.top && r.bottom <= Math.min(b.bottom, innerHeight) && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })()`)
+      await ev(`document.querySelector('${box}').scrollTop = 0`)
+      const [x, y] = await ev(`(() => { const r = document.querySelector('${box}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+      await mouse('mouseMoved', x, y)
+      for (let i = 0; i < 80 && !await seen(); i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 }); await sleep(60) }
+      assert.ok(await seen(), `${what}: the wheel reaches it`)
+    }
+    const listed = '.conv [data-id="seed-thread"]'
+    for (const wide of [false, true]) {
+      if (await open()) { await press('[data-anchor="wide.close"]'); await sleep(300) }
+      if (wide) await pressWide('seed-thread')
+      const what = wide ? 'beside the open entry' : 'list alone'
+      await ev(`document.querySelector('${listed}').scrollIntoView({ block: 'start' })`)
+      await sleep(300)
+      await shot(`wide-entry-cut-${wide ? 'open' : 'list'}-${tag}`)
+      assert.ok(await ev(`document.querySelector('${listed} .conv-more')?.checkVisibility() ?? false`), `${what}: a cut comment has More`)
+      await press(`${listed} .conv-more`)
+      await reach('.plist', last(`${listed} .md p`), `${what}, last line`)
+      assert.equal(await ev(`${last(`${listed} .md p`)}.textContent`), end)
+      await shot(`wide-entry-whole-${wide ? 'open' : 'list'}-${tag}`)
+      await press(`${listed} .conv-more`)
+      await reach('.plist', last('.plist button'), `${what}, end of the list`)
+      if (!wide) continue
+      await reach('.wide', last('.wide .gh-reply textarea'), 'open entry, reply box')
+      await reach('.wide', last('.wide button'), 'open entry, last button')
+    }
     console.log('PASS wide-entry')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
+  // The conversation tab: one box per entry, the comments of a thread joined in it, its reply box and buttons last.
+  if (scene === 'thread-boxes') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const tag = process.env.THEME ?? 'dark'
+    const item = (id) => `.conv [data-id="${id}"]`
+    const refresh = async () => { await ev(`document.querySelector('.gh-pr button:last-child').click()`); await sleep(600) }
+    // Two threads with a reply, one of them in a long path, and the resolved one that can be opened again.
+    await ev(`(() => {
+      const all = window.__gh.threads(), of = (id) => all.find((x) => x.id === id)
+      const reply = (id, body) => of(id).comments.push({ ...of(id).comments[0], id: id + '-reply', author: 'contributor', body, viewerCanUpdate: true, viewerCanDelete: true })
+      reply('apart-1', 'It is: the header uses it.')
+      reply('apart-2', 'They share one now.')
+      Object.assign(of('gone-file'), { path: 'packages/storefront/src/features/checkout/components/' + 'summary-'.repeat(8) + 'panel.tsx' })
+      Object.assign(of('done'), { viewerCanUnresolve: true })
+      window.__handlers['gh.checkout'] = async () => ({ ok: true })
+    })()`)
+    await refresh()
+    await conversation(true)
+    await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+    await sleep(1500)
+    await ev(`document.querySelector('${item('seed-thread')}').scrollIntoView({ block: 'start' })`)
+    await sleep(300)
+    await shot(`thread-boxes-${tag}`)
+    await ev(`document.querySelector('${item('gone-file')}').scrollIntoView({ block: 'start' })`)
+    await sleep(300)
+    await shot(`thread-boxes-end-${tag}`)
+    await ev(`document.querySelector('${item('apart-1')} .conv-wide').click()`)
+    await sleep(600)
+    await shot(`thread-boxes-wide-${tag}`)
+    await key('Escape', 'Escape')
+    await sleep(300)
+
+    const boxes = await ev(`[...document.querySelectorAll('.conv-item')].map((e) => {
+      const s = getComputedStyle(e), b = e.getBoundingClientRect(), next = e.nextElementSibling?.getBoundingClientRect()
+      return { id: e.dataset.id, edges: ['Top', 'Right', 'Bottom', 'Left'].every((x) => parseFloat(s['border' + x + 'Width']) >= 1), gap: next ? next.top - b.bottom : 8, apart: s.backgroundColor !== getComputedStyle(document.querySelector('.plist')).backgroundColor }
+    })`)
+    assert.ok(boxes.length > 9)
+    assert.deepEqual(boxes.filter((b) => !b.edges || b.gap < 8 || !b.apart), [], 'every entry is a box of its own, with a gap')
+
+    // The reply is in its thread's box, beside a line from picture to picture, and the reply box and the buttons are last.
+    const thread = await ev(`(() => {
+      const box = document.querySelector('${item('apart-1')}'), said = [...box.querySelectorAll('.gh-c')], foot = box.querySelector('.gh-foot'), line = getComputedStyle(said[0], '::before')
+      const pictures = said.map((e) => e.querySelector('.gh-avatar').getBoundingClientRect()), x = said[0].getBoundingClientRect().left + parseFloat(line.left)
+      return {
+        said: said.map((e) => e.querySelector('.md').textContent), rules: said.map((e) => getComputedStyle(e).borderTopWidth),
+        line: line.width === '1px' && x > pictures[0].left && x < pictures[0].right && parseFloat(line.height) > 0 && getComputedStyle(said[1], '::before').content === 'none',
+        beside: said.every((e, i) => e.querySelector('.md').getBoundingClientRect().left >= pictures[i].right),
+        last: foot === foot.parentElement.lastElementChild && [...foot.querySelectorAll('textarea, .gh-foot > .gh-row > button')].map((e) => e.dataset.key ?? e.textContent)
+      }
+    })()`)
+    assert.deepEqual(thread, { said: ['This one repeats the label above.', 'It is: the header uses it.'], rules: ['0px', '0px'], line: true, beside: true, last: ['reply:apart-1', '질문', '해결'] })
+
+    // Tab goes on as the eye does, and the place is heard whole.
+    const stops = await ev(`[...document.querySelectorAll('${item('apart-1')} :is(button, a, textarea)')].filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top + b.height / 2), b.left] })`)
+    assert.ok(stops.every(([y, x], i) => !i || y > stops[i - 1][0] + 4 || x > stops[i - 1][1]), JSON.stringify(stops))
+    assert.deepEqual(await ev(`(() => { const e = document.querySelector('${item('apart-1')}'), place = e.querySelector('.gh-where'); return [place.textContent, place.ariaLabel, e.querySelector('.gh-folder').textContent, e.querySelector('.gh-folder').title] })()`),
+      ['widget-03.tsx:90', 'src/widget-03.tsx:90', 'src', 'src/widget-03.tsx'])
+
+    // Becoming the current one moves nothing, and it looks different.
+    const looks = () => ev(`(() => { const e = document.querySelector('${item('apart-1')}'), s = getComputedStyle(e); return [e.getBoundingClientRect().height, s.borderTopColor, s.backgroundColor] })()`)
+    const idle = await looks()
+    await ev(`document.querySelector('[data-anchor="ghrow.apart-1"]').click()`)
+    await wait(`document.querySelector('${item('apart-1')}').ariaCurrent === 'true'`)
+    const current = await looks()
+    assert.equal(current[0], idle[0])
+    assert.ok(current[1] !== idle[1] && current[2] !== idle[2], JSON.stringify([idle, current]))
+
+    // The empty reply box is open: one press on Ask below it is enough.
+    await press(`${item('apart-1')} .gh-reply textarea`)
+    await press(`${item('apart-1')} .gh-foot button`, '질문')
+    assert.equal(await ev('document.activeElement.dataset.key'), 'ask:apart-1')
+    await key('Escape', 'Escape')
+
+    // The thread is drawn again under the keyboard: it stays on Resolve.
+    const resolve = `[...document.querySelectorAll('${item('apart-1')} button')].find((e) => e.textContent === '해결')`
+    await key('Shift', 'ShiftLeft', 8)
+    await ev(`window.__was = ${resolve}; window.__was.focus(); window.__gh.threads().find((x) => x.id === 'apart-1').comments[0].body += ' Edited.'`)
+    await refresh()
+    await wait(`document.querySelector('${item('apart-1')}').textContent.includes('Edited.')`)
+    assert.deepEqual(await ev(`[window.__was.isConnected, document.activeElement === ${resolve}]`), [false, true])
+
+    // Folded, the resolved one can be opened and unresolved from its head; open, from its foot.
+    const undo = (at) => ev(`[...document.querySelectorAll('${item('done')} ${at} button')].filter((e) => e.textContent === '해결 취소').length`)
+    assert.deepEqual([await ev(`document.querySelector('${item('done')} .gh-disclosure').ariaExpanded`), await undo('.gh-th-head')], ['false', 1])
+    await press(`${item('done')} .gh-disclosure`)
+    assert.deepEqual([await ev(`document.querySelector('${item('done')} .gh-disclosure').ariaExpanded`), await undo('.gh-th-head'), await undo('.gh-foot')], ['true', 0, 1])
+
+    // The narrowest list.
+    await ev(`document.querySelector('.plist').style.width = '300px'`)
+    await sleep(300)
+    await ev(`document.querySelector('${item('gone-file')}').scrollIntoView({ block: 'start' })`)
+    await sleep(300)
+    await shot(`thread-boxes-narrow-${tag}`)
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
+    console.log('PASS thread-boxes')
+    process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+  }
+  // The foot of a long thread: its end also at full width, and pressed on the diff it leaves the keys and the place to the reader.
+  if (scene === 'thread-foot') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    const tag = process.env.THEME ?? 'dark'
+    const refresh = async () => { await ev(`document.querySelector('.gh-pr button:last-child').click()`); await sleep(600) }
+    /** Told at the end, all of them: each is a fault of its own. */
+    const faults = []
+    const check = (ok, what) => { if (!ok) faults.push(what) }
+    const card = '.diff #ght-seed-thread'
+    const long = (n) => Array.from({ length: n }, (_, i) => `Widget ${i + 1} takes its label from [the list](https://example.com/${i + 1}).`).join('\\n\\n')
+    await ev(`{ const all = window.__gh.threads().find((x) => x.id === 'apart-2').comments; all[0].body = '${long(90)}'; all.push({ ...all[0], id: 'own-last', author: 'contributor', body: 'It is.', viewerCanUpdate: true, viewerCanDelete: true }) }`)
+    await refresh()
+    await conversation()
+
+    // The empty reply box is open: Resolve takes one press, and the next key is a shortcut again.
+    const toDiff = async () => { await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`); await wait(`document.querySelector('${card} .gh-reply textarea')?.getBoundingClientRect().height > 0`); await sleep(1500) }
+    const folded = `!!document.querySelector('${card}.folded')`
+    await toDiff()
+    await press(`${card} .gh-reply textarea`)
+    await press(`${card} .gh-foot button`, '해결')
+    await wait(folded)
+    await sleep(800)
+    await key('b', 'KeyB')
+    await sleep(300)
+    check(await ev(`document.body.classList.contains('list-collapsed')`), 'a review key works after Resolve: ' + await ev(`document.querySelector('[data-anchor="bar.message"]').textContent`))
+    if (await ev(`document.body.classList.contains('list-collapsed')`)) await key('b', 'KeyB')
+
+    // Resolved from the end of a thread taller than the pane: its folded row is on screen, clear of the file's head.
+    await ev(`Object.assign(window.__gh.threads().find((x) => x.id === 'seed-thread'), { isResolved: false, viewerCanResolve: true, viewerCanUnresolve: false }).comments[0].body = '${long(30)}'`)
+    await refresh()
+    await toDiff()
+    await key('Shift', 'ShiftLeft', 8) // the place it went to is not held any more
+    for (let i = 0; i < 3; i++) { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${card} .gh-foot').getBoundingClientRect().bottom - 800)`); await sleep(500) }
+    assert.ok(await ev(`document.querySelector('${card}').getBoundingClientRect().top < 0`), 'its head is above the pane')
+    await press(`${card} .gh-foot button`, '해결')
+    await wait(folded)
+    await sleep(1000)
+    const row = await ev(`(() => { const b = document.querySelector('${card} .gh-th-head').getBoundingClientRect(); return [Math.round(b.top), !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('#ght-seed-thread')] })()`)
+    check(row[1], `the folded row is on screen: ${row[0]}`)
+    await shot(`thread-foot-folded-${tag}`)
+
+    // At full width the foot is the end of the thread: it lies over nothing, and is reached by the wheel and by Page Down.
+    await ev(`document.querySelector('[data-anchor="convwide.apart-2"]').click()`)
+    await sleep(800)
+    const at = () => ev(`(() => {
+      const wide = document.querySelector('.wide'), w = wide.getBoundingClientRect(), foot = wide.querySelector('.gh-foot'), b = [...foot.querySelectorAll('button')].at(-1), r = b.getBoundingClientRect()
+      return { scrolls: wide.scrollHeight > wide.clientHeight * 2, last: foot === wide.querySelector('.gh-thread').lastElementChild, away: foot.getBoundingClientRect().top > w.bottom, reach: document.elementFromPoint(r.left + r.width / 2, r.bottom - 3) === b }
+    })()`)
+    const start = await at()
+    assert.ok(start.scrolls)
+    check(start.last && start.away, `the foot is the last thing of the thread: ${JSON.stringify(start)}`)
+    await shot(`thread-foot-start-${tag}`)
+    const pane = await ev(`(() => { const b = document.querySelector('.wide').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 } })()`)
+    for (let i = 0; i < 12; i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', ...pane, deltaX: 0, deltaY: 600 }); await sleep(100) }
+    await sleep(500)
+    check((await at()).reach, 'the wheel reaches the last button')
+    await ev(`document.querySelector('.wide').scrollTop = 0; document.querySelector('.wide').focus()`)
+    for (let i = 0; i < 8; i++) { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 }); await sleep(400) }
+    check((await at()).reach, 'Page Down reaches the last button')
+    await shot(`thread-foot-end-${tag}`)
+    // At the end, each box opens whole and takes the keyboard.
+    const whole = async (what, box) => {
+      const cut = await ev(`[...document.querySelectorAll('.wide ${box} :is(textarea, button)')].filter((e) => { const b = e.getBoundingClientRect(); return [b.top + 3, b.bottom - 3].some((y) => !e.contains(document.elementFromPoint(b.left + b.width / 2, y))) }).map((e) => e.textContent || e.dataset.key)`)
+      check(!cut.length && await ev(`document.activeElement.matches('.wide ${box} textarea')`), `${what} shows its whole box: ${cut}`)
+      await shot(`thread-foot-${what}-${tag}`)
+    }
+    const end = () => ev(`document.querySelector('.wide').scrollTop = 1e6`)
+    await press('.wide [data-anchor="edit.own-last"]')
+    await whole('edit', '.gh-edit')
+    await press('.wide .gh-edit button', '취소')
+    await end()
+    await press('.wide .gh-foot button', '질문')
+    await whole('ask', '.gh-foot .gh-ask')
+    // Pressed again, Ask closes its box and keeps the keyboard.
+    await press('.wide .gh-foot button[data-anchor^="ask:"]')
+    check(await ev(`!document.querySelector('.wide .gh-ask') && document.activeElement.dataset.anchor === 'ask:apart-2'`), 'Ask keeps the focus when it closes its box')
+    await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.map((id) => [id, { text: 'It is.', at: '', agentId: 'claude' }])) })`)
+    await press('.wide .gh-foot button', '질문')
+    await type('Is it used?')
+    await press('.wide .gh-foot button[data-send^="ask:"]')
+    await wait(`!!document.querySelector('.wide [data-anchor^="more:"]')`)
+    await end()
+    await press('.wide [data-anchor^="more:"]')
+    await whole('follow-up', '.gh-asked .gh-ask')
+    assert.deepEqual(faults, [])
+    console.log('PASS thread-foot')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
   if (scene === 'thread-steady') {
@@ -8542,6 +9111,197 @@ if (process.argv[5] === 'gh') {
     console.log('ASK ?', JSON.stringify(await box())); await shot('ask-key')
     if (process.env.SEND) { await press('.gh-compose button', '질문'); await sleep(1200); console.log('ASK sent', JSON.stringify(await box()), await ev(`[...document.querySelectorAll('.ask-q, .q, .card .quote, blockquote')].map(e => e.textContent.trim().slice(0, 80)).join(' | ')`)); await shot('ask-sent') }
   }
+  // The page redraws by itself while the pointer or Space is down: a drag keeps its range, a press acts once.
+  if (scene === 'redraw-press') {
+    const wrong = []
+    const check = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`), console.log(wrong.at(-1)); else console.log('ok', what) }
+    const card = '#card-negative-total', doc = 'JSON.parse(window.__ackBuffer())'
+    const title = () => ev("document.querySelector('h1').textContent")
+    let n = 0
+    // An agent reports: its message changes the finding's card, and with it everything drawn in that file's editor.
+    const report = () => ev(`(() => {
+      const doc = ${doc}
+      doc.title = 'Report ${++n}'
+      doc.findings[0].thread.push({ id: 'report-${n}', from: 'agent', at: new Date().toISOString(), text: 'Report ${n} from the agent.' })
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    const landed = async (what) => {
+      for (let i = 0; i < 30 && await title() !== `Report ${n}`; i++) await sleep(50)
+      check(`the redraw after ${what}`, [await title(), await ev(`document.querySelector('${card}').textContent.includes('Report ${n} from the agent.')`)], [`Report ${n}`, true])
+    }
+    const dragWith = async ([x1, y1], [x2, y2], during) => {
+      await click(x1, y1); await sleep(400)
+      await mouse('mousePressed', x1, y1)
+      for (let i = 1; i <= 10; i++) {
+        await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10); await sleep(16)
+        if (i === 5) await during?.()
+      }
+      await sleep(100)
+      await mouse('mouseReleased', x2, y2, 1, 0)
+      await sleep(900)
+    }
+
+    // Code: the range, its buttons, and the lines the ask button takes.
+    await scrollTo('.editor.modified .view-line', 'item.price'); await sleep(500)
+    const line = 'item.price * Math.max'
+    const code = async (during) => {
+      await dragWith(await at(line, 'item'), await at(line, 'max', true), during)
+      return ev(`[document.querySelectorAll('.gh-sel button').length, [...document.querySelectorAll('.editor.modified .selected-text')].reduce((w, e) => w + Math.round(e.getBoundingClientRect().width), 0)]`)
+    }
+    const plain = await code()
+    await shot('redraw-code-plain')
+    check('code dragged through a redraw', await code(report), plain)
+    await shot('redraw-code')
+    await landed('a drag over code')
+    await press('.gh-sel button[aria-keyshortcuts="?"]')
+    check('the ask box after the drag', await ev("/\\b5\\b/.exec(document.querySelector('.gh-compose .gh-where')?.textContent)?.[0]"), '5')
+    await key('Escape', 'Escape'); await sleep(400)
+
+    // Text of a card.
+    const words = 'clamps TEN, but VIP and HALF'
+    const ends = () => ev(`(() => {
+      const walk = document.createTreeWalker(document.querySelector('${card}'), NodeFilter.SHOW_TEXT)
+      for (let t; (t = walk.nextNode());) {
+        const i = t.data.indexOf(${JSON.stringify(words)})
+        if (i < 0) continue
+        const r = document.createRange(), box = (k) => (r.setStart(t, k), r.setEnd(t, k + 1), r.getBoundingClientRect())
+        const a = box(i), b = box(i + ${words.length - 1})
+        return [[a.left + 1, a.top + a.height / 2], [b.right, b.top + b.height / 2]]
+      }
+    })()`)
+    await ev(`document.querySelector('${card}').scrollIntoView({ block: 'center' })`); await sleep(600)
+    const text = async (during) => { const [a, b] = await ends(); await dragWith(a, b, during); return ev("[getSelection().toString(), [...document.querySelectorAll('.ac-ask')].some(e => e.checkVisibility())]") }
+    const said = await text()
+    await shot('redraw-text-plain')
+    check('card text dragged through a redraw', await text(report), said)
+    check('the card text and its ask button', said, [words, true])
+    await shot('redraw-text')
+    await landed('a drag over a card')
+    await click(...await ev("(() => { const r = [...document.querySelectorAll('.ac-ask')].find(e => e.checkVisibility()).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")); await sleep(500)
+    check('the ask box after the drag over a card', await ev(`document.querySelector('${card} .ask-more')?.textContent.includes(${JSON.stringify(words)})`), true)
+    await key('Escape', 'Escape'); await sleep(400)
+
+    // Buttons.
+    const writes = () => ev('window.__gh.writes.length')
+    const decision = () => ev(`${doc}.findings[0].decision?.state ?? null`)
+    const thread = await ev(`[...document.querySelectorAll('.gh-thread button[data-write]')].find(b => b.textContent.startsWith('해결') && b.checkVisibility())?.closest('.gh-thread').id`)
+    await press(`#${thread} button[data-write]`, '해결', report)
+    check('Resolve pressed through a redraw', await writes(), 1)
+    await landed('a press on Resolve')
+    await press(`${card} button`, '수락', report)
+    check('Accept pressed through a redraw', await decision(), 'accepted')
+    const undo = async () => { await key('u', 'KeyU'); await sleep(700); check('undone', await decision(), null) }
+    await undo() // a decided card shows no messages
+    await landed('a press on Accept')
+    await ev(`document.querySelector('${card} [data-anchor="btn.accept"]').focus()`)
+    const space = (type) => cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'keyDown' ? { text: ' ' } : {}) })
+    await space('keyDown')
+    await report(); await sleep(200)
+    await space('keyUp'); await sleep(700)
+    check('Accept pressed with Space through a redraw', await decision(), 'accepted')
+    await undo()
+    await landed('Space on Accept')
+    // The press never ends on the button: what waited is drawn all the same, and nothing is accepted.
+    for (const [how, end] of [
+      ['cancelled', () => ev("dispatchEvent(new PointerEvent('pointercancel'))")],
+      ['left with the window', () => ev("dispatchEvent(new Event('blur'))")],
+      ['released outside the window', () => mouse('mouseMoved', 700, 300, 0, 0)]
+    ]) {
+      const accept = `${card} [data-anchor="btn.accept"]`
+      let p
+      for (let i = 0; i < 10 && !p; i++) {
+        await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${accept}').getBoundingClientRect().top - 500)`); await sleep(400)
+        p = await rectOf(accept)
+      }
+      if (!p) throw new Error('Accept is not on screen')
+      const [x, y] = p
+      await mouse('mousePressed', x, y)
+      await report(); await sleep(200)
+      check(`the page during a press that is ${how}`, await title(), `Report ${n - 1}`)
+      await end()
+      await landed(`a press ${how}`)
+      await mouse('mouseReleased', 700, 300, 1, 0)
+      check(`the decision after a press ${how}`, await decision(), null)
+    }
+
+    // The popover of the review skills closes on the press, which redraws: the button under it still gets its click.
+    await ev(`(() => {
+      const doc = ${doc}
+      doc.findings[0].explain = { steps: [{ id: 'walk', kind: 'trace', hops: [10, 11, 12].map((line) => ({ path: 'src/cart.ts', line, ref: 'head', note: 'Stop at ' + line })) }], requests: [] }
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await sleep(500)
+    await press(`${card} [data-anchor="btn.explain"]`)
+    const stop = () => ev("document.querySelector('.walk-note')?.textContent.match(/Stop at \\d+/)?.[0]")
+    check('the walkthrough', await stop(), 'Stop at 10')
+    await press('.skills-btn')
+    check('the skills popover', await ev("!!document.querySelector('.skills-pop')"), true)
+    await press('[data-anchor="walk.next"]')
+    check('Next pressed while the skills popover is open', [await stop(), await ev("!!document.querySelector('.skills-pop')")], ['Stop at 11', false])
+    await key('Escape', 'Escape'); await sleep(500)
+
+    // A read of the PR ends while Submit is held: the comment it brings was not in the dialog, so nothing goes out.
+    const submits = () => ev("window.__gh.writes.filter(w => w.op === 'submit').length")
+    const addDraft = () => ev(`window.__handlers['gh.mutate']({ expectedHead: window.__gh.pr.headSha, mutation: { op: 'reply', threadId: window.__gh.threads()[0].id, body: 'A draft from github.com' } })`)
+    const refresh = () => ev("document.querySelector('[data-anchor=\"btn.ghRefresh\"]').click()")
+    await addDraft(); await refresh(); await sleep(1200)
+    await press('[data-anchor="btn.ghSubmit"]')
+    const count = () => ev("document.querySelector('.gh-submit .gh-hint')?.textContent.match(/\\d+/)?.[0]")
+    check('the comments in the dialog', await count(), '1')
+    // Asked before the press, answered during it.
+    const holdRead = async () => {
+      await ev(`(() => {
+        const answered = new Promise((go) => { window.__answerRead = go })
+        for (const name of ['gh.load', 'gh.reload']) { const read = window.__handlers[name]; window.__handlers[name] = async (input) => (await answered, read(input)) }
+      })()`)
+      await refresh()
+    }
+    await holdRead()
+    await press('.gh-submit button.primary', '', async () => { await addDraft(); await ev('window.__answerRead()'); await sleep(1200) })
+    check('Submit held while a comment came', [await submits(), await count(), await ev("!!document.querySelector('.gh-submit [role=alert]')")], [0, '2', true])
+    await shot('redraw-submit')
+    await press('.gh-submit button.primary')
+    check('Submit pressed again', await submits(), 1)
+    await sleep(1200)
+
+    // The read brings a new commit instead, with nothing pending: what was pressed was drawn for the old one, so nothing goes to the new one.
+    await ev("Object.assign(window.__gh.pr, { isDraft: false, reviewDecision: 'APPROVED', baseRef: 'main' }); window.__merge = { methods: ['SQUASH'], method: 'SQUASH', approvals: 1, checks: { passed: 1, running: 0, failing: [] } }")
+    await refresh(); await sleep(1200)
+    const sent = (op) => ev(`window.__gh.writes.filter(w => w.op === '${op}').length`)
+    const shownHead = () => ev(`${doc}.github.headSha[0]`)
+    for (const [what, op, sel, digit, open] of [
+      ['Approve', 'submit', '.gh-submit button.primary', 'a', async () => { await press('[data-anchor="btn.ghSubmit"]'); await press('[data-anchor="submit.APPROVE"]') }],
+      ['Merge', 'merge', '[data-anchor="merge.go"]', 'e', () => press('[data-anchor="btn.ghMerge"]')],
+      ['Viewed over the file', 'viewed', '[data-anchor="header.viewed.src/cart.ts"]', 'c', () => {}],
+      ['Viewed in the list', 'viewed', '[data-anchor="file.viewed.src/cart.ts"]', 'd', () => press('[data-anchor="tab.files"]')]
+    ]) {
+      await open()
+      const before = await sent(op)
+      await holdRead()
+      await press(sel, '', async () => {
+        await ev(`(() => {
+          window.__gh.pr.headSha = '${digit}'.repeat(40)
+          window.__handlers['gh.fresh'] = async ({ key }) => {
+            const next = ${doc}
+            next.github.headSha = '${digit}'.repeat(40)
+            next.files.find(f => f.path === 'src/cart.ts').hunks[0].lines[0].text = '// Pushed ${digit}'
+            return { review: { ...next, findings: [] }, ...(key && { key }) }
+          }
+          window.__answerRead()
+        })()`)
+        for (let i = 0; i < 60 && await shownHead() !== digit; i++) await sleep(100)
+        await sleep(300)
+      })
+      await shot(`redraw-head-${digit}`)
+      check(`${what} held while a new commit came`, [await shownHead(), await sent(op) - before], [digit, 0])
+      await key('Escape', 'Escape'); await sleep(600)
+    }
+    await press('[data-anchor="file.viewed.src/cart.ts"]')
+    check('Viewed pressed again', await sent('viewed'), 1)
+    if (wrong.length) throw new Error(wrong.join('\n'))
+    console.log('PASS a redraw in the middle of a drag or a press')
+    process.exit(0)
+  }
   // The buttons at the end of a selection: comment (GitHub only) and ask, and one ask button on screen wherever the selection is.
   if (scene === 'select-buttons') {
     const assert = (await import('node:assert/strict')).default
@@ -8736,7 +9496,7 @@ if (process.argv[5] === 'gh') {
     if (gh) {
       await press('.gh-sel button:not([aria-keyshortcuts])')
       await until("document.querySelector('.gh-compose textarea') === document.activeElement")
-      assert.ok(await ev("!!document.querySelector('.gh-compose .gh-mark')"), 'comment opens the GitHub comment box')
+      assert.ok(await ev("!!document.querySelector('.gh-compose .gh-mark:not(.ask-mark)')"), 'comment opens the GitHub comment box')
       await key('Escape', 'Escape')
       await sleep(400)
       await select()
@@ -8744,7 +9504,7 @@ if (process.argv[5] === 'gh') {
     await press('.gh-sel button[aria-keyshortcuts="?"]')
     await until("document.querySelector('.gh-compose textarea') === document.activeElement")
     const pressed = await box()
-    assert.ok(await ev("!document.querySelector('.gh-compose .gh-mark')"), 'ask opens the question box')
+    assert.ok(await ev("!!document.querySelector('.gh-compose .ask-mark') && !document.querySelector('.gh-compose .gh-mark:not(.ask-mark)')"), 'ask opens the question box')
     await key('Escape', 'Escape')
     await sleep(400)
     await select()
@@ -8960,11 +9720,7 @@ if (process.argv[5] === 'gh') {
     }
     const show = async (t) => { await ev(`(() => { const c = [...document.querySelectorAll('.gh-asked')].find(e => e.textContent.includes(${JSON.stringify(t)})); c && document.querySelector('.diff').scrollBy(0, c.getBoundingClientRect().top - 260) })()`); await sleep(700) }
     const cards = () => ev(`[...document.querySelectorAll('.gh-asked')].map(c => c.innerText.replace(/\\s+/g, ' ').slice(0, 160))`)
-    // The session's skills come as an outside write some seconds after the start: that redraw can move the box as it is pressed.
-    for (let i = 0; process.env.AGENT && !(await ev('!!JSON.parse(window.__text).skills')); i++) {
-      if (i === 150) throw new Error('the skills of the session did not come')
-      await sleep(100)
-    }
+    if (process.env.AGENT) await skillsCame()
     if (scene === 'ask-left') {
       // Orca shows the agent's workspace while it types: the frame can go before it hears how its question ended.
       const assert = (await import('node:assert/strict')).default
@@ -9281,6 +10037,93 @@ if (process.argv[5] === 'gh') {
         assert.equal(await ev('!!window.__floatingRead'), false, 'An unattached line never reads from a mutable branch')
         process.exit(0)
       }
+      if (test === 'matches') {
+        // Paths several files end with, one only GitHub's cut-off list could tell, one no file has, and a link with an address of its own.
+        await ev(`window.__handlers['file.read'] = async ({ path, resolveSuffix }) => {
+          (window.__reads ??= []).push(path)
+          const matches = { 'domain/model.md': ['admin/domain/model.md', 'docs/domain/model.md', 'src/users/domain/model.md'], 'short.md': ['docs/short.md', 'src/short.md'], 'checkout.ts': ['lib/checkout.ts', 'src/checkout.ts'], 'cut.md': [] }[path]
+          if (resolveSuffix && path === 'gone.md') throw new Error('\u2063i18n:cited.none{"path":"gone.md"}')
+          if (resolveSuffix && matches) return { path, text: '', matches, ...(path === 'cut.md' ? { partial: true } : {}) }
+          return { text: Array(path === 'src/short.md' ? 5 : 20).fill('Text of ' + path).join('\\n') }
+        }
+        window.__replies = { ${JSON.stringify(id)}: 'See domain/model.md:12, short.md:12, checkout.ts:3, gone.md:3 and cut.md:3, or [model.md:12](docs/domain/model.md#L12).' }`)
+        const until = async (expr) => {
+          for (let i = 0; i < 150; i++, await sleep(100)) if (await ev(expr)) return
+          throw new Error('Timed out: ' + expr)
+        }
+        await until(`!!document.querySelector('${card} .answer-ref')`)
+        const list = `document.querySelector('.walk .hintbar:not([hidden]) select')`
+        await ev(`orca.shell = { openExternal: async (u) => (window.__opened.push(u), { opened: true }) }`)
+        const code = (path) => until(`document.querySelector('.walk-host').style.opacity !== '0' && document.querySelector('.walk-host .view-lines')?.textContent.replace(/\\s+/g, ' ').includes(${JSON.stringify('Text of ' + path)}) === true`)
+        const notice = () => ev(`document.querySelector('.walk .hintbar:not([hidden])')?.innerText`)
+        const letter = async (k) => { // with its text, which the list goes by
+          await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: `Key${k.toUpperCase()}`, text: k })
+          await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: `Key${k.toUpperCase()}` })
+        }
+        const spoken = (path) => until(`[...document.querySelectorAll('.question-status > div')].some((x) => x.textContent.endsWith(${JSON.stringify('지금 보는 파일: ' + path)}))`)
+        const open = async (text) => { await openAnswer(); await press(`${card} .answer-ref`, text) }
+
+        await open('domain/model.md:12')
+        await code('src/users/domain/model.md')
+        assert.match(await notice(), /domain\/model\.md로 끝나는 파일이 3개/)
+        await spoken('src/users/domain/model.md')
+        assert.equal(await ev(`${list}.value`), 'src/users/domain/model.md', 'The file nearest to the question opens first')
+        await shot('cited-matches')
+        // By keyboard: the list's own letter, which is Dismiss elsewhere in the review.
+        await ev(`${list}.focus()`)
+        await letter('d')
+        await code('docs/domain/model.md')
+        await spoken('docs/domain/model.md')
+        assert.equal(await ev(`document.activeElement === ${list}`), true, 'The list keeps the focus')
+        assert.match(await ev(`document.querySelector('.walk-location').textContent`), /docs\/domain\/model\.md:12/)
+        // Its popup is the system's own, so the mouse's choice is made as the popup makes it.
+        await ev(`(() => { const list = ${list}; list.value = 'admin/domain/model.md'; list.dispatchEvent(new Event('change')) })()`)
+        await code('admin/domain/model.md')
+        await shot('cited-matches-picked')
+        await key('Escape', 'Escape')
+        await until(`document.querySelector('.walk').hidden`)
+
+        await open('domain/model.md:12')
+        await code('admin/domain/model.md')
+        assert.equal(await ev(`${list}.value`), 'admin/domain/model.md', 'The same link opens the file chosen before')
+        await key('Escape', 'Escape')
+
+        await open('short.md:12')
+        await code('docs/short.md')
+        assert.equal(await ev(`${list}.value`), 'docs/short.md', 'A nearer file without the cited line gives way')
+        await key('Escape', 'Escape')
+
+        await open('checkout.ts:3')
+        await code('src/checkout.ts')
+        assert.equal(await ev(`${list}.value`), 'src/checkout.ts', 'A guess among several says so, also when the diff has the file')
+        // The guide's own key for its level, elsewhere in the review.
+        await ev(`${list}.focus()`)
+        await letter('l')
+        await code('lib/checkout.ts')
+        await key('Escape', 'Escape')
+
+        for (const [ref, says, picture] of [['gone.md:3', /이 커밋에는 gone\.md로 끝나는 파일이 없어요/, 'cited-none'], ['cut.md:3', /일부만 보냈고/, 'cited-cut']]) {
+          await open(ref)
+          await until(`document.querySelector('.walk .hintbar:not([hidden]) button')`)
+          assert.match(await notice(), says)
+          assert.doesNotMatch(await notice(), /거부|다시 시도/, 'GitHub refused nothing, and trying again cannot help')
+          await shot(picture)
+          await ev(`window.__opened = []`)
+          await press('.walk .hintbar button', 'GitHub에서 파일 찾아보기')
+          const { github } = JSON.parse(readFileSync(join(here, `sandbox-pr1${REVIEW_EXT}`), 'utf8'))
+          assert.deepEqual(await ev('window.__opened'), [`https://github.com/${github.owner}/${github.repo}/tree/${github.headSha}`])
+          await key('Escape', 'Escape')
+        }
+
+        await ev('window.__reads = []')
+        await openAnswer()
+        await ev(`[...document.querySelectorAll('${card} .answer-ref')].find(e => e.textContent === 'model.md:12').click()`)
+        await code('docs/domain/model.md')
+        assert.ok(!(await ev('window.__reads')).includes('model.md'), 'The address of a link decides, not its words')
+        assert.equal(await ev(`!!${list}`), false)
+        console.log('PASS cited files: the first guess, the switch by keyboard and by choice, the choice kept, its speech, a missing cited line, no match, a cut-off list and a relative link')
+        process.exit(0)
+      }
       const answer = test === 'sequence' ? '시각은 12:30, 비율은 1:1.\n\n```mermaid\nsequenceDiagram\n A->>B: src/my file.ts:4\n Note over A: Read src/audit.ts:2\n B-->>A: src/cart.ts:10\n```' : '시작: `cart.ts:10`, 다음: `src/checkout.ts:3`.\n\n```mermaid\nflowchart LR\n A["cart.ts:10"] --> B["src/checkout.ts:3"]\n B --> C["src/my file.ts:4"]\n C --> D["src/one.ts:2 and src/two.ts:3"]\n C --> E["my dir/file.ts:5"]\n C --> F["src/api.ts calls src/checkout.ts:3"]\n```\n\n```mermaid\ninvalid diagram\n```\n\n`src/[id]/my file.ts:4` · [src/cart.ts:8](https://example.com/old) · `legacy.ts:2` · `./missing.ts:5`'
       assert.equal(await ev(`performance.getEntriesByType('resource').some(e => e.name.includes('/vendor/mermaid/'))`), false, 'Mermaid waits for an answer')
       await ev(`window.__handlers['file.read'] = async ({ path, ref, resolveSuffix }) => {
@@ -9533,13 +10376,13 @@ if (process.argv[5] === 'gh') {
       return ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
     }
     // Its button can be under the file's sticky header.
-    const toHead = async () => { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${thread} .gh-th-head').getBoundingClientRect().top - 300)`); await sleep(500) }
-    const ask = async (q) => { await toHead(); await press(`${thread} .gh-th-head button`, '질문'); await until(`!!document.querySelector('${thread} button[data-send^="ask:"]')`); await middle('button[data-send^="ask:"]'); await type(q); await press(`${thread} button[data-send^="ask:"]`); return sentId() }
+    const toHead = async () => { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${thread} .gh-foot').getBoundingClientRect().top - 300)`); await sleep(500) }
+    const ask = async (q) => { await toHead(); await press(`${thread} .gh-foot button`, '질문'); await until(`!!document.querySelector('${thread} button[data-send^="ask:"]')`); await middle('button[data-send^="ask:"]'); await type(q); await press(`${thread} button[data-send^="ask:"]`); return sentId() }
     const middle = async (sel) => { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${thread} ${sel}').getBoundingClientRect().top - 500)`); await sleep(700) }
     const openMore = async () => { await until(`!!document.querySelector('${thread} [data-anchor^="more:"]')`); await middle('[data-anchor^="more:"]'); await press(`${thread} [data-anchor^="more:"]`); await until(`!!document.querySelector('${thread} .gh-asked .gh-ask textarea')`); await middle('.gh-asked .gh-ask') }
     const follow = async (q) => { if (!(await ev(`!!document.querySelector('${thread} .gh-asked .gh-ask textarea')`))) await openMore(); await type(q); await press(`${thread} .gh-asked .gh-ask button.primary`); return sentId() }
     /** A minute without an answer: the thread takes a new question beside the late one. */
-    const wearOut = async () => { await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await until(`[...document.querySelectorAll('${thread} .gh-th-head button')].some((x) => x.textContent === '질문')`) }
+    const wearOut = async () => { await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await until(`[...document.querySelectorAll('${thread} .gh-foot button')].some((x) => x.textContent === '질문')`) }
     const answer = async (id, text, githubReply, more = {}) => {
       await ev(`Object.assign(window.__suggest, ${JSON.stringify({ [id]: { text, at: '', agentId: 'claude', githubReply, ...more } })})`)
       await until(`document.querySelector('${thread}').innerText.includes(${JSON.stringify(text)})`)
@@ -10428,8 +11271,10 @@ if (process.argv[5] === 'gh') {
     await sleep(1200)
     await press('.gh-asked [data-anchor^="more:"]')
     await type('Discard this follow-up')
+    await press('.gh-asked .gh-ask button', '취소') // listed above the diff only while its box is closed
     if (await ev('!!document.querySelector(\'#gh-away .fold-toggle[aria-expanded="false"]\')')) await press('#gh-away .fold-toggle')
     await press('#gh-away [data-anchor^="discard.away:"][data-anchor*=":ask-more:"]')
+    await press('.gh-asked [data-anchor^="more:"]')
     assert.equal(await ev("document.querySelector('.gh-asked textarea')?.value"), '')
   }
   if (scene === 'draft-send') {
@@ -10575,7 +11420,7 @@ if (process.argv[5] === 'gh') {
     await ev('window.__reads[3](); window.__reads[4]()')
 
     // Resolving folds the thread, and unfolds nothing when the read lands.
-    await ev(`[...document.querySelectorAll('${thread} .gh-th-head button')].find(b => /해결|Resolve/.test(b.textContent)).click()`)
+    await ev(`[...document.querySelectorAll('${thread} .gh-foot button')].find(b => /해결|Resolve/.test(b.textContent)).click()`)
     await saved(6)
     await reads(6)
     assert.ok(await ev(`document.querySelector('${thread}').matches('.folded')`))
@@ -10612,8 +11457,14 @@ if (process.argv[5] === 'gh') {
     await answer('Offline')
     await saved(9)
     await reads(9)
-    await ev('window.__offline = true; window.__reads[8]()')
-    await wait("document.querySelector('.gh-banner.err')")
+    await ev(`(() => { // the read is not made again by itself here
+      const later = window.setTimeout
+      window.setTimeout = (fn, ms, ...args) => ms === 3000 ? ((window.__again = true), 0) : later(fn, ms, ...args)
+      window.__offline = true
+      window.__reads[8]()
+    })()`)
+    await wait('window.__again')
+    assert.equal(await ev("document.querySelector('.gh-banner.err')"), null, 'it may pass: no warning yet')
     await answer('Back')
     await saved(10)
     await reads(10)
@@ -11474,6 +12325,120 @@ if (process.argv[5] === 'gh') {
     await scrollTo('.gh-c', 'kept range'); await sleep(400)
     await press('button', '해결'); await sleep(900); await shot('resolved')
   }
+  // GH=remote ... thread-scroll split|unified gh title-line (LOCAL=title-line): the code box shows its whole top line and both corners right under
+  // the file's title row at every zoom: at rest, with the row stuck, and while a file's end or a short file goes by under it. Read from
+  // the painted pixels.
+  if (scene === 'title-line') {
+    const assert = (await import('node:assert/strict')).default
+    const top = ev, page = await top('location.href')
+    await cdp('Page.navigate', { url: `${site}/thread-scroll.js` })
+    await top(`document.body.innerHTML = '<iframe style="position: fixed; inset: 0; border: 0; width: 1400px; height: 900px"></iframe>'; document.querySelector('iframe').src = ${JSON.stringify(page)}`)
+    { // From here on in the frame.
+    const ev = (code) => top(`frames[0].eval(${JSON.stringify(code)})`)
+    for (let i = 0; !await ev(`!!document.querySelector('.file[aria-label="src/widget-26.tsx"] .gh-top .gh-thread')`); i++) { assert.ok(i < 100, 'the page loads'); await sleep(100) }
+    const split = process.argv[4] === 'split'
+    const [long, short] = [24, 25].map((n) => `.file[aria-label="src/widget-${n}.tsx"]`)
+    const failed = []
+    assert.equal(await ev(`(() => { const file = document.querySelector('.file[aria-label="src/widget-26.tsx"]'); return file.querySelector('.gh-top .gh-thread').getBoundingClientRect().top - file.querySelector('.file-head').getBoundingClientRect().bottom })()`), 4, 'a gap between the title row and a comment on the whole file')
+    const look = async (file, d, name, picture) => {
+      const at = await ev(`(() => {
+        const of = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom } }
+        const host = document.querySelector('${file} .host')
+        return { box: of(host), head: of(document.querySelector('${file} .file-head')), radius: parseFloat(getComputedStyle(host).borderTopLeftRadius), split: !!host.querySelector('.side-by-side'), half: host.querySelector('.editor.modified').getBoundingClientRect().left }
+      })()`)
+      assert.equal(at.split, split, 'the asked view')
+      assert.ok(Math.abs(at.head.bottom - at.head.top - 44) < 0.1, `${name}: the title row keeps its height`)
+      const { data } = await cdp('Page.captureScreenshot')
+      const got = await ev(`(async () => {
+        const image = await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob())
+        const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d', { willReadFrequently: true })
+        const css = (color) => { pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data] }
+        const root = getComputedStyle(document.documentElement), page = css(root.getPropertyValue('--orca-background')), edge = css(root.getPropertyValue('--orca-border'))
+        pen.drawImage(image, 0, 0)
+        const d = ${d}, { left, right } = ${JSON.stringify(at.box)}, top = ${at.head.bottom}, r = ${at.radius}
+        const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+        const pixel = (x, y) => [...pen.getImageData(x, y, 1, 1).data]
+        // How much of the edge's colour the best pixel of an area has: 1 is all of it, 0 the page or anything else.
+        const line = (x0, x1, y0, y1) => { let best = 0; for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) best = Math.max(best, 1 - far(pixel(x, y), edge) / far(page, edge)); return best }
+        let whole = 1
+        // The browser puts the box on whole pixels before it draws: the straight part starts a radius in from there, not from its place in the layout.
+        const [x0, x1] = [Math.ceil(Math.round(left * d) + r * d), Math.floor(Math.round(right * d) - r * d)], column = (x) => line(x, x + 1, (top - 1) * d - 0.5, top * d)
+        for (let x = x0; x < x1; x++) whole = Math.min(whole, column(x))
+        // A second line across the box, below the top one.
+        let second = 0
+        for (let y = Math.ceil((top + 2) * d); y < (top + r + 4) * d; y++) { let row = 1; for (let x = Math.ceil((left + r) * d); x < (right - r) * d - 1; x += 7) row = Math.min(row, line(x, x + 1, y, y + 1)); second = Math.max(second, row) }
+        // On the round edge at 45 degrees, and the page outside it: a square corner has the whole line there, a round one at most its blur.
+        const arc = (r + 0.5) * Math.SQRT1_2, corner = (x, way, last) => {
+          const cx = (x + way * (r - arc)) * d, cy = (top + r - arc) * d
+          // Also its last pixel before the straight part: no gap where they meet.
+          return { round: Math.min(line(cx - 1, cx + 1, cy - 1, cy + 1), column(last)), outside: far(pixel(Math.floor(x * d + way * 0.5), Math.floor(top * d + 0.5)), page) / far(page, edge) }
+        }
+        // No shadow under the top line (in the right half's empty gutter), nor on the left half's first row before the divider.
+        const at = (x, y) => pixel(Math.round((x + ${at.half}) * d), Math.round((top + y) * d))
+        const shade = Math.max(far(at(6, 2), page), ${split && name.endsWith('long rest')} ? far(at(-3, 8), at(-14, 8)) : 0)
+        // The box's side lines, gone up beside the title row.
+        const beside = Math.max(...[left - 2, right - 1].map((x) => line(x * d, (x + 3) * d, (top - 20) * d, (top - 10) * d)))
+        return { whole, second, shade, beside, left: corner(left, 1, x0 - 1), right: corner(right, -1, x1) }
+      })()`)
+      console.log(name, JSON.stringify(got))
+      if (got.whole < 0.9) failed.push(`${name}: the top line is cut (${got.whole.toFixed(2)})`)
+      if (got.second > 0.4) failed.push(`${name}: a second line under the top one (${got.second.toFixed(2)})`)
+      if (got.beside > 0.1) failed.push(`${name}: a line beside the title row (${got.beside.toFixed(2)})`)
+      if (got.shade > 2) failed.push(`${name}: a shadow in the box (${got.shade.toFixed(1)})`)
+      for (const side of ['left', 'right']) {
+        if (got[side].round < 0.4) failed.push(`${name}: no ${side} corner (${got[side].round.toFixed(2)})`)
+        if (got[side].outside > 0.5) failed.push(`${name}: something outside the ${side} corner`)
+      }
+      if (picture) {
+        const clip = await cdp('Page.captureScreenshot', { clip: { x: at.box.left - 22, y: at.head.top - 8, width: at.box.right - at.box.left + 44, height: at.head.bottom - at.head.top + 60, scale: 1 } })
+        writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}title-line-${process.argv[4]}-${process.env.THEME ?? 'dark'}-${picture}.png`), Buffer.from(clip.data, 'base64'))
+      }
+    }
+    /** How far an edge of the file's code is below a title row stuck to the top. */
+    const under = (file, edge) => `(document.querySelector('${file} .track').getBoundingClientRect().${edge} - document.querySelector('.diff').getBoundingClientRect().top - 44)`
+    const places = [
+      ['long rest', long, 'top', 156], ['long stuck', long, 'top', -1], ['long far', long, 'top', -1200.5],
+      ['long end', long, 'bottom', 60], ['long last', long, 'bottom', 24.5], ['long leaving', long, 'bottom', 5],
+      ['short stuck', short, 'top', -30], ['short last', short, 'bottom', 24.5], ['short leaving', short, 'bottom', 5]
+    ]
+    // [zoom, pixels per point]: the browser's zoom steps on a plain and a retina screen. A zoomed frame is
+    // laid out as in a zoomed window, its lines in whole pixels; deviceScaleFactor shrinks the finished picture and blurs them.
+    for (const [zoom, dpr] of [[1, 2], [1, 1], [0.9, 1], [1.1, 1], [1.25, 1], [1.5, 1], [0.9, 2], [1.1, 2], [1.25, 2]]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: dpr, mobile: false })
+      await cdp('Runtime.evaluate', { expression: `Object.assign(document.querySelector('iframe').style, { zoom: ${zoom}, width: '${1400 / zoom}px', height: '${900 / zoom}px' })` })
+      for (const [place, file, edge, y] of places) {
+        // Editors draw late: until the place holds.
+        for (let i = 0, held = 0; held < 5; i++) {
+          assert.ok(i < 200, 'the place holds')
+          held = await ev(`new Promise((done) => {
+            const off = ${under(file, edge)} - ${y}
+            document.querySelector('.diff').scrollBy({ top: off, behavior: 'instant' })
+            setTimeout(() => done(Math.abs(off) < 1), 30)
+          })`) ? held + 1 : 0
+        }
+        await look(file, zoom * dpr, `zoom ${zoom} at ${dpr}x, ${place}`, zoom === 1 && dpr === 2 && place.replace(' ', '-'))
+      }
+      // Pixel by pixel to the end: the row waits, then goes up with the box, without a jump.
+      if (zoom === 1 && dpr === 1) for (const file of [long, short]) {
+        const tops = await ev(`(async () => {
+          const d = document.querySelector('.diff'), tops = []
+          d.scrollBy({ top: ${under(file, 'bottom')} - 60, behavior: 'instant' })
+          for (let i = 0; i < 90; i++) {
+            await new Promise(requestAnimationFrame)
+            tops.push(document.querySelector('${file} .file-head').getBoundingClientRect().top - d.getBoundingClientRect().top)
+            d.scrollBy({ top: 1, behavior: 'instant' })
+          }
+          return tops
+        })()`)
+        assert.ok(tops[0] === 0 && tops.at(-1) < -20 && tops.every((y, i) => !i || (tops[i - 1] - y >= 0 && tops[i - 1] - y <= 1)), `the row jumps: ${tops}`)
+      }
+    }
+    assert.deepEqual(failed, [])
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    console.log(`PASS title-line ${process.argv[4]} ${process.env.THEME ?? 'dark'}`)
+    process.exit(0)
+    }
+  }
   if (scene === 'viewed-fold') {
     // GH=remote PERSIST=1 LOCAL=viewed ... thread-scroll: the PR cases. PERSIST=1 ... sample: a review without a PR.
     // Every case starts from a fresh load and runs, so one failure does not hide the next.
@@ -11706,8 +12671,13 @@ if (process.argv[5] === 'gh') {
     await test('a failed read over a saved copy does not end what the person did before the answer', async () => {
       await load({ hold: true, copy: true }, true)
       await press('[data-anchor="tab.files"]')
-      await ev("window.__loadPr(Promise.reject(new Error('\\u2063i18n:gh.err.network{}'))); true")
-      await wait("document.querySelector('.gh-banner')")
+      await ev(`(() => { // the read is not made again by itself here
+        const later = window.setTimeout
+        window.setTimeout = (fn, ms, ...args) => ms === 3000 ? ((window.__again = true), 0) : later(fn, ms, ...args)
+        window.__loadPr(Promise.reject(new Error('\\u2063i18n:gh.err.network{}')))
+      })()`)
+      await wait('window.__again')
+      assert.equal(await ev("document.querySelector('.gh-banner')"), null, 'it may pass: no warning yet')
       await press(`[data-anchor="file.${w(3)}"] .fname`)
       await ev(`window.__gh.viewed['${w(3)}'] = window.__gh.viewed['${w(4)}'] = 'VIEWED'; window.__handlers['gh.load'] = window.__handlers['gh.reload']; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
       await wait(`document.querySelector('${box(w(3))}')?.checked`)
@@ -13202,6 +14172,33 @@ if (process.argv[5] === 'keys-window') {
 // View settings (node real.mjs normal sample unified view-settings): the header's one gear and its menu. Every choice in it applies
 // and is saved with the menu open, a redraw keeps the menu, its focus and its scroll, the keys work with it open and closed, Esc and a
 // press outside give the focus back to the gear, and it fits 320 px and a short (zoomed) screen. Shots: W and THEME, closed and open.
+// Storage is full: a refused write asks the worker for room and goes again; with no room the bar says so, once.
+if (process.argv[5] === 'storage-full') {
+  const assert = (await import('node:assert')).strict
+  const { writeFileSync } = await import('node:fs')
+  await sleep(1500)
+  await key('Escape', 'Escape') // the guide of a first open
+  await ev(`(() => {
+    const set = orca.storage.set
+    window.__room = true
+    window.__asked = 0
+    orca.storage.set = async (k, v) => { if (window.__full) throw Object.assign(new Error('storage exceeds the 1024-key limit'), { code: 'action_failed' }); return set(k, v) }
+    window.__handlers['storage.free'] = async () => { window.__asked++; if (window.__room) window.__full = false; return { ok: true } }
+    window.__said = []
+    new MutationObserver(() => { const m = document.querySelector('[data-anchor="bar.message"]')?.textContent; if (m && m !== window.__said.at(-1)) window.__said.push(m) }).observe(document.body, { subtree: true, childList: true, characterData: true })
+    window.__full = true
+  })()`)
+  const focusView = async () => { const was = await ev(`orca.storage.get('focusMode')`); await key('f', 'KeyF'); await sleep(600); return [was ?? null, await ev(`orca.storage.get('focusMode')`) ?? null] }
+  const said = () => ev(`window.__said.filter((m) => m.includes('저장 공간이 가득')).length`)
+  assert.deepEqual([(await focusView())[1], await ev('window.__asked'), await said()], [true, 1, 0], 'room is made and the choice is saved')
+  await ev(`window.__room = false, window.__full = true`)
+  assert.deepEqual([await focusView(), await said()], [[true, true], 1], 'no room: not saved, and said')
+  writeFileSync(join(OUT, `storage-full-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await focusView()
+  assert.equal(await said(), 1, 'said once')
+  console.log('PASS: a full store makes room, or says so once')
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'view-settings') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -14444,6 +15441,11 @@ if (process.argv[5] === 'reopened') {
   // The same tab, mounted anew with its first read held.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
     Object.defineProperty(window, 'orca', { value: v, writable: true })
+    const later = window.setTimeout
+    window.setTimeout = (fn, ms, ...args) => later(fn, ms === 3000 ? ((skipped += 30_000), 0) : ms, ...args) // the wait before a failed read is made again, and its quiet time
+    const now = Date.now
+    let skipped = 0
+    Date.now = () => now() + skipped
     const load = window.__handlers['gh.load']
     window.__loads = 0
     window.__held = new Promise((ok) => (window.__release = ok))
@@ -14485,12 +15487,15 @@ if (process.argv[5] === 'reopened') {
   await wait('window.__loads === 2')
   await sleep(500)
   assert.deepEqual([await ev(banner), await ev(kept)], ['', typed], 'nothing new: all stays')
+  const place = `document.querySelector('.diff .file').getBoundingClientRect().top`, was = await ev(place)
   await ev('window.__moved = true')
   await ev(press(1))
   await wait(`(${banner}).includes('c0ffee')`)
   assert.equal(await ev('window.__loads'), 3)
   // As on any read that finds new commits, a line's thread moves to the conversation tab, with its text.
-  assert.deepEqual(await ev(kept), [90, 'Unsent on the file'])
+  assert.deepEqual((await ev(kept)).slice(1), ['Unsent on the file'])
+  // That text is now listed above the diff. On screen the code makes room for the banner (8 px margin) only: the scroll takes up that line's height.
+  assert.equal(await ev(`Math.round(${place} - document.querySelector('.gh-banner').getBoundingClientRect().height - 8)`), Math.round(was), 'the code stays below the banner')
   await conversation()
   await wait(`[...document.querySelectorAll('.conv textarea')].some((box) => box.value === 'Unsent on the line')`)
   await ev('window.__offline = true')
@@ -14500,6 +15505,332 @@ if (process.argv[5] === 'reopened') {
   const { data } = await cdp('Page.captureScreenshot')
   writeFileSync(join(OUT, 'reopened.png'), Buffer.from(data, 'base64'))
   console.log('PASS reopened')
+  ws.close(); chrome.kill(); process.exit(0)
+}
+// The person comes back to a review whose GitHub read failed, or is old: it is read again without a click.
+if (process.argv[5] === 'return-read') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr, what = expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr).catch(() => false)) return
+      await sleep(30)
+    }
+    assert.fail(`Timed out: ${what} ${JSON.stringify(await ev(`({ banner: ${banner}, loads: window.__loads, timers: [...window.__timers.values()].map((x) => x.ms) })`))}`)
+  }
+  const banner = `(document.querySelector('.gh-banner.err')?.textContent ?? '')`
+  // The waits before another try, and the clock, are the scene's: nothing here waits for real.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const later = window.setTimeout, clear = window.clearTimeout, start = Date.now()
+    window.__skip = 0
+    Date.now = () => start + window.__skip
+    window.__timers = new Map()
+    let id = 1e9
+    window.setTimeout = (fn, ms, ...args) => [3000, 7000, 15000].includes(ms) || ms >= 60000 ? (window.__timers.set(++id, { fn, ms }), id) : later(fn, ms, ...args)
+    window.clearTimeout = (x) => window.__timers.delete(x) || clear(x)
+    window.__tick = (least) => { for (const [x, { fn, ms }] of [...window.__timers]) if (ms >= least && ms < least * 1.5) window.__timers.delete(x), (window.__skip += ms), fn() }
+    window.__state = 'visible'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__state })
+    window.__look = (state) => { window.__state = state; document.dispatchEvent(new Event('visibilitychange')); if (state === 'visible') dispatchEvent(new Event('focus')) }
+    window.__press = () => (window.__pon['gh.reopened'] ?? []).forEach((fn) => fn({ owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }))
+    Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+      Object.defineProperty(window, 'orca', { value: v, writable: true })
+      const load = window.__handlers['gh.load'], skills = window.__handlers['skills.list']
+      window.__handlers['skills.list'] = (input) => Promise.resolve(skills(input)).finally(() => (window.__skills = true))
+      window.__loads = window.__done = 0
+      window.__handlers['gh.load'] = async (input) => {
+        window.__loads++
+        try {
+          await window.__held
+          if (window.__fail) throw Object.assign(new Error(window.__fail), window.__failCode ? { code: window.__failCode } : {})
+          return await load(input)
+        } finally { window.__done++ }
+      }
+    } })
+  })()` })
+  const url = await ev('location.href')
+  await cdp('Page.navigate', { url: 'about:blank' })
+  await cdp('Page.navigate', { url })
+  await wait(`!!document.querySelector('.gh-thread .gh-reply textarea')`)
+  await wait('window.__skills') // a new tab's last lookup: drawn once more after it
+  await sleep(100)
+  const coded = (code, params) => '\u2063i18n:' + code + (params ? JSON.stringify(params) : '')
+  const offline = coded('gh.err.network', { detail: 'error connecting to api.github.com\ncheck your internet connection' })
+  const fail = (message = '', code = '') => ev(`window.__fail = ${JSON.stringify(message)}; window.__failCode = ${JSON.stringify(code)}; true`)
+  const look = (state) => ev(`window.__look('${state}')`)
+  const loads = () => ev('window.__loads')
+  const skip = (ms) => ev(`window.__skip += ${ms}`)
+  const timers = () => ev(`[...window.__timers.values()].filter((x) => x.ms <= 15000).map((x) => x.ms)`)
+  const tried = async (n, held = false) => { await wait(`window.__loads === ${n} && ${held || `window.__done === ${n}`}`, `read ${n}`); await sleep(60) }
+  const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}return-read-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  let n = await loads()
+  // One that fails does not hide the next ones.
+  const broken = []
+  const check = (name, run) => run().catch((e) => { console.log(`FAIL ${name}: ${e.message.split('\n').slice(0, 8).join(' ')}`); broken.push(name) })
+
+  // 1. The read fails while nobody looks; the person returns.
+  await look('hidden')
+  await fail(offline)
+  await ev('window.__press()')
+  await tried(++n)
+  assert.deepEqual(await timers(), [], 'nothing is read again while nobody looks')
+  await fail()
+  await skip(10_000)
+  await look('visible')
+  await sleep(300)
+  await shot('returned')
+  await tried(++n)
+  assert.equal(await ev(banner), '', 'the warning is gone without a click')
+
+  // 2. A recent read is not made again; an old one is, once, with nothing redrawn.
+  await look('hidden'); await look('visible')
+  await sleep(150)
+  assert.equal(await loads(), n, 'read a moment ago')
+  await ev(`window.__nodes = ['.gh-thread', '[data-anchor="btn.ghRefresh"]', '.gh-reply textarea'].map((x) => document.querySelector(x)); true`)
+  await skip(61_000)
+  for (let i = 0; i < 5; i++) await look('hidden'), await look('visible')
+  await tried(++n)
+  assert.deepEqual(await ev('window.__nodes.map((x) => x.isConnected)'), [true, true, true], 'unchanged data is not drawn again')
+
+  // 3. It passes by itself: never a warning.
+  for (const [message, code] of [[offline], [coded('gh.err.graphql', { detail: 'Something went wrong' })], [coded('gh.err.changed', { detail: 'review updated' })],
+    [coded('gh.err.notFound', { detail: 'refresh the PR first' })], ['Request timed out', 'timeout'], ['worker gone']]) {
+    await fail(message, code)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    assert.deepEqual([await ev(banner), await timers()], ['', [3000]], message)
+    await fail()
+    await ev('window.__tick(3000)')
+    await tried(++n)
+    assert.deepEqual([await ev(banner), await timers()], ['', []], message)
+  }
+  assert.deepEqual(await ev('window.__nodes.map((x) => x.isConnected)'), [true, true, true], 'nor is a try that failed')
+
+  // 4. Still failing: the warning comes after the tries, with the reason.
+  await fail(offline)
+  await skip(61_000)
+  await look('visible')
+  for (const ms of [3000, 7000, 15000]) {
+    await tried(++n)
+    assert.deepEqual([await ev(banner), await timers()], ['', [ms]])
+    await ev(`window.__tick(${ms})`)
+  }
+  await tried(++n)
+  const said = await ev(banner)
+  assert.match(said, /새로 읽지 못했어요.*GitHub에 연결하지 못했어요: error connecting to api\.github\.com다시 시도$/s)
+  assert.deepEqual(await timers(), [], 'no more tries')
+  await shot('failed')
+  // Quick switching: no pile of reads.
+  for (let i = 0; i < 8; i++) await look('hidden'), await look('visible')
+  await sleep(150)
+  assert.ok(await loads() <= n + 1, 'at most one read')
+  await skip(10_000)
+  await fail()
+  await ev(`dispatchEvent(new Event('online'))`)
+  await wait(`!${banner}`, 'back online: the warning is gone')
+  n = await loads()
+  await shot('back')
+
+  // 5. Not signed in: said at once, and no tries.
+  await fail(coded('gh.err.auth'))
+  await skip(61_000)
+  await look('visible')
+  await wait(`${banner}.includes('gh auth login')`)
+  n++
+  await sleep(150)
+  assert.deepEqual([await loads(), await timers()], [n, []])
+  await skip(10_000)
+  await ev('window.__held = new Promise((ok) => (window.__release = ok)); true')
+  await look('visible')
+  await tried(++n, true)
+  assert.match(await ev(banner), /gh auth login/, 'the warning stays until a read succeeds')
+  await fail()
+  await ev('window.__release()')
+  await wait(`!${banner} && !!document.querySelector('.gh-thread .gh-reply textarea')`)
+
+  // 6. The rate limit: nothing before its time.
+  await fail(coded('gh.err.rateLimited', { detail: 'API rate limit exceeded', at: '10:20', until: await ev('Date.now()') + 61_000 + 600_000 }))
+  await skip(61_000)
+  await look('visible')
+  await tried(++n)
+  assert.match(await ev(banner), /10:20/)
+  await skip(120_000)
+  await look('hidden'); await look('visible')
+  await sleep(150)
+  assert.equal(await loads(), n, 'the limit is not over')
+  await fail()
+  await skip(120_000)
+  await ev('window.__tick(400000)')
+  await tried(++n)
+  assert.equal(await ev(banner), '')
+
+  // 7. The read lands while a reply is being typed.
+  const box = `document.querySelector('.gh-thread .gh-reply textarea')`
+  await ev(`${box}.scrollIntoView({ block: 'center' }); ${box}.focus(); true`)
+  await cdp('Input.insertText', { text: 'Unsent reply' })
+  await ev(`${box}.setSelectionRange(6, 6); document.querySelector('.diff').scrollTop -= 7; true`)
+  await sleep(200)
+  const place = `[${box}.value, ${box}.selectionStart, document.activeElement === ${box}, document.querySelector('.diff').scrollTop]`
+  for (const changed of [false, true]) {
+    const [text, caret, , top] = await ev(place)
+    await ev('window.__held = new Promise((ok) => (window.__release = ok)); true')
+    await skip(61_000)
+    await look('visible')
+    await tried(++n, true)
+    await cdp('Input.insertText', { text: ' more' })
+    if (changed) await ev(`(() => { const x = window.__gh.threads().at(-1); x.comments.push({ ...x.comments[0], id: 'landed', body: 'Landed with the read' }) })()`)
+    await ev('window.__release()')
+    await sleep(400)
+    assert.deepEqual(await ev(place), [text.slice(0, caret) + ' more' + text.slice(caret), caret + 5, true, top], `text, caret and scroll stay (${changed ? 'new' : 'same'} data)`)
+  }
+  await conversation()
+  await wait(`document.body.textContent.includes('Landed with the read')`)
+
+  // 8. What the person pressed says at once that it failed, also when they looked away while it read.
+  const hold = () => ev('window.__held = new Promise((ok) => (window.__release = ok)); true')
+  const land = async () => { await ev('window.__release()'); await wait(`window.__done === ${n}`); await sleep(100) }
+  const recover = async () => {
+    await fail()
+    await skip(61_000)
+    const before = await loads()
+    await look('visible')
+    // A quiet failure has no banner to wait for: a return while this read is on its way would share it.
+    await wait(`window.__loads > ${before} && window.__done === window.__loads && !${banner} && !!document.querySelector('.gh-thread')`)
+    await sleep(100)
+    n = await loads()
+  }
+  await check('refresh', async () => {
+    await fail(offline)
+    await hold()
+    await skip(61_000)
+    await ev(`document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+    await tried(++n, true)
+    await look('hidden'); await look('visible')
+    await land()
+    assert.match(await ev(banner), /GitHub에 연결하지 못했어요/, 'a failed 새로고침 is said')
+  })
+  await recover()
+  await check('conversation', async () => {
+    await ev(`window.__gh.postsFailed = { comments: ${JSON.stringify(offline)} }; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+    const again = `[...document.querySelectorAll('.conv button')].find((b) => b.textContent.includes('다시 시도'))`
+    await wait(`!!${again}`)
+    n = await loads()
+    await fail(offline)
+    await ev(`${again}.click()`)
+    await tried(++n)
+    assert.match(await ev(banner), /GitHub에 연결하지 못했어요/, 'so is a failed 다시 시도 in the Conversation tab')
+  })
+  await ev('delete window.__gh.postsFailed')
+  await recover()
+
+  // 9. Offline, back every 5 s: said once 25 s are over. Back after a longer absence, the tries come first again.
+  await check('returns', async () => {
+    await fail(offline)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    const told = []
+    for (let i = 0; i < 5; i++) {
+      await skip(5000)
+      await look('hidden'); await look('visible')
+      await tried(++n)
+      told.push(!!await ev(banner))
+    }
+    assert.deepEqual(told, [false, false, false, false, true])
+    await fail()
+    await skip(5000)
+    await look('visible')
+    await tried(++n)
+    await fail(offline)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    await look('hidden')
+    await skip(3_600_000)
+    await look('visible')
+    await tried(++n)
+    assert.deepEqual([await ev(banner), await timers()], ['', [3000]], 'an hour later one failure is no warning')
+  })
+  await recover()
+
+  // 10. The network comes back while the last try reads, and that one still fails: read once more.
+  await check('online', async () => {
+    await fail(offline)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    for (const ms of [3000, 7000]) await ev(`window.__tick(${ms})`), await tried(++n)
+    await hold()
+    await ev('window.__tick(15000)')
+    await tried(++n, true)
+    await ev(`dispatchEvent(new Event('online'))`)
+    await land()
+    assert.match(await ev(banner), /GitHub에 연결하지 못했어요/)
+    await fail()
+    await sleep(2000) // the wait after a read that just ended
+    await wait(`!${banner}`, 'the warning is gone without a click')
+  })
+  await recover()
+
+  // 11. Hidden for the account: a read that fails for another reason does not bring the PR back.
+  const threads = `document.querySelectorAll('[id^="ght-"]').length` // not the card that keeps the unsent reply
+  assert.ok(await ev(threads), 'threads are on screen')
+  for (const code of ['gh.err.auth', 'gh.err.account']) {
+    await check(code, async () => {
+      await fail(coded(code, { detail: 'other' }))
+      await skip(61_000)
+      await look('visible')
+      await tried(++n)
+      assert.equal(await ev(threads), 0, 'hidden')
+      await fail(offline)
+      await skip(10_000)
+      await look('visible')
+      await tried(++n)
+      assert.match(await ev(banner), /GitHub에 연결하지 못했어요/)
+      assert.equal(await ev(threads), 0, 'still hidden')
+    })
+    await recover()
+  }
+
+  // 12. A write refused for the branch's PR: the reason and a button for each PR, also while a failed read is still quiet.
+  await check('which', async () => {
+    const pr = { owner: 'selenehyun', repo: 'verdict-sandbox', state: 'OPEN' }
+    const which = coded('gh.err.whichPr', { detail: 'two', gone: 'none', full: 'none', shown: 0, prs: JSON.stringify([{ ...pr, number: 1, title: 'one' }, { ...pr, number: 2, title: 'two' }]) })
+    for (const quiet of [false, true]) {
+      if (quiet) {
+        await fail(offline)
+        await skip(61_000)
+        await look('visible')
+        await tried(++n)
+      }
+      await ev(`window.__mutate ??= window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async () => { throw new Error(${JSON.stringify(which)}) }; true`)
+      await ev(`${box}.focus(); true`)
+      await cdp('Input.insertText', { text: 'x' })
+      await ev(`document.querySelector('.gh-thread .gh-reply [data-send]').click()`)
+      await wait(`document.querySelectorAll('.gh-banner.err .gh-choice').length === 2`, 'a button for each PR')
+      await recover()
+    }
+    // Refused for another reason while the quiet try reads: the write dropped that read, so it is made again.
+    await fail(offline)
+    await skip(61_000)
+    await look('visible')
+    await tried(++n)
+    await hold()
+    await ev('window.__tick(3000)')
+    await tried(++n, true)
+    await ev(`window.__handlers['gh.mutate'] = async () => { throw new Error(${JSON.stringify(coded('gh.err.forbidden', { detail: 'no' }))}) }; true`)
+    await cdp('Input.insertText', { text: 'y' })
+    await ev(`document.querySelector('.gh-thread .gh-reply [data-send]').click()`)
+    await wait(`window.__done === ${n - 1} && !document.querySelector('.gh-thread .gh-reply [data-send][disabled]')`)
+    await sleep(150)
+    await fail()
+    await ev('window.__release()')
+    await wait(`(window.__loads + (window.__reloads ?? 0)) > ${n}`, 'the read a refused write dropped is made again')
+  })
+  await ev(`window.__handlers['gh.mutate'] = window.__mutate ?? window.__handlers['gh.mutate']; true`)
+  assert.deepEqual(broken, [], 'checks 8 to 12')
+  assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
+  console.log('PASS return-read')
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'tabswitch-cache') {
@@ -14525,6 +15856,11 @@ if (process.argv[5] === 'tabswitch-cache') {
   const agent = { picker: { choice: { id: 'claude', model: 'opus' }, agents: [{ id: 'claude', name: 'Claude', default: true }] }, models: [{ id: 'opus', label: 'Opus 5.6', efforts: [] }] }
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     window.__tabFrames = []
+    const later = window.setTimeout
+    window.setTimeout = (fn, ms, ...args) => later(fn, ms === 3000 ? ((skipped += 30_000), 0) : ms, ...args) // the wait before a failed read is made again, and its quiet time
+    const now = Date.now
+    let skipped = 0
+    Date.now = () => now() + skipped
     const tick = () => {
       const header = document.querySelector('header.top')
       if (header) window.__tabFrames.push({
@@ -14553,14 +15889,14 @@ if (process.argv[5] === 'tabswitch-cache') {
       }
       const source = ${JSON.stringify(initial)}
       const same = ({ github }) => github?.number === cache.pr.number && github?.headSha === cache.pr.headSha
-      const observed = () => new Promise((ok) => setTimeout(ok, 3000))
+      const observed = () => new Promise((ok) => later(ok, 3000))
       handlers['gh.peek'] = async (input) => {
         if (!same(input)) return null
         const { view, ...publicData } = structuredClone(cache)
         return { ...publicData, stale: true }
       }
       handlers['gh.load'] = async (input) => {
-        await observed()
+        if (!window.__tabOffline) await observed()
         if (window.__tabOffline) throw new Error('Offline')
         return same(input) && location.href === source ? structuredClone(window.__tabLatest ?? cache) : null
       }
@@ -14608,6 +15944,56 @@ if (process.argv[5] === 'tabswitch-cache') {
     throw e
   })
   console.log('PASS tabswitch-cache', JSON.stringify({ first, bound }))
+  ws.close(); chrome.kill(); process.exit(0)
+}
+// A return draws the files on screen first (PERSIST=1 node real.mjs quiet sample unified tabswitch-first): when the diff
+// shows, only they have an editor, computed and in place. The others follow without moving anything, or at once on a key,
+// and a scroll in the meantime is not taken back.
+if (process.argv[5] === 'tabswitch-first') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 100; i++) if (await ev(expr)) return; else await sleep(50)
+    throw new Error(expr)
+  }
+  const look = `(() => { const d = document.querySelector('main.diff'); if (!d || !window.__verdict?.renders) return null
+    const screen = d.getBoundingClientRect(), files = [...d.querySelectorAll('.file:has(.track)')].filter((f) => f.querySelector('.track').offsetHeight)
+    const seen = (el) => { const b = el.getBoundingClientRect(); return b.height && b.bottom > screen.top && b.top < screen.bottom }
+    return { editors: window.__verdict.editors, open: files.length, seen: files.filter((f) => seen(f.querySelector('.track'))).length,
+      lines: files.flatMap((f) => [...f.querySelectorAll('.view-line')].filter((l) => seen(l) && l.textContent.trim()).map((l) => Math.round(l.getBoundingClientRect().top) + ' ' + l.textContent.trim())).sort() } })()`
+  // The first look is at the moment the diff stops being transparent, before anything else runs; then one a frame.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__shown = []
+    const frame = () => { const v = ${look}; if (v) window.__shown.push(v); requestAnimationFrame(frame) }
+    new MutationObserver((_, watch) => {
+      const d = document.querySelector('main.diff')
+      if (d?.style.opacity === '0') window.__hidden = true
+      if (!window.__hidden || d.style.opacity === '0') return
+      watch.disconnect()
+      window.__shown.push(${look})
+      if (sessionStorage.getItem('press')) (dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' })), (window.__pressed = ${look}))
+      if (sessionStorage.getItem('scroll')) (window.__to = d.scrollTop -= 100)
+      requestAnimationFrame(frame)
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })` })
+  // The next file well below the window, whatever the fonts: the first draw comes before the bar at the bottom, so it has more room.
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += d.querySelectorAll('.file .track')[1].getBoundingClientRect().top - innerHeight - 200 })()`)
+  await sleep(1200) // saved 300 ms after the scroll
+  const was = await ev(look)
+  assert.ok(was.open > was.seen && was.lines.length > 3 && await ev("document.querySelector('main.diff').scrollTop > 100"), `the sample has a file below the screen: ${JSON.stringify(was)}`)
+  const back = async () => {
+    await cdp('Page.reload')
+    await wait(`window.__shown?.length && window.__verdict.editors >= ${was.open}`)
+    await sleep(500)
+    return ev('({ shown: window.__shown, pressed: window.__pressed })')
+  }
+  const { shown } = await back()
+  assert.equal(shown[0].editors, was.seen, 'at first only the files on screen have an editor')
+  assert.equal(shown.at(-1).editors, was.open, 'then each other open file got one, once')
+  for (const { lines } of shown) assert.deepEqual(lines, was.lines, 'the lines on screen are there from the first shown frame on, and stay')
+  await ev("sessionStorage.setItem('press', '1')")
+  assert.equal((await back()).pressed.editors, was.open, 'a key finds every file drawn')
+  await ev("sessionStorage.removeItem('press'); sessionStorage.setItem('scroll', '1')")
+  await back()
+  assert.deepEqual(await ev("[window.__to > 0, document.querySelector('main.diff').scrollTop - window.__to]"), [true, 0], 'a scroll once the diff shows is not taken back')
+  console.log('PASS tabswitch-first', JSON.stringify({ open: was.open, seen: was.seen, lines: was.lines.length }))
   ws.close(); chrome.kill(); process.exit(0)
 }
 // The guide starts by itself at most once, and never on a doubt (PERSIST=1): a reload stands for leaving the tab and
