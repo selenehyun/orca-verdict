@@ -439,6 +439,13 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
 .bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
+.bar .starting { min-width: 11px; font-size: var(--ctl-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .starting .spin { margin-right: 6px; }
+.bar:has(.starting) .keys { flex-shrink: 1000000; } /* the key hints give way to it, not its words */
+@media (max-width: 720px) { /* the spinner alone, in the gap before what follows: nothing shrinks or wraps for it */
+  .bar .starting { position: relative; width: 11px; margin-left: -23px; } /* holds the hidden words: they would widen the page */
+  .bar .starting > span:last-child { position: absolute; clip-path: inset(50%); }
+}
 .bar .st { gap: 0; font-size: var(--ctl-font); white-space: pre; }
 
 /* Finish summary */

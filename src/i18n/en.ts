@@ -295,6 +295,8 @@ export const en = {
   'keys.comment': 'Comment',
   'keys.undo': 'Undo',
   'bar.status': '{selected, plural, =0 {} other {# selected · }}Decided {decided} · {left} left',
+  'bar.starting': 'Getting ready: {names}',
+  'bar.starting.file': 'review file',
   'cost.label': 'Est. cost',
   'cost.estimate': "An estimate at API list prices, as the claude CLI reports them. On a subscription it isn't what you're billed.",
   'cost.aria': 'Estimated cost breakdown',

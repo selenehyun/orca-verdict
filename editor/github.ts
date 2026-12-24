@@ -25,6 +25,9 @@ export type HubHost = {
   review(): Review | undefined
   where(): { workspacePath?: string }
   render(): void
+  /** The tab's bind to its file is over, bound or refused. */
+  opened(): boolean
+  drawBar(): void
   /** Viewed was pressed on a file; `queued`: while an earlier press is still on its way. */
   foldViewed(path: string, viewed: boolean, queued: boolean): void
   /** GitHub did not take it: the file is `viewed` again. */
@@ -453,7 +456,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -719,6 +722,9 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
   const choice = choiceVersion
   const picked = pick?.of === prOf(review) ? pick : undefined
   const here = loadSource(review)
+  const of = (prAsked = prOf(review))
+  /** The newest read is over, taken or not: true once, for the first. */
+  const first = () => no === started && prRead !== of && !!(prRead = of)
   const late = () => {
     const now = r()
     return choice !== choiceVersion || no !== started || from !== source || !now || !sameReview(review, now) || loadSource(now) !== here
@@ -738,7 +744,8 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
     if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
-    if (late() || (review.github && !samePr(review.github, next.pr))) return
+    const ended = first()
+    if (late() || (review.github && !samePr(review.github, next.pr))) return void (ended && host.render())
     if (picked === pick) pick = undefined
     if (all) wantFull = false
     const stale = next.stale
@@ -750,7 +757,8 @@ async function refresh(full: boolean, mode: 'restore' | 'force' = 'force') {
     mergeReading = readMergeInfo()
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
-    if (late()) return
+    const ended = first()
+    if (late()) return void (ended && host.render())
     if (picked === pick) pick = undefined
     const msg = why(e)
     // No PR for the branch is not a failure: the review is simply not linked.
@@ -1011,6 +1019,10 @@ function adopted(was: Review, next: Review) {
       savedPlaces.delete(owner)
       break
     }
+  } else {
+    // A refresh gives a checkout review its PR, so another key: its start stays over.
+    if (prRead === prOf(was)) prRead = prOf(next)
+    if (lookedFor === prOf(was)) lookedFor = prOf(next)
   }
   if (!onePr(was, next) || !same) {
     if (same) held.clear()
@@ -3374,7 +3386,7 @@ async function lookSession(start: boolean) {
   const here = () => !!r() && prOf(r()!) === of
   const ask = { ...sessionWhere(), start, ...(loadHere() ? { pr: loadHere()!.pr.url } : {}) }
   try {
-    const out = await tab('agent.attach', ask, start ? LONG : undefined)
+    const out = await tab('agent.attach', ask, start ? LONG : undefined).finally(() => { if (of && here()) lookedFor = of })
     if (!here()) return
     session = { workspace: out.workspace, ...(out.agent ? { agent: out.agent } : {}) }
   } catch (e) {
@@ -3392,6 +3404,34 @@ async function lookSession(start: boolean) {
   }
   host.sessionLooked?.(start)
   host.render()
+}
+/** What a start still waits for, each until its first answer or failure: the PR asked for, the one read, the one whose agent was looked for (prOf). */
+let prAsked = ''
+let prRead = ''
+let lookedFor = ''
+let signTimer = 0
+let signDue = false
+let signSaid = ''
+/** Names it at the bar's right once it took 400 ms. Read out once: a name that drops out is no news. */
+function startSign() {
+  const review = r()!
+  const of = prOf(review)
+  const opened = host.opened()
+  // Before the bind a PR's read is still to come; after it only one that was asked for counts.
+  const pr = prRead !== of && (opened ? prAsked === of : !!(review.github ?? review.repo))
+  const agent = lookedFor !== of && (pr || !!sessionLooked)
+  if (opened && !pr && !agent) {
+    clearTimeout(signTimer)
+    ;[signTimer, signDue, signSaid] = [0, false, '']
+    return null
+  }
+  signTimer ||= window.setTimeout(() => (signDue = true, host.drawBar(), announceDrawn()), 400)
+  if (!signDue) return null
+  const names = [opened ? '' : t('bar.starting.file'), pr ? 'GitHub' : '', agent ? t('who.agent').toLowerCase() : '']
+  const text = t('bar.starting', { names: names.filter(Boolean).join(', ') })
+  // Each redraw's spinner goes on from where the last one was.
+  return h('span', { class: 'starting', title: text, 'data-say': (signSaid ||= text) },
+    h('span', { class: 'spin', 'aria-hidden': 'true', style: `animation-delay: -${performance.now() % 1000}ms` }), h('span', {}, text))
 }
 // Status changes of that agent arrive as events (no polling).
 orca.on?.('agent.status.changed', (e: { terminalId?: string; workspaceId?: string | null; workspaceListId?: string; state: string }) => {

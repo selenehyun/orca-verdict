@@ -178,6 +178,8 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**.
 
+While a review opens or its tab comes back, `준비 중: 리뷰 파일, GitHub, 에이전트` at the bottom bar's right names what the start still waits for: the tab's bind to its file, the PR's first read and the first look for the agent session. It shows after 400 ms, each name goes with its answer or failure, and later reads never bring it back. At 720 px or less only the spinner shows.
+
 The open card reads top to bottom: title, a muted meta line (severity dot, `file:line`, status as `✓ 수락함` / `◐ 수정됨 · a1b2c3d`), the claim (3 lines, `더 보기`), the step chain, `▸ 제안된 변경 (N줄)`, then a footer with one sentence of what to do and the buttons (`설명 따라가기 E`, `수락 A`, `기각 D`, `댓글 C`, all the same weight; `C` opens the comment box inside the card). The bottom bar keeps the key legend and `지금까지 보내기 ⌘↵`, filled only when nothing is left.
 
 If the review already includes the step’s changes, the walkthrough shows them while it reads the whole file. If that read fails, the changes stay visible with a retry button.
