@@ -1917,8 +1917,6 @@ if (process.argv[5] === 'order') {
 
       // A file above the chosen one folds, opens or gets a card: the code moves without a scroll, and stays there on the return.
       await size(900)
-    await ev(`document.querySelector('.diff').scrollTop = ${read}`)
-    await sleep(400)
       await start()
       const below = 'apps/shop-admin/src/views/OrderDetail.tsx'
       const [first, chosen] = [domain, below].map((path) => `Math.round(document.querySelector('.file[aria-label="${path}"]').getBoundingClientRect().top - ${edge})`)

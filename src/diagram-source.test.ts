@@ -13,7 +13,7 @@ test('a diagram that brings its own config or loads something is not drawn', () 
     // Other white space to YAML than to JavaScript, and `%%` lines, which Mermaid takes out before it reads the data.
     `flowchart LR\n A@{ label:\u00a0"a, 'img': https://example.com/a.png, b" }`,
     `flowchart LR\n A@{\nlabel: 'a\n%% ', x: "b\n'\n'img': https://example.com/a.png\n%% "\n}`,
-    `flowchart LR\n A@{\nlabel: 'a\n%% ', x: "b\n'\n"\\u0069mg": https://example.com/a.png\n%% "\n}`,
+    `flowchart LR\n A@{ label:\u00a0'a, "\\u0069mg": https://example.com/a.png, b' }`,
     'sequenceDiagram\n A->>B: x; details A: md-task-3', 'sequenceDiagram\n loop x\n A->>B: y\n end properties A: {"icon":"x"}',
     'sequenceDiagram\n properties A: {"\\u0069con": "https://example.com/a.png"}', 'sequenceDiagram participant A\nPROPERTIES A: {"icon":"x"}', 'sequenceDiagram\n details A: md-task-3',
     'sequenceDiagram\n rect u\\72l(https://example.com)\n A->>B: x\n end', 'sequenceDiagram\n rect #117;rl(https://example.com)\n A->>B: x\n end'
