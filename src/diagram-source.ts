@@ -10,6 +10,8 @@ const PLAIN_DATA = new RegExp(String.raw`^(?:[\s,]*${PAIR})*[\s,]*\}`, 'i')
 /** Mermaid's config is the editor's to decide, and nothing may be loaded: not by an answer's diagram either. */
 function outsideFree(source: string) {
   if (/^\s*---|%%\s*\{|\burl\s*\(|\bimg\s*[:=]|<\s*img\b/i.test(source)) return false
+  // YAML and this check can read the same data differently, but a key `img` needs the word itself or an escape.
+  if (/@\s*\{/.test(source) && /\bimg\b|\\[ux\r\n]/i.test(source)) return false
   // A shape's data is YAML, which can spell `img` in many ways and repeat a value without end.
   if (source.split(/@\s*\{/).slice(1).some((data) => !PLAIN_DATA.test(data))) return false
   // The icon an actor's properties name is loaded (`details` reads them from the page), and a `rect` takes any paint, escaped too.

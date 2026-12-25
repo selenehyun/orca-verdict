@@ -15,12 +15,14 @@ files[24].hunks.push({
     ...Array.from({ length: 3 }, (_, i) => ({ type: 'ctx', oldNo: 157 + i, newNo: 183 + i, text: `// After ${i}` }))
   ]
 })
-if (mode === 'left-zone' || mode === 'conversation') {
+if (['left-zone', 'conversation', 'title-line'].includes(mode)) {
   const hunk = files[24].hunks[1]
   hunk.header = '@@ -154,12 +154,32 @@'
   hunk.lines.splice(3, 0, ...Array.from({ length: 6 }, (_, i) => ({ type: 'del', oldNo: 157 + i, text: `// Removed ${i}` })))
   for (const line of hunk.lines.slice(-3)) line.oldNo += 6
 }
+// Shorter than the pane, with room to scroll below it.
+if (mode === 'title-line') files[25].hunks[0] = { header: '@@ -1,1 +1,8 @@', lines: [{ type: 'del', oldNo: 1, text: '// Removed' }, ...files[25].hunks[0].lines.slice(0, 8)] }
 // LOCAL=viewed (scene viewed-fold): what GitHub says and which file a push changed, kept by the scene over a reload.
 const seed = JSON.parse(sessionStorage.getItem('seed') ?? '{}')
 if (seed.short) files.splice(3)
@@ -120,6 +122,7 @@ if (mode === 'interrupt-thread') {
 if (mode === 'stacked') {
   recording.threads[0].line = 185
 }
+if (mode === 'title-line') recording.threads.push({ ...recording.threads[0], id: 'file-thread', path: path(26), subjectType: 'FILE', line: null, startLine: null, isResolved: false })
 if (mode === 'left-zone') {
   const thread = recording.threads[0]
   recording.threads.push({
@@ -145,6 +148,18 @@ if (mode === 'steady') {
   Object.assign(thread, { isResolved: false, startLine: 170, line: 170 })
   thread.comments[0].body = 'Long feedback.\n\n'.repeat(60)
   recording.threads.push({ ...thread, id: 'below-thread', startLine: 182, line: 182, comments: [{ ...thread.comments[1], id: 'below-comment' }] })
+}
+// A long file whose two threads are most of its height, and a short one below it.
+if (mode === 'held') {
+  files.splice(2)
+  files[0].hunks[0].lines.length = 40
+  files[1].hunks[0].lines.length = 6
+  recording.viewed = Object.fromEntries(files.map((f) => [f.path, 'UNVIEWED']))
+  const thread = recording.threads[0]
+  recording.threads = [8, 20].map((line) => ({
+    ...thread, id: `held-${line}`, path: path(0), isResolved: false, startLine: line, line, originalStartLine: line, originalLine: line,
+    comments: Array.from({ length: 5 }, (_, i) => ({ ...thread.comments[0], id: `held-${line}-${i}`, body: 'Long feedback.\n\n'.repeat(8) }))
+  }))
 }
 if (mode === 'conversation') {
   const at = (day, hour = 9) => `2026-12-${day}T0${hour}:00:00Z`

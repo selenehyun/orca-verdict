@@ -17,9 +17,9 @@ import { diffSource } from '../../src/gh-model'
 import { type Action, actionOf, ACTIONS, ariaKey, changedKeys, coded, codeOf, keyOf, keyStamp, locale, lostKeys, t, text as textOf, unreadKeys } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
-import { button, h, keyTag, newId } from '../diff'
+import { button, drawButtons, h, keyTag, newId, showInZone } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
-import { onFrame, paced, sent, tab } from '../pending'
+import { onFrame, paced, sent, tab, store } from '../pending'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
 import * as monaco from '../../vendor/monaco/monaco.js'
@@ -45,6 +45,8 @@ export type CursorHost = AnchorHost & {
   toggleLayout(): void
   toggleFocus(): void
   setMarks(next: (typeof MARKS)[number]): void
+  /** The window that changes the review's keys (editor/keys.ts). */
+  openKeys(): void
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
   current(): Finding | undefined
@@ -305,7 +307,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (offer.hidden) return
     const t = selectionText()
     const view = anchors.view()
-    if (!t || t.text.y + t.text.h < view.y || t.text.y > view.y + view.h) return void (offer.style.visibility = 'hidden')
+    // The card's own button asks while it shows.
+    if (!t || (answer && !question.hidden && question.checkVisibility({ visibilityProperty: true })) || t.text.y + t.text.h < view.y || t.text.y > view.y + view.h) return void (offer.style.visibility = 'hidden')
     offer.style.visibility = ''
     const p = placeBeside({ ...t, avoid: keepClear() }, offer.offsetWidth, offer.offsetHeight, view)
     offer.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`
@@ -513,7 +516,11 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (q.finding && !answerRow(q.id)) host.showQuestionFinding(q.finding)
     const row = answerRow(q.id)
     const focus = bubble.contains(document.activeElement)
-    if (!inSight(row)) row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    if (row && !inSight(row)) {
+      const body = row.closest('.card-body')
+      if (body) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top
+      if (!showInZone(row)) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    }
     const finish = () => {
       questionFlight = undefined
       questions.shift()
@@ -571,8 +578,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   details.append(summary, history)
   card.append(stale, partial, meaning, actions, details)
   document.body.append(card)
-  details.addEventListener('toggle', placeSelection)
-  const diagramSize = new ResizeObserver(placeSelection)
+  details.addEventListener('toggle', () => placeSelection())
+  const diagramSize = new ResizeObserver(() => placeSelection())
   const showMeaning = (text: string, saved?: SelectionExplanation) => {
     partial.hidden = !answer?.event.sel.omitted && ((saved ?? answer?.saved)?.code.length ?? 0) <= MAX_EXPLAIN_SELECTION
     diagramSize.disconnect()
@@ -660,8 +667,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (answerRenderer === renderer) shown = null
     answerRenderer = undefined
     answerDot = undefined
+    placeOffer()
   }
-  function placeSelection() {
+  /** `ask`: with the card's own Ask, as the card covers the selection's button. */
+  function placeSelection(ask = false) {
     if (!answer) return
     const fallback = answer.fallback?.getBoundingClientRect()
     const at = selectionText() ?? (fallback?.width ? { text: toRect(fallback), line: fallback.height } : null)
@@ -669,7 +678,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const visible = at && !holdBack() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
     if (!answerRenderer) return
     answerRenderer.el.style.visibility = visible ? '' : 'hidden'
-    if (!visible || !at) return
+    if (!visible || !at) return placeOffer()
     answerRenderer.el.hidden = false
     card.hidden = false
     const { first, last } = (!answer.saved && signals.selectionEdges()) || { first: at.text, last: at.text }
@@ -680,6 +689,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     const verticalRoom = Math.max(first.y - view.y, view.y + view.h - last.y - last.h) - 6
     card.style.maxHeight = verticalRoom >= 96 ? `min(337px, 55vh, ${verticalRoom}px)` : ''
     const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
+    // One place to ask: the selection's own button, else the card. A long line's end is past its editor's edge, behind the other side.
+    question.hidden = !!host.walk()?.source || !ask && [...document.querySelectorAll('.gh-sel button:last-child')].some((chip) => {
+      const [r, box] = [chip, chip.closest('.monaco-editor')!].map((el) => el.getBoundingClientRect())
+      const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+      return chip.checkVisibility({ visibilityProperty: true }) && x > Math.max(view.x, box.left) && x < Math.min(view.x + view.w, box.right) && y > view.y && y < view.y + view.h
+    })
+    placeOffer()
     const avoid = [...keepClear(), ...chips]
     if (!bubble.hidden) avoid.push(toRect(renderer.el.getBoundingClientRect()))
     const w = card.offsetWidth + 3
@@ -696,6 +712,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     // Keep the selected rows clear before trying to avoid neighbouring code and cards.
     const best = candidates[0]!
     const { x, y, right, above, tx, ty } = candidates.find((p) => p.movedY === best.movedY && p.movedX === best.movedX && !avoid.some((r) => overlaps(p, r))) ?? best
+    const button = question.hidden && !host.walk()?.source && chips.at(-1)
+    if (button && overlaps({ x, y, w, h }, { x: button.x + button.w / 2, y: button.y + button.h / 2, w: 1, h: 1 })) return placeSelection(true)
     const corner = { x: x + (right ? w : 0), y: y + (above ? h : 0) }
     const dot = shapeFor('pointer', { x: corner.x - (right ? POINTER : 0), y: corner.y - (above ? POINTER : 0), w: 0, h: 6 }, windowRect())
     answerDot = dot
@@ -729,7 +747,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     stale.textContent = t('selectionMarks.changed')
     partial.textContent = t('select.partial')
     question.textContent = t('select.ask')
-    question.hidden = !!host.walk()?.source
     retry.textContent = t(saved ? 'select.explainAgain' : 'select.retry')
     summary.textContent = t('select.trace')
     details.open = false
@@ -889,6 +906,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   function quote(): Quote | undefined {
     return selected && !offer.hidden ? quoteOf(selected) : undefined
   }
+  /** Code still selected would keep its own buttons, which ask about other lines. */
+  function dropCode() {
+    for (const { editor } of host.codeViews()) if (!editor.getSelection()?.isEmpty()) editor.setPosition(editor.getPosition()!)
+  }
   /** A settled selection: the instant answer now (no model), the director's meaning a moment later. */
   function onSelect(e: Extract<CursorEvent, { kind: 'select' }>, explain = false): typeof e {
     const t0 = performance.now()
@@ -898,6 +919,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const again = sel.how === 'copy' && selKey(sel) === lastSel
     lastSel = selKey(sel)
     selected = sel
+    if (sel.where !== 'code') dropCode()
     const ctx = { level, files: r?.files ?? [], findings: r?.findings ?? [], current: host.current()?.id }
     const inst = instantFor(sel, ctx, again)
     paintUses(inst.occurrences)
@@ -1119,7 +1141,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const tag = (form === 'pointer' || form === 'idle') && tagSeen < TAG_TIMES
     if (appearing && tag) {
       tagSeen++
-      void orca.storage.set(TAG_KEY, tagSeen).catch(() => {})
+      void store(TAG_KEY, tagSeen).catch(() => {})
     }
     const lines = cue?.target.kind === 'lines' ? cue.target : null
     // These lines are painted already (the same highlight again, or another cue on the same range): hold
@@ -1643,6 +1665,22 @@ export function mountCursor(host: CursorHost): CursorApi {
     draw()
   }
 
+  /** Starts by itself at most once. Saved before it plays: Orca can remove this tab at any moment. Read again first: an empty
+   *  answer can also mean that Orca could not open its storage, or that another tab played it since. Not saved: not played.
+   *  shortcut: two tabs that open for the first time within milliseconds can both play it. */
+  async function startTutorialOnce() {
+    try {
+      const seen = await orca.storage.get(TUTORIAL_KEY)
+      if (typeof seen === 'string') return void (tutorial = seen)
+      await store(TUTORIAL_KEY, 'skipped') // until the last step: leaving in the middle is skipping
+    } catch (e) {
+      return console.warn('tutorial not started: its state was not saved', e)
+    }
+    if (tutorial !== null || engine.has('tutorial')) return // started by hand meanwhile
+    tutorial = 'skipped'
+    startTutorial(false)
+  }
+
   function onEnded(cue: Planned, reason: string) {
     if (cue.source !== 'tutorial') return
     if (cue.id === tut.last && (reason === 'done' || reason === 'until')) saveTutorial('done')
@@ -1650,7 +1688,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   function saveTutorial(v: string) {
     tutorial = v
-    void orca.storage.set(TUTORIAL_KEY, v).catch((e: unknown) => console.warn('tutorial state not saved', e))
+    void store(TUTORIAL_KEY, v).catch((e: unknown) => console.warn('tutorial state not saved', e))
   }
 
   // ---- colour (the cursorColor setting; `accent` follows the theme's primary colour) ----
@@ -1779,7 +1817,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       }, () => color, (c) => setColor(c))),
       h('hr'),
       button([h('span', {}, t('help.again')), kbd('guide')], { class: 'ac-row', 'aria-keyshortcuts': ariaKey('guide') }, () => startTutorial(true)),
-      h('small', { class: 'ac-keys' }, t('keys.where')),
+      button(h('span', {}, t('keys.open')), { class: 'ac-row', 'data-anchor': 'keys.open' }, () => (openMenu(false), host.openKeys())),
       ...lostKeys().map(({ action, key, to }) => h('small', { class: 'ac-keys' }, t('keys.taken', { action: t(ACTIONS[action][1]), key, other: t(ACTIONS[to][1]) }))),
       ...unreadKeys().map((u) => h('small', { class: 'ac-keys' }, t('keys.unread', u)))
     )
@@ -1862,6 +1900,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   document.addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement
     if (el.matches?.('textarea, input') && !el.classList.contains('inputarea')) return
+    // The letters that find an entry in a list, as in bindKeys (editor/cards.ts).
+    if (e.key !== 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && el.matches?.('select')) return
     if (e.key === 'Escape') {
       if (e.repeat) return
       clearSelection()
@@ -1886,15 +1926,17 @@ export function mountCursor(host: CursorHost): CursorApi {
   // ---- start ----
   void updateBehaviorSetting()
   void (async () => {
+    let refused = false
     const [lv, tut, tags, col] = await Promise.all([
-      orca.settings.get(LEVEL_KEY).catch(() => undefined),
-      orca.storage.get(TUTORIAL_KEY).catch(() => null),
+      orca.settings.get(LEVEL_KEY).catch(() => void (refused = true)),
+      orca.storage.get(TUTORIAL_KEY).catch(() => void (refused = true)),
       orca.storage.get(TAG_KEY).catch(() => null),
       orca.settings.get(COLOR_KEY).catch(() => undefined)
     ])
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
-    tutorial = typeof tut === 'string' ? tut : null
+    // A refused read (Orca's call limit, say) is not "never seen", nor is the cursor known to be on: nothing starts by itself.
+    tutorial = refused ? 'done' : typeof tut === 'string' ? tut : null
     savedLevel = asLevel(lv) ?? DEFAULT_LEVEL
     setLevel(savedLevel, false)
   })()
@@ -1950,7 +1992,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         window.setTimeout(function first() {
           if (tutorial === undefined) return void window.setTimeout(first, 100)
           if (engine.has('tutorial')) return
-          if (tutorial === null && level !== 'off') startTutorial(false)
+          if (tutorial === null && level !== 'off') void startTutorialOnce()
           else if (tutorial === 'skipped' && level !== 'off') {
             engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')
             saveTutorial('told')
@@ -1967,6 +2009,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (holdBack()) return
       signals.dismissSelection()
       clearSelection()
+      dropCode()
       const { path, side, line, endLine, col, endCol, code } = entry
       selected = { where: 'code', how: 'click', text: code.slice(0, 4000), path, side, line, endLine, col, endCol }
       showSelection({ kind: 'select', sel: selected }, entry, fallback)
@@ -1982,6 +2025,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (keys === changedKeys()) return // only what View settings says of one
       keys = changedKeys()
       if (!offer.hidden) showOffer()
+      drawButtons?.()
       if (engine.has('tutorial')) startTutorial(tut.manual)
       else engine.cancelActive()
       draw()
@@ -2176,7 +2220,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
       : startRows(order, now.files.filter((f) => fileStart(now, f.path)).map((f) => f.path)).map((f) => ({ ...f, name: f.path.split('/').pop()!, target: fileStart(now, f.path)! }))
     if (!rows.length) return suppress('no-jumpable-files')
     if (was && !back) return suppress(r.github && !withFindings ? 'already-shown-for-head' : 'already-shown-for-review')
-    void orca.storage.set(key, 'shown').catch(() => {})
+    void store(key, 'shown').catch(() => {})
     targets = rows.map((f) => f.target)
     const title = finding ? t('start.finding') : t('start.title')
     el.replaceChildren()

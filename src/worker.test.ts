@@ -114,6 +114,22 @@ test('openFile opens a workspace-relative path and refuses escapes', async () =>
   assert.deepEqual(worker.refusals, [])
 })
 
+test('openFile of a text on screen opens the file only when the disk holds that text', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const host = hostFor(root)
+  worker = await mountWorker(main, { host })
+  await bindIn(worker, root)
+  await writeFile(join(root, 'src/a.ts'), 'one\r\ntwo\r\n')
+  const shown = textTag('one\ntwo\n')
+  assert.deepEqual(await worker.request('review.openFile', { path: 'src/a.ts', shown }), { opened: true })
+  await writeFile(join(root, 'src/a.ts'), 'another branch\n')
+  assert.deepEqual(await worker.request('review.openFile', { path: 'src/a.ts', shown }), { opened: false, disk: 'differs' })
+  assert.deepEqual(await worker.request('review.openFile', { path: 'src/gone.ts', shown }), { opened: false, disk: 'missing' })
+  await assert.rejects(worker.request('review.openFile', { path: 'src', shown }), /EISDIR/) // there, but not readable: not "missing"
+  assert.equal(host.callsOf('editor.open').length, 1)
+})
+
 test('openFile in a workspace below the repo’s top: a review’s path opens from the workspace; a file outside it says so', async () => {
   const { root } = await makeRepo()
   cleanup = root
@@ -407,6 +423,40 @@ test('the refinement of one change reads REVIEW.md too, and asks again when it c
   assert.equal(await calls(), 2)
 })
 
+test('a tab hears that an agent works on its REVIEW.md order only when a call really starts, also one it joins', async () => {
+  const { ask, w, answer, commit, bin } = await reviewMdTab({}, ROUTES)
+  let read = 0
+  const told = () => {
+    const keys = w.posts.filter((x) => x.event === 'review.ordering').map((x) => (x.payload as { key: string }).key)
+    return keys.slice(read, (read = keys.length))
+  }
+  await ask({ key: 'none' })
+  await commit('main', { 'REVIEW.md': 'Skim routes.' })
+  await ask({ key: 'off', ask: false })
+  await rename(bin, `${bin}.gone`)
+  await ask({ key: 'no CLI' })
+  await rename(`${bin}.gone`, bin)
+  assert.deepEqual(told(), [])
+  await Promise.all([ask({ key: 'a' }), ask({ key: 'b' })])
+  assert.deepEqual(told().sort(), ['a', 'b'])
+  await ask({ key: 'stored' })
+  assert.deepEqual(told(), [])
+  await answer({ rules: 'none' })
+  await commit('main', { 'REVIEW.md': 'Skim all routes.' })
+  await ask({ key: 'fails' })
+  await ask({ key: 'held back' })
+  assert.deepEqual(told(), ['fails'])
+
+  await answer({ steps: [{ id: 1, name: 'n', reason: 'r', paths: ['src/a.ts'], bundles: [] }], relations: [] }, 'order')
+  const order = (key: string, guide?: string) => w.request('review.order', { key, language: 'en', files: [{ path: 'src/a.ts', step: 4, excerpt: 'add: x' }], relations: [], ...(guide ? { guide } : {}) })
+  await order('no guide')
+  assert.deepEqual(told(), [])
+  await Promise.all([order('guide', 'Skim routes.'), order('guide', 'Skim routes.')])
+  assert.deepEqual(told(), ['guide', 'guide'])
+  await order('guide', 'Skim routes.')
+  assert.deepEqual(told(), [], 'a stored order')
+})
+
 test('changed behavior retries a failed head on demand and caches a successful empty result', async () => {
   const bin = await fakeCli('behavior')
   const { host, w } = await withTab({ directorCliPath: bin, changedBehavior: true })
@@ -415,8 +465,12 @@ test('changed behavior retries a failed head on demand and caches a successful e
   assert.deepEqual(behaviorCache(host), [])
   assert.deepEqual(await w.request('explain.changedBehavior', behaviorInput), { checks: [] })
   assert.deepEqual(behaviorCache(host), [[]])
-  assert.deepEqual(await w.request('explain.changedBehavior', behaviorInput), { checks: [] })
+  assert.deepEqual(await w.request('explain.changedBehavior', { ...behaviorInput, cost: 'cost:pr' }), { checks: [] })
   assert.equal((await behaviorTurns()).length, 2)
+  // The answer goes with the review that used it (storage.ts).
+  const cached = Object.keys(host.data().storage).filter((key) => key.startsWith('changed-behavior:'))
+  await until(() => !!host.data().storage['used:pr'], 'the review names its cached answer')
+  assert.deepEqual((host.data().storage['used:pr'] as { also: string[] }).also, cached)
 })
 
 test('changed behavior runs for a person who never set it, not once turned off or when its setting cannot be read', async () => {

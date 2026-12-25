@@ -1,5 +1,5 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
-import type { AnswerAgentId, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
+import type { AnswerAgentId, CitedFile, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
 import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
 import type { InvestigateResult } from './investigator'
@@ -22,15 +22,17 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.changeApply' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
+export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.view' | 'gh.changeApply' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
 export type SkillsWhere = { github?: PrWhere; home?: string; /** The editor's file folder as review.bind found it. */ bound?: string; /** Which file the tab is: the texts it last had from disk (editor/sync.ts diskTags), checked against its bound file. */ review: { tags?: string[] } }
 
 export type GhTurn = { id: string; q: string; since: number; /** Its place among the questions, asked or approved: a clock can go back. */ order?: number; /** Its place before an approval that is still being sent. */ askedOrder?: number; sent?: boolean; answer?: string; /** It asked for a GitHub reply. */ suggest?: boolean; /** The GitHub reply its last answer suggests. */ githubReply?: string; recipientId?: AnswerAgentId; agentId?: AnswerAgentId; steps?: Step[]; late?: boolean; prHead?: string; choice?: AgentChoice; proposal?: ChangeProposal; workId?: string; workAnswer?: string }
-export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; /** The changed-behavior sentence it was asked from. */ behavior?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true }
-export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; /** Pictures whose comment gives no size: asset, width, height. A tab that comes back keeps their room. */ sizes?: [string, number, number][]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[] }
+export type GhQuestion = { /** The review it was asked in: another round of the same PR does not show it. */ review: Named; path: string; anchor?: LineAnchor; thread?: string; title: string; /** The lines asked about. */ code?: string; /** The changed-behavior sentence it was asked from. */ behavior?: string; context: string; turns: GhTurn[]; terminalId?: string; stale?: boolean; selection?: SelectionRange; inlineSelection?: true; fallback?: true; /** The lines its file had when it was kept without a PR (linesTag). */ diff?: string }
+export type GhView = { resolved: string[]; /** What is shown whole in the conversation tab. */ more?: string[]; /** Pictures whose comment gives no size: asset, width, height. A tab that comes back keeps their room. */ sizes?: [string, number, number][]; picker: boolean; drafts: [string, string][]; composer?: string; editing?: string; submit?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; focus?: string; draftFocus?: string; askOpen?: string[]; questions?: GhQuestion[]; /** The open box whole (`composer` is its key): a question's box needs the lines it is about. */ box?: object; sending?: GhSending[]; /** Why a box's question was not sent, by its draft key. */ failed?: [string, string][] }
+/** A question on its way: the draft it is from (`key`) and, for one about lines or a whole file, the box its card took the place of (without its selection, which the card has). */
+export type GhSending = { id: string; key: string; text: string; box?: object }
 /** What approving a proposal would do now. The card shows it, and the worker sends only while it still holds. */
 export type ChangePlan = {
   pr: string; viewer: string; branch: string; projects: { id: string; name: string }[]
@@ -48,7 +50,7 @@ type GhLoaded = GhLoad & { view?: GhView }
 
 export type AgentChoice = { id: string; model?: string; effort?: string }
 export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
-export type AgentPicker = { choice: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
+export type AgentPicker = { /** None: the person chose none, and Orca's default is not known. */ choice?: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
 export type AgentModel = { id: string; label: string; efforts: { value: string; label: string }[] }
 
 export type SelectionTrace = {
@@ -81,8 +83,13 @@ export type SymbolAnswer =
 
 declare module 'orca' {
   interface PluginRequests {
+    /** The tab is still open: its review's records are in use. */
+    'review.used': { input: Record<string, never>; output: { ok: true } }
+    /** Orca refused a write because storage is full: makes room (src/storage.ts). */
+    'storage.free': { input: Record<string, never>; output: { ok: true } }
     /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
-    'review.openFile': { input: { path: string }; output: { opened: true } }
+    /** `shown`: the tag of the text on screen. When the file on disk holds something else, it is not opened and the answer says so. */
+    'review.openFile': { input: { path: string; shown?: string }; output: { opened: true } | { opened: false; disk: 'missing' | 'differs' } }
     /** Mirrors the review's progress on the status bar item. */
     'review.status': {
       input: { text: string; tone: 'neutral' | 'warning' | 'success'; tooltip?: string; /** The editor's language (the worker has none of its own) and which review it shows: the status item's click goes back to it. */ locale?: string; review?: { title: string; findingIds: string[]; id?: string; tags?: string[] } }
@@ -98,7 +105,7 @@ declare module 'orca' {
     /** One file's whole text at a git ref, for the walkthrough. A pinned PR can also read from GitHub. */
     'file.read': {
       input: { ref: string; path: string; resolveSuffix?: boolean; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'> }
-      output: { text: string; path?: string } | Parts
+      output: Omit<CitedFile, 'path'> & { /** With `resolveSuffix`. */ path?: string } | Parts
     }
     /** Go to definition, or usages, of a name: by meaning, in the reviewed commit (src/symbols.ts). Usages arrive as
      *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. */
@@ -109,7 +116,7 @@ declare module 'orca' {
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an
      *  agent read out of it, once per content. No `rules`: none stored and `ask` is off, or the agent did not answer. Null: the
      *  file could not be read. `draftable`: there is no such file, and `skills.draftReviewMd` can make a worktree to draft it in. */
-    'review.rules': { input: { github?: Pick<GithubSource, 'owner' | 'repo' | 'baseSha' | 'baseRef'>; base?: string; ask: boolean; author?: string; cost?: string }; output: { hash: string; text?: string; rules?: ReviewRule[]; draftable?: true } | null }
+    'review.rules': { input: { /** Named again in `review.ordering`. */ key?: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'baseSha' | 'baseRef'>; base?: string; ask: boolean; author?: string; cost?: string }; output: { hash: string; text?: string; rules?: ReviewRule[]; draftable?: true } | null }
     /** Starts (or keeps) this editor's director process and warms it up. Answers once it is warm. */
     'review.order': { input: { key: string; /** REVIEW.md's text, for guidance that depends on what changed. */ guide?: string; author?: string; language: string; files: { path: string; step: number; excerpt: string }[]; relations: [string, string][]; cost?: string }; output: { result: unknown; ms: number } }
     'director.open': { input: { brief: ReviewBrief; /** The tab's frame and the cursor's generation in it: an older one is refused. */ turn?: [string, number]; /** The review's ledger key: what the call costs is booked there. */ cost?: string }; output: DirectorStatus }
@@ -163,8 +170,10 @@ declare module 'orca' {
     'gh.changeCancel': { input: { token: string }; output: ChangeDelivery }
     'gh.changeApply': { input: { token: string; projectId?: string; choice: AgentChoice; context: string } | Uploaded; output: ChangeDelivery }
     'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
-    'gh.view': { input: { key: string; review: string; view: GhView; at: number }; output: { ok: true } }
-    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; /** The load whose PR was just read, for the new diff 새로고침 put in: its threads are used unless a write came between. */ carry?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded }
+    /** `ok` is false when it was not kept. Without `key` (no load of the PR) only its questions are. */
+    'gh.view': { input: { key?: string; review: string; view: GhView; at: number } | Uploaded; output: { ok: boolean } }
+    'gh.asks': { input: { review: string }; output: { view?: GhView } | Parts }
+    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; /** The load whose PR was just read, for the new diff 새로고침 put in: its threads are used unless a write came between. */ carry?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded | Parts }
     'gh.checkout': { input: { github: GithubSource }; output: { ok: boolean } }
     'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice' | 'gh.peek' | 'agent.peek' | 'gh.fresh' | 'review.bind'; code: string; ms?: number }; output: { ok: true } }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */
@@ -204,9 +213,11 @@ declare module 'orca' {
     'agent.models': { input: { workspacePath?: string; github?: PrWhere; agent: string; restore?: true }; output: { models?: AgentModel[]; stale?: true } }
     /** Finding questions go to the attached terminal and use review_answer; other questions can resume or launch. */
     'agent.ask': {
-      input: { github?: PrWhere; prompt: string; /** The loaded PR, and how much of `prompt` its description must leave whole (the question; its context may be cut). */ pr?: PrIntent & { keep: number }; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
+      input: { /** A question about lines: asked again under its id, it is not sent again (agent.asked says how it ended). */ id?: string; github?: PrWhere; prompt: string; /** The loaded PR, and how much of `prompt` its description must leave whole (the question; its context may be cut). */ pr?: PrIntent & { keep: number }; terminalId?: string; review?: { tags?: string[] }; findingId?: string; /** The card's question as an explain request: written to the file first, and review_answer marks it answered. */ request?: ExplainRequest } | Uploaded
       output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } }
     }
+    /** How the question sent under `id` ended, once it has: for a tab that lost sight of it. Never sends anything. */
+    'agent.asked': { input: { id: string }; output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } } }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
     'ask.replies': { input: { ids: string[]; /** Those whose question asked for a GitHub reply. */ suggest?: string[] }; output: { replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
@@ -237,6 +248,8 @@ declare module 'orca' {
     /** A REVIEW.md draft moved on: ask skills.draft how it stands. */
     'skills.draftChanged': Record<string, never>
     'gh.choiceHeld': { id: string }
+    /** An agent really started on the order made from REVIEW.md, in review.rules or review.order: for the editor that asked with this `key`. */
+    'review.ordering': { key: string }
     /** The sidebar opened this PR's kept review file: a tab already showing it reads GitHub again. */
     'gh.reopened': { owner: string; repo: string; number: number }
     /** The "Review: finish" palette command: open review editors show their finish screen. */
@@ -246,6 +259,8 @@ declare module 'orca' {
     /** The tab lost its binding (the status item found it so): bind again, to the same file only. */
     'review.rebind': Record<string, never>
     'review.diskChanged': { tag?: string }
+    /** A record was not saved: storage is full and no more may go. */
+    'storage.full': Record<string, never>
     'review.reloadDisk': Record<string, never>
     /** For the editor that asked, as soon as each streamed: the answer sentence, then each step that
      *  passed the format and no-repeat checks. */

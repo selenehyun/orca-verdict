@@ -10,6 +10,10 @@ test('a diagram that brings its own config or loads something is not drawn', () 
     `flowchart LR\n A@{ label: b, ? 'img':https://example.com/a.png }`, `flowchart LR\n A@{ label: b, !!str 'img':https://example.com/a.png }`,
     `flowchart LR\n A@{ label: b, &x 'img':https://example.com/a.png }`, `flowchart LR\n A@{ label: b, ? 'x':&k img, *k :https://example.com/a.png }`,
     `flowchart LR\n A@{\n label: x # c: 'y\n "img": https://example.com/a.png #'\n }`, 'flowchart LR\n A@{"img":"https://example.com/a.png"}',
+    // Other white space to YAML than to JavaScript, and `%%` lines, which Mermaid takes out before it reads the data.
+    `flowchart LR\n A@{ label:\u00a0"a, 'img': https://example.com/a.png, b" }`,
+    `flowchart LR\n A@{\nlabel: 'a\n%% ', x: "b\n'\n'img': https://example.com/a.png\n%% "\n}`,
+    `flowchart LR\n A@{\nlabel: 'a\n%% ', x: "b\n'\n"\\u0069mg": https://example.com/a.png\n%% "\n}`,
     'sequenceDiagram\n A->>B: x; details A: md-task-3', 'sequenceDiagram\n loop x\n A->>B: y\n end properties A: {"icon":"x"}',
     'sequenceDiagram\n properties A: {"\\u0069con": "https://example.com/a.png"}', 'sequenceDiagram participant A\nPROPERTIES A: {"icon":"x"}', 'sequenceDiagram\n details A: md-task-3',
     'sequenceDiagram\n rect u\\72l(https://example.com)\n A->>B: x\n end', 'sequenceDiagram\n rect #117;rl(https://example.com)\n A->>B: x\n end'

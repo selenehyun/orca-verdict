@@ -1,5 +1,7 @@
-// Definitions and usages by meaning: the real worker, its thread and TypeScript over a throwaway git repository. Every case
+// Definitions and usages by meaning: the real worker, its search process and TypeScript over a throwaway git repository. Every case
 // here gives another answer when names are searched instead.
+import type { ChildProcess } from 'node:child_process'
+import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -397,7 +399,23 @@ const LOST: [string, string, string][] = [
   ["import type { A } from './star'\ninterface M extends A, B {}\nexport const f = (c: M) => c.id", 'c.id', 'id'],
   ["import { assert } from 'k'\nexport const f = (b: B) => { assert(b instanceof D); return b.id }", 'b.id', 'id'],
   ["import { isTask } from 'k'\nexport const f = (b: B) => isTask(b) ? b.id : 0", 'b.id', 'id'],
-  ["import { o } from 'k'\ndeclare function f<T>(o: { kind: 'a' }, t: T): B\ndeclare function f<T>(o: { kind: 'b' }, t: T): C\nf(o, 1).id", ').id', 'id']
+  ["import { o } from 'k'\ndeclare function f<T>(o: { kind: 'a' }, t: T): B\ndeclare function f<T>(o: { kind: 'b' }, t: T): C\nf(o, 1).id", ').id', 'id'],
+  // The package's type is in the forms themselves, and nothing given has it.
+  ["import type { K } from 'k'\ndeclare function f(o: { by: K }): B\ndeclare function f(o: { by: string }): C\nf({ by: 'x' }).id", ').id', 'id'],
+  ["import type { K } from 'k'\ndeclare function f(o: { by: K }): B\ndeclare function f(o: { by: string }): C\nf({ by: 'x' })", "f({ by: 'x'", 'f'],
+  // Narrowed by the package's class or guard some steps before the name.
+  ["import { E } from 'k'\ndeclare const e: { b: B }\ne instanceof E ? e.b.id : 0", 'b.id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { get(): B }\ne instanceof E ? e.get().id : 0", ').id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { all: B[] }\ne instanceof E ? e.all[0].id : 0", '].id', 'id'],
+  ["import { isE } from 'k'\ndeclare const e: { b: B }\nisE(e) ? e.b.id : 0", 'b.id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { b: B }\nif (e instanceof E) { const b = e.b; b.id }", ' b.id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { b: B }\nif (e instanceof E) { const { b } = e; b.id }", ' b.id', 'id'],
+  ["import { E } from 'k'\ndeclare const e: { b: B; p: 1 } | { b: { id: string } }\ne instanceof E ? e.b.id : 0", 'b.id', 'id'],
+  // The package's type is inside a type of the repository that is given.
+  ["import type { K } from 'k'\ninterface Ctx { log: K }\ndeclare function f(o: { log: string }): B\ndeclare function f(o: object): C\ndeclare const c: Ctx\nf(c).id", 'f(c).id', 'id'],
+  ["import type { K } from 'k'\ninterface In { log: K[] }\ninterface Ctx { in: In }\ndeclare function f(o: { c: { in: { log: string[] } }[] }): B\ndeclare function f(o: object): C\ndeclare const c: Ctx\nf({ c: [c] }).id", '}).id', 'id'],
+  // It is in what a class field is made with, and nothing written says so.
+  ...['log = new K()', 'log = k', 'get log() { return k }', 'log = new In()', 'log = make()'].map((log): [string, string, string] => [`import { K, k } from 'k'\ndeclare function make(): K\nclass In { a = k }\nclass Ctx { ${log} }\ndeclare function f(o: { log: { level: string } }): B\ndeclare function f(o: object): C\nf(new Ctx()).id`, ').id', 'id'])
 ]
 test('a name whose meaning a package that is not installed can change has no answer', async () => {
   const types = { 'package.json': '{ "dependencies": { "k": "1" } }', 'star.ts': "export * from 'k'\n", 't.ts': 'export interface B { id: number }\nexport interface C { id: 2 }\nexport class D { id = 3 }\n' }
@@ -408,10 +426,59 @@ test('a name whose meaning a package that is not installed can change has no ans
   const tag = 'const B = (p: { id: string }) => null\nconst x = <a href="" style={{ top: 1 }}><B id="" /></a>\n'
   for (const [at, word, line] of [['href=', 'href', 'unknown'], ['top:', 'top', 'unknown'], ['id=', 'id', 'm.tsx:1']]) assert.equal(await engine({ ...types, 'm.tsx': tag }).definition('m.tsx', at, word), line, word)
   assert.equal(await engine({ ...types, 'jsx.d.ts': 'declare namespace JSX {\n  interface IntrinsicElements {\n    a: { href: string; style: object }\n  }\n}\n', 'm.tsx': tag }).definition('m.tsx', 'href=', 'href'), 'jsx.d.ts:3')
+  // Forms that take nothing of the package are told apart as ever, next to it too.
+  const forms = "import { expect } from 'k'\nimport type { B, C } from './t'\ninterface A { kind: 'a' }\ndeclare function f(o: A): B\ndeclare function f(o: { kind: 'b' }): C\nexpect(f({ kind: 'b' }).id)\n"
+  assert.equal(await engine({ ...types, 'm.ts': forms }).definition('m.ts', ').id', 'id'), 't.ts:2')
+  const narrowed = "import { E } from 'k'\nimport type { B } from './t'\ndeclare const e: { b: B }\ne instanceof E ? e.b.id : 0\n"
+  assert.deepEqual(await engine({ ...types, 'm.ts': narrowed }).usages(['t.ts', 'id: number', 'id']), { rows: [], unsure: 1 })
   // What a class has itself is its own, whatever the package's class holds.
   const own = "import * as K from 'k'\nclass Q extends K.Base<number> {\n  go() {}\n}\nnew Q().go()\n"
   assert.equal(await engine({ ...types, 'm.ts': own }).definition('m.ts', ').go', 'go'), 'm.ts:3')
   assert.deepEqual(await engine({ ...types, 'm.ts': own }).usages(['m.ts', 'go() {}', 'go']), { rows: ['m.ts:5'], unsure: 0 })
+})
+
+test('what the code states itself has an answer next to a package that is not installed', async () => {
+  // Without React's types: every search in such a file looks for what is missing.
+  const files = { 'package.json': '{ "dependencies": { "k": "1" } }', 't.ts': 'export interface B { id: number }\n', 'n.ts': 'export const total = 1\n' }
+  const forms = "import type { K } from 'k'\ndeclare function f(o: { by: K }): 1\ndeclare function f(o: { by: number }): 2\n"
+  for (const [code, at, word, want] of [
+    ["import React from 'k'\nconst r = React.useContext(1) as B\nr.id", '\nr.id', 'id', 't.ts:1'],
+    ["import ax from 'k'\nconst r: B = ax.get()\nr.id", '\nr.id', 'id', 't.ts:1'],
+    ["import ax from 'k'\nax.post({ a: total })", 'a: total', 'total', 'n.ts:1'],
+    // What a function does with a value does not change what the value is.
+    [`${forms}f({ by: total })`, 'by: total', 'total', 'n.ts:1'],
+    [`${forms}f({ ...total })`, '...total', 'total', 'n.ts:1']
+  ]) assert.equal(await engine({ ...files, 'm.tsx': `${code}\nimport type { B } from './t'\nimport { total } from './n'\n` }).definition('m.tsx', at.trim(), word), want, code)
+  assert.deepEqual(await engine({ ...files, 'm.tsx': "import ax from 'k'\nimport { total } from './n'\nax.post({ a: total })\n" }).usages(['n.ts', 'total', 'total']), { rows: ['m.tsx:2', 'm.tsx:3'], unsure: 0 })
+})
+
+test('usages of a function with many forms are found before the time runs out', async () => {
+  // Each form names many types, as a router's do. Walked again for every call, this takes minutes. A .tsx file without
+  // React's types is always looked at once more.
+  const each = (text: (i: number) => string) => Array.from({ length: 2000 }, (_, i) => text(i)).join('\n')
+  const files: Record<string, string> = { 'on.ts': `${each((i) => `interface T${i} { a: 1 }`)}\ninterface All {\n${each((i) => `  t${i}: T${i}`)}\n}\nexport interface App {\n${Array.from({ length: 40 }, (_, i) => `  on(at: '${i}', t?: All): void`).join('\n')}\n}\nexport declare const app: App\n` }
+  for (let i = 10; i < 30; i++) files[`u${i}.tsx`] = `import { app } from './on'\n${"app.on('39')\n".repeat(8)}`
+  const { rows, unsure } = await engine(files).usages(['on.ts', "on(at: '0'", 'on'])
+  assert.deepEqual([rows.filter((x) => x.startsWith('u')).length, unsure], [160, 0])
+})
+
+test('settings the read limit cut off are read by the next search', async () => {
+  const files: Record<string, string> = { 'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }', 'src/x.ts': 'export const x = 1\n', 'src/m.ts': "import { x } from '@/x'\nx\n" }
+  const { finder, definition } = engine(files, { remote: true })
+  let shut = true
+  finder.io.read = async (list: string[]) => list.map((p) => (shut && p === 'tsconfig.json' ? null : files[p]))
+  assert.equal(await definition('src/m.ts', "x }", 'x'), 'unknown')
+  shut = finder.spent = false
+  assert.equal(await definition('src/m.ts', "x }", 'x'), 'src/x.ts:1')
+})
+
+test('one place that two types share is one definition', async () => {
+  const use = "interface O { a: number; b: string }\nconst o: Pick<O, 'a'> | Omit<O, 'b'> = { a: 1 }\n"
+  assert.equal(await engine({ 'm.ts': use }).definition('m.ts', '{ a: 1', 'a'), 'm.ts:1')
+})
+
+test('a tsconfig TypeScript fails on does not fail the search', async () => {
+  assert.equal(await engine({ 'tsconfig.json': '{ "references": [null] }', 'm.ts': 'const a = 1\nexport const b = a\n' }).definition('m.ts', '= a', 'a'), 'm.ts:1')
 })
 
 test('what another commit fills the heap with is let go before a search gives up', async () => {
@@ -503,24 +570,56 @@ async function handler(life: AbortSignal) {
   symbolRequests({ log() {}, panels: { post() {}, handle: (name: string, answer: Find) => name === 'symbols.find' && (ask = answer) } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life)
   return (path: string, line: number, col: number, word: string, signal = life) => ask({ id: path, want: 'definition', where: { ref: 'feature' }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
 }
-test('a search the thread cannot end is ended for it, and the others go on', async () => {
-  // TypeScript makes a pattern of a config a regular expression: this one takes minutes.
-  const slow = `${'b'.repeat(60)}/x.ts`
-  await open({}, { ...FILES, [slow]: 'export const a = 1\n', 'tsconfig.json': JSON.stringify({ include: [`**/${'*b'.repeat(12)}*z/x.ts`] }), 'src/tsconfig.json': FILES['tsconfig.json'].replace('./src/', './') })
-  const life = new AbortController()
-  const search = await handler(life.signal)
-  try {
-    const stop = new AbortController()
-    const stuck = search(slow, 1, 14, 'a', stop.signal)
-    await new Promise((ok) => setTimeout(ok, 1500))
-    const waiting = search('src/cart.ts', 6, 33, 'apply')
-    stop.abort()
-    assert.equal((await stuck).state, 'unknown')
-    assert.deepEqual((await waiting).places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
-  } finally {
-    life.abort()
-  }
+/** The process the next search starts, once it was sent a message that `is` the one. */
+const engineSent = (is: (m: { type: string; id?: number; value?: unknown }) => boolean) => new Promise<ChildProcess>((ok) => {
+  // Told of before it is started: what it runs is known right after.
+  subscribe('child_process', function made({ process: child }) {
+    queueMicrotask(() => {
+      if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
+      unsubscribe('child_process', made)
+      const send = child.send!
+      child.send = (m) => {
+        const sent = send.call(child, m)
+        if (is(m as Parameters<typeof is>[0])) ok(child)
+        return sent
+      }
+    })
+  })
 })
+/** The system refuses the next process with this error number; Node does the rest. */
+const refuseNext = (errno: number) => subscribe('child_process', function made({ process: child }) {
+  unsubscribe('child_process', made)
+  ;(child as unknown as { _handle: { spawn(): number } })._handle.spawn = () => -errno
+})
+// An abort is how V8 ends a process whose thread needs more memory than Node leaves it at its limit. Without a free file
+// descriptor (24, EMFILE) Node returns a process that never started; without memory (12, ENOMEM) it throws.
+for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file descriptor for the next process', 24], ['aborted with no memory for the next process', 12]] as [string, number?][])
+  test(`a search the thread cannot end, ${how}, ends alone, and the others go on`, async () => {
+    // TypeScript makes a pattern of a config a regular expression: this one takes minutes.
+    const slow = `${'b'.repeat(60)}/x.ts`
+    await open({}, { ...FILES, [slow]: 'export const a = 1\n', 'tsconfig.json': JSON.stringify({ include: [`**/${'*b'.repeat(12)}*z/x.ts`] }), 'src/tsconfig.json': FILES['tsconfig.json'].replace('./src/', './') })
+    const life = new AbortController()
+    const search = await handler(life.signal)
+    // The thread is lost once it is told what the config says: nothing is read after that.
+    const lost = engineSent((m) => Array.isArray(m.value) && m.value.some((text) => String(text).includes('*b*b')))
+    const queued = engineSent((m) => m.type === 'find' && m.id === 2)
+    try {
+      const stop = new AbortController()
+      const stuck = search(slow, 1, 14, 'a', stop.signal)
+      const engine = await Promise.race([lost, stuck.then(() => assert.fail('it ended before it was lost'))])
+      const waiting = search('src/cart.ts', 6, 33, 'apply')
+      await queued
+      if (errno) refuseNext(errno)
+      if (how === 'cancelled') stop.abort()
+      else engine.kill('SIGABRT')
+      assert.deepEqual(await stuck, { state: 'unknown', limit: true })
+      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true })
+      const { places } = await (errno ? search('src/cart.ts', 6, 33, 'apply') : waiting)
+      assert.deepEqual(places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
+    } finally {
+      life.abort()
+    }
+  })
 
 test('a search that takes all the memory ends alone', async () => {
   const huge = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))

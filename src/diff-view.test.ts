@@ -21,6 +21,8 @@ test('asScroll: two offsets and a time from storage, anything else is no scroll'
   const read = { file: 'a.ts', y: -20, line: 7 }
   assert.deepEqual(asScroll({ diff: 0, list: 0, at: 5, read }), { diff: 0, list: 0, at: 5, read })
   for (const bad of [null, 'a.ts', { file: 'a.ts' }, { file: 1, y: 2 }]) assert.deepEqual(asScroll({ diff: 0, list: 0, at: 5, read: bad }), { diff: 0, list: 0, at: 5 })
+  assert.deepEqual(asScroll({ diff: 0, list: 0, at: 5, tall: { 0: 340, 2: 18.5 } }), { diff: 0, list: 0, at: 5, tall: { 0: 340, 2: 18.5 } })
+  for (const bad of [null, 'x', { 0: '340' }, { 0: -1 }]) assert.deepEqual(asScroll({ diff: 0, list: 0, at: 5, tall: bad }), { diff: 0, list: 0, at: 5 })
   for (const bad of [null, undefined, 3, 'x', {}, { diff: 1, at: 1 }, { diff: 1, list: 0 }, { diff: -1, list: 0, at: 1 }, { diff: NaN, list: 0, at: 1 }, { diff: '5', list: 0, at: 1 }]) assert.equal(asScroll(bad), undefined)
 })
 

@@ -356,8 +356,9 @@ async function readReviews(dir: string, names: string[], branch: string, warning
   return { reviews, bad }
 }
 
-/** Catch up only the requested ledger, using submitted copies of reviews of its branch. */
-export async function syncedLedger(root: string, branch: string): Promise<Ledger & { unread?: string[] }> {
+/** Catch up only the requested ledger, using submitted copies of reviews of its branch. `from`: another checkout of the repository,
+ *  where the earlier round is: its decisions on the branch are taken over, so the rounds after this one have them too. */
+export async function syncedLedger(root: string, branch: string, from?: string): Promise<Ledger & { unread?: string[] }> {
   const own = await readLedger(root, branch)
   const dir = reviewsDirOf(root)
   const unread: string[] = []
@@ -365,6 +366,12 @@ export async function syncedLedger(root: string, branch: string): Promise<Ledger
   const entries: LedgerEntry[] = []
   const settled: Settled[] = []
   const aliases: LedgerAlias[] = []
+  if (from && from !== root) {
+    const there = await syncedLedger(from, branch).catch((e: Error) => ({ ...emptyLedger(branch), unread: [e.message] }))
+    entries.push(...there.entries)
+    settled.push(...Object.entries(there.dropped ?? {}).map(([id, at]) => ({ id, at })))
+    unread.push(...(there.unread ?? []))
+  }
   for (const review of reviews) {
     if (review.status === 'open') continue
     const saved = entriesOf(review, commitOf(review) ?? '')

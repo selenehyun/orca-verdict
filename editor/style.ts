@@ -51,6 +51,8 @@ export const css = String.raw`
   --surface: var(--orca-background); --line: color-mix(in srgb, var(--orca-foreground) 12%, transparent);
   --ctl: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-background)); --ctl-hover: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-background));
   --ctl-line: color-mix(in srgb, var(--orca-foreground) 22%, transparent); --ctl-line-hover: color-mix(in srgb, var(--orca-foreground) 38%, transparent);
+  /* A list of boxes: what lies between them. */
+  --well: color-mix(in srgb, var(--orca-foreground) 6%, var(--orca-background));
   --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.08);
   --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-px: 10px; --ctl-gap: 6px; --ctl-font: 12px; --ctl-radius: var(--orca-radius);
   --chip-h: 18px; --chip-px: 6px; --chip-font: 11px; --chip-radius: 999px;
@@ -62,6 +64,7 @@ export const css = String.raw`
 html.dark {
   --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
+  --well: var(--orca-background);
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
   color-scheme: dark;
 }
@@ -90,8 +93,15 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sev); flex: none; display: inline-block; }
 
 /* Monaco diff editors: one per file, as tall as their content; the page scrolls. */
-.track { position: relative; }
-.host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; box-shadow: 0 0 0 1px var(--orca-border); }
+/* One grid cell: the top edge below stays under the stuck title row while the code box goes on up behind both. */
+.track:not([hidden]) { position: relative; display: grid; grid-template: 100% / 100%; }
+.track > .host, .track::before { grid-area: 1 / 1; top: var(--stick); }
+/* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
+.track::before { content: ''; position: sticky; z-index: 3; height: calc(var(--orca-radius) + 2px); margin-bottom: calc(var(--box-end) - var(--orca-radius) - 2px); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 2px); /* 2px, or its bottom line shows in a zoomed window */ pointer-events: none; }
+.host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
+/* The halves meet in the box's own line, not in Monaco's shadows. */
+.host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
+.host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
 .host .monaco-editor:not([data-caret]) .cursors-layer, .host .cursor-secondary { display: none; } /* secondary: revealAnchors */
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }
@@ -114,7 +124,10 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .host .gm.question-new::before { content: '•'; font-size: 20px; }
 .gm.tone-critical { --sev: var(--tone-critical); } .gm.tone-caution { --sev: var(--tone-caution); } .gm.tone-minor { --sev: var(--tone-minor); } .gm.tone-info { --sev: var(--tone-info); } .gm.tone-neutral { --sev: var(--tone-neutral); }
 /* Above Monaco's .view-lines, which otherwise covers view zones: real clicks and text selection in a card went to the code layer. */
-.zone { white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
+/* Off macOS, Monaco lets no text inside the editor be selected; a card's can be. */
+.zone { user-select: text; white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
+/* Monaco hides a zone past the edge, and the box typed in would lose the focus and the next letters: it stays, far out of view (as a split slot does). */
+.zone:not([monaco-visible-view-zone], .layer-zone):is(.keep-focus, :has(textarea:focus, input[type="text"]:focus)) { display: block !important; top: -1000000px !important; }
 .zone-inner { width: var(--zone-w, auto); margin-left: var(--zone-x, 0); padding: 4px 0; }
 .zone .card { margin: 4px 0 8px; }
 .zone .chip { width: 100%; margin: 2px 0; }
@@ -256,7 +269,8 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 .seg:hover { color: var(--orca-foreground); }
 .seg[aria-checked="true"] { background: var(--orca-background); color: var(--orca-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
-.hintbar:has(.btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hintbar:has(.btn, .gh-pick):not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hintbar .gh-pick { flex: 0 1 auto; min-width: 0; max-width: 100%; height: var(--ctl-h-sm); min-height: 0; font: 12px var(--code-font); color: var(--orca-foreground); }
 .hintbar.draft-ready { color: var(--orca-foreground); }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
 .checks-wrap { position: relative; }
@@ -295,8 +309,10 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 
 /* Diff */
 .diff { overflow: auto; padding: 16px 24px 48px; min-width: 0; scroll-padding: 64px; }
-.file { margin-bottom: 24px; }
-.file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); font: 12px var(--code-font); color: var(--orca-muted-foreground); }
+/* --box-end: when this much of the code box is left, its top edge and the title row go up with it, so it stays a whole box. */
+.file { --box-end: calc(2 * var(--orca-radius) + 2px); display: flow-root; margin-bottom: 24px; }
+.file-head { margin-bottom: var(--box-end); } .file-head + .gh-top { display: flow-root; margin-top: calc(-1 * var(--box-end)); }
+.file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); box-shadow: -2px 0 var(--orca-background), 2px 0 var(--orca-background); /* over the box's side lines */ font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .file.current .file-head { color: var(--orca-foreground); }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
@@ -389,7 +405,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .question-response .btn { margin-top: 6px; } .question-response .md-code-head .btn { margin-top: 0; }
 .question-progress { color: var(--orca-muted-foreground); font-size: 12px; }
 .question-elapsed { display: inline-block; min-width: 4ch; font-variant-numeric: tabular-nums; }
-.question-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.question-status, .keys-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .msg .who { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); margin-right: 8px; }
 .agent-who { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .agent-who .agent-picker-mark { width: 12px; height: 12px; }
@@ -437,6 +453,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .bar .keys:has(+ .msg-line:not(.passing, :empty)) { flex-basis: 0; }
 .bar .msg-line.passing:not(:empty) { position: absolute; z-index: 1; inset: 0 auto 0 20px; max-width: calc(100% - 36px); padding-right: 8px; background: var(--orca-background); line-height: 48px; }
 .bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
+body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidden; } /* ⌘↵ sends that text */
 .bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
 .bar .starting { min-width: 11px; font-size: var(--ctl-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -517,6 +534,8 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-choice { gap: 8px; max-width: 100%; } .gh-choice-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 32ch; color: var(--orca-muted-foreground); }
 .gh-choices:not([hidden]) { display: grid; gap: 8px; justify-items: start; } .gh-choices p { margin: 0; }
 .gh-apart { margin: 0 16px 8px; }
+/* Its height is all the room the line takes, its margin too (awayRoom). */
+.gh-away-room { display: flow-root; }
 #gh-away > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
 #gh-away > .fold-toggle b { color: var(--orca-foreground); }
 .gh-apart-list { max-height: 50vh; min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -551,10 +570,15 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .spacer { flex: 1; }
 .gh-badge { border: 1px solid var(--ctl-line); color: var(--orca-muted-foreground); }
 .gh-badge.ok { color: var(--add); } .gh-badge.pending, .gh-badge.warn { color: var(--tone-caution); border-color: color-mix(in srgb, var(--tone-caution) 50%, transparent); }
-.gh-c { padding: 8px 0; border-top: 1px solid var(--line); }
-.gh-c:first-of-type { border-top: 0; }
+/* Comments of one thread: a line from avatar to avatar, the text beside it. */
+.gh-c { position: relative; padding: 4px 0 8px 28px; }
+.gh-c:has(+ .gh-c)::before { content: ''; position: absolute; left: 9.5px; top: 30px; bottom: -2px; width: 1px; background: var(--ctl-line); }
+/* The end of a thread: the reply box, then its buttons. */
+.gh-foot { margin: 8px -12px 0; padding: 4px 12px 0; border-top: 1px solid var(--line); }
+.gh-foot:has(> .gh-row:only-child:empty) { display: none; }
+.gh-foot > .gh-row:not(:empty) { margin-top: 4px; }
 .gh-meta { font-size: 12px; min-height: var(--ctl-h-sm); }
-.gh-avatar { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--orca-muted); color: var(--orca-muted-foreground); font: 600 11px/1 var(--orca-font-sans); }
+.gh-avatar { margin-left: -28px; display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--orca-muted); color: var(--orca-muted-foreground); font: 600 11px/1 var(--orca-font-sans); }
 .gh-avatar img { display: block; width: 100%; height: 100%; }
 /* Text actions (질문, 수정, 삭제, 접기): links, with a 24px hit area. */
 .gh .link, .gh-pr .link { min-height: var(--ctl-h-sm); padding: 0 4px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
@@ -615,8 +639,8 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-input { display: block; min-height: 56px; resize: vertical; margin: 6px 0; }
 .gh-hint { font-size: 11px; color: var(--orca-muted-foreground); }
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
-.gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
-.gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-row { display: none; }
+.gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
+.gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-row { display: none; }
 .gh-input.one-line { width: 100%; min-height: 0; height: var(--ctl-h); padding-inline: var(--ctl-px); border: 1px solid color-mix(in srgb, var(--orca-foreground) 50%, transparent); resize: none; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--orca-muted-foreground); }
 /* A suggested reply lies over the empty box, which grows with it; the placeholder under it is the same text, for screen readers. */
 .gh-box { display: grid; margin: 6px 0; }
@@ -627,20 +651,25 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .gh-box > .gh-input[data-suggestion]::placeholder { color: transparent; }
 .gh-take { margin-left: 4px; vertical-align: top; pointer-events: auto; }
 .gh-take kbd { vertical-align: top; }
-.gh-top:empty { display: none; }
-.gh-file-threads { padding: 0 0 4px; }
-/* The conversation tab (conversation.ts): entries between rules, the current one marked as a list row is. */
-.conv-item { min-width: 0; margin: 0 6px; padding: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; scroll-margin: 8px; }
-.conv-item:first-child { border-top-color: transparent; }
-.conv-item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); border-radius: 6px; }
+.gh-file-threads { padding: 0 0 4px; } .gh-file-threads > .gh { scroll-margin-top: 48px; } /* below the sticky file header */
+/* The conversation tab (conversation.ts): a box per entry, the current one marked as a list row is. */
+.plist:has(> .conv) { background: var(--well); }
+.conv-item { min-width: 0; margin: 0 8px 12px; padding: 12px; background: var(--surface); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; scroll-margin: 8px; }
+.conv-item:first-child { margin-top: 8px; }
+.conv-item[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--surface)); border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
+@media (forced-colors: active) { .conv-item[aria-current="true"] { border-color: Highlight; } }
+:is(.conv-item, .conv-item > .gh-thread) > .gh-th-head { margin: -12px -12px 8px; padding: 8px 12px; background: color-mix(in srgb, var(--orca-foreground) 4%, transparent); border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
+.conv-item > .gh-thread > .gh-th-head:last-child { margin-bottom: -12px; border-bottom: 0; border-radius: 6px; } /* folded */
+.gh-place { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: start; }
+.gh-place > .gh-where { justify-self: start; }
+.gh-folder { grid-column: 1 / -1; font-family: var(--code-font); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.conv-item, .wide) .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
 .conv-item .conv-wide { margin-left: auto; padding-inline: 0; white-space: nowrap; }
-.conv-item .gh-thread[data-now] { outline-offset: 8px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
-.conv-item > .gh-c, .conv-item > .gh-th-head + .gh-c { padding: 0; border-top: 0; }
+.conv-item .gh-thread[data-now] { outline-offset: 10px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
+.conv-item > .gh-c { padding-block: 0; }
+.conv-item > .gh-c ~ .gh-hint { margin-left: 28px; }
 .conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
 .conv-item .gh-where { white-space: normal; }
-/* The list is narrow: the buttons keep together on a line of their own. */
-.conv-item .gh-th-head > .spacer { flex-basis: 100%; height: 0; }
 .conv-item .link { color: var(--focus); min-height: var(--ctl-h-sm); border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
 .conv-item[aria-current="true"] :is(.link, .md a) { color: color-mix(in srgb, var(--focus) 80%, var(--orca-foreground)); }
 .conv-cut { max-height: 9em; overflow: hidden; }
@@ -663,9 +692,10 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .wide-head { position: sticky; top: 2px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px -22px 8px; padding: 6px 22px 8px; background: var(--orca-background); box-shadow: 0 1px 0 var(--orca-border); }
 .wide pre { scroll-margin-top: 92px; }
 /* Text keeps to a width that reads well; code may use the rest. */
-.wide :is(.md > :not(.md-code, .answer-diagram), .gh-asked, .gh-ask, .gh-edit, .gh-reply) { max-width: 860px; }
-.wide > .gh-c { padding: 0; border: 0; }
-.wide-old:empty + .gh-c { border-top: 0; } /* the head has a line already */
+.wide :is(.md > :not(.md-code, .answer-diagram), .gh-asked, .gh-ask, .gh-edit, .gh-foot) { max-width: 860px; }
+.wide .gh-foot { margin-inline: 0; padding-inline: 0; }
+.wide > .gh-c { padding: 0; }
+.wide > .gh-c .gh-avatar { margin-left: 0; }
 .wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }
 .wide .link { color: var(--focus); min-height: var(--ctl-h-sm); }
 /* The agent's cursor and its cards are about the code behind. */
@@ -674,9 +704,43 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }
 .gh-sel { padding-left: 16px; margin-top: -2px; }
+.gh-sel:has(.btn) { white-space: nowrap; }
+:is(.gh-sel, .gh-pair) .btn { width: 32px; padding: 0; }
+:is(.gh-sel, .gh-pair) .btn:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
+:is(.gh-sel, .gh-pair) .btn + .btn { margin-left: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+:is(.gh-sel, .gh-pair) .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
+.gh-pair { display: inline-flex; flex: none; margin-left: auto; /* on a second line too: a button's name goes to its left */ }
+.gh-pair .btn { height: var(--ctl-h); }
+.gh-pair .btn:focus-visible::after { content: attr(aria-label); position: absolute; top: calc(100% + 10px /* below the top line of the code box, which is drawn over it */); right: 0; padding: 4px 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border); white-space: nowrap; pointer-events: none; }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }
+/* The shortcuts window (editor/keys.ts). A row's look follows Orca's ShortcutCommandBlock. */
+.keys-win { width: min(620px, calc(100vw - 32px)); height: min(740px, calc(100dvh - 32px)); padding: 0; gap: 0; }
+.keys-win [hidden] { display: none; }
+.keys-head { position: relative; display: grid; gap: 4px; padding: 16px 24px 12px; }
+.keys-head h2 { font-size: 15px; }
+.keys-head .gh-url { margin-top: 8px; height: 32px; }
+.keys-head .icon-btn { position: absolute; top: 12px; right: 16px; font-size: 15px; }
+.keys-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 24px 16px; border-top: 1px solid var(--line); }
+.keys-list h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
+.keys-box { border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; }
+.keys-row { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 4px 0; }
+.keys-row:not([hidden]) ~ .keys-row { border-top: 1px solid var(--line); }
+.keys-name { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: anywhere; }
+.keys-name .gh-badge { margin-left: 8px; vertical-align: top; }
+.keys-name small { display: block; font-size: 11px; line-height: 16px; color: var(--orca-muted-foreground); }
+.keys-name small.bad { color: var(--tone-caution); }
+.keys-win:lang(ko) :is(small, .gh-hint) { word-break: keep-all; }
+.keys-row .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); font-size: 15px; }
+@media (hover: hover) { .keys-row:not(:hover, :focus-within) .keys-remove { opacity: 0; } }
+.keys-rec { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: var(--ctl-h); padding: 0 6px; margin-right: -6px; border: 1px solid transparent; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
+.keys-rec:hover { border-color: var(--ctl-line); background: var(--ctl-hover); }
+.keys-rec[aria-pressed="true"] { padding: 0 10px; border-color: var(--orca-ring); outline: 2px solid transparent; background: var(--orca-accent); color: var(--orca-accent-foreground); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 30%, transparent); }
+.keys-rec kbd { min-width: 22px; height: 22px; background: var(--ctl); color: var(--orca-popover-foreground); }
+.keys-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 24px; border-top: 1px solid var(--line); }
+.keys-foot .gh-hint { flex: 1 1 200px; }
+@media (max-width: 520px) { .keys-head, .keys-list, .keys-foot { padding-inline: 16px; } }
 .gh-merge p { margin: 0; overflow-wrap: anywhere; } #gh-merge-facts { display: flex; flex-direction: column; gap: 8px; }
 .gh-merge-warn { font-size: 12px; color: var(--orca-foreground); }
 .gh-merge-warn::before { content: '⚠ '; content: '⚠ ' / ''; }
@@ -686,7 +750,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-merge-split > .btn:first-child { border-radius: var(--ctl-radius) 0 0 var(--ctl-radius); }
 .gh-merge-split > .gh-merge-toggle { display: grid; place-items: center; width: 28px; padding: 0; border-radius: 0 var(--ctl-radius) var(--ctl-radius) 0; border-inline-start-color: color-mix(in srgb, currentColor 40%, transparent); }
 .gh-merge-toggle svg { display: block; }
-.btn[aria-disabled="true"] { opacity: .45; cursor: default; } .btn.primary[aria-disabled="true"]:hover { filter: none; }
+:is(.btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .45; cursor: default; } .btn.primary[aria-disabled="true"]:hover { filter: none; }
 .gh-merge-menu { position: fixed; inset: auto; margin: 0; min-width: 200px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 12px; }
 .gh-merge-menu .agent-picker-row { min-height: 32px; }
 .gh-merge-menu .agent-picker-row:is(:hover, :focus-visible, [aria-checked="true"]) { background: var(--orca-accent); }
@@ -804,6 +868,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 /* High contrast drops backgrounds and shadows: what is current or pressed gets an outline (thicker with the keyboard on it),
    and marks that are only a colour keep it. */
 @media (forced-colors: active) {
+  .host .monaco-diff-editor.side-by-side .editor.modified { border-left: 1px solid; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
   .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
