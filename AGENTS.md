@@ -9,7 +9,7 @@
   - changes or removes a line that is already in `scenes.txt`. Only adding lines does not: the added scenes are related scenes;
   - moves a zone to React;
   - is the release PR.
-- **Scenes on a Mac:** run one only to write a new one or to find why one failed.
+- **Scenes on a Mac:** run one only to write a new one, to find why one failed, or for the same-screen check of a move to React.
 - Run the live Codex flow (`node scripts/flow.mjs` without arguments) only as required by [Releasing](docs/reference.md#releasing).
 - If a check fails, fix the cause before re-running. If it fails twice, stop and report.
 
@@ -19,6 +19,7 @@
 - **Shots:** use the headless harness in `scripts/shots/` with the seeded sample reviews only, never real repos' data. Never show, focus or activate the owner's Orca window. Launch any headless Chrome, in the harness or in a one-off probe script, with `--use-mock-keychain`: without it, Chrome under the agent sandbox cannot reach the login keychain and floods the owner's screen with "keychain not found" dialogs. Use `sh scripts/shots/chrome.sh` to pass the flag automatically. `sh scripts/shots/parts.sh [name] [--dark|--light]` draws single parts of the screen in their states ([Parts](docs/styleguide.md#parts)).
 - **Look of the review screen:** read [docs/styleguide.md](docs/styleguide.md) before any change to what the review screen looks like.
 - **UI PRs:** review your shots with [docs/ux-review.md](docs/ux-review.md) and put its "Top fixes" in your report, not the PR conversation.
+- **Moving the screen to React:** a PR that moves a zone changes nothing a person can see or meet: prove it, for each scene of the zone, with three runs of `node scripts/shots/compare.mjs "$(git merge-base origin/main HEAD)" . <words of that scene>`, each with all five sizes (no `--size`), and look at a failed run before the next one, which empties its pictures. No run may end with exit 1. An entry behind an exit 2 is fine only when that merge base against itself shows the same one (scene, size and place), and the PR body names it with that run; treat any other as a difference ([limits](docs/reference.md#same-screen-check)). If the merge base against itself also ends with exit 1 there, the scene cannot prove the move: make it steady on `main` first. One quiet run of the merge base does not show that an entry is new, as something rare shows in few runs. Keep every promise in [docs/zones.md](docs/zones.md). Replacing a control with Orca's component is a separate PR, shown to the owner. A zone that has moved gets new code in React only.
 - **README:** UI, key, command, setting, review flow, MCP tool and manifest contribution changes update `README.md` in the same PR, or explain `README: no change needed — <reason>` in its body or latest commit message. Keep the README about current behavior. Run `node scripts/docs.mjs` for the generated blocks and use the `readme-check` skill to review prose. Rerun after rebasing.
 - **README and plugin-page pictures:** use the [regenerate-pictures skill](.agents/skills/regenerate-pictures/SKILL.md) to rebuild the seeded pictures and share the results with the owner before merging.
 - **Host APIs:** read `orca skills get orca-plugin-authoring` (and `--reference testing|workflow|recipes|host-api`) instead of guessing. Follow the official template and recipe patterns.

@@ -1,0 +1,169 @@
+# What each zone of the review screen promises
+
+The review screen moves from `h()` to React zone by zone. This is what a move must keep, read from the code and the scenes at `3401897d`. `node scripts/shots/compare.mjs` ([How to run it](reference.md#same-screen-check)) finds a broken promise only where a scene goes, so write a scene for each **No scene** line of a zone on `main` before that zone moves. When a promise changes on purpose, change it here in the same PR.
+
+"No scene" means that no command in `scripts/shots/scenes.txt` presses that key or reaches that state. A unit test may still cover the rule behind it. `real.mjs` also has scenes that `scenes.txt` does not run, such as `skills` and `draft-send`: run them once by hand, and add them when they pass.
+
+## What every zone relies on
+
+`render()` in `editor/main.ts` draws all zones again, each into its slot (`top`, `hint`, `list`, `bar`, `overlay`) or its element (`diffEl`, `walkEl`, the wide comment). Around that:
+
+| Promise | Kept by | Scene |
+| --- | --- | --- |
+| The focus stays on the same control, found by `id`, `data-anchor`, `data-question`, `data-key` or `data-box`. If the control is gone, it goes to what opened the closed box, else to the nearest box. After a mouse click it is not given back, except to a text box, a checkbox or an open dialog. | `leftFocus`, `backOn` | `finish-dialog`, `remark-keys`, `list-toggle`, `gh line-answers` |
+| A text box keeps its text, focus and selection. Keys meant for a box that just went away do not become review keys. | `keepTyping`, `typed` | `gh draft-remount`, `gh line-answers` |
+| A box on the diff that left the screen keeps the focus. A letter, the caret keys or `Tab` scroll back to it; a key that sends only shows it, and the next press sends. A press elsewhere leaves it. | `backToBox`, `focusUnseen`, `outOfView` | `hidden-box` |
+| Text selected in a card, a thread or a walkthrough step is selected again after a redraw. | `keepSelection` | `gh redraw-press` |
+| Nothing is redrawn during text composition, during a press, or while Space is down on a button; it follows right after. What the person's own event draws does not wait. A press on **Submit**, **Merge** or **Viewed** drawn for one head is never sent to another. | `waitsForText`, `composed`, `released`, `snapshotHead` | `gh redraw-press`; **no scene** for a redraw during composition |
+| The page stands still when a card or box comes, changes or goes: new cards are measured before they are drawn. | `measureZones`, `holdZone` | `new-card` |
+| For 1.5 s an opening keeps its finding in view while heights settle. Input that scrolls the diff ends that. | `settle`, `scrollsDiff`, `endRestore` | `settling` |
+| A popup keeps its scroll. | `keepPopupScroll` | `popup` |
+| Behind a modal dialog nothing takes the focus or the pointer. | `coverPage` | `finish-dialog`, `gh merge` |
+| Exactly one box has the current outline (`data-now`); its row has `aria-current`. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
+| New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for up to 10 s. A newer line of the same kind takes its place at once; an answer that arrived never gives way. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
+| Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; **no scene** for `N`, `⇧K` |
+| The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys`, `keys-window` |
+| A tab return, a reload or a restart brings back layout, folds, current finding and scroll (scroll within an hour). They are saved 300 ms after a change and on page hide, as `view:<review>`. A card is open only if one was open when the tab was left; the one exception is the first return to a fix that waits, which opens its card. | `savePrefs`, `loadPrefs`, `restoreScroll` | `reopened`, `tabswitch-cache`, `focus-view`, `last-decision github` |
+| A return shows the files on screen first; the others get their editor right after, or at once at a key or a click. | `drawSeen`, `drawRest` | `tabswitch-first` |
+| The file or line that was being read comes back to its place on screen, also when a file above it opened, the file order changed, the tab closed while lines were loading, or the list folded or opened. | `takePlace`, `placeRead`, `lineLate`, `holdDiff` | `order review-md return`, `list-toggle` |
+| Unsent text comes back in its box, or under **Unsent text** when its place is gone. A line above the diff lists the texts whose box is not drawn; when it comes or goes, the code stays in place. A sent or discarded text does not come back. | `keepBox`, `recoverBoxes`, `lostBoxes`, `drawAway` | `gh draft-remount`, `disk-recovery`, `gh unsent-line` |
+| A button that needs what the start still waits for (GitHub or the agent) refuses a press at once, and after 400 ms looks off (`aria-disabled`, so it keeps the focus). | `needs`, `startWaits` in `github.ts` | `starting` |
+| When storage is full, one message says so. | `store` in `pending.ts` | `storage-full` |
+| The status bar item gets the progress 300 ms after a draw, only when it changed, and again every 30 s. | `pushStatus` | **No scene** for the texts |
+
+## Header
+
+- **Drawn by:** `render()`, with `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `againButton`, `sentChip` and `statusPill` (`cards.ts`), `checksPill` (`walk.ts`) and `cursor.controls`.
+- **Keys:** `B` (list), `⌘↵` (finish). In the merge menu and the agent picker the arrows, `Enter` and `Esc`; in View settings `S`, `F`, `M`, `L`, `H`. `Esc` closes any open popover and the focus returns to its button.
+- **Focus:** while GitHub is read again, the focused PR button keeps it, else the PR number gets it.
+- **Kept:** the View settings menu is one element and is never drawn again. Picker, skills and checks popovers stay open over a redraw.
+- **Said:** progress, loading and failure of the PR read, the merge state, how each review skill ended (`data-say`, `role=alert`). The meter is a `progressbar`.
+- **State:** reads `review`, `prefs`, `cursor`, GitHub's `load`, `status`, `desk`, `session`, `merge`, and `gh` and `checksOpen` in `walk.ts`. Writes `mode`, `desk.submitOpen` and its own open popover.
+- **Scenes:** `agent-picker`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`.
+- **No scene:** the skills popover and its drafts, the findings a pressed skill chip leaves in the list, **Review again**.
+
+## Hint line
+
+- **Drawn by:** `renderBrief`, `skills.notice`, `hub.banners` (with the line of unsent texts, filled after the diff by `drawAway`), `lostBoxes`, `unsentBoxes`, `renderDelta`, and the recovery and refusal bars in `render()`.
+- **Keys:** `N` goes to the next new thing.
+- **Focus:** by the general rule only.
+- **Kept:** a copied or discarded text does not come back. The set of the last PR texts stays open or folded (`awayOpen`).
+- **Said:** a changed file on disk, a refused bind, a moved head, sending (`data-say`); a refused write, and a failed read (`role=alert`). A failure that may pass is read again quietly up to three times first (`TRIES`).
+- **State:** reads `review`, the pressed skill chip (`skills.said`), `refusal`, `choices`, `diskChanged`, `boundFile`, `asideBoxes`, `unsent` (`sync.ts`), `desk`, `error`, `choosing`, `busy`, `outsideOpen`, `seen`. Writes `chosen`, `outsideOpen`, `desk.notice`.
+- **Scenes:** `disk-recovery`, `gh refresh`, `gh finding-answer-refresh`, `gh selection-question`, `decision-autosave`, `gh skill-none`, `gh unsent-line`, `return-read`.
+- **No scene:** `N` through the new things, a change outside every finding, choosing one of several PRs, the capped file list.
+
+## Left list
+
+- **Drawn by:** `editor/panel/panel.ts`, and the review order map (`mountReviewOrder` in `diff.ts`).
+- **Keys:** arrows, `Home` and `End` on the tabs and on the resize handle; `Enter` folds a group, or resets the handle; `Tab` from the page goes to the current card.
+- **Focus:** a tab chosen by key keeps it, as does a clicked checkbox. In the files tab `J` and `K` step through files.
+- **Kept:** the list stays attached, so its scroll stays. The tab the person picked stays (`tabPicked`). Group and folder folds stay while the tab is open; the width is saved.
+- **Said:** nothing by itself. Rows and file names carry `aria-current`, folds `aria-expanded`.
+- **State:** only its own, and 24 `PanelHost` callbacks. It imports nothing from `main.ts`.
+- **Scenes:** `order`, `list-toggle`, `gh viewed-fold`, `finding-answers`, `changed-behavior`.
+- **No scene:** the resize handle by key and by double-click, accept all and dismiss all of a level, folder folds.
+
+## Conversation
+
+- **Drawn by:** `conversation.ts`, inside the left list; its wide view covers the code. The entries are `threadEl` and `commentEl` of `github.ts`, the same as on the code. Each entry is a box of its own; a thread ends with its reply box, **Ask** and **Resolve**, and a long comment has **More**.
+- **Keys:** `Esc` and the review keys close the wide view (`bindKeys`); in a reply box `⌘↵` sends and `Tab` takes the suggested reply.
+- **Focus:** any entry opens wide, and its boxes and buttons are then only there: the list keeps its first comment and says it is open on the right. An entry drawn again gives the focus back to the same control; closing the wide view gives it to the row that opened it, else to the tab, else to `≡`.
+- **Kept:** an entry is drawn again only when its content or the theme changed, so unsent text, open details and scroll stay.
+- **Said:** a failed read of comments or summaries (`role=alert`).
+- **State:** its own `root`, `draw`, `wideAt`, `entries`, `parts`, `shownWhole`; reads `focusKey`, `picked` of `github.ts`.
+- **Scenes:** `gh conversation`, `gh wide-code`, `gh resolved-thread`, `gh thread-reopen`, `gh comment-times`, `gh markdown`, `gh answer-look`, `gh wide-entry`, `gh thread-boxes`, `gh thread-foot`.
+- **No scene:** the list folded (`B`) while the wide view closes.
+
+## Bottom bar
+
+- **Drawn by:** `renderBar` in `cards.ts`; `drawBar` draws it alone. It holds the dismiss note (`renderDismiss`) and the cost popover (`costButton` in `walk.ts`).
+- **Keys:** `Enter` in the note dismisses; `1`, `2`, `3` choose the reason; `Esc` closes.
+- **Focus:** **Next unchecked file** keeps the focus over its own press; when it is gone, the finish button gets it.
+- **Kept:** the note's text, caret and draft record.
+- **Said:** its message through `flash` and `announce`, not by the line itself. When all is decided, the line shows the next step and says it (`data-say`), but not while a comment, question or dismiss box is open. What a start still waits for is said once after 400 ms, and again when an agent starts to make the review order from `REVIEW.md` (`startSign` in `github.ts`).
+- **State:** reads `review`, `mode`, `draft`, `message`, `briefMessage`, `selected`, `currentId`, `currentLine`, `prefs`, `ledger`, `handoff`, and `loaded`, `prAsked`, `prRead`, `lookedFor` and the review order's `ordering` through `startSign`. Writes `draft` (`setDraft`) and `costOpen`.
+- **Scenes:** `starting`, `order`, `finish-dialog`, `decision-autosave`, `last-decision`, `popup`, `view-settings`, `gh selection-marks`.
+- **No scene:** `3` as the dismiss reason.
+
+## Dialogs
+
+- **Drawn by:** `renderSummary` in `cards.ts` (finish), `overlay` and `mergeDialog` in `github.ts` (submit, merge), and the Open PR form (`openForm`), which runs without a review.
+- **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
+- **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
+- **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
+- **Shortcuts window** (`keys.ts`): no review key acts while it is open. `Esc` or a click elsewhere ends the wait for a key, a key in use is refused with the reason, and the focus stays in the row.
+- **Kept:** the submit text, the chosen verdict and the armed **Discard**; the dialog is open again after a tab return.
+- **Said:** hand-off result and refused write (`role=alert`, `data-say`).
+- **State:** finish reads `review`, `prefs`, `currentLine`, `handoff`, `sending`. Submit and merge read and write `desk`, `merge`, `busy`.
+- **Scenes:** `finish-dialog`, `finish-command`, `gh merge`, `gh resolved-thread`, `answer-recovery`, `welcome`, `gh submit-unsent`, `keys-window`.
+- **No scene:** the chosen verdict after a return to its review.
+
+## Code
+
+- **Drawn by:** `renderDiff` in `diff.ts`: per file a head (`fileHead`: fold button, status, line counts, a comment and a question on the whole file, **Viewed**, **Open**) and a Monaco diff editor, with the explanation dots (`markButton`, `markPicker`), the changed-behavior notes and the box on a selection (`commentWidget`). `symbols.ts` adds go to definition and usages.
+- **Keys:** `J`, `K` (finding, or file in the files tab), `⇧J`, `⇧K` (file), `S` (layout), `⇧S` (layout of one file), `V` (viewed), `O` (open), `M` (marks). `F12` and `⌘`-click go to a definition, `⇧F12` lists usages (held down it does not step on), `⌥F12` shows it in place; in the list `F4` steps on, `Enter` opens, `Esc` closes. The back and forward keys return (`historyKey`).
+- **Focus:** a folded or opened file keeps it on its name. `Esc` in a box on the whole file gives it back to the button that opened it. The picker of the dots opens on its first row and gives it back.
+- **Kept:** each editor lives on while its file has the same content, so its selection and scroll stay. What is read stays at its place while files above change height. A file folded or Viewed is open while its fix waits, and the fold the person set stays theirs (`openForFix`).
+- **Said:** a failed read of the lines once, in the bottom bar and not in every head, which has **Retry** (`linesNote`); a search for a name (`symbols.ts`). Each head is a heading, and cards inside Monaco are open to screen readers (`exposeZones`).
+- **State:** reads `review`, `prefs`, `currentId`, `currentLine`, `focusMode`, `explanationMarks`, `walk`, `live`; its own `codeSel` is read by `cards.ts`. `symbols.ts` has 12 `let`, none read elsewhere.
+- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`, `gh file-ask`, `gh title-line`, `gh held-file`.
+- **No scene:** `⇧S`, `O` on a file of the diff, **Retry** after a failed read of the lines.
+
+## Cards
+
+- **Drawn by:** `renderCard` in `cards.ts`, placed by `placeZones` in `diff.ts` as Monaco view zones. In split view each card has an empty twin on the other side.
+- **Keys:** `A`, `D`, `R`, `1` to `9`, `E`, `C`, `?`, `U`, `X`; `↑`, `↓` and `Enter` on the resize handle; `⌘↵` and `⇧⌘↵` in the box. From another box, or with the card off screen after a return, the first press only goes back to the finding.
+- **Focus:** a decision moves on to the next undecided card without a scroll jump. After the last one the card closes, none opens by itself, and the focus goes to the finish button, or to the finding's row while that button is off (`closeLast`). `focusCurrent` gives the card the keyboard.
+- **Kept:** the card body's scroll, or its end while an answer comes; the height the person chose (`card-height:`); the text and caret of the open box (`mode`, `draft`).
+- **Said:** the finding on every move, an answer, a waiting answer.
+- **State:** reads and writes `review`, `mode`, `draft`, `currentId`, `selected`, `openTexts`, `handoff`; reads `live`, `walk`, `cursor`.
+- **Scenes:** `finding-answers`, `finding-height`, `finding-range`, `finding-thread-width`, `answer-agents`, `answer-recovery`, `decision-autosave`, `last-decision`, `drag-explain`, `explanation-dot-stack`, `remark-keys`, `answer-place`, `hidden-box`, `new-card`.
+- **No scene:** `A` or `D` on several findings picked with `X`.
+
+## GitHub threads
+
+- **Drawn by:** `threadEl`, `composerEl`, `behaviorNote`, `askedEl` and `changeBox` in `github.ts`, as zones from `hub.zones`.
+- **Keys:** `C` on a line writes a comment; in a box `⌘↵`, `Esc` and `Tab` (suggestion). `Esc` in an empty question box gives the reply box back. Text boxes stop every other key.
+- **Focus:** `focusKey` names the box that takes it when drawn; `focusSoon` gives up when the person has gone on (`focusEpoch`).
+- **Selection:** the newest one has two icon buttons at its end, comment and question (`?`), each with its own draft. A question box starts with the icon of the agent that gets it, empty until that is known (`askMark`).
+- **One box:** a thread shows one question box or its reply box, never both; the reply box is one line meanwhile, and no typed word is lost (`showBox`, `askBoxes`).
+- **Resolve** on the diff, pressed at the end of a long thread, brings its folded row into view (`keepFolded`) and takes the focus.
+- **Questions:** one on its way is kept when the tab goes, and its outcome is asked for on return: its card, or its box with the text and why (`pickUp`). One about a whole file opens under the file's head.
+- **Pictures:** one attached to a comment loads near the screen, in the room its size gives; one that arrives above the reading place does not move it. One that cannot show stays a link (`showPicture`).
+- **Kept:** each review round's `desk` (texts, open boxes, question cards, verdict), over a refresh to a new head and in the worker's memory while the editor tab lives.
+- **Said:** an answer, a suggested reply, an edit that waits for approval, sending.
+- **State:** `desk`, `threads`, `posts`, `load`, `busy`, `picked`, `focusKey`, `viewed`: 85 `let` in `github.ts`, 2 of them read elsewhere. It calls the rest through `HubHost`.
+- **Scenes:** `gh draft-remount`, `gh box-space`, `gh change-approval`, `gh line-answers`, `gh optimistic`, `gh saved-at-once`, `gh reply-suggestion`, `gh finding-ghost`, `gh review-md-draft`, `gh thread-scroll`, `gh thread-steady`, `gh selection-marks`, `gh threadask`, `gh one-box`, `gh answer-look`, `gh pictures`, `gh select-buttons`, `gh ask-mark`, `gh draft-owner`, `gh file-ask`, `gh ask-kept`, `gh ask-left`, `gh redraw-press`, `gh thread-foot`, `pr-intent`.
+- **No scene:** none found.
+
+## Walkthrough
+
+- **Drawn by:** `renderWalk` and `showStop` in `walk.ts`, with its own Monaco editor and a view zone for the note.
+- **Keys:** `Space`, `→`, `←`, `Esc`, `E`; `?` asks about the step. In an answer's trail only `Esc`. A list of files takes its own keys while it has the focus.
+- **Focus:** it stays in the walkthrough from step to step. Closing goes back to the code at the place it was opened from.
+- **Shortened path:** when several files match a cited one, the likeliest opens, and a line above the code names it, says how many match and lets the person take another; that choice is kept (`showMatches`, `picks`).
+- **Kept:** step and place over a tab return; a press on **Next** survives a redraw between press and release (`waitsForText`).
+- **Said:** the step through `data-say`, except while the walkthrough is hidden.
+- **State:** `walk`, `walkStop`, `walkEditor`, `live` are read by other files, `walk` all over `main.ts` and `cards.ts`. It reads `review` of `main.ts` throughout.
+- **Scenes:** `walk-question`, `walk-question-local`, `walk-return`, `walk-anchor`, `walk-glide`, `walk-motion`, `walk-first-retry`, `walk-pr-import`, `step-selection`, `gh line-answers` (a shortened path).
+- **No scene:** a decision by `A` or `D` from inside the walkthrough.
+
+## Cursor
+
+- **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates.
+- **Keys:** `H`, `M`, `L`, `Esc`; `Enter` jumps to what the guide points at; on a remark `Tab` opens it, then goes to its quote.
+- **Focus:** it takes none, except the quote of an opened remark and View settings.
+- **Kept:** tutorial and level in `orca.storage` and settings; the guide starts by itself only once, also when it was left early; the last shown cue is not said twice (`guideSaid`).
+- **Shown once:** an answer is open in its card, or in the bubble while the card is out of sight, never in both (`inSight`). It counts as read only while the window has the focus.
+- **Said:** the tutorial's text.
+- **State:** its own only; it reads the review through `CursorHost`. **Every other zone owes it its `data-anchor` names.**
+- **Scenes:** `remark-keys`, `explanation-toggle-copy`, `view-settings`, `answer-place`, `keys`, `focus-view`, `gh selection-mark-group`.
+- **No scene:** the tutorial from its first to its last step (`tutorial-once` covers its start).
+
+## Order of the move
+
+1. **Alone, in this order:** bottom bar, hint line, header, left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call.
+2. **Together:** cards, GitHub threads, conversation, walkthrough, submit and merge dialogs. They share the text boxes (`mode`, `draft`, `desk`), the focus rules and `placeZones`, and `threadEl` is drawn in two of them at once. While some of them draw in React and some do not, each redraw has two owners of the same focus and the same zone height.
+3. **The code** stays as it is: Monaco draws it. Only its file heads can move, with the group of step 2, which places its boxes between the lines.
+4. **Last, or not at all:** the cursor. It draws no controls but View settings, and depends on the others only by anchor names.
