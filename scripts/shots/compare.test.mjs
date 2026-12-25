@@ -54,6 +54,8 @@ test('one odd play of the old side excuses nothing that every new play shows', (
   }
   // The odd play is like no new one.
   assert.deepEqual(pictureDiff([...many(7, dark), grey(50)], many(4, light)), { found: '2 pixels, x 0-1, y 0-0' })
+  // Nor is an odd play on each side a mark that moves by itself.
+  assert.deepEqual(pictureDiff([dark, dark, grey(50)], [light, light, grey(130)]), { found: '2 pixels, x 0-1, y 0-0' })
 })
 
 test('a mark that never looks the same twice hides no difference beside it', () => {

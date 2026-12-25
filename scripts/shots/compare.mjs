@@ -54,8 +54,9 @@ export function pictureDiff(olds, news) {
     const near = (a, b) => [0, 1, 2].every((c) => Math.abs(a.data[at * a.size + c] - b.data[at * b.size + c]) <= 1)
     if (all.every((x) => near(all[0], x))) continue
     let is = judge(...sides, near)
-    // A mark that moves by itself is seldom twice the same, on both sides.
-    if (is === 'found' && sides.every((side) => !side.every((x) => near(side[0], x)))) is = 'unsteady'
+    // A mark that moves by itself is seldom twice the same: both sides vary, and one has no look that comes in half of its plays.
+    const mostly = (side, part) => side.some((x) => side.filter((y) => near(x, y)).length >= side.length * part)
+    if (is === 'found' && !sides.some((side) => mostly(side, 1)) && !sides.every((side) => mostly(side, 0.5))) is = 'unsteady'
     if (!is) continue
     const area = (areas[is] ??= { n: 0, left: Infinity, top: Infinity, right: 0, bottom: 0 }), x = at % width, y = (at - x) / width
     area.n++; area.left = Math.min(area.left, x); area.right = Math.max(area.right, x); area.top = Math.min(area.top, y); area.bottom = Math.max(area.bottom, y)
