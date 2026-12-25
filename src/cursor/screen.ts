@@ -257,6 +257,10 @@ export type TutorialContext = {
   finding?: Where
   /** A pull-request review; `line` is a changed line to show the gutter "+" on. */
   pr?: { line?: Where }
+  /** Changed code to show a drag on: the drag and ask steps. */
+  code?: AnchorRef
+  /** An agent can take a question: without one the ask step is left out. */
+  ask?: boolean
 }
 
 const P = PRIORITY.tutorial
@@ -288,6 +292,24 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
     { form: 'label', target: el('header.settings'), text: t('tut.focus', { step: s }), durationMs: 6000 }
   ]
   const plus = ctx.pr?.line
+  const { code } = ctx
+  // The labels wait without a time: editor/cursor/index.ts (followTalk) moves them on with the drag, the card and the ask box.
+  const talk: Step[] = code
+    ? [
+        (s) => [
+          { form: 'pointer', target: code, durationMs: 1600 },
+          { form: 'label', target: code, text: t('tut.drag', { step: s }), durationMs: 0 }
+        ],
+        ...(ctx.ask
+          ? [
+              ((s) => [
+                { form: 'label', target: code, text: t('tut.ask', { step: s }), durationMs: 0 },
+                { form: 'label', target: code, text: t('tut.example', { step: s }), durationMs: 0 }
+              ]) satisfies Step
+            ]
+          : [])
+      ]
+    : []
   const steps: Step[] = ctx.pr
     ? [
         (s) => [
@@ -295,6 +317,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
           { form: 'label', target: el('tab.files'), dim: el('tab.files'), text: t('tut.pr.files', { step: s }), until: 'input', durationMs: 4500 }
         ],
         ...findingSteps,
+        ...talk,
         ...(plus
           ? [
               ((s) => [
@@ -325,6 +348,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
               ]) satisfies Step
             ]
           : []),
+        ...talk,
         focus,
         (s) => [
           { form: 'pointer', target: el('bar.send'), durationMs: 650 },

@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+import { deflateSync } from 'node:zlib'
+import { choose, differences, exitCode, later, pictureDiff, summary } from './compare.mjs'
+import { outline, traced } from './trace.mjs'
+
+// An RGB picture, 2 pixels wide: each row is its filter and 6 values.
+const part = (type, data) => { const head = Buffer.alloc(8); head.writeUInt32BE(data.length); head.write(type, 4); return Buffer.concat([head, data, Buffer.alloc(4)]) }
+const png = (...rows) => {
+  const size = Buffer.alloc(13); size.writeUInt32BE(2, 0); size.writeUInt32BE(rows.length, 4); size[8] = 8; size[9] = 2
+  return Buffer.concat([Buffer.alloc(8), part('IHDR', size), part('IDAT', deflateSync(Buffer.from(rows.flat())))]).toString('base64')
+}
+const grey = (left, right = left) => png([0, left, left, left, right, right, right])
+const dark = grey(10), light = grey(90)
+
+const step = (over = {}) => ({ step: 'key j', picture: dark, tree: ['button "Accept"'], focus: 'button Accept', current: [], scroll: '0', said: [], sent: ['review.status {}'], ...over })
+const play = (...steps) => ({ exit: 'passes', steps })
+const names = (diff) => Object.fromEntries(Object.entries(diff).filter(([, list]) => list.length).map(([is, list]) => [is, list.map((d) => d.name)]))
+
+test('a difference in every play is found, one that a commit has with itself is not', () => {
+  assert.deepEqual(names(differences([play(step())], [play(step())])), {})
+  for (const [name, over] of [
+    ['picture after key j', { picture: light }], ['tree after key j', { tree: ['button ""'] }], ['focus after key j', { focus: 'nothing' }], ['current after key j', { current: ['button Files = true'] }],
+    ['sent review.status', { sent: ['review.status {}', 'review.status {}'] }], ['said', { said: ['Saved'] }]
+  ]) assert.deepEqual(names(differences([play(step())], [play(step(over)), play(step(over))])), { found: [name] })
+  const blink = play(step({ picture: light }))
+  assert.deepEqual(names(differences([play(step()), blink, blink], [blink])), { unsteady: ['picture after key j'] })
+})
+
+test('what only the new side does now and then is no noise', () => {
+  const good = play(step()), row = (n) => [0, n, n, n, n, n, n], tall = (n) => png(row(n), row(n), row(n))
+  for (const [name, bad] of [
+    ['focus after key j', play(step({ focus: 'nothing' }))],
+    ['sent review.status', play(step({ sent: ['review.status {}', 'review.status {}'] }))], ['end', { ...good, exit: 'fails: AssertionError' }]
+  ]) assert.deepEqual(names(differences([good, good], [bad, good])), { varies: [name] })
+  assert.deepEqual(pictureDiff([tall(10), tall(10)], [tall(90), tall(10)]), { varies: '6 pixels, x 0-1, y 0-2' })
+  // An edge Chrome draws in two ways is a few pixels, and only in some plays.
+  assert.deepEqual(pictureDiff([dark, dark], [light, dark]), { unsteady: '2 pixels, x 0-1, y 0-0' })
+  assert.deepEqual(pictureDiff([dark, dark], [light, light]), { found: '2 pixels, x 0-1, y 0-0' })
+  // No new picture is like the old one, though the new ones differ from each other.
+  assert.deepEqual(pictureDiff([dark, dark], [grey(50), light]), { found: '2 pixels, x 0-1, y 0-0' })
+})
+
+test('one odd play of the old side excuses nothing that every new play shows', () => {
+  const good = play(step()), many = (n, one) => Array(n).fill(one)
+  for (const [name, over] of [['focus after key j', { focus: 'nothing' }], ['picture after key j', { picture: light }]]) {
+    const bad = play(step(over))
+    assert.deepEqual(names(differences([...many(7, good), bad], many(4, bad))), { found: [name] })
+    assert.deepEqual(names(differences([...many(6, good), bad, bad], many(4, bad))), { unsteady: [name] })
+  }
+  // The odd play is like no new one.
+  assert.deepEqual(pictureDiff([...many(7, dark), grey(50)], many(4, light)), { found: '2 pixels, x 0-1, y 0-0' })
+  // Nor is an odd play on each side a mark that moves by itself.
+  assert.deepEqual(pictureDiff([dark, dark, grey(50)], [light, light, grey(130)]), { found: '2 pixels, x 0-1, y 0-0' })
+})
+
+test('a mark that never looks the same twice hides no difference beside it', () => {
+  const plays = (from, beside) => [0, 1, 2, 3].map((n) => play(step({ picture: grey(from + n * 9, beside), tree: [`text "${from + n}"`] })))
+  assert.deepEqual(names(differences(plays(10, 50), plays(100, 50))), { unsteady: ['picture after key j', 'tree after key j'] })
+  assert.deepEqual(differences(plays(10, 50), plays(100, 60)).found.map((d) => [d.name, d.where]), [['picture after key j', '1 pixels, x 1-1, y 0-0']])
+})
+
+test('a step that is missing is a difference, a record without its picture or tree is an error', () => {
+  assert.ok(differences([play(step(), step())], [play(step())]).found.some((d) => d.name === 'focus after key j #2'))
+  assert.throws(() => differences([play(step({ picture: undefined }))], [play(step({ picture: undefined }))]), /No picture/)
+  assert.throws(() => differences([play(step({ tree: [] }))], [play(step({ tree: [] }))]), /No picture or tree/)
+})
+
+test('each draft counts by its own last value, and a deleted one too', () => {
+  const save = (key, value) => ({ name: 'storage "draft:<id>"', key, value }), sent = (...list) => [play(step({ sent: list }))]
+  const both = sent(save('a', 'f'), save('b', 'second'), save('a', 'first'))
+  assert.deepEqual(names(differences(both, sent(save('b', 'second')))), { found: ['sent storage "draft:<id>"'] })
+  assert.deepEqual(names(differences(both, sent(save('a', 'first'), save('b', 'second')))), {})
+  assert.deepEqual(names(differences(sent(save('a', 'first'), save('a', 'deleted')), sent(save('a', 'first')))), { found: ['sent storage "draft:<id>"'] })
+})
+
+test('a slower first diff counts only when every play is slower', () => {
+  assert.equal(later([500, 520], [700, 720]), true)
+  assert.equal(later([500, 900], [700, 920]), false)
+  assert.equal(later([500], []), false)
+})
+
+test('all scenes are those with a page, and the last line says what was left out', () => {
+  assert.deepEqual(choose('1 node real.mjs refresh-pinned worker\n7 node real.mjs refresh-pinned small\n2 node other.mjs', ['all']), ['node real.mjs refresh-pinned small'])
+  assert.equal(summary({ bad: 0, short: 2, of: 5, skipped: 9 }), 'No difference in what was compared; 2 of 5 scenes cut short, 9 facts not compared')
+  assert.deepEqual([{ bad: 1, short: 2, skipped: 9 }, { bad: 0, short: 1, skipped: 0 }, { bad: 0, short: 0, skipped: 1 }, { bad: 0, short: 0, skipped: 0 }].map(exitCode), [1, 2, 2, 0])
+})
+
+test('says where two pictures differ, through each row filter', () => {
+  // The same 2 x 5 grey picture, once as it is and once with the filters sub, up, average and Paeth.
+  const plain = png([0, 10, 10, 10, 20, 20, 20], [0, 10, 10, 10, 20, 20, 20], [0, 10, 10, 10, 20, 20, 20], [0, 10, 10, 10, 20, 20, 20], [0, 10, 10, 10, 20, 20, 20])
+  const filtered = png([0, 10, 10, 10, 20, 20, 20], [1, 10, 10, 10, 10, 10, 10], [2, 0, 0, 0, 0, 0, 0], [3, 5, 5, 5, 5, 5, 5], [4, 0, 0, 0, 0, 0, 0])
+  assert.deepEqual(pictureDiff([plain], [filtered]), {})
+  const moved = png([0, 10, 10, 10, 20, 20, 20], [0, 10, 10, 10, 20, 20, 20], [0, 10, 10, 10, 20, 22, 20], [0, 10, 10, 10, 20, 20, 20], [0, 10, 10, 10, 20, 20, 20])
+  assert.deepEqual(pictureDiff([plain], [moved]), { found: '1 pixels, x 1-1, y 2-2' })
+  assert.deepEqual(pictureDiff([dark], [png([0, 11, 10, 9, 10, 10, 10])]), {})
+})
+
+test('the outline says a closed fold, a tab stop and a key', () => {
+  const line = (...properties) => outline([{ nodeId: '1', role: { value: 'button' }, name: { value: 'Files' }, properties: properties.map(([name, value]) => ({ name, value: { value } })) }])
+  assert.deepEqual(line(['expanded', false], ['focusable', true], ['keyshortcuts', 'B'], ['busy', false]), ['button "Files" expanded=false focusable=true keyshortcuts=B'])
+  assert.deepEqual(line(), ['button "Files"'])
+  const link = (url) => outline([{ nodeId: '1', role: { value: 'link' }, name: { value: 'docs' }, properties: [{ name: 'url', value: { value: url } }] }])
+  assert.deepEqual([link('https://a.test/x'), link('http://127.0.0.1:5123/x')], [['link "docs" url=https://a.test/x'], ['link "docs" url=http://127.0.0.1/x']])
+})
+
+test('records before and after a step, and fails when the page gives nothing', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
+  try {
+    let state = { focus: 'nothing' }
+    const send = async (method, { expression } = {}) => method === 'Runtime.evaluate' ? { result: { value: expression.includes('rest(') ? state : undefined } }
+      : method === 'Page.captureScreenshot' ? { data: dark } : { nodes: [{ nodeId: '1', role: { value: 'button' }, name: { value: 'Files' } }] }
+    const cdp = await traced(folder, send)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'j' })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'j' })
+    await cdp('Runtime.evaluate', { expression: 'window.__welcomeDone()' })
+    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'steps.json'))).map((s) => s.step), ['the wait before key j', 'key j', 'the wait before script window.__welcomeDone()', 'script window.__welcomeDone()'])
+    state = undefined
+    await assert.rejects(cdp('Page.captureScreenshot'), /Not recorded, the state/)
+  } finally { rmSync(folder, { recursive: true }) }
+})
+
+test('the page notes a deleted draft, a saved setting and an opened page', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
+  try {
+    let source
+    await traced(folder, async (_, params) => { source = params.source })
+    const kept = {}, page = {
+      location: { protocol: 'http:' }, sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) } }, performance, setTimeout, clearTimeout,
+      MutationObserver: class { observe() {} }, document: {}, addEventListener() {}, requestAnimationFrame() {}
+    }
+    runInNewContext(source, page)
+    page.orca = { plugin: {}, storage: { set() {}, delete() {} }, settings: { set() {} }, document: {} }
+    page.orca.storage.set('draft:s:1:one', 'text')
+    page.orca.storage.delete('draft:s:1:one')
+    page.orca.settings.set('cursorLevel', 'calm')
+    page.orca.shell.openExternal('https://a.test/1')
+    const opened = [], own = { openExternal: (url) => opened.push(url) }
+    page.orca.shell = own
+    // As a scene does: replace it, then put back what it read.
+    const { openExternal } = page.orca.shell
+    page.orca.shell.openExternal = openExternal
+    page.orca.shell.openExternal('https://a.test/2')
+    assert.deepEqual(opened, ['https://a.test/2'])
+    assert.deepEqual(JSON.parse(kept['trace.sent']), [
+      { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: '"text"' }, { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: 'deleted' }, 'settings "cursorLevel" "calm"',
+      'open "https://a.test/1"', 'open "https://a.test/2"', 'open "https://a.test/2"'
+    ])
+  } finally { rmSync(folder, { recursive: true }) }
+})

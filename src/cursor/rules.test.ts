@@ -164,6 +164,21 @@ test('the pull-request guide: files, the gutter +, threads, submit, agent, open 
   assert.deepEqual(steps(tutorialCues({ todo: 0 })), ['header.settings', 'header.status', 'header.settings', 'bar.send'], 'a local review with no findings skips the finding steps')
 })
 
+test('the drag and ask steps: after the finding steps, or the files step without one; none without code', () => {
+  const code = { kind: 'lines' as const, path: 'src/cart.ts', side: 'new' as const, line: 4, endLine: 5 }
+  const talk = (ctx: Parameters<typeof tutorialCues>[0]) => tutorialCues(ctx).filter((c) => c.target === code).map((c) => [c.id, c.form, c.durationMs, / (\d+\/\d+)/.exec(c.text ?? '')?.[1]])
+  const steps = (step: number, total: number) => [
+    [`tutorial:${step}:0`, 'pointer', 1600, undefined], [`tutorial:${step}:1`, 'label', 0, `${step}/${total}`],
+    [`tutorial:${step + 1}:0`, 'label', 0, `${step + 1}/${total}`], [`tutorial:${step + 1}:1`, 'label', 0, `${step + 1}/${total}`]
+  ]
+  const where = { file: 'src/cart.ts', line: 9 }
+  assert.deepEqual(talk({ todo: 1, finding: where, code, ask: true }), steps(7, 10))
+  assert.deepEqual(talk({ todo: 1, finding: where, pr: { line: where }, code, ask: true }), steps(5, 12))
+  assert.deepEqual(talk({ todo: 0, pr: { line: where }, code, ask: true }), steps(3, 10))
+  assert.deepEqual(talk({ todo: 0, code }), steps(3, 5).slice(0, 2), 'no agent to ask: the drag alone')
+  assert.equal(tutorialStep(tutorialCues({ todo: 0, pr: {}, ask: true }).at(-1)!.id), 7)
+})
+
 test('both guides show Focus view just before the last step, and pressing F there does not move them on', () => {
   for (const ctx of [{ todo: 4, finding: { file: 'a.ts', line: 3 } }, { todo: 0, pr: {} }]) {
     const cues = tutorialCues(ctx)

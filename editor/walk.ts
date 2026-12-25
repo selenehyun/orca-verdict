@@ -415,7 +415,8 @@ export function sendMore(choice: ExplainChoice = 'more') {
   if (mode.kind !== 'more' || !drawn) return // not on screen yet (act): the text stays
   const f = review?.findings.find((x) => x.id === (mode as { id: string }).id)
   if (!f) return
-  const text = draft.trim()
+  // A quick choice is its own question: the guide's example goes only with a plain send.
+  const text = (draft || (choice === 'more' && mode.example) || '').trim()
   const quote = mode.quote
   const { stepId } = mode
   const origin = mode.stop ? stopNow() : undefined
