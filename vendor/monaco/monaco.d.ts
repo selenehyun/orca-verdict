@@ -68,7 +68,7 @@ export declare namespace editor {
     folding?: boolean
     minimap?: { enabled: boolean }
     scrollBeyondLastLine?: boolean
-    scrollbar?: { vertical?: 'auto' | 'hidden' | 'visible'; horizontal?: 'auto' | 'hidden' | 'visible'; alwaysConsumeMouseWheel?: boolean; handleMouseWheel?: boolean }
+    scrollbar?: { vertical?: 'auto' | 'hidden' | 'visible'; horizontal?: 'auto' | 'hidden' | 'visible'; alwaysConsumeMouseWheel?: boolean; handleMouseWheel?: boolean; useShadows?: boolean }
     overviewRulerLanes?: number
     renderLineHighlight?: 'none' | 'line' | 'gutter' | 'all'
     contextmenu?: boolean

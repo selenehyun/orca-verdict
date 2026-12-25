@@ -3,8 +3,9 @@
 // beside the control with a retry until the next run. Nothing else on the screen waits for it.
 import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } from 'orca'
 import { jsonSize, type Parts } from '../src/gh-model'
-import { codeOf, coded, t, text as textOf } from '../src/i18n'
+import { codeOf, coded, type Key, t, text as textOf } from '../src/i18n'
 import { FRAME_KEY, type Grows, type Uploaded } from '../src/protocol'
+import { setWithRoom } from '../src/storage'
 import { caughtUp, diskTags } from './sync'
 
 const frame = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -18,6 +19,13 @@ export const onFrame = ((event: string, receive: (payload: unknown) => void) =>
     if (target === undefined || target === frame) receive(payload)
   })) as typeof orca.plugin.on
 
+/** How the editor says that storage is full (editor/main.ts). */
+let sayFull = () => {}
+export const onFull = (say: () => void) => void (sayFull = say)
+/** Every write of the editor to `orca.storage`: makes room once when it is full. That reads every record, which can take longer
+ *  than Orca's 30 s on a busy machine. */
+export const store = setWithRoom((key, value) => orca.storage.set(key, value), () => frameRequest('storage.free', {}, { timeoutMs: 120_000 }), () => sayFull())
+
 let bindGate: Promise<string | undefined> = Promise.resolve(undefined)
 /** The tab's bind (editor/main.ts bindHome), settling to why it was refused, or nothing once bound: every request about the
  *  tab waits for it. */
@@ -26,7 +34,7 @@ export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate
  *  what names its PR itself (a read; or how a write already sent ended). */
 function needsFile(name: string, input: unknown): boolean {
   const x = input as { github?: unknown; checkout?: unknown; again?: unknown; where?: { github?: unknown } }
-  if (['review.bind', 'review.reload', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace', 'gh.picture'].includes(name)) return false
+  if (['review.bind', 'review.reload', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace', 'gh.picture', 'storage.free'].includes(name)) return false
   if (name === 'symbols.find' || name === 'symbols.text') return !x.where?.github
   return name === 'gh.load' || name === 'file.read' ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
 }
@@ -42,7 +50,7 @@ async function bound(name: string, input: unknown) {
 /** A request that starts from the review tab, sent once its bind settles. */
 export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), frameRequest(...a))) as typeof orca.plugin.request
 
-type Big = 'gh.picture' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
+type Big = 'gh.picture' | 'gh.load' | 'gh.asks' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   if (name !== 'ask.replies') await bound(name, input)
@@ -138,8 +146,8 @@ export const focusTerminal = (terminalId: string, flash: (text: string) => void)
 
 /** A write's outcome, however long it takes: Orca gives up on a request after 2 minutes at most while the worker goes
  *  on, so the same write is asked about again (`again`: the worker answers by its id, never sends it twice) until it
- *  settles. No answer from the worker at all, twice: nobody knows whether it was sent. */
-export async function answered<T>(ask: (again: boolean) => Promise<T>): Promise<T> {
+ *  settles. No answer from the worker at all, twice: nobody knows whether it was sent, as `unknown` says. */
+export async function answered<T>(ask: (again: boolean) => Promise<T>, unknown: Key = 'gh.err.unknownOutcome'): Promise<T> {
   let dropped = false
   for (let again = false; ; again = true) {
     try {
@@ -148,7 +156,7 @@ export async function answered<T>(ask: (again: boolean) => Promise<T>): Promise<
       if ((e as { code?: unknown } | null)?.code === 'timeout') continue
       const msg = why(e)
       if (codeOf(msg) || (e as { code?: unknown } | null)?.code === UNSENT) throw e
-      if (dropped) throw new Error(coded('gh.err.unknownOutcome', { detail: msg }))
+      if (dropped) throw new Error(coded(unknown, { detail: msg }))
       dropped = true
     }
   }

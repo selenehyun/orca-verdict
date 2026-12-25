@@ -30,7 +30,7 @@ if (syntax && scenario === 'missing') {
 }
 const seeded = (syntax && (['many', 'closed'].includes(scenario) ? syntax.many : ['deleted', 'jump'].includes(scenario) ? syntax[scenario] : scenario === 'thread' ? syntax.threadReview : syntax.review)) ?? (file === `symbols${REVIEW_EXT}` ? (await import('./symbols.js')).review : undefined) ?? (file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined)
 let text = seeded ? JSON.stringify(seeded)
-  : panel ? await rpc('host.read') : (q.get('persist') === 'marks' && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
+  : panel ? await rpc('host.read') : (q.get('persist') && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
 // without hunks; =fail: that read fails the first time.
 // =norepo: no repo either, so nothing can read them.
@@ -274,6 +274,8 @@ const handlers = {
   'skills.draft': async () => JSON.parse(sessionStorage.getItem('draft-answer') ?? '{}'),
   // A checkout review whose branch has no PR (gh-stub.js replaces this with the recorded sandbox PR).
   'gh.load': async () => { throw new Error('\u2063i18n:gh.err.noPr') },
+  'gh.asks': async () => ({}),
+  'gh.view': async () => ({ ok: true }),
   'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'sample' }, next: null })
 }
 // ?real=1 (REAL_DIRECTOR=1 node real.mjs …): the real director and claude CLI, run by real.mjs.
@@ -365,6 +367,21 @@ if (q.get('gh')) {
   }
   if (!panel && !q.get('answerSelf') && q.get('gh') === 'checkout' && r.repo) text = JSON.stringify({ ...r, repo: { headSha: head, ...r.repo } })
 }
+// The scenes ask-left and file-ask, with a PR or without one: no question is answered in the frame that sent it, a reopened one asks how it ended (window.__sent, __refused).
+// Session keys: ask-offline (GitHub cannot be read), ask-unkept (the worker does not keep the view).
+window.__askLeft = () => {
+  sessionStorage.setItem('ask-left', '1')
+  window.__sends = 0
+  window.__ended = []
+  Object.assign(window.__handlers, {
+    'gh.view': ({ key, view }) => sessionStorage.getItem('ask-unkept') ? { ok: false } : (sessionStorage.ghView = JSON.stringify({ key: key ?? JSON.parse(sessionStorage.ghView ?? '{}').key, view }), { ok: true }),
+    'gh.asks': () => (sessionStorage.ghView ? { view: JSON.parse(sessionStorage.ghView).view } : {}),
+    ...(sessionStorage.getItem('ask-offline') ? { 'gh.load': async () => { throw new Error('\u2063i18n:gh.err.network{"detail":"offline"}') } } : {}),
+    'agent.ask': ({ id }) => (window.__sends++, sessionStorage.askId = id, new Promise(() => {})),
+    'agent.asked': ({ id }) => (window.__ended.push(id), new Promise((ok, no) => { window.__sent = ok; window.__refused = no }))
+  })
+}
+if (sessionStorage.getItem('ask-left')) window.__askLeft()
 if (q.get('prLauncher')) {
   handlers['gh.isPrLauncher'] = async () => q.get('prLauncher') === 'launcher'
   handlers['gh.prInfo'] = async () => ({ github: { owner: 'sample', repo: 'test', number: 42 }, title: 'Seeded PR', headRef: 'feature/login', projects: [] })
