@@ -1165,3 +1165,6 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   const at = follow(sides, from, a.line)
   return at?.sure ? { ...a, line: at.at + a.line - from, ...(a.startLine !== undefined ? { startLine: at.at } : {}) } : undefined
 }
+
+/** A draft key of a question, not of a GitHub comment (editor/github.ts composerKey, askBox). */
+export const isAsk = (key = '') => /^(finding:[^:]*:)?(q|ask|ask-more):/.test(key)

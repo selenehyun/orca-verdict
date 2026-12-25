@@ -9,7 +9,7 @@ import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView } from './protocol'
 import { IDLE, typable } from './skills'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
-import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState } from './gh-model'
+import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
@@ -42,8 +42,6 @@ const VIEW_MAX = 400_000
 const NO_VIEW: GhView = { resolved: [], picker: false, drafts: [] }
 const viewSlot = (scope: string, path: string, review: string) => `gh-view:${JSON.stringify([scope, path, review])}`
 const viewAt = (scope: string, path: string, review: string) => cachedSnapshot<KeptView>(viewSlot(scope, path, review), true)?.value
-/** A draft key of a question, not of a GitHub comment (editor/github.ts composerKey, askBox). */
-const isAsk = (key = '') => /^(finding:[^:]*:)?(q|ask|ask-more):/.test(key)
 const asksOf = ({ drafts, composer, box, askOpen, questions, sending, failed }: GhView): GhView =>
   ({ ...NO_VIEW, drafts: drafts.filter(([key]) => isAsk(key)), ...(isAsk(composer) ? { composer, box } : {}), askOpen, questions, sending, failed })
 const withAsks = (view = NO_VIEW, asks: GhView): GhView => ({

@@ -6,7 +6,7 @@
 import type { PluginRequestOutput } from 'orca'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, threadState, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
@@ -548,6 +548,8 @@ type Desk = {
   /** Unsent text by box: `new:<path>:<line>` (a question: `q:…`), `reply:<thread>`, `edit:<comment>`, `submit`. Kept across
    *  refreshes and refusals, cleared only when GitHub took it. */
   drafts: Map<string, string>
+  /** Saved texts that wait for the end of a composition to join their box (applyLoad): a frame that ends first keeps them. */
+  late: Map<string, string>
   /** By draft key, the finding's own location when its comment opened. */
   findingLocations: Map<string, string>
   /** What each box typed in is about (a thread's line), for when its thread is not here to say it (awayTexts). */
@@ -583,11 +585,13 @@ type Desk = {
   on?: Review
   /** Its saved texts are put back once in a frame: from then on it knows more than they do. */
   restored?: true
+  /** It has the questions kept for it (gh.asks). */
+  asksRead?: true
   /** Opened before the load said whose it was, and put together with the one that PR had (seat). */
   into?: Desk
 }
 let deskNumber = 0
-const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], sending: [], failed: new Map(), askOpen: new Set(), notice: '', held: new Map() })
+const newDesk = (of: string): Desk => ({ of, scope: String(++deskNumber), drafts: new Map(), late: new Map(), findingLocations: new Map(), about: new Map(), editFrom: '', submitOpen: false, submitEvent: 'COMMENT', submitRevision: 0, discardArmed: '', asked: [], sending: [], failed: new Map(), askOpen: new Set(), notice: '', held: new Map() })
 /** The question cards of the review on screen; those of another round of its PR wait for that one. */
 const asksHere = () => desk.asked.filter((a) => r() && sameReview(a.review, r()!))
 const cards = () => asksHere().filter((a) => !a.selection || a.inlineSelection || a.fallback || a.turns.some((turn) => turn.late))
@@ -697,6 +701,7 @@ async function keepView(immediate = false): Promise<string> {
     ...(focused ? { focus: focused } : {}),
     ...(focusKey ? { draftFocus: focusKey } : {})
   }
+  view.drafts.push(...desk.late)
   // Too long a view is lost whole (the worker keeps 400,000 characters): the pictures' sizes only where there is room, never at the cost of a draft.
   const roomy = pictureSizes.size && jsonSize(view).bytes < 40_000
   // Question turns can change while this save is waiting, and the bridge rejects undefined fields.
@@ -724,8 +729,10 @@ async function readAsks() {
   if (asksRead === from) return
   const { view } = await whole('gh.asks', { review: viewName(review) })
   if (!r() || viewSource(r()!) !== from || asksRead === from || (active() && !provisional)) return
-  asksRead = from
+  if (desk.asksRead || desk.restored) asksRead = from // read again (signed out, a new commit): this page knows more than the save
   if (view) restoreAsks(view, r()!)
+  desk.asksRead = true
+  asksRead = from // after: a text typed before the first read is not one of it
   host.render()
 }
 addEventListener('pagehide', () => { viewedWrites.clear(); keepView(true) })
@@ -827,6 +834,7 @@ function seat() {
     desks.delete(was)
     was.into = desk
     for (const [key, text] of was.drafts) keep(desk, key, text)
+    for (const [key, text] of was.late) addLate(desk, key, text)
     for (const [key, x] of was.about) desk.about.set(key, x)
     desk.composer ??= was.composer
     desk.asked.push(...was.asked)
@@ -1156,11 +1164,15 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
       for (const id of view.resolved) openResolved.add(id)
       for (const id of view.more ?? []) shownWhole.add(id)
       for (const [asset, w, h] of view.sizes ?? []) pictureSizes.set(asset, [w, h])
-      showPicker = view.picker
-      returnFocus = view.focus ?? ''
-      focusKey = view.draftFocus ?? ''
-      desk.editing = view.editing
-      if (view.submit) (desk.submitOpen = true), (desk.submitEvent = view.submit)
+      // The first read can come long after the frame: what the person opened or types in by then wins over the visit before.
+      const typing = !!focusKey || desk.submitOpen || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"], input[type="search"]')
+      if (!typing) {
+        showPicker = view.picker
+        returnFocus = view.focus ?? ''
+        focusKey = view.draftFocus ?? ''
+      }
+      desk.editing ??= view.editing
+      if (view.submit && !desk.submitOpen && !desk.submitRevision) (desk.submitOpen = !typing), (desk.submitEvent = view.submit)
       restoreAsks(view, now)
       redrawEntries()
     }
@@ -1178,13 +1190,48 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
 /** The boxes, texts and question cards of a view; what this page already has of them stays as it is. */
 function restoreAsks(view: GhView, now: Review) {
   if (view.composer) desk.composer ??= (view.box as Composer | undefined) ?? boxOf(view.composer)
+  const opened = new Set(desk.askOpen)
   for (const id of view.askOpen ?? []) desk.askOpen.add(id)
   restoreCards(view.questions ?? [], now)
-  // A page that read them before this load has them, maybe typed on since.
-  for (const [key, text] of view.drafts) if (asksRead !== viewSource(now) || !desk.drafts.has(key)) keep(desk, key, text)
+  // One box at a time, as showBox: the saved one gives way to the question or reply the person is at.
+  const box = document.activeElement
+  const at = focusKey || (box instanceof HTMLTextAreaElement && box.dataset.key)
+  for (const { id: thread } of threads) {
+    const open = askBoxes(thread)
+    if (at === `reply:${thread}` || open.some((id) => opened.has(id))) for (const id of open) if (!opened.has(id)) desk.askOpen.delete(id)
+  }
+  const on = desk
+  // A page that read the questions' texts before this load has them, maybe typed on since.
+  const has = new Set(asksRead === viewSource(now) ? [...on.drafts.keys(), ...on.late.keys()].filter(isAsk) : [])
+  for (const [key, text] of view.drafts) {
+    // An edit box holds the whole comment: one left as it was, then or now, adds nothing to the other.
+    if (has.has(key) || threadOf(key)?.comments.some((c) => key === `edit:${c.id}` && c.body === text)) continue
+    if (untouched(on, key)) on.drafts.delete(key)
+    keepBeside(on, key, text)
+  }
   for (const [key, why] of view.failed ?? []) desk.failed.set(key, why)
   for (const ask of view.sending ?? []) if (!desk.sending.some((x) => x.id === ask.id)) desk.sending.push(ask), void pickUp(ask)
 }
+/** As keep; the box typed in gets the text too: its next letter would write over it, and a redraw gives the caret back by the text. */
+function keepBeside(on: Desk, key: string, text: string) {
+  const box = document.activeElement
+  if (on !== desk || !(box instanceof HTMLTextAreaElement) || box.dataset.key !== key) return void (keep(on, key, text), redrawDraft(on, key))
+  addLate(on, key, text)
+  host.afterText(() => {
+    const at = live(on)
+    const late = at.late.get(key)
+    if (!late) return
+    at.late.delete(key)
+    keep(at, key, late)
+    // A redraw that waited too has put another box in its place by now.
+    for (const x of new Set([box, ...document.querySelectorAll<HTMLTextAreaElement>(`textarea[data-key="${CSS.escape(key)}"][data-box-scope="${at.scope}"]`)])) {
+      const { selectionStart, selectionEnd } = x
+      x.value = at.drafts.get(key) ?? ''
+      x.setSelectionRange(selectionStart, selectionEnd)
+    }
+  })
+}
+const addLate = (on: Desk, key: string, text: string) => on.late.set(key, [on.late.get(key), text].filter(Boolean).join('\n\n'))
 
 /** A frame is recreated on a file-tab switch. Read only worker memory before the first review draw. */
 async function warm(review: Review, current: () => boolean) {
@@ -2289,7 +2336,7 @@ function putBack(card: Asked, text: string, c: Composer, on: Desk) {
   const key = composerKey(back)
   const why = at.failed.get(composerKey(c))
   if (why && key !== composerKey(c)) at.failed.delete(composerKey(c)), at.failed.set(key, why)
-  keep(at, key, text)
+  keepBeside(at, key, text)
   // A box opened since stays, and so does the finding's question box the person is in: this text is back when its lines are picked again.
   if (!at.composer && (at !== desk || (!gone(card.path) && !document.activeElement?.closest('.ask-more')))) at.composer = back
   keepView()
