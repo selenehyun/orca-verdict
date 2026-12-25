@@ -183,7 +183,7 @@
 110 AGENT=working node scripts/shots/real.mjs normal sample unified tutorial edges returned-box,put-aside,quick-choice,whole-file,walkthrough
 85 AGENT=working node scripts/shots/real.mjs normal sample unified tutorial edges answer,off,own-words-send,own-words-cancel
 110 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once steps
-30 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once hand
+45 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once hand
 87 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
 11 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding split gh finding-answer-refresh
 7 GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation
