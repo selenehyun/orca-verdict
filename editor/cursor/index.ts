@@ -119,7 +119,7 @@ let asks = 0
 
 const LEVEL_KEY = 'cursorLevel'
 const COLOR_KEY = 'cursorColor'
-const TUTORIAL_KEY = 'cursor.tutorial' // 'done' (before it had the drag and ask steps) | 'asked' (with them, or they started by themselves) | 'skipped' | 'told'; absent = never seen
+const TUTORIAL_KEY = 'cursor.tutorial' // 'done' | 'skipped' | 'told'; absent = never seen
 const TAG_KEY = 'cursor.tagSeen'
 const TAG_TIMES = 3
 /** Events the director is asked about; the rest are handled by rules alone. PR mode's idle and skim are
@@ -151,7 +151,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** The guide's sentences spoken so far: its label is hidden from screen readers. */
   const guideSaid = new Set<string>()
   /** The running guide's step count and last cue (the script depends on the review), and its drag and ask cues: show, drag, ask, example. */
-  let tut = { total: 0, last: '', manual: false, only: false, talk: [] as Cue[] }
+  let tut = { total: 0, last: '', manual: false, talk: [] as Cue[] }
   /** The drag being shown: its lines and where the cursor is on them. */
   let drag: { at: AnchorRef; tip: Rect | null } | undefined
   /** The explanation card's place: the guide's label keeps off it. */
@@ -1027,7 +1027,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (cue?.source === 'tutorial' && cue.text && !guideSaid.has(cue.text)) {
       announce(keyLabel(cue.text), 'guide')
       guideSaid.add(cue.text)
-      if (tutorial === 'done' && cue.id === tut.talk[1]?.id) saveTutorial('asked') // seen in a guide started by hand: not again by itself
     }
     // An answer on its way waits for the guide's timed steps to end, unless its bubble is already there. A step that waits for the person could hold it forever.
     if ((!(cue?.source === 'tutorial' && cue.durationMs && bubble.hidden) && placeQuestion()) || (answer && answerRenderer === renderer && !card.hidden)) return
@@ -1729,9 +1728,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       drag = undefined
       return false
     }
-    // A walkthrough has its own code and cues, and with the guidance off a selection gets no card. Never seen, the steps come in a later review.
+    // A walkthrough has its own code and cues, and with the guidance off a selection gets no card.
     if (host.walking() || level === 'off') {
-      if (cue.id === dragIt.id && !guideSaid.has(dragIt.text!)) tut.talk = []
       engine.pass()
       return true
     }
@@ -1764,59 +1762,51 @@ export function mountCursor(host: CursorHost): CursorApi {
     Object.assign(cue, { id: next.id, text })
     return true
   }
-  /** The code of the drag and ask steps, if they can work: with the cursor off a selection gets no card, and a walkthrough shows its own code. */
-  const codeToTeach = () => (level !== 'off' && !host.walking() && (host.canAsk() || director?.available) ? codeToDrag() : undefined)
-  /** False when there is nothing to show. `only`: the drag and ask steps. */
-  function startTutorial(manual: boolean, only = false): boolean {
-    if (level === 'off' && !manual) return false
+  function startTutorial(manual: boolean) {
+    if (level === 'off' && !manual) return
     const r = host.review()
-    if (!r) return false
+    if (!r) return
     if (!menu.hidden) openMenu(false) // it would cover the guide
     const f = host.current()
     // A pull-request review may have no findings: its guide shows the GitHub controls instead.
     const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
-    const code = codeToTeach()
+    // The drag and ask steps need a selection to get its card (not with the cursor off) and the review's own code (not a walkthrough's).
+    const code = level !== 'off' && !host.walking() && (host.canAsk() || director?.available) ? codeToDrag() : undefined
     const cues = tutorialCues({
       ask: host.canAsk(),
-      only,
       ...(code ? { code } : {}),
       todo: progress(r).total - progress(r).decided,
       ...(f ? { finding: { file: f.file, line: f.line, endLine: f.endLine } } : {}),
       ...(r.github ? { pr: plus ? { line: plus } : {} } : {})
     })
-    if (!cues.length) return false
     const talk = cues.filter((c) => code && c.target === code)
-    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id, manual, only, talk }
+    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id, manual, talk }
     engine.cancel('tutorial')
     guideSaid.clear()
     engine.offer(cues.filter((c) => !talk.slice(2).includes(c)), 'tutorial') // the drag's label turns into these (followTalk)
     draw()
-    return true
   }
 
-  /** Starts by itself at most once: the guide (`from` null), or its drag and ask steps for who finished it before it had them
-   *  ('done'). Saved before it plays: Orca can remove this tab at any moment. Read again first: an empty answer can also mean
-   *  that Orca could not open its storage, or that another tab played it since. Not saved: not played.
+  /** Starts by itself at most once. Saved before it plays: Orca can remove this tab at any moment. Read again first: an empty
+   *  answer can also mean that Orca could not open its storage, or that another tab played it since. Not saved: not played.
    *  shortcut: two tabs that open for the first time within milliseconds can both play it. */
-  async function startTutorialOnce(from: null | 'done') {
-    const saved = from ? 'asked' : 'skipped' // the whole guide until its last step: leaving in the middle is skipping
+  async function startTutorialOnce() {
     try {
       const seen = await orca.storage.get(TUTORIAL_KEY)
-      if (typeof seen === 'string' && seen !== from) return void (tutorial = seen)
-      if (from && !seen) return
-      await store(TUTORIAL_KEY, saved)
+      if (typeof seen === 'string') return void (tutorial = seen)
+      await store(TUTORIAL_KEY, 'skipped') // until the last step: leaving in the middle is skipping
     } catch (e) {
       return console.warn('tutorial not started: its state was not saved', e)
     }
-    if (tutorial !== from || engine.has('tutorial')) return // started by hand meanwhile
-    tutorial = saved
-    startTutorial(false, !!from)
+    if (tutorial !== null || engine.has('tutorial')) return // started by hand meanwhile
+    tutorial = 'skipped'
+    startTutorial(false)
   }
 
   function onEnded(cue: Planned, reason: string) {
     if (cue.source !== 'tutorial') return
-    if (cue.id === tut.last && (reason === 'done' || reason === 'until')) saveTutorial(tut.talk.length || tutorial === 'asked' ? 'asked' : 'done')
-    else if (reason === 'cancelled' && tutorial !== 'done' && tutorial !== 'asked') saveTutorial('skipped')
+    if (cue.id === tut.last && (reason === 'done' || reason === 'until')) saveTutorial('done')
+    else if (reason === 'cancelled' && tutorial === null) saveTutorial('skipped') // else what is stored stays: the pointer after it comes once
   }
   function saveTutorial(v: string) {
     tutorial = v
@@ -2069,7 +2059,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
     // A refused read (Orca's call limit, say) is not "never seen", nor is the cursor known to be on: nothing starts by itself.
-    tutorial = refused ? 'asked' : typeof tut === 'string' ? tut : null
+    tutorial = refused ? 'done' : typeof tut === 'string' ? tut : null
     savedLevel = asLevel(lv) ?? DEFAULT_LEVEL
     setLevel(savedLevel, false)
   })()
@@ -2122,15 +2112,11 @@ export function mountCursor(host: CursorHost): CursorApi {
         told = codeNow()
         void openDirector()
         // First open: the tutorial, once the page has settled. Skipped before: one pointer to the settings menu.
-        // Finished before it had the drag and ask steps: these two, once there is code (its lines may still be on their way).
-        window.setTimeout(function first(tries = 10) {
+        window.setTimeout(function first() {
           if (tutorial === undefined) return void window.setTimeout(first, 100)
           if (engine.has('tutorial')) return
-          if (tutorial === null && level !== 'off') void startTutorialOnce(null)
-          else if (tutorial === 'done' && level !== 'off') {
-            if (!holdBack() && codeToTeach()) void startTutorialOnce('done')
-            else if (tries) window.setTimeout(first, 1000, tries - 1)
-          } else if (tutorial === 'skipped' && level !== 'off') {
+          if (tutorial === null && level !== 'off') void startTutorialOnce()
+          else if (tutorial === 'skipped' && level !== 'off') {
             engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')
             saveTutorial('told')
             draw()
@@ -2163,7 +2149,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       keys = changedKeys()
       if (!offer.hidden) showOffer()
       drawButtons?.()
-      if (engine.has('tutorial')) startTutorial(tut.manual, tut.only)
+      if (engine.has('tutorial')) startTutorial(tut.manual)
       else engine.cancelActive()
       draw()
       if (director) reopenDirector()

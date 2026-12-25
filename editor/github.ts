@@ -619,7 +619,7 @@ async function keepView(immediate = false): Promise<string> {
     resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), picker: !!pickerPanel, drafts: [...desk.drafts],
     ...(desk.askOpen.size ? { askOpen: [...desk.askOpen] } : {}),
     ...(desk.asked.length ? { questions: key ? sentAsks(desk.asked, desk.sending) : tagged(review, sentAsks(desk.asked, desk.sending)) } : {}),
-    ...(desk.composer ? { composer: composerKey(desk.composer), box: desk.composer } : {}),
+    ...(desk.composer ? { composer: composerKey(desk.composer), box: { ...desk.composer, example: undefined } } : {}), // the guide's question is no draft
     ...(desk.sending.length ? { sending: desk.sending } : {}),
     ...(desk.failed.size ? { failed: [...desk.failed] } : {}),
     ...(desk.editing ? { editing: desk.editing } : {}),
@@ -2284,7 +2284,7 @@ function composerEl(c: Composer): HTMLElement {
   const off = !!busy || !!blocked
   return h(
     'section',
-    { class: 'gh gh-compose', 'data-now': 'compose', 'data-anchor': canAsk && c.quote ? 'ask.box' : undefined, 'aria-label': gh ? t('gh.composeAria', { where }) : title },
+    { class: 'gh gh-compose', 'data-now': 'compose', 'data-anchor': canAsk ? 'ask.box' : undefined, 'aria-label': gh ? t('gh.composeAria', { where }) : title },
     h('header', { class: 'gh-th-head' }, gh ? ghMark() : askMark(c.finding && draftOf(key)), h('span', { class: 'gh-where' }, title), gh && (c.finding || c.suggestedFinding) ? h('kbd', { class: 'gh-suggestion-key', 'aria-hidden': 'true' }, 'Tab') : null),
     blocked ? h('p', { class: 'gh-banner warn', 'data-say': true }, blocked) : null,
     notSent(key),
@@ -2349,7 +2349,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   if (anchor && found) next.suggestionPlace = prior ? open?.suggestionPlace : suggestionPlace(found)
   const key = composerKey(next)
   if (adjusted && (was === key || desk.drafts.get(key))) return
-  const example = posts || before || desk.drafts.get(key) ? undefined : host.example()
+  const example = posts || !quote || before || desk.drafts.get(key) ? undefined : host.example()
   if (example) (next.example = example, desk.drafts.delete(key)) // an emptied box's draft is ''
   if (adjusted && dismissedSuggestions.has(open)) dismissedSuggestions.add(next)
   if (adjusted && was) {

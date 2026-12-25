@@ -3780,9 +3780,10 @@ if (process.argv[5] === 'drag-explain') {
   assert.deepEqual(failures, [])
   process.exit(0)
 }
-// The guide's drag and ask steps, with a real drag, `?` and send. TUTORIAL=done: only these two, once. TUTORIAL=none: the whole guide, then the
-// example is sent. `draft`: the person's own text on those lines stays. `reduced` (with SELECTION_REDUCED=1): the lines are marked at once, and the code is selected with the keyboard.
-// `edges` (on sample): what the person does instead of the step, each on a fresh page; all are run before it fails.
+// The guide's drag and ask steps, with a real drag, `?` and send. `full` (PERSIST=1): a new person's guide starts by itself, and the example is sent.
+// The others start it with H. `close`: Esc on the card and on the box. `draft`: the person's own text on those lines stays. `reduced` (with SELECTION_REDUCED=1):
+// the lines are marked at once, and the code is selected with the keyboard.
+// `edges` (on sample): what the person does instead of the step, each on a fresh page; all, or those named after it, are run before it fails.
 if (process.argv[5] === 'tutorial') {
   const assert = (await import('node:assert/strict')).default
   const what = process.argv[6]
@@ -3818,11 +3819,11 @@ if (process.argv[5] === 'tutorial') {
     const select = async (from, to) => {
       const [x1, y1] = await line(from), [, y2, x2] = await line(to)
       await drag([x1 + 2, y1], [x2 - 2, y2], false)
-      await until(label('2/2'), 'the ask step')
+      await until(label('8/10'), 'the ask step')
     }
     const press = async (anchor) => click(...await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector('[data-anchor="${anchor}"]').getBoundingClientRect())`))
-    const showFinding = async () => {
-      await press('row.post-not-idempotent')
+    const showFinding = async (id) => {
+      await press(`row.${id}`)
       await sleep(1200)
     }
     const askFinding = async () => {
@@ -3831,12 +3832,23 @@ if (process.argv[5] === 'tutorial') {
       await until("document.activeElement.matches('.ask-more textarea')", "the finding's box")
     }
     const part = async (name, run) => {
-      if (process.argv[7] && process.argv[7] !== name) return
+      if (process.argv[7] && !process.argv[7].split(',').includes(name)) return
       await cdp('Page.reload')
       await sleep(1000)
       try {
-        await until(label('1/2'), 'the drag step')
-        await until("!!document.querySelector('.editor.modified .ac-hl')", 'the shown drag')
+        await until("!!document.querySelector('.editor.modified .view-line')", 'code')
+        await showFinding('magic-retries') // the guide's decision is on one the parts do not use
+        await key('h', 'KeyH')
+        await until(label('1/10'), 'the guide')
+        if (name !== 'off') {
+          for (const n of [1, 2, 3]) { await until(label(`${n}/10`), `step ${n}`); await key('z', 'KeyZ') }
+          await until(label('4/10'), 'the decision')
+          await key('a', 'KeyA')
+          await until(label('6/10'), 'the comment step')
+          await until(label('7/10'), 'the drag step')
+          await until("!!document.querySelector('.editor.modified .ac-hl')", 'the shown drag')
+          await showFinding('post-not-idempotent')
+        }
         await run()
         console.log('ok  ', name)
       } catch (e) {
@@ -3853,7 +3865,7 @@ if (process.argv[5] === 'tutorial') {
       await press('row.post-not-idempotent')
       await until("!!document.querySelector('.ask-more')", 'the box is back')
       await sleep(600)
-      await until(label('1/2'), 'the drag step waits')
+      await until(label('7/10'), 'the drag step waits')
       await key('Escape', 'Escape')
       await sleep(400)
       assert.equal(await ev(guide), '', 'Esc skips the guide')
@@ -3872,18 +3884,14 @@ if (process.argv[5] === 'tutorial') {
       assert.ok(await ev("!document.querySelector('.ask-more')"), "the finding's question steps aside")
       await key('Escape', 'Escape')
       await until(`!document.querySelector('.gh-compose') && document.querySelector('.ask-more textarea')?.value === '${mine}'`, "the finding's question is back")
-      await sleep(600)
-      assert.equal(await ev(guide), '', 'the guide is over')
+      await until(label('9/10'), 'the guide goes on')
       await ev('document.activeElement.blur()')
-      await key('h', 'KeyH')
-      await until(label('1/10'), 'the whole guide')
       await key('Escape', 'Escape')
       await sleep(400)
       assert.equal(await ev(guide), '', 'Esc skips it')
       assert.equal(await ev("document.querySelector('.ask-more textarea')?.value"), mine, 'the question stays')
     })
     await part('quick-choice', async () => {
-      await showFinding()
       await select('{ retries: 5 }', '{ retries: 5 }')
       await until("!!document.querySelector('.ac-selection:not([hidden]) .ac-selection-actions button.primary')", 'the card')
       await ev("document.querySelector('.ac-selection:not([hidden]) .ac-selection-actions button.primary').click()")
@@ -3895,14 +3903,22 @@ if (process.argv[5] === 'tutorial') {
       await until('window.__live', 'the choice is sent')
       assert.ok(!(await ev('window.__live')).includes(example), 'the example is not sent with a quick choice')
       assert.ok(words.includes('예시 질문을'), `the words follow the box: ${words}`)
-      await sleep(600)
-      assert.ok(!(await ev(guide)).includes('/2'), 'sent: the guide is over')
+      await until(label('9/10'), 'sent: the guide goes on')
+    })
+    await part('whole-file', async () => {
+      await showFinding('abort-listener-leak')
+      await select('const sleep =', 'const sleep =')
+      await press('ask-file:src/api/retry.ts')
+      await until(`!!${box}`, 'the box about the file')
+      await until(label('보내면 답이'), 'its words')
+      assert.equal(await ev(`${box}.value`), '', 'the example is about lines, not a file')
+      await key('Escape', 'Escape')
+      await until(label('9/10'), 'the guide goes on')
     })
     await part('walkthrough', async () => {
       await key('e', 'KeyE')
       await until("!!document.querySelector('.walk')", 'the walkthrough')
-      await until(label('1/6'), "the walkthrough's own cursor")
-      assert.ok(!(await ev(guide)).includes('/2'), 'the drag step is over')
+      await until(label('9/10'), 'the drag and ask steps are over')
     })
     await part('answer', async () => {
       await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -3920,9 +3936,6 @@ if (process.argv[5] === 'tutorial') {
       await until("!!document.querySelector('.ac-question.waiting:not([hidden])')", 'the question waits at the cursor')
     })
     await part('off', async () => {
-      await showFinding()
-      await key('h', 'KeyH')
-      await until(label('1/10'), 'the whole guide')
       for (let i = 0; i < 4 && await ev("orca.settings.get('cursorLevel')") !== 'off'; i++) { await key('l', 'KeyL'); await sleep(100) }
       const seen = new Set()
       for (let i = 0; i < 120 && !seen.has('9/10') && !seen.has('7/10'); i++) {
@@ -3935,7 +3948,8 @@ if (process.argv[5] === 'tutorial') {
       assert.ok(seen.has('9/10') && !seen.has('7/10'), `off leaves the drag and ask steps out: ${[...seen]}`)
     })
     for (const way of ['send', 'cancel']) await part(`own-words-${way}`, async () => {
-      await select('baseDelayMs?: number', 'baseDelayMs?: number')
+      await showFinding('abort-listener-leak')
+      await select('const sleep =', 'const sleep =')
       await key('?', 'Slash', 8)
       await until(`${box}?.value === '${example}'`, 'the example')
       await until(label('예시 질문을'), 'its words')
@@ -3946,7 +3960,7 @@ if (process.argv[5] === 'tutorial') {
       await key(...(way === 'send' ? ['Enter', 'Enter', MOD] : ['Escape', 'Escape']))
       await until(`!${box}`, 'the box closes')
       if (way === 'send') await until(`window.__asked?.length === 1 && window.__asked[0].includes('${mine}') && !window.__asked[0].includes('${example}')`, 'the own words are sent')
-      await until(`!${label('/2')}`, 'the guide is over')
+      await until(label('9/10'), 'the guide goes on')
     })
     assert.deepEqual(failed, [])
     console.log('PASS tutorial', what)
@@ -3954,8 +3968,12 @@ if (process.argv[5] === 'tutorial') {
   }
   await ev(`window.__views = []; window.__handlers['gh.view'] = async ({ view }) => (window.__views.push(view), { ok: true })`)
   await until("!!document.querySelector('.editor.modified .view-line')", 'code')
-  const total = what === 'mini' || what === 'reduced' ? 2 : 10
-  const at = total === 2 ? 1 : 3
+  if (what === 'full') {
+    await ev("orca.storage.delete('cursor.tutorial')")
+    await cdp('Page.reload')
+    await sleep(1000)
+    await ev(`window.__handlers['gh.view'] = async ({ view }) => ((window.__views ??= []).push(view), { ok: true })`)
+  }
   if (what === 'draft') {
     await dragCode()
     await until("!!document.querySelector('.ac-selection:not([hidden])')", 'card')
@@ -3965,16 +3983,14 @@ if (process.argv[5] === 'tutorial') {
     await key('Escape', 'Escape')
     await until(`!${box}`, 'own box closed')
     await ev('document.activeElement.blur()')
-    await key('h', 'KeyH')
   }
-  if (total === 10) {
-    for (const step of ['1/10', '2/10']) { await until(label(step), step); await key('z', 'KeyZ') }
-  }
-  await until(label(`${at}/${total}`), 'the drag step')
+  if (what !== 'full') await key('h', 'KeyH')
+  for (const step of ['1/10', '2/10']) { await until(label(step), step); await key('z', 'KeyZ') }
+  await until(label('3/10'), 'the drag step')
   assert.ok(await ev(`${label('드래그해 보세요')} && !!document.querySelector('.editor.modified .ac-hl') ${what === 'draft' ? '' : "&& !document.querySelector('.editor.modified .selected-text')"}`), 'the lines are marked, not selected')
   const widths = new Set((await ev('[...window.__shown]')).map((e) => e.split(' ')[0]))
   if (what === 'reduced') assert.equal(widths.size, 1, 'the lines are marked at once')
-  if (what === 'mini') assert.ok(widths.size > 5 && await ev('new Set([...window.__shown].map((e) => e.slice(e.indexOf(" ")))).size > 5'), 'the cursor moves along the drag')
+  if (what === 'close') assert.ok(widths.size > 5 && await ev('new Set([...window.__shown].map((e) => e.slice(e.indexOf(" ")))).size > 5'), 'the cursor moves along the drag')
   assert.equal(await ev(`window.__log.filter((e) => e.plan === 'select').length`), what === 'draft' ? 1 : 0, 'the show asks no model')
   if (what !== 'draft') await clear('drag') // its own first selection is still there
   await shot(`${what}-1`)
@@ -3983,18 +3999,18 @@ if (process.argv[5] === 'tutorial') {
     // Past the @@ row, then two lines.
     for (const modifiers of [0, 8, 8]) for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers })
   } else await dragCode()
-  await until(label(`${at + 1}/${total}`), 'the ask step')
+  await until(label('4/10'), 'the ask step')
   assert.ok(await ev(label('?를 눌러')))
   await until(`document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')`, 'the explanation')
   await sleep(600)
   await clear('ask')
   assert.ok(await ev(`+getComputedStyle([...document.querySelectorAll('.ac.lbl')].find((e) => !e.hidden)).opacity === 1`), 'the pointer the drag ended with does not fade the label')
   await shot(`${what}-2`)
-  if (what === 'mini') {
+  if (what === 'close') {
     await key('Escape', 'Escape')
-    await until(label('1/2'), 'Esc on the card closes it: the drag step is back')
+    await until(label('3/10'), 'Esc on the card closes it: the drag step is back')
     await dragCode()
-    await until(label('2/2'), 'the ask step again')
+    await until(label('4/10'), 'the ask step again')
   }
   await key('?', 'Slash', 8)
   await until(`document.activeElement === ${box}`, 'the ask box')
@@ -4012,7 +4028,7 @@ if (process.argv[5] === 'tutorial') {
   await clear('box')
   await shot(`${what}-3`)
   assert.equal(await sent(), 0, 'nothing is sent without a press')
-  assert.ok(!(await ev('JSON.stringify(window.__views)')).includes(example), 'the example is no draft')
+  assert.ok(!(await ev('JSON.stringify(window.__views ?? [])')).includes(example), 'the example is no draft')
   if (what === 'full') {
     await key('Enter', 'Enter', MOD)
     await until('window.__asked?.length === 1', 'sent')
@@ -4023,16 +4039,10 @@ if (process.argv[5] === 'tutorial') {
   }
   await key('Escape', 'Escape')
   await until(`!${box}`, 'Esc closes the box')
-  await until("!document.querySelector('.ac.lbl .ac-txt.in')", 'the mini guide ends')
+  await until(label('5/10'), 'closing goes on to the next step')
   assert.equal(await sent(), 0)
-  assert.equal(await ev(`orca.storage.get('cursor.tutorial')`), 'asked')
   const said = await ev('window.__said.join()')
   for (const words of ['드래그해 보세요', '?를 눌러', '예시 질문을']) assert.ok(said.includes(words), `spoken: ${words}`)
-  await cdp('Page.reload')
-  await sleep(1000)
-  await until("!!document.querySelector('.editor.modified .view-line')", 'code again')
-  await sleep(2500)
-  assert.ok(!(await ev(label('/2'))), 'it does not come back')
   console.log('PASS tutorial', what)
   process.exit(0)
 }
@@ -17429,7 +17439,7 @@ if (process.argv[5] === 'tabswitch-first') {
 // coming back. `storage` says what Orca does on the next load, `state` what is stored before it.
 if (process.argv[5] === 'tutorial-once') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
-    let host, reads = 0, saves = 0
+    let host, reads = 0
     const how = sessionStorage.getItem('storage')
     Object.defineProperty(window, 'orca', { configurable: true, get: () => host, set(value) {
       host = value
@@ -17442,7 +17452,7 @@ if (process.argv[5] === 'tutorial-once') {
         return get(key)
       }
       host.storage.set = async (key, value) => {
-        if (key === 'cursor.tutorial' && (how === 'save refused' || (how === 'first save refused' && !saves++))) throw new Error('storage full')
+        if (key === 'cursor.tutorial' && how === 'save refused') throw new Error('storage full')
         return set(key, value)
       }
       host.settings.get = async (key) => {
@@ -17469,6 +17479,65 @@ if (process.argv[5] === 'tutorial-once') {
     return [...seen].join('\n')
   }
   const guide = /\d+\/\d+$/m, pointer = /톱니바퀴\(보기 설정\)/
+  // `steps`: nor for its drag and ask steps, whatever a person did before. 'asked' stands for a word no version writes.
+  if (process.argv[6] === 'steps') {
+    const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
+    const stored = () => ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
+    const quiet = async (name, state, saved = state) => {
+      const text = await open('works', state, 60)
+      check(!/\d+\/\d+/.test(text) && !pointer.test(text) && (await stored()) === saved, `${name}: nothing starts`, [text, await stored()])
+    }
+    // Not the place kept from before: the guide's third and fourth steps show on the finding and its card.
+    const show = async (id) => {
+      await ev(`document.querySelector('[data-anchor="row.${id}"]').click()`)
+      await sleep(1200)
+    }
+    const toDrag = async (name) => {
+      let at
+      for (let i = 0; i < 200 && at !== '7/10'; i++) {
+        at = /\d+\/10/.exec(await label())?.[0]
+        if (['1/10', '2/10', '3/10'].includes(at)) await key('z', 'KeyZ')
+        if (at === '4/10') await key('a', 'KeyA')
+        await sleep(200)
+      }
+      check(at === '7/10', `${name}: the guide gets to the drag step`, await label())
+    }
+    await quiet('an unknown word', 'asked')
+    await quiet('finished', 'done')
+    await show('post-not-idempotent')
+    await key('h', 'KeyH')
+    await toDrag('H')
+    await quiet('finished, H and left', undefined, 'done')
+    await quiet('skipped, after the pointer', 'told')
+    await key('h', 'KeyH')
+    for (let i = 0; i < 50 && !(await label()).includes('1/10'); i++) await sleep(100)
+    await key('Escape', 'Escape')
+    await sleep(300)
+    await quiet('skipped, H and Esc', undefined, 'told')
+    for (const way of ['left at the drag step', 'a walkthrough opened at the drag step']) {
+      await open('works', null, 5)
+      await show('post-not-idempotent')
+      await toDrag(way)
+      if (way.startsWith('left')) {
+        const text = await open('works', undefined, 60)
+        check(!/\d+\/\d+/.test(text) && pointer.test(text), `${way}: only the one pointer to the settings menu`, text)
+        await quiet(way, undefined, 'told')
+        continue
+      }
+      await show('sleep-already-aborted') // one with steps: the guide's A moved on to a finding without
+      const walks = () => ev(`!!document.querySelector('.walk:not([hidden])')`)
+      for (let i = 0; i < 5 && !(await walks()); i++) { await key('e', 'KeyE'); await sleep(1000) } // the first press may only go back to the finding
+      check(await walks(), 'the walkthrough opens')
+      for (let i = 0; i < 250 && (await stored()) !== 'done'; i++) await sleep(100)
+      await ev("document.querySelector('.walk').hidden || document.activeElement.blur()")
+      await key('Escape', 'Escape') // out of the walkthrough, or its own step count shows on return
+      await sleep(500)
+      await quiet(way, undefined, 'done')
+    }
+    if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
+    console.log('PASS tutorial-once steps')
+    process.exit(0)
+  }
   let text = await open('works', null)
   check(guide.test(text), 'the first review ever plays the guide', text)
   text = await open('works')
@@ -17476,56 +17545,10 @@ if (process.argv[5] === 'tutorial-once') {
   check(pointer.test(text), 'the one pointer to the settings menu instead', text)
   text = await open('works')
   check(!guide.test(text) && !pointer.test(text), 'then neither', text)
-  for (const [storage, state] of [['read refused', 'done'], ['first read empty', 'asked']]) {
-    text = await open(storage, state)
+  for (const storage of ['read refused', 'first read empty']) {
+    text = await open(storage, 'done')
     check(!guide.test(text), `finished long ago, ${storage}: no guide`, text)
   }
-  // Finished before the guide had its drag and ask steps: these two, once. Their labels go on after the count.
-  const steps = /\b[12]\/2\b/
-  text = await open('save refused', 'done', 60)
-  check(!steps.test(text), 'its new steps, save refused: not shown', text)
-  text = await open('works', 'done', 60)
-  check(steps.test(text), 'its new steps play', text)
-  text = await open('works', undefined, 60)
-  check(!steps.test(text), 'left in the middle: not again on return', text)
-  // Seen in the whole guide: not again by themselves either.
-  const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
-  const stored = () => ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
-  // Not the place kept from before: the guide's third and fourth steps show on the finding and its card.
-  const showFinding = async () => {
-    await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').click()`)
-    await sleep(1200)
-  }
-  const toDrag = async () => {
-    for (let i = 0; i < 200; i++) {
-      const at = /\d+\/10/.exec(await label())?.[0]
-      if (at === '7/10') return true
-      if (['1/10', '2/10', '3/10'].includes(at)) await key('z', 'KeyZ')
-      if (at === '4/10') await key('a', 'KeyA')
-      await sleep(200)
-    }
-  }
-  await open('works', null)
-  await showFinding()
-  check(await toDrag(), 'the whole guide gets to the drag step', await label())
-  // One with steps: the guide's A moved on to a finding without.
-  await ev(`document.querySelector('[data-anchor="row.sleep-already-aborted"]').click()`)
-  await sleep(1200)
-  const walks = () => ev(`!!document.querySelector('.walk:not([hidden])')`)
-  for (let i = 0; i < 5 && !(await walks()); i++) { await key('e', 'KeyE'); await sleep(1000) } // the first press may only go back to the finding
-  check(await walks(), 'the walkthrough opens')
-  for (let i = 0; i < 250 && (await stored()) === 'skipped'; i++) await sleep(100)
-  check((await stored()) === 'asked', 'it ends the two steps as seen', await stored())
-  text = await open('works', undefined, 60)
-  check(!steps.test(text), 'seen, then a walkthrough: not again on return', text)
-  await open('first save refused', 'done', 20)
-  await showFinding()
-  await key('h', 'KeyH')
-  check(await toDrag(), 'H shows them', await label())
-  await key('Escape', 'Escape')
-  await sleep(300)
-  text = await open('works', undefined, 60)
-  check(!steps.test(text), 'seen after H, then skipped: not again on return', text)
   for (const storage of ['save refused', 'level refused']) {
     text = await open(storage, null)
     check(!guide.test(text), `never seen, ${storage}: no guide`, text)

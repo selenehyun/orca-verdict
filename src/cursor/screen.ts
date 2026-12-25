@@ -261,8 +261,6 @@ export type TutorialContext = {
   code?: AnchorRef
   /** An agent can take a question: without one the ask step is left out. */
   ask?: boolean
-  /** Only the drag and ask steps, for who finished the guide before it had them. */
-  only?: boolean
 }
 
 const P = PRIORITY.tutorial
@@ -312,7 +310,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
           : [])
       ]
     : []
-  const steps: Step[] = ctx.only ? talk : ctx.pr
+  const steps: Step[] = ctx.pr
     ? [
         (s) => [
           { form: 'spotlight', target: el('tab.files'), dim: el('tab.files'), durationMs: 650 },
@@ -358,7 +356,7 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
         ]
       ]
   const level = el('header.settings')
-  if (!ctx.only) steps.unshift((s) => [
+  steps.unshift((s) => [
     { form: 'spotlight', target: level, dim: level, durationMs: 650 },
     { form: 'label', target: level, dim: level, text: `${t('cue.levelGuide')} ${t('selectionMarks.guide')} ${s}`, until: 'input', durationMs: 6000 }
   ])
