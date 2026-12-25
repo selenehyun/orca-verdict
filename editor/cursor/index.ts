@@ -1785,6 +1785,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     guideSaid.clear()
     engine.offer(cues.filter((c) => !talk.slice(2).includes(c)), 'tutorial') // the drag's label turns into these (followTalk)
     draw()
+    // Started with H: seen, however it ends. Asked of the storage, as `tutorial` does not tell a refused or empty first read from a stored word.
+    if (manual) void orca.storage.get(TUTORIAL_KEY).catch(() => tutorial).then((seen) => typeof seen !== 'string' && saveTutorial('skipped'))
   }
 
   /** Starts by itself at most once. Saved before it plays: Orca can remove this tab at any moment. Read again first: an empty
@@ -1806,7 +1808,6 @@ export function mountCursor(host: CursorHost): CursorApi {
   function onEnded(cue: Planned, reason: string) {
     if (cue.source !== 'tutorial') return
     if (cue.id === tut.last && (reason === 'done' || reason === 'until')) saveTutorial('done')
-    else if (reason === 'cancelled' && tutorial === null) saveTutorial('skipped') // else what is stored stays: the pointer after it comes once
   }
   function saveTutorial(v: string) {
     tutorial = v
@@ -2199,6 +2200,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       signals.close()
       lastStudied = undefined
       fast = false
+      engine.cancel('tutorial')
       engine.resetReview()
       opened = false
       told = undefined // the next draw opens one, also for a review without a head

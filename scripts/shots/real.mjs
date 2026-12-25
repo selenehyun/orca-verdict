@@ -17455,6 +17455,11 @@ if (process.argv[5] === 'tutorial-once') {
         if (key === 'cursor.tutorial' && how === 'read refused') throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
         // Orca answers null, with no error, when it cannot open its storage file for a moment.
         if (key === 'cursor.tutorial' && how === 'first read empty' && !reads++) return null
+        if (key === 'cursor.tutorial' && how === 'later reads refused' && reads++) throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
+        if (key === 'cursor.tutorial' && how === 'first read slow' && !reads++) {
+          const was = await get(key)
+          return new Promise((go) => (window.__answerTutorial = () => go(was)))
+        }
         return get(key)
       }
       host.storage.set = async (key, value) => {
@@ -17463,6 +17468,7 @@ if (process.argv[5] === 'tutorial-once') {
       }
       host.settings.get = async (key) => {
         if (key === 'cursorLevel' && how === 'level refused') throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
+        if (key === 'cursorLevel' && how === 'guidance off') return 'off'
         return level(key)
       }
     } })
@@ -17485,6 +17491,53 @@ if (process.argv[5] === 'tutorial-once') {
     return [...seen].join('\n')
   }
   const guide = /\d+\/\d+$/m, pointer = /톱니바퀴\(보기 설정\)/
+  // `hand`: a guide started with H is seen too, however it was left, and does not go along into another review.
+  if (process.argv[6] === 'hand') {
+    const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
+    const stored = () => ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
+    const plays = async (name) => {
+      for (let i = 0; i < 50 && !(await label()).includes('1/'); i++) await sleep(100)
+      check((await label()).includes('1/'), `${name}: the guide plays`, await label())
+    }
+    for (const how of ['guidance off', 'level refused', 'later reads refused', 'first read slow']) {
+      const before = await open(how, null, 10)
+      check(!/\d+\/\d+/.test(before) && !(await stored()), `${how}: nothing by itself yet`, [before, await stored()])
+      await key('h', 'KeyH')
+      await ev('window.__answerTutorial?.()')
+      await plays(how)
+      const text = await open('works', undefined, 40)
+      check(!/\d+\/\d+/.test(text), `${how}, H and left: no guide on return`, text)
+    }
+    await open('first read slow', null, 10)
+    await key('h', 'KeyH')
+    await sleep(200)
+    await key('Escape', 'Escape')
+    await ev('window.__answerTutorial()')
+    const after = new Set()
+    for (let i = 0; i < 30; i++) { after.add(await label()); await sleep(100) }
+    check(!/\d+\/\d+/.test([...after].join()), 'H and Esc before the first read: no guide after it', [...after])
+    await open('works', 'done', 10)
+    const round = (id) => ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: '${id}', title: '${id}' }))`)
+    await round('first-round') // without an id the next text would be the same review
+    await sleep(1000)
+    await key('h', 'KeyH')
+    await plays('finished')
+    for (const at of [1, 2, 3]) {
+      for (let i = 0; i < 50 && !(await label()).includes(`${at}/`); i++) await sleep(100)
+      await key('z', 'KeyZ')
+    }
+    for (let i = 0; i < 50 && !(await label()).includes('4/'); i++) await sleep(100)
+    check((await label()).includes('4/'), 'it waits for a decision', await label())
+    await round('second-round')
+    await sleep(1000)
+    const seen = new Set()
+    for (let i = 0; i < 30; i++) { seen.add(await label()); await sleep(100) }
+    check(await ev(`document.body.textContent.includes('second-round')`), 'the other review is on screen')
+    check(!/\d+\/\d+/.test([...seen].join()), 'the guide does not go along into another review', [...seen])
+    if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
+    console.log('PASS tutorial-once hand')
+    process.exit(0)
+  }
   // `steps`: nor for its drag and ask steps, whatever a person did before. 'asked' stands for a word no version writes.
   if (process.argv[6] === 'steps') {
     const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
