@@ -196,6 +196,24 @@ export class Anchors {
     ]
   }
 
+  private dragged?: monaco.editor.IEditorDecorationsCollection
+  /** The guide's show of a drag: paints `k` (0-1) of the lines' text and gives its end on screen. It selects nothing. No `ref` clears it. */
+  drag(ref?: AnchorRef, k = 1): Rect | null {
+    this.dragged?.clear()
+    const cv = ref?.kind === 'lines' ? this.viewOf(ref) : undefined
+    const from = ref?.kind === 'lines' && cv?.toModel(ref.line)
+    const model = cv?.editor.getModel()
+    const box = cv?.editor.getDomNode()?.getBoundingClientRect()
+    if (!cv || !from || !model || !box?.width || ref?.kind !== 'lines') return null
+    const to = cv.toModel(ref.endLine) ?? from
+    const start = model.getLineFirstNonWhitespaceColumn(from) || 1
+    const a = model.getOffsetAt({ lineNumber: from, column: start })
+    const end = model.getPositionAt(a + Math.round(k * (model.getOffsetAt({ lineNumber: to, column: model.getLineMaxColumn(to) }) - a)))
+    this.dragged = cv.editor.createDecorationsCollection([{ range: new monaco.Range(from, start, end.lineNumber, end.column), options: { className: 'ac-hl' } }])
+    const p = cv.editor.getScrolledVisiblePosition(end)
+    return p && { x: box.left + p.left, y: box.top + p.top, w: 0, h: p.height }
+  }
+
   /** Whether these lines are painted now (a highlight on them would only replay its sweep). */
   isPainted(ref: AnchorRef): boolean {
     if (ref.kind !== 'lines') return false

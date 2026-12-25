@@ -334,6 +334,11 @@ export class CueEngine {
     return true
   }
 
+  /** The person did what the playing guide step waits for: on to the next. */
+  pass() {
+    this.finish('done')
+  }
+
   /** Ends the playing cue (its target is not on screen). */
   cancelActive() {
     this.finish('cancelled')

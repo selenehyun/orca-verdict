@@ -967,10 +967,17 @@ export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
 function askMoreRow(atStep = false) {
   const say = atStep ? t('ask.sayStep') : t('ask.sayFinding')
   const input = h('textarea', { rows: '1', 'aria-label': say, placeholder: say, 'aria-describedby': 'ask-keys', 'data-autofocus': true, 'data-box': boxKey() })
-  input.value = draft
+  const example = mode.kind === 'more' ? mode.example : undefined
+  input.value = draft || example || ''
+  if (example) input.addEventListener('focus', () => input.select(), { once: true })
   // Grows with its lines up to the CSS max-height, then scrolls.
   const grow = () => ((input.style.height = 'auto'), (input.style.height = `${input.scrollHeight + 2}px`))
-  input.addEventListener('input', () => (setDraft(input.value), grow()))
+  input.addEventListener('input', () => {
+    const same = !!example && input.value === example // undone back to it
+    if (mode.kind === 'more') mode.example = same ? example : undefined
+    setDraft(same ? '' : input.value)
+    grow()
+  })
   requestAnimationFrame(grow)
   const q = mode.kind === 'more' ? mode.quote : undefined
   const dropQuote = () => {
@@ -982,7 +989,7 @@ function askMoreRow(atStep = false) {
   }
   return h(
     'div',
-    { class: 'ask-more', role: 'group', 'aria-label': say },
+    { class: 'ask-more', role: 'group', 'aria-label': say, 'data-anchor': 'ask.box' },
     q ? h('figure', { class: 'ask-quote' }, h('figcaption', {}, q.where ?? t('ask.quoted'), button('×', { class: 'link', 'aria-label': t('ask.dropQuote'), title: t('ask.dropQuote') }, dropQuote)), h('pre', {}, q.text)) : null,
     input,
     h('div', { class: 'hint', id: 'ask-keys' }, askMark(draft), keyLabel(t('ask.keys'))),
@@ -1251,8 +1258,8 @@ export function bindKeys() {
       once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))
     } else if (typing) {
       if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => backToFinding(reasonsOpen) ? document.querySelector<HTMLElement>('.bar-wrap .compose input')?.focus({ preventScroll: true }) : mode.kind === 'dismiss' && dismiss(mode.reason, draft))
-      else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
-      else if (mode.kind === 'more' && inBox(t) && /^[123]$/.test(e.key) && !draft) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
+      else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim() && !mode.example) once(sendMore)
+      else if (mode.kind === 'more' && inBox(t) && /^[123]$/.test(e.key) && !draft && !mode.example) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
       else return
     } else if (!plain && !action) return
     else if (plain && mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => backToFinding(reasonsOpen) || dismiss(Number(e.key) - 1, draft))
