@@ -23,7 +23,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } fro
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, button, DIFF_PAD, fileFolded, filesShown, fitHeight, h, inView, layOut, mountReviewOrder, newId, now, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, mountReviewOrder, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { addLive, askLive, cachedFileText, checksPill, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -418,8 +418,9 @@ const canDismiss = (f: Finding) => !f.options?.length && needsDecision(f)
 
 // ---- actions ----
 let answerJump = 0
-/** Keeps the thread the person went to in place when the layout changes, until their next input or another jump. */
-export let holdZone: (() => void) | undefined
+/** Keeps the thread the person went to in place when the layout changes, until their next input or another jump. `was`: the scroll before
+ *  that change, as a file that gets shorter can cut it at the page's end. */
+export let holdZone: ((was: number) => void) | undefined
 export const cancelAnswerJump = () => {
   answerJump++
   holdZone = undefined
@@ -1101,6 +1102,7 @@ export function toggleList() {
   // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
   else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
 }
+const hasSection = (path: string) => !!review && filesShown(review).some((f) => f.path === path)
 export function openFileSection(path: string) {
   expanded.add(path)
   if (!prefs.opened.includes(path)) {
@@ -1456,13 +1458,14 @@ function keepTopFile(r: Review) {
     const want = !turned ? box.top - edge() : head - from < 1 ? head - from : Math.max(head - edge(), 0)
     let at = 0
     const place = () => {
+      if (x.section.offsetHeight + want <= 0) return // the file would end above the screen: nothing of it is left to hold
       const now = (turned ? x.head : x.section).getBoundingClientRect().top - edge()
       const top = Math.max(0, diffEl.scrollTop + now - want)
       roomBelow(top)
       diffEl.scrollTop = top
       at = diffEl.scrollTop
     }
-    const hold = () => { if (diffEl.scrollTop === at) place() }
+    const hold = (was: number) => { if (was === at) place() }
     place()
     // An opened file gets its height some frames later, and the browser would keep the file below it in place.
     diffEl.style.overflowAnchor = 'none'
@@ -1574,7 +1577,8 @@ const panel = mountPanel({
   },
   files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
-  viewedToggle: (path) => hub.viewedToggle(path)
+  viewedToggle: (path) => hub.viewedToggle(path),
+  needsPr: (el) => hub.needs('pr', el)
 })
 /** 지적 / 파일. Files (like GitHub's "Files changed") while there is nothing to decide, until the person picks. */
 let tabPicked: 'findings' | 'files' | undefined
@@ -1603,7 +1607,7 @@ export const hub = mountGithub({
   where: () => (refusal ? {} : inWorkspace(review)),
   render: () => render(),
   opened: () => loaded,
-  drawBar: () => { if (drawn) drawBar() },
+  ordering: () => readingOrder.ordering(),
   foldViewed,
   viewedRefused,
   afterText: (draw) => { if (!waitsForText(() => { draw(); render() })) draw() },
@@ -1630,12 +1634,13 @@ export const hub = mountGithub({
   picked: () => { if (drawn) void refreshChecks('restore') }, // of the PR before
   openFiles: (paths, go) => {
     if (go === true) (leaveWalk(), hub.closeWide())
-    for (const p of paths) if (review?.files.some((f) => f.path === p)) {
+    for (const p of paths) if (hasSection(p)) {
       if (go) unfold(p)
       expanded.add(p)
     }
     render()
   },
+  hasSection,
   chooseBox,
   revealZone: revealDiffZone,
   zoneIsDrawn,
@@ -1700,6 +1705,7 @@ const skills = mountSkills({
   rebind,
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
+  needsAgent: (el) => hub.needs('agent', el),
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
   draftable: () => readingOrder.draftable(),
@@ -1724,6 +1730,21 @@ const typing = (e: Event) => void (typed = (e.target as Element).matches(BOX) ? 
 addEventListener('focusin', typing)
 addEventListener('input', (e) => (typing(e), delete typed?.dataset.sent)) // written in since: not what went out
 addEventListener('pointerdown', (e) => void (e.target !== typed && (typed = undefined)), true)
+// Before the text (IME, paste and undo too), the caret or the focus (Tab) changes: the browser would scroll to where the hidden box is kept.
+addEventListener('beforeinput', (e) => void ((e.target as Element).matches(BOX) && backToBox(e.target as Element)), true)
+addEventListener('keydown', (e) => {
+  const box = e.target as HTMLTextAreaElement
+  if (!box.matches(BOX) || !outOfView(box)) return
+  // A key that sends only shows the text it would send: the next press sends it.
+  const sends = e.key === 'Enter' ? modKey(e) || (!e.shiftKey && !box.value.trim() && box.closest('.ask-more')) : /^[123]$/.test(e.key) && !box.value && box.closest('.ask-more')
+  if (sends) e.preventDefault(), e.stopImmediatePropagation()
+  if (sends || /^(Arrow.*|Home|End|Page.*)$/.test(e.key) || (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey)) backToBox(box)
+}, true)
+// A press that keeps the focus (the cursor's buttons) leaves a box out of view all the same; the page's scrollbar does not.
+addEventListener('pointerdown', (e) => {
+  const box = document.activeElement
+  if (e.target !== diffEl && e.target !== box && box?.matches(BOX) && outOfView(box)) (box as HTMLElement).blur()
+}, true)
 addEventListener('keydown', (e) => {
   const alone = ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)
   const ime = e.isComposing || e.keyCode === 229
@@ -1885,7 +1906,7 @@ function keepTyping() {
   const [from, to] = [was.selectionStart, was.selectionEnd]
   const give = (tries: number) => {
     if (typed !== was || !document.hasFocus()) return
-    now.focus({ preventScroll: true })
+    focusUnseen(now)
     if (document.activeElement === now) now.setSelectionRange(from, to)
     else if (tries) requestAnimationFrame(() => give(tries - 1)) // Monaco lays a card out some frames later, once it is scrolled to
   }
@@ -2462,6 +2483,8 @@ function drawOpen(another: boolean) {
   draw()
   comingBack = undefined
   if (back) restoreScroll(back)
+  // Not where the last review was scrolled to: one move to its own place, before the first frame.
+  else if (another) (diffEl.scrollTop = 0), scrollToCurrent('auto')
   // A PR opened by URL names its PR; a checkout review needs its workspace first (loads).
   if (review.github) hub.sync(review)
   cursor?.signal({ kind: 'review-opened', returning })
@@ -2869,8 +2892,8 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
     const at = place()
     if (at !== undefined) {
       // Scrolled since by something that sends no input here (a screen reader): the thread is not held any more.
-      holdZone = () => {
-        if (diffEl.scrollTop !== top) return
+      holdZone = (was) => {
+        if (was !== top) return
         diffEl.style.overflowAnchor = 'none'
         place()
         requestAnimationFrame(() => requestAnimationFrame(anchored)) // once this growth is laid out

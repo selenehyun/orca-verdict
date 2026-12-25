@@ -1,6 +1,6 @@
 // Orca holds 1,024 keys and 5 MiB for a plugin and refuses every write past that. Verdict keeps several records per review, so
 // the ones of the reviews not used for longest go together, long before that. This file is the one place that knows which
-// records belong to a review. Not here: change-send and change-desk (gh-worker.ts sweepChanges), draft and sent (what a person
+// records belong to a review. Not here: change-send, change-desk and asks (gh-worker.ts sweepChanges), draft and sent (what a person
 // wrote; editor/sync.ts ends them after 14 days) and the settings-like keys. None of those is ever deleted to make room.
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { JsonValue } from 'orca/host'
@@ -104,7 +104,8 @@ export function reviewRecords(storage: StorageApi, deps: Deps) {
       } else if (key.startsWith('change-desk:')) {
         const card = json(key.slice('change-desk:'.length))
         if (Array.isArray(card)) files.add(String(card[0])), kept.add(String(card[1]))
-      } else if (key.startsWith('draft:')) {
+      } else if (key.startsWith('asks:cost:')) kept.add(key.slice('asks:cost:'.length))
+      else if (key.startsWith('draft:')) {
         const scope = ((await storage.get(key)) as { scope?: unknown } | null)?.scope
         const box = json(String(scope).replace(/^box:/, ''))
         if (!Array.isArray(box)) continue

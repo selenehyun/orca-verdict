@@ -126,6 +126,8 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 /* Above Monaco's .view-lines, which otherwise covers view zones: real clicks and text selection in a card went to the code layer. */
 /* Off macOS, Monaco lets no text inside the editor be selected; a card's can be. */
 .zone { user-select: text; white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
+/* Monaco hides a zone past the edge, and the box typed in would lose the focus and the next letters: it stays, far out of view (as a split slot does). */
+.zone:not([monaco-visible-view-zone], .layer-zone):is(.keep-focus, :has(textarea:focus, input[type="text"]:focus)) { display: block !important; top: -1000000px !important; }
 .zone-inner { width: var(--zone-w, auto); margin-left: var(--zone-x, 0); padding: 4px 0; }
 .zone .card { margin: 4px 0 8px; }
 .zone .chip { width: 100%; margin: 2px 0; }
@@ -636,8 +638,8 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-input { display: block; min-height: 56px; resize: vertical; margin: 6px 0; }
 .gh-hint { font-size: 11px; color: var(--orca-muted-foreground); }
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
-.gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
-.gh-reply:not(:focus-within, :has([data-suggestion])):has(.gh-input:placeholder-shown) .gh-row { display: none; }
+.gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
+.gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-row { display: none; }
 .gh-input.one-line { width: 100%; min-height: 0; height: var(--ctl-h); padding-inline: var(--ctl-px); border: 1px solid color-mix(in srgb, var(--orca-foreground) 50%, transparent); resize: none; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--orca-muted-foreground); }
 /* A suggested reply lies over the empty box, which grows with it; the placeholder under it is the same text, for screen readers. */
 .gh-box { display: grid; margin: 6px 0; }
@@ -648,7 +650,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-box > .gh-input[data-suggestion]::placeholder { color: transparent; }
 .gh-take { margin-left: 4px; vertical-align: top; pointer-events: auto; }
 .gh-take kbd { vertical-align: top; }
-.gh-file-threads { padding: 0 0 4px; }
+.gh-file-threads { padding: 0 0 4px; } .gh-file-threads > .gh { scroll-margin-top: 48px; } /* below the sticky file header */
 /* The conversation tab (conversation.ts): a box per entry, the current one marked as a list row is. */
 .plist:has(> .conv) { background: var(--well); }
 .conv-item { min-width: 0; margin: 0 8px 12px; padding: 12px; background: var(--surface); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; scroll-margin: 8px; }
@@ -699,10 +701,13 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-viewed:hover { background: var(--ctl-hover); }
 .gh-sel { padding-left: 16px; margin-top: -2px; }
 .gh-sel:has(.btn) { white-space: nowrap; }
-.gh-sel .btn { width: 32px; padding: 0; }
-.gh-sel .btn:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
-.gh-sel .btn + .btn { margin-left: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
-.gh-sel .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
+:is(.gh-sel, .gh-pair) .btn { width: 32px; padding: 0; }
+:is(.gh-sel, .gh-pair) .btn:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
+:is(.gh-sel, .gh-pair) .btn + .btn { margin-left: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+:is(.gh-sel, .gh-pair) .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
+.gh-pair { display: inline-flex; flex: none; margin-left: auto; /* on a second line too: a button's name goes to its left */ }
+.gh-pair .btn { height: var(--ctl-h); }
+.gh-pair .btn:focus-visible::after { content: attr(aria-label); position: absolute; top: calc(100% + 10px /* below the top line of the code box, which is drawn over it */); right: 0; padding: 4px 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border); white-space: nowrap; pointer-events: none; }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }
@@ -741,7 +746,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-merge-split > .btn:first-child { border-radius: var(--ctl-radius) 0 0 var(--ctl-radius); }
 .gh-merge-split > .gh-merge-toggle { display: grid; place-items: center; width: 28px; padding: 0; border-radius: 0 var(--ctl-radius) var(--ctl-radius) 0; border-inline-start-color: color-mix(in srgb, currentColor 40%, transparent); }
 .gh-merge-toggle svg { display: block; }
-.btn[aria-disabled="true"] { opacity: .45; cursor: default; } .btn.primary[aria-disabled="true"]:hover { filter: none; }
+:is(.btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .45; cursor: default; } .btn.primary[aria-disabled="true"]:hover { filter: none; }
 .gh-merge-menu { position: fixed; inset: auto; margin: 0; min-width: 200px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 12px; }
 .gh-merge-menu .agent-picker-row { min-height: 32px; }
 .gh-merge-menu .agent-picker-row:is(:hover, :focus-visible, [aria-checked="true"]) { background: var(--orca-accent); }

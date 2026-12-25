@@ -3,7 +3,7 @@
 // beside the control with a retry until the next run. Nothing else on the screen waits for it.
 import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } from 'orca'
 import { jsonSize, type Parts } from '../src/gh-model'
-import { codeOf, coded, t, text as textOf } from '../src/i18n'
+import { codeOf, coded, type Key, t, text as textOf } from '../src/i18n'
 import { FRAME_KEY, type Grows, type Uploaded } from '../src/protocol'
 import { setWithRoom } from '../src/storage'
 import { caughtUp, diskTags } from './sync'
@@ -50,7 +50,7 @@ async function bound(name: string, input: unknown) {
 /** A request that starts from the review tab, sent once its bind settles. */
 export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), frameRequest(...a))) as typeof orca.plugin.request
 
-type Big = 'gh.picture' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
+type Big = 'gh.picture' | 'gh.load' | 'gh.asks' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   if (name !== 'ask.replies') await bound(name, input)
@@ -146,8 +146,8 @@ export const focusTerminal = (terminalId: string, flash: (text: string) => void)
 
 /** A write's outcome, however long it takes: Orca gives up on a request after 2 minutes at most while the worker goes
  *  on, so the same write is asked about again (`again`: the worker answers by its id, never sends it twice) until it
- *  settles. No answer from the worker at all, twice: nobody knows whether it was sent. */
-export async function answered<T>(ask: (again: boolean) => Promise<T>): Promise<T> {
+ *  settles. No answer from the worker at all, twice: nobody knows whether it was sent, as `unknown` says. */
+export async function answered<T>(ask: (again: boolean) => Promise<T>, unknown: Key = 'gh.err.unknownOutcome'): Promise<T> {
   let dropped = false
   for (let again = false; ; again = true) {
     try {
@@ -156,7 +156,7 @@ export async function answered<T>(ask: (again: boolean) => Promise<T>): Promise<
       if ((e as { code?: unknown } | null)?.code === 'timeout') continue
       const msg = why(e)
       if (codeOf(msg) || (e as { code?: unknown } | null)?.code === UNSENT) throw e
-      if (dropped) throw new Error(coded('gh.err.unknownOutcome', { detail: msg }))
+      if (dropped) throw new Error(coded(unknown, { detail: msg }))
       dropped = true
     }
   }

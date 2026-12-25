@@ -33,6 +33,7 @@ const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendi
 const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt: now(), url: pr.url, state: 'PENDING', viewerCanUpdate: true, viewerCanDelete: true })
 // The worker's memory of an open tab, for the scenes that reopen one.
 const keepsView = q.get('behavior')?.startsWith('ask') || ['conversation', 'pictures'].includes(q.get('local'))
+const pieces = {}
 // A copy, as from the worker: a later write never changes what the editor holds.
 const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, ...(window.__gh.postsFailed ? { postsFailed: window.__gh.postsFailed } : {}), first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) }, posts: window.__gh.postsFailed ? { items: window.__gh.posts.filter((c) => c.review) } : pageOf(0) }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
 // Two a page, so the editor asks for the rest.
@@ -58,7 +59,7 @@ Object.assign(window.__handlers, {
   // sessionStorage.ghView: the view a scene kept before it reloads the page, for the account it was kept for, as the worker does.
   // sessionStorage 'gh-cold': no quick copy, and the PR is read only once the scene calls window.__readPr.
   'gh.load': async () => {
-    await firstLoad, await cold, await slow(q.get('pickerPr') ? 3000 : sessionStorage.getItem('gh-late') ? 1500 : 150)
+    await firstLoad, await cold, await slow(sessionStorage.getItem('gh-late') ? 1500 : 150)
     const got = answer(), kept = JSON.parse(sessionStorage.ghView ?? '{}')
     return { ...got, ...(rec.view ? { view: rec.view } : {}), ...(kept.key === got.key ? { view: kept.view } : {}) }
   },
@@ -103,7 +104,10 @@ Object.assign(window.__handlers, {
       : m.op === 'resolve' || m.op === 'unresolve' ? (({ id, isResolved, viewerCanResolve, viewerCanUnresolve }) => ({ id, isResolved, viewerCanResolve, viewerCanUnresolve }))(find(m.threadId)) : undefined
     return structuredClone({ ...(m.op === 'thread' || m.op === 'reply' ? { pendingId } : {}), ...(saved ? { saved } : {}) })
   },
-  'gh.view': async ({ view }) => (keepsView && sessionStorage.setItem('gh-view', JSON.stringify(view)), { ok: true }),
+  'gh.asks': async () => ({}),
+  // A view over one message crosses in pieces (editor/pending.ts sent), joined here as the worker does.
+  ...(keepsView ? { 'upload.part': async ({ token = `u${Object.keys(pieces).length}`, text }) => ((pieces[token] = (pieces[token] ?? '') + text), { token }) } : {}),
+  'gh.view': async (input) => (keepsView && sessionStorage.setItem('gh-view', JSON.stringify((input.upload ? JSON.parse(pieces[input.upload]) : input).view)), { ok: true }),
   'gh.openPr': async () => ({ file: `sandbox-pr1${REVIEW_EXT}` }),
   // Scene ask-mark sets whose closed session a question would resume ({}: that could not be read), and holds the lookup on open.
   'agent.attach': async ({ start }) => (await (sessionStorage.getItem('agent-hold') ? new Promise((go) => { window.__answerLookup = go }) : slow(200)), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : JSON.parse(sessionStorage.getItem('agent-next') ?? '{"next":null}')) }),
@@ -118,6 +122,7 @@ if (q.get('pickerPr')) {
   let reads = 0
   window.__handlers['agent.picker'] = async ({ choice }) => {
     if (!choice) {
+      while (!document.querySelector('.agent-picker')) await slow(20) // its own waits are looked at once it is open
       await slow(q.get('pickerPr') === 'slow' ? 2200 : 1400)
       if (++reads === 1 && q.get('pickerPr') === 'fail') throw Object.assign(new Error('unavailable'), { code: 'unavailable' })
     }

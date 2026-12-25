@@ -6,6 +6,9 @@ import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, locale, paramsOf } from './i18n'
 
+/** The question cards of a review without a PR, in Orca's storage. */
+export const ASKS_DESK = 'asks:'
+
 export type ViewedState = 'VIEWED' | 'UNVIEWED' | 'DISMISSED'
 export type DiffSide = 'LEFT' | 'RIGHT'
 /** GraphQL node ids (`PRRC_…`) and REST numeric ids are different things: only node ids cross to the editor. */
@@ -1162,3 +1165,6 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   const at = follow(sides, from, a.line)
   return at?.sure ? { ...a, line: at.at + a.line - from, ...(a.startLine !== undefined ? { startLine: at.at } : {}) } : undefined
 }
+
+/** A draft key of a question, not of a GitHub comment (editor/github.ts composerKey, askBox). */
+export const isAsk = (key = '') => /^(finding:[^:]*:)?(q|ask|ask-more):/.test(key)

@@ -4,7 +4,7 @@ import { REVIEW_EXT } from './build.mjs'
 import { assert, hostError, mountWorker, test } from 'orca/testing'
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { recordSession, repliesDir, sessionsDir, writeReply } from './ask-reply'
 import { callTool } from '../mcp/tools'
@@ -21,7 +21,7 @@ const DAY = 24 * 3600_000
 const refused = (work: Promise<unknown>, code: string) => assert.rejects(work, new RegExp(code))
 
 /** `checkout` is the PR's worktree (made by the approval unless `existing`), `base` the project's own one, `home` where the review is open and the focus stays. */
-async function rig(opt: { existing?: boolean; cross?: boolean; made?: string; agents?: Agent[]; gh?: Any; storage?: Any }, body: (x: Any) => Promise<void>) {
+async function rig(opt: { existing?: boolean; cross?: boolean; made?: string; agents?: Agent[]; gh?: Any; storage?: Any; results?: Any }, body: (x: Any) => Promise<void>) {
   const { root, git } = await makeRepo()
   const dirs = await Promise.all(['home', 'base', 'bin'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), `verdict-change-${name}-`)))))
   const [source, base, bin] = dirs as [string, string, string]
@@ -101,20 +101,23 @@ else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { i
       if (x.lost) throw new Error('transport interrupted')
       x.open[input.workspaceId].push('t-work')
       return { terminalId: 't-work' }
-    }
+    },
+    ...opt.results
   } })
   let worker = await mountWorker(main, { host })
   x.request = (name: string, input: Any) => (worker.request as any)(name, { verdictFrame: 'frame-one', ...input })
+  x.bind = async (verdictFrame = 'frame-one') => x.request('review.bind', { verdictFrame, id: review.id, title: review.title, findingIds: review.findings.map((f) => f.id), tags: await tagsOf(file) })
   x.load = async (verdictFrame = 'frame-one') => {
-    await x.request('review.bind', { verdictFrame, id: review.id, title: review.title, findingIds: review.findings.map((f) => f.id), tags: await tagsOf(file) })
+    await x.bind(verdictFrame)
     x.loaded = await x.request('gh.load', { verdictFrame, github, review: review.id })
     return x.loaded.key
   }
-  x.restart = async () => {
+  x.restart = async (load = true) => {
     await worker.deactivate()
     forgetSnapshots((key) => key.startsWith('gh-view:')) // a new worker process has none
     worker = await mountWorker(main, { host })
-    x.key = await x.load()
+    if (load) x.key = await x.load()
+    else await x.bind()
   }
   x.answer = async (proposal = PLAN) => {
     const id = `q-${crypto.randomUUID()}`
@@ -181,8 +184,11 @@ test('a second approval waits while the first agent is still starting', () => ri
 test('questions pass over the working agent and the worktree made for it', () => rig({}, async (x) => {
   await x.apply((await x.prepare(await x.answer())).token)
   x.agents.checkout = [agent('t-work', 'done', 9)]
-  assert.equal((await x.ask()).terminalId, 't-base')
-  assert.deepEqual(x.typed.map((t: Any) => t.terminalId), ['t-base'])
+  await x.git('-C', dirname(dirname(dirname(x.file))), 'init', '-q')
+  await x.git('-C', dirname(dirname(dirname(x.file))), 'commit', '-q', '--allow-empty', '-m', 'home')
+  // Neither the agent beside the project's main folder: that one is no checkout of the PR.
+  assert.equal((await x.ask()).path, 'launch')
+  assert.deepEqual([x.typed, x.launches.map((l: Any) => l.workspaceId)], [[], ['checkout', 'home']])
 }))
 test('questions in the PR workspace stay with the agent that answers them', () => rig({ existing: true, agents: [agent('t-idle')] }, async (x) => {
   await x.apply((await x.prepare(await x.answer())).token)
@@ -225,6 +231,92 @@ test('a posted draft and a closed card stay gone after a restart', () => rig({ e
   await x.restart()
   assert.equal(x.loaded.view, undefined)
   assert.deepEqual(await x.records('change-desk:'), [])
+}))
+test('a question on its way is not in the copy that outlives the worker, which could never say how it ended', () => rig({ existing: true }, async (x) => {
+  const asked = card('q-1', PLAN)
+  asked.turns.push({ id: 'q-2', q: 'and then?', since: 2 })
+  await x.request('gh.view', { key: x.key, review: 'approval-round', at: Date.now(), view: { resolved: [], picker: false, drafts: [], questions: [asked, card('q-3')], sending: [{ id: 'q-2', key: 'ask:q-1', text: 'and then?' }] } })
+  await x.restart()
+  assert.deepEqual(x.loaded.view.questions.map((q: Any) => q.turns.map((turn: Any) => turn.id)), [['q-1']])
+}))
+test('questions are kept without a load of the PR, and the next load has them beside its own boxes', () => rig({ existing: true }, async (x) => {
+  const ask = { id: 'q-2', key: 'q:src/a.ts:RIGHT-1', text: 'why?' }
+  const keep = (at: number, view: Any, key?: string) => x.request('gh.view', { ...(key ? { key } : {}), review: 'approval-round', at: Date.now() + at, view: { resolved: [], picker: false, drafts: [], ...view } })
+  await keep(1, { resolved: ['T'], drafts: [['reply:1', 'my reply'], ['ask:T', 'old']], questions: [card('q-1')] }, x.key)
+  assert.deepEqual((await x.request('gh.asks', { review: 'approval-round' })).view.drafts, [['ask:T', 'old']])
+  assert.deepEqual(await keep(2, { questions: [card('q-1'), card('q-2')], sending: [ask], failed: [['ask:T', 'why not']] }), { ok: true })
+  await x.load()
+  const { view } = x.loaded
+  assert.deepEqual([view.resolved, view.drafts, view.questions.length, view.sending, view.failed], [['T'], [['reply:1', 'my reply']], 2, [ask], [['ask:T', 'why not']]])
+  // The page of that load keeps them with it again.
+  await keep(3, { questions: [card('q-1')] }, x.key)
+  await x.load()
+  assert.deepEqual([x.loaded.view.questions.length, x.loaded.view.sending], [1, undefined])
+}))
+test('a view with a large selection is kept, and one too large says it was not', () => rig({ existing: true }, async (x) => {
+  const keep = (at: number, size: number) => x.request('gh.view', { key: x.key, review: 'approval-round', at: Date.now() + at, view: { resolved: [], picker: false, drafts: [], questions: [{ ...card('q-1'), selection: { code: 'x'.repeat(size) } }] } })
+  assert.deepEqual(await keep(1, 45_000 * 2), { ok: true })
+  await x.load()
+  assert.equal(x.loaded.view.questions[0].selection.code.length, 90_000)
+  assert.deepEqual(await keep(2, 1_000_000), { ok: false })
+}))
+test('a long reply being written crosses to the worker in pieces and comes back whole', () => rig({ existing: true }, async (x) => {
+  const names: string[] = []
+  ;(globalThis as Any).orca = { plugin: { request: (name: string, input: Any) => (names.push(name), x.request(name, { ...input, verdictFrame: 'frame-one' })) } }
+  const { sent, whole } = await import('../editor/pending')
+  for (const [size, letter] of [[47_900, 'x'], [48_001, 'x'], [60_000, 'x'], [60_000, '한']] as const) {
+    const body = letter.repeat(size)
+    names.length = 0
+    assert.deepEqual(await sent('gh.view', { key: x.key, review: 'approval-round', at: Date.now(), view: { resolved: [], picker: false, drafts: [['reply:1', body]] } }), { ok: true })
+    assert.ok(names.filter((name) => name === 'upload.part').length > 1, `${size}: ${names}`)
+    const { view } = await whole('gh.load', { github: x.review.github, review: 'approval-round' })
+    assert.equal(view!.drafts[0]![1] === body, true, `${size} ${letter}: ${view!.drafts[0]![1].length}`)
+  }
+}))
+test('a kept view never makes an answer too big for Orca, and one Orca does not store for later is kept all the same', () => rig({ existing: true, results: { 'storage.set': ({ value }: Any) => { if (JSON.stringify(value).length > 262_144) throw new Error('value too large'); return { ok: true } } } }, async (x) => {
+  const LIMIT = 1_048_576 // Orca refuses a worker's answer over it
+  const wire = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+  const code = '한'.repeat(390_000)
+  assert.deepEqual(await x.request('gh.view', { key: x.key, review: 'approval-round', at: Date.now(), view: { resolved: [], picker: false, drafts: [], questions: [{ ...card('q-1', PLAN), selection: { code } }] } }), { ok: true })
+  for (const name of ['gh.load', 'gh.asks']) {
+    let got = await x.request(name, { github: x.review.github, review: 'approval-round' })
+    assert.ok(wire(got) < LIMIT, `${name}: ${wire(got)} bytes`)
+    let text = ''
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const part: Any = await x.request('answer.part', { token: got.parts, offset })
+      assert.ok(wire(part) < LIMIT)
+      text += part.text
+      offset = part.next
+    }
+    got = JSON.parse(text)
+    assert.equal(got.view.questions[0].selection.code === code, true)
+  }
+}))
+test('a page whose load a restarted worker does not know keeps its question, and the next load has it', () => rig({ existing: true }, async (x) => {
+  await x.restart(false)
+  assert.deepEqual(await x.view(1, [card('q-1')], [['q:src/a.ts:RIGHT-1', 'why?']]), { ok: true })
+  await x.load()
+  assert.deepEqual([x.loaded.view.questions[0].turns[0].id, x.loaded.view.drafts], ['q-1', [['q:src/a.ts:RIGHT-1', 'why?']]])
+}))
+test('a proposal stays after a restart, though the page saved its questions before the PR was read', () => rig({ existing: true }, async (x) => {
+  const ids = () => x.loaded.view.questions.map((q: Any) => q.turns[0].id)
+  await x.view(1, [card('q-1', PLAN)])
+  await x.restart(false)
+  await x.request('gh.view', { review: 'approval-round', at: Date.now() + 2, view: { resolved: [], picker: false, drafts: [], questions: [card('q-2')] } })
+  x.key = await x.load()
+  assert.deepEqual(ids(), ['q-1', 'q-2'])
+  await x.view(3, x.loaded.view.questions)
+  await x.restart()
+  assert.deepEqual(ids(), ['q-1'])
+}))
+test('a page that read the PR before its file was known keeps its questions, beside the cards it never had', () => rig({ existing: true }, async (x) => {
+  await x.view(1, [card('q-1', PLAN)])
+  const early = { verdictFrame: 'frame-two' }
+  const { key } = await x.request('gh.load', { ...early, github: x.review.github, review: 'approval-round' })
+  await x.bind('frame-two')
+  assert.deepEqual(await x.request('gh.view', { ...early, key, review: 'approval-round', at: Date.now() + 2, view: { resolved: [], picker: false, drafts: [], questions: [card('q-2')] } }), { ok: true })
+  await x.load()
+  assert.deepEqual(x.loaded.view.questions.map((q: Any) => q.turns[0].id), ['q-1', 'q-2'])
 }))
 test('records go after 30 days, a sent one only once its proposal is refused', () => {
   const at = Date.now()
