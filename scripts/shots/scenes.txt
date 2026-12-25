@@ -287,6 +287,9 @@
 12 GH=remote AGENT=working LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh conversation
 12 PERSIST=1 GH=remote LOCAL=pictures THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh pictures
 12 PERSIST=1 GH=remote LOCAL=pictures THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off thread-scroll split gh pictures
+15 PERSIST=1 GH=remote LOCAL=diagrams THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh diagrams
+15 PERSIST=1 GH=remote LOCAL=diagrams THEME=light node scripts/shots/real.mjs off thread-scroll split gh diagrams
+6 GH=remote LOCAL=diagrams THEME=dark W=320 node scripts/shots/real.mjs off thread-scroll unified gh diagrams
 6 GH=remote LOCAL=pictures THEME=dark W=320 node scripts/shots/real.mjs off thread-scroll unified gh pictures
 6 GH=remote LOCAL=pictures THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh pictures
 25 GH=remote AGENT=working LOCAL=conversation THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh answer-look

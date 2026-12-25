@@ -1,6 +1,6 @@
 // The conversation tab of the left list: the PR's general comments, review texts and threads, oldest first. A thread on the
 // diff shows its first lines and is read there; one without a line is read whole here. Every entry opens whole over the diff at
-// full width (wideEl); code, one row in the narrow list, is read there. Entries are kept between draws and drawn again only when their own content
+// full width (wideEl); code, one row in the narrow list, and the source of a diagram are read there. Entries are kept between draws and drawn again only when their own content
 // changed: the reading place, focus, selection and typed text stay.
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
@@ -53,8 +53,9 @@ function codeRow(lines: number): HTMLElement {
   icon.innerHTML = '<svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="m5 4.5-3.5 3.5L5 11.5m6-7L14.5 8 11 11.5"/></svg>'
   return h('div', { class: 'conv-code' }, icon, t('gh.codeLines', { n: lines }))
 }
-/** The code blocks of a comment, each as a row. */
+/** The code blocks of a comment, each as a row. A diagram is a picture as wide as the list; its source is read at full width. */
 function foldCode(said: HTMLElement) {
+  said.querySelectorAll('.answer-diagram > button').forEach((toggle) => toggle.remove())
   said.querySelectorAll('.md pre').forEach((pre) => {
     const lines = pre.querySelector('code')!.textContent!.replace(/\n$/, '').split('\n').length
     pre.parentElement!.replaceWith(codeRow(lines))

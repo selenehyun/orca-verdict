@@ -597,7 +597,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-hunk { margin: 8px 0; padding: 8px; border-radius: 4px; background: var(--orca-muted); font: var(--code-size)/var(--code-lh) var(--code-font); overflow-x: auto; white-space: pre; }
 /* Text, code and tables as in Orca's chat (its native-chat-markdown.css and NativeChatCodeBlock). */
 .md p, .md ul, .md ol, .md h4 { margin: 10px 0; }
-.md blockquote, .md-code, .md-table { margin: 12px 0; }
+.md blockquote, .md-code, .md-table, .answer-diagram { margin: 12px 0; }
 .md > :first-child, .md :is(li, blockquote) > :first-child { margin-top: 0; }
 .md > :last-child, .md :is(li, blockquote) > :last-child { margin-bottom: 0; }
 .md :is(ul, ol) { padding-inline-start: 20px; }
@@ -629,8 +629,9 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .md-table [data-align="right"] { text-align: right; }
 .md .answer-ref { display: inline; min-height: 0; padding: 0; font: inherit; color: var(--focus); text-decoration: underline; }
 .md .answer-ref span { color: inherit; }
-.answer-diagram { margin: 8px 0; }
+.answer-diagram .md-code { margin: 0; }
 .answer-diagram > [hidden] { display: none; }
+.drawing-board { position: fixed; visibility: hidden; pointer-events: none; }
 .diagram-image { overflow: auto; }
 .diagram-image svg { display: block; max-width: 100%; height: auto; }
 .diagram-ref { cursor: pointer; text-decoration: underline; }
@@ -679,6 +680,9 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .conv .gh-banner { margin: 8px 12px; }
 /* Code in the narrow list: one row of text. */
 .conv-code { display: flex; align-items: center; gap: 8px; margin: 4px 0; font: 12px var(--orca-font-sans); color: var(--orca-muted-foreground); }
+/* The source chosen in the thread's card is no choice for the list. A class: with :has(svg), every change of a large diff is slow. */
+.conv-item .gh-c .answer-diagram.drawn > div { display: none; }
+.conv-item .gh-c .answer-diagram.drawn > .diagram-image { display: block; }
 .conv-code .ic { display: inline-flex; flex: none; width: 16px; height: 16px; }
 .diff[inert], .walk[inert] { isolation: isolate; }
 .wide { grid-column: 2; grid-row: 1; z-index: 1; min-width: 0; overflow: auto; padding: 0 24px 24px; background: var(--orca-background); font: 13px/1.5 var(--orca-font-sans); overflow-wrap: anywhere; }
@@ -688,7 +692,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .wide-head { position: sticky; top: 2px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px -22px 8px; padding: 6px 22px 8px; background: var(--orca-background); box-shadow: 0 1px 0 var(--orca-border); }
 .wide pre { scroll-margin-top: 92px; }
 /* Text keeps to a width that reads well; code may use the rest. */
-.wide :is(.md > :not(.md-code), .gh-asked, .gh-ask, .gh-edit, .gh-foot) { max-width: 860px; }
+.wide :is(.md > :not(.md-code, .answer-diagram), .gh-asked, .gh-ask, .gh-edit, .gh-foot) { max-width: 860px; }
 .wide .gh-foot { margin-inline: 0; padding-inline: 0; }
 .wide > .gh-c { padding: 0; }
 .wide > .gh-c .gh-avatar { margin-left: 0; }
