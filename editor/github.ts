@@ -513,6 +513,8 @@ type Desk = {
   on?: Review
   /** Its saved texts are put back once in a frame: from then on it knows more than they do. */
   restored?: true
+  /** It has the questions kept for it (gh.asks). */
+  asksRead?: true
   /** Opened before the load said whose it was, and put together with the one that PR had (seat). */
   into?: Desk
 }
@@ -655,8 +657,10 @@ async function readAsks() {
   if (asksRead === from) return
   const { view } = await whole('gh.asks', { review: viewName(review) })
   if (!r() || viewSource(r()!) !== from || asksRead === from || (active() && !provisional)) return
+  if (desk.asksRead || desk.restored) asksRead = from // read again (signed out, a new commit): this page knows more than the save
   if (view) restoreAsks(view, r()!)
-  asksRead = from // after: a text typed before this read is not one of it
+  desk.asksRead = true
+  asksRead = from // after: a text typed before the first read is not one of it
   host.render()
 }
 addEventListener('pagehide', () => { viewedWrites.clear(); keepView(true) })
@@ -1139,7 +1143,7 @@ function restoreAsks(view: GhView, now: Review) {
 /** As keep; the box typed in gets the text too: its next letter would write over it, and a redraw gives the caret back by the text. */
 function keepBeside(on: Desk, key: string, text: string) {
   const box = document.activeElement
-  if (on !== desk || !(box instanceof HTMLTextAreaElement) || box.dataset.key !== key) return void keep(on, key, text)
+  if (on !== desk || !(box instanceof HTMLTextAreaElement) || box.dataset.key !== key) return void (keep(on, key, text), redrawDraft(on, key))
   addLate(on, key, text)
   host.afterText(() => {
     const at = live(on)

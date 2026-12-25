@@ -16698,7 +16698,7 @@ if (process.argv[5] === 'return-read') {
       const first = JSON.parse(sessionStorage.getItem('first') ?? '{}')
       window.__fail = first.fail
       // As the worker: of the saved view only what belongs to questions. They come once the person is typing, or at once (\`asks\`).
-      if (first.fail) window.__handlers['gh.asks'] = async () => {
+      if ('fail' in first) window.__handlers['gh.asks'] = async () => {
         if (!first.asks) await new Promise((done) => (window.__asks = done))
         const { askOpen, questions, composer, drafts } = JSON.parse(sessionStorage.ghView).view, ask = (key) => /^(q|ask|ask-more):/.test(key)
         return JSON.parse(JSON.stringify({ view: { resolved: [], picker: false, askOpen, questions, ...(ask(composer) ? { composer } : {}), drafts: drafts.filter(([key]) => ask(key)) } }))
@@ -17001,12 +17001,12 @@ if (process.argv[5] === 'return-read') {
   const [reply, own] = await ev(`(() => { const x = window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate); return [x.id, x.comments[0].id] })()`)
   const other = await ev(`window.__gh.threads().flatMap((x) => x.isResolved ? [] : x.comments).find((c) => c.viewerCanUpdate && c.id !== ${JSON.stringify(own)})?.id`)
   const savedBox = 'q:src/cart.ts:RIGHT-1'
-  const frame = async (view, copy = false, asks = false) => {
-    await ev(`sessionStorage.setItem('first', ${JSON.stringify(JSON.stringify({ fail: offline, copy, asks }))})
+  const frame = async (view, copy = false, asks = false, failing = offline) => {
+    await ev(`sessionStorage.setItem('first', ${JSON.stringify(JSON.stringify({ fail: failing, copy, asks }))})
       sessionStorage.ghView = JSON.stringify({ key: window.__gh.pr.viewer + '@selenehyun/verdict-sandbox#1', view: { resolved: [], picker: false, ...${JSON.stringify(view)} } }); true`)
     await cdp('Page.navigate', { url: 'about:blank' })
     await cdp('Page.navigate', { url })
-    await wait(`window.__done > 0 && window.__done === window.__loads && !!document.querySelector('.view-line span span')`, 'the first read failed')
+    await wait(`window.__done > 0 && window.__done === window.__loads && !!document.querySelector('.view-line span span')`, 'the first read')
     await sleep(500)
     assert.equal(await ev(banner), '', 'quietly')
   }
@@ -17064,6 +17064,36 @@ if (process.argv[5] === 'return-read') {
     assert.ok(was[1].includes('from the visit before'), 'the questions are back before the PR')
     await succeed()
     assert.deepEqual(await ev(typing), was, 'a text that is back is not added again')
+    await frame({ composer: key, drafts: [[key, 'from the visit before']] })
+    await question()
+    await ev('document.activeElement.blur(); window.__asks(); true')
+    await sleep(300)
+    assert.equal(await ev(`document.querySelector('[data-key="${key}"]').value`), 'typed now\n\nfrom the visit before', 'the box shows what it would send, also without the focus')
+  })
+  await check('signed out', async () => {
+    await frame({ drafts: [] }, false, false, '')
+    await ev(`window.__handlers['gh.view'] = async ({ view }) => ((sessionStorage.ghView = JSON.stringify({ view })), { ok: true }); true`)
+    const [key] = await question()
+    await wait(`sessionStorage.ghView.includes('typed now')`, 'the question is saved')
+    await fail(coded('gh.err.auth'), 'gh.err.auth')
+    await skip(61_000)
+    await look('visible')
+    await wait('!!window.__asks', 'the kept questions are read')
+    await cdp('Input.insertText', { text: ' right' })
+    await ev('window.__asks(); true')
+    await sleep(300)
+    assert.deepEqual(await ev(typing), [key, 'typed right now', 11], 'no older copy of the question')
+  })
+  await check('another review', async () => {
+    await frame({ drafts: [] }, false, true)
+    await ev(`(() => { const asks = window.__handlers['gh.asks']; window.__handlers['gh.asks'] = async () => { await new Promise((done) => (window.__asks = done)); return asks() }
+      window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'other-review', title: 'Another review' })) })()`)
+    await wait('!!window.__asks', 'the questions of the other review are read')
+    await sleep(500)
+    const [key] = await question()
+    await ev(`sessionStorage.ghView = JSON.stringify({ view: { drafts: [['${key}', 'from the visit before']] } }); window.__asks(); true`)
+    await sleep(300)
+    assert.deepEqual(await ev(typing), [key, 'typed now\n\nfrom the visit before', 5], 'the questions read for one review say nothing of the next')
   })
   await check('edit', async () => {
     await frame({ editing: other, draftFocus: `reply:${reply}`, drafts: [] }, true)
