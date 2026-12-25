@@ -40,7 +40,7 @@ node scripts/validate.mjs
 orca plugin release-entry . --json
 # The workflow runs the scenes in shards beside this script.
 if [ "${1:-}" != --skip-scenes ]; then
-  node scripts/shots/scenes.mjs
+  SCENES= node scripts/shots/scenes.mjs # every scene, whatever the shell has exported
 fi
 for theme in dark light; do
   THEME="$theme" node scripts/flow.mjs --question-progress

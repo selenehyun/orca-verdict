@@ -354,6 +354,8 @@ export class CursorRenderer {
   private tick = (now: number) => {
     const dt = (now - this.last) / 1000
     this.last = now
+    // A press in the card: it glides on after the release, or the click would miss what the pointer went down on.
+    if (this.el.matches(':active')) return void (this.frame = requestAnimationFrame(this.tick))
     let moving = false
     const { v: x } = this.s.x
     const { v: y } = this.s.y

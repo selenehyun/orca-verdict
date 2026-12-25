@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findCli } from './director'
-import { execProgram, findPrograms, outside, spawnCli, starts, gitChangedSince, gitDiff, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
+import { execProgram, findPrograms, outside, spawnCli, starts, gitChangedSince, gitDiff, gitFileAt, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ownFiles, sideText } from './gh-model'
 import { diffTexts, GhError, ghExec } from './github'
 import { makeRepo } from './test-repo'
@@ -111,7 +111,7 @@ test('git show tells a file that is not at the ref from one git could not read; 
   }
 })
 
-test('a shorthand citation resolves only a unique path at the reviewed ref', async () => {
+test('a shorthand citation resolves a unique path at the reviewed ref, names every match of several, and says when there is none', async () => {
   const { root, git } = await makeRepo()
   try {
     await writeFile(join(root, 'src', 'read.ts'), 'reviewed\n')
@@ -124,9 +124,10 @@ test('a shorthand citation resolves only a unique path at the reviewed ref', asy
     await writeFile(join(root, 'test', 'read.ts'), 'other\n')
     await git('add', '-A')
     await git('commit', '-qm', 'second match')
-    assert.equal(await gitShow(root, ref, 'read.ts', true), 'reviewed\n')
+    assert.deepEqual(await gitFileAt(root, ref, 'read.ts', true), { path: 'src/read.ts', text: 'reviewed\n' })
     await assert.rejects(gitShow(root, ref, 'read.ts'), /git\.notFile.*read\.ts/)
-    await assert.rejects(gitShow(root, 'HEAD', 'read.ts', true), /More than one file matches read\.ts/)
+    assert.deepEqual(await gitFileAt(root, 'HEAD', 'read.ts', true), { path: 'read.ts', text: '', matches: ['src/read.ts', 'test/read.ts'] })
+    await assert.rejects(gitFileAt(root, 'HEAD', 'gone.ts', true), /cited\.none\{"path":"gone\.ts"\}/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

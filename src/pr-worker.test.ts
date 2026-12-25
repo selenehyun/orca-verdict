@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { workspaceForPr } from './agent-session'
 import { isPrForm, parseReview, serializeReview } from './format'
-import { partOf, whichPrs } from './gh-model'
+import { type GhLoad, partOf, whichPrs } from './gh-model'
 import { paramsOf, text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
 import { run } from './git'
@@ -329,7 +329,7 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
         await assert.rejects(worker.request('review.diskText', { ...prFrame, tags: selfTags }, editor), (error: unknown) => error instanceof Error && error.message.includes(prFile) && !error.message.includes(selfFile))
         assert.ok(worker.posts.some((event) => event.event === 'review.diskChanged' && event.panel === 'test-panel' && (event.payload as { verdictFrame: string }).verdictFrame === prFrame.verdictFrame), JSON.stringify(worker.posts))
         const load = { ...prFrame, github: gitHub }
-        const { key, pr: meta } = await worker.request('gh.load', load, editor)
+        const { key, pr: meta } = await worker.request('gh.load', load, editor) as GhLoad
         const comment = {
           ...prFrame, key, id: 'fixture-comment', expectedHead: headSha, diff: { head: headSha, baseSha }, pending: meta.pending ?? null, viewer: meta.viewer,
           mutation: { op: 'thread' as const, path: 'src/a.ts', body: 'PR comment', anchor: { line: 2, side: 'RIGHT' as const } }
@@ -354,6 +354,26 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
     assert.equal(read.ok && read.review.github?.owner, 'jdoe_acme')
   })
   await rm(root, { recursive: true, force: true })
+})
+
+test('a gh that does not say its account after a read is a failed read, not another account', async () => {
+  const { root } = await makeRepo()
+  try {
+    const handlers: Record<string, (i: object, at: object) => Promise<unknown>> = {}
+    const ws = { id: 'w', name: 'w', path: root }
+    githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => ws, openInEditor: async () => {}, tabWs: async () => ws })
+    const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: '1'.repeat(40), baseSha: '2'.repeat(40) }
+    const codes: (string | undefined)[] = []
+    for (const [later, viewer] of [["[1, '', 'killed']", 'me'], ["[0, 'other']", 'me'], ["[1, '', 'killed']", 'other']])
+      await withGh(`const none = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
+if (args[0] === 'config') { const again = fs.existsSync(log + 'c'); fs.writeFileSync(log + 'c', ''); return again ? ${later} : [0, 'me'] }
+return api(args.includes('graphql') ? { data: { viewer: { login: '${viewer}' }, repository: { pullRequest: { id: 'P', number: 3, url: '${github.url}', title: 'T', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: '${github.baseSha}', headRefOid: '${github.headSha}', reviews: { nodes: [] }, reviewThreads: none, files: none, comments: none } } } } : [])`, async () => {
+        codes.push(await handlers['gh.load']!({ github, mode: 'force' }, { panel: { id: 'tab' } }).then(() => 'read', (e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0] ?? e.message))
+      })
+    assert.deepEqual(codes, ['gh.err.network', 'gh.err.account', 'gh.err.account'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('a GitHub snapshot recognizes its PR branch even when the worktree is ahead', async () => {
@@ -597,7 +617,7 @@ return [0, JSON.stringify(args.join(' ').includes('--repo o/app') && args[3] ===
   await withGh(`if (args[0] === 'api') return api({ full_name: 'o/app' })
 return [0, '[]']`, async () => {
     assert.equal((await workspaceForPr(orca, 'o/app', 'fix/timeout', 12))?.id, undefined)
-    assert.equal((await workspaceForPr(orca, 'o/app', 'elsewhere', 12))?.id, 'real')
+    assert.equal((await workspaceForPr(orca, 'o/app', 'elsewhere', 12))?.id, undefined)
   })
   // Another remote of it that could not be read may have the PR: not ruled out.
   await repos[1]!.git('remote', 'add', 'locked', 'https://github.com/locked/app.git')
@@ -1009,7 +1029,7 @@ return api({ data: { viewer, repository: { pullRequest: {
 
 test("a PR read straddling an account change is discarded, during the pages or after them", async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ pr: { viewer: string }; first: { viewed: { items: unknown[] } } }>> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('no workspace'), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') })
+  githubRequests({ storage: { get: async () => null, set: async () => {} }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('no workspace'), openInEditor: async () => {}, tabWs: async () => assert.fail('no tab') })
   const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: 'a', baseSha: 'b' }
   const read = `const body = JSON.parse(fs.readFileSync(0, 'utf8')), q = body.query
 const last = q === 'query { viewer { login } }'
@@ -1073,6 +1093,10 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
     assert.equal(await handlers['gh.peek']!({ ...early, tag: 'different' }, unbound), null)
     assert.deepEqual((await handlers['gh.load']!(early, bound))?.view, view)
     assert.equal((await handlers['gh.load']!(early, { panel: { id: 'copy' } }))?.view, undefined)
+    // A tab that went to another workspace, still with the first one's load: its view is not saved over anything there.
+    const moved = { panel: { id: 'other-workspace' } }, stray = { ...view, drafts: [['q:a.ts:RIGHT-1', 'Not of this workspace']] }
+    assert.deepEqual(await handlers['gh.view']!({ key: saved!.key, review: early.review, view: stray, at: 2 }, moved), { ok: false })
+    assert.deepEqual((await handlers['gh.asks']!({ review: early.review }, moved) as unknown as { view: typeof view }).view.drafts, [])
     const next = await handlers['gh.load']!({ github, mode: 'force' }, { panel: { id: 'next-frame' } })
     assert.equal(reads.length, 2)
     await handlers['gh.mutate']!({ key: next!.key, id: 'resolve-cached', viewer: 'alice', expectedHead: 'a', diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, { panel: { id: 'next-frame' } })
