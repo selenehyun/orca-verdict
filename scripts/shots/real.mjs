@@ -13486,19 +13486,44 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ev('window.__gh.writes[0]?.body'), secondDraft, 'submitting keeps the draft’s whitespace')
     await clear()
     await key('Tab', 'Tab')
-    const headTop = () => ev(`Math.round(document.querySelector('.gh-compose .gh-th-head').getBoundingClientRect().top)`)
-    const top = await headTop()
-    await cdp('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 })
     await ev('window.__confirmComment()')
-    await sleep(1500)
-    await cdp('Input.insertText', { text: '하' })
     await sleep(700)
-    assert.ok(Math.abs(await headTop() - top) <= 1, `a comment that lands as a letter is composed leaves the box in place: ${top}, ${await headTop()}`)
-    await key('Backspace', 'Backspace')
     assert.equal(await value(), '갱신된 제안\n', 'an earlier response keeps the newly accepted draft')
     await key('Enter', 'Enter', MOD)
     await sleep(700)
     assert.equal(await ev('window.__gh.writes[1]?.body'), nextDraft, 'an earlier response keeps the new draft’s CRLF')
+    // A comment that lands as a letter is composed in the next box: the redraw waits for the letter, and the box stays where it is.
+    await ev(`(() => {
+      const mutate = window.__handlers['gh.mutate']
+      window.__handlers['gh.mutate'] = async (input) => {
+        const result = await mutate(input)
+        await new Promise(resolve => { window.__confirmComment = resolve })
+        window.__handlers['gh.mutate'] = mutate
+        return result
+      }
+    })()`)
+    await plusAt("if (code === 'VIP')")
+    await type('세 번째 댓글')
+    await key('End', 'End')
+    await key('Enter', 'Enter', MOD)
+    await sleep(700)
+    await clear()
+    const headTop = () => ev(`${box}.closest('.gh-compose').querySelector('.gh-th-head').getBoundingClientRect().top`)
+    const landed = () => ev(`[...document.querySelectorAll('.diff .gh-thread')].some((e) => e.textContent.includes('세 번째 댓글'))`)
+    await cdp('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 })
+    await sleep(300) // the first letter scrolls the page to the box, which the line that says it is sending pushed down
+    const top = await headTop()
+    await ev('window.__confirmComment()')
+    await sleep(1500)
+    assert.equal(await landed(), false, 'the redraw waits for the letter')
+    await cdp('Input.insertText', { text: '하' })
+    await sleep(700)
+    assert.ok(await landed(), 'then the comment is there')
+    const after = await headTop()
+    assert.ok(Math.abs(after - top) <= 1, `the box stays where it is as the comment lands: ${top}, ${after}`)
+    await clear()
+    await key('Escape', 'Escape')
+    await key('Escape', 'Escape')
     await ev(`(() => {
       const review = JSON.parse(window.__text)
       review.findings.push({
