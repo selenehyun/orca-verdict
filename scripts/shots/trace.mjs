@@ -25,6 +25,7 @@ function page() {
   const timers = new Map(), frames = new Map()
   let clock = 0, painted = 0, last = 0, stirred = real(), own = false, loads = 0, keys = 1e9, reads = 0
   const scrolled = new Set()
+  let heard = -1
   const add = (fn, ms, every) => {
     // Of about a second or more: the time a record takes does not count for it, so a message goes after the same step each time.
     timers.set(++keys, { key: keys, fn, from: clock, at: clock + ms, long: ms >= 990, every })
@@ -77,7 +78,10 @@ function page() {
         settle?.()
         shown = clock
         fresh = !(real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60))
-        if (fresh && scrolled.size) {
+        // Of a scroll that hearing the last one made, a frame later: else two that answer each other would never end.
+        if (fresh && scrolled.size && heard === clock) frames.size || frames.set(++keys, () => {})
+        else if (fresh && scrolled.size) {
+          heard = clock
           fresh = false
           for (const el of [...scrolled]) scrolled.delete(el), el.dispatchEvent(new Event('scroll', { bubbles: el === document }))
           await task()
