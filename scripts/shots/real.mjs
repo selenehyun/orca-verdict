@@ -10782,7 +10782,7 @@ if (process.argv[5] === 'gh') {
     await sleep(140)
     await shot('selection-reading')
     if (scene === 'selection-marks') {
-      await sleep(600)
+      await until("!!window.__answerSelection", 24_000)
       await ev('window.__answerSelection()')
     }
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
