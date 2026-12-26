@@ -33,13 +33,35 @@ test('the ponytail-review check requires a visible tick in the PR body', () => {
     env: { ...process.env, PR_BODY: body }, encoding: 'utf8'
   })
   assert.equal(policy('- [ ] Other check\n- [x] Passed ponytail-review').status, 0)
-  assert.equal(policy('* [X] Ran `ponytail-review` on HEAD').status, 0)
+  assert.equal(policy('- [X] Passed ponytail-review on HEAD').status, 0)
   assert.equal(policy('```html\n<!--\n```\n- [x] Passed ponytail-review').status, 0)
+  assert.equal(policy('<!-- a\nhint -->\n- [x] Passed ponytail-review').status, 0)
+  assert.equal(policy('<details>\n\n- [x] Passed ponytail-review\n\n</details>').status, 0)
+  // GitHub ends the text before a list line at column 0, so neither code nor an open `<!--` in that text hides the box.
+  assert.equal(policy('Reads `<!--` as code, and an odd ` or <!-- too\n- [x] Passed ponytail-review').status, 0)
+  assert.equal(policy('- A `<!--` in an item\n- [x] Passed ponytail-review').status, 0)
   for (const body of [
     '- [ ] Passed ponytail-review',
     '- [x] Other check',
     '',
     '<!--\n- [x] Passed ponytail-review\n-->',
+    '<!--\n--> <!--\n- [x] Passed ponytail-review\n-->',
+    '- <!-- a\n- [x] Passed ponytail-review\n-->',
+    '<!-- a --> `<!--`\n- [x] Passed ponytail-review\n-->',
+    '<div>\n- [x] Passed ponytail-review',
+    '<div>\n`<!--`\n\n- [x] Passed ponytail-review\n-->',
+    '- <div>\n  `<!--`\n- [x] Passed ponytail-review',
+    '1. <div>\n   `<!--`\n   - [x] Passed ponytail-review\n   -->\n   </div>',
+    '1. <!-- a --> `<!--`\n   - [x] Passed ponytail-review\n   -->',
+    'Text <a title="`"> <!-- `\n2. [x] Passed ponytail-review\n-->',
+    'Code `a\n2. [x] Passed ponytail-review`',
+    '- ```\n  - [x] Passed ponytail-review\n  ```',
+    '<b>x</b> y\n```\n\n- [x] Passed ponytail-review\n```',
+    '1. Run:\n   ```\n   x\n\nA body such as\n```\n- [x] Passed ponytail-review\n```\npasses.\n\n- [ ] Passed ponytail-review on the final diff',
+    'a\r<!--\n- [x] Passed ponytail-review\n-->',
+    '<script>\n\n- [x] Passed ponytail-review\n</script>',
+    '<![CDATA[\n\n- [x] Passed ponytail-review\n]]>',
+    '- [x] Other check <!-- Passed ponytail-review -->',
     '<!-- </pre>\n- [x] Passed ponytail-review\n-->',
     '```md\n- [x] Passed ponytail-review\n```',
     '~~~~\n~~~\n- [x] Passed ponytail-review\n~~~~',
