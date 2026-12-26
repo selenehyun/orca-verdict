@@ -32,7 +32,7 @@ export const LABEL_H = 30
 export const POINTER = 18
 export const IDLE = 10
 const PAD = 6
-const EDGE = 12
+export const EDGE = 12
 
 /** Where a label goes for a target: above it when there is room, else below; its sharp corner
  *  (top-left, or top-right when flipped at the right edge) stays on the point it speaks for. */
@@ -45,35 +45,9 @@ export function placeLabel(target: Rect, width: number, view: Rect, height = LAB
   return { x, y, flip }
 }
 
-/** A label reads as a short note: one line up to LABEL_MAX_W, then wrapped words up to LABEL_MAX_LINES (the CSS clamps the rest with an ellipsis). */
+/** A label reads as a short note: one line up to LABEL_MAX_W, then wrapped (CursorRenderer.labelSize measures it). */
 export const LABEL_MAX_W = 320
 export const LABEL_LINE_H = 17
-export const LABEL_MAX_LINES = 4
-const LABEL_PAD = 28 // the words' side padding
-/** The label's box for its words: `measure` gives a string's width, `extra` what follows the words (the step counter, the busy dot). */
-export function labelBox(text: string, measure: (s: string) => number, extra = 0): { w: number; h: number; lines: number } {
-  const one = measure(text) + extra + LABEL_PAD
-  if (one <= LABEL_MAX_W) return { w: Math.ceil(one), h: LABEL_H, lines: 1 }
-  const inner = LABEL_MAX_W - LABEL_PAD
-  let lines = 1
-  let line = ''
-  for (const word of text.split(/\s+/)) {
-    const next = line ? `${line} ${word}` : word
-    if (line && measure(next) > inner) {
-      lines++
-      line = word
-    } else line = next
-    // A run without spaces (CJK) wider than a line breaks inside itself.
-    const w = measure(line)
-    if (w > inner) {
-      lines += Math.ceil(w / inner) - 1
-      line = ''
-    }
-  }
-  if (extra && line && measure(line) + extra > inner) lines++
-  lines = Math.min(LABEL_MAX_LINES, lines)
-  return { w: LABEL_MAX_W, h: lines === 1 ? LABEL_H : lines * LABEL_LINE_H + 12, lines }
-}
 
 export const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
