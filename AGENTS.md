@@ -2,6 +2,7 @@
 
 - **Before every push**, including drafts: commit, then run tsc, `sh scripts/check-ci.sh` and the unit tests of the changed files ([Develop](docs/reference.md#develop)). Before opening a PR, check its proposed body with `PR_BODY="$(cat path/to/pr-body.md)" sh scripts/check-ci.sh`.
 - **Related scenes:** for a head that is ready for review, start the GitHub check with only the scenes your diff can affect, at least one ([Develop](docs/reference.md#develop)); it also runs every other step of `scripts/check.sh`. It must pass on the exact head that merges, so a new commit or rebase needs a new run. A docs-only PR needs none. Name the scenes and link the run in the PR body under Testing. The reviewer judges whether they cover the diff and lists missing ones as Should fix.
+  - When the diff changes a key, cursor or scroll rule for every box or card, choose the scenes by what they do, not by name: search `scripts/shots/real.mjs` for that key and selector (such as `'Tab'` or `.gh-compose textarea`) and take every scene that uses them.
 - **Full check:** the same run with every scene. It runs on `main` for its newest commit; if it fails there, fixing it goes before other merges. Keep every check in it at full strength. A PR needs it before merging, instead of the related scenes, when it:
   - changes how the frame starts: first load, restore or the storage format;
   - changes shared style tokens or parts used everywhere;
@@ -34,6 +35,8 @@
 # Tests
 
 Fixes for reported problems must ship a regression test that fails with the fix reverted and passes with it restored. For UI problems, include a seeded headless check of the real screen state in `scripts/shots/` or the `--question-progress` path in `scripts/flow.mjs`. For other changes, prefer proving the behavior with a shot, smoke script, or CLI run before adding a test.
+
+For the layout of a components panel (the sidebar), before and after pictures in the PR are the check, in place of a test that imitates the screen: `orca plugin shot . --scenario <name> --width 304 --theme light|dark`. It needs Orca's window minimized, so it is not part of `scripts/check.sh`. A layout problem the owner reports still needs its regression test.
 
 - Keep a test only if it fails when your change is reverted, and its expected values are hardcoded.
 - Call real code with minimal mocks; size it to the change (a one-line fix gets about one case).

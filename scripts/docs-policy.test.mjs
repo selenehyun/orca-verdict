@@ -35,11 +35,22 @@ test('the ponytail-review check requires a visible tick in the PR body', () => {
   assert.equal(policy('- [ ] Other check\n- [x] Passed ponytail-review').status, 0)
   assert.equal(policy('* [X] Ran `ponytail-review` on HEAD').status, 0)
   assert.equal(policy('```html\n<!--\n```\n- [x] Passed ponytail-review').status, 0)
+  assert.equal(policy('Reads `<!--` as code, and ``a ` <!--`` too\n- [x] Passed ponytail-review').status, 0)
+  assert.equal(policy('- [x] Passed `<!--` and `<pre>` to ponytail-review').status, 0)
   for (const body of [
     '- [ ] Passed ponytail-review',
     '- [x] Other check',
     '',
     '<!--\n- [x] Passed ponytail-review\n-->',
+    'Text <!-- `-->` `\n- [ ] Passed ponytail-review',
+    'Code `a` <!-- `b`\n- [x] Passed ponytail-review\n-->',
+    'Never closed <!-- `a`\n- [x] Passed ponytail-review',
+    'An odd ` tick <!-- a\n- [x] Passed ponytail-review\n-->',
+    'Runs `` of <!-- ` two lengths\n- [x] Passed ponytail-review\n-->',
+    'Escaped \\` tick <!-- `\n- [x] Passed ponytail-review\n-->',
+    'Code from `one line\nto the next` <!-- `\n- [x] Passed ponytail-review\n-->',
+    '<div>\n`<!--`\n- [x] Passed ponytail-review\n-->',
+    '<!-- a --> `<!--`\n- [x] Passed ponytail-review\n-->',
     '<!-- </pre>\n- [x] Passed ponytail-review\n-->',
     '```md\n- [x] Passed ponytail-review\n```',
     '~~~~\n~~~\n- [x] Passed ponytail-review\n~~~~',
