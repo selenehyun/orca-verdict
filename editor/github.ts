@@ -1626,6 +1626,15 @@ const dropSent = (key: string, on = desk) => {
   on.findingLocations.delete(key)
   if (on === desk) host.sent?.(key, on.scope)
 }
+/** The box being written in, when it is on screen, stays where it is as what was saved is drawn above it. */
+function keepBox() {
+  const box = () => document.querySelector<HTMLElement>('.diff .gh-compose')
+  const open = box()
+  if (!desk.composer || !open?.contains(document.activeElement)) return
+  const { top } = open.querySelector('.gh-th-head')!.getBoundingClientRect()
+  const view = document.querySelector('.diff')!.getBoundingClientRect()
+  if (top >= view.top && top < view.bottom) host.keepZonePosition(box, top)
+}
 async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => void) {
   from.notice = ''
   // The tab may show another PR by the time it ends: what is told of this one is said there too.
@@ -1678,6 +1687,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
     if (out.reconciled) host.flash(t('gh.reconciled'))
+    if (from === desk) keepBox()
     if (!put(out, saw)) await refresh(false)
   } catch (e) {
     const merged = () => from === desk && loadHere()?.pr.state === 'MERGED'

@@ -6116,8 +6116,9 @@ if (process.argv[5] === 'plus-under-card') {
   await sleep(1200)
   const view = await rect('.diff')
   const end = Math.min(view.bottom, 900)
-  // The card's end at the screen's end, then so high that the box has room: that press scrolls nothing.
-  for (const [room, moves] of [[10, true], [330, false]]) {
+  // The card's end at the screen's end, then so high that the box has room: that press scrolls nothing. Last below the screen:
+  // Monaco has not drawn the box then, in split view.
+  for (const [room, moves] of [[10, true], [330, false], [-200, true]]) {
     for (let i = 0; i < 3; i++) {
       await ev(`document.querySelector('.diff').scrollBy(0, ${(await rect('.card')).bottom - end + room})`)
       await sleep(300)
@@ -6138,7 +6139,8 @@ if (process.argv[5] === 'plus-under-card') {
     console.log(JSON.stringify({ room, moved, box: [box.top, box.bottom], card: [card.top, card.bottom], end }))
     writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}plus-under-card-${mode}-${room}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
     assert.ok(box.top >= card.bottom - 1, 'the box is under the card')
-    if (moves) assert.ok(moved > 0 && Math.abs(box.bottom - end) < 2, 'the whole box is on screen, and no more was scrolled')
+    if (room < 0) assert.ok(box.top >= view.top && box.bottom <= end, 'the whole box is on screen')
+    else if (moves) assert.ok(moved > 0 && Math.abs(box.bottom - end) < 2, 'the whole box is on screen, and no more was scrolled')
     else assert.equal(moved, 0, 'a box with room moves nothing')
     await key('Escape', 'Escape')
     await until(`!document.querySelector('.gh-compose')`)
