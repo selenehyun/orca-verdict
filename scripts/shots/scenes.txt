@@ -60,6 +60,8 @@
 6 node scripts/shots/real.mjs off sample unified review-frames
 7 node scripts/shots/real.mjs off sample unified finish-command
 16 node scripts/shots/real.mjs off sample unified finding-answers
+8 node scripts/shots/real.mjs off sample unified plus-under-card
+8 node scripts/shots/real.mjs off sample split plus-under-card
 28 node scripts/shots/real.mjs off sample unified answer-place
 28 THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off sample unified answer-place
 7 node scripts/shots/real.mjs off sample split answer-place far

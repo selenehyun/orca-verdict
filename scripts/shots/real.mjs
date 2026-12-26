@@ -6416,6 +6416,54 @@ if (process.argv[5] === 'walk-bubble') {
   console.log('PASS walk-bubble')
   process.exit(0)
 }
+// The + on a line with a tall finding card under it: its box opens under the card, and the page scrolls just enough to show the whole box.
+if (process.argv[5] === 'plus-under-card') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+  const rect = (sel) => ev(`document.querySelector('${sel}').getBoundingClientRect().toJSON()`)
+  await until(`!!document.querySelector('[data-anchor="row.post-not-idempotent"]') && !!document.querySelector('.card')?.offsetHeight`)
+  await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').click()`)
+  await sleep(1200)
+  const view = await rect('.diff')
+  const end = Math.min(view.bottom, 900)
+  // The card's end at the screen's end, then so high that the box has room: that press scrolls nothing. Last below the screen:
+  // Monaco has not drawn the box then, in split view.
+  for (const [room, moves] of [[10, true], [330, false], [-200, true]]) {
+    for (let i = 0; i < 3; i++) {
+      await ev(`document.querySelector('.diff').scrollBy(0, ${(await rect('.card')).bottom - end + room})`)
+      await sleep(300)
+    }
+    const line = await ev(`(() => {
+      const top = document.querySelector('.card').getBoundingClientRect().top
+      return [...document.querySelectorAll('.editor.modified .view-line')].map((e) => e.getBoundingClientRect()).filter((r) => r.height && r.bottom <= top + 2).sort((a, b) => b.bottom - a.bottom)[0].toJSON()
+    })()`)
+    await mouse('mouseMoved', line.x + 40, line.y + line.height / 2, 1, 0)
+    await until(`!!document.querySelector('.editor.modified .gh-plus')`)
+    const plus = await rect('.editor.modified .gh-plus')
+    const before = await ev(`document.querySelector('.diff').scrollTop`)
+    await click(plus.left + plus.width / 2, plus.top + plus.height / 2)
+    await until(`document.activeElement?.matches('.gh-compose textarea')`)
+    await sleep(700)
+    const box = await rect('.gh-compose'), card = await rect('.card')
+    const moved = await ev(`document.querySelector('.diff').scrollTop`) - before
+    console.log(JSON.stringify({ room, moved, box: [box.top, box.bottom], card: [card.top, card.bottom], end }))
+    writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}plus-under-card-${mode}-${room}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    assert.ok(box.top >= card.bottom - 1, 'the box is under the card')
+    if (room < 0) assert.ok(box.top >= view.top && box.bottom <= end, 'the whole box is on screen')
+    else if (moves) assert.ok(moved > 0 && Math.abs(box.bottom - end) < 2, 'the whole box is on screen, and no more was scrolled')
+    else assert.equal(moved, 0, 'a box with room moves nothing')
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.gh-compose')`)
+  }
+  console.log('PASS plus-under-card')
+  process.exit(0)
+}
 // The answer to a question on a finding is open in one place on screen: in its card, or in the cursor's bubble while the card is out of sight.
 if (process.argv[5] === 'answer-place') {
   const assert = (await import('node:assert/strict')).default
@@ -13834,6 +13882,38 @@ if (process.argv[5] === 'gh') {
     await key('Enter', 'Enter', MOD)
     await sleep(700)
     assert.equal(await ev('window.__gh.writes[1]?.body'), nextDraft, 'an earlier response keeps the new draft’s CRLF')
+    // A comment that lands as a letter is composed in the next box: the redraw waits for the letter, and the box stays where it is.
+    await ev(`(() => {
+      const mutate = window.__handlers['gh.mutate']
+      window.__handlers['gh.mutate'] = async (input) => {
+        const result = await mutate(input)
+        await new Promise(resolve => { window.__confirmComment = resolve })
+        window.__handlers['gh.mutate'] = mutate
+        return result
+      }
+    })()`)
+    await plusAt("if (code === 'VIP')")
+    await type('세 번째 댓글')
+    await key('End', 'End')
+    await key('Enter', 'Enter', MOD)
+    await sleep(700)
+    await clear()
+    const headTop = () => ev(`${box}.closest('.gh-compose').querySelector('.gh-th-head').getBoundingClientRect().top`)
+    const landed = () => ev(`[...document.querySelectorAll('.diff .gh-thread')].some((e) => e.textContent.includes('세 번째 댓글'))`)
+    await cdp('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 })
+    await sleep(300) // the first letter scrolls the page to the box, which the line that says it is sending pushed down
+    const top = await headTop()
+    await ev('window.__confirmComment()')
+    await sleep(1500)
+    assert.equal(await landed(), false, 'the redraw waits for the letter')
+    await cdp('Input.insertText', { text: '하' })
+    await sleep(700)
+    assert.ok(await landed(), 'then the comment is there')
+    const after = await headTop()
+    assert.ok(Math.abs(after - top) <= 1, `the box stays where it is as the comment lands: ${top}, ${after}`)
+    await clear()
+    await key('Escape', 'Escape')
+    await key('Escape', 'Escape')
     await ev(`(() => {
       const review = JSON.parse(window.__text)
       review.findings.push({

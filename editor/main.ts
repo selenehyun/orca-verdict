@@ -23,7 +23,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } fro
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, mountReviewOrder, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, mountReviewOrder, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { addLive, askLive, cachedFileText, checksPill, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -1645,6 +1645,7 @@ export const hub = mountGithub({
   hasSection,
   chooseBox,
   revealZone: revealDiffZone,
+  showInZone,
   zoneIsDrawn,
   keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({
     diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
