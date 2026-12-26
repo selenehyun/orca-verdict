@@ -2586,7 +2586,7 @@ var fr = {
   "hint.btn.explain": "{key.explain} \xB7 Pas \xE0 pas",
   "hint.btn.more": "{key.ask} \xB7 Demander ou faire v\xE9rifier",
   "hint.bar.send": "\u2318\u21B5 \xB7 Terminer la revue",
-  "cue.levelGuide": "Guide trop pr\xE9sent ? Choisissez Minimal ou D\xE9sactiv\xE9 ici, dans Param\xE8tres d'affichage ({key.guideLevel}).",
+  "cue.levelGuide": "Le curseur guide souvent. Trop pr\xE9sent ? Choisissez Minimal ou D\xE9sactiv\xE9 ici, dans Param\xE8tres d'affichage ({key.guideLevel}).",
   "cue.evidence": "lignes concern\xE9es",
   "cue.unsure": "Pas s\xFBr ? Appuyez sur {key.comment} pour commenter et demander",
   "cue.lines": "Les lignes concern\xE9es sont ici. {key.accept} si c\u2019est juste, {key.dismiss} sinon",

@@ -472,14 +472,15 @@ html.dark .ac.hl { mix-blend-mode: screen; }
 .ac-size { position: fixed; left: 0; top: 0; visibility: hidden; pointer-events: none; box-sizing: border-box; width: max-content; border: 1.5px solid; font: 600 13px/1 var(--orca-font-sans); }
 :is(.ac, .ac-size) .ac-txt { padding: 0 12px 0 13px; opacity: 0; transition: opacity 90ms linear; }
 .ac .ac-txt.in { opacity: 1; transition-delay: 110ms; }
-/* A label wraps like a short note (labelSize): up to 4 lines, then an ellipsis. A guide's pill stays one line. */
+/* A label wraps like a short note (labelSize): up to 4 lines (6 in a narrow pane), then an ellipsis. A guide's pill stays one line. */
 .ac.lbl { white-space: normal; }
 :is(.ac.lbl, .ac-size) .ac-txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; }
 .ac.go .ac-txt, .ac:not(.lbl) .ac-txt { overflow: hidden; text-overflow: ellipsis; }
 :is(.ac, .ac-size) .ac-txt.busy::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; animation: ac-wait 1s ease-in-out infinite; }
-/* A box's caption (labelSize, at most 4 lines): the label's look, beside the box. */
+/* A box's caption (labelSize, as many lines as a label): the label's look, beside the box. */
 .ac-cap { z-index: 30; box-sizing: border-box; max-width: 320px; padding: 5px 12px 5px 13px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); background: rgb(var(--agent)); color: rgb(var(--agent-ink)); font: 600 13px/17px var(--orca-font-sans); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; opacity: 0; transition: opacity 120ms linear; }
 .ac-cap.in { opacity: 1; transition-delay: 120ms; }
+@media (max-width: 343px) { :is(.ac.lbl, .ac-size) .ac-txt, .ac-cap { -webkit-line-clamp: 6; } } /* too narrow for a whole label (LABEL_MAX_W): more rows in place of the width */
 /* A PR remark's detail (Tab): the basis quoted from the diff in mono (click = that line), one reason, the keys. Clickable, so it takes pointer events. */
 .ac-det { z-index: 30; box-sizing: border-box; max-width: 440px; padding: 8px 12px; border-radius: 10px; border: 1.5px solid rgb(var(--agent-line)); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 4px 16px rgba(0,0,0,.35); font: 500 12px/1.5 var(--orca-font-sans); display: grid; gap: 4px; opacity: 0; visibility: hidden; transition: opacity 120ms linear, visibility 0s 120ms; }
 .ac-det.in { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 120ms linear; }

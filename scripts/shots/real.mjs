@@ -15784,13 +15784,14 @@ if (process.argv[5] === 'view-settings') {
     for (const w of [1000, 320]) {
       await width(w)
       await key('h', 'KeyH')
-      await sleep(1200)
+      const size = () => ev("(() => { const b = [...document.querySelectorAll('.ac.lbl')].find((e) => e.textContent)?.getBoundingClientRect(); return b && [b.width, b.height].join() })()")
+      for (let i = 0, was; i < 40 && !(was && was === await size()); i++) (was = await size(), await sleep(100)) // it has stopped growing
       // In its box as well: a box with too few rows cuts the first and the last one.
       const label = await ev(`(() => {
         const x = [...document.querySelectorAll('.ac.lbl .ac-txt')].find((e) => e.textContent)
         if (!x) return
         const text = x.getBoundingClientRect(), box = x.parentElement.getBoundingClientRect()
-        return { text: x.textContent, whole: x.scrollHeight <= x.clientHeight, inBox: text.top >= box.top && text.bottom <= box.bottom, inPane: box.left >= 0 && box.right <= innerWidth }
+        return { text: x.textContent, whole: x.scrollHeight <= x.clientHeight, inBox: text.top >= box.top && text.bottom <= box.bottom, heights: [text.height, box.height], inPane: box.left >= 0 && box.right <= innerWidth }
       })()`)
       if (!label || !/[(（]M[)）].*1\/10/.test(label.text) || !label.whole || !label.inBox || !label.inPane) cut.push(`${locale} ${w} guide: ${JSON.stringify(label)}`)
       if (['ja', 'zh'].includes(locale) || w === 320) await shot(`guide-${locale}`, w)
