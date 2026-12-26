@@ -12987,6 +12987,7 @@ if (process.argv[5] === 'gh') {
       }
       window.__replace(JSON.stringify(review))
     })()`)
+    await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
     await press('[data-anchor="row.negative-total"]')
     const layout = await ev(`({
       width: document.querySelector('.diff').offsetWidth,
