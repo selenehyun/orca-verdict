@@ -104,6 +104,8 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
 .host .monaco-editor:not([data-caret]) .cursors-layer, .host .cursor-secondary { display: none; } /* secondary: revealAnchors */
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
+/* The handles of Focus view's "N hidden lines": Monaco sizes them without their borders, and places the row by that. */
+.host .diff-hidden-lines :is(.top, .bottom) { box-sizing: content-box; }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }
 .hot-line.tone-critical, .hot-edge.tone-critical { --sev: var(--tone-critical); } .hot-line.tone-caution, .hot-edge.tone-caution { --sev: var(--tone-caution); }
 .hot-line.tone-minor, .hot-edge.tone-minor { --sev: var(--tone-minor); } .hot-line.tone-info, .hot-edge.tone-info { --sev: var(--tone-info); } .hot-line.tone-neutral, .hot-edge.tone-neutral { --sev: var(--tone-neutral); }
@@ -256,7 +258,7 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 .walk-note.unverified p { color: var(--orca-muted-foreground); }
 
 /* Header */
-.top { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; min-width: 0; min-height: 48px; }
+header.top { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; min-width: 0; min-height: 48px; }
 .top h1 { margin: 0; font-size: 13px; font-weight: 600; flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .progress { font-size: var(--ctl-font); color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .top .progress b { color: var(--orca-foreground); }
