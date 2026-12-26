@@ -165,8 +165,9 @@ export function splitTwins(
     if (before?.at.old !== at.old || before.at.new !== at.new) below = { ...at }
     const last = end[other] - 1
     const twin = Math.min(at[other] + row, last)
+    if (last < at[other]) continue
     const more = height(side, line) - height(other, twin)
-    if (last < at[other] || (at[other] + row > last && more >= 0)) continue
+    if (at[other] + row > last && more >= 0) continue
     out[i] = { line: twin, px: px + Math.max(0, more), pad: Math.max(0, -more) }
     below = { [side]: line + 1, [other]: twin + 1 } as Pair
   }

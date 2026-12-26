@@ -250,7 +250,10 @@ export const boxCases = mode === 'covers' ? [
   { name: 'finding-beside', lines: [' a', '-o1', '-o2', '+n1', '+n2', ' c'], finding: 2, thread: ['LEFT', 2] },
   { name: 'finding-above', lines: [' a', '-o1', '-o2', '-o3', '+n1', '+n2', '+n3', ' c'], finding: 2, thread: ['LEFT', 3] },
   { name: 'finding-below', lines: [' a', '-o1', '-o2', '-o3', '+n1', '+n2', '+n3', ' c'], finding: 3, thread: ['LEFT', 2] },
-  { name: 'finding-shared', lines: [' a', ' b', ' c', ' d'], finding: 2, to: 3, ask: ['RIGHT', 3] }
+  { name: 'finding-shared', lines: [' a', ' b', ' c', ' d'], finding: 2, to: 3, ask: ['RIGHT', 3] },
+  // Only indented: Monaco takes these for shared lines, the hunk has them as deleted and added.
+  { name: 'indented-range', lines: [' a', '-x one', '-y two', '+  x one', '+  y two', ' c'], finding: 2, to: 3, thread: ['LEFT', 3] },
+  { name: 'indented-line', lines: [' a', '-x one', '-y two', '+  x one', '+  y two', ' c'], finding: 2, thread: ['LEFT', 2] }
 ] : mode !== 'boxes' ? [] : [
   // First, so that there is page to scroll below it.
   { name: 'below-removed', lines: [' a', ...some(30, '-o'), ' a line that both sides have', '+n1', '+n2', ' c', ' d'], rows: 37, ask: ['RIGHT', 4] },

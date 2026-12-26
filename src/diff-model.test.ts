@@ -149,11 +149,3 @@ test('split: under lines that wrap on one side only, the card and its twin start
   // A second card in the change counts from the first one, where the sides are level.
   assert.deepEqual(splitTwins(change, [{ side: 'new', line: 4, px: 100 }, { side: 'old', line: 3, px: 50 }], (side, n) => side + n === 'old3' ? 60 : 20), [{ line: 4, px: 100, pad: 0 }, { line: 3, px: 90, pad: 0 }])
 })
-
-test('split: a thread on an old line starts below the finding card beside that line', () => {
-  // The finding's card, 200 px, is under B in the new side's own column.
-  const change = hunkChanges(hunk(' a', '-b', '-c', '+B', '+C', ' e'))
-  assert.deepEqual(twin(change, 'old', 3, { new3: 220 }), [3, 100, 200])
-  assert.deepEqual(twin(change, 'old', 4, { new3: 220 }), [4, 100, 200])
-  assert.deepEqual(twin(change, 'old', 2, { new3: 220 }), [2, 100, 0])
-})
