@@ -1733,6 +1733,13 @@ const typing = (e: Event) => void (typed = (e.target as Element).matches(BOX) ? 
 addEventListener('focusin', typing)
 addEventListener('input', (e) => (typing(e), delete typed?.dataset.sent)) // written in since: not what went out
 addEventListener('pointerdown', (e) => void (e.target !== typed && (typed = undefined)), true)
+/** The text of a composition that a press ended (endComposing). An input method can still write it after the key (macOS): it is in the box already. */
+let written = ''
+for (const type of ['keydown', 'pointerdown', 'compositionstart']) addEventListener(type, (e) => { if (e.isTrusted) written = '' }, true)
+addEventListener('beforeinput', (e) => {
+  if (written && e.inputType === 'insertText' && e.data === written) e.preventDefault(), e.stopImmediatePropagation()
+  written = ''
+}, true)
 // Before the text (IME, paste and undo too), the caret or the focus (Tab) changes: the browser would scroll to where the hidden box is kept.
 addEventListener('beforeinput', (e) => void ((e.target as Element).matches(BOX) && backToBox(e.target as Element)), true)
 addEventListener('keydown', (e) => {
@@ -1858,6 +1865,7 @@ addEventListener('keyup', (e) => {
 function endComposing() {
   const box = composing
   if (box) {
+    box.addEventListener('compositionend', (e) => void (written = e.data), { once: true })
     box.blur()
     box.focus()
     composing = undefined

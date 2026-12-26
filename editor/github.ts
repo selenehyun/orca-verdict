@@ -539,6 +539,8 @@ const turnSources = new WeakMap<Turn, { review: Review | null; origin?: Citation
 const REPLY_WAIT_MS = 60_000
 export const openResolved = new Set<string>()
 const openMarkdownDetails = new Map<string, { content: string; open: boolean }>()
+type Inflight = { key: string; sent: string }
+const unsentPart = (text: string, sent: string) => text.split('').filter((_, i) => sent[i] !== '1').join('')
 /** Open and unsent text for one review, PR and account. The desk of the loaded PR is the only one that can write. */
 type Desk = {
   /** The PR and account (deskOf); until a load said so, which review it is for (prOf) and no `named`. */
@@ -578,7 +580,9 @@ type Desk = {
   askOpen: Set<string>
   notice: string
   /** One marker per UTF-16 code unit: the text already on its way follows edits and moves. */
-  inflight?: { key: string; sent: string }
+  inflight?: Inflight
+  /** The last one that went through, and `text`, what a box from before then still shows: its sent part is no draft. */
+  landed?: Inflight & { text: string }
   /** By file listed without its lines: the review whose diff its boxes are still on. */
   held: Map<string, Review>
   /** The last diff its boxes were moved onto. */
@@ -729,7 +733,7 @@ async function readAsks() {
   if (asksRead === from) return
   const { view } = await whole('gh.asks', { review: viewName(review) })
   if (!r() || viewSource(r()!) !== from || asksRead === from || (active() && !provisional)) return
-  if (desk.asksRead || desk.restored) asksRead = from // read again (signed out, a new commit): this page knows more than the save
+  if (desk.restored) desk.asksRead = true // read again (signed out, a new commit): this page knows more than the save
   if (view) restoreAsks(view, r()!)
   desk.asksRead = true
   asksRead = from // after: a text typed before the first read is not one of it
@@ -836,6 +840,7 @@ function seat() {
     for (const [key, text] of was.drafts) keep(desk, key, text)
     for (const [key, text] of was.late) addLate(desk, key, text)
     for (const [key, x] of was.about) desk.about.set(key, x)
+    if (was.asksRead) desk.asksRead = true
     desk.composer ??= was.composer
     desk.asked.push(...was.asked)
     desk.sending.push(...was.sending)
@@ -1201,8 +1206,8 @@ function restoreAsks(view: GhView, now: Review) {
     if (at === `reply:${thread}` || open.some((id) => opened.has(id))) for (const id of open) if (!opened.has(id)) desk.askOpen.delete(id)
   }
   const on = desk
-  // A page that read the questions' texts before this load has them, maybe typed on since.
-  const has = new Set(asksRead === viewSource(now) ? [...on.drafts.keys(), ...on.late.keys()].filter(isAsk) : [])
+  // A desk that read the questions' texts before this load has them, maybe typed on since.
+  const has = new Set(on.asksRead ? [...on.drafts.keys(), ...on.late.keys()].filter(isAsk) : [])
   for (const [key, text] of view.drafts) {
     // An edit box holds the whole comment: one left as it was, then or now, adds nothing to the other.
     if (has.has(key) || threadOf(key)?.comments.some((c) => key === `edit:${c.id}` && c.body === text)) continue
@@ -1664,11 +1669,13 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     const at = draftKey ? from.inflight : undefined
     const now = at ? from.drafts.get(at.key) : undefined
     const keepVerdict = m.op === 'submit' && verdictRevision !== from.submitRevision
+    // The same object: a box typed in since goes on with its marks. Not an edit: what is typed on there is still the whole comment.
+    if (at && m.op !== 'edit') from.landed = Object.assign(at, { text: textareaText(now ?? '') })
     if (!at || (now === typed && !at.sent.includes('0'))) {
       if (at) dropSent(at.key, from)
       if (!keepVerdict) done?.()
     } else if (m.op === 'edit') from.editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
-    else if (now && at.sent.includes('1')) from.drafts.set(at.key, textareaText(now).split('').filter((_, i) => at.sent[i] !== '1').join(''))
+    else if (now && at.sent.includes('1')) from.drafts.set(at.key, unsentPart(textareaText(now), at.sent))
     // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
     if (draftKey) {
       from.inflight = undefined
@@ -1810,18 +1817,24 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
   let tracking: Desk['inflight']
   let sent = new Set<number>()
   let edit: { start: number; end: number; type: string } | undefined
+  const landedBefore = on.landed
+  /** What the composition has written so far: its next step replaces that. */
+  let composed: [number, number] = [0, 0]
+  ta.addEventListener('compositionstart', () => (composed = [ta.selectionStart, ta.selectionEnd]))
   ta.addEventListener('beforeinput', (e) => {
     edit = { start: ta.selectionStart, end: ta.selectionEnd, type: e.inputType }
   })
   ta.addEventListener('input', () => {
-    const was = textareaText(on.drafts.get(key) ?? '')
+    // Sent, and not drawn again yet (a composition holds the redraw): this box still shows all of it.
+    const landed = on.landed !== landedBefore && on.landed?.key === key ? on.landed : undefined
+    const was = landed?.text ?? textareaText(on.drafts.get(key) ?? '')
     const value = ta.value
     if (history[cursor]!.text !== was) {
       history = [{ text: was, marks: marks(was.length) }]
       cursor = 0
     }
     const before = history[cursor]!
-    const inflight = on.inflight?.key === key ? on.inflight : undefined
+    const inflight = on.inflight?.key === key ? on.inflight : landed
     if (tracking !== inflight) {
       tracking = inflight
       sent = new Set()
@@ -1836,11 +1849,13 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
       if (edit) {
         const { start, end, type } = edit
         const removed = was.length - value.length
-        if (['insertText', 'insertFromPaste', 'insertLineBreak', 'insertParagraph'].includes(type) || (type.startsWith('delete') && start !== end)) range = [start, end]
+        if (type === 'insertCompositionText') range = composed
+        else if (['insertText', 'insertFromPaste', 'insertLineBreak', 'insertParagraph'].includes(type) || (type.startsWith('delete') && start !== end)) range = [start, end]
         else if (removed > 0 && /^delete(Content|Word|SoftLine|HardLine)Backward$/.test(type)) range = [start - removed, end]
         else if (removed > 0 && /^delete(Content|Word|SoftLine|HardLine)Forward$/.test(type)) range = [start, end + removed]
       }
       const span = editSpan(was, value, range)
+      if (span && range === composed) composed = [span.start, span.start + span.added]
       const step = { text: value, marks: span ? [...sliceMarks(before.marks, 0, span.start), ...marks(span.added), ...sliceMarks(before.marks, span.end, was.length)] : marks(value.length) }
       if (type === 'historyUndo') history.splice(cursor, 0, step)
       else history.splice(++cursor, history.length, step)
@@ -1849,8 +1864,10 @@ function textBox(key: string, placeholder: string, onSubmit: () => void, initial
     edit = undefined
     if (composer?.gh) on.drafts.delete(key) // reopening a finding uses its most recently edited range
     if (example && composer) composer.example = ta.value === example ? example : undefined
-    if (example && ta.value === example) on.drafts.delete(key) // undone back to it
-    else on.drafts.set(key, ta.value)
+    if (landed) landed.text = value
+    const text = landed ? unsentPart(value, landed.sent) : value
+    if ((landed && !text) || (example && value === example)) on.drafts.delete(key) // all of it sent, or undone back to the example
+    else on.drafts.set(key, text)
     const from = ta.value ? offer() : undefined
     if (from) dismissedSuggestions.delete(from)
     showGhost()
