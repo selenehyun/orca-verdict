@@ -28,7 +28,8 @@ import { addLive, askLive, cachedFileText, checksPill, fixPending, focusCurrent,
 import { drawRest, drawSeen, undrawn } from './diff'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
-import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderBar, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
+import { clearBar, showBar } from './bar'
+import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
 const style = document.createElement('style')
@@ -2060,7 +2061,7 @@ export function drawBar() {
   if (waitsForText(render)) return
   leftFocus()
   const rescroll = keepPopupScroll()
-  slots.bar.replaceChildren(renderBar())
+  showBar()
   rescroll()
   keepTyping()
   backOn()
@@ -2161,7 +2162,7 @@ export function render() {
     layoutWalk() // the line takes room from the walkthrough's code too
   }
   updateQuestionFeedback()
-  slots.bar.replaceChildren(renderBar())
+  showBar()
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
   const modal = !!slots.overlay.querySelector('[aria-modal="true"]')
   coverPage(modal)
@@ -2228,7 +2229,7 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 
 function renderError(errors: string[], retry?: () => void) {
   slots.top.replaceChildren()
-  slots.bar.replaceChildren()
+  clearBar()
   slots.overlay.replaceChildren(
     h('div', { class: 'error', role: 'alert' }, h('h1', {}, t('error.cantShow')),
       ...(retry ? [] : [h('p', {}, t('error.fixInSource'))]), h('ul', {}, ...errors.map((e) => h('li', {}, e))),
@@ -2557,7 +2558,7 @@ function show(result: ParseResult, same = false) {
       shownReview = undefined
       if (!emptyLauncher && !welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
       slots.top.replaceChildren()
-      slots.bar.replaceChildren()
+      clearBar()
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
       return slots.overlay.replaceChildren(hub.openForm(emptyLauncher ? '{}' : text))

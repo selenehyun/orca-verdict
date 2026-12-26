@@ -3026,7 +3026,7 @@ if (process.argv[5] === 'finish-dialog') {
     const { text, base } = await ev('window.__submitted')
     const failure = await writeSubmitted(join(profile, `missing${REVIEW_EXT}`), text, base).then(() => null, (error) => error.message)
     assert.match(failure, /handoff\.notSubmitted/)
-    await ev(`window.__submitted = null; window.__finishFail(new Error(${JSON.stringify(failure)}))`)
+    await ev(`window.__submitted = null; window.__finishFail(new Error(${JSON.stringify(failure.replace(/'.*\/missing/, "'/reviews/missing"))}))`) // without the random name of the folder
     await until("document.querySelector('.summary [role=alert]')?.textContent.startsWith('판정을 리뷰 파일에 기록하지 못했어요')")
     const alert = await ev("document.querySelector('.summary [role=alert]').textContent")
     assert.doesNotMatch(alert, /review_get_decisions/)
@@ -4751,6 +4751,66 @@ if (process.argv[5] === 'decision-autosave') {
   }`)
   if (proof !== JSON.stringify({ decisions: ['accepted', 'accepted', 'dismissed'], sent: true, walk: true, banner: false })) throw new Error(`Unexpected decision flow: ${proof}
 ${logs.join(' ')}`)
+  process.exit(0)
+}
+// The bottom bar: the note box over redraws, 3 as the reason, and where the focus is after its buttons.
+if (process.argv[5] === 'bottom-bar') {
+  const assert = (await import('node:assert/strict')).default
+  const press = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await click(x, y)
+    await sleep(300)
+  }
+  // With its text and key code, so that a focused button is pressed too.
+  const push = async (k, code, text, windowsVirtualKeyCode) => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, text, windowsVirtualKeyCode })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode })
+    await sleep(300)
+  }
+  const id = 'post-not-idempotent'
+  const decision = () => ev(`(() => { const d = JSON.parse(window.__ackBuffer()).findings.find((f) => f.id === '${id}').decision; return d ? [d.state, d.reason, d.text ?? null] : null })()`)
+  const redraw = async (summary) => {
+    await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), summary: '${summary}' }))`)
+    await sleep(400)
+    assert.equal(await ev(`document.querySelector('.top h1').title`), summary, 'drawn again')
+  }
+
+  // First, as a message may lie over the button on a narrow screen.
+  const cost = () => ev(`[!!document.querySelector('.cost-pop'), document.activeElement.closest('[data-anchor="bar.cost"]') ? document.activeElement.className : document.activeElement.localName]`)
+  await press('[data-anchor="bar.cost"] button')
+  assert.deepEqual(await cost(), [true, 'body'], 'a click opens the cost and leaves no focus there')
+  await push(' ', 'Space', ' ', 32)
+  assert.equal((await cost())[0], true, 'so Space does not press it again')
+  await press('.top h1')
+  assert.equal((await cost())[0], false, 'a click elsewhere closes it')
+  await ev(`document.querySelector('[data-anchor="bar.send"]').focus()`)
+  await key('Shift', 'ShiftLeft') // the last input was a key, not the mouse
+  await ev(`document.querySelector('[data-anchor="bar.cost"] button').focus()`)
+  await push('Enter', 'Enter', '\r', 13)
+  assert.deepEqual(await cost(), [true, 'cost'], 'Enter opens it and keeps the focus')
+  await redraw('And again')
+  assert.deepEqual(await cost(), [true, 'cost'], 'also over a redraw')
+  await push('Enter', 'Enter', '\r', 13)
+  assert.deepEqual(await cost(), [false, 'cost'], 'Enter closes it')
+
+  await press(`[data-anchor="row.${id}"]`)
+  await key('d', 'KeyD')
+  await sleep(300)
+  await press('.bar-wrap .compose input')
+  await cdp('Input.insertText', { text: 'made once' })
+  await ev(`document.querySelector('.bar-wrap .compose input').setSelectionRange(5, 5)`)
+  await redraw('Drawn again')
+  await cdp('Input.insertText', { text: 'only ' })
+  const box = () => ev(`(() => { const x = document.querySelector('.bar-wrap .compose input'); return x && [x.value, x.selectionStart, x === document.activeElement] })()`)
+  assert.deepEqual(await box(), ['made only once', 10, true], 'the text, the caret and the focus stay over a redraw')
+  await press('.top h1') // out of the box, where 3 is a letter
+  await key('3', 'Digit3')
+  await sleep(400)
+  const third = await decision()
+  assert.deepEqual([third?.[0], third?.[2], await box()], ['dismissed', 'made only once', null], '3 dismisses with the note')
+  assert.equal(third[1], 'out-of-scope', 'for the third reason')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS the note, the third reason and the focus of the bottom bar')
   process.exit(0)
 }
 // node scripts/shots/real.mjs active sample unified walk-anchor

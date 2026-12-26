@@ -1,8 +1,8 @@
-// The finding cards, the comment and dismiss boxes and the bottom bar; 마치기 and the hand-off to an agent
+// The finding cards and the comment box; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
 import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
-import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed, isStructured, looseHunks } from '../src/decisions'
+import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed, isStructured, looseHunks } from '../src/decisions'
 import { unread } from '../src/gh-model'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
@@ -11,15 +11,15 @@ import { heightScope } from '../src/storage'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { announce, answerPlaces, agentWho, askMark, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, backToFinding, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
+import { accept, act, backToFinding, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
 import { button, codeSel, fileFolded, filesShown, h, keyTag, lineComment, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
+import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
 let handoff: { text?: string; terminalId?: string; result?: HandoffResult; error?: string; unrecorded?: true } | undefined
-const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
+export const handoffBusy = () => !!handoff && !handoff.result && !handoff.error
 /** The review in flight, and whether a worker started since it was sent: the worker that took it may have typed the prompt
  *  already, so a restart never re-enables Send; 확인 reads the file instead. */
 let sending: Review | undefined
@@ -62,19 +62,19 @@ function toCheck() {
 /** The last hand-off: this session's, else the one the file records. Its key is the set of decisions it sent. */
 const lastHandoff = () => lastHere()?.result ?? review?.handoff
 /** Send is refused while one is in flight, while an unconfirmed one is unchecked, and for the same decisions again. */
-const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy(), unknownKey()) : 'busy') // unsure: 확인 first, never twice
+export const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy(), unknownKey()) : 'busy') // unsure: 확인 first, never twice
 /** The submission a gone worker was delivering (the file says so, for every tab): nobody knows whether the agent got it. */
 const unknownKey = () => (review?.delivering && waits.now() !== undefined && review.delivering.gen !== waits.now() ? review.delivering.key : undefined) // no gen yet: it may be running
 /** The decisions on screen are the ones nobody knows arrived: a send or an ask-again of them is refused until Retry. */
 const unknownNow = () => { const k = unknownKey(); return !!review && k !== undefined && !resend(review, k).changed }
 /** Nothing new to send, but the agent stopped with answers still owed: it can be asked again (the worker refuses while it works). */
-const again = () => {
+export const again = () => {
   const last = lastHandoff()
   return !!review && !!last && blocked() === 'same' && canAskAgain(review, last, Date.now())
 }
 let againTimer: ReturnType<typeof setTimeout> | undefined
 /** What the send buttons say: 마치기, 변경 n개 다시 보내기 after a hand-off, 수정 n건 다시 요청 once the agent had its time, or 전달됨 (off). */
-function sendLabel(first: string) {
+export function sendLabel(first: string) {
   const last = review && lastHandoff()
   if (!last) return first
   const { changed } = resend(review!, last.key)
@@ -1024,60 +1024,12 @@ function renderComment() {
     )
   )
 }
-function renderDismiss() {
-  if (mode.kind !== 'dismiss') return null
-  const input = h('input', { type: 'text', 'aria-label': t('dismiss.noteAria'), placeholder: t('dismiss.notePlaceholder'), 'data-box': boxKey() })
-  input.value = draft
-  input.addEventListener('input', () => setDraft(input.value))
-  return h('div', { class: 'compose' }, input)
-}
-
-function nextUncheckedFile(r: Review, unchecked: string[], after?: string) {
+export function nextUncheckedFile(r: Review, unchecked: string[], after?: string) {
   if (unchecked.length <= 1) return unchecked[0]
   const remaining = new Set(unchecked)
   const ordered = filesShown(r)
   const at = ordered.findIndex((f) => f.path === after)
   return (ordered.slice(at + 1).find((f) => remaining.has(f.path)) ?? ordered.find((f) => remaining.has(f.path)))?.path
-}
-
-export function renderBar() {
-  const keys = (...a: Action[]) => a.map(keyOf).filter(Boolean).join('/')
-  const k = (key: string) => h('kbd', {}, key)
-  const p = review ? progress(review) : undefined
-  const done = !!p && p.total > 0 && p.decided === p.total
-  const left = p ? p.total - p.decided : 0
-  const next = done && !blocked() ? keyLabel(t('cue.allDone')) : undefined
-  const opened = currentLine?.file
-  const unchecked = review && !currentId && opened && prefs.opened.includes(opened) ? finishSummary(review, new Set(prefs.opened)).unopenedFiles : []
-  const nextUnchecked = review && nextUncheckedFile(review, unchecked, opened)
-  const status = t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })
-  const picked = selected.size ? status.indexOf(' · ') : 0 // where what X picked ends: a narrow bar shows only that
-  return h(
-    'footer',
-    { class: 'bar-wrap', 'data-anchor': 'bar' },
-    renderDismiss(),
-    h(
-      'div',
-      { class: 'bar' },
-      h('span', { class: 'keys', 'data-anchor': 'bar.keys' }, ...(
-        [[keys('nextFinding', 'previousFinding'), 'keys.finding'], [keys('nextFile', 'previousFile'), 'keys.file'], [keys('select'), 'keys.select'], ['Enter', 'keys.expand'], [keys('explain'), 'keys.explain'], [keys('comment'), 'keys.comment'], [keys('undo'), 'keys.undo']] as const
-      ).filter(([key]) => key).flatMap(([key, label], i) => [i ? ' · ' : '', k(key), ` ${t(label)}`])),
-      h('span', { class: `msg-line${!message ? ' next' : briefMessage ? ' passing' : ''}`, 'data-anchor': 'bar.message', 'data-say': next }, (typeof message === 'string' ? message : message()) || (mode.kind === 'none' && next)),
-      h('span', { class: 'spacer' }),
-      hub.startSign(),
-      costButton(),
-      nextUnchecked ? button(t('summary.nextUnchecked'), { class: 'btn sm', 'data-anchor': 'bar.nextUnchecked' }, () => {
-        showFile(nextUnchecked)
-        document.querySelector<HTMLElement>('[data-anchor="bar.nextUnchecked"], [data-anchor="bar.send"]')?.focus({ preventScroll: true })
-      }) : null,
-      h('span', { class: `st${picked ? ' picked' : ''}` }, status.slice(0, picked), h('span', {}, status.slice(picked))),
-      sendButton(done)
-    )
-  )
-}
-function sendButton(done: boolean) {
-  const same = blocked() === 'same' && !again()
-  return button([sendLabel(t('finish')), h('kbd', {}, keyLabel('⌘↵'))], { class: `btn send${done && !same && !again() ? ' primary' : ''}`, 'aria-keyshortcuts': modEnter(), 'data-anchor': 'bar.send', disabled: same || handoffBusy() }, () => openMode({ kind: 'finish' }))
 }
 function startComment() {
   if (!currentId) return

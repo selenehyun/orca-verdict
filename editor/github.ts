@@ -4109,9 +4109,7 @@ function startSign() {
   const names = [...(signDue ? [opened ? '' : t('bar.starting.file'), pr ? 'GitHub' : '', agent ? t('who.agent').toLowerCase() : ''] : []), order]
   if (!signSaid.includes(order)) signSaid = ''
   const text = t('bar.starting', { names: names.filter(Boolean).join(', ') })
-  // Each redraw's spinner goes on from where the last one was.
-  return h('span', { class: 'starting', title: text, 'data-say': (signSaid ||= text) },
-    h('span', { class: 'spin', 'aria-hidden': 'true', style: `animation-delay: -${performance.now() % 1000}ms` }), h('span', {}, text))
+  return { text, say: (signSaid ||= text) }
 }
 // Status changes of that agent arrive as events (no polling).
 orca.on?.('agent.status.changed', (e: { terminalId?: string; workspaceId?: string | null; workspaceListId?: string; state: string }) => {
